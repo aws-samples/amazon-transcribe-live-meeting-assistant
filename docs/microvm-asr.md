@@ -532,6 +532,19 @@ at the floor costs nothing. On a clean AMI headset meeting held out from tuning 
 the microphone channel's word error rate from 7.1% to 5.9%. Set `ASR_VAD_RESCUE=0` in the
 image's environment to turn it off.
 
+The span the detector marks is a starting point, not the exact utterance: a softly
+spoken first or last word often sits just outside it. Before decoding, the engine widens
+each utterance over 20 ms frames that stand 15 dB above the channel's floor (and above
+-55 dBFS), reaching up to 1 s past either edge across quiet gaps of up to 300 ms, then
+adds 150 ms. It only uses audio that has already arrived, so no row appears later, and an
+utterance never overlaps the one before it. An utterance that starts within 0.5 s of the
+previous one's end, typically the second half of a long monologue cut at a pause, is
+decoded together with up to 5 s of the audio before it, so the words on each side of the
+cut are recognised in context; only the words timed inside the utterance are kept. On five
+clean AMI headset meetings this cut Parakeet v2's word error rate from 7.2% to 6.8%, and on
+the microphone channel from 7.4% to 6.3%. Set `ASR_VAD_EDGES=0` in the image's environment
+to turn it off.
+
 **Two-pass bundles.** `parakeet-tdt-v3-live-titanet-small` and
 `parakeet-tdt-v3-live-nemotron35-titanet-small` pair Parakeet with a streaming model that
 previews the open utterance: the live row shows the streaming text as it is spoken, and

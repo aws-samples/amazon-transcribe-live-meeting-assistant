@@ -70,6 +70,7 @@ from asr_server.vad import (
 )
 
 __all__ = [
+    "EdgeConfig",
     "OfflineResult",
     "OfflineDecoderBackend",
     "OfflineModelConfig",
@@ -97,6 +98,7 @@ _MODEL_FILES: tuple[tuple[str, str, str], ...] = (
 # dir (the offline engine needs BOTH the transducer AND the VAD model to segment).
 _VAD_MODEL_ENV = "ASR_VAD_MODEL"
 _RESCUE_ENV = "ASR_VAD_RESCUE"
+_EDGES_ENV = "ASR_VAD_EDGES"
 _RESCUE_SILENT_DB = -120.0
 _VAD_MODEL_FILENAME = "silero_vad.onnx"
 
@@ -199,12 +201,16 @@ class SherpaOfflineRecognizer(Recognizer):
         emit_segment_partial: bool = True,
         max_idle_ms: int = 2000,
         rescue: RescueConfig | None = None,
+        edges: EdgeConfig | None = None,
     ) -> None:
         if sample_rate <= 0:
             raise ValueError("sample_rate must be positive")
         if max_idle_ms < 0:
             raise ValueError("max_idle_ms must be >= 0")
         self._rescue = rescue
+        self._edges = edges
+        self._floor_rise = (rescue or RescueConfig()).floor_rise_db_per_frame
+        self._prev_seg: tuple[int, int] | None = None
         self._rescue_frame = sample_rate * 20 // 1000
         self._energy_pos = 0
         self._floor_db: float | None = None
@@ -220,6 +226,8 @@ class SherpaOfflineRecognizer(Recognizer):
         # bound (R7 spirit). Must comfortably exceed the gate's ``min_speech_ms +
         # speech_pad_ms`` so a future segment's retroactive padded onset still has
         # its samples buffered — ``from_model`` sizes it from the VAD config.
+        if edges is not None:
+            max_idle_ms = max(max_idle_ms, edges.context_ms + edges.reach_ms + 1000)
         self._max_idle_samples = sample_rate * max_idle_ms // 1000
 
         self._segment = 0
@@ -248,6 +256,7 @@ class SherpaOfflineRecognizer(Recognizer):
             emit_segment_partial=config.emit_segment_partial,
             max_idle_ms=max_idle_ms,
             rescue=config.rescue,
+            edges=config.edges,
         )
 
     def accept_pcm(self, pcm: bytes) -> list[Event]:
@@ -294,38 +303,56 @@ class SherpaOfflineRecognizer(Recognizer):
                 # New segment opens: its samples begin here, so anything earlier is
                 # never needed again — prune the buffer up to the (padded) onset.
                 self._seg_start_t = ve.t
-                self._prune_before(ve.t)
+                if self._edges is None:
+                    self._prune_before(ve.t)
+                else:
+                    keep_ms = self._edges.context_ms + self._edges.reach_ms
+                    self._prune_before(ve.t - keep_ms / 1000)
             elif self._seg_start_t is not None:  # speech_end closes the open segment
                 events.extend(self._decode_segment(self._seg_start_t, ve.t))
                 self._seg_start_t = None
-                self._last_seg_end = round(ve.t * self._sample_rate)
+                self._last_seg_end = max(self._last_seg_end, round(ve.t * self._sample_rate))
         return events
 
-    def _decode_segment(self, start_t: float, end_t: float, consume: bool = True) -> list[Event]:
+    def _decode_segment(
+        self, start_t: float, end_t: float, consume: bool = True, limit: int | None = None
+    ) -> list[Event]:
         """Decode one closed VAD segment offline and build its ``final`` (+partial)."""
         start_idx = max(0, round(start_t * self._sample_rate))
         end_idx = round(end_t * self._sample_rate)
-        buf_start = max(0, start_idx - self._buffer_base)
+        context_idx = None
+        if self._edges is not None:
+            start_idx, end_idx = self._extend_edges(start_idx, end_idx, limit)
+            start_t, end_t = start_idx / self._sample_rate, end_idx / self._sample_rate
+            context_idx = self._context_start(start_idx)
+            self._last_seg_end = max(self._last_seg_end, end_idx)
+        decode_idx = start_idx if context_idx is None else context_idx
+        buf_start = max(0, decode_idx - self._buffer_base)
         buf_end = min(len(self._buffer), max(buf_start, end_idx - self._buffer_base))
         segment_samples = self._buffer[buf_start:buf_end]
+        decode_t = (self._buffer_base + buf_start) / self._sample_rate
+
+        result = self._run_decode(segment_samples) if segment_samples else OfflineResult("")
+        if context_idx is not None:
+            if result.words:
+                lead = self._edges.context_lead_ms / 1000 if self._edges else 0.0
+                cut = start_t - decode_t - lead
+                kept = [wt for wt in result.words if wt.s >= cut]
+                result = OfflineResult(text=" ".join(wt.w for wt in kept), words=kept)
+            elif result.text.strip():
+                own = max(0, start_idx - self._buffer_base)
+                decode_t = start_t
+                result = self._run_decode(self._buffer[own:buf_end])
 
         # Consume everything up to the segment end; segments are monotonic and
         # non-overlapping, so those samples can never be needed again (bounds memory).
         if consume:
-            self._prune_to_index(buf_end)
+            if self._edges is None:
+                self._prune_to_index(buf_end)
+            else:
+                context = self._edges.context_ms * self._sample_rate // 1000
+                self._prune_to_index(max(start_idx, end_idx - context) - self._buffer_base)
 
-        if not segment_samples:
-            return []
-        clock = DecodeClock()
-        result = self._backend.decode(self._sample_rate, segment_samples)
-        log_decode_timing(
-            "offline",
-            clock,
-            audio_seconds=len(segment_samples) / self._sample_rate,
-            first_in_session=self._decodes == 0,
-            lock_wait_seconds=getattr(self._backend, "last_lock_wait_s", None),
-        )
-        self._decodes += 1
         text = result.text.strip()
         if not text:
             # No hypothesis for this segment (e.g. non-speech that tripped the VAD):
@@ -341,8 +368,9 @@ class SherpaOfflineRecognizer(Recognizer):
             )
         # Word timings from the decode are segment-relative; offset onto the
         # absolute session timeline so ``final`` word times line up with start/end.
+        offset = start_t if self._edges is None else decode_t
         words = (
-            [WordTiming(w=wt.w, s=wt.s + start_t, e=wt.e + start_t) for wt in result.words]
+            [WordTiming(w=wt.w, s=wt.s + offset, e=wt.e + offset) for wt in result.words]
             if result.words
             else None
         )
@@ -357,11 +385,79 @@ class SherpaOfflineRecognizer(Recognizer):
             )
         )
         self._segment += 1
+        self._prev_seg = (start_idx, end_idx)
         return events
+
+    def _run_decode(self, samples: list[float]) -> OfflineResult:
+        clock = DecodeClock()
+        result = self._backend.decode(self._sample_rate, samples)
+        log_decode_timing(
+            "offline",
+            clock,
+            audio_seconds=len(samples) / self._sample_rate,
+            first_in_session=self._decodes == 0,
+            lock_wait_seconds=getattr(self._backend, "last_lock_wait_s", None),
+        )
+        self._decodes += 1
+        return result
+
+    def _frame_level(self, idx: int) -> float:
+        lo = idx - self._buffer_base
+        chunk = self._buffer[lo : lo + self._rescue_frame]
+        power = sum(x * x for x in chunk) / self._rescue_frame
+        return 10.0 * math.log10(power) if power > 1e-12 else _RESCUE_SILENT_DB
+
+    def _extend_edges(self, start: int, end: int, limit: int | None) -> tuple[int, int]:
+        cfg = self._edges
+        if cfg is None:
+            return start, end
+        sr, frame = self._sample_rate, self._rescue_frame
+        floor = _RESCUE_SILENT_DB if self._floor_db is None else self._floor_db
+        trigger = max(floor + cfg.rise_db, cfg.min_trigger_db)
+        steps = cfg.reach_ms * sr // 1000 // frame
+        max_quiet = cfg.gap_ms * sr // 1000 // frame
+        tail = cfg.tail_ms * sr // 1000
+        lower = max(self._last_seg_end, self._buffer_base)
+        upper = self._total_samples if limit is None else min(limit, self._total_samples)
+
+        def reach(pos: int, step: int) -> int | None:
+            best, quiet = None, 0
+            for _ in range(steps):
+                pos += step
+                if pos < lower or pos + frame > upper:
+                    break
+                if self._frame_level(pos) >= trigger:
+                    best, quiet = pos, 0
+                else:
+                    quiet += 1
+                    if quiet > max_quiet:
+                        break
+            return best
+
+        first = reach(start, -frame)
+        if first is not None:
+            start = first - tail
+        last = reach(end - frame, frame)
+        if last is not None:
+            end = last + frame + tail
+        start = max(start, lower)
+        end = max(start, min(end, upper))
+        return start, end
+
+    def _context_start(self, start: int) -> int | None:
+        cfg = self._edges
+        if cfg is None or self._prev_seg is None or cfg.context_ms <= 0:
+            return None
+        prev_start, prev_end = self._prev_seg
+        if start - prev_end > cfg.context_gap_ms * self._sample_rate // 1000:
+            return None
+        context = cfg.context_ms * self._sample_rate // 1000
+        lo = max(prev_start, start - context, self._buffer_base)
+        return lo if lo < start else None
 
     def _scan_for_rescue(self) -> list[Event]:
         cfg = self._rescue
-        if cfg is None:
+        if cfg is None and self._edges is None:
             return []
         frame = self._rescue_frame
         stop = self._total_samples
@@ -369,17 +465,17 @@ class SherpaOfflineRecognizer(Recognizer):
             stop = min(stop, round(self._seg_start_t * self._sample_rate))
         self._energy_pos = max(self._energy_pos, self._last_seg_end, self._buffer_base)
         events: list[Event] = []
-        hangover = cfg.hangover_ms * self._sample_rate // 1000
-        max_len = cfg.max_ms * self._sample_rate // 1000
         while self._energy_pos + frame <= stop:
-            lo = self._energy_pos - self._buffer_base
-            chunk = self._buffer[lo : lo + frame]
-            power = sum(x * x for x in chunk) / frame
-            level = 10.0 * math.log10(power) if power > 1e-12 else _RESCUE_SILENT_DB
+            level = self._frame_level(self._energy_pos)
             floor = level if self._floor_db is None else self._floor_db
-            trigger = max(floor + cfg.rise_db, cfg.min_trigger_db)
-            self._floor_db = min(floor + cfg.floor_rise_db_per_frame, level)
+            self._floor_db = min(floor + self._floor_rise, level)
             end = self._energy_pos + frame
+            if cfg is None:
+                self._energy_pos = end
+                continue
+            trigger = max(floor + cfg.rise_db, cfg.min_trigger_db)
+            hangover = cfg.hangover_ms * self._sample_rate // 1000
+            max_len = cfg.max_ms * self._sample_rate // 1000
             if level >= trigger:
                 if self._cand_start is None:
                     self._cand_start = self._energy_pos
@@ -408,8 +504,8 @@ class SherpaOfflineRecognizer(Recognizer):
         if hi <= lo:
             return []
         start_t, end_t = lo / self._sample_rate, hi / self._sample_rate
-        events = self._decode_segment(start_t, end_t, consume=False)
-        self._last_seg_end = hi
+        events = self._decode_segment(start_t, end_t, consume=False, limit=limit)
+        self._last_seg_end = max(self._last_seg_end, hi)
         return events
 
     def _prune_before(self, t: float) -> None:
@@ -440,6 +536,21 @@ class RescueConfig:
     hangover_ms: int = 300
     pad_ms: int = 250
     max_ms: int = 4000
+
+
+@dataclass
+class EdgeConfig:
+    """Widen each segment over speech-level audio at its edges and decode it after the
+    end of the segment just before it."""
+
+    rise_db: float = 15.0
+    min_trigger_db: float = -55.0
+    reach_ms: int = 1000
+    gap_ms: int = 300
+    tail_ms: int = 150
+    context_ms: int = 5000
+    context_gap_ms: int = 500
+    context_lead_ms: int = 80
 
 
 @dataclass
@@ -477,6 +588,7 @@ class OfflineModelConfig:
     max_total_len: int = 4096
     max_new_tokens: int = 1024
     rescue: RescueConfig | None = field(default_factory=RescueConfig)
+    edges: EdgeConfig | None = field(default_factory=EdgeConfig)
 
 
 def build_offline_model_config(
@@ -573,6 +685,7 @@ def build_offline_model_config(
             language if language is not None else os.environ.get(_MODEL_LANGUAGE_ENV, "")
         ),
         rescue=None if os.environ.get(_RESCUE_ENV, "1") == "0" else RescueConfig(),
+        edges=None if os.environ.get(_EDGES_ENV, "1") == "0" else EdgeConfig(),
     )
 
 
@@ -817,6 +930,7 @@ class SherpaOfflineEngine(RecognizerEngine):
             emit_segment_partial=self._config.emit_segment_partial,
             max_idle_ms=self._max_idle_ms,
             rescue=self._config.rescue,
+            edges=self._config.edges,
         )
 
     def warm_up(self, pcm: bytes) -> int:
