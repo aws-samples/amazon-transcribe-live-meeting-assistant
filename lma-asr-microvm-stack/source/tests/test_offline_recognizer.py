@@ -895,7 +895,11 @@ def test_left_context_is_skipped_after_a_pause() -> None:
 
 def test_left_context_falls_back_to_the_segment_alone_without_word_timings() -> None:
     backend = ScriptedOfflineBackend(
-        [OfflineResult(text="first"), OfflineResult(text="first second"), OfflineResult("second")]
+        [
+            OfflineResult(text="first", words=[WordTiming("first", 0.0, 0.1)]),
+            OfflineResult(text="first second"),
+            OfflineResult("second"),
+        ]
     )
     rec = _edge_rec(backend, [0.0] * 10 + [0.9] * 10 + [0.0] * 20 + [0.9] * 10 + [0.0])
 
@@ -913,3 +917,116 @@ def test_build_offline_config_enables_edges_unless_disabled(
     assert build_offline_model_config(model_dir="/opt/models").edges == EdgeConfig()
     monkeypatch.setenv("ASR_VAD_EDGES", "0")
     assert build_offline_model_config(model_dir="/opt/models").edges is None
+
+
+def _edge_rec_with(
+    backend: ScriptedOfflineBackend,
+    probs: Sequence[float],
+    *,
+    rescue: RescueConfig | None = None,
+    **gate: object,
+) -> SherpaOfflineRecognizer:
+    settings: dict[str, object] = {"min_speech_ms": 0, "min_silence_ms": 640, "speech_pad_ms": 0}
+    settings.update(gate)
+    return SherpaOfflineRecognizer(
+        _gate(probs, **settings),
+        backend,
+        sample_rate=SAMPLE_RATE,
+        emit_segment_partial=False,
+        rescue=rescue,
+        edges=EdgeConfig(),
+    )
+
+
+def test_left_context_spans_a_cut_in_a_long_utterance() -> None:
+    backend = ScriptedOfflineBackend(
+        [
+            OfflineResult(text="one two", words=[WordTiming("one", 0.0, 0.1)]),
+            OfflineResult(
+                text="two three",
+                words=[WordTiming("two", 0.2, 0.3), WordTiming("three", 0.7, 0.8)],
+            ),
+        ]
+    )
+    rec = _edge_rec_with(backend, [0.0] * 10 + [0.9] * 30 + [0.0], max_speech_ms=640)
+
+    events = _feed(rec, (10, 0), (30, 3000), (30, 0))
+
+    finals = [e for e in events if e.kind == "final"]
+    assert [e.text for e in finals][:2] == ["one two", "three"]
+    assert finals[1].start == pytest.approx(finals[0].end)
+    assert len(backend.calls[1]) > len(backend.calls[0])
+
+
+def test_left_context_follows_a_rescued_aside() -> None:
+    backend = ScriptedOfflineBackend(
+        [
+            OfflineResult(text="um", words=[WordTiming("um", 0.0, 0.1)]),
+            OfflineResult(
+                text="um right", words=[WordTiming("um", 0.0, 0.1), WordTiming("right", 1.0, 1.1)]
+            ),
+        ]
+    )
+    rec = _edge_rec_with(backend, [0.0] * 30 + [0.9] * 10 + [0.0], rescue=RescueConfig())
+
+    events = _feed(rec, (10, 0), (8, 3000), (12, 0), (10, 3000), (30, 0))
+
+    finals = [e for e in events if e.kind == "final"]
+    assert [e.text for e in finals] == ["um", "right"]
+    assert finals[1].start >= finals[0].end
+    assert len(backend.calls[1]) > _secs(10) * SAMPLE_RATE
+
+
+def test_edges_stop_at_the_next_onset_when_one_chunk_carries_both() -> None:
+    probs = [0.0] * 10 + [0.9] * 10 + [0.0] * 20 + [0.9] * 10 + [0.0]
+    pcm = _frames(10, 0) + _frames(10, 3000) + _frames(20, 3000) + _frames(10, 3000)
+    timed = [OfflineResult("a", [WordTiming("a", 1.0, 1.1)])] * 2
+
+    small = _edge_rec_with(ScriptedOfflineBackend(timed), probs, min_silence_ms=320)
+    stepped = _feed(small, (10, 0), (10, 3000), (20, 3000), (10, 3000), (30, 0))
+    big = _edge_rec_with(ScriptedOfflineBackend(timed), probs, min_silence_ms=320)
+    batched = big.accept_pcm(pcm) + _feed(big, (30, 0))
+
+    onset = _secs(40)
+    for events in (stepped, batched):
+        finals = [e for e in events if e.kind == "final"]
+        assert len(finals) == 2
+        assert finals[0].end <= onset + 1e-9
+        assert finals[1].start >= finals[0].end
+
+
+def test_edges_skip_a_segment_the_previous_extension_already_covered() -> None:
+    backend = ScriptedOfflineBackend([OfflineResult("a", [WordTiming("a", 0.0, 0.1)])])
+    rec = _edge_rec_with(
+        backend,
+        [0.0] * 10 + [0.9] * 10 + [0.0] * 4 + [0.9] + [0.0],
+        min_silence_ms=96,
+    )
+    rec._last_seg_end = round(_secs(30) * SAMPLE_RATE)
+
+    events = rec.accept_pcm(_frames(10, 0) + _frames(20, 3000) + _frames(30, 0))
+
+    assert [e.text for e in events if e.kind == "final"] == []
+    assert all(call for call in backend.calls)
+
+
+def test_left_context_is_not_used_by_a_backend_without_word_timings() -> None:
+    backend = ScriptedOfflineBackend([OfflineResult("one"), OfflineResult("two")])
+    rec = _edge_rec(backend, [0.0] * 10 + [0.9] * 10 + [0.0] * 20 + [0.9] * 10 + [0.0])
+
+    events = _feed(rec, (10, 0), (10, 3000), (20, 3000), (10, 3000), (30, 0))
+
+    assert [e.text for e in events if e.kind == "final"] == ["one", "two"]
+    assert len(backend.calls) == 2
+
+
+def test_edges_keep_the_buffer_bounded_over_a_long_session() -> None:
+    backend = ScriptedOfflineBackend([OfflineResult("x", [WordTiming("x", 0.0, 0.1)])] * 400)
+    rec = _edge_rec(backend, ([0.9] * 20 + [0.0] * 30) * 200)
+
+    peak = 0
+    for _ in range(200):
+        _feed(rec, (20, 3000), (30, 0))
+        peak = max(peak, len(rec._buffer))
+
+    assert peak <= SAMPLE_RATE * 8
