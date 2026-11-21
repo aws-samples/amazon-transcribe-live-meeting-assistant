@@ -211,7 +211,7 @@ class SherpaOfflineRecognizer(Recognizer):
         self._edges = edges
         self._floor_rise = (rescue or RescueConfig()).floor_rise_db_per_frame
         self._prev_seg: tuple[int, int] | None = None
-        self._timed = True
+        self._timed: bool | None = None
         self._rescue_frame = sample_rate * 20 // 1000
         self._energy_pos = 0
         self._floor_db: float | None = None
@@ -340,8 +340,8 @@ class SherpaOfflineRecognizer(Recognizer):
         decode_t = (self._buffer_base + buf_start) / self._sample_rate
 
         result = self._run_decode(segment_samples) if segment_samples else OfflineResult("")
-        if self._edges is not None and result.text.strip() and not result.words:
-            self._timed = False
+        if self._timed is None and result.text.strip():
+            self._timed = bool(result.words)
         if context_idx is not None:
             if result.words:
                 lead = self._edges.context_lead_ms / 1000 if self._edges else 0.0
