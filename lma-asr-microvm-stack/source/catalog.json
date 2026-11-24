@@ -195,6 +195,21 @@
       "notes": "English only. On clean English headset audio it was more accurate than the default bundle on both channels and within about 0.2 points of Amazon Transcribe on the microphone channel, about 1 point behind it on the meeting channel. No live preview, so a row appears when its utterance ends. It ran live at 3.0 cores, under the 4-vCPU baseline, so a MicroVM costs the baseline: about $0.50 per audio hour at us-east-1 prices. Every word labelled by Nemotron 3 Diarization, up to eight speakers per channel."
     },
     {
+      "id": "parakeet-unified-en-sortformer",
+      "name": "Parakeet Unified English 0.6B offline (int8) + Nemotron 3 Diarization (NVIDIA Open Model License + OpenMDW-1.1)",
+      "status": "experimental",
+      "modelId": "parakeet-unified-en-0.6b-int8",
+      "vadModelId": "silero-vad-v5",
+      "speakerModelId": "none",
+      "segmentationModelId": "none",
+      "diarizerModelId": "nemotron-3-diarization-int8",
+      "minSegmentMs": 2500,
+      "baselineMemoryMiB": 8192,
+      "redistributable": false,
+      "licenceSummary": "NVIDIA Open Model License (ASR, not redistributable) + OpenMDW-1.1 (diarization) + MIT (VAD)",
+      "notes": "English only, for deployments that accept the NVIDIA Open Model License; never the default. The most accurate open model measured on clean English headset audio. No live preview, so a row appears when its utterance ends. Every word labelled by Nemotron 3 Diarization, up to eight speakers per channel."
+    },
+    {
       "id": "parakeet-tdt-v3-live-sortformer",
       "name": "Parakeet TDT 0.6B v3 offline with a FastConformer live preview + Nemotron 3 Diarization (CC-BY-4.0 + OpenMDW-1.1)",
       "status": "experimental",
@@ -612,6 +627,33 @@
       "provenanceVerified": "2026-11-07",
       "requiresVad": true,
       "note": "English-only predecessor of v3; same offline (VAD-segmented) engine. The int8 export is fetched file by file from the sherpa-onnx maintainer's Hugging Face repository pinned to commit 1ab9323 (2025-08-16), so each checksum names a fixed revision; warmWav is the export's 16 kHz sample clip, used for the image's warm decode."
+    },
+    {
+      "id": "parakeet-unified-en-0.6b-int8",
+      "name": "NVIDIA Parakeet Unified English 0.6B (offline, int8, NVIDIA Open Model License)",
+      "engine": "accurate",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming.tar.bz2",
+      "sha256": "99f63605b3a85a54c250c0869670a687b7d6598a47bf2421515e1f839a76e150",
+      "archive": "tar.bz2",
+      "stripComponents": 1,
+      "files": {
+        "encoder": "encoder.int8.onnx",
+        "decoder": "decoder.int8.onnx",
+        "joiner": "joiner.int8.onnx",
+        "tokens": "tokens.txt"
+      },
+      "sampleRate": 16000,
+      "languages": [
+        "en"
+      ],
+      "license": "NVIDIA Open Model License",
+      "licenseUrl": "https://huggingface.co/nvidia/parakeet-unified-en-0.6b",
+      "sherpaOnnx": "1.13.4",
+      "onnxruntime": "1.27.0",
+      "approxDownloadMb": 478,
+      "provenanceVerified": "2026-11-24",
+      "requiresVad": true,
+      "note": "English only. NVIDIA's Parakeet Unified English 0.6B, the sherpa-onnx project's int8 non-streaming export; no full-precision export is published. Decoded by the offline engine like Parakeet TDT. Through the engine on five clean AMI headset meetings (IS1009b/c/d, TS3003b/c) it scored 6.2% word error rate overall, 5.6% on the microphone channel and 6.5% on the meeting channel, against 6.7%, 6.3% and 6.9% for full-precision Parakeet TDT 0.6B v2."
     },
     {
       "id": "qwen3-asr-0.6b-int8",

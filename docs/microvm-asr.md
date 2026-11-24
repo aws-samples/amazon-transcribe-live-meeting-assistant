@@ -395,6 +395,7 @@ image (`model.env`), so nothing has to be tuned and nothing can be mis-set.
 | `parakeet-tdt-v3-live-nemotron35-titanet-small` | Parakeet TDT 0.6B v3 (offline engine) with a punctuated Nemotron 3.5 live preview | TitaNet-small | pyannote segmentation 3.0 | 0.5, 2500 ms | CC-BY-4.0 + OpenMDW-1.1 + CC-BY-4.0 + MIT + MIT (VAD) |
 | `parakeet-tdt-v3-sortformer` | Parakeet TDT 0.6B v3 (offline engine) | Nemotron 3 Diarization (end to end) | built in | none to tune; up to 8 speakers per channel | CC-BY-4.0 + OpenMDW-1.1 + MIT (VAD) |
 | `parakeet-tdt-v2-sortformer` | Parakeet TDT 0.6B v2, full precision (offline engine, English) | Nemotron 3 Diarization (end to end) | built in | none to tune; up to 8 speakers per channel | CC-BY-4.0 + OpenMDW-1.1 + MIT (VAD) |
+| `parakeet-unified-en-sortformer` | Parakeet Unified English 0.6B, int8 (offline engine, English) | Nemotron 3 Diarization (end to end) | built in | none to tune; up to 8 speakers per channel | NVIDIA Open Model License (not redistributable) + OpenMDW-1.1 + MIT (VAD) |
 | `parakeet-tdt-v3-live-sortformer` | Parakeet TDT 0.6B v3 (offline engine) with a FastConformer live preview | Nemotron 3 Diarization | built in | none to tune; up to 8 speakers | CC-BY-4.0 + CC-BY-4.0 + OpenMDW-1.1 + MIT (VAD) |
 | `parakeet-tdt-v3-live-nemotron35-sortformer` (default) | Parakeet TDT 0.6B v3 (offline engine) with a Nemotron 3.5 live preview | Nemotron 3 Diarization | built in | none to tune; up to 8 speakers | CC-BY-4.0 + OpenMDW-1.1 + OpenMDW-1.1 + MIT (VAD) |
 | `parakeet-tdt-v3-live-kroko-sortformer` | Parakeet TDT 0.6B v3 (offline engine) with a Kroko live preview (English) | Nemotron 3 Diarization | built in | none to tune; up to 8 speakers | CC-BY-4.0 + CC-BY-SA (not redistributable) + OpenMDW-1.1 + MIT (VAD) |
@@ -420,13 +421,21 @@ catalog. The earlier
 Nemotron speech model is kept for deployments that accept the NVIDIA Open Model
 License; the catalog marks it `redistributable: false` and it is never the default.
 `parakeet-tdt-v2-sortformer` is for English-only deployments that want the most accurate
-transcript: full-precision Parakeet TDT 0.6B v2 finals with every word labelled by
+permissively licensed transcript: full-precision Parakeet TDT 0.6B v2 finals with every word labelled by
 Nemotron 3 Diarization. Live on a dev stack with three clean AMI headset meetings it scored
 5.4-6.1% word error rate on the microphone channel, against 6.2-7.2% for the default bundle
 and 5.2-5.9% for Amazon Transcribe, and 6.1-8.0% on the meeting channel, against 6.7-7.5%
 and 5.1-6.8%. It averaged 3.0 cores, under the 4-vCPU baseline, so it costs the MicroVM's
 baseline (about $0.50 per audio hour in us-east-1), where the default bundle ran at about
 6.5 cores. It has no live preview, so a row appears only when its utterance ends.
+
+`parakeet-unified-en-sortformer` is the same pairing with NVIDIA's Parakeet Unified English
+0.6B in place of v2, for English-only deployments that accept the NVIDIA Open Model
+License; the catalog marks it `redistributable: false` and it is never the default. Only
+an int8 export is published. Through the offline engine on five clean AMI headset
+meetings it scored 6.2% word error rate overall, 5.6% on the microphone channel and 6.5%
+on the meeting channel, against 6.7%, 6.3% and 6.9% for v2. Like v2 it has no live
+preview.
 
 `parakeet-tdt-v3-live-kroko-sortformer` is the default bundle with Kroko, a lighter
 English streaming model, as its live preview. On three clean AMI headset meetings the
@@ -1317,6 +1326,7 @@ complying with their licences.**
 | NVIDIA Nemotron speech streaming EN 0.6B (ASR, `nemotron-titanet-small`) | NVIDIA Open Model License, not redistributable |
 | Kroko ASR streaming zipformer, English (live preview in `parakeet-tdt-v3-live-kroko-sortformer`; ONNX export by the sherpa-onnx maintainer) | CC-BY-SA (version not stated by the publisher), not redistributable |
 | NVIDIA Parakeet TDT 0.6B v3 and v2 (ASR, offline bundles) | CC-BY-4.0 |
+| NVIDIA Parakeet Unified English 0.6B (ASR, `parakeet-unified-en-sortformer`; int8 ONNX export by the sherpa-onnx maintainer) | NVIDIA Open Model License, not redistributable |
 | Qwen3-ASR 0.6B (ASR, offline Qwen bundles; third-party ONNX export re-hosted by k2-fsa) | Apache-2.0 |
 | Cohere Transcribe 03-2026 2B (ASR, `cohere-transcribe-titanet-small`) | Apache-2.0 |
 | NVIDIA Nemotron 3 Diarization (diarization, `-sortformer` bundles; third-party ONNX export by onnx-community) | OpenMDW-1.1 |
@@ -1327,7 +1337,8 @@ complying with their licences.**
 Where a model's download ships a licence file, it is copied into the image alongside its weights, and the
 resolved licences are reported in the ASR stack's `AsrModelLicense`, `AsrLicenceSummary`
 and `AsrRedistributable` outputs. `AsrRedistributable` is `false` only for
-`nemotron-titanet-small`. CC-BY-4.0 requires attribution, which
+`nemotron-titanet-small`, `parakeet-tdt-v3-live-kroko-sortformer` and
+`parakeet-unified-en-sortformer`. CC-BY-4.0 requires attribution, which
 `THIRD-PARTY-LICENSES.txt` carries.
 
 Every checksum in `catalog.json` was verified by downloading the artifact and hashing it.
