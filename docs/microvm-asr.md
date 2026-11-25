@@ -421,22 +421,26 @@ catalog. The earlier
 Nemotron speech model is kept for deployments that accept the NVIDIA Open Model
 License; the catalog marks it `redistributable: false` and it is never the default.
 `parakeet-tdt-v2-sortformer` is for English-only deployments that want the most accurate
-permissively licensed transcript: full-precision Parakeet TDT 0.6B v2 finals with every word labelled by
-Nemotron 3 Diarization. Live on a dev stack with three clean AMI headset meetings it scored
+permissively licensed transcript: full-precision Parakeet TDT 0.6B v2 finals with every
+word labelled by Nemotron 3 Diarization. Live on a dev stack with three clean AMI headset meetings it scored
 5.4-6.1% word error rate on the microphone channel, against 6.2-7.2% for the default bundle
 and 5.2-5.9% for Amazon Transcribe, and 6.1-8.0% on the meeting channel, against 6.7-7.5%
-and 5.1-6.8%. It averaged 3.0 cores, under the 4-vCPU baseline, so it costs the MicroVM's
-baseline (about $0.50 per audio hour in us-east-1), where the default bundle ran at about
-6.5 cores. It has no live preview, so a row appears only when its utterance ends.
+and 5.1-6.8%. In those three runs it averaged 3.0 cores, under the 4-vCPU baseline, so it
+cost the MicroVM's baseline (about $0.50 per audio hour in us-east-1), where the default
+bundle ran at about 6.5 cores. In a later five-meeting run, one meeting settled at about 6
+cores instead, about $0.68 per audio hour: core use varies from run to run on every
+bundle, for reasons not yet understood. It has no live preview, so a row appears only
+when its utterance ends.
 
 `parakeet-unified-en-sortformer` is the same pairing with NVIDIA's Parakeet Unified English
 0.6B in place of v2, for English-only deployments that accept the NVIDIA Open Model
-License; the catalog marks it `redistributable: false` and it is never the default. Only
-an int8 export is published. Live on a dev stack with five clean AMI headset meetings it
+License; the catalog marks it `redistributable: false` and it is never the default. The
+sherpa-onnx project publishes only an int8 export. Live on a dev stack with five clean AMI headset meetings it
 matched Amazon Transcribe: 6.1% word error rate overall, 5.8% on the microphone channel
 and 6.3% on the meeting channel, against 6.1%, 5.9% and 6.3% for Transcribe and 6.6%,
-6.3% and 6.7% for v2. A MicroVM ran at 3 to 6 cores with about 1.6 GB resident, so it
-cost $0.50 to $0.71 per audio hour. Like v2 it has no live preview.
+6.3% and 6.7% for v2. Each run's MicroVM settled at either about 3 cores ($0.50 per audio
+hour) or about 6 cores ($0.71), with about 1.6 GB resident; four of the five ran at 6
+cores, above Transcribe's $0.60. Like v2 it has no live preview.
 
 `parakeet-tdt-v3-live-kroko-sortformer` is the default bundle with Kroko, a lighter
 English streaming model, as its live preview. On three clean AMI headset meetings the
