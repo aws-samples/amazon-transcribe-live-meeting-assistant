@@ -346,8 +346,8 @@ need them.
 when the image's `/ready` hook first answers 200, and Lambda prefetches on later
 launches the memory pages that the `/validate` hook touches. The hook therefore
 answers 503 until two things have run in the ASR server. The first is a warm-up
-decode: about 20.6 s of audio (the VAD's 20 s longest segment plus its padding) is
-handed to every model the engine holds. For the offline model it goes straight to the
+decode: about 20.6 s of audio (the VAD's 20 s longest segment plus its padding, which
+is also the most the offline engine decodes at once) is handed to every model the engine holds. For the offline model it goes straight to the
 decoder as one utterance rather than through the VAD, so the encoder runs and its
 buffers for the longest utterance are allocated even when the warm-up audio would not
 pass as speech. The audio is the bundle's sample clip (`test_wavs/warm.wav`) repeated
@@ -536,15 +536,22 @@ The span the detector marks is a starting point, not the exact utterance: a soft
 spoken first or last word often sits just outside it. Before decoding, the engine widens
 each utterance over 20 ms frames that stand 15 dB above the channel's floor (and above
 -55 dBFS), reaching up to 1 s past either edge across quiet gaps of up to 300 ms, then
-adds 150 ms. It only uses audio that has already arrived, so no row appears later, and an
-utterance never overlaps the one before it. An utterance that starts within 0.5 s of the
-previous one's end, typically the second half of a long monologue cut at a pause, is
-decoded together with up to 5 s of the audio before it, so the words on each side of the
-cut are recognised in context; only the words timed inside the utterance are kept. On five
-clean AMI headset meetings this cut Parakeet v2's word error rate from 7.2% to 6.7%, and on
-the microphone channel from 7.4% to 6.3%, and a live run on a dev stack measured 6.6%
-overall. Set `ASR_VAD_EDGES=0` in the image's environment
-to turn it off.
+adds 150 ms. It uses only audio that has already arrived and stops at the next
+utterance's onset, so no row waits for more audio than before, and an utterance never
+overlaps the one before it. An utterance that starts within 0.5 s of the previous one's
+end, typically the second half of a long monologue cut at a pause, is decoded together
+with up to 5 s of the audio before it, so the words on each side of the cut are
+recognised in context; only the words timed inside the utterance are kept. Each decode
+stays within the 20.6 s the image warms up for. Left context needs word timings, so the
+Qwen3-ASR and Cohere Transcribe bundles get the wider edges but not the context.
+
+On five clean AMI headset meetings, the same meetings its thresholds were chosen on, this
+cut Parakeet v2's word error rate from 7.2% to 6.7% (microphone channel 7.4% to 6.2%) and
+Parakeet v3's, the default bundle's final pass, from 8.1% to 7.2% (8.2% to 6.4%). A live
+run of v2 on a dev stack measured 6.6%. On one meeting the engine decoded 8% more audio on
+the microphone channel and 15% more on the meeting channel, which took 17% more decode
+time there, about 0.015 cores on average. Set `ASR_VAD_EDGES=0` in the image's
+environment to turn it off.
 
 **Two-pass bundles.** `parakeet-tdt-v3-live-titanet-small` and
 `parakeet-tdt-v3-live-nemotron35-titanet-small` pair Parakeet with a streaming model that
