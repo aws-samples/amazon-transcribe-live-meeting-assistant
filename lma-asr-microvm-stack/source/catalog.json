@@ -207,7 +207,7 @@
       "baselineMemoryMiB": 8192,
       "redistributable": false,
       "licenceSummary": "NVIDIA Open Model License (ASR, not redistributable) + OpenMDW-1.1 (diarization) + MIT (VAD)",
-      "notes": "English only, for deployments that accept the NVIDIA Open Model License; never the default. The most accurate open model measured on clean English headset audio. No live preview, so a row appears when its utterance ends. Every word labelled by Nemotron 3 Diarization, up to eight speakers per channel."
+      "notes": "English only, for deployments that accept the NVIDIA Open Model License; never the default. On clean English headset audio it matched Amazon Transcribe's word error rate, the only open model measured here to do so. No live preview, so a row appears when its utterance ends. A MicroVM ran at 3 to 6 cores, about $0.50 to $0.71 per audio hour at us-east-1 prices. Every word labelled by Nemotron 3 Diarization, up to eight speakers per channel."
     },
     {
       "id": "parakeet-tdt-v3-live-sortformer",
@@ -653,7 +653,7 @@
       "approxDownloadMb": 478,
       "provenanceVerified": "2026-11-24",
       "requiresVad": true,
-      "note": "English only. NVIDIA's Parakeet Unified English 0.6B, the sherpa-onnx project's int8 non-streaming export; no full-precision export is published. Decoded by the offline engine like Parakeet TDT. Through the engine on five clean AMI headset meetings (IS1009b/c/d, TS3003b/c) it scored 6.2% word error rate overall, 5.6% on the microphone channel and 6.5% on the meeting channel, against 6.7%, 6.3% and 6.9% for full-precision Parakeet TDT 0.6B v2."
+      "note": "English only. NVIDIA's Parakeet Unified English 0.6B, the sherpa-onnx project's int8 non-streaming export; no full-precision export is published. Decoded by the offline engine like Parakeet TDT. In parakeet-unified-en-sortformer, live on a dev stack on 2026-11-25 with five clean AMI headset meetings (IS1009b/c/d, TS3003b/c, close-talk, no crosstalk), it scored 4.2-6.5% word error rate on the microphone channel and 5.4-7.1% on the meeting channel, 6.1% overall, against 5.2-6.9%, 5.1-7.9% and 6.1% for Amazon Transcribe and 6.6% overall for full-precision Parakeet TDT 0.6B v2. The MicroVM ran at 2.9-6.0 cores with about 1.6 GB resident."
     },
     {
       "id": "qwen3-asr-0.6b-int8",

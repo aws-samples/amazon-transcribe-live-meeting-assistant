@@ -432,10 +432,11 @@ baseline (about $0.50 per audio hour in us-east-1), where the default bundle ran
 `parakeet-unified-en-sortformer` is the same pairing with NVIDIA's Parakeet Unified English
 0.6B in place of v2, for English-only deployments that accept the NVIDIA Open Model
 License; the catalog marks it `redistributable: false` and it is never the default. Only
-an int8 export is published. Through the offline engine on five clean AMI headset
-meetings it scored 6.2% word error rate overall, 5.6% on the microphone channel and 6.5%
-on the meeting channel, against 6.7%, 6.3% and 6.9% for v2. Like v2 it has no live
-preview.
+an int8 export is published. Live on a dev stack with five clean AMI headset meetings it
+matched Amazon Transcribe: 6.1% word error rate overall, 5.8% on the microphone channel
+and 6.3% on the meeting channel, against 6.1%, 5.9% and 6.3% for Transcribe and 6.6%,
+6.3% and 6.7% for v2. A MicroVM ran at 3 to 6 cores with about 1.6 GB resident, so it
+cost $0.50 to $0.71 per audio hour. Like v2 it has no live preview.
 
 `parakeet-tdt-v3-live-kroko-sortformer` is the default bundle with Kroko, a lighter
 English streaming model, as its live preview. On three clean AMI headset meetings the
