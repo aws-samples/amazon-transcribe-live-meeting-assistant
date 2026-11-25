@@ -273,3 +273,47 @@ def test_later_offline_finals_are_renumbered_after_a_finalized_preview() -> None
 
     assert [(e.kind, e.segment, e.text) for e in closed] == [("final", 0, "uh")]
     assert [(e.kind, e.segment, e.text) for e in later] == [("final", 1, "Real words.")]
+
+
+def test_offline_finals_with_edges_and_left_context_replace_the_previews() -> None:
+    from asr_server.offline_recognizer import EdgeConfig, OfflineResult, SherpaOfflineRecognizer
+    from asr_server.recognizer import WordTiming
+
+    from tests.test_offline_recognizer import ScriptedOfflineBackend, _gate
+
+    backend = ScriptedOfflineBackend(
+        [
+            OfflineResult("one two", [WordTiming("one", 0.0, 0.1), WordTiming("two", 0.3, 0.4)]),
+            OfflineResult(
+                "two three", [WordTiming("two", 0.3, 0.4), WordTiming("three", 1.0, 1.1)]
+            ),
+        ]
+    )
+    authority = SherpaOfflineRecognizer(
+        _gate(
+            [0.0] * 10 + [0.9] * 40 + [0.0],
+            min_speech_ms=0,
+            min_silence_ms=640,
+            speech_pad_ms=0,
+            max_speech_ms=640,
+        ),
+        backend,
+        sample_rate=RATE,
+        emit_segment_partial=False,
+        rescue=None,
+        edges=EdgeConfig(),
+    )
+    factory = PreviewFactory(
+        [[[_partial(0, "one", 0.0, 0.3)]], [[_partial(0, "three", 0.0, 0.3)]]]
+    )
+    rec = TwoPassRecognizer(authority, factory, sample_rate=RATE)
+
+    events: list[Event] = []
+    for fill in (0, 30, 30, 30, 30, 0, 0, 0, 0):
+        events += rec.accept_pcm(bytes([0, fill]) * (CHUNK // 2))
+    events += rec.flush()
+
+    finals = [e for e in events if e.kind == "final"]
+    assert [e.text for e in finals] == ["one two", "three"]
+    assert [e.segment for e in finals] == [0, 1]
+    assert finals[1].start >= finals[0].end

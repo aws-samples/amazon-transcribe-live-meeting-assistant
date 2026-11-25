@@ -313,7 +313,8 @@ class SherpaOfflineRecognizer(Recognizer):
                     self._last_seg_end = max(self._last_seg_end, round(ve.t * self._sample_rate))
                 else:
                     onsets = [e.t for e in vad_events[i + 1 :] if e.kind == "speech_start"]
-                    limit = round(onsets[0] * self._sample_rate) if onsets else None
+                    onset = onsets[0] if onsets else self._vad.pending_onset()
+                    limit = None if onset is None else round(onset * self._sample_rate)
                     events.extend(self._decode_segment(self._seg_start_t, ve.t, limit=limit))
                 self._seg_start_t = None
         return events
@@ -327,12 +328,17 @@ class SherpaOfflineRecognizer(Recognizer):
         context_idx = None
         if self._edges is not None:
             end_idx = min(end_idx, self._total_samples)
+            budget = self._edges.max_decode_ms * self._sample_rate // 1000
+            span = (start_idx, end_idx)
             start_idx, end_idx = self._extend_edges(start_idx, end_idx, limit)
+            if end_idx - start_idx > budget:
+                start_idx = max(start_idx, min(span[0], end_idx))
+                end_idx = min(end_idx, start_idx + budget)
             self._last_seg_end = max(self._last_seg_end, end_idx)
             if end_idx <= start_idx:
                 return []
             start_t, end_t = start_idx / self._sample_rate, end_idx / self._sample_rate
-            context_idx = self._context_start(start_idx) if self._timed else None
+            context_idx = self._context_start(start_idx, end_idx) if self._timed else None
         decode_idx = start_idx if context_idx is None else context_idx
         buf_start = max(0, decode_idx - self._buffer_base)
         buf_end = min(len(self._buffer), max(buf_start, end_idx - self._buffer_base))
@@ -343,9 +349,8 @@ class SherpaOfflineRecognizer(Recognizer):
         if self._timed is None and result.text.strip():
             self._timed = bool(result.words)
         if context_idx is not None:
-            if result.words:
-                lead = self._edges.context_lead_ms / 1000 if self._edges else 0.0
-                cut = start_t - decode_t - lead
+            if result.words and self._edges is not None:
+                cut = start_t - decode_t - self._edges.context_lead_ms / 1000
                 own_s = start_t - decode_t
                 kept = [
                     WordTiming(w=wt.w, s=max(wt.s, own_s), e=max(wt.e, own_s))
@@ -455,14 +460,15 @@ class SherpaOfflineRecognizer(Recognizer):
         end = max(start, min(end, upper))
         return start, end
 
-    def _context_start(self, start: int) -> int | None:
+    def _context_start(self, start: int, end: int) -> int | None:
         cfg = self._edges
         if cfg is None or self._prev_seg is None or cfg.context_ms <= 0:
             return None
         prev_start, prev_end = self._prev_seg
         if start - prev_end > cfg.context_gap_ms * self._sample_rate // 1000:
             return None
-        context = cfg.context_ms * self._sample_rate // 1000
+        budget = cfg.max_decode_ms * self._sample_rate // 1000 - (end - start)
+        context = min(cfg.context_ms * self._sample_rate // 1000, budget)
         lo = max(prev_start, start - context, self._buffer_base)
         return lo if lo < start else None
 
@@ -476,6 +482,8 @@ class SherpaOfflineRecognizer(Recognizer):
             stop = min(stop, round(self._seg_start_t * self._sample_rate))
         self._energy_pos = max(self._energy_pos, self._last_seg_end, self._buffer_base)
         events: list[Event] = []
+        hangover = cfg.hangover_ms * self._sample_rate // 1000 if cfg else 0
+        max_len = cfg.max_ms * self._sample_rate // 1000 if cfg else 0
         while self._energy_pos + frame <= stop:
             level = self._frame_level(self._energy_pos)
             floor = level if self._floor_db is None else self._floor_db
@@ -485,8 +493,6 @@ class SherpaOfflineRecognizer(Recognizer):
                 self._energy_pos = end
                 continue
             trigger = max(floor + cfg.rise_db, cfg.min_trigger_db)
-            hangover = cfg.hangover_ms * self._sample_rate // 1000
-            max_len = cfg.max_ms * self._sample_rate // 1000
             if level >= trigger:
                 if self._cand_start is None:
                     self._cand_start = self._energy_pos
@@ -551,8 +557,8 @@ class RescueConfig:
 
 @dataclass
 class EdgeConfig:
-    """Widen each segment over speech-level audio at its edges and decode it after the
-    end of the segment just before it."""
+    """Widen each segment over speech-level audio at its edges and decode it with left
+    context from the segment just before it, within the warm-up decode length."""
 
     rise_db: float = 15.0
     min_trigger_db: float = -55.0
@@ -562,6 +568,7 @@ class EdgeConfig:
     context_ms: int = 5000
     context_gap_ms: int = 500
     context_lead_ms: int = 80
+    max_decode_ms: int = 20600
 
 
 @dataclass

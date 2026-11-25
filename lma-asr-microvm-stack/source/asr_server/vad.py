@@ -237,6 +237,11 @@ class VadGate:
         """Whether a speech segment is currently open."""
         return self._triggered
 
+    def pending_onset(self) -> float | None:
+        if self._triggered or self._candidate_start_t is None:
+            return None
+        return max(0.0, self._candidate_start_t - self._speech_pad_s)
+
     def accept_pcm(self, pcm: bytes) -> list[VadEvent]:
         """Feed one chunk of 16 kHz/16-bit/mono/LE PCM, return any new events.
 

@@ -1007,7 +1007,7 @@ def test_edges_skip_a_segment_the_previous_extension_already_covered() -> None:
     events = rec.accept_pcm(_frames(10, 0) + _frames(20, 3000) + _frames(30, 0))
 
     assert [e.text for e in events if e.kind == "final"] == []
-    assert all(call for call in backend.calls)
+    assert backend.calls == []
 
 
 def test_left_context_is_not_used_by_a_backend_without_word_timings() -> None:
@@ -1030,3 +1030,56 @@ def test_edges_keep_the_buffer_bounded_over_a_long_session() -> None:
         peak = max(peak, len(rec._buffer))
 
     assert peak <= SAMPLE_RATE * 8
+
+
+def test_edges_stop_at_an_onset_the_vad_has_not_confirmed_yet() -> None:
+    backend = ScriptedOfflineBackend(
+        [
+            OfflineResult("a", [WordTiming("a", 0.0, 0.1)]),
+            OfflineResult("b", [WordTiming("b", 1.0, 1.1)]),
+        ]
+    )
+    rec = _edge_rec_with(
+        backend,
+        [0.0] * 10 + [0.9] * 10 + [0.0] * 11 + [0.9] * 10 + [0.0],
+        min_speech_ms=96,
+        min_silence_ms=320,
+    )
+
+    pcm = _frames(10, 0) + _frames(10, 3000) + _frames(11, 3000) + _frames(2, 3000)
+    events = rec.accept_pcm(pcm)
+    events += _feed(rec, (8, 3000), (30, 0))
+
+    finals = [e for e in events if e.kind == "final"]
+    assert len(finals) == 2
+    assert finals[0].end <= _secs(31) + 1e-9
+    assert finals[1].start >= finals[0].end
+
+
+def test_edges_and_left_context_never_decode_more_than_the_warm_up_length() -> None:
+    backend = ScriptedOfflineBackend([OfflineResult("a", [WordTiming("a", 0.0, 0.1)])] * 20)
+    rec = SherpaOfflineRecognizer(
+        _gate(
+            [0.0] * 10 + [0.9] * 60 + [0.0],
+            min_speech_ms=0,
+            min_silence_ms=640,
+            speech_pad_ms=0,
+            max_speech_ms=640,
+        ),
+        backend,
+        sample_rate=SAMPLE_RATE,
+        emit_segment_partial=False,
+        rescue=None,
+        edges=EdgeConfig(max_decode_ms=800),
+    )
+
+    _feed(rec, (10, 3000), (60, 3000), (30, 0))
+
+    assert len(backend.calls) > 1
+    assert max(len(call) for call in backend.calls) <= SAMPLE_RATE * 800 // 1000
+
+
+def test_the_decode_cap_matches_the_warm_up_decode_length() -> None:
+    from asr_server.warmup import WARM_DECODE_SECONDS
+
+    assert EdgeConfig().max_decode_ms == round(WARM_DECODE_SECONDS * 1000)
