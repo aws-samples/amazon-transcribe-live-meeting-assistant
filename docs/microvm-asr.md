@@ -542,7 +542,7 @@ previous one's end, typically the second half of a long monologue cut at a pause
 decoded together with up to 5 s of the audio before it, so the words on each side of the
 cut are recognised in context; only the words timed inside the utterance are kept. On five
 clean AMI headset meetings this cut Parakeet v2's word error rate from 7.2% to 6.7%, and on
-the microphone channel from 7.4% to 6.3%, and a live run on a dev stack measured 6.7%
+the microphone channel from 7.4% to 6.3%, and a live run on a dev stack measured 6.6%
 overall. Set `ASR_VAD_EDGES=0` in the image's environment
 to turn it off.
 
