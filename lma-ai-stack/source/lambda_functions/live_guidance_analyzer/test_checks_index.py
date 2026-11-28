@@ -576,6 +576,56 @@ def test_an_agent_assist_function_that_does_not_research_pauses_the_candidates(w
     assert "checks" not in schema["properties"] and len(state["requests"]) == 1
 
 
+def _with_playbook(checks_named, assertiveness):
+    return {
+        **RECORDED["meeting"],
+        "Playbook": {
+            "SkillId": "skill-1",
+            "Name": "customer-discovery",
+            "Guidance": {"Checks": checks_named, "Assertiveness": assertiveness},
+        },
+    }
+
+
+def test_a_playbook_runs_only_the_checks_it_names_at_its_assertiveness(world):
+    state = world(
+        meeting=_with_playbook(["fact_check", "ask_question"], "quiet"),
+        answers=[with_checks(PRICE, HOURS)],
+        research=[{"ok": True, "findings": [contradicted(confidence=0.8)], "sources": SOURCES}],
+    )
+    automatic()
+    (call,) = state["bedrock"].calls
+    schema = call["toolConfig"]["tools"][0]["toolSpec"]["inputSchema"]["json"]
+    # Lookups are on for the deployment but not named by the playbook.
+    assert schema["properties"]["checks"]["items"]["properties"]["kind"]["enum"] == ["fact_check"]
+    ((request, _),) = state["requests"]
+    assert [c["kind"] for c in request["candidates"]] == ["fact_check"]
+    # Quiet is 0.85: a finding at 0.8 is recorded, not published.
+    assert (
+        facts(state) == []
+        and checked(state)["fact_check:claim:renewal-price"]["verdict"] == "contradicted"
+    )
+
+
+def test_a_playbook_without_research_checks_asks_for_no_candidates(world):
+    state = world(
+        meeting=_with_playbook(["ask_question"], "balanced"), answers=[with_checks(PRICE)]
+    )
+    automatic()
+    schema = state["bedrock"].calls[0]["toolConfig"]["tools"][0]["toolSpec"]["inputSchema"]["json"]
+    assert "checks" not in schema["properties"] and state["requests"] == []
+
+
+def test_the_end_run_follows_the_meetings_playbook(world):
+    state = world(
+        meeting=_with_playbook(["ask_question"], "balanced"), answers=[with_checks(PRICE)]
+    )
+    state["dynamo"].meeting["Status"] = "ENDED"
+    result = index.handler({"CallId": CALL_ID, "Trigger": "meeting-ended"}, None)
+    assert result == {"ran": False, "reason": "fact checks and lookups are off"}
+    assert state["bedrock"].calls == []
+
+
 def test_fact_checks_share_the_cap_on_guidance_per_ten_minutes(world):
     guidance = [
         {

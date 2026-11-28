@@ -405,10 +405,13 @@ def meeting_settings(meeting: Mapping[str, Any]) -> pure.Settings:
     docs/meeting-playbooks.md). Without one, the deployment's settings.
     """
     raw = read_setting(MEETING_ASSIST.name, "guidance", default={})
-    raw, types = playbook_rules.effective_guidance_settings(
-        raw if isinstance(raw, Mapping) else {}, meeting
-    )
-    return dataclasses.replace(pure.Settings.from_raw(raw), playbook_types=tuple(types or ()))
+    raw = raw if isinstance(raw, Mapping) else {}
+    effective, types = playbook_rules.effective_guidance_settings(raw, meeting)
+    if types and effective.get("confidenceThreshold") != raw.get("confidenceThreshold"):
+        # The playbook's assertiveness is the meeting's: a fact check or lookup
+        # is published at its threshold too, as the other guidance is.
+        effective = {**effective, "researchConfidenceThreshold": effective["confidenceThreshold"]}
+    return dataclasses.replace(pure.Settings.from_raw(effective), playbook_types=tuple(types or ()))
 
 
 # ── the state row ────────────────────────────────────────────────────────────
@@ -1444,8 +1447,9 @@ def end_run(call_id: str, until: float) -> Dict[str, Any]:
     last run is. Nothing happens for a meeting with live guidance off, fact
     checks and lookups off, or nothing waiting.
     """
-    settings = load_settings()
     meeting = read_meeting(call_id)
+    # The meeting's settings, as its playbook changes them (meeting_settings).
+    settings = meeting_settings(meeting) if meeting else load_settings()
     reason = why_not(meeting, settings, allow_ended=True)
     if reason or meeting is None:
         return {"ran": False, "reason": reason}
