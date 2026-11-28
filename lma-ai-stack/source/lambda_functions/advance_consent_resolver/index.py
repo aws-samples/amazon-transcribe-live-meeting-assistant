@@ -1117,9 +1117,7 @@ def ask_to_be_added_to_meeting(caller: Mapping[str, Any], data: Mapping[str, Any
     name = consent.clip(data.get("Name"), advance.MAX_NAME_LENGTH) or ""
     name = re.sub(r"[\r\n<>]", " ", name).strip()
     now = time.time()
-    # Kept under the person's address too, so erasing what is kept for them finds it.
     pointer = administration.request_pointer(email, key, int(now) + REQUEST_SECONDS)
-    _table().put_item(Item=pointer)
     try:
         _table().put_item(
             Item={
@@ -1135,6 +1133,12 @@ def ask_to_be_added_to_meeting(caller: Mapping[str, Any], data: Mapping[str, Any
     except ClientError as error:
         if error.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
             return {"Requested": True, "Listed": False}
+        raise
+    try:
+        # Kept under the person's address too, so erasing what is kept for them finds it.
+        _table().put_item(Item=pointer)
+    except ClientError:
+        _table().delete_item(Key={"PK": key, "SK": email})
         raise
     if not _reserve_ask(caller["username"], now):
         _forget_request_rows(key, email, pointer)

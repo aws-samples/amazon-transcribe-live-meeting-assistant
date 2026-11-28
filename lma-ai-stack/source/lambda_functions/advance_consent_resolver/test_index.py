@@ -671,7 +671,7 @@ def test_a_link_to_no_meeting_is_answered_as_one_the_caller_is_not_listed_on(aws
     # Counted the same, so the next request is refused either way.
     with pytest.raises(index.BadRequest, match="at most 1"):
         call("askToBeAddedToMeeting", BO, {"input": {"CallId": CALL_ID}})
-    # A refused request leaves nothing under the address.
+    # The refused request leaves no pointer of its own; the earlier request's remains.
     assert request_pointers(aws, BO) == ["pmr#c#no such meeting"]
 
 

@@ -1702,17 +1702,18 @@ live).
 **Delete all for this person** (and deleting a user with the records ticked)
 also removes the names the person's account goes by in meetings, with their
 search entries (only those kept for the deleted account, for a deletion), and
-their requests to be added to meetings' participant lists, including one kept
-on a Virtual Participant's row; the audit entry records `NamesRemoved` and
-`RequestsRemoved`. A request made before an update that brings this in has no
+their requests to be added to meetings' participant lists; the audit entry
+records `NamesRemoved` and `RequestsRemoved`. **Delete all for this person**
+also removes a request kept on a Virtual Participant's row; after a user
+deletion, one kept there goes with the row when it expires. A request made before an update that brings this in has no
 pointer under the address and expires after its 30 days. Deleting a user in User Management with **Also
 permanently delete their consent records** ticked does the same for the
 consents that account gave, after the account is deleted, with the audit
 entry's reason `account_deleted`. When the account's sub and address cannot be
-read before it is deleted, or its consents cannot be withdrawn or erased
-afterwards, the deletion reports that the account was deleted but its consent
-records could not be processed, to be withdrawn or erased on the **All
-consents** view.
+read, nothing is deleted and the deletion can be tried again. When its consents
+cannot be withdrawn or erased after the account is deleted, the deletion
+reports that the account was deleted but its consent records could not be
+processed, to be withdrawn or erased on the **All consents** view.
 
 One deletion removes at most 1,000 consent records. **Delete all for this
 person** for an address with more removes the newest 1,000; its audit entry's

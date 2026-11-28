@@ -605,6 +605,12 @@ def delete_user(event, args):
         )
 
     sub, email, readable = _sub_and_email_of(username)
+    if not readable:
+        # Consents and names are kept under the address, for the account's sub;
+        # without them nothing of the account's could be withdrawn or removed, so
+        # nothing is deleted and the deletion can be repeated in full.
+        logger.warning("A user to delete could not be read; nothing was deleted")
+        raise ValidationError(NOT_READ_FIRST)
     logger.info("Deleting user %s (role=%s)", username, target_role)
     try:
         cognito.admin_delete_user(UserPoolId=USER_POOL_ID, Username=username)
@@ -612,11 +618,6 @@ def delete_user(event, args):
         raise ValidationError(f"User {username} not found") from exc
 
     _delete_notification_preferences(username)
-    if not readable:
-        # Consents and names are kept under the address, for the account's sub;
-        # without them nothing of the account's can be withdrawn or removed.
-        logger.warning("A user was deleted whose sub and email could not be read first")
-        raise ValidationError(f"{CONSENTS_NOT_PROCESSED} ({NOT_READ_FIRST}); {CONSENTS_RETRY}")
     _delete_last_sign_in(sub)
     _delete_account_names(email, sub)
     if not erase_consents:
@@ -633,7 +634,7 @@ CONSENTS_NOT_PROCESSED = (
     "The user's account was deleted, but their consent records could not be processed"
 )
 CONSENTS_RETRY = "withdraw or erase them on My consents › All consents (admin)"
-NOT_READ_FIRST = "the account could not be read before it was deleted"
+NOT_READ_FIRST = "The user's account could not be read, so nothing was deleted; try again"
 
 #: The most erasures one account deletion runs, each removing up to MAX_ERASED consents.
 MAX_ERASURE_ROUNDS = 5

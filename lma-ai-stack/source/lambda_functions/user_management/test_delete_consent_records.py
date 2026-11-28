@@ -8,8 +8,7 @@ before. Ticked, they are erased by lma_consent.administration.erase: only those
 that account gave (its sub), with the withdrawal passed to the meetings in
 progress that counted them, and a failure is reported as such, since the
 account is already gone. An account whose sub and address cannot be read
-before it is deleted is reported the same way: its consents were not
-processed.
+is not deleted, so the deletion can be repeated in full.
 """
 
 from __future__ import annotations
@@ -156,7 +155,7 @@ def test_a_round_that_fails_after_one_that_erased_says_how_many_were_erased(
 
 
 @pytest.mark.parametrize("erase", [False, True])
-def test_an_account_that_cannot_be_read_first_is_not_reported_as_a_plain_success(
+def test_an_account_that_cannot_be_read_first_is_not_deleted(
     aws, calls, monkeypatch, erase
 ) -> None:
     reads = []
@@ -170,9 +169,9 @@ def test_an_account_that_cannot_be_read_first_is_not_reported_as_a_plain_success
 
     monkeypatch.setattr(aws.cognito, "admin_get_user", flaky)
     monkeypatch.setattr(index.time, "sleep", lambda _s: None)
-    with pytest.raises(Exception, match="account was deleted, but their consent records could"):
+    with pytest.raises(Exception, match="could not be read, so nothing was deleted"):
         delete(deleteConsentRecords=erase)
-    assert USER not in aws.cognito.users
+    assert USER in aws.cognito.users
     assert reads.count(USER) == 2
     assert calls["erase"] == [] and calls["withdraw"] == []
 
