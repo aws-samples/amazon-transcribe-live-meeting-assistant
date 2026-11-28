@@ -451,8 +451,10 @@ Resources:
                 Action:
                   - "appsync:GraphQL"
                 # On this deployment's own GraphQL API. lma-main.yaml always
-                # supplies its id; a standalone deployment of this template
-                # without one names the fields on any API in the account.
+                # supplies its id. A standalone deployment of this template
+                # without one names the fields on the account's APIs rather
+                # than leaving them out, as the troubleshooting agent's grant
+                # does, because the assistant cannot answer without them.
                 Resource:
                   - !Sub
                     - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Mutation/fields/addChatToken"

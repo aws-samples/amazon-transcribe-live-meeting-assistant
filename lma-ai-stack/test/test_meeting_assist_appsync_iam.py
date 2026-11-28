@@ -98,7 +98,7 @@ def test_every_graphql_resource_is_a_field_of_the_stacks_own_api(template):
     assert len(fields) == len(set(fields))
 
 
-def test_no_graphql_resource_names_every_api(template):
+def test_no_graphql_resource_is_the_unparameterised_form(template):
     for resource in _graphql_resources(template):
         assert "apis/*" not in yaml.safe_dump(resource), resource
 
