@@ -13822,9 +13822,10 @@ Resources:
             #     from S3 presigned URLs on the deployment's regional endpoint,
             #     virtual-hosted (<bucket>.s3.<region>.<suffix>) or path-style
             #     (s3.<region>.<suffix>); data: and blob: cover locally built
-            #     images and object URLs. Recording links are signed by
-            #     participant_meeting_resolver (getMeetingRecordingLinks and
-            #     getParticipantMeetingRecordings) on the regional endpoint.
+            #     images and object URLs. The UI builds playback URLs in
+            #     src/components/common/generate-s3-presigned-url.js with a
+            #     literal amazonaws.com, so playback in another partition needs
+            #     that file changed too.
             #   - font-src 'self' data:: no external fonts; Cloudscape uses
             #     system font stacks.
             #   - worker-src 'self' blob:: the audio worklet and the workers
