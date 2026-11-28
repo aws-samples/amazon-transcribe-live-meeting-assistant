@@ -607,6 +607,19 @@ def test_a_playbook_runs_only_the_checks_it_names_at_its_assertiveness(world):
     )
 
 
+def test_a_playbooks_assertiveness_sets_the_research_threshold_even_when_it_equals_the_runs(world):
+    # The deployment's run threshold is already balanced's 0.75; its research
+    # threshold is 0.9. The balanced playbook publishes at 0.75.
+    state = world(
+        meeting=_with_playbook(["fact_check"], "balanced"),
+        settings={"confidenceThreshold": 0.75, "researchConfidenceThreshold": 0.9},
+        answers=[with_checks(PRICE)],
+        research=[{"ok": True, "findings": [contradicted(confidence=0.8)], "sources": SOURCES}],
+    )
+    automatic()
+    assert len(facts(state)) == 1
+
+
 def test_a_playbook_without_research_checks_asks_for_no_candidates(world):
     state = world(
         meeting=_with_playbook(["ask_question"], "balanced"), answers=[with_checks(PRICE)]
