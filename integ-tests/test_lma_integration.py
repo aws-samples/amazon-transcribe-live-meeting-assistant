@@ -408,8 +408,9 @@ def test_the_assistant_reads_chat_attachments_up_to_the_meetings_cap(client: LMA
         answer = invoke_assistant(probe.session, client.stack_name, question, call_id=probe.call_id)
         assert not answer["function_error"], answer
         assert codeword in answer["message"], (
-            f"the answer did not use the attachment's content: {answer['message']!r}; check the "
-            "assistant's log for 'Read chat attachment tool'"
+            f"the answer did not use the attachment's content: {answer['message']!r}; check that "
+            "Meeting Assistant > Chat attachment reads per meeting is not 0 in the active profile, "
+            "and the assistant's log for 'Read chat attachment tool'"
         )
         assert reads() >= 1, (
             "the read was not counted on the meeting record; check the meeting assistant role's "

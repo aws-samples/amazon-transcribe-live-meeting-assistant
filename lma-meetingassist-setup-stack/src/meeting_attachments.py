@@ -134,8 +134,9 @@ def quoted(text: str) -> str:
     A character is replaced when its compatibility form (NFKC) holds either
     sign, so the fullwidth and small forms are too; everything else is kept as
     it is. The content of a quoted block can then hold no tag, its own closing
-    tag included, in any spelling. The meeting chat is cleaned the same way
-    before it reaches a prompt (fetch_transcript).
+    tag included, in any spelling. (fetch_transcript writes the ASCII ``<`` and
+    ``>`` of a meeting chat message as ``‹`` and ``›`` too, without the
+    compatibility forms.)
     """
     out = []
     for character in text:

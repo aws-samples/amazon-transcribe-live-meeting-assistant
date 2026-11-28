@@ -332,7 +332,8 @@ def check_mermaid(text: str) -> None:
     names a picture or an icon to draw), no sequence diagram actor properties
     (which name an actor's picture), and no style statement (``style``,
     ``classDef``, ``linkStyle``) that fetches anything (``url(`` or
-    ``@import``); a label may say either. A drawn diagram therefore loads
+    ``@import``); a label may say either of those two, but nowhere in a diagram,
+    labels included, may ``@`` be followed by ``{``. A drawn diagram therefore loads
     nothing from anywhere. The page renders it in Mermaid's strict mode as well.
     """
     lines = [line.strip() for line in text.splitlines()]
