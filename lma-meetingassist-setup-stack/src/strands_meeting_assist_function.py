@@ -3449,6 +3449,19 @@ def research_agent_factory(model_id: str):
 
 
 def handle_guidance_research(event: Dict[str, Any]) -> Dict[str, Any]:
+    """The answer to a live guidance research request, always in the research form.
+
+    An error is answered as a failed request, which the analyzer records as
+    such, rather than as the handler's general error answer.
+    """
+    try:
+        return _guidance_research(event)
+    except Exception:  # noqa: BLE001 -- answered as a failed request
+        logger.exception("Guidance research failed")
+        return guidance_research.response(None, [], reason="failed")
+
+
+def _guidance_research(event: Dict[str, Any]) -> Dict[str, Any]:
     """The answer to a live guidance research request; see guidance_research.py.
 
     Only the live guidance analyzer invokes it, directly (no AppSync field

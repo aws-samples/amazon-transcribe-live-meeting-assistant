@@ -126,7 +126,7 @@ BATCH_SLACK_SECONDS = 60
 DEFAULT_BUDGET_SECONDS = 280.0
 #: Research answers for which nothing was searched: their candidates are logged
 #: as dropped, not counted as checked.
-UNSEARCHED = ("no sources", "not a research function")
+UNSEARCHED = ("no sources",)
 #: How long the run at the meeting's end waits before trying a held lease again,
 #: and how often it tries the run lease (the research lease it tries for as long
 #: as its time allows).
@@ -995,10 +995,13 @@ def drain(  # pylint: disable=too-many-arguments
         for key in ("researched", "findings", "published"):
             totals[key] += int(outcome.get(key) or 0)
         continuing = True
-    if at_end:
-        # No run follows the run at the end: what it had no time for is
-        # dropped, and logged, rather than left waiting.
-        _drop_waiting(call_id, _research_lease().read(call_id), checks.REASON_END_TIME)
+    row = _research_lease().read(call_id)
+    if pending_checks(row) and (at_end or (read_meeting(call_id) or {}).get("Status") == "ENDED"):
+        # No run follows once the meeting has ended: what is left is dropped,
+        # and logged, rather than left waiting. A drain that was not the end's
+        # does this too, since the run at the end may have stopped waiting for
+        # the lease this one held.
+        _drop_waiting(call_id, row, checks.REASON_END_TIME)
     left = len(pending_checks(_research_lease().read(call_id)))
     LOGGER.info(
         "Guidance research drain for %s: runs=%d researched=%d published=%d deferred=%d end=%s",
@@ -1193,11 +1196,11 @@ def _research_batch(  # pylint: disable=too-many-arguments,too-many-locals
         LOGGER.warning("Guidance research for %s failed: %s", call_id, type(error).__name__)
         answer = {"ok": False, "reason": "failed"}
     reason = str(answer.get("reason") or "")
-    if reason != "failed" and not isinstance(answer.get("findings"), list):
-        # Not a research answer at all: the Agent Assist function is another
-        # one. Treated as a deployment with nowhere to look.
-        reason = "not a research function"
-    if reason in ("no sources", "not a research function"):
+    if "ok" not in answer or not isinstance(answer.get("findings"), list):
+        # Not a research answer: an error inside the meeting assistant (it
+        # answers {statusCode: 500, ...}), so the batch failed.
+        reason = "failed"
+    if reason == "no sources":
         fields["UnavailableAt"] = now
     findings = {str(f.get("id")): f for f in answer.get("findings") or [] if isinstance(f, Mapping)}
     sources = _sources(answer.get("sources"))

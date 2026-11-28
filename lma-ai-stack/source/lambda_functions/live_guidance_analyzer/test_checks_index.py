@@ -649,17 +649,34 @@ def test_nothing_is_queued_once_the_transcript_is_deleted(world, monkeypatch):
     assert research_row(state) == {} and state["requests"] == []
 
 
-def test_an_agent_assist_function_that_does_not_research_pauses_the_candidates(world):
+def test_an_answer_that_is_not_a_research_answer_is_a_failed_batch(world):
+    # The meeting assistant's general error answer, which carries no findings.
     state = world(
         answers=[with_checks(PRICE), with_checks(LATE)],
-        research=[{"message": "Here is my answer to your question."}],
+        research=[{"statusCode": 500, "body": "{}"}],
     )
     automatic()
-    assert research_row(state)["UnavailableAt"]
+    assert "UnavailableAt" not in research_row(state)
+    assert checked(state)["fact_check:claim:renewal-price"]["verdict"] == "failed"
     later(state)
     automatic()
-    schema = state["bedrock"].calls[-1]["toolConfig"]["tools"][0]["toolSpec"]["inputSchema"]["json"]
-    assert "checks" not in schema["properties"] and len(state["requests"]) == 1
+    # Not paused: the next run asks for candidates and researches them.
+    assert len(state["requests"]) == 2
+
+
+def test_a_drain_that_leaves_candidates_after_the_meeting_ended_logs_them(world):
+    state = world(answers=[answer()])
+    research_row(state)["Pending"] = [
+        json.dumps(
+            index.checks.Check(
+                "lookup", "t1", "term one", "q", "seg-04", "Lee", 30, "", 0.9, "lookup:term:t1"
+            ).to_record()
+        )
+    ]
+    state["dynamo"].meeting["Status"] = "ENDED"
+    index.drain(CALL_ID, index.load_settings(), [], until=index.time.monotonic() + 10)
+    assert waiting(state) == []
+    assert [d["reason"] for d in drop_log(state)] == ["the meeting's end ran out of time"]
 
 
 def _with_playbook(checks_named, assertiveness):

@@ -286,6 +286,24 @@ def test_an_answer_with_no_citations_lists_no_sources():
     assert handler_module.with_cited_sources("Nothing found.", {}) == "Nothing found."
 
 
+def test_an_error_inside_research_is_answered_as_a_failed_request(world, monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(handler_module, "guidance_research_tools", broken)
+    answer = handler_module.handler(
+        {
+            "action": "guidance_research",
+            "callId": "call-1",
+            "modelId": "m",
+            "candidates": [{"id": "C1", "kind": "lookup", "claim": "SOC 2"}],
+            "sources": {"documents": True},
+        },
+        None,
+    )
+    assert answer["ok"] is False and answer["reason"] == "failed" and answer["findings"] == []
+
+
 def test_a_research_request_never_reaches_the_chat_path(world, monkeypatch):
     monkeypatch.setattr(
         handler_module, "fetch_meeting_transcript", lambda *_a, **_k: pytest.fail("chat path")
