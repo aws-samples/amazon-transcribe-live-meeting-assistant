@@ -3,7 +3,7 @@
  * This file is licensed under the MIT-0 License.
  * See the LICENSE file in the project root for full license information.
  */
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { Routes, Route, useLocation } from 'react-router-dom';
 import { AppLayout, Flashbar } from '@cloudscape-design/components';
 
@@ -83,10 +83,8 @@ const CallAnalyticsLayout = () => {
     callId: meetingCallId,
     liveArrivals: drawerNotifications.liveArrivals,
   });
-  const notificationsContextValue = useMemo(
-    () => (meetingCallId ? { callId: meetingCallId, notifications: meetingNotifications } : null),
-    [meetingCallId, meetingNotifications],
-  );
+  // The hook answers with a new object on each render, so this is not memoised.
+  const notificationsContextValue = meetingCallId ? { callId: meetingCallId, notifications: meetingNotifications } : null;
   const drawerProps = layoutDrawerProps({
     drawer,
     showNotifications: Boolean(meetingCallId) && drawerNotifications.items.length > 0,

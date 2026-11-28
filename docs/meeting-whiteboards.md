@@ -141,7 +141,7 @@ tab says its whiteboards were deleted with it.
 Two buttons add a piece of text to a whiteboard without retyping it:
 
 - **Pin to whiteboard**, under each of the assistant chat's answers;
-- **Whiteboard** (named Add to whiteboard), on each guidance card in the meeting page's
+- **Whiteboard** (*Add to whiteboard* to a screen reader), on each guidance card in the meeting page's
   [Live panel](web-ui-guide.md#guidance-in-the-live-panel).
 
 Each opens **Add to whiteboard**: choose one of the meeting's whiteboards (the

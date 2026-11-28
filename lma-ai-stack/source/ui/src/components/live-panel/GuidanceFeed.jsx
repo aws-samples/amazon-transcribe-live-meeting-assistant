@@ -34,6 +34,7 @@ import {
   useMeetingActionAvailable,
 } from '../common/meeting-actions';
 import { FROM_GUIDANCE } from '../meeting-whiteboards/pin-to-whiteboard';
+import { DIGEST_FAILED_MESSAGE } from '../call-panel/LiveGuidancePanel';
 import { ago, isLongBody, kindLabel, orderFeed, severityClass } from './guidance-feed';
 
 const logger = new ConsoleLogger('GuidanceFeed');
@@ -270,8 +271,7 @@ const GuidanceFeed = ({
     try {
       const result = await onDigest();
       if (result?.Success) setDigestNotice(null);
-      else if (result?.Failed || !result?.Message)
-        setDigestNotice('The digest is taking longer than usual. It will appear here when it is ready.');
+      else if (result?.Failed || !result?.Message) setDigestNotice(DIGEST_FAILED_MESSAGE);
       else setDigestNotice(result.Message);
     } finally {
       setDigesting(false);

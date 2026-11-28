@@ -15,9 +15,9 @@
  *   the participant list) and any category another feature or an MCP client
  *   publishes.
  *
- * So no notification is shown in both places. A page that does not show the
- * Live panel (a Participant's page receives no notifications at all) shows
- * every category in the drawer.
+ * So no notification is shown in both places. The meetings layout gives the
+ * drawer this view on every meeting page; a Participant's page, the one page
+ * without the Live panel's feed, receives no notifications at all.
  *
  * `notificationsView` gives each place the same shape useMeetingNotifications
  * returns, with its items, its visible items and its count of live arrivals
