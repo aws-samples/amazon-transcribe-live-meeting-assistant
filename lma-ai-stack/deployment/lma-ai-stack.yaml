@@ -13541,10 +13541,10 @@ Resources:
                   - "s3:DeleteObject"
                   - "s3:DeleteObjectVersion"
                 Resource:
-                  - !Sub "arn:aws:s3:::${WebAppBucket}"
-                  - !Sub "arn:aws:s3:::${WebAppBucket}/*"
-                  - !Sub "arn:aws:s3:::${VPProfilesBucket}"
-                  - !Sub "arn:aws:s3:::${VPProfilesBucket}/*"
+                  - !Sub "arn:${AWS::Partition}:s3:::${WebAppBucket}"
+                  - !Sub "arn:${AWS::Partition}:s3:::${WebAppBucket}/*"
+                  - !Sub "arn:${AWS::Partition}:s3:::${VPProfilesBucket}"
+                  - !Sub "arn:${AWS::Partition}:s3:::${VPProfilesBucket}/*"
                   - !GetAtt ConfigurationBucket.Arn
                   - !Sub "${ConfigurationBucket.Arn}/*"
           PolicyName: deleteBucketS3Policy

@@ -2394,8 +2394,8 @@ Resources:
           MAX_ATTEMPTS = 8
           BASE_DELAY_SECONDS = 2
           MAX_DELAY_SECONDS = 30
-          # How many objects that could not be deleted a failure reason names.
-          MAX_REPORTED_FAILURES = 3
+          # How many distinct S3 error codes a failure reason counts.
+          MAX_REPORTED_CODES = 5
           # Time kept back for answering CloudFormation; without an answer it waits
           # an hour before failing the deletion.
           RESPONSE_MARGIN_SECONDS = 30
@@ -2431,12 +2431,18 @@ Resources:
 
 
           def describe_failures(failures):
-              shown = ', '.join(
-                  '%s (%s)' % (failure.get('Key'), failure.get('Code'))
-                  for failure in failures[:MAX_REPORTED_FAILURES]
-              )
-              hidden = len(failures) - MAX_REPORTED_FAILURES
-              return shown + (' and %d more' % hidden if hidden > 0 else '')
+              """Count the objects S3 refused to delete, by error code.
+
+              Stack events carry this text, so it names no object; each key is in
+              the warning logged for it in this function's own log."""
+              counts = {}
+              for failure in failures:
+                  code = failure.get('Code') or 'Unknown'
+                  counts[code] = counts.get(code, 0) + 1
+              ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+              shown = ', '.join('%d %s' % (count, code) for code, count in ordered[:MAX_REPORTED_CODES])
+              hidden = len(ordered) - MAX_REPORTED_CODES
+              return shown + (' and %d more error codes' % hidden if hidden > 0 else '')
 
 
           def delete_bucket_with_retry(bucket_name, max_attempts=MAX_ATTEMPTS, sleep=time.sleep, seconds_left=None):
@@ -2467,11 +2473,12 @@ Resources:
                           sleep(delay)
                           continue
                       # The bucket error alone (often BucketNotEmpty) hides why it
-                      # was not empty; name the objects S3 refused to delete.
+                      # was not empty; count the objects S3 refused to delete, by
+                      # error code (the keys are in this function's log).
                       if failures:
                           raise RuntimeError(
-                              '%s; objects not deleted from %s: %s'
-                              % (error, bucket_name, describe_failures(failures))
+                              '%s; %d objects not deleted from %s: %s (keys in the function log)'
+                              % (error, len(failures), bucket_name, describe_failures(failures))
                           ) from error
                       raise
 

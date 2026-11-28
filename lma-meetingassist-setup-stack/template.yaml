@@ -164,7 +164,7 @@ Parameters:
   # Inputs for the troubleshooting agent. Each defaults to empty so a
   # standalone deployment of this template still creates a stack. The agent is
   # created when the two table names are supplied, because without them it has
-  # nothing to read; AppSyncApiId is optional and gates only the grants that
+  # nothing to read; AppSyncApiId is optional and scopes the grants that
   # name this deployment's API — see ShouldDeployTroubleshootingAgent and
   # HasAppSyncApiId below.
   VirtualParticipantTableName:
@@ -185,9 +185,9 @@ Parameters:
     Type: String
     Default: ""
     Description: >-
-      (Optional) AppSync GraphQL API id. Used to scope the troubleshooting
-      agent's read of the API's service-managed log group to this deployment's
-      API.
+      (Optional) AppSync GraphQL API id. Scopes the meeting assistant's and the
+      troubleshooting agent's GraphQL access, and the troubleshooting agent's
+      read of the API's service-managed log group, to this deployment's API.
 
   EventSourcingTableName:
     Type: String
@@ -450,25 +450,50 @@ Resources:
               - Effect: Allow
                 Action:
                   - "appsync:GraphQL"
+                # On this deployment's own GraphQL API. lma-main.yaml always
+                # supplies its id; a standalone deployment of this template
+                # without one names the fields on any API in the account.
                 Resource:
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/addChatToken"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/toggleVNCPreview"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/executeMCPCommand"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/publishMCPResult"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Query/fields/getMCPCommand"
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Mutation/fields/addChatToken"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Mutation/fields/toggleVNCPreview"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Mutation/fields/executeMCPCommand"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Mutation/fields/publishMCPResult"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Query/fields/getMCPCommand"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
                   # get_meeting_frames: the meeting's key frames, with signed
                   # links to their images (docs/meeting-video.md).
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Query/fields/getVideoKeyframes"
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Query/fields/getVideoKeyframes"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
                   # get_chat_attachments: the meeting's chat attachments, with
                   # their AI titles and summaries (docs/virtual-participant.md).
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Query/fields/getChatAttachments"
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Query/fields/getChatAttachments"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
                   # The whiteboard tools, for the meeting page's own chat:
                   # read the meeting's whiteboards, make one, change one
                   # (docs/meeting-whiteboards.md). Never delete.
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Query/fields/listMeetingWhiteboards"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Query/fields/getMeetingWhiteboard"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/createMeetingWhiteboard"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/updateMeetingWhiteboard"
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Query/fields/listMeetingWhiteboards"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Query/fields/getMeetingWhiteboard"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Mutation/fields/createMeetingWhiteboard"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Mutation/fields/updateMeetingWhiteboard"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
               - Effect: Allow
                 Action:
                   - "appsync:EventPublish"
