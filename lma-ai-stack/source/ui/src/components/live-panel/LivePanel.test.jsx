@@ -393,7 +393,10 @@ describe('the Whiteboards tab label', () => {
     const { rerender } = render(<WhiteboardsTabLabel count={3} />);
     expect(screen.getByTestId('whiteboards-tab-label').textContent).toBe('Whiteboards (3)');
     rerender(<WhiteboardsTabLabel count={3} updating />);
-    expect(screen.getByTestId('whiteboards-tab-live').textContent).toMatch(/^Live/);
+    expect(screen.getByTestId('whiteboards-tab-live').textContent).toMatch(/live, updated by the assistant/);
+    expect(screen.getByTestId('whiteboards-tab-live').getAttribute('title')).toMatch(
+      /keeping these whiteboards up to date/,
+    );
     rerender(<WhiteboardsTabLabel count={3} updating justUpdated />);
     expect(screen.getByTestId('whiteboards-tab-live').classList.contains('whiteboards-tab-live-just')).toBe(true);
   });

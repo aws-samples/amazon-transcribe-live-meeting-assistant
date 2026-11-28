@@ -4,9 +4,11 @@
  * See the LICENSE file in the project root for full license information.
  */
 /**
- * The Whiteboards tab's label: the number of whiteboards, and a Live mark
+ * The Whiteboards tab's label: the number of whiteboards, and a green dot
  * while the assistant keeps any of them up to date in a meeting in progress,
- * which pulses for a moment after it changed one.
+ * which pulses for a moment after it changed one. A dot rather than a word, so
+ * the row of tabs still fits beside the Live panel on a laptop's screen; its
+ * meaning is in its title and in words for a screen reader.
  */
 import React from 'react';
 import PropTypes from 'prop-types';
@@ -22,9 +24,10 @@ const WhiteboardsTabLabel = ({ count, updating = false, justUpdated = false }) =
         title="The assistant is keeping these whiteboards up to date"
       >
         <span className="whiteboards-tab-live-dot" aria-hidden="true" />
-        Live
         <span className="meeting-assistant-visually-hidden">
-          {justUpdated ? ', just updated by the assistant' : ', updated by the assistant as the meeting goes on'}
+          {justUpdated
+            ? ', live, just updated by the assistant'
+            : ', live, updated by the assistant as the meeting goes on'}
         </span>
       </span>
     )}
