@@ -9,7 +9,7 @@
  * category `guidance`; see notification-views.js), as compact cards, the ones
  * that need attention first and then newest first (guidance-feed.js).
  *
- * Each card keeps the actions the Notifications drawer gave it: Ask the
+ * Each card has the actions guidance cards have on the meeting page: Ask the
  * assistant and Add to whiteboard (where the page offers them), the
  * notification's own buttons (Mark covered, Copy question, Copy), and Dismiss.
  * Dismissing changes only the signed-in user's view, as it did in the drawer.

@@ -376,8 +376,8 @@ const VirtualParticipantFormFields = ({
           label="Live guidance"
           description={
             'Whether LMA reads the meeting while it is in progress, keeps its checklist up to date and offers ' +
-            "guidance in the meeting page's Notifications drawer, to you and the people the meeting is shared " +
-            'with. Never posted to the meeting chat or spoken. Each run is a model call billed to the meeting.'
+            "guidance in the meeting page's Live panel, to you and the people the meeting is shared with. " +
+            'Never posted to the meeting chat or spoken. Each run is a model call billed to the meeting.'
           }
           stretch
         >
