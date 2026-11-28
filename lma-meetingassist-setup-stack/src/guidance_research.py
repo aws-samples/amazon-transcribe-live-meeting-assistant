@@ -57,6 +57,13 @@ LOOKUP_VERDICTS = ("answered", "not_found")
 SOURCES = ("documents", "pastMeetings", "webSearch", "mcpServers")
 
 MAX_CANDIDATES = 5
+#: How much longer a run waits, once its deadline has passed, for a model call
+#: already under way to finish. The guard starts no call after the deadline,
+#: but one that started before it runs on; waiting for it puts its tokens in
+#: the run's usage, which is what the meeting is billed. The analyzer waits
+#: ``deadlineSeconds + 45`` for the answer (live_guidance_analyzer
+#: invoke_research), so the deadline's 15 seconds and these 20 leave it 10.
+LATE_FINISH_SECONDS = 20
 MAX_CLAIM_CHARS = 300
 MAX_CONTEXT_CHARS = 1500
 MAX_SUMMARY_CHARS = 600
@@ -699,6 +706,10 @@ class Outcome:
     stopped: str
     usage: Any = None
     cycles: int = 0
+    #: The agent's run, when it was still going after LATE_FINISH_SECONDS: its
+    #: later usage is the caller's to bill when it finishes (late_usage).
+    pending: Any = None
+    agent: Any = None
 
 
 def run(  # pylint: disable=too-many-arguments
@@ -708,6 +719,7 @@ def run(  # pylint: disable=too-many-arguments
     make_agent: Callable[..., Any],
     clock: Callable[[], float] = time.monotonic,
     started: Optional[float] = None,
+    late_finish_seconds: float = LATE_FINISH_SECONDS,
 ) -> Outcome:
     """One research run over the request's candidates.
 
@@ -717,7 +729,10 @@ def run(  # pylint: disable=too-many-arguments
     caller stops waiting at the deadline plus a little; what was reported by
     then is returned. ``started`` is when the request arrived (on ``clock``):
     the deadline counts from then, so the time spent building the tools is
-    inside the budget the caller waits for.
+    inside the budget the caller waits for. Past the deadline it waits
+    ``late_finish_seconds`` more for a model call under way to finish, so its
+    tokens are in the outcome's usage; a run still going then is returned as
+    ``pending`` (see late_usage).
     """
     deadline = (started if started is not None else clock()) + request.deadline_seconds
     offered = frozenset(
@@ -740,12 +755,17 @@ def run(  # pylint: disable=too-many-arguments
     executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     future = executor.submit(agent, message)
     text = ""
+    pending = None
     try:
-        answer = future.result(timeout=max(1.0, deadline - clock() + 15))
-        text = str(getattr(answer, "text", None) or answer or "")
-    except concurrent.futures.TimeoutError:
-        guard.stopped = guard.stopped or "deadline"
-        logger.warning("Guidance research for %s passed its deadline", request.call_id)
+        answer = _result(future, max(1.0, deadline - clock() + 15))
+        if answer is _NOT_YET:
+            guard.stopped = guard.stopped or "deadline"
+            logger.warning("Guidance research for %s passed its deadline", request.call_id)
+            answer = _result(future, late_finish_seconds)
+        if answer is _NOT_YET:
+            pending = future
+        else:
+            text = str(getattr(answer, "text", None) or answer or "")
     except Exception as error:  # noqa: BLE001 -- what was reported so far is still returned
         guard.stopped = guard.stopped or "error"
         logger.warning(
@@ -762,9 +782,68 @@ def run(  # pylint: disable=too-many-arguments
         tool_calls=guard.tool_calls,
         model_calls=guard.model_calls,
         stopped=guard.stopped,
-        usage=getattr(metrics, "accumulated_usage", None),
+        usage=_copy_usage(getattr(metrics, "accumulated_usage", None)),
         cycles=int(getattr(metrics, "cycle_count", 0) or 0),
+        pending=pending,
+        agent=agent if pending is not None else None,
     )
+
+
+_NOT_YET = object()
+
+
+def _result(future: Any, timeout: float) -> Any:
+    """The future's result, or _NOT_YET when it is not done within ``timeout``."""
+    try:
+        return future.result(timeout=timeout)
+    except concurrent.futures.TimeoutError:
+        return _NOT_YET
+
+
+def _copy_usage(usage: Any) -> Any:
+    """A snapshot of a usage mapping, so later counting does not change it."""
+    return dict(usage) if isinstance(usage, Mapping) else usage
+
+
+def usage_since(after: Any, before: Any) -> Dict[str, Any]:
+    """The tokens counted in ``after`` and not in ``before``, key by key (numbers only)."""
+    if not isinstance(after, Mapping):
+        return {}
+    earlier = before if isinstance(before, Mapping) else {}
+    delta: Dict[str, Any] = {}
+    for key, value in after.items():
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            more = value - (earlier.get(key) or 0)
+            if more > 0:
+                delta[key] = more
+    return delta
+
+
+def late_usage(outcome: Outcome, bill: Callable[[Dict[str, Any], int], None]) -> None:
+    """Bill what a run still going when it answered uses once it finishes.
+
+    ``bill(usage, requests)`` is called once, with the tokens counted after the
+    outcome's usage was taken and the model calls made since, when the agent's
+    run finishes: in this invocation, or, where the function is frozen first,
+    when it next runs. Nothing is called for an outcome that was not pending.
+    """
+    future = outcome.pending
+    if future is None:
+        return
+    before = outcome.usage
+    cycles_before = outcome.cycles
+
+    def finished(_future: Any) -> None:
+        metrics = getattr(outcome.agent, "event_loop_metrics", None)
+        delta = usage_since(getattr(metrics, "accumulated_usage", None), before)
+        requests = max(0, int(getattr(metrics, "cycle_count", 0) or 0) - cycles_before)
+        if delta:
+            try:
+                bill(delta, max(1, requests))
+            except Exception:  # noqa: BLE001 -- a late record is best effort
+                logger.exception("Could not bill the late part of a guidance research run")
+
+    future.add_done_callback(finished)
 
 
 def response(outcome: Optional[Outcome], offered: Sequence[str], reason: str = "") -> Dict[str, Any]:

@@ -11,6 +11,8 @@ test_guidance_research_real_strands.py.
 
 from __future__ import annotations
 
+import threading
+import time
 from types import SimpleNamespace
 
 import guidance_research as gr
@@ -461,3 +463,79 @@ def test_links_inside_web_and_knowledge_base_text_are_not_sources():
     assert gr.result_sources("document_search", text) == [{"title": "Price list", "url": ""}]
     page = "Page\nSee https://elsewhere.example/y for more.\nSource: https://example.com/page"
     assert [s["url"] for s in gr.result_sources("web_search", page)] == ["https://example.com/page"]
+
+
+# ── a model call still under way at the deadline ─────────────────────────────
+
+
+class _SlowAgent:
+    """Stands in for a Strands agent whose last model call ends ``seconds`` after it starts."""
+
+    def __init__(self, seconds, usage_after):
+        self.seconds = seconds
+        self.usage_after = usage_after
+        self.release = threading.Event()
+        self.event_loop_metrics = SimpleNamespace(
+            accumulated_usage={"inputTokens": 100, "outputTokens": 10, "totalTokens": 110},
+            cycle_count=1,
+        )
+
+    def __call__(self, message):
+        self.release.wait(self.seconds)
+        self.event_loop_metrics.accumulated_usage = dict(self.usage_after)
+        self.event_loop_metrics.cycle_count = 2
+        return "done"
+
+
+def _slow_run(agent, late_finish_seconds, monkeypatch):
+    monkeypatch.setattr(gr, "report_tool", lambda store: object())
+    request = _request(deadlineSeconds=10)
+    # The deadline has passed when the run starts: only the late wait is left.
+    started = time.monotonic() - 40
+    return gr.run(
+        request,
+        [],
+        {},
+        lambda **_: agent,
+        started=started,
+        late_finish_seconds=late_finish_seconds,
+    )
+
+
+def test_a_model_call_that_ends_soon_after_the_deadline_is_counted_in_the_runs_usage(monkeypatch):
+    # Past the first wait (at least a second), within the late one.
+    agent = _SlowAgent(1.6, {"inputTokens": 300, "outputTokens": 40, "totalTokens": 340})
+    outcome = _slow_run(agent, late_finish_seconds=5, monkeypatch=monkeypatch)
+    assert outcome.stopped == "deadline"
+    assert outcome.pending is None
+    assert outcome.usage["inputTokens"] == 300 and outcome.cycles == 2
+
+
+def test_a_run_still_going_after_the_late_wait_bills_the_rest_when_it_ends(monkeypatch):
+    agent = _SlowAgent(30, {"inputTokens": 300, "outputTokens": 40, "totalTokens": 340})
+    outcome = _slow_run(agent, late_finish_seconds=0.1, monkeypatch=monkeypatch)
+    assert outcome.pending is not None
+    assert outcome.usage == {"inputTokens": 100, "outputTokens": 10, "totalTokens": 110}
+    billed = []
+    gr.late_usage(outcome, lambda usage, requests: billed.append((usage, requests)))
+    agent.release.set()
+    outcome.pending.result(timeout=5)
+    assert billed == [({"inputTokens": 200, "outputTokens": 30, "totalTokens": 230}, 1)]
+
+
+def test_late_usage_bills_nothing_for_a_run_that_finished():
+    billed = []
+    outcome = gr.Outcome(findings=[], sources={}, tool_calls=0, model_calls=0, stopped="")
+    gr.late_usage(outcome, lambda usage, requests: billed.append(usage))
+    assert billed == []
+
+
+def test_usage_since_counts_only_what_was_added():
+    assert gr.usage_since({"a": 5, "b": 2, "c": "x"}, {"a": 3, "b": 2}) == {"a": 2}
+    assert gr.usage_since(None, {"a": 1}) == {}
+
+
+def test_the_late_wait_leaves_the_analyzer_waiting_longer_than_the_run():
+    # The analyzer waits deadlineSeconds + 45 (live_guidance_analyzer invoke_research);
+    # the run answers by deadline + 15 + LATE_FINISH_SECONDS.
+    assert 15 + gr.LATE_FINISH_SECONDS < 45

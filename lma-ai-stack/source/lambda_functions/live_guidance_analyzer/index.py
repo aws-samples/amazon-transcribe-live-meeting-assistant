@@ -103,7 +103,9 @@ BEDROCK_REGION = os.environ.get("BEDROCK_REGION_OVERRIDE") or os.environ["AWS_RE
 METERING_CONTEXT = "LiveGuidance"
 #: How long a claim holds the state row: longer than the function's timeout, so
 #: a run that is killed cannot keep the meeting locked for more than this.
-LEASE_SECONDS = int(os.environ.get("LEASE_SECONDS", "180"))
+#: The template sets the same (LEASE_SECONDS in lma-ai-lambda-resolvers.yaml),
+#: above the function's 300-second timeout.
+LEASE_SECONDS = int(os.environ.get("LEASE_SECONDS", "360"))
 RUN_MAX_TOKENS = 3000
 DIGEST_MAX_TOKENS = 1500
 #: The least time between two digests of one meeting.

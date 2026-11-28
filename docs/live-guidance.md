@@ -428,7 +428,10 @@ checks and lookups** (context `GuidanceResearch`): the tokens of every model
 call the research agent made, recorded by the meeting assistant function. It
 uses the live guidance model (**Model** above, else the Meeting assistant
 model), at a low reasoning effort where the model takes one, with prompt
-caching as **Meeting Assistant › Use Amazon Bedrock prompt caching** says.
+caching as **Meeting Assistant › Use Amazon Bedrock prompt caching** says. A
+model call that is still under way when a research run reaches **seconds per
+run** is waited for up to 20 seconds more, so its tokens are in the run's line;
+one still going after that is billed to the meeting when it finishes.
 Measured on Claude Haiku 5.5 with the shipped price table, a research run of
 three candidates with three document searches took about 1,000 output, 7,000
 cache-read and 3,500 cache-write tokens, about $0.001; at the default cap of 20
