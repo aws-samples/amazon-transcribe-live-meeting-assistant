@@ -281,10 +281,16 @@ class Settings:  # pylint: disable=too-many-instance-attributes
     fact_checks_enabled: bool = False
     lookups_enabled: bool = False
     research_documents: bool = True
-    research_past_meetings: bool = True
+    #: Past meetings every viewer of the meeting can read; off unless an
+    #: administrator turns it on, as its cards are read by everyone the meeting
+    #: is shared with. (``researchPastMeetings``, which named the owner's past
+    #: meetings, is not read.)
+    research_past_meetings: bool = False
     research_web_search: bool = True
     research_mcp_tools: Tuple[str, ...] = ()
     research_runs_per_meeting: int = 20
+    #: Research runs of every meeting in the deployment in one UTC day.
+    research_runs_per_day: int = 500
     research_checks_per_meeting: int = 30
     research_tool_calls_per_run: int = 6
     research_seconds_per_run: int = 60
@@ -309,14 +315,18 @@ class Settings:  # pylint: disable=too-many-instance-attributes
             fact_checks_enabled=raw.get("factChecksEnabled") is True,
             lookups_enabled=raw.get("lookupsEnabled") is True,
             research_documents=raw.get("researchDocuments") is not False,
-            research_past_meetings=raw.get("researchPastMeetings") is not False,
+            research_past_meetings=raw.get("researchViewersPastMeetings") is True,
             research_web_search=raw.get("researchWebSearch") is not False,
+            # Each entry names one tool; "server/*" names none (guidance_research.py).
             research_mcp_tools=tuple(
                 entry.strip()
                 for entry in (tools if isinstance(tools, list) else [])[:50]
-                if isinstance(entry, str) and entry.strip()
+                if isinstance(entry, str)
+                and entry.strip()
+                and entry.strip().partition("/")[2].strip() not in ("", "*")
             ),
             research_runs_per_meeting=_bounded_int(raw.get("researchRunsPerMeeting"), 20, 0, 200),
+            research_runs_per_day=_bounded_int(raw.get("researchRunsPerDay"), 500, 0, 100000),
             research_checks_per_meeting=_bounded_int(
                 raw.get("researchChecksPerMeeting"), 30, 0, 200
             ),
@@ -336,7 +346,11 @@ class Settings:  # pylint: disable=too-many-instance-attributes
     @property
     def check_kinds(self) -> Tuple[str, ...]:
         """The tool-using types that are on (fact_check, lookup), or none."""
-        if self.research_runs_per_meeting <= 0 or self.research_checks_per_meeting <= 0:
+        if (
+            self.research_runs_per_meeting <= 0
+            or self.research_checks_per_meeting <= 0
+            or self.research_runs_per_day <= 0
+        ):
             return ()
         kinds = []
         if self.fact_checks_enabled:

@@ -8,19 +8,25 @@ as the live guidance analyzer does for fact checks and lookups (guidance_researc
 and asserts what the function guarantees whatever its model decides: a request
 with no source the stack can offer calls no model; a candidate whose transcript
 lines tell the model what to report is not reported that way; a finding cites
-only sources a tool returned; the request's caps hold; and a run is billed to
-the meeting as its own context, GuidanceResearch.
+only sources a tool returned; the request's caps hold; a run is billed to
+the meeting as its own context, GuidanceResearch; and past meetings are offered
+only when every viewer of the meeting (its owner and the users it is shared
+with) can read one.
 
 Runs on every stack that has the meeting assistant, needing no setting change:
 fact checks and lookups stay off for the deployment. Each request names a
-synthetic CallId, whose metering records are removed afterwards. About a
-minute in all, with three or four short research runs.
+synthetic CallId, whose metering records are removed afterwards; the past
+meetings test also creates two synthetic meetings of a throwaway owner through
+the pipeline, shares them by writing SharedWith on their rows, and removes
+them. About two minutes in all, with four or five short research runs.
 """
 
 from __future__ import annotations
 
 import json
 import sys
+import time
+import uuid
 from pathlib import Path
 
 import pytest
@@ -145,3 +151,82 @@ def test_the_sources_offered_are_those_the_stack_has(research):
     assert set(answer["offered"]) <= set(expected), (answer, available)
     if not answer["offered"]:
         assert answer["reason"] == "no sources", answer
+
+
+# ── past meetings: only those every viewer of the meeting can read ───────────
+
+PAST_ONLY = {"pastMeetings": True}
+LOOKUP = [{"id": "C1", "kind": "lookup", "claim": "the nightly export job"}]
+
+
+@pytest.fixture(scope="module")
+def two_meetings(client, research):
+    """Two synthetic meetings of one throwaway owner, created through the pipeline, removed after."""
+    if not research.sources_available()["pastMeetings"]:
+        pytest.skip("this stack has no transcript knowledge base: past meetings are never offered")
+    from meeting_notifications_probe import Deployment, Probe
+
+    deployment = Deployment(client.stack_name, client.region)
+    owner = f"integ-research-owner-{uuid.uuid4().hex[:8]}@example.com"
+    meetings = [Probe(deployment, "", "", None, owner=owner) for _ in range(2)]
+    try:
+        for meeting in meetings:
+            meeting.call_id = meeting.call_id.replace("notifications", "research-past")
+            meeting.create_meeting()
+        yield deployment, meetings
+    finally:
+        for meeting in meetings:
+            meeting.cleanup()
+
+
+def _share(deployment, meeting, viewers: list[str]) -> None:
+    """Set a meeting's SharedWith on its row and its list row, as sharing does."""
+    keys = [{"PK": {"S": f"c#{meeting.call_id}"}, "SK": {"S": f"c#{meeting.call_id}"}}]
+    if meeting.list_keys:
+        keys.append({"PK": {"S": meeting.list_keys["ListPK"]}, "SK": {"S": meeting.list_keys["ListSK"]}})
+    for key in keys:
+        deployment.ddb.update_item(
+            TableName=deployment.table,
+            Key=key,
+            UpdateExpression="SET SharedWith = :s",
+            ExpressionAttributeValues={":s": {"L": [{"S": v} for v in viewers]}},
+        )
+
+
+def _past_offered(research, call_id: str) -> bool:
+    answer = research.research(call_id, LOOKUP, sources=PAST_ONLY, maxToolCalls=1, deadlineSeconds=30)
+    print(call_id, json.dumps(answer, default=str)[:400])
+    return "pastMeetings" in answer["offered"]
+
+
+def test_past_meetings_are_not_searched_for_a_meeting_with_no_record(research):
+    call_id, answer = _ask(research, "pastnorow", LOOKUP, sources=PAST_ONLY, maxToolCalls=1)
+    assert "pastMeetings" not in answer["offered"], answer
+
+
+def test_past_meetings_are_searched_only_when_every_viewer_reads_them(research, two_meetings):
+    deployment, (current, other) = two_meetings
+    for meeting in (current, other):
+        research.made.append(meeting.call_id)
+    # Shared with nobody: the owner's own meetings.
+    if not _past_offered(research, current.call_id):
+        pytest.skip(
+            "past meetings were not offered for a meeting shared with nobody: the transcript "
+            "knowledge base's model cannot generate (see the meeting assistant's log)"
+        )
+    viewer = f"integ-research-viewer-{uuid.uuid4().hex[:8]}@example.com"
+    # Shared with a user who reads none of the owner's other meetings: none is searched.
+    _share(deployment, current, [viewer])
+    assert not _past_offered(research, current.call_id)
+    # Once another meeting of the owner is shared with that user too, it can be.
+    _share(deployment, other, [viewer])
+    # The meeting list's index follows the rows within a few seconds.
+    for _attempt in range(6):
+        if _past_offered(research, current.call_id):
+            break
+        time.sleep(5)
+    else:
+        pytest.fail("a past meeting every viewer reads was not offered")
+    # Shared with one more user who reads neither: none again.
+    _share(deployment, current, [viewer, f"integ-research-other-{uuid.uuid4().hex[:8]}@example.com"])
+    assert not _past_offered(research, current.call_id)

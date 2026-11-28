@@ -583,6 +583,9 @@ Resources:
           # disables metering (see call_metering.py).
           METERING_TABLE_NAME: !Ref EventSourcingTableName
           METERING_EXPIRATION_DAYS: !Ref MeetingRecordExpirationInDays
+          # Who reads a meeting (Owner, SharedWith), for the past meetings
+          # live guidance research may search. Read-only: DynamoDBPolicy.
+          MEETINGS_TABLE_NAME: !Ref EventSourcingTableName
       Code: ./src
       LoggingConfig:
         LogGroup:

@@ -654,18 +654,21 @@ with live guidance on. To try them:
 
 1. Turn on **Fact checks**, **Lookups** or both.
 2. Leave on the sources you want them to search: **document knowledge base** (a
-   stack deployed with a `STRANDS_BEDROCK_WITH_KB` mode), **the owner's past
-   meetings**, and **web search** (a stack with a Tavily API key, and **Meeting
-   Assistant › Web search** on).
-3. To let them use an MCP server, add its read-only tools to **Fact checks and
-   lookups: MCP tools**, as `<server>/<tool>` for one tool or `<server>/*` for all
-   the server's tools that declare themselves read-only. The server is named by
-   its name on the MCP Servers page or its id. A tool that declares it changes
-   anything is never used, and nothing is used from a server whose **Owner use**
-   is off in **Tool selection**.
+   stack deployed with a `STRANDS_BEDROCK_WITH_KB` mode) and **web search** (a
+   stack with a Tavily API key, and **Meeting Assistant › Web search** on).
+   **Past meetings** is off by default; turned on, it searches only the past
+   meetings that the meeting's owner and everyone it is shared with can all
+   read, and its results are visible to everyone the meeting is shared with.
+3. To let them use an MCP server, add each of its tools they may call to **Fact
+   checks and lookups: MCP tools**, one entry `<server>/<tool>` per tool (an
+   entry `<server>/*` names no tool). The server is named by its name on the MCP
+   Servers page or its id. A listed tool that declares it changes anything is
+   never used, and nothing is used from a server whose **Owner use** is off in
+   **Tool selection**.
 4. Leave the caps at their defaults to start with: 30 claims and terms, and 20
-   research runs, per meeting; 6 searches and 60 seconds per research run; and a
-   confidence threshold of 0.75. Raise the threshold if the items are too many.
+   research runs, per meeting; 500 research runs a day for the whole
+   deployment; 6 searches and 60 seconds per research run; and a confidence
+   threshold of 0.75. Raise the threshold if the items are too many.
 
 Each research run is a billed model call, shown in the meeting's cost estimate
 as **Live guidance fact checks and lookups**. See

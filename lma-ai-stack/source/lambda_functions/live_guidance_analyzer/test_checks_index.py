@@ -99,11 +99,25 @@ class TwoRowDynamo(FakeDynamo):
         if key["PK"]["S"].startswith("gd#"):
             self.state = self.rows[key["SK"]["S"]]
 
+    def _count_daily_run(self, kwargs):
+        """The deployment's counter of research runs per day: a conditional ADD."""
+        values = {k: _value(v) for k, v in kwargs["ExpressionAttributeValues"].items()}
+        assert kwargs["ConditionExpression"] == "attribute_not_exists(RunCount) OR RunCount < :cap"
+        days = self.__dict__.setdefault("days", {})
+        day = days.setdefault(kwargs["Key"]["SK"]["S"], {})
+        if "RunCount" in day and day["RunCount"] >= values[":cap"]:
+            raise _conditional_failure()
+        day["RunCount"] = day.get("RunCount", 0) + values[":one"]
+        day.setdefault("ExpiresAfter", values[":ttl"])
+        return {}
+
     def get_item(self, TableName, Key):  # noqa: N803 - boto3's names
         self._select(Key)
         return super().get_item(TableName=TableName, Key=Key)
 
     def update_item(self, **kwargs):
+        if kwargs["Key"]["PK"]["S"] == index.DAILY_RESEARCH_PK:
+            return self._count_daily_run(kwargs)
         self._select(kwargs["Key"])
         expression = kwargs["UpdateExpression"]
         values = {k: _value(v) for k, v in kwargs["ExpressionAttributeValues"].items()}
@@ -228,7 +242,7 @@ def test_a_claim_is_researched_and_published_with_its_source(world):
     assert request["ownerEmail"] == OWNER
     assert request["sources"] == {
         "documents": True,
-        "pastMeetings": True,
+        "pastMeetings": False,
         "webSearch": True,
         "mcpServers": False,
     }
@@ -731,6 +745,59 @@ def test_the_research_runs_cap_holds_and_what_waits_is_dropped_and_logged(world)
     assert len(state["requests"]) == 1 and result["research"]["runs"] == 1
     assert waiting(state) == []
     assert [d["reason"] for d in drop_log(state)] == ["research runs per meeting reached"] * 2
+
+
+def test_the_deployments_runs_per_day_cap_holds_across_meetings_and_logs_the_drop(world):
+    state = world(answers=[with_checks(*five_claims())], settings={"researchRunsPerDay": 1})
+    result = automatic()
+    # One run of three; the other two candidates wait for no run today.
+    assert len(state["requests"]) == 1 and result["research"]["runs"] == 1
+    assert waiting(state) == []
+    assert [d["reason"] for d in drop_log(state)] == [
+        "the deployment's research runs per day reached"
+    ] * 2
+    (day,) = state["dynamo"].days.values()
+    assert day["RunCount"] == 1
+    assert day["ExpiresAfter"] > state["clock"].now
+    # The count is the deployment's, not the meeting's: it is under its own key.
+    (key,) = state["dynamo"].days
+    assert key.startswith("day#")
+
+
+def test_the_day_counter_is_one_row_per_utc_day():
+    first = index.daily_research_key(1_800_000_000)
+    assert first["PK"]["S"] == index.DAILY_RESEARCH_PK == "gd#research-runs"
+    assert first["SK"]["S"] == "day#2027-01-15"
+    assert index.daily_research_key(1_800_000_000 + 86400)["SK"]["S"] == "day#2027-01-16"
+
+
+def test_a_runs_per_day_of_zero_turns_fact_checks_and_lookups_off():
+    raw = {"factChecksEnabled": True, "lookupsEnabled": True}
+    assert index.pure.Settings.from_raw(raw).check_kinds == ("fact_check", "lookup")
+    assert index.pure.Settings.from_raw({**raw, "researchRunsPerDay": 0}).check_kinds == ()
+    assert index.pure.Settings.from_raw(raw).research_runs_per_day == 500
+
+
+def test_past_meetings_are_off_unless_turned_on_and_the_earlier_key_is_not_read():
+    settings = index.pure.Settings.from_raw
+    assert settings({}).research_sources()["pastMeetings"] is False
+    assert settings({"researchPastMeetings": True}).research_sources()["pastMeetings"] is False
+    assert (
+        settings({"researchViewersPastMeetings": True}).research_sources()["pastMeetings"] is True
+    )
+
+
+def test_a_wildcard_mcp_entry_names_no_tool():
+    settings = index.pure.Settings.from_raw(
+        {"researchMcpTools": ["Tickets/*", "Docs/search", "x/"]}
+    )
+    assert settings.research_mcp_tools == ("Docs/search",)
+    assert (
+        index.pure.Settings.from_raw({"researchMcpTools": ["Tickets/*"]}).research_sources()[
+            "mcpServers"
+        ]
+        is False
+    )
 
 
 def test_once_the_research_runs_are_used_the_run_asks_for_no_more_candidates(world):

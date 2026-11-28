@@ -8,9 +8,10 @@
 ``guidance_research_tools`` builds the research tools from the meeting
 assistant's own factories (stand-ins here: what each tool does is tested with
 the assistant), so these assert which are offered: the sources the request
-names that the deployment has, the owner's past meetings only with an owner, no
-web search or MCP server where the Meeting Assistant section turns them off,
-and only the MCP tools the allowlist names that do not say they change anything.
+names that the deployment has, past meetings only those every viewer of the
+meeting can read, no web search or MCP server where the Meeting Assistant
+section turns them off, and only the MCP tools the allowlist names one by one
+that do not say they change anything.
 """
 
 from __future__ import annotations
@@ -77,6 +78,12 @@ def world(monkeypatch):
 
     monkeypatch.setattr(handler_module, "create_document_search_tool", factory("document_search"))
     monkeypatch.setattr(handler_module, "create_meeting_history_tool", factory("meeting_history"))
+    owners_meetings = {"equals": {"key": "Owner", "value": "owner@example.com"}}
+    monkeypatch.setattr(
+        handler_module,
+        "research_past_meetings_filter",
+        lambda call_id, started: ("owner@example.com", owners_meetings),
+    )
 
     def web(call_id, message_id):
         calls["web_search"] = {"call_id": call_id, "message_id": message_id}
@@ -124,19 +131,24 @@ def _names(tools):
 
 def test_every_source_the_deployment_has_is_offered_read_only(world):
     tools, labels, offered = handler_module.guidance_research_tools(_request())
+    # Only the tool named on its own: "Tickets/*" names none, and the tools
+    # annotated as changing something are left out though they are named.
     assert _names(tools) == [
         "document_search",
         "meeting_history",
         "tickets_get_ticket",
-        "tickets_search",
         "web_search",
     ]
     assert offered == ["documents", "pastMeetings", "webSearch", "mcpServers"]
-    assert labels["tickets_search"] == "Tickets" and labels["web_search"] == "Web"
-    # Cited sources, no thinking steps, and past meetings as the owner sees them.
+    assert labels["tickets_get_ticket"] == "Tickets" and labels["web_search"] == "Web"
+    # Cited sources, no thinking steps, and past meetings under the filter of
+    # the meetings every viewer can read.
     assert world.calls["document_search"]["with_sources"] is True
     assert world.calls["document_search"]["message_id"] is None
     assert world.calls["meeting_history"]["user_email"] == "owner@example.com"
+    assert world.calls["meeting_history"]["kb_filter"] == {
+        "equals": {"key": "Owner", "value": "owner@example.com"}
+    }
     assert world.calls["web_search"]["message_id"] is None
     assert all(t.timeout is not None for t in tools if t.tool_name.startswith("tickets_"))
 
@@ -148,9 +160,126 @@ def test_only_the_sources_the_request_names_are_offered(world):
     assert _names(tools) == ["document_search"] and offered == ["documents"]
 
 
-def test_past_meetings_need_the_meeting_owner(world):
-    tools, _labels, _offered = handler_module.guidance_research_tools(_request(ownerEmail=""))
-    assert "meeting_history" not in _names(tools)
+def test_no_past_meetings_are_offered_when_none_is_readable_by_every_viewer(world, monkeypatch):
+    monkeypatch.setattr(
+        handler_module, "research_past_meetings_filter", lambda call_id, started: ("o", None)
+    )
+    tools, _labels, offered = handler_module.guidance_research_tools(_request())
+    assert "meeting_history" not in _names(tools) and "pastMeetings" not in offered
+
+
+# ── the past meetings every viewer can read ──────────────────────────────────
+
+
+class _MeetingsTable:
+    """The meetings table's rows and its TypeDateIndex, newest first, in pages."""
+
+    def __init__(self, rows, index=None, page_size=2):
+        self.rows = {r["CallId"]: r for r in rows}
+        self.index = index if index is not None else list(rows)
+        self.page_size = page_size
+        self.queries = []
+
+    def get_item(self, Key, **_kwargs):
+        call_id = Key["PK"].removeprefix("c#")
+        row = self.rows.get(call_id)
+        return {"Item": dict(row)} if row else {}
+
+    def query(self, **kwargs):
+        self.queries.append(kwargs)
+        assert kwargs["IndexName"] == "TypeDateIndex" and kwargs["ScanIndexForward"] is False
+        start = kwargs.get("ExclusiveStartKey", {}).get("at", 0)
+        page = self.index[start : start + self.page_size]
+        more = start + self.page_size < len(self.index)
+        return {"Items": page, **({"LastEvaluatedKey": {"at": start + self.page_size}} if more else {})}
+
+
+def _past(monkeypatch, table):
+    monkeypatch.setattr(handler_module, "MEETINGS_TABLE_NAME", "meetings")
+    monkeypatch.setattr(
+        handler_module, "dynamodb", types.SimpleNamespace(Table=lambda _name: table)
+    )
+    return handler_module.research_past_meetings_filter("now", handler_module.time.monotonic())
+
+
+def test_a_meeting_shared_with_nobody_searches_the_owners_meetings(monkeypatch):
+    table = _MeetingsTable([{"CallId": "now", "Owner": "a@example.com"}])
+    owner, kb_filter = _past(monkeypatch, table)
+    assert owner == "a@example.com"
+    assert kb_filter == {"equals": {"key": "Owner", "value": "a@example.com"}}
+    assert table.queries == []
+
+
+def test_a_shared_meeting_searches_only_meetings_every_viewer_reads(monkeypatch):
+    viewers = ["b@example.com"]
+    rows = [
+        {"CallId": "now", "Owner": "a@example.com", "SharedWith": viewers},
+        {"CallId": "both", "Owner": "a@example.com", "SharedWith": ["b@example.com"]},
+        {"CallId": "owners-only", "Owner": "a@example.com"},
+        {"CallId": "bs", "Owner": "b@example.com", "SharedWith": "a@example.com"},
+        {"CallId": "others", "Owner": "c@example.com", "SharedWith": ["a@example.com"]},
+        {"CallId": "stale", "Owner": "a@example.com"},
+    ]
+    # The index's copy of "stale" still lists b, its row no longer does.
+    index = [dict(r) for r in rows]
+    index[-1]["SharedWith"] = ["b@example.com"]
+    owner, kb_filter = _past(monkeypatch, _MeetingsTable(rows, index))
+    assert owner == "a@example.com"
+    assert kb_filter == {"in": {"key": "CallId", "value": ["both", "bs"]}}
+
+
+def test_a_shared_meeting_with_no_such_past_meeting_searches_none(monkeypatch):
+    rows = [
+        {"CallId": "now", "Owner": "a@example.com", "SharedWith": ["b@example.com"]},
+        {"CallId": "owners-only", "Owner": "a@example.com"},
+    ]
+    assert _past(monkeypatch, _MeetingsTable(rows)) == ("a@example.com", None)
+
+
+def test_the_index_walk_is_bounded(monkeypatch):
+    rows = [{"CallId": "now", "Owner": "a@example.com", "SharedWith": ["b@example.com"]}]
+    rows += [{"CallId": f"m{n}", "Owner": "z@example.com"} for n in range(50)]
+    table = _MeetingsTable(rows, page_size=3)
+    assert _past(monkeypatch, table) == ("a@example.com", None)
+    assert len(table.queries) == handler_module.RESEARCH_PAST_MEETING_PAGES
+
+
+def test_an_unknown_meeting_or_a_failed_read_searches_no_past_meeting(monkeypatch):
+    assert _past(monkeypatch, _MeetingsTable([])) == ("", None)
+
+    class Failing(_MeetingsTable):
+        def query(self, **kwargs):
+            raise RuntimeError("throttled")
+
+    rows = [{"CallId": "now", "Owner": "a@example.com", "SharedWith": ["b@example.com"]}]
+    assert _past(monkeypatch, Failing(rows)) == ("a@example.com", None)
+    monkeypatch.setattr(handler_module, "MEETINGS_TABLE_NAME", "")
+    assert handler_module.research_past_meetings_filter("now", 0.0) == ("", None)
+
+
+def test_research_model_calls_have_an_output_limit(monkeypatch):
+    made = {}
+
+    class Model:
+        def __init__(self, **kwargs):
+            made.update(kwargs)
+
+    class Agent:
+        def __init__(self, **kwargs):
+            pass
+
+    import sys
+
+    monkeypatch.setitem(sys.modules, "strands", types.SimpleNamespace(Agent=Agent))
+    monkeypatch.setitem(
+        sys.modules,
+        "strands.models",
+        types.SimpleNamespace(BedrockModel=Model, CacheConfig=lambda **kw: kw),
+    )
+    handler_module.research_agent_factory("global.anthropic.claude-haiku-5-5")(
+        system_prompt="s", tools=[], hooks=[]
+    )
+    assert made["max_tokens"] == guidance_research.RESEARCH_MAX_TOKENS
 
 
 def test_no_mcp_tool_without_an_allowlist(world):

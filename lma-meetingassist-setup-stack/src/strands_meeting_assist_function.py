@@ -1104,10 +1104,14 @@ def create_recent_meetings_tool(dynamodb_table_name: str, user_email: str, call_
 
 def create_meeting_history_tool(transcript_kb_id: str, kb_region: str, kb_account_id: str,
                                 kb_model_id: str, user_email: str, call_id: str = None,
-                                message_id: str = None, with_sources: bool = False):
+                                message_id: str = None, with_sources: bool = False,
+                                kb_filter: Optional[Dict[str, Any]] = None):
     """Factory function to create meeting history tool with closure.
 
-    ``with_sources`` as for create_document_search_tool.
+    ``with_sources`` as for create_document_search_tool. ``kb_filter``, when
+    given, is the knowledge-base filter every search uses in place of the
+    user's own meetings (``Owner`` equal to ``user_email``): guidance research
+    passes one naming only the meetings every viewer of its meeting can read.
 
     Returns None when ``kb_model_id`` cannot drive RetrieveAndGenerate, so the
     agent is offered no meeting_history tool. The transcript knowledge base is
@@ -1187,7 +1191,7 @@ def create_meeting_history_tool(transcript_kb_id: str, kb_region: str, kb_accoun
                         'modelArn': model_arn,
                         "retrievalConfiguration": {
                             "vectorSearchConfiguration": {
-                                "filter": {
+                                "filter": kb_filter or {
                                     "equals": {
                                         "key": "Owner",
                                         "value": user_email
@@ -3345,12 +3349,102 @@ def _mcp_research_tools(request, selection, started: float) -> Tuple[List[Any], 
     return tools, labels
 
 
+#: The meetings table, read for the past meetings a research run may search.
+MEETINGS_TABLE_NAME = os.environ.get('MEETINGS_TABLE_NAME', '')
+#: The meetings table's index of every meeting, newest first (ItemType "call").
+MEETINGS_LIST_INDEX = 'TypeDateIndex'
+#: Index pages, and rows per page, read at most to find a shared meeting's
+#: past meetings; and the seconds from the request's arrival after which no
+#: more are read.
+RESEARCH_PAST_MEETING_PAGES = 5
+RESEARCH_PAST_MEETING_PAGE_SIZE = 200
+RESEARCH_PAST_MEETING_SECONDS = 8
+
+
+def _meeting_readers_row(table, call_id: str) -> Optional[Dict[str, Any]]:
+    """A meeting row's Owner and SharedWith, or None when there is no such meeting."""
+    response = table.get_item(
+        Key={'PK': f'c#{call_id}', 'SK': f'c#{call_id}'},
+        ProjectionExpression='#owner, SharedWith',
+        ExpressionAttributeNames={'#owner': 'Owner'},
+    )
+    item = response.get('Item')
+    return item if isinstance(item, dict) else None
+
+
+def research_past_meetings_filter(call_id: str, started: float) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """The meeting's owner, and the filter of its research run's past-meeting searches.
+
+    The run's findings are cards that the meeting's owner and every user it is
+    shared with read, so only past meetings all of them can read are searched
+    (guidance_research.past_meetings_filter): the owner's own meetings when the
+    meeting is shared with nobody, and otherwise the newest meetings, up to
+    MAX_SHARED_PAST_MEETINGS, whose owner and shared-with users include every
+    one of them, each confirmed on its own row. Who reads the meeting is read
+    from its row now, not from the request. The filter is None, and no past
+    meeting is searched, when there is no such meeting or a read fails.
+    """
+    if not MEETINGS_TABLE_NAME:
+        return '', None
+    table = dynamodb.Table(MEETINGS_TABLE_NAME)
+    try:
+        meeting = _meeting_readers_row(table, call_id)
+    except Exception as error:  # noqa: BLE001 -- researched without past meetings
+        logger.warning("Guidance research: meeting not read for past meetings: %s", type(error).__name__)
+        return '', None
+    viewers = guidance_research.readers(meeting)
+    owner = str((meeting or {}).get('Owner') or '').strip()
+    if not viewers:
+        return '', None
+    if viewers == frozenset({owner}):
+        return owner, guidance_research.past_meetings_filter(owner, viewers, [])
+    found: List[str] = []
+    query = {
+        'IndexName': MEETINGS_LIST_INDEX,
+        'KeyConditionExpression': Key('ItemType').eq('call'),
+        'ScanIndexForward': False,
+        'Limit': RESEARCH_PAST_MEETING_PAGE_SIZE,
+    }
+    try:
+        for _page in range(RESEARCH_PAST_MEETING_PAGES):
+            if time.monotonic() - started > RESEARCH_PAST_MEETING_SECONDS:
+                break
+            page = table.query(**query)
+            for item in page.get('Items') or []:
+                other = item.get('CallId')
+                if (
+                    isinstance(other, str) and other and other != call_id
+                    and other not in found and guidance_research.readable_by_all(item, viewers)
+                ):
+                    found.append(other)
+            last_key = page.get('LastEvaluatedKey')
+            if len(found) >= guidance_research.MAX_SHARED_PAST_MEETINGS or not last_key:
+                break
+            query['ExclusiveStartKey'] = last_key
+        # The index's copy of Owner and SharedWith can lag the row's: each
+        # meeting is kept only if its own row agrees.
+        confirmed = [
+            other for other in found[: guidance_research.MAX_SHARED_PAST_MEETINGS]
+            if guidance_research.readable_by_all(_meeting_readers_row(table, other), viewers)
+        ]
+    except Exception as error:  # noqa: BLE001 -- researched without past meetings
+        logger.warning("Guidance research: past meetings not listed: %s", type(error).__name__)
+        return owner, None
+    # Counts only: who the viewers are is account data.
+    logger.info(
+        "Guidance research for %s: %d viewers, %d past meetings every viewer can read",
+        call_id, len(viewers), len(confirmed),
+    )
+    return owner, guidance_research.past_meetings_filter(owner, viewers, confirmed)
+
+
 def guidance_research_tools(request, started: Optional[float] = None) -> Tuple[List[Any], Dict[str, str], List[str]]:
     """The read-only tools one research request is offered, their labels, and the sources offered.
 
     The meeting assistant's own tool implementations, acting for the meeting's
     owner, for the sources the request names and this deployment has: the
-    document knowledge base, the owner's past meetings, web search (unless
+    document knowledge base, the past meetings every viewer of the meeting can
+    read (research_past_meetings_filter), web search (unless
     Web search is turned off for every request) and the allowed MCP tools
     (unless MCP servers are turned off). No tool reaches the current meeting,
     which the analyzer has already read, and none publishes thinking steps, as
@@ -3373,12 +3467,18 @@ def guidance_research_tools(request, started: Optional[float] = None) -> Tuple[L
         if tool is not None:
             tools.append(tool)
             offered.append('documents')
-    if 'pastMeetings' in request.sources and transcript_kb_id and request.owner:
-        tool = create_meeting_history_tool(
-            transcript_kb_id=transcript_kb_id, kb_region=kb_region, kb_account_id=kb_account_id,
-            kb_model_id=kb_model_id, user_email=request.owner, call_id=request.call_id,
-            message_id=None, with_sources=True,
+    if 'pastMeetings' in request.sources and transcript_kb_id:
+        owner, kb_filter = research_past_meetings_filter(
+            request.call_id, started if started is not None else time.monotonic()
         )
+        tool = None
+        if kb_filter is not None:
+            tool = create_meeting_history_tool(
+                transcript_kb_id=transcript_kb_id, kb_region=kb_region,
+                kb_account_id=kb_account_id, kb_model_id=kb_model_id, user_email=owner,
+                call_id=request.call_id, message_id=None, with_sources=True,
+                kb_filter=kb_filter,
+            )
         if tool is not None:
             tools.append(tool)
             offered.append('pastMeetings')
@@ -3419,14 +3519,20 @@ def research_agent_factory(model_id: str):
 
     The assistant's guardrail applies, as to every answer, and the model is
     asked for a low reasoning effort where it takes one: each run is a few
-    short calls. Prompt caching follows the Meeting Assistant switch, so a run's
+    short calls. Each call may produce at most guidance_research.RESEARCH_MAX_TOKENS.
+    Prompt caching follows the Meeting Assistant switch, so a run's
     later calls read its instructions and earlier results from the cache.
     """
     from strands import Agent
     from strands.models import BedrockModel, CacheConfig
 
     def make_agent(*, system_prompt, tools, hooks):
-        model_kwargs = {'model_id': model_id, 'streaming': False, **get_guardrail_config()}
+        model_kwargs = {
+            'model_id': model_id,
+            'streaming': False,
+            'max_tokens': guidance_research.RESEARCH_MAX_TOKENS,
+            **get_guardrail_config(),
+        }
         if accepts_temperature(model_id):
             model_kwargs['temperature'] = 0.0
         request_fields = additional_request_fields(model_id, 'low')
