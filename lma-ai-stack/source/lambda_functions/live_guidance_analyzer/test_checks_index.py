@@ -434,6 +434,66 @@ def test_the_end_run_right_after_a_batch_still_researches_what_waits(world, monk
     assert len(facts(state)) == 5
 
 
+def test_the_end_run_waits_for_a_research_batch_that_holds_the_lease(world, monkeypatch):
+    every = [contradicted(f"C{n}") for n in range(1, 4)]
+    state = world(
+        answers=[answer()],
+        research=[{"ok": True, "findings": every, "sources": SOURCES}],
+    )
+    row = research_row(state)
+    row["Pending"] = [
+        json.dumps(
+            index.checks.Check(
+                "fact_check",
+                f"c{n}",
+                claim,
+                "q",
+                "seg-04",
+                "Lee",
+                30,
+                "",
+                0.9,
+                f"fact_check:claim:c{n}",
+            ).to_record()
+        )
+        for n, claim in enumerate(CLAIMS[:3])
+    ]
+    row["LeaseUntil"] = state["clock"].now + 120  # an automatic run's batch
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        row.pop("LeaseUntil", None)  # that batch finishes and gives the lease back
+
+    monkeypatch.setattr(index.time, "sleep", sleep)
+    state["dynamo"].meeting["Status"] = "ENDED"
+    result = index.handler({"CallId": CALL_ID, "Trigger": "meeting-ended"}, None)
+    assert waits and result["research"]["runs"] == 1
+    assert waiting(state) == [] and len(facts(state)) == 3
+
+
+def test_the_end_run_waits_for_a_run_that_holds_the_run_lease(world, monkeypatch):
+    lookup_found = [contradicted(kind="lookup", verdict="answered", summary="An audit report.")]
+    state = world(
+        answers=[answer(), with_checks(LATE)],
+        research=[{"ok": True, "findings": lookup_found, "sources": SOURCES}],
+    )
+    automatic()
+    later(state)
+    run_row = state["dynamo"].rows["analyzer"]
+    run_row["LeaseUntil"] = state["clock"].now + 120  # a run reading the meeting
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        run_row.pop("LeaseUntil", None)
+
+    monkeypatch.setattr(index.time, "sleep", sleep)
+    state["dynamo"].meeting["Status"] = "ENDED"
+    result = index.handler({"CallId": CALL_ID, "Trigger": "meeting-ended"}, None)
+    assert waits and result["found"] == 1 and len(facts(state)) == 1
+
+
 def test_candidates_nothing_was_searched_for_are_logged_not_counted(world):
     state = world(
         answers=[with_checks(PRICE)],

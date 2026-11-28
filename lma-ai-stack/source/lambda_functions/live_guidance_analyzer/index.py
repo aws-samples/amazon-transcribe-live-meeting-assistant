@@ -127,6 +127,11 @@ DEFAULT_BUDGET_SECONDS = 280.0
 #: Research answers for which nothing was searched: their candidates are logged
 #: as dropped, not counted as checked.
 UNSEARCHED = ("no sources", "not a research function")
+#: How long the run at the meeting's end waits before trying a held lease again,
+#: and how often it tries the run lease (the research lease it tries for as long
+#: as its time allows).
+LEASE_WAIT_SECONDS = 5
+END_LEASE_ATTEMPTS = 24
 #: The call event processor's trigger for the run at the meeting's end.
 END_TRIGGER = "meeting-ended"
 #: How long a research request with no source the deployment can offer keeps
@@ -919,6 +924,12 @@ class _ResearchContext:  # pylint: disable=too-many-instance-attributes
         )
 
 
+def _held(row: Mapping[str, Any], now: float) -> bool:
+    """Whether another run holds a state row's lease."""
+    lease = row.get("LeaseUntil")
+    return isinstance(lease, (int, float)) and lease >= now
+
+
 def pending_checks(row: Mapping[str, Any]) -> List[checks.Check]:
     """The research row's queue, oldest first."""
     queue: List[checks.Check] = []
@@ -966,6 +977,11 @@ def drain(  # pylint: disable=too-many-arguments
             # that started just before END must not keep what waits waiting.
             ignore_interval=continuing or at_end,
         )
+        if row is None and at_end and _held(_research_lease().read(call_id), now):
+            # The run at the end is the last chance for what waits: it waits
+            # for the batch that holds the lease, while it has time.
+            time.sleep(LEASE_WAIT_SECONDS)
+            continue
         if row is None:
             _drop_when_out_of_runs(call_id, settings)
             break
@@ -1482,15 +1498,22 @@ def final_candidates(
     lease (whatever the interval), and asks for candidates only: the meeting is
     over, so no other guidance and no checklist change is published.
     """
-    now = time.time()
-    state = _lease().claim(
-        call_id,
-        now=now,
-        interval_seconds=0,
-        max_runs=settings.max_runs_per_meeting,
-        expires=_expiry(meeting),
-        ignore_interval=True,
-    )
+    state = None
+    for _attempt in range(END_LEASE_ATTEMPTS):
+        now = time.time()
+        state = _lease().claim(
+            call_id,
+            now=now,
+            interval_seconds=0,
+            max_runs=settings.max_runs_per_meeting,
+            expires=_expiry(meeting),
+            ignore_interval=True,
+        )
+        # A run still reading the meeting holds the lease: the meeting's last
+        # minutes are read once it gives it back.
+        if state is not None or not _held(read_state(call_id), now):
+            break
+        time.sleep(LEASE_WAIT_SECONDS)
     if state is None:
         return 0
     lease = state["LeaseUntil"]
