@@ -283,8 +283,8 @@ class Settings:  # pylint: disable=too-many-instance-attributes
     research_documents: bool = True
     #: Past meetings every viewer of the meeting can read; off unless an
     #: administrator turns it on, as its cards are read by everyone the meeting
-    #: is shared with. (``researchPastMeetings``, which named the owner's past
-    #: meetings, is not read.)
+    #: is shared with. (A ``researchPastMeetings`` key, which profiles saved by
+    #: earlier development builds may hold, is not read.)
     research_past_meetings: bool = False
     research_web_search: bool = True
     research_mcp_tools: Tuple[str, ...] = ()

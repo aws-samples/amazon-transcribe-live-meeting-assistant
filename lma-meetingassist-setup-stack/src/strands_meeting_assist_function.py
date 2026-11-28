@@ -3362,9 +3362,10 @@ RESEARCH_PAST_MEETING_SECONDS = 8
 
 
 def _meeting_readers_row(table, call_id: str) -> Optional[Dict[str, Any]]:
-    """A meeting row's Owner and SharedWith, or None when there is no such meeting."""
+    """A meeting row's Owner and SharedWith as they are now, or None when there is no such meeting."""
     response = table.get_item(
         Key={'PK': f'c#{call_id}', 'SK': f'c#{call_id}'},
+        ConsistentRead=True,
         ProjectionExpression='#owner, SharedWith',
         ExpressionAttributeNames={'#owner': 'Owner'},
     )

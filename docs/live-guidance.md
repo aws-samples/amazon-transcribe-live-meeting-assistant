@@ -406,7 +406,7 @@ who can see the meeting still see the item until they dismiss it.
 | Lookups (`lookupsEnabled`) | off | Answer terms the meeting seems not to know from the sources below. |
 | Fact checks: also show claims the sources support (`factChecksShowSupported`) | off | On, a claim the sources agree with is published too, as **Consistent with sources** (severity info). |
 | Fact checks and lookups: document knowledge base (`researchDocuments`) | on | Search the document knowledge base, where the stack has one. |
-| Fact checks and lookups: past meetings (`researchViewersPastMeetings`) | off | Search the past meetings that the meeting's owner and everyone it is shared with can all read ([Where it looks](#where-it-looks)). Results are visible to everyone the meeting is shared with. The earlier `researchPastMeetings` key is kept in saved profiles but not read. |
+| Fact checks and lookups: past meetings (`researchViewersPastMeetings`) | off | Search the past meetings that the meeting's owner and everyone it is shared with can all read ([Where it looks](#where-it-looks)). Results are visible to everyone the meeting is shared with. A `researchPastMeetings` key, which profiles saved by earlier development builds may hold, is accepted so that they validate, and is not read. |
 | Fact checks and lookups: web search (`researchWebSearch`) | on | Search the web, where web search is configured and on. |
 | Fact checks and lookups: MCP tools (`researchMcpTools`) | none | The MCP tools a check may call, one entry `<server>/<tool>` per tool, at most 50. An entry `<server>/*` names no tool. |
 | Fact checks and lookups: confidence threshold (`researchConfidenceThreshold`) | 0.75 | A finding below it is not published. Higher is quieter. |

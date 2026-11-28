@@ -112,6 +112,9 @@ class TwoRowDynamo(FakeDynamo):
         return {}
 
     def get_item(self, TableName, Key):  # noqa: N803 - boto3's names
+        if Key["PK"]["S"] == index.DAILY_RESEARCH_PK:
+            day = self.__dict__.get("days", {}).get(Key["SK"]["S"])
+            return {"Item": {"RunCount": {"N": str(day["RunCount"])}}} if day else {}
         self._select(Key)
         return super().get_item(TableName=TableName, Key=Key)
 
@@ -762,6 +765,20 @@ def test_the_deployments_runs_per_day_cap_holds_across_meetings_and_logs_the_dro
     # The count is the deployment's, not the meeting's: it is under its own key.
     (key,) = state["dynamo"].days
     assert key.startswith("day#")
+
+
+def test_once_the_deployments_runs_for_the_day_are_used_the_run_asks_for_no_more_candidates(
+    world,
+):
+    state = world(
+        answers=[with_checks(PRICE), with_checks(LATE)], settings={"researchRunsPerDay": 1}
+    )
+    automatic()
+    later(state)
+    automatic()
+    schema = state["bedrock"].calls[-1]["toolConfig"]["tools"][0]["toolSpec"]["inputSchema"]["json"]
+    assert "checks" not in schema["properties"]
+    assert len(state["requests"]) == 1
 
 
 def test_the_day_counter_is_one_row_per_utc_day():
