@@ -294,7 +294,7 @@ guidance stops asking for candidates for 15 minutes.
    may never have been read: this run reads them, in one model call that asks
    for candidates only (no other guidance is published once the meeting is
    over), and then researches whatever waits. Its findings are published as
-   usual, so the drawer holds them for the people reviewing the meeting. It
+   usual, so the Live panel holds them for the people reviewing the meeting. It
    makes no model call when nothing is left to read or research.
 5. **Publishing.** A finding is published when its verdict is one that is
    shown, its confidence reaches **Fact checks and lookups: confidence
