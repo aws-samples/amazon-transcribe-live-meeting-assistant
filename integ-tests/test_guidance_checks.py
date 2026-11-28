@@ -164,12 +164,26 @@ def observed(client):
             metering=meeting.metering_contexts(),
             transcript=[s["Transcript"] for s in segments],
         )
-        # The meeting's end queues its last research run, which drains the queue.
+        # The meeting's end queues its last run: it reads the minutes no run
+        # read (the second wave, here, after which nobody speaks), counted as a
+        # run, then researches the queue. The meeting is kept until it has.
+        runs_before = int((meeting.state() or {}).get("RunCount") or 0)
         meeting.end()
         deadline = time.monotonic() + END_WAIT_SECONDS
-        while time.monotonic() < deadline and (meeting.research_state() or {}).get("Pending"):
+        while time.monotonic() < deadline:
+            ran = int((meeting.state() or {}).get("RunCount") or 0) > runs_before
+            row = meeting.research_state() or {}
+            if ran and not row.get("Pending") and "LeaseUntil" not in row:
+                break
             time.sleep(10)
-        result["pending_after_end"] = list((meeting.research_state() or {}).get("Pending") or [])
+        research_row = meeting.research_state() or {}
+        result.update(
+            end_run_read=int((meeting.state() or {}).get("RunCount") or 0) > runs_before,
+            pending_after_end=list(research_row.get("Pending") or []),
+            checked=json.loads(research_row.get("Checked") or "{}"),
+            drop_log=[json.loads(d) for d in research_row.get("DropLog") or []],
+            items=[g for g in meeting.guidance() if g.get("Type") in ("fact_check", "lookup")],
+        )
     finally:
         try:
             meeting.end()
@@ -185,6 +199,10 @@ def test_candidates_are_found_and_researched_within_the_cap(observed) -> None:
     assert observed["research_runs"] >= 1, observed
     assert observed["checked"], observed
     assert len(observed["checked"]) + len(observed["pending"]) <= CAP, observed
+
+
+def test_the_run_at_the_end_reads_the_minutes_no_run_read(observed) -> None:
+    assert observed["end_run_read"] is True, observed
 
 
 def test_nothing_is_left_waiting_after_the_meeting_ends(observed) -> None:
