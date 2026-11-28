@@ -122,9 +122,13 @@ class TwoRowDynamo(FakeDynamo):
             self.state["DropLog"] = list(self.state.get("DropLog") or []) + values[":d"]
             return {}
         if "Pending = :empty" in expression:
-            assert condition.startswith("attribute_exists(PK) AND")
+            assert condition.startswith("attribute_exists(PK) AND size(Pending) = :n")
             lease = self.state.get("LeaseUntil")
-            if not self.state or (lease is not None and lease >= values[":now"]):
+            if (
+                not self.state
+                or (lease is not None and lease >= values[":now"])
+                or len(self.state.get("Pending") or []) != values[":n"]
+            ):
                 raise _conditional_failure()
             self.state["Pending"] = []
             self.state["DropLog"] = list(self.state.get("DropLog") or []) + values[":d"]
@@ -518,6 +522,118 @@ def test_what_the_end_run_has_no_time_for_is_dropped_and_logged(world):
     assert state["requests"] == [] and result["research"]["deferred"] == 0
     assert waiting(state) == []
     assert [d["reason"] for d in drop_log(state)] == ["the meeting's end ran out of time"] * 4
+
+
+def _queued(*names):
+    return [
+        json.dumps(
+            index.checks.Check(
+                "lookup",
+                name,
+                f"term {name}",
+                "q",
+                "seg-04",
+                "Lee",
+                30,
+                "",
+                0.9,
+                f"lookup:term:{name}",
+            ).to_record()
+        )
+        for name in names
+    ]
+
+
+def _accounted(state):
+    """Every candidate's key that was researched (checked) or logged (dropped)."""
+    return set(checked(state)) | {f"lookup:term:{d['subject']}" for d in drop_log(state)}
+
+
+def _found_all(n=3):
+    return [
+        {
+            "ok": True,
+            "findings": [contradicted(f"C{i}") for i in range(1, n + 1)],
+            "sources": SOURCES,
+        }
+    ]
+
+
+def test_end_with_a_run_in_flight_and_a_late_append_leaves_every_candidate_accounted_for(
+    world, monkeypatch
+):
+    # A run that began before END holds the research lease over a, b; END arrives.
+    state = world(answers=[answer()], research=_found_all())
+    row = research_row(state)
+    row["Pending"] = _queued("a", "b")
+    row["LeaseUntil"] = state["clock"].now + 120
+    state["dynamo"].meeting["Status"] = "ENDED"
+    steps = []
+
+    def sleep(_seconds):
+        # While the end run waits: the run in flight researches a, b, its own
+        # late append (c) lands, and it gives the lease back.
+        if not steps:
+            steps.append("in flight finished")
+            row["Pending"] = row["Pending"][2:] + _queued("c")
+            row["Checked"] = json.dumps(
+                {
+                    f"lookup:term:{n}": {
+                        "kind": "lookup",
+                        "subject": n,
+                        "claim": n,
+                        "verdict": "answered",
+                        "at": 1,
+                    }
+                    for n in ("a", "b")
+                }
+            )
+            row.pop("LeaseUntil", None)
+
+    monkeypatch.setattr(index.time, "sleep", sleep)
+    index.handler({"CallId": CALL_ID, "Trigger": "meeting-ended"}, None)
+    assert steps and waiting(state) == []
+    assert _accounted(state) >= {"lookup:term:a", "lookup:term:b", "lookup:term:c"}
+
+
+def test_when_the_end_run_gives_up_the_run_in_flight_sweeps_as_it_finishes(world, monkeypatch):
+    state = world(answers=[answer()], research=_found_all())
+    row = research_row(state)
+    row["Pending"] = _queued("a", "b", "c", "d")
+    row["LeaseUntil"] = state["clock"].now + 120
+    state["dynamo"].meeting["Status"] = "ENDED"
+    monkeypatch.setattr(index.time, "sleep", lambda _s: None)
+    # The end run has too little time to outwait the lease, and leaves the queue.
+    index.end_run(CALL_ID, until=index.time.monotonic() + 1)
+    assert len(waiting(state)) == 4 and drop_log(state) == []
+    # The run in flight finishes its batch, gives the lease back, then drains:
+    # it sees the meeting has ended, has no time for more, and sweeps.
+    row["Pending"] = row["Pending"][3:]
+    row.pop("LeaseUntil", None)
+    index.drain(CALL_ID, index.load_settings(), [], until=index.time.monotonic() + 1)
+    assert waiting(state) == []
+    assert [d["subject"] for d in drop_log(state)] == ["d"]
+
+
+def test_a_sweep_never_clears_a_candidate_appended_after_it_read_the_queue(world, monkeypatch):
+    state = world(answers=[answer()])
+    row = research_row(state)
+    row["Pending"] = _queued("a")
+    real = state["dynamo"].update_item
+    appended = []
+
+    def update_item(**kwargs):
+        if "Pending = :empty" in kwargs["UpdateExpression"] and not appended:
+            appended.append(True)
+            row["Pending"] = row["Pending"] + _queued("b")  # lands between read and update
+        return real(**kwargs)
+
+    monkeypatch.setattr(state["dynamo"], "update_item", update_item)
+    assert index.sweep(CALL_ID, "the meeting's end ran out of time") == "empty"
+    assert waiting(state) == [] and [d["subject"] for d in drop_log(state)] == ["a", "b"]
+    # Idempotent: a second sweep finds nothing to do.
+    assert index.sweep(CALL_ID, "the meeting's end ran out of time") == "empty"
+    assert len(drop_log(state)) == 2
 
 
 def test_candidates_nothing_was_searched_for_are_logged_not_counted(world):

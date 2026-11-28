@@ -965,6 +965,9 @@ def drain(  # pylint: disable=too-many-arguments
     """
     totals = {"runs": 0, "researched": 0, "findings": 0, "published": 0}
     continuing = False
+    # A run that started before END and finds the meeting ended drains as the
+    # run at the end does: the end run may be waiting for this one's lease.
+    at_end = at_end or _meeting_ended(call_id)
     while time.monotonic() + settings.research_seconds_per_run + BATCH_SLACK_SECONDS < until:
         now = time.time()
         row = _research_lease().claim(
@@ -995,13 +998,12 @@ def drain(  # pylint: disable=too-many-arguments
         for key in ("researched", "findings", "published"):
             totals[key] += int(outcome.get(key) or 0)
         continuing = True
-    row = _research_lease().read(call_id)
-    if pending_checks(row) and (at_end or (read_meeting(call_id) or {}).get("Status") == "ENDED"):
+    if at_end or _meeting_ended(call_id):
         # No run follows once the meeting has ended: what is left is dropped,
-        # and logged, rather than left waiting. A drain that was not the end's
-        # does this too, since the run at the end may have stopped waiting for
-        # the lease this one held.
-        _drop_waiting(call_id, row, checks.REASON_END_TIME)
+        # and logged (sweep). Every run that touches the queue after END ends
+        # so, and the sweep leaves the queue to a run still holding the lease,
+        # so the last one to finish leaves it empty.
+        sweep(call_id, checks.REASON_END_TIME)
     left = len(pending_checks(_research_lease().read(call_id)))
     LOGGER.info(
         "Guidance research drain for %s: runs=%d researched=%d published=%d deferred=%d end=%s",
@@ -1020,42 +1022,64 @@ def _drop_when_out_of_runs(call_id: str, settings: pure.Settings) -> None:
     row = _research_lease().read(call_id)
     if int(row.get("RunCount") or 0) < settings.research_runs_per_meeting:
         return
-    _drop_waiting(call_id, row, checks.REASON_RUNS_CAP)
+    sweep(call_id, checks.REASON_RUNS_CAP)
 
 
-def _drop_waiting(call_id: str, row: Mapping[str, Any], reason: str) -> None:
-    """Move what waits on the research row to its drop log, with ``reason``."""
-    queue = pending_checks(row)
-    lease = row.get("LeaseUntil")
-    if not queue:
-        return
-    if isinstance(lease, (int, float)) and lease >= time.time():
-        return
-    now = time.time()
-    drops = [checks.Drop(c.kind, c.subject, reason, now) for c in queue]
-    try:
-        dynamodb.update_item(
-            TableName=EVENT_SOURCING_TABLE,
-            Key=_research_lease().key(call_id),
-            UpdateExpression=(
-                "SET Pending = :empty, DropLog = list_append(if_not_exists(DropLog, :empty), :d)"
-            ),
-            # attribute_exists(PK): never recreate a row the transcript's
-            # deletion removed.
-            ConditionExpression=(
-                "attribute_exists(PK) AND (attribute_not_exists(LeaseUntil) OR LeaseUntil < :now)"
-            ),
-            ExpressionAttributeValues={
-                ":empty": {"L": []},
-                ":d": {"L": [{"S": json.dumps(d.to_record())} for d in drops]},
-                ":now": {"N": str(now)},
-            },
-        )
-    except ClientError as error:
-        if not _conflict(error):
-            raise
-        return
-    LOGGER.info("Guidance research for %s: %d waiting dropped: %s", call_id, len(drops), reason)
+#: A sweep that finds the queue changed under it reads it again, at most this often.
+SWEEP_ATTEMPTS = 5
+
+
+def sweep(call_id: str, reason: str) -> str:
+    """Move everything queued to the drop log with ``reason``, in one conditional update.
+
+    The update holds only while no research run holds the research lease and
+    the queue is the length just read, so a candidate a run appends meanwhile
+    is never cleared unlogged: the sweep reads again. Idempotent: an empty
+    queue is nothing to do, so whichever run sweeps first does it, and the
+    others find nothing. Returns ``"empty"`` (nothing waits, or everything was
+    moved), or ``"held"`` when a research run holds the lease: that run sweeps
+    when it finishes (drain).
+    """
+    for _attempt in range(SWEEP_ATTEMPTS):
+        row = _research_lease().read(call_id)
+        queue = pending_checks(row)
+        if not queue:
+            return "empty"
+        now = time.time()
+        if _held(row, now):
+            return "held"
+        drops = [checks.Drop(c.kind, c.subject, reason, now) for c in queue]
+        try:
+            dynamodb.update_item(
+                TableName=EVENT_SOURCING_TABLE,
+                Key=_research_lease().key(call_id),
+                UpdateExpression=(
+                    "SET Pending = :empty, DropLog = list_append(if_not_exists(DropLog, :empty), :d)"
+                ),
+                # attribute_exists(PK): never recreate a row the transcript's
+                # deletion removed. size(Pending): nothing appended meanwhile.
+                ConditionExpression=(
+                    "attribute_exists(PK) AND size(Pending) = :n"
+                    " AND (attribute_not_exists(LeaseUntil) OR LeaseUntil < :now)"
+                ),
+                ExpressionAttributeValues={
+                    ":empty": {"L": []},
+                    ":d": {"L": [{"S": json.dumps(d.to_record())} for d in drops]},
+                    ":now": {"N": str(now)},
+                    ":n": {"N": str(len(row.get("Pending") or []))},
+                },
+            )
+        except ClientError as error:
+            if not _conflict(error):
+                raise
+            continue
+        LOGGER.info("Guidance research for %s: %d waiting dropped: %s", call_id, len(drops), reason)
+        return "empty"
+    return "held"
+
+
+def _meeting_ended(call_id: str) -> bool:
+    return (read_meeting(call_id) or {}).get("Status") == "ENDED"
 
 
 def research_request(
@@ -1492,6 +1516,14 @@ def end_run(call_id: str, until: float) -> Dict[str, Any]:
     research = drain(
         call_id, settings, segments, until=until, at_end=True, expires=_expiry(meeting)
     )
+    # The final sweep, once no research run is in flight: a run that holds the
+    # lease sweeps itself when it finishes, so waiting is only for the log.
+    while (
+        sweep(call_id, checks.REASON_END_TIME) == "held"
+        and time.monotonic() + LEASE_WAIT_SECONDS < until
+    ):
+        time.sleep(LEASE_WAIT_SECONDS)
+    research["deferred"] = len(pending_checks(_research_lease().read(call_id)))
     return {"ran": True, "found": found, "research": research}
 
 

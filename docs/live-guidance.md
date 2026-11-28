@@ -304,6 +304,15 @@ it, or there was nothing to search (no source is
 available, the candidate is not counted as checked). The analyzer's log records how many were queued,
 deferred and dropped for each reason, never the claims themselves.
 
+Once the meeting has ended, every run that touches the queue finishes with a
+sweep: in one conditional update, whatever still waits is moved to the log
+(reason: the meeting's end ran out of time). The sweep waits for a research run
+that still holds the queue, which sweeps itself when it finishes, and never
+clears a candidate added after it read the queue; whichever run sweeps last
+leaves the queue empty. The one case it does not cover is an invocation stopped
+by Lambda in the middle of a research run, whose queue then waits until the
+meeting's guidance state expires.
+
 A fact check usually appears a minute or two after the claim: up to one interval
 for the run that finds it (90 seconds by default, once enough has been said),
 then the research, which took about 5 to 10 seconds a batch on Claude Haiku
