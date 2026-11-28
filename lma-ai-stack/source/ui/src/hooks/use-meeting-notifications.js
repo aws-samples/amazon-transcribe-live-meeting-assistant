@@ -256,27 +256,53 @@ const useMeetingNotifications = (callId, { client: injected, now: nowForTests } 
     [unmuteEverywhere],
   );
 
-  return {
-    items,
-    visible,
-    dismissed,
-    mutedHere,
-    mutedEverywhere,
-    isMuted,
-    liveArrivals,
-    arrivalsByCategory,
-    loading,
-    loaded,
-    error,
-    now,
-    client: getClient,
-    dismiss,
-    restore,
-    muteHere,
-    unmuteHere,
-    muteEverywhere: muteEverywhereSafely,
-    unmuteEverywhere: unmuteEverywhereSafely,
-  };
+  // One object while nothing in it changes, so the meetings layout can share it
+  // with the page through a context without re-rendering the page each time.
+  const client = useCallback(() => getClient(), []);
+  return useMemo(
+    () => ({
+      items,
+      visible,
+      dismissed,
+      mutedHere,
+      mutedEverywhere,
+      isMuted,
+      liveArrivals,
+      arrivalsByCategory,
+      loading,
+      loaded,
+      error,
+      now,
+      client,
+      dismiss,
+      restore,
+      muteHere,
+      unmuteHere,
+      muteEverywhere: muteEverywhereSafely,
+      unmuteEverywhere: unmuteEverywhereSafely,
+    }),
+    [
+      items,
+      visible,
+      dismissed,
+      mutedHere,
+      mutedEverywhere,
+      isMuted,
+      liveArrivals,
+      arrivalsByCategory,
+      loading,
+      loaded,
+      error,
+      now,
+      client,
+      dismiss,
+      restore,
+      muteHere,
+      unmuteHere,
+      muteEverywhereSafely,
+      unmuteEverywhereSafely,
+    ],
+  );
 };
 
 export default useMeetingNotifications;
