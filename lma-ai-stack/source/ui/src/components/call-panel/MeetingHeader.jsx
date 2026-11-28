@@ -166,11 +166,13 @@ const MeetingHeader = ({
                   onChange={({ detail }) => assistant.onToggle(detail.pressed)}
                   ariaControls={ASSISTANT_PANEL_ID}
                 >
-                  Assistant
+                  {assistant.label || 'Assistant'}
                   {assistant.unread && (
                     <>
                       <span className="meeting-assistant-unread" aria-hidden="true" />
-                      <span className="meeting-assistant-visually-hidden">, new answer</span>
+                      <span className="meeting-assistant-visually-hidden">
+                        {assistant.unreadText || ', new answer'}
+                      </span>
                     </>
                   )}
                 </ToggleButton>
@@ -345,6 +347,9 @@ MeetingHeader.propTypes = {
   assistant: PropTypes.shape({
     open: PropTypes.bool.isRequired,
     unread: PropTypes.bool,
+    // What the button is called ("Live panel" for the people running the meeting) and what its mark says.
+    label: PropTypes.string,
+    unreadText: PropTypes.string,
     onToggle: PropTypes.func.isRequired,
     // eslint-disable-next-line react/forbid-prop-types
     buttonRef: PropTypes.object,

@@ -29,16 +29,25 @@ export const loadMermaid = () => {
         // Labels are drawn as SVG text: by default flowcharts and mind maps put
         // them in HTML inside <foreignObject>, which DOMPurify's SVG profile
         // removes, and the diagram is then drawn with no labels at all.
+        // A diagram that cannot be drawn throws, without the picture Mermaid
+        // otherwise draws for it ("Syntax error in text"), which it leaves in an
+        // element of its own at the foot of the page (`d<id>`). That element
+        // is removed in any case, so a diagram that fails leaves nothing behind.
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: 'strict',
           htmlLabels: false,
           flowchart: { htmlLabels: false },
+          suppressErrorRendering: true,
         });
         return {
           render: async (id, source) => {
-            const { svg } = await mermaid.render(id, source);
-            return DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } });
+            try {
+              const { svg } = await mermaid.render(id, source);
+              return DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } });
+            } finally {
+              [`d${id}`, `i${id}`].forEach((leftover) => document.getElementById(leftover)?.remove());
+            }
           },
         };
       })

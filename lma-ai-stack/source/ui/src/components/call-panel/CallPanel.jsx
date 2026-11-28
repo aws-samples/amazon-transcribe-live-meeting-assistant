@@ -70,10 +70,20 @@ import AgendaPanel from './AgendaPanel';
 import ChecklistPanel from './ChecklistPanel';
 import LiveGuidancePanel from './LiveGuidancePanel';
 import MeetingPlaybookPanel from '../meeting-playbooks/MeetingPlaybookPanel';
-import { quickActionButtons } from '../meeting-playbooks/playbook-model';
+import { meetingPlaybook } from '../meeting-playbooks/playbook-model';
+import GuidanceFeed from '../live-panel/GuidanceFeed';
+import LiveStatusLine, { statusParts } from '../live-panel/LiveStatusLine';
+import WhiteboardsTabLabel from '../live-panel/WhiteboardsTabLabel';
+import '../live-panel/LivePanel.css';
+import useJustChanged from '../../hooks/use-just-changed';
+import useLivePanelLayout from '../../hooks/use-live-panel-layout';
+import useMeetingNotifications from '../../hooks/use-meeting-notifications';
+import useMeetingNotificationsContext from '../../contexts/meeting-notifications';
+import { drawerView, livePanelView } from '../meeting-notifications/notification-views';
 import WhiteboardsTab, { useMeetingWhiteboards } from '../meeting-whiteboards';
 import PinToWhiteboardModal from '../meeting-whiteboards/PinToWhiteboardModal';
 import { PINNED_ANSWERS } from '../meeting-whiteboards/pin-to-whiteboard';
+import { ASSISTANT_UPDATED_BY } from '../meeting-whiteboards/whiteboard-model';
 import {
   ADD_TO_WHITEBOARD,
   ASK_ASSISTANT,
@@ -93,20 +103,13 @@ import { consentEnforced, hasRecordings } from '../common/meeting-context';
 import TranscriptDeletionNotice from './TranscriptDeletionNotice';
 import RecordingDeletionNotice from './RecordingDeletionNotice';
 import useMeetingConsent from '../../hooks/use-meeting-consent';
-import CallCostPanel from './CallCostPanel';
+import CallCostPanel, { costSummaryText } from './CallCostPanel';
 import MeetingHeader from './MeetingHeader';
 import MeetingAttributes from './MeetingAttributes';
 import MeetingAssistantPanel from './MeetingAssistantPanel';
 import useAssistantPanel from '../../hooks/use-assistant-panel';
 import { NodeSlot, useDetachedNode } from './NodeSlot';
-import {
-  TAB_DETAILS,
-  TAB_SCREEN_SHARE,
-  TAB_SUMMARY,
-  TAB_TRANSCRIPT,
-  TAB_WHITEBOARDS,
-  whiteboardsTabLabel,
-} from './meeting-tabs';
+import { TAB_DETAILS, TAB_SCREEN_SHARE, TAB_SUMMARY, TAB_TRANSCRIPT, TAB_WHITEBOARDS } from './meeting-tabs';
 import SummarySections from './SummarySections';
 import useMeetingTab from '../../hooks/use-meeting-tab';
 import useTranscriptTranslation from '../../hooks/use-transcript-translation';
@@ -200,6 +203,12 @@ export const ASSISTANT_OVERLAY_BELOW_PX = 900;
 /** The assistant panel's least height, and its distance from the top navigation and the window's foot. */
 const ASSISTANT_MIN_HEIGHT_PX = 420;
 const ASSISTANT_GAP_PX = 12;
+/** How often the cost estimate is read again while the Live panel shows a meeting in progress. */
+const COST_REFRESH_MS = 120000;
+/** The controls the Live panel's status line leads to, on the Summary and Details tabs. */
+export const PLAYBOOK_SETTING_ID = 'meeting-playbook-setting';
+export const GUIDANCE_SETTING_ID = 'live-guidance-setting';
+export const COST_PANEL_ID = 'meeting-cost-estimate';
 
 /* eslint-disable react/prop-types, react/destructuring-assignment */
 /**
@@ -2081,16 +2090,22 @@ export const CallPanel = ({
 
   const isLive = item.recordingStatusLabel === IN_PROGRESS_STATUS;
 
-  // The meeting assistant, in a panel beside the tabs on every tab
-  // (MeetingAssistantPanel). Whether it is open is remembered per user, and a
-  // live meeting opens with it open the first time (use-assistant-panel.js).
+  // The Live panel, beside the tabs on every tab (MeetingAssistantPanel with
+  // the live-panel/ parts): for the people running the meeting (its owner,
+  // the users it is shared with and Admins), the meeting's status line and
+  // guidance feed above the assistant chat; on a Participant's page, the chat
+  // alone, as before. Whether it is open is remembered per user, and a live
+  // meeting opens with it open the first time (use-assistant-panel.js). See
+  // docs/web-ui-guide.md#the-live-panel.
   // Read here rather than once at load, so a test can set the flag.
   const assistantEnabled = import.meta.env.VITE_ENABLE_AGENT_ASSIST === 'true';
+  const livePanelEnabled = !participantMode;
+  const panelEnabled = assistantEnabled || livePanelEnabled;
   // Whether the panel lies over the tabs (a narrow page) rather than beside
   // them; null until the page has been measured (see the layout effect below).
   const [assistantOverlays, setAssistantOverlays] = useState(null);
   const assistant = useAssistantPanel({
-    enabled: assistantEnabled,
+    enabled: panelEnabled,
     callId: item.callId,
     isLive,
     username: user?.username,
@@ -2098,18 +2113,25 @@ export const CallPanel = ({
     besideTabs: assistantOverlays === null ? null : !assistantOverlays,
   });
   const setAssistantOpen = assistant.setOpen;
+  const livePanelLayout = useLivePanelLayout();
   // A new value each time the viewer opens the panel: the focus goes into the composer.
   const [assistantFocusRequest, setAssistantFocusRequest] = useState(0);
-  // An answer finished while the panel was closed; shown on the header button.
+  // An answer finished, or guidance arrived, while the panel was closed; shown
+  // on the header button.
   const [assistantUnread, setAssistantUnread] = useState(false);
+  const [guidanceUnread, setGuidanceUnread] = useState(false);
   const assistantOpenRef = useRef(assistant.open);
   assistantOpenRef.current = assistant.open;
   const assistantButtonRef = useRef(null);
   useEffect(() => {
-    if (assistant.open) setAssistantUnread(false);
+    if (assistant.open) {
+      setAssistantUnread(false);
+      setGuidanceUnread(false);
+    }
   }, [assistant.open]);
   useEffect(() => {
     setAssistantUnread(false);
+    setGuidanceUnread(false);
   }, [item.callId]);
   const toggleAssistant = useCallback(
     (open) => {
@@ -2129,15 +2151,47 @@ export const CallPanel = ({
     if (!assistantOpenRef.current) setAssistantUnread(true);
   }, []);
 
+  // The meeting's notifications: guidance for the Live panel, the rest for the
+  // Notifications drawer or, on a page without it, the section above the tabs
+  // (notification-views.js). The meetings layout reads them for its drawer
+  // and shares that copy; a page outside it (an embed, the meeting list's
+  // preview) reads them here. None on a Participant's page.
+  const notificationsContext = useMeetingNotificationsContext();
+  const layoutNotifications =
+    notificationsContext && ownerCallId && notificationsContext.callId === ownerCallId
+      ? notificationsContext.notifications
+      : null;
+  const ownNotifications = useMeetingNotifications(livePanelEnabled && !layoutNotifications ? ownerCallId : null);
+  const meetingNotifications = layoutNotifications || ownNotifications;
+  const liveNotifications = livePanelView(meetingNotifications);
+  const otherNotifications = drawerView(meetingNotifications);
+  const seenGuidanceArrivals = useRef(0);
+  useEffect(() => {
+    seenGuidanceArrivals.current = 0;
+  }, [item.callId]);
+  useEffect(() => {
+    if (liveNotifications.liveArrivals > seenGuidanceArrivals.current && !assistantOpenRef.current) {
+      setGuidanceUnread(true);
+    }
+    seenGuidanceArrivals.current = liveNotifications.liveArrivals;
+  }, [liveNotifications.liveArrivals]);
+
   // Answers the meeting assistant chat frame, and its requests for frames of
   // the shared screen; the embeddable chat panel uses the same two hooks.
-  // The meeting playbook's quick actions come first among the chat buttons, for
-  // the people running the meeting (docs/meeting-playbooks.md).
-  const playbookButtons = useMemo(
-    () => (participantMode ? {} : quickActionButtons(item.playbook)),
-    [participantMode, item.playbook],
+  // The meeting playbook's quick actions are the Live panel's, above the
+  // composer, for the people running the meeting (docs/meeting-playbooks.md).
+  const playbook = participantMode ? null : meetingPlaybook(item);
+  const quickActions = useMemo(
+    () =>
+      (playbook?.QuickActions || [])
+        .map((action) => ({ label: String(action?.Label || '').trim(), prompt: String(action?.Prompt || '').trim() }))
+        .filter(
+          (action, index, all) =>
+            action.label && action.prompt && all.findIndex((a) => a.label === action.label) === index,
+        ),
+    [playbook],
   );
-  useStrandsChatBridge(item.callId, { onAnswerComplete, extraButtons: playbookButtons });
+  useStrandsChatBridge(item.callId, { onAnswerComplete });
   useChatKeyframeLinks(item.callId, participantMode ? NO_KEYFRAMES : undefined);
 
   // Whether the Virtual Participant's live view is shown, at the top of the
@@ -2682,6 +2736,64 @@ export const CallPanel = ({
     ownerCallId,
     `${item.recordingStatusLabel || ''}|${(item.callSummaryText || '').length}|${item.callSummaryState || ''}`,
   );
+  // While the meeting is in progress the estimate grows with each run of live
+  // guidance and the whiteboards' assistant: read again every two minutes
+  // while the Live panel shows it.
+  const refreshCost = cost.refresh;
+  useEffect(() => {
+    if (!isLive || !ownerCallId || !assistant.open) return undefined;
+    const timer = setInterval(refreshCost, COST_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [isLive, ownerCallId, assistant.open, refreshCost]);
+
+  // A control the Live panel's status line or feed points to: its tab is
+  // shown and the control is scrolled into view and marked for a moment.
+  const [controlRequest, setControlRequest] = useState(null);
+  const showControl = useCallback(
+    (tab, elementId) => {
+      setActiveTab(tab);
+      setControlRequest({ elementId, tab, at: Date.now() });
+      // On a narrow page the panel lies over the tabs.
+      if (assistantOverlays) setAssistantOpen(false, { remember: false });
+    },
+    [setActiveTab, assistantOverlays, setAssistantOpen],
+  );
+  useEffect(() => {
+    if (!controlRequest || activeTab !== controlRequest.tab) return undefined;
+    const target = document.getElementById(controlRequest.elementId);
+    setControlRequest(null);
+    if (!target) return undefined;
+    target.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    target.classList.add('live-control-highlight');
+    const timer = setTimeout(() => target.classList.remove('live-control-highlight'), 2000);
+    return () => clearTimeout(timer);
+  }, [controlRequest, activeTab]);
+
+  // What the Live panel's status line says, and where each part leads.
+  const updatingBoards =
+    isLive && item.whiteboardsEnabled === true
+      ? whiteboards.items.filter((board) => board.AssistantUpdates !== false).length
+      : 0;
+  const liveStatus = statusParts({
+    playbookName: playbook?.DisplayName || playbook?.Name || '',
+    boards: whiteboards.items.length,
+    updatingBoards,
+    guidanceEnabled: item.guidanceEnabled === true,
+    isLive,
+    costText: cost.estimate?.RecordCount ? costSummaryText(cost, { short: true }) : '',
+  });
+  // A moment after the assistant changed a whiteboard while the page was open,
+  // the Whiteboards tab's live mark pulses.
+  const latestAssistantUpdate = whiteboards.items
+    .filter((board) => board.UpdatedBy === ASSISTANT_UPDATED_BY)
+    .reduce((latest, board) => (board.UpdatedAt > latest ? board.UpdatedAt : latest), '');
+  const boardsJustUpdated = useJustChanged(latestAssistantUpdate, item.callId);
+  const onStatusSelect = (part) => {
+    if (part === 'playbook') showControl(TAB_SUMMARY, PLAYBOOK_SETTING_ID);
+    else if (part === 'guidance') showControl(TAB_SUMMARY, GUIDANCE_SETTING_ID);
+    else if (part === 'whiteboards') showControl(TAB_WHITEBOARDS, null);
+    else if (part === 'cost') showControl(TAB_DETAILS, COST_PANEL_ID);
+  };
 
   // The summary's sections that the Summary tab shows in their own place: the
   // chapters as the clickable list, and the agenda coverage under the agenda.
@@ -2827,8 +2939,8 @@ export const CallPanel = ({
         )}
       </Grid>
       {ownerPanels && contextPanel}
-      {ownerPanels && playbookPanel}
-      {ownerPanels && liveGuidancePanel}
+      {ownerPanels && <div id={PLAYBOOK_SETTING_ID}>{playbookPanel}</div>}
+      {ownerPanels && <div id={GUIDANCE_SETTING_ID}>{liveGuidancePanel}</div>}
       {ownerPanels && checklistPanel}
       {enableSentimentAnalysis && (
         <Grid gridDefinition={[{ colspan: 12 }]}>
@@ -2861,8 +2973,8 @@ export const CallPanel = ({
         />
       )}
       {transcriptAgenda}
-      {ownerPanels && isLive && playbookPanel}
-      {ownerPanels && isLive && liveGuidancePanel}
+      {/* The playbook and live guidance are in the Live panel's status line while
+          the meeting is followed here, with their controls on the Summary tab. */}
       {ownerPanels && transcriptChecklist}
       <CallTranscriptContainer
         item={item}
@@ -2991,7 +3103,9 @@ export const CallPanel = ({
           />
         </div>
       )}
-      <CallCostPanel callId={item.callId} state={cost} />
+      <div id={COST_PANEL_ID}>
+        <CallCostPanel callId={item.callId} state={cost} />
+      </div>
     </SpaceBetween>
   );
 
@@ -3005,7 +3119,13 @@ export const CallPanel = ({
     : [
         {
           id: TAB_WHITEBOARDS,
-          label: whiteboardsTabLabel(whiteboards.items.length),
+          label: (
+            <WhiteboardsTabLabel
+              count={whiteboards.items.length}
+              updating={updatingBoards > 0}
+              justUpdated={boardsJustUpdated}
+            />
+          ),
           content: (
             <WhiteboardsTab
               whiteboards={whiteboards}
@@ -3036,29 +3156,38 @@ export const CallPanel = ({
     { id: TAB_DETAILS, label: 'Details', content: details, contentRenderStrategy: 'eager' },
   ];
 
-  // The assistant panel's place: a column beside the tabs, or, where the page
-  // is narrower than ASSISTANT_OVERLAY_BELOW_PX (a phone, the meeting list's
-  // split panel at the side, a narrow embed), over the right of the tabs.
-  // Measured on the page's own width rather than the window's, because the
-  // same page is shown full width, in the split panel and in embeds. Sticky
-  // below the application's top navigation, as the player is, and as tall as
-  // the window leaves below where it starts on the page, so the composer at
-  // its foot is in view without scrolling. Measured again when the page, the
-  // header above it (speaker names arriving) or the window change size.
-  // Measured before the first paint, because with no choice made the width
-  // decides whether the panel starts open.
+  // The Live panel's place: a column beside the tabs, or, where the page is
+  // narrower than ASSISTANT_OVERLAY_BELOW_PX (a phone, the meeting list's
+  // split panel at the side, a narrow embed), over the right of the tabs'
+  // content, below their row. Measured on the page's own width rather than the
+  // window's, because the same page is shown full width, in the split panel
+  // and in embeds. Sticky below the application's top navigation, as the
+  // player is, and as tall as the window leaves below its top as it is now, so
+  // the composer at its foot is in view without scrolling and the panel fills
+  // the window once it sticks. Measured again when the page is scrolled, and
+  // when the page, the header above it (speaker names arriving) or the window
+  // change size. Measured before the first paint, because with no choice made
+  // the width decides whether the panel starts open.
   const bodyRef = useRef(null);
   const headerRef = useRef(null);
   useLayoutEffect(() => {
     const body = bodyRef.current;
-    if (!body || !assistantEnabled) return undefined;
+    if (!body || !panelEnabled) return undefined;
     const nav = document.getElementById('top-navigation');
     const measure = () => {
       const navHeight = nav ? nav.offsetHeight : 0;
-      const pageTop = body.getBoundingClientRect().top + window.scrollY;
-      const top = Math.max(pageTop, navHeight + ASSISTANT_GAP_PX);
-      setAssistantOverlays(body.clientWidth > 0 && body.clientWidth < ASSISTANT_OVERLAY_BELOW_PX);
+      const bodyBox = body.getBoundingClientRect();
+      const overlays = body.clientWidth > 0 && body.clientWidth < ASSISTANT_OVERLAY_BELOW_PX;
+      // Lying over the tabs, the panel starts below their row, so the tabs stay in view.
+      const tabList = body.querySelector('[role="tablist"]');
+      const offset = overlays && tabList ? Math.max(0, tabList.getBoundingClientRect().bottom - bodyBox.top + 8) : 0;
+      // Where the panel's top is in the window now: where it starts on the page,
+      // or, once the page is scrolled past that, just below the top navigation,
+      // where it sticks. So the panel fills the window below it either way.
+      const top = Math.max(bodyBox.top + offset, navHeight + ASSISTANT_GAP_PX);
+      setAssistantOverlays(overlays);
       body.style.setProperty('--meeting-assistant-top', `${navHeight}px`);
+      body.style.setProperty('--live-panel-offset', `${Math.round(offset)}px`);
       body.style.setProperty(
         '--meeting-assistant-height',
         `${Math.max(ASSISTANT_MIN_HEIGHT_PX, window.innerHeight - top - ASSISTANT_GAP_PX)}px`,
@@ -3066,15 +3195,26 @@ export const CallPanel = ({
     };
     measure();
     window.addEventListener('resize', measure);
+    let frame = null;
+    const onScroll = () => {
+      if (frame !== null) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = null;
+        measure();
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     observer?.observe(body);
     if (headerRef.current) observer?.observe(headerRef.current);
     if (nav) observer?.observe(nav);
     return () => {
       window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', onScroll);
+      if (frame !== null) window.cancelAnimationFrame(frame);
       observer?.disconnect();
     };
-  }, [assistantEnabled]);
+  }, [panelEnabled]);
 
   const bodyClass = [
     'meeting-body',
@@ -3108,10 +3248,12 @@ export const CallPanel = ({
             onSelectSpeaker={participantMode ? undefined : showSpeaker}
             participantMode={participantMode}
             assistant={
-              assistantEnabled
+              panelEnabled
                 ? {
                     open: assistant.open,
-                    unread: assistantUnread,
+                    unread: assistantUnread || guidanceUnread,
+                    unreadText: guidanceUnread && !assistantUnread ? ', new guidance' : ', new answer',
+                    label: livePanelEnabled ? 'Live panel' : 'Assistant',
                     onToggle: toggleAssistant,
                     buttonRef: assistantButtonRef,
                   }
@@ -3126,7 +3268,7 @@ export const CallPanel = ({
           onShowRecord={showConsentRecordPanel ? showConsent : undefined}
         />
         <TranscriptionPauseAlert isLive={isLive} transcriptionPause={item.transcriptionPause} />
-        {notificationsInline && <MeetingNotificationsInline callId={item.callId} />}
+        {notificationsInline && livePanelEnabled && <MeetingNotificationsInline notifications={otherNotifications} />}
         {whiteboardNotice && (
           <Alert
             type="success"
@@ -3169,12 +3311,16 @@ export const CallPanel = ({
             }}
           />
         )}
-        <div ref={bodyRef} className={bodyClass}>
+        <div ref={bodyRef} className={bodyClass} style={{ '--live-panel-width': livePanelLayout.widthCss }}>
           <div className="meeting-main">
             <Tabs
               tabs={tabs}
               activeTabId={activeTab}
-              onChange={({ detail }) => setActiveTab(detail.activeTabId)}
+              onChange={({ detail }) => {
+                setActiveTab(detail.activeTabId);
+                // Lying over the tabs, the panel makes way for the tab chosen.
+                if (assistantOverlays && assistant.open) setAssistantOpen(false, { remember: false });
+              }}
               ariaLabel="Meeting"
             />
           </div>
@@ -3194,6 +3340,41 @@ export const CallPanel = ({
               contextRequest={assistantContext}
               onPinAnswer={canChangeWhiteboards ? onPinAnswer : undefined}
               onOpenWhiteboard={participantMode ? undefined : (whiteboardId) => openWhiteboard({ whiteboardId })}
+              chatEnabled={assistantEnabled}
+              // The Live panel's parts, for the people running the meeting.
+              // eslint-disable-next-line react/jsx-props-no-spreading
+              {...(livePanelEnabled
+                ? {
+                    title: 'Live panel',
+                    live: isLive,
+                    statusLine: <LiveStatusLine parts={liveStatus} onSelect={onStatusSelect} />,
+                    feed: (
+                      <GuidanceFeed
+                        notifications={liveNotifications}
+                        folded={livePanelLayout.feedFolded}
+                        onFold={livePanelLayout.setFeedFolded}
+                        guidanceEnabled={item.guidanceEnabled === true}
+                        isLive={isLive}
+                        onDigest={
+                          sendRequestMeetingDigest && !speakerNamesReadOnly
+                            ? () => sendRequestMeetingDigest(item.callId)
+                            : undefined
+                        }
+                        onShowSetting={() => showControl(TAB_SUMMARY, GUIDANCE_SETTING_ID)}
+                        onTurnOn={
+                          savePreparation && !speakerNamesReadOnly
+                            ? () => savePreparation('guidance', { GuidanceEnabled: true })
+                            : undefined
+                        }
+                      />
+                    ),
+                    feedShare: livePanelLayout.feedFolded ? 1 : livePanelLayout.feedShare,
+                    onFeedShare: livePanelLayout.feedFolded ? undefined : livePanelLayout.setFeedShare,
+                    quickActions,
+                    quickActionsLabel: playbook?.DisplayName || playbook?.Name || '',
+                    onResize: assistantOverlays ? undefined : livePanelLayout.setWidth,
+                  }
+                : {})}
             />
           )}
         </div>

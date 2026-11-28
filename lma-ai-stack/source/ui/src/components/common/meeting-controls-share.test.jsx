@@ -65,6 +65,21 @@ beforeEach(() => {
   api.calls = [];
 });
 
+describe('adding users in the share dialog', () => {
+  it('stops the form submission, so adding an address does not reload the page', async () => {
+    const details = vi.fn().mockResolvedValue([{ CallId: 'm1', SharedWith: '[ana@example.com]' }]);
+    renderDialog(details);
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    await screen.findByText('ana@example.com');
+    fireEvent.change(screen.getByPlaceholderText('Enter email addresses'), { target: { value: 'ben@example.com' } });
+    const form = screen.getByPlaceholderText('Enter email addresses').closest('form');
+    const submitted = fireEvent.submit(form);
+    // fireEvent returns false when a handler called preventDefault.
+    expect(submitted).toBe(false);
+    expect(await screen.findByText('ben@example.com')).toBeTruthy();
+  });
+});
+
 describe('the share dialog saves on condition of the list it read', () => {
   it('sends each meeting the list it read as ExpectedSharedWith', async () => {
     api.answer = () => Promise.resolve({ data: { shareMeetings: { Result: 'Meetings shared successfully' } } });

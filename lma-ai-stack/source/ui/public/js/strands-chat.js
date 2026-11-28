@@ -276,6 +276,15 @@ window.addEventListener('message', (event) => {
             text: text.slice(0, MAX_CONTEXT_CHARS),
             question: typeof question === 'string' ? question.slice(0, 500) : '',
         });
+    } else if (event.data?.type === 'STRANDS_THEME') {
+        // The page's light or dark mode, which this frame follows.
+        document.documentElement.classList.toggle('dark', event.data.dark === true);
+    } else if (event.data?.type === 'STRANDS_SEND_PROMPT') {
+        // A quick action above the chat: sent as the next question, as a chat button's prompt is.
+        const { text } = event.data;
+        if (typeof text !== 'string' || !text.trim() || sendButton.disabled) return;
+        messageInput.value = text.slice(0, 4000);
+        sendMessage();
     }
 });
 

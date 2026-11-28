@@ -3,7 +3,7 @@
  * This file is licensed under the MIT-0 License.
  * See the LICENSE file in the project root for full license information.
  */
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Routes, Route, useLocation } from 'react-router-dom';
 import { AppLayout, Flashbar } from '@cloudscape-design/components';
 
@@ -16,6 +16,8 @@ import useMeetingNotifications from '../../hooks/use-meeting-notifications';
 import useNotificationsDrawer from '../../hooks/use-notifications-drawer';
 import MeetingNotificationsPanel from '../meeting-notifications/MeetingNotificationsPanel';
 import { meetingCallIdOf } from '../meeting-notifications/meeting-route';
+import { drawerView } from '../meeting-notifications/notification-views';
+import { MeetingNotificationsContext } from '../../contexts/meeting-notifications';
 
 import CallList from '../call-list';
 import CallDetails from '../call-details';
@@ -69,22 +71,27 @@ const CallAnalyticsLayout = () => {
 
   const { splitPanelOpen, onSplitPanelToggle, splitPanelSize, onSplitPanelResize } = useSplitPanel(selectedItems);
 
-  // A meeting's notifications, in a drawer of their own on its page once it has
-  // any (docs/meeting-notifications.md), beside Help, which is a drawer on
-  // every page (see layout-drawers.js).
+  // A meeting's notifications, read once for its page. Guidance is shown in
+  // the page's Live panel, which reads it from MeetingNotificationsContext;
+  // every other category is in a drawer of its own once the meeting has any
+  // (notification-views.js, docs/meeting-notifications.md), beside Help, which
+  // is a drawer on every page (see layout-drawers.js).
   const meetingCallId = meetingCallIdOf(location.pathname);
   const meetingNotifications = useMeetingNotifications(meetingCallId);
+  const drawerNotifications = drawerView(meetingNotifications);
   const drawer = useNotificationsDrawer({
     callId: meetingCallId,
-    liveArrivals: meetingNotifications.liveArrivals,
-    // While Help is shown, an arrival marks the trigger rather than opening it.
-    covered: toolsOpen,
+    liveArrivals: drawerNotifications.liveArrivals,
   });
+  const notificationsContextValue = useMemo(
+    () => (meetingCallId ? { callId: meetingCallId, notifications: meetingNotifications } : null),
+    [meetingCallId, meetingNotifications],
+  );
   const drawerProps = layoutDrawerProps({
     drawer,
-    showNotifications: Boolean(meetingCallId) && meetingNotifications.items.length > 0,
-    visibleCount: meetingNotifications.visible.length,
-    notificationsContent: <MeetingNotificationsPanel notifications={meetingNotifications} />,
+    showNotifications: Boolean(meetingCallId) && drawerNotifications.items.length > 0,
+    visibleCount: drawerNotifications.visible.length,
+    notificationsContent: <MeetingNotificationsPanel notifications={drawerNotifications} />,
     toolsContent: <ToolsPanel />,
     toolsOpen,
     setToolsOpen,
@@ -119,6 +126,7 @@ const CallAnalyticsLayout = () => {
 
   return (
     <CallsContext.Provider value={callsContextValue}>
+      <MeetingNotificationsContext.Provider value={notificationsContextValue}>
       <AppLayout
         headerSelector="#top-navigation"
         navigation={<Navigation />}
@@ -143,6 +151,7 @@ const CallAnalyticsLayout = () => {
         }
         ariaLabels={appLayoutLabels}
       />
+      </MeetingNotificationsContext.Provider>
     </CallsContext.Provider>
   );
 };

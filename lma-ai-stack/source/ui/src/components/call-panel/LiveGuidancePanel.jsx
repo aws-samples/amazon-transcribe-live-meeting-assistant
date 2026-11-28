@@ -5,8 +5,8 @@
  */
 /**
  * Live guidance for one meeting: the switch that turns it on or off, and the
- * Digest so far button. The guidance itself arrives in the meeting's
- * Notifications drawer, for the meeting's owner and the users it is shared
+ * Digest so far button. The guidance itself arrives in the meeting page's
+ * Live panel, for the meeting's owner and the users it is shared
  * with; it is never posted to the meeting chat or spoken. See
  * docs/live-guidance.md.
  */
@@ -16,11 +16,11 @@ import { Alert, Box, Button, Container, Header, SpaceBetween, Toggle } from '@cl
 /* eslint-disable react/prop-types */
 
 export const DIGEST_FAILED_MESSAGE =
-  'The digest took too long or failed. It may still appear in the Notifications drawer; try again in a minute.';
+  'The digest took too long or failed. It may still appear in the Live panel; try again in a minute.';
 const DESCRIPTION =
-  'Offers guidance in the Notifications drawer while the meeting is in progress. ' +
+  'Offers guidance in the Live panel while the meeting is in progress. ' +
   'Each run is a model call billed to this meeting.';
-export const DIGEST_PUBLISHED_MESSAGE = 'The digest was published to the Notifications drawer.';
+export const DIGEST_PUBLISHED_MESSAGE = 'The digest was published to the Live panel.';
 
 const LiveGuidancePanel = ({ item, readOnly = false, isLive = false, onToggle, onRequestDigest }) => {
   const [saving, setSaving] = useState(false);

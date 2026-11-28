@@ -1,0 +1,358 @@
+/*
+ * Copyright (c) 2025 Amazon.com
+ * This file is licensed under the MIT-0 License.
+ * See the LICENSE file in the project root for full license information.
+ */
+
+/**
+ * The Live panel's parts: where each category of notification is shown, the
+ * guidance feed's order, labels and cards, the status line, the remembered
+ * layout, and the Whiteboards tab's live mark.
+ */
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
+
+import GuidanceFeed, { emptyFeedText } from './GuidanceFeed';
+import LiveStatusLine, { statusParts } from './LiveStatusLine';
+import WhiteboardsTabLabel from './WhiteboardsTabLabel';
+import { ago, kindLabel, needsAttention, orderFeed, severityClass } from './guidance-feed';
+import { drawerView, isLivePanelCategory, livePanelView } from '../meeting-notifications/notification-views';
+import useLivePanelLayout, {
+  DEFAULT_FEED_SHARE,
+  DEFAULT_WIDTH_CSS,
+  FEED_FOLDED_KEY,
+  MAX_FEED_SHARE,
+  MIN_WIDTH,
+  WIDTH_KEY,
+  clampWidth,
+} from '../../hooks/use-live-panel-layout';
+import useJustChanged from '../../hooks/use-just-changed';
+import { notification } from '../meeting-notifications/__mocks__/notification-client';
+
+const NOW = Date.parse('2026-11-28T15:00:00.000Z');
+const at = (minutesAgo) => new Date(NOW - minutesAgo * 60000).toISOString();
+
+const memoryStorage = () => {
+  const values = {};
+  return {
+    getItem: (key) => values[key] ?? null,
+    setItem: (key, value) => {
+      values[key] = String(value);
+    },
+  };
+};
+
+/** What useMeetingNotifications returns, for the feed, from a list of notifications. */
+const notificationsOf = (items, extra = {}) => ({
+  items,
+  visible: items,
+  dismissed: [],
+  mutedHere: [],
+  mutedEverywhere: [],
+  isMuted: () => false,
+  liveArrivals: 0,
+  arrivalsByCategory: {},
+  loading: false,
+  error: null,
+  now: NOW,
+  client: () => ({ graphql: vi.fn() }),
+  dismiss: vi.fn(),
+  restore: vi.fn(),
+  muteHere: vi.fn(),
+  unmuteHere: vi.fn(),
+  muteEverywhere: vi.fn(),
+  unmuteEverywhere: vi.fn(),
+  ...extra,
+});
+
+afterEach(() => {
+  window.localStorage.clear();
+});
+
+describe('where each category is shown', () => {
+  const items = [
+    notification('g1', { Category: 'guidance' }),
+    notification('s1', { Category: 'meeting', Type: 'summary_ready' }),
+    notification('x1', { Category: 'status' }),
+  ];
+  const all = notificationsOf(items, {
+    arrivalsByCategory: { guidance: 2, meeting: 1, status: 1 },
+    mutedHere: ['guidance', 'status'],
+  });
+
+  it('puts guidance in the Live panel and every other category in the drawer, never both', () => {
+    expect(isLivePanelCategory('guidance')).toBe(true);
+    expect(isLivePanelCategory('meeting')).toBe(false);
+    expect(livePanelView(all).items.map((n) => n.NotificationId)).toEqual(['g1']);
+    expect(drawerView(all).items.map((n) => n.NotificationId)).toEqual(['s1', 'x1']);
+  });
+
+  it('counts the live arrivals and the mutes of the categories each place shows', () => {
+    expect(livePanelView(all).liveArrivals).toBe(2);
+    expect(drawerView(all).liveArrivals).toBe(2);
+    expect(drawerView(all).mutedHere).toEqual(['status']);
+    expect(livePanelView(all).mutedHere).toEqual(['guidance']);
+  });
+});
+
+describe('the guidance feed, as data', () => {
+  it('shows urgent and warning cards from the last ten minutes first, then the rest newest first', () => {
+    const items = [
+      notification('old-warning', { Severity: 'WARNING', CreatedAt: at(30), UpdatedAt: at(30) }),
+      notification('info-new', { Severity: 'INFO', CreatedAt: at(1), UpdatedAt: at(1) }),
+      notification('urgent', { Severity: 'URGENT', CreatedAt: at(5), UpdatedAt: at(5) }),
+      notification('suggestion', { Severity: 'SUGGESTION', CreatedAt: at(3), UpdatedAt: at(3) }),
+    ];
+    expect(orderFeed(items, NOW).map((n) => n.NotificationId)).toEqual([
+      'urgent',
+      'info-new',
+      'suggestion',
+      'old-warning',
+    ]);
+    expect(needsAttention(items[0], NOW)).toBe(false);
+  });
+
+  it('counts an update through its dedup key as news', () => {
+    const items = [
+      notification('a', { CreatedAt: at(20), UpdatedAt: at(1), Revision: 2 }),
+      notification('b', { CreatedAt: at(5), UpdatedAt: at(5) }),
+    ];
+    expect(orderFeed(items, NOW).map((n) => n.NotificationId)).toEqual(['a', 'b']);
+  });
+
+  it('names each kind in a few words, and a pushed note as a note', () => {
+    expect(kindLabel({ Type: 'fact_check' })).toBe('Fact check');
+    expect(kindLabel({ Type: 'lookup' })).toBe('Lookup');
+    expect(kindLabel({ Type: 'ask_question' })).toBe('Question to ask');
+    expect(kindLabel({ Type: 'note', Source: 'mcp' })).toBe('Note');
+    expect(kindLabel({ Type: 'budget_alert' })).toBe('Budget alert');
+    expect(severityClass('WARNING')).toBe('warning');
+    expect(severityClass('INFO')).toBe('info');
+  });
+
+  it('says how long ago a card arrived', () => {
+    expect(ago(at(0.2), NOW)).toBe('just now');
+    expect(ago(at(4), NOW)).toBe('4 min ago');
+    expect(ago(at(120), NOW)).toBe('2 h ago');
+    expect(ago('', NOW)).toBe('');
+  });
+
+  it('says why the feed is empty', () => {
+    expect(emptyFeedText({ guidanceEnabled: false, isLive: true, hiddenCount: 0 })).toMatch(/off for this meeting/);
+    expect(emptyFeedText({ guidanceEnabled: true, isLive: true, hiddenCount: 0 })).toMatch(/Nothing yet/);
+    expect(emptyFeedText({ guidanceEnabled: true, isLive: false, hiddenCount: 0 })).toMatch(/No guidance was given/);
+    expect(emptyFeedText({ guidanceEnabled: true, isLive: true, hiddenCount: 2 })).toMatch(/Show dismissed/);
+  });
+});
+
+describe('GuidanceFeed', () => {
+  const cards = () => screen.queryAllByTestId('live-guidance-card');
+  const renderFeed = (props = {}) =>
+    render(
+      <GuidanceFeed
+        notifications={notificationsOf([])}
+        onFold={vi.fn()}
+        guidanceEnabled
+        isLive
+        nowForTests={NOW}
+        // eslint-disable-next-line react/jsx-props-no-spreading
+        {...props}
+      />,
+    );
+
+  it('shows each card with its kind, title, time and buttons, the one needing attention first', () => {
+    const items = [
+      notification('q', {
+        Title: 'Ask who signs off',
+        CreatedAt: at(2),
+        UpdatedAt: at(2),
+        Actions: [{ Label: 'Copy question', Kind: 'COPY', Payload: JSON.stringify({ text: 'Who signs off?' }) }],
+      }),
+      notification('f', {
+        Type: 'fact_check',
+        Severity: 'WARNING',
+        Title: 'Possibly inaccurate: the limit',
+        CreatedAt: at(4),
+        UpdatedAt: at(4),
+      }),
+    ];
+    renderFeed({ notifications: notificationsOf(items) });
+    const [first, second] = cards();
+    expect(within(first).getByRole('heading').textContent).toBe('Possibly inaccurate: the limit');
+    expect(first.textContent).toContain('Fact check');
+    expect(first.textContent).toContain('4 min ago');
+    expect(within(second).getByRole('button', { name: 'Copy question' })).toBeTruthy();
+    expect(screen.getByTestId('live-feed-count').textContent).toBe('2');
+  });
+
+  it('dismisses a card for the user', () => {
+    const dismiss = vi.fn();
+    renderFeed({ notifications: notificationsOf([notification('a', { Title: 'One' })], { dismiss }) });
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss One' }));
+    expect(dismiss).toHaveBeenCalledWith('a');
+  });
+
+  it('leaves out expired and dismissed cards, and shows dismissed ones from its menu', () => {
+    const items = [
+      notification('gone', { Title: 'Withdrawn', ExpiresAt: at(1) }),
+      notification('hidden', { Title: 'Dismissed one' }),
+      notification('shown', { Title: 'Still here' }),
+    ];
+    renderFeed({ notifications: notificationsOf(items, { dismissed: ['hidden'] }) });
+    expect(cards().map((card) => within(card).getByRole('heading').textContent)).toEqual(['Still here']);
+  });
+
+  it('cuts a long card to a few lines until Show more', () => {
+    const body = 'A long finding. '.repeat(30);
+    renderFeed({ notifications: notificationsOf([notification('a', { Body: body })]) });
+    const card = cards()[0];
+    expect(card.querySelector('.live-card-body-clamped')).not.toBeNull();
+    fireEvent.click(within(card).getByRole('button', { name: 'Show more' }));
+    expect(card.querySelector('.live-card-body-clamped')).toBeNull();
+  });
+
+  it('folds to its heading and counts what arrived while folded', () => {
+    const onFold = vi.fn();
+    const { rerender } = renderFeed({ folded: true, onFold, notifications: notificationsOf([notification('a')]) });
+    expect(cards()).toHaveLength(0);
+    rerender(
+      <GuidanceFeed
+        notifications={notificationsOf([notification('a'), notification('b')])}
+        folded
+        onFold={onFold}
+        guidanceEnabled
+        isLive
+        nowForTests={NOW}
+      />,
+    );
+    expect(screen.getByText('1 new')).toBeTruthy();
+    fireEvent.click(document.querySelector('.live-feed-toggle'));
+    expect(onFold).toHaveBeenCalledWith(false);
+  });
+
+  it('marks a card that arrives while the page is open as new', () => {
+    const { rerender } = renderFeed({ notifications: notificationsOf([notification('a')]) });
+    rerender(
+      <GuidanceFeed
+        notifications={notificationsOf([notification('a'), notification('b', { Title: 'Arrived' })])}
+        onFold={vi.fn()}
+        guidanceEnabled
+        isLive
+        nowForTests={NOW}
+      />,
+    );
+    const arrived = cards().find((card) => card.textContent.includes('Arrived'));
+    expect(arrived.classList.contains('live-card-new')).toBe(true);
+    expect(within(arrived).getByText('New')).toBeTruthy();
+  });
+
+  it('offers to turn live guidance on when it is off', async () => {
+    const onTurnOn = vi.fn().mockResolvedValue({ ok: true });
+    renderFeed({ guidanceEnabled: false, onTurnOn });
+    expect(screen.getByTestId('live-feed-empty').textContent).toMatch(/off for this meeting/);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Turn it on' })));
+    expect(onTurnOn).toHaveBeenCalled();
+  });
+});
+
+describe('the status line', () => {
+  it('names the playbook, the whiteboards being updated, live guidance and the cost so far', () => {
+    const parts = statusParts({
+      playbookName: 'Sprint planning',
+      boards: 3,
+      updatingBoards: 3,
+      guidanceEnabled: true,
+      isLive: true,
+      costText: '$0.04',
+    });
+    expect(parts.map((part) => part.text)).toEqual([
+      'Sprint planning',
+      '3 whiteboards updating',
+      'Guidance on',
+      '$0.04 so far',
+    ]);
+  });
+
+  it('leaves out what has nothing to say', () => {
+    const parts = statusParts({
+      playbookName: '',
+      boards: 1,
+      updatingBoards: 0,
+      guidanceEnabled: true,
+      isLive: false,
+      costText: '',
+    });
+    expect(parts.map((part) => part.text)).toEqual(['1 whiteboard']);
+  });
+
+  it('gives an ended meeting its estimate without "so far", and no live guidance state', () => {
+    const parts = statusParts({ boards: 0, updatingBoards: 0, guidanceEnabled: true, isLive: false, costText: '$0.01' });
+    expect(parts.map((part) => part.text)).toEqual(['Est. $0.01']);
+  });
+
+  it('leads each part to its control', () => {
+    const onSelect = vi.fn();
+    const parts = statusParts({ playbookName: 'Retro', boards: 0, updatingBoards: 0, guidanceEnabled: true, isLive: true });
+    render(<LiveStatusLine parts={parts} onSelect={onSelect} />);
+    fireEvent.click(screen.getByRole('button', { name: /Guidance on/ }));
+    expect(onSelect).toHaveBeenCalledWith('guidance');
+    fireEvent.click(screen.getByRole('button', { name: /Retro/ }));
+    expect(onSelect).toHaveBeenCalledWith('playbook');
+  });
+});
+
+describe('the remembered layout', () => {
+  it('starts at its defaults and remembers a width and a share where a drag ends', () => {
+    const storage = memoryStorage();
+    const { result } = renderHook(() => useLivePanelLayout({ storage }));
+    expect(result.current.width).toBeNull();
+    expect(result.current.widthCss).toBe(DEFAULT_WIDTH_CSS);
+    expect(result.current.feedShare).toBe(DEFAULT_FEED_SHARE);
+    act(() => result.current.setWidth(600, { remember: false }));
+    expect(storage.getItem(WIDTH_KEY)).toBeNull();
+    act(() => result.current.setWidth(600));
+    act(() => result.current.setFeedShare(0.95));
+    act(() => result.current.setFeedFolded(true));
+    const again = renderHook(() => useLivePanelLayout({ storage }));
+    expect(again.result.current.width).toBe(600);
+    expect(again.result.current.widthCss).toBe('max(320px, min(600px, calc(100% - 480px)))');
+    expect(again.result.current.feedShare).toBe(MAX_FEED_SHARE);
+    expect(again.result.current.feedFolded).toBe(true);
+    expect(storage.getItem(FEED_FOLDED_KEY)).toBe('true');
+  });
+
+  it('keeps the panel between its least width and what leaves the tabs their room', () => {
+    expect(clampWidth(100)).toBe(MIN_WIDTH);
+    expect(clampWidth(700, 1000)).toBe(520);
+  });
+});
+
+describe('the Whiteboards tab label', () => {
+  it('counts the whiteboards, and is marked Live while the assistant keeps them up to date', () => {
+    const { rerender } = render(<WhiteboardsTabLabel count={3} />);
+    expect(screen.getByTestId('whiteboards-tab-label').textContent).toBe('Whiteboards (3)');
+    rerender(<WhiteboardsTabLabel count={3} updating />);
+    expect(screen.getByTestId('whiteboards-tab-live').textContent).toMatch(/^Live/);
+    rerender(<WhiteboardsTabLabel count={3} updating justUpdated />);
+    expect(screen.getByTestId('whiteboards-tab-live').classList.contains('whiteboards-tab-live-just')).toBe(true);
+  });
+
+  it('is marked for a moment after a change, but not when first read or for another meeting', () => {
+    vi.useFakeTimers();
+    try {
+      const { result, rerender } = renderHook(({ value, key }) => useJustChanged(value, key), {
+        initialProps: { value: 't1', key: 'm1' },
+      });
+      expect(result.current).toBe(false);
+      rerender({ value: 't2', key: 'm1' });
+      expect(result.current).toBe(true);
+      act(() => vi.advanceTimersByTime(9000));
+      expect(result.current).toBe(false);
+      rerender({ value: 't3', key: 'm2' });
+      expect(result.current).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

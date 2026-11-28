@@ -169,7 +169,10 @@ export const shareModal = (props) => {
     setShareError(null);
   };
 
-  const handleAddRecipients = () => {
+  // Called as the Add Users form is submitted (the Add button, or Enter in the
+  // field): the submission is stopped, so the page is not reloaded.
+  const handleAddRecipients = (event) => {
+    event?.preventDefault?.();
     if (addRecipients.trim()) {
       const emailList = addRecipients.split(',').map((email) => email.trim());
       const validEmails = emailList.filter((email) => {

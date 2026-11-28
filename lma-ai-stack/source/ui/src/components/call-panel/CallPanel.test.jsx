@@ -85,6 +85,10 @@ import { DONE_STATUS, IN_PROGRESS_STATUS } from '../common/get-recording-status'
 import { installMediaElementStub, loadMedia } from '../meeting-player/media-element-stub';
 // eslint-disable-next-line import/first
 import sign from '../common/generate-s3-presigned-url';
+// eslint-disable-next-line import/first
+import { MeetingNotificationsContext } from '../../contexts/meeting-notifications';
+// eslint-disable-next-line import/first
+import { notification as notificationFixture } from '../meeting-notifications/__mocks__/notification-client';
 
 /* eslint-disable react/prop-types */
 
@@ -150,8 +154,11 @@ const renderPage = ({
   tabInUrl = true,
   transcript = TRANSCRIPT,
   assistantDefaultOpen = undefined,
-} = {}) =>
-  render(
+  // The meetings layout's copy of the meeting's notifications (MeetingNotificationsContext).
+  notifications = null,
+  notificationsInline = false,
+} = {}) => {
+  const page = (
     <MemoryRouter initialEntries={[url]}>
       <CallPanel
         item={item}
@@ -160,10 +167,43 @@ const renderPage = ({
         getCallDetailsFromCallIds={vi.fn()}
         tabInUrl={tabInUrl}
         assistantDefaultOpen={assistantDefaultOpen}
+        notificationsInline={notificationsInline}
       />
       <LocationProbe />
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+  return render(
+    notifications ? (
+      <MeetingNotificationsContext.Provider value={{ callId: item.callId, notifications }}>
+        {page}
+      </MeetingNotificationsContext.Provider>
+    ) : (
+      page
+    ),
+  );
+};
+
+/** What useMeetingNotifications returns, from a list of notifications. */
+const notificationsOf = (items) => ({
+  items,
+  visible: items,
+  dismissed: [],
+  mutedHere: [],
+  mutedEverywhere: [],
+  isMuted: () => false,
+  liveArrivals: 0,
+  arrivalsByCategory: {},
+  loading: false,
+  error: null,
+  now: Date.now(),
+  client: () => ({ graphql: vi.fn() }),
+  dismiss: vi.fn(),
+  restore: vi.fn(),
+  muteHere: vi.fn(),
+  unmuteHere: vi.fn(),
+  muteEverywhere: vi.fn(),
+  unmuteEverywhere: vi.fn(),
+});
 
 const selectedTab = () => screen.getAllByRole('tab').find((tab) => tab.getAttribute('aria-selected') === 'true');
 
@@ -1062,7 +1102,7 @@ describe('the player of a meeting continued in a second session', () => {
 
 describe('the meeting assistant panel', () => {
   const LIVE = { ...ITEM, recordingStatusLabel: IN_PROGRESS_STATUS, recordingStatusIcon: 'in-progress' };
-  const assistantButton = () => screen.getByRole('button', { name: /^Assistant/ });
+  const assistantButton = () => screen.getByRole('button', { name: /^Live panel/ });
   const panel = () => document.getElementById('meeting-assistant-panel');
   const chatFrame = () => document.querySelector('iframe[src*="strands-chat.html"]');
   const fromFrame = (data, source = chatFrame().contentWindow) =>
@@ -1087,11 +1127,12 @@ describe('the meeting assistant panel', () => {
     pageWidth.mockRestore();
   });
 
-  it('has no button and no panel when the assistant is not enabled', () => {
+  it('shows the Live panel without the chat when the assistant is not enabled', () => {
     vi.stubEnv('VITE_ENABLE_AGENT_ASSIST', 'false');
     renderPage({ item: LIVE });
-    expect(screen.queryByRole('button', { name: /^Assistant/ })).toBeNull();
-    expect(panel()).toBeNull();
+    expect(assistantButton()).toBeTruthy();
+    expect(panel()).not.toBeNull();
+    expect(screen.getByTestId('live-feed')).toBeTruthy();
     expect(chatFrame()).toBeNull();
   });
 
@@ -1192,11 +1233,11 @@ describe('the meeting assistant panel', () => {
     expect(post).toHaveBeenCalledWith({ type: 'STRANDS_FOCUS_INPUT' }, window.location.origin);
   });
 
-  it('closes on Escape from within the panel, returning the focus to the Assistant button', () => {
+  it('closes on Escape from within the panel, returning the focus to the Live panel button', () => {
     chooseClosed();
     renderPage();
     fireEvent.click(assistantButton());
-    const close = within(panel()).getByRole('button', { name: 'Close the assistant' });
+    const close = within(panel()).getByRole('button', { name: /^Close the/ });
     close.focus();
     fireEvent.keyDown(close, { key: 'Escape' });
     expect(panel().hidden).toBe(true);
@@ -1291,7 +1332,7 @@ describe('the meeting assistant panel', () => {
     }
   });
 
-  it('marks the Assistant button when an answer finishes while the panel is closed', () => {
+  it('marks the Live panel button when an answer finishes while the panel is closed', () => {
     chooseClosed();
     renderPage();
     act(() => bridge.options.onAnswerComplete());
@@ -2011,7 +2052,7 @@ describe('the Participant mode', () => {
     expect(screen.getByRole('button', { name: 'Download' })).toBeTruthy();
     // Each header action is its own item of the actions row, so they line up in one row.
     const rowItem = (name) => screen.getByRole('button', { name }).closest('[class*="awsui_child_"]');
-    const items = ['Assistant', 'Share', 'Download', 'More actions']
+    const items = ['Live panel', 'Share', 'Download', 'More actions']
       .filter((name) => screen.queryByRole('button', { name }))
       .map(rowItem);
     expect(new Set(items).size).toBe(items.length);
@@ -2052,5 +2093,125 @@ describe('the Participant mode', () => {
       });
     });
     expect(responses.requests).toEqual([]);
+  });
+});
+
+describe('the Live panel', () => {
+  const LIVE = {
+    ...ITEM,
+    recordingStatusLabel: IN_PROGRESS_STATUS,
+    recordingStatusIcon: 'in-progress',
+    guidanceEnabled: true,
+    playbook: {
+      SkillId: 'sprint-planning',
+      Name: 'sprint-planning',
+      DisplayName: 'Sprint planning',
+      QuickActions: [
+        { Label: 'Scope vs capacity', Prompt: 'Compare the scope with the capacity.' },
+        { Label: 'Sprint summary', Prompt: 'Summarize the sprint plan.' },
+      ],
+    },
+  };
+  const now = new Date().toISOString();
+  const guidance = notificationFixture('g1', {
+    CallId: LIVE.callId,
+    Title: 'Ask who owns the launch',
+    CreatedAt: now,
+    UpdatedAt: now,
+  });
+  const summaryReady = notificationFixture('s1', {
+    CallId: LIVE.callId,
+    Category: 'meeting',
+    Type: 'summary_ready',
+    Title: 'The summary is ready',
+  });
+  let pageWidth;
+
+  beforeEach(() => {
+    vi.stubEnv('VITE_ENABLE_AGENT_ASSIST', 'true');
+    window.localStorage.clear();
+    callsContext.value = { calls: [] };
+    pageWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    pageWidth.mockRestore();
+  });
+
+  it("shows the meeting's guidance above the chat, with the status line and the playbook's quick actions", () => {
+    renderPage({ item: LIVE, notifications: notificationsOf([guidance, summaryReady]) });
+    const panel = screen.getByTestId('live-panel');
+    expect(within(panel).getByText('Live panel')).toBeTruthy();
+    const cards = within(panel).getAllByTestId('live-guidance-card');
+    expect(cards.map((card) => within(card).getByRole('heading').textContent)).toEqual(['Ask who owns the launch']);
+    // The summary-ready notification is the drawer's, not the panel's.
+    expect(within(panel).queryByText('The summary is ready')).toBeNull();
+    const status = within(panel).getByTestId('live-status');
+    expect(status.textContent).toContain('Sprint planning');
+    expect(status.textContent).toContain('Guidance on');
+    const quick = within(panel).getByTestId('live-quick-actions');
+    expect(
+      within(quick)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Scope vs capacity', 'Sprint summary']);
+    // The quick actions are the panel's, not the chat frame's own buttons as well.
+    expect(bridge.options.extraButtons).toBeUndefined();
+  });
+
+  it('sends a quick action to the chat frame as the next question', () => {
+    renderPage({ item: LIVE, notifications: notificationsOf([]) });
+    const chat = document.querySelector('iframe[src*="strands-chat.html"]');
+    const post = vi.spyOn(chat.contentWindow, 'postMessage');
+    fireEvent.click(screen.getByRole('button', { name: 'Scope vs capacity' }));
+    expect(post).toHaveBeenCalledWith(
+      { type: 'STRANDS_SEND_PROMPT', text: 'Compare the scope with the capacity.' },
+      window.location.origin,
+    );
+  });
+
+  it('leads from the status line to live guidance on the Summary tab, not shown on the Transcript tab', () => {
+    callsContext.value = { calls: [], sendUpdateMeetingPreparation: vi.fn() };
+    renderPage({ item: LIVE, notifications: notificationsOf([]) });
+    expect(selectedTab().textContent).toBe('Transcript');
+    expect(document.getElementById('live-guidance-setting')).not.toBeNull();
+    // Only the Summary tab's copy: none on the Transcript tab.
+    expect(screen.getAllByTestId('live-guidance-panel')).toHaveLength(1);
+    fireEvent.click(within(screen.getByTestId('live-status')).getByRole('button', { name: /Guidance on/ }));
+    expect(selectedTab().textContent).toBe('Summary');
+  });
+
+  it("marks the Whiteboards tab Live while the assistant keeps the meeting's whiteboards up to date", () => {
+    renderPage({ item: { ...LIVE, whiteboardsEnabled: true }, notifications: notificationsOf([]) });
+    // No whiteboard yet, so nothing is being updated.
+    expect(screen.queryByTestId('whiteboards-tab-live')).toBeNull();
+  });
+
+  it('shows the other categories above the tabs where the page has no drawer, and no guidance there', () => {
+    renderPage({ item: LIVE, notifications: notificationsOf([guidance, summaryReady]), notificationsInline: true });
+    const inline = screen.getByTestId('meeting-notifications-inline');
+    expect(within(inline).getByText('The summary is ready')).toBeTruthy();
+    expect(within(inline).queryByText('Ask who owns the launch')).toBeNull();
+  });
+
+  it('marks the Live panel button when guidance arrives while the panel is closed', () => {
+    window.localStorage.setItem('lma-meeting-assistant-seen-live:alice', JSON.stringify([LIVE.callId]));
+    window.localStorage.setItem('lma-meeting-assistant-open:alice', 'false');
+    const { rerender } = renderPage({ item: LIVE, notifications: notificationsOf([]) });
+    const arrived = { ...notificationsOf([guidance]), liveArrivals: 1, arrivalsByCategory: { guidance: 1 } };
+    rerender(
+      <MeetingNotificationsContext.Provider value={{ callId: LIVE.callId, notifications: arrived }}>
+        <MemoryRouter initialEntries={['/calls/m']}>
+          <CallPanel
+            item={LIVE}
+            callTranscriptPerCallId={TRANSCRIPT}
+            setToolsOpen={vi.fn()}
+            getCallDetailsFromCallIds={vi.fn()}
+            tabInUrl
+          />
+        </MemoryRouter>
+      </MeetingNotificationsContext.Provider>,
+    );
+    expect(screen.getByRole('button', { name: /^Live panel/ }).textContent).toContain('new guidance');
   });
 });

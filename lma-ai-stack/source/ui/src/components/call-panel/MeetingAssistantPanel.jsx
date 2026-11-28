@@ -5,7 +5,10 @@
  */
 
 /**
- * The meeting assistant, as a panel beside the meeting page's tabs.
+ * The meeting assistant, as a panel beside the meeting page's tabs: for the
+ * people running the meeting, the Live panel, with the meeting's status line
+ * and guidance feed above the chat (live-panel/); on a Participant's page, the
+ * chat alone.
  *
  * CallPanel decides whether it is open (hooks/use-assistant-panel.js) and lays
  * it out (CallPanel.css: a column beside the tabs, or over them where the page
@@ -24,6 +27,10 @@
  * - to the frame: STRANDS_ASK_WITH_CONTEXT with a label, a text and a question,
  *   when the page asks the assistant about something on it (a guidance card, a
  *   whiteboard panel): the frame attaches it to the next question;
+ * - to the frame: STRANDS_THEME with `dark`, once it has loaded and whenever the
+ *   page changes between light and dark mode, and STRANDS_SEND_PROMPT with a
+ *   text, from a quick action above the chat, which the frame sends as the next
+ *   question;
  * - from the frame: STRANDS_ESCAPE (Escape pressed in the frame), which closes
  *   the panel, STRANDS_SHOW_IN_TRANSCRIPT with a FrameId, from the "Show in
  *   transcript" button under a frame the assistant showed, STRANDS_PIN_TO_WHITEBOARD
@@ -51,6 +58,7 @@ import {
 } from '@cloudscape-design/components';
 
 import useUserGroups from '../../hooks/use-user-groups';
+import useDarkPage, { isDarkPage } from '../../hooks/use-dark-page';
 import { AccessDenied } from '../common/AdminOnly';
 import { isConflict } from '../common/config-conflict';
 import MCPServersModal from '../mcp-servers';
@@ -83,8 +91,27 @@ const MeetingAssistantPanel = ({
   contextRequest = null,
   onPinAnswer = undefined,
   onOpenWhiteboard = undefined,
+  // The Live panel (live-panel/, docs/web-ui-guide.md#the-live-panel): the
+  // panel's title, whether the meeting is live (a dot beside the title), the
+  // status line and the guidance feed above the chat, the playbook's quick
+  // actions above the composer, and the feed's share of the panel's height,
+  // which the divider between the feed and the chat changes. Without a feed
+  // the panel is the assistant chat alone, as a Participant's page shows it.
+  title = 'Meeting assistant',
+  live = false,
+  statusLine = null,
+  feed = null,
+  feedShare = 0.45,
+  onFeedShare = undefined,
+  quickActions = [],
+  quickActionsLabel = '',
+  chatEnabled = true,
+  // The panel's edge, dragged to change its width (absent where the panel lies over the tabs).
+  onResize = undefined,
 }) => {
   const regionRef = useRef(null);
+  const bodyRef = useRef(null);
+  const [dragging, setDragging] = useState(null);
   const onPinAnswerRef = useRef(onPinAnswer);
   onPinAnswerRef.current = onPinAnswer;
   const onOpenWhiteboardRef = useRef(onOpenWhiteboard);
@@ -416,6 +443,66 @@ const MeetingAssistantPanel = ({
       pinToWhiteboard: Boolean(onPinAnswerRef.current),
       openWhiteboard: Boolean(onOpenWhiteboardRef.current),
     });
+
+  // The frame follows the page's light or dark mode (Cloudscape's
+  // awsui-dark-mode class on the page's body), told when it loads and when the
+  // mode changes.
+  const dark = useDarkPage();
+  const postTheme = () => postToFrame({ type: 'STRANDS_THEME', dark: isDarkPage() });
+  useEffect(() => {
+    if (frameLoadedRef.current) postTheme();
+  }, [dark]);
+
+  // A quick action: its prompt is sent as the next question, as the chat's own
+  // buttons send theirs.
+  const sendPrompt = (prompt) => {
+    if (!prompt) return;
+    postToFrame({ type: 'STRANDS_SEND_PROMPT', text: prompt });
+  };
+
+  // The divider between the feed and the chat, and the panel's edge: dragged
+  // with the pointer (the frame is ignored meanwhile, so the drag is not lost
+  // over it), or moved with the arrow keys.
+  const startDrag = (kind) => (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const body = bodyRef.current;
+    const region = regionRef.current;
+    if (!body || !region) return;
+    const bodyBox = body.getBoundingClientRect();
+    const regionBox = region.getBoundingClientRect();
+    setDragging(kind);
+    const move = (moveEvent) => {
+      if (kind === 'split' && onFeedShare && bodyBox.height > 0) {
+        onFeedShare((moveEvent.clientY - bodyBox.top) / bodyBox.height, { remember: false });
+      } else if (kind === 'edge' && onResize) {
+        onResize(regionBox.right - moveEvent.clientX, { remember: false });
+      }
+    };
+    const end = (endEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      setDragging(null);
+      if (kind === 'split' && onFeedShare && bodyBox.height > 0) {
+        onFeedShare((endEvent.clientY - bodyBox.top) / bodyBox.height);
+      } else if (kind === 'edge' && onResize) {
+        onResize(regionBox.right - endEvent.clientX);
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+  };
+  const regionWidth = () => regionRef.current?.getBoundingClientRect().width || 0;
+  const keyResize = (event) => {
+    if (!onResize || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    onResize(regionWidth() + (event.key === 'ArrowLeft' ? 24 : -24));
+  };
+  const keySplit = (event) => {
+    if (!onFeedShare || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    onFeedShare(feedShare + (event.key === 'ArrowDown' ? 0.05 : -0.05));
+  };
   // What the page can do changes once it knows (the meeting's whiteboards can no
   // longer be changed, say): the frame is told again.
   const canPin = Boolean(onPinAnswer);
@@ -427,6 +514,7 @@ const MeetingAssistantPanel = ({
   const onFrameLoad = () => {
     frameLoadedRef.current = true;
     postHostFeatures();
+    postTheme();
     if (pendingContextRef.current) {
       postToFrame(pendingContextRef.current);
       pendingContextRef.current = null;
@@ -483,19 +571,37 @@ const MeetingAssistantPanel = ({
     <section
       ref={regionRef}
       id={ASSISTANT_PANEL_ID}
-      className="meeting-assistant"
-      aria-label="Meeting assistant"
+      className={`meeting-assistant${feed ? ' live-panel' : ''}${dragging ? ' live-panel-dragging' : ''}`}
+      aria-label={title}
       hidden={!open}
       onKeyDown={onKeyDown}
+      data-testid="live-panel"
     >
+      {onResize && (
+        // A separator the pointer drags and the arrow keys move: the panel's width.
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+        <div
+          className="live-panel-edge"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={`Resize the ${title}`}
+          // A focusable separator is how a window splitter is moved from the keyboard.
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+          tabIndex={0}
+          onPointerDown={startDrag('edge')}
+          onKeyDown={keyResize}
+        />
+      )}
       <div className="meeting-assistant-frame">
         <div className="meeting-assistant-header">
           <Header
             variant="h3"
             info={
-              <Link variant="info" target="_blank" href="https://amazon.com/live-meeting-assistant">
-                Info
-              </Link>
+              feed ? undefined : (
+                <Link variant="info" target="_blank" href="https://amazon.com/live-meeting-assistant">
+                  Info
+                </Link>
+              )
             }
             actions={
               <SpaceBetween direction="horizontal" size="xxs" alignItems="center">
@@ -528,16 +634,62 @@ const MeetingAssistantPanel = ({
                 <Button
                   variant="icon"
                   iconName="close"
-                  ariaLabel="Close the assistant"
+                  ariaLabel={feed ? `Close the ${title}` : 'Close the assistant'}
                   onClick={() => onClose({ returnFocus: true })}
                 />
               </SpaceBetween>
             }
           >
-            Meeting assistant
+            <span className="live-panel-title">
+              {live && <span className="live-panel-dot" aria-hidden="true" />}
+              {title}
+              {live && <span className="meeting-assistant-visually-hidden">, the meeting is in progress</span>}
+            </span>
           </Header>
+          {statusLine}
         </div>
-        {/*
+        <div className="live-panel-body" ref={bodyRef}>
+          {feed && (
+            <div
+              className={`live-panel-feed${chatEnabled ? '' : ' live-panel-feed-only'}`}
+              style={chatEnabled ? { maxHeight: `${Math.round(feedShare * 100)}%` } : undefined}
+            >
+              {feed}
+            </div>
+          )}
+          {feed && chatEnabled && onFeedShare && (
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+            <div
+              className="live-panel-split"
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="Resize the guidance and the chat"
+              aria-valuenow={Math.round(feedShare * 100)}
+              aria-valuemin={15}
+              aria-valuemax={80}
+              // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+              tabIndex={0}
+              onPointerDown={startDrag('split')}
+              onKeyDown={keySplit}
+            />
+          )}
+          {chatEnabled && quickActions.length > 0 && (
+            <div className="live-quick-actions" data-testid="live-quick-actions">
+              {quickActionsLabel && <span className="live-quick-actions-label">{quickActionsLabel}</span>}
+              {quickActions.map((action) => (
+                <button
+                  key={action.label}
+                  type="button"
+                  className="live-quick-action"
+                  title={action.prompt}
+                  onClick={() => sendPrompt(action.prompt)}
+                >
+                  {action.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {/*
           The `sandbox` list is deliberately exactly these two tokens.
 
           What it buys: the frame renders agent output. The omitted tokens
@@ -566,14 +718,17 @@ const MeetingAssistantPanel = ({
           Cost: none. strands-chat.html has no form, no target="_blank", no
           window.open and no downloads of its own.
         */}
-        <iframe
-          ref={frameRef}
-          className="meeting-assistant-chat"
-          title="Meeting Assist"
-          src={iframeSrc}
-          sandbox="allow-scripts allow-same-origin"
-          onLoad={onFrameLoad}
-        />
+          {chatEnabled && (
+            <iframe
+              ref={frameRef}
+              className="meeting-assistant-chat"
+              title="Meeting Assist"
+              src={iframeSrc}
+              sandbox="allow-scripts allow-same-origin"
+              onLoad={onFrameLoad}
+            />
+          )}
+        </div>
       </div>
 
       {/*
@@ -680,6 +835,26 @@ MeetingAssistantPanel.propTypes = {
   onPinAnswer: PropTypes.func,
   /** Called with a WhiteboardId when "Open" is chosen under an answer that changed a whiteboard. */
   onOpenWhiteboard: PropTypes.func,
+  /** The panel's title: "Live panel" for the people running the meeting. */
+  title: PropTypes.string,
+  /** Whether the meeting is in progress: a dot beside the title. */
+  live: PropTypes.bool,
+  /** The status line under the title (LiveStatusLine). */
+  statusLine: PropTypes.node,
+  /** The guidance feed above the chat (GuidanceFeed); none, the panel is the chat alone. */
+  feed: PropTypes.node,
+  /** The share of the panel's height the feed may take, 0.15 to 0.8. */
+  feedShare: PropTypes.number,
+  /** Called with a new share (and `{ remember }`) as the divider is moved; none, no divider. */
+  onFeedShare: PropTypes.func,
+  /** The playbook's quick actions, `{ label, prompt }`, above the composer. */
+  quickActions: PropTypes.arrayOf(PropTypes.shape({ label: PropTypes.string, prompt: PropTypes.string })),
+  /** Shown before the quick actions: the playbook's name. */
+  quickActionsLabel: PropTypes.string,
+  /** Whether the assistant chat is shown (the meeting assistant is enabled for the deployment). */
+  chatEnabled: PropTypes.bool,
+  /** Called with a new width (and `{ remember }`) as the panel's edge is moved; none, the edge does not move. */
+  onResize: PropTypes.func,
 };
 
 export default MeetingAssistantPanel;

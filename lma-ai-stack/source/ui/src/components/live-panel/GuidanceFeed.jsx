@@ -1,0 +1,379 @@
+/*
+ * Copyright (c) 2025 Amazon.com
+ * This file is licensed under the MIT-0 License.
+ * See the LICENSE file in the project root for full license information.
+ */
+/**
+ * The Live panel's guidance feed: the meeting's guidance, fact checks, lookups
+ * and digests, and the notes AI assistants push over MCP (notification
+ * category `guidance`; see notification-views.js), as compact cards, the ones
+ * that need attention first and then newest first (guidance-feed.js).
+ *
+ * Each card keeps the actions the Notifications drawer gave it: Ask the
+ * assistant and Add to whiteboard (where the page offers them), the
+ * notification's own buttons (Mark covered, Copy question, Copy), and Dismiss.
+ * Dismissing changes only the signed-in user's view, as it did in the drawer.
+ *
+ * The feed folds to its heading, which still counts what arrived since it was
+ * folded. Its menu asks for a digest of the meeting so far, shows dismissed
+ * cards, and goes to the meeting's Live guidance setting.
+ */
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import PropTypes from 'prop-types';
+import ReactMarkdown from 'react-markdown';
+import { ConsoleLogger } from 'aws-amplify/utils';
+import { Box, Button, ButtonDropdown, Icon, StatusIndicator } from '@cloudscape-design/components';
+
+import { notificationActions } from '../meeting-notifications/notification-actions';
+import { GUIDANCE_QUESTION, markdownComponents } from '../meeting-notifications/MeetingNotificationsPanel';
+import {
+  ADD_TO_WHITEBOARD,
+  ASK_ASSISTANT,
+  guidanceText,
+  requestMeetingAction,
+  useMeetingActionAvailable,
+} from '../common/meeting-actions';
+import { FROM_GUIDANCE } from '../meeting-whiteboards/pin-to-whiteboard';
+import { ago, isLongBody, kindLabel, orderFeed, severityClass } from './guidance-feed';
+
+const logger = new ConsoleLogger('GuidanceFeed');
+
+/** How long a card that arrived while the page was open is marked New. */
+export const NEW_FOR_MS = 2 * 60 * 1000;
+
+const SEVERITY_ICONS = {
+  urgent: 'status-negative',
+  warning: 'status-warning',
+  suggestion: 'status-info',
+  info: 'status-info',
+};
+
+const SEVERITY_WORDS = { urgent: 'Urgent', warning: 'Warning', suggestion: 'Suggestion', info: 'Info' };
+
+export const GuidanceCard = ({ notification, dismissed = false, isNew = false, now, onDismiss, onRestore, client }) => {
+  const [status, setStatus] = useState(null);
+  const [expanded, setExpanded] = useState(false);
+  const level = severityClass(notification.Severity);
+  const title = notification.Title || 'Guidance for this meeting';
+  const actions = notificationActions(notification);
+  const canAsk = useMeetingActionAvailable(notification.CallId, ASK_ASSISTANT);
+  const canPin = useMeetingActionAvailable(notification.CallId, ADD_TO_WHITEBOARD);
+  const long = isLongBody(notification.Body);
+  const ask = () =>
+    requestMeetingAction(notification.CallId, ASK_ASSISTANT, {
+      label: `Guidance: ${title}`,
+      text: guidanceText(notification),
+      question: GUIDANCE_QUESTION,
+    });
+  const pin = () =>
+    requestMeetingAction(notification.CallId, ADD_TO_WHITEBOARD, {
+      title,
+      text: notification.Body || title,
+      panelTitle: FROM_GUIDANCE,
+    });
+  const run = async (action) => {
+    setStatus(null);
+    try {
+      if (action.kind === 'copy') {
+        await navigator.clipboard.writeText(action.text);
+        setStatus({ type: 'success', text: 'Copied' });
+      } else {
+        await action.run(client());
+        setStatus({ type: 'success', text: 'Done' });
+      }
+    } catch (err) {
+      logger.error('guidance action failed', err);
+      setStatus({ type: 'error', text: action.kind === 'copy' ? 'Could not copy' : 'Could not do that' });
+    }
+  };
+  const fromMcp = notification.Source === 'mcp';
+  const updated = (notification.Revision || 1) > 1;
+  return (
+    <li
+      className={`live-card live-card-${level}${dismissed ? ' live-card-dismissed' : ''}${isNew ? ' live-card-new' : ''}`}
+      data-testid="live-guidance-card"
+      data-notification-id={notification.NotificationId}
+      data-severity={notification.Severity}
+    >
+      <div className="live-card-head">
+        <span className="live-card-kind">
+          <Icon name={SEVERITY_ICONS[level]} size="small" ariaLabel={SEVERITY_WORDS[level]} />
+          <span>{kindLabel(notification)}</span>
+        </span>
+        <span className="live-card-time" title={new Date(notification.CreatedAt || 0).toLocaleString()}>
+          {isNew && <span className="live-card-new-pill">New</span>}
+          {ago(notification.UpdatedAt || notification.CreatedAt, now)}
+          {updated ? ' · updated' : ''}
+        </span>
+        {dismissed ? (
+          <Button variant="inline-link" onClick={() => onRestore(notification.NotificationId)}>
+            Restore
+          </Button>
+        ) : (
+          <Button
+            variant="inline-icon"
+            iconName="close"
+            ariaLabel={`Dismiss ${title}`}
+            onClick={() => onDismiss(notification.NotificationId)}
+          />
+        )}
+      </div>
+      <div className="live-card-title" role="heading" aria-level={4}>
+        {title}
+      </div>
+      {notification.Body && (
+        <div className={`live-card-body${long && !expanded ? ' live-card-body-clamped' : ''}`}>
+          <ReactMarkdown disallowedElements={['img']} unwrapDisallowed components={markdownComponents}>
+            {notification.Body}
+          </ReactMarkdown>
+        </div>
+      )}
+      <div className="live-card-actions">
+        {long && (
+          <Button variant="inline-link" onClick={() => setExpanded((open) => !open)}>
+            {expanded ? 'Show less' : 'Show more'}
+          </Button>
+        )}
+        {canAsk && (
+          <Button variant="inline-link" iconName="contact" onClick={ask}>
+            Ask the assistant
+          </Button>
+        )}
+        {canPin && (
+          <Button variant="inline-link" iconName="add-plus" onClick={pin}>
+            Add to whiteboard
+          </Button>
+        )}
+        {actions.map((action) => (
+          <Button key={`${action.kind}:${action.label}`} variant="inline-link" onClick={() => run(action)}>
+            {action.label}
+          </Button>
+        ))}
+        {status && <StatusIndicator type={status.type}>{status.text}</StatusIndicator>}
+      </div>
+      {fromMcp && (
+        <Box variant="small" color="text-body-secondary">
+          {notification.CreatedBy ? `From ${notification.CreatedBy}, through an MCP client` : 'From an MCP client'}
+        </Box>
+      )}
+    </li>
+  );
+};
+
+GuidanceCard.propTypes = {
+  // eslint-disable-next-line react/forbid-prop-types
+  notification: PropTypes.object.isRequired,
+  dismissed: PropTypes.bool,
+  isNew: PropTypes.bool,
+  now: PropTypes.number.isRequired,
+  onDismiss: PropTypes.func.isRequired,
+  onRestore: PropTypes.func.isRequired,
+  client: PropTypes.func.isRequired,
+};
+
+
+/** What the feed says when it has no card to show. */
+export const emptyFeedText = ({ guidanceEnabled, isLive, hiddenCount }) => {
+  if (hiddenCount > 0) return 'Nothing new. Dismissed cards are under Show dismissed.';
+  if (!isLive) return 'No guidance was given in this meeting.';
+  if (!guidanceEnabled) return 'Live guidance is off for this meeting.';
+  return 'Guidance appears here as the meeting goes on. Nothing yet.';
+};
+
+/**
+ * `notifications` is the Live panel's view of useMeetingNotifications
+ * (livePanelView). `folded` and `onFold` are the feed's folded state, which the
+ * panel remembers. `onDigest` asks for a digest (absent where it is not
+ * offered); `onShowSetting` goes to the meeting's Live guidance setting.
+ */
+const GuidanceFeed = ({
+  notifications,
+  folded = false,
+  onFold,
+  guidanceEnabled = false,
+  isLive = false,
+  onDigest = undefined,
+  onShowSetting = undefined,
+  onTurnOn = undefined,
+  nowForTests = undefined,
+}) => {
+  const { items, dismissed, isMuted, client, dismiss, restore } = notifications;
+  const [showDismissed, setShowDismissed] = useState(false);
+  const [digesting, setDigesting] = useState(false);
+  const [digestNotice, setDigestNotice] = useState(null);
+  const [tick, setTick] = useState(Date.now());
+  // Arrivals while the page is open, by id, with when each arrived: marked New
+  // for a while, and counted on the folded heading until it is unfolded.
+  const [arrivedAt, setArrivedAt] = useState(() => new Map());
+  const known = useRef(null);
+  const [unseen, setUnseen] = useState(0);
+
+  useEffect(() => {
+    if (nowForTests !== undefined) return undefined;
+    const timer = setInterval(() => setTick(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, [nowForTests]);
+  const now = nowForTests ?? tick;
+
+  const active = useMemo(
+    () =>
+      items.filter(
+        (item) =>
+          !isMuted(item.Category) &&
+          !(item.ExpiresAt && Date.parse(item.ExpiresAt) <= now) &&
+          (showDismissed || !dismissed.includes(item.NotificationId)),
+      ),
+    [items, isMuted, now, showDismissed, dismissed],
+  );
+  const shown = useMemo(() => orderFeed(active, now), [active, now]);
+  const hiddenCount = items.filter((item) => dismissed.includes(item.NotificationId)).length;
+
+  // The first set of cards is what was there when the page opened; anything
+  // added or changed later arrived live.
+  useEffect(() => {
+    const revisions = new Map(items.map((item) => [item.NotificationId, item.Revision || 1]));
+    if (known.current === null) {
+      if (!notifications.loading) known.current = revisions;
+      return;
+    }
+    const arrived = [];
+    revisions.forEach((revision, id) => {
+      if (known.current.get(id) !== revision) arrived.push(id);
+    });
+    known.current = revisions;
+    if (arrived.length) {
+      setArrivedAt((previous) => {
+        const next = new Map(previous);
+        arrived.forEach((id) => next.set(id, Date.now()));
+        return next;
+      });
+    }
+    const added = arrived.filter((id) => !dismissed.includes(id)).length;
+    if (added && folded) setUnseen((count) => count + added);
+  }, [items, notifications.loading]);
+
+  useEffect(() => {
+    if (!folded) setUnseen(0);
+  }, [folded]);
+
+  const isNew = (id) => {
+    const at = arrivedAt.get(id);
+    return Boolean(at) && Date.now() - at < NEW_FOR_MS;
+  };
+
+  const digest = async () => {
+    setDigesting(true);
+    setDigestNotice(null);
+    try {
+      const result = await onDigest();
+      if (result?.Success) setDigestNotice(null);
+      else if (result?.Failed || !result?.Message)
+        setDigestNotice('The digest is taking longer than usual. It will appear here when it is ready.');
+      else setDigestNotice(result.Message);
+    } finally {
+      setDigesting(false);
+    }
+  };
+
+  const [turningOn, setTurningOn] = useState(false);
+  const turnOn = async () => {
+    setTurningOn(true);
+    setDigestNotice(null);
+    try {
+      const result = await onTurnOn();
+      if (result && result.ok === false) setDigestNotice(result.message || 'Live guidance could not be turned on.');
+    } finally {
+      setTurningOn(false);
+    }
+  };
+
+  const menuItems = [
+    ...(onDigest ? [{ id: 'digest', text: 'Digest so far', disabled: digesting }] : []),
+    { id: 'dismissed', text: showDismissed ? 'Hide dismissed' : 'Show dismissed', disabled: hiddenCount === 0 },
+    ...(onShowSetting ? [{ id: 'setting', text: 'Live guidance setting' }] : []),
+  ];
+  const onMenu = ({ detail }) => {
+    if (detail.id === 'digest') digest();
+    else if (detail.id === 'dismissed') setShowDismissed((value) => !value);
+    else if (detail.id === 'setting') onShowSetting();
+  };
+
+  const count = shown.filter((item) => !dismissed.includes(item.NotificationId)).length;
+  return (
+    <section className={`live-feed${folded ? ' live-feed-folded' : ''}`} aria-label="Guidance" data-testid="live-feed">
+      <div className="live-feed-head">
+        <button
+          type="button"
+          className="live-feed-toggle"
+          aria-expanded={!folded}
+          aria-controls="live-feed-list"
+          onClick={() => onFold(!folded)}
+        >
+          <Icon name={folded ? 'caret-right-filled' : 'caret-down-filled'} size="small" />
+          <span className="live-feed-title">Guidance</span>
+          <span className="live-feed-count" data-testid="live-feed-count">
+            {count}
+          </span>
+          {folded && unseen > 0 && <span className="live-feed-unseen">{unseen} new</span>}
+        </button>
+        {digesting && <StatusIndicator type="loading">Making a digest</StatusIndicator>}
+        <ButtonDropdown variant="icon" items={menuItems} onItemClick={onMenu} ariaLabel="Guidance options" />
+      </div>
+      {!folded && (
+        <div className="live-feed-scroll" id="live-feed-list">
+          {digestNotice && (
+            <Box variant="small" color="text-status-warning" padding={{ horizontal: 's', bottom: 'xs' }}>
+              {digestNotice}
+            </Box>
+          )}
+          {notifications.error && (
+            <Box variant="small" color="text-status-error" padding={{ horizontal: 's', bottom: 'xs' }}>
+              {notifications.error}
+            </Box>
+          )}
+          {shown.length === 0 ? (
+            <div className="live-feed-empty" data-testid="live-feed-empty">
+              <span>{emptyFeedText({ guidanceEnabled, isLive, hiddenCount })}</span>
+              {isLive && !guidanceEnabled && onTurnOn && (
+                <Button variant="inline-link" loading={turningOn} onClick={turnOn}>
+                  Turn it on
+                </Button>
+              )}
+            </div>
+          ) : (
+            <ul className="live-card-list">
+              {shown.map((notification) => (
+                <GuidanceCard
+                  key={notification.NotificationId}
+                  notification={notification}
+                  dismissed={dismissed.includes(notification.NotificationId)}
+                  isNew={isNew(notification.NotificationId)}
+                  now={now}
+                  onDismiss={dismiss}
+                  onRestore={restore}
+                  client={client}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </section>
+  );
+};
+
+GuidanceFeed.propTypes = {
+  // eslint-disable-next-line react/forbid-prop-types
+  notifications: PropTypes.object.isRequired,
+  folded: PropTypes.bool,
+  onFold: PropTypes.func.isRequired,
+  guidanceEnabled: PropTypes.bool,
+  isLive: PropTypes.bool,
+  onDigest: PropTypes.func,
+  onShowSetting: PropTypes.func,
+  onTurnOn: PropTypes.func,
+  nowForTests: PropTypes.number,
+};
+
+
+export default GuidanceFeed;

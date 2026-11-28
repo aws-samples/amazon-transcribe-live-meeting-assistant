@@ -5,11 +5,63 @@
  */
 
 /* Styles for strands-chat.html, served from this origin so the page needs no inline style. */
+/*
+ * Colours are variables, so the frame follows the meeting page's light or dark
+ * mode: the page sends STRANDS_THEME, which sets the `dark` class on <html>.
+ * The values follow the Cloudscape palette the page itself uses.
+ */
+:root {
+    --chat-bg: #ffffff;
+    --chat-text: #0f141a;
+    --chat-text-secondary: #656871;
+    --chat-border: #c6c6cd;
+    --chat-divider: #e9ebed;
+    --chat-assistant-bg: #f3f3f7;
+    --chat-user-bg: #006ce0;
+    --chat-user-text: #ffffff;
+    --chat-link: #006ce0;
+    --chat-accent: #006ce0;
+    --chat-accent-hover: #002b66;
+    --chat-chip-bg: #f0fbff;
+    --chat-chip-text: #002b66;
+    --chat-chip-border: #b8e7ff;
+    --chat-code-bg: rgba(0, 0, 0, 0.05);
+    --chat-context-bg: #f0fbff;
+    --chat-thinking-bg: #f9f9fb;
+    --chat-thinking-head: #f3f3f7;
+    --chat-error-bg: #db0000;
+    color-scheme: light;
+}
+:root.dark {
+    --chat-bg: #161d26;
+    --chat-text: #dedee3;
+    --chat-text-secondary: #a4a4ad;
+    --chat-border: #656871;
+    --chat-divider: #333843;
+    --chat-assistant-bg: #232b37;
+    --chat-user-bg: #42b4ff;
+    --chat-user-text: #0f141a;
+    --chat-link: #42b4ff;
+    --chat-accent: #42b4ff;
+    --chat-accent-hover: #75cfff;
+    --chat-chip-bg: #1e2a3a;
+    --chat-chip-text: #b8e7ff;
+    --chat-chip-border: #33475e;
+    --chat-code-bg: rgba(255, 255, 255, 0.08);
+    --chat-context-bg: #1e2a3a;
+    --chat-thinking-bg: #1b232d;
+    --chat-thinking-head: #232b37;
+    --chat-error-bg: #d63f38;
+    color-scheme: dark;
+}
 body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'Open Sans', 'Helvetica Neue', Roboto, Arial, sans-serif;
+    font-size: 14px;
+    line-height: 20px;
     margin: 0;
     padding: 0;
-    background-color: #f5f5f5;
+    background-color: var(--chat-bg);
+    color: var(--chat-text);
     height: 100vh;
     display: flex;
     flex-direction: column;
@@ -18,36 +70,36 @@ body {
     flex: 1;
     display: flex;
     flex-direction: column;
-    background: white;
+    background: var(--chat-bg);
     overflow: hidden;
 }
 .chat-messages {
     flex: 1;
-    padding: 20px;
+    padding: 12px 14px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 15px;
+    gap: 12px;
 }
 .message {
-    max-width: 80%;
-    padding: 12px 16px;
-    border-radius: 18px;
+    max-width: 88%;
+    padding: 8px 12px;
+    border-radius: 12px;
     word-wrap: break-word;
 }
 .message.user {
-    background-color: #007bff;
-    color: white;
+    background-color: var(--chat-user-bg);
+    color: var(--chat-user-text);
     align-self: flex-end;
     margin-left: auto;
 }
 .message.assistant {
-    background-color: #e9ecef;
-    color: #333;
+    background-color: var(--chat-assistant-bg);
+    color: var(--chat-text);
     align-self: flex-start;
 }
 .message.error {
-    background-color: #dc3545;
+    background-color: var(--chat-error-bg);
     color: white;
     align-self: flex-start;
 }
@@ -73,14 +125,14 @@ body {
     margin: 0.25em 0;
 }
 .message.assistant code {
-    background-color: rgba(0, 0, 0, 0.05);
+    background-color: var(--chat-code-bg);
     padding: 2px 4px;
     border-radius: 3px;
     font-family: 'Courier New', monospace;
     font-size: 0.9em;
 }
 .message.assistant pre {
-    background-color: rgba(0, 0, 0, 0.05);
+    background-color: var(--chat-code-bg);
     padding: 8px;
     border-radius: 4px;
     overflow-x: auto;
@@ -90,10 +142,10 @@ body {
     padding: 0;
 }
 .message.assistant blockquote {
-    border-left: 3px solid #007bff;
+    border-left: 3px solid var(--chat-accent);
     padding-left: 1em;
     margin: 0.5em 0;
-    color: #666;
+    color: var(--chat-text-secondary);
 }
 .message.assistant strong {
     font-weight: 600;
@@ -102,7 +154,7 @@ body {
     font-style: italic;
 }
 .message.assistant a {
-    color: #007bff;
+    color: var(--chat-link);
     text-decoration: underline;
 }
 /* Suggestion buttons styling */
@@ -117,19 +169,19 @@ body {
     display: none;
 }
 .suggestion-button {
-    padding: 6px 14px;
-    background-color: #8ab4f8;
-    color: #1a1a1a;
-    border: none;
-    border-radius: 16px;
+    padding: 3px 10px;
+    background-color: var(--chat-chip-bg);
+    color: var(--chat-chip-text);
+    border: 1px solid var(--chat-chip-border);
+    border-radius: 12px;
     cursor: pointer;
-    font-size: 11px;
-    font-weight: 500;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
     transition: background-color 0.2s;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
 }
 .suggestion-button:hover {
-    background-color: #6fa0f6;
+    border-color: var(--chat-accent);
 }
 .suggestion-button:active {
     transform: translateY(1px);
@@ -137,59 +189,71 @@ body {
 .more-button {
     background: none;
     border: none;
-    color: #007bff;
+    color: var(--chat-link);
     cursor: pointer;
-    font-size: 11px;
-    font-weight: 300;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
     padding: 5px;
     text-decoration: none;
 }
 .more-button:hover {
-    color: #0056b3;
+    color: var(--chat-accent-hover);
 }
 .input-container {
-    padding: 20px;
-    border-top: 1px solid #dee2e6;
+    padding: 10px 12px;
+    border-top: 1px solid var(--chat-divider);
     display: flex;
-    gap: 10px;
+    gap: 8px;
 }
+/* min-width: 0, so a narrow panel shrinks the field rather than pushing Send out of view. */
 .input-field {
     flex: 1;
-    padding: 12px 16px;
-    border: 1px solid #ced4da;
-    border-radius: 20px;
+    min-width: 0;
+    padding: 6px 12px;
+    border: 1px solid var(--chat-border);
+    border-radius: 8px;
     outline: none;
-    font-size: 14px;
+    font: inherit;
+    background: var(--chat-bg);
+    color: var(--chat-text);
+}
+.input-field:focus {
+    border-color: var(--chat-accent);
+    box-shadow: 0 0 0 1px var(--chat-accent);
 }
 .send-button {
-    padding: 12px 20px;
-    background-color: #007bff;
-    color: white;
+    flex: none;
+    padding: 6px 16px;
+    background-color: var(--chat-accent);
+    color: var(--chat-user-text);
     border: none;
     border-radius: 20px;
     cursor: pointer;
-    font-size: 14px;
+    font: inherit;
+    font-weight: 700;
 }
 .send-button:hover {
-    background-color: #0056b3;
+    background-color: var(--chat-accent-hover);
+    color: #ffffff;
 }
 .send-button:disabled {
-    background-color: #6c757d;
+    background-color: var(--chat-border);
     cursor: not-allowed;
 }
 .loading {
     display: flex;
     align-items: center;
     gap: 8px;
-    color: #6c757d;
+    color: var(--chat-text-secondary);
     font-style: italic;
 }
 .loading::after {
     content: '';
     width: 16px;
     height: 16px;
-    border: 2px solid #f3f3f3;
-    border-top: 2px solid #007bff;
+    border: 2px solid var(--chat-divider);
+    border-top: 2px solid var(--chat-accent);
     border-radius: 50%;
     animation: spin 1s linear infinite;
 }
@@ -200,8 +264,8 @@ body {
 
 /* Thinking process container styles */
 .thinking-container {
-    background-color: #f8f9fa;
-    border: 1px solid #dee2e6;
+    background-color: var(--chat-thinking-bg);
+    border: 1px solid var(--chat-divider);
     border-radius: 12px;
     margin: 10px 0;
     max-width: 80%;
@@ -213,20 +277,20 @@ body {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 12px 16px;
-    background-color: #e9ecef;
+    padding: 8px 12px;
+    background-color: var(--chat-thinking-head);
     cursor: pointer;
     user-select: none;
     transition: background-color 0.2s;
 }
 
 .thinking-header:hover {
-    background-color: #dee2e6;
+    background-color: var(--chat-divider);
 }
 
 .thinking-current-step {
-    font-size: 14px;
-    color: #495057;
+    font-size: 13px;
+    color: var(--chat-text-secondary);
     display: flex;
     align-items: center;
     gap: 8px;
@@ -235,7 +299,7 @@ body {
 
 .thinking-toggle {
     font-size: 12px;
-    color: #6c757d;
+    color: var(--chat-text-secondary);
     font-weight: 500;
 }
 
@@ -244,7 +308,7 @@ body {
     display: none;
     max-height: 400px;
     overflow-y: auto;
-    background-color: white;
+    background-color: var(--chat-bg);
 }
 
 .thinking-details.expanded {
@@ -369,9 +433,9 @@ img.lma-keyframe {
     max-width: 100%;
     min-height: 40px;
     margin: 6px 0;
-    border: 1px solid #e9ebed;
+    border: 1px solid var(--chat-divider);
     border-radius: 6px;
-    background: #f2f3f3;
+    background: var(--chat-assistant-bg);
     cursor: zoom-in;
 }
 
@@ -380,14 +444,14 @@ img.lma-keyframe {
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    margin: 0 20px;
-    margin-top: 10px;
+    margin: 0 12px;
+    margin-top: 8px;
     padding: 8px 12px;
-    border-left: 3px solid #007bff;
-    background-color: #f1f6ff;
+    border-left: 3px solid var(--chat-accent);
+    background-color: var(--chat-context-bg);
     border-radius: 6px;
     font-size: 12px;
-    color: #333;
+    color: var(--chat-text);
 }
 .ask-context[hidden] {
     display: none;
@@ -403,7 +467,7 @@ img.lma-keyframe {
     font-weight: 600;
 }
 .ask-context-excerpt {
-    color: #555;
+    color: var(--chat-text-secondary);
     overflow: hidden;
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -415,11 +479,11 @@ img.lma-keyframe {
     cursor: pointer;
     font-size: 16px;
     line-height: 1;
-    color: #555;
     padding: 0 2px;
+    color: var(--chat-text-secondary);
 }
 .ask-context-remove:hover {
-    color: #000;
+    color: var(--chat-text);
 }
 /* The quoted context under a question that carried one. */
 .message.user .message-context {
@@ -439,18 +503,39 @@ img.lma-keyframe {
     align-self: flex-start;
 }
 .answer-action {
-    padding: 4px 10px;
-    background: white;
-    color: #0056b3;
-    border: 1px solid #b6cff5;
+    padding: 2px 10px;
+    background: var(--chat-bg);
+    color: var(--chat-link);
+    border: 1px solid var(--chat-chip-border);
     border-radius: 12px;
     cursor: pointer;
-    font-size: 11px;
+    font: inherit;
+    font-size: 12px;
 }
 .answer-action:hover {
-    background-color: #f1f6ff;
+    background-color: var(--chat-chip-bg);
 }
 .answer-action:disabled {
-    color: #6c757d;
+    color: var(--chat-text-secondary);
     cursor: default;
+}
+
+:root.dark .thinking-step,
+:root.dark .thinking-step.reasoning,
+:root.dark .thinking-step.tool-use,
+:root.dark .thinking-step.tool-result,
+:root.dark .thinking-step.tool-result.error,
+:root.dark .thinking-step.status {
+    background-color: var(--chat-assistant-bg);
+}
+:root.dark .thinking-step-header {
+    color: var(--chat-text);
+}
+:root.dark .thinking-step-content,
+:root.dark .thinking-step-timestamp {
+    color: var(--chat-text-secondary);
+}
+:root.dark .tool-params {
+    background-color: var(--chat-code-bg);
+    color: var(--chat-text);
 }

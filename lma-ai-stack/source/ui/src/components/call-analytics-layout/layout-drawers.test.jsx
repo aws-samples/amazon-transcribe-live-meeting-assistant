@@ -6,8 +6,9 @@
 
 /**
  * The meetings layout's drawers, rendered in Cloudscape's own AppLayout: a
- * meeting's first notification, arriving while its page is open, opens the
- * Notifications drawer; Help stays where it was when that drawer is added.
+ * meeting's first notification, arriving while its page is open, adds the
+ * Notifications drawer with a badge on its trigger and does not open it; Help
+ * stays where it was when that drawer is added.
  */
 import React, { useState } from 'react';
 import { describe, expect, it } from 'vitest';
@@ -39,7 +40,7 @@ const renderLayout = ({ callId = 'm1', initialItems = 0, helpOpen = false } = {}
       setArrivals((count) => count + 1);
     };
     const storage = React.useMemo(memoryStorage, []);
-    const drawer = useNotificationsDrawer({ callId, liveArrivals: arrivals, covered: toolsOpen, storage });
+    const drawer = useNotificationsDrawer({ callId, liveArrivals: arrivals, storage });
     const props = layoutDrawerProps({
       drawer,
       showNotifications: Boolean(callId) && items > 0,
@@ -70,19 +71,24 @@ describe('layoutDrawerProps', () => {
     expect(meetingPage.drawers.map((d) => d.id)).toEqual([NOTIFICATIONS_DRAWER_ID, TOOLS_DRAWER_ID]);
   });
 
-  it("opens the Notifications drawer for a meeting's first notification", () => {
+  it("adds the Notifications drawer for a meeting's first notification, with a badge, without opening it", () => {
     const layout = renderLayout();
-    expect(screen.queryByText('notifications content')).toBeNull();
+    expect(layout.props.drawers.map((d) => d.id)).toEqual([TOOLS_DRAWER_ID]);
     act(() => layout.arrive());
-    expect(layout.props.activeDrawerId).toBe(NOTIFICATIONS_DRAWER_ID);
+    expect(layout.props.drawers.map((d) => d.id)).toEqual([NOTIFICATIONS_DRAWER_ID, TOOLS_DRAWER_ID]);
+    expect(layout.props.activeDrawerId).toBeNull();
+    expect(layout.drawer.badge).toBe(true);
+    expect(screen.queryByText('notifications content')).toBeNull();
+    act(() => layout.props.onDrawerChange({ detail: { activeDrawerId: NOTIFICATIONS_DRAWER_ID } }));
     expect(screen.getByText('notifications content')).toBeTruthy();
+    expect(layout.drawer.badge).toBe(false);
   });
 
-  it('opens it for a later notification on a meeting that already had some', () => {
+  it('marks the trigger for a later notification on a meeting that already had some', () => {
     const layout = renderLayout({ initialItems: 2 });
-    expect(screen.queryByText('notifications content')).toBeNull();
     act(() => layout.arrive());
-    expect(screen.getByText('notifications content')).toBeTruthy();
+    expect(screen.queryByText('notifications content')).toBeNull();
+    expect(layout.drawer.badge).toBe(true);
   });
 
   it('keeps Help open when the first notification arrives, and marks the Notifications trigger', () => {

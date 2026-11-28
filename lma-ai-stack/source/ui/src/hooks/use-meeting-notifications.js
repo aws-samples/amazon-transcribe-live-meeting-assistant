@@ -53,8 +53,9 @@ export const mergeNotification = (map, notification) => {
  * getMyNotificationPreferences for categories muted on every meeting).
  *
  * `liveArrivals` counts the notifications that arrived or changed while the
- * page was open and that this user would see, so the page can open the panel
- * or mark its trigger. `client` and `now` are for tests.
+ * page was open and that this user would see, so the page can mark the
+ * place that shows them; `arrivalsByCategory` is the same count for each
+ * category, for a place that shows only some (notification-views.js). `client` and `now` are for tests.
  */
 const useMeetingNotifications = (callId, { client: injected, now: nowForTests } = {}) => {
   const clientRef = useRef(injected || null);
@@ -66,6 +67,7 @@ const useMeetingNotifications = (callId, { client: injected, now: nowForTests } 
   const [dismissed, setDismissed] = useState([]);
   const [mutedHere, setMutedHere] = useState([]);
   const [liveArrivals, setLiveArrivals] = useState(0);
+  const [arrivalsByCategory, setArrivalsByCategory] = useState({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [tick, setTick] = useState(Date.now());
@@ -81,6 +83,7 @@ const useMeetingNotifications = (callId, { client: injected, now: nowForTests } 
     setDismissed([]);
     setMutedHere([]);
     setLiveArrivals(0);
+    setArrivalsByCategory({});
     setError(null);
     if (!callId) return undefined;
     let cancelled = false;
@@ -140,6 +143,10 @@ const useMeetingNotifications = (callId, { client: injected, now: nowForTests } 
             !hidden.mutedEverywhere.includes(notification.Category)
           ) {
             setLiveArrivals((count) => count + 1);
+            setArrivalsByCategory((counts) => ({
+              ...counts,
+              [notification.Category]: (counts[notification.Category] || 0) + 1,
+            }));
           }
         },
         error: (err) => logger.error('meeting notification subscription failed', err),
@@ -250,6 +257,7 @@ const useMeetingNotifications = (callId, { client: injected, now: nowForTests } 
     mutedEverywhere,
     isMuted,
     liveArrivals,
+    arrivalsByCategory,
     loading,
     error,
     now,

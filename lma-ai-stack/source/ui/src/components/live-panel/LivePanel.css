@@ -1,0 +1,538 @@
+/*
+ * The Live panel (MeetingAssistantPanel with a feed): a header with the
+ * status line, the guidance feed, a divider, the playbook's quick actions and
+ * the assistant chat, in one column as tall as the panel. Colours follow
+ * Cloudscape's light and dark modes.
+ */
+.meeting-assistant.live-panel .meeting-assistant-header {
+  padding: 6px 8px 6px 16px;
+}
+
+.live-panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Beside the title while the meeting is in progress. */
+.live-panel-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #00802f;
+  box-shadow: 0 0 0 0 rgba(0, 128, 47, 0.5);
+  animation: live-panel-pulse 2.4s ease-out infinite;
+}
+
+@keyframes live-panel-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(0, 128, 47, 0.45);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(0, 128, 47, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(0, 128, 47, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-panel-dot,
+  .whiteboards-tab-live-dot {
+    animation: none;
+  }
+}
+
+.live-panel-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The feed takes what it needs, up to its share of the panel; the chat takes the rest. */
+.live-panel-feed {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.live-panel-feed-only {
+  flex: 1 1 auto;
+}
+
+.live-panel-split {
+  flex: none;
+  height: 7px;
+  margin: 0 12px;
+  cursor: row-resize;
+  border-top: 1px solid #e9ebed;
+  position: relative;
+}
+
+.live-panel-split::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 1px;
+  width: 32px;
+  height: 3px;
+  margin-left: -16px;
+  border-radius: 2px;
+  background: #c6c6cd;
+}
+
+.live-panel-split:hover::after,
+.live-panel-split:focus-visible::after {
+  background: #006ce0;
+}
+
+.live-panel-split:focus-visible,
+.live-panel-edge:focus-visible {
+  outline: 2px solid #006ce0;
+  outline-offset: -2px;
+}
+
+/* The panel's left edge: dragged to change its width. */
+.live-panel-edge {
+  position: absolute;
+  top: 16px;
+  bottom: 16px;
+  left: -8px;
+  width: 8px;
+  cursor: col-resize;
+  z-index: 1;
+  border-radius: 4px;
+}
+
+.live-panel-edge:hover {
+  background: rgba(0, 108, 224, 0.15);
+}
+
+/* While the edge or the divider is dragged, the chat frame does not take the pointer. */
+.live-panel-dragging .meeting-assistant-chat {
+  pointer-events: none;
+}
+
+.live-panel-dragging {
+  user-select: none;
+}
+
+/* The status line: one line of links, under the title. */
+.live-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  padding: 0 0 2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: #656871;
+}
+
+.live-status-sep {
+  color: #c6c6cd;
+}
+
+.live-status-part {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: #006ce0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.live-status-part:hover {
+  text-decoration: underline;
+}
+
+.live-status-part:focus-visible {
+  outline: 2px solid #006ce0;
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+
+.live-status-key {
+  color: #656871;
+}
+
+.live-status-part-live::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: #00802f;
+  vertical-align: 1px;
+}
+
+/* The guidance feed. */
+.live-feed {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.live-feed-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 4px 10px;
+}
+
+.live-feed-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  border-radius: 4px;
+}
+
+.live-feed-toggle:focus-visible {
+  outline: 2px solid #006ce0;
+}
+
+.live-feed-count {
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: #f3f3f7;
+  color: #424650;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.live-feed-unseen {
+  padding: 0 6px;
+  border-radius: 9px;
+  background: #006ce0;
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.live-feed-scroll {
+  overflow-y: auto;
+  min-height: 0;
+  padding: 0 10px 8px;
+}
+
+.live-feed-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 2px 6px 6px;
+  font-size: 13px;
+  color: #656871;
+}
+
+.live-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A card: its edge is the colour of its severity. */
+.live-card {
+  padding: 6px 8px 6px 10px;
+  border: 1px solid #e9ebed;
+  border-left: 3px solid #8c8c94;
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.live-card-suggestion {
+  border-left-color: #006ce0;
+}
+
+.live-card-warning {
+  border-left-color: #f2a100;
+}
+
+.live-card-urgent {
+  border-left-color: #db0000;
+  background: #fff7f7;
+}
+
+.live-card-new {
+  box-shadow: 0 0 0 1px #b8e7ff;
+}
+
+.live-card-dismissed {
+  opacity: 0.6;
+}
+
+.live-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  color: #656871;
+  font-size: 12px;
+}
+
+.live-card-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: #424650;
+  white-space: nowrap;
+}
+
+.live-card-time {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-card-new-pill {
+  margin-right: 6px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: #006ce0;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.live-card-title {
+  margin: 1px 0 2px;
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 20px;
+  color: #0f141a;
+}
+
+.live-card-body {
+  color: #0f141a;
+  overflow-wrap: anywhere;
+}
+
+.live-card-body p {
+  margin: 2px 0;
+}
+
+.live-card-body blockquote {
+  margin: 2px 0;
+  padding-left: 8px;
+  border-left: 2px solid #c6c6cd;
+  color: #424650;
+}
+
+.live-card-body ul,
+.live-card-body ol {
+  margin: 2px 0;
+  padding-left: 18px;
+}
+
+/* A long body is cut to four lines until Show more. */
+.live-card-body-clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.live-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  margin-top: 2px;
+  font-size: 12px;
+}
+
+.live-card-actions:empty {
+  display: none;
+}
+
+/* The playbook's quick actions, above the composer. */
+.live-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 6px 12px 4px;
+  border-top: 1px solid #e9ebed;
+}
+
+.live-quick-actions-label {
+  font-size: 12px;
+  color: #656871;
+  margin-right: 2px;
+}
+
+.live-quick-action {
+  padding: 2px 10px;
+  border: 1px solid #b8e7ff;
+  border-radius: 12px;
+  background: #f0fbff;
+  color: #002b66;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.live-quick-action:hover {
+  border-color: #006ce0;
+}
+
+.live-quick-action:focus-visible {
+  outline: 2px solid #006ce0;
+  outline-offset: 1px;
+}
+
+/* The Whiteboards tab's label while the assistant keeps whiteboards up to date. */
+.whiteboards-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.whiteboards-tab-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: #effff1;
+  color: #00802f;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.whiteboards-tab-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #00802f;
+}
+
+.whiteboards-tab-live-just .whiteboards-tab-live-dot {
+  animation: live-panel-pulse 1.2s ease-out 4;
+}
+
+/* Dark mode. */
+.awsui-dark-mode .live-panel-split {
+  border-top-color: #333843;
+}
+
+.awsui-dark-mode .live-panel-split::after {
+  background: #656871;
+}
+
+.awsui-dark-mode .live-status,
+.awsui-dark-mode .live-status-key,
+.awsui-dark-mode .live-feed-empty,
+.awsui-dark-mode .live-card-head,
+.awsui-dark-mode .live-quick-actions-label {
+  color: #a4a4ad;
+}
+
+.awsui-dark-mode .live-status-part {
+  color: #42b4ff;
+}
+
+.awsui-dark-mode .live-feed-count {
+  background: #333843;
+  color: #dedee3;
+}
+
+.awsui-dark-mode .live-card {
+  background: #1b232d;
+  border-color: #333843;
+}
+
+.awsui-dark-mode .live-card-info {
+  border-left-color: #8c8c94;
+}
+
+.awsui-dark-mode .live-card-suggestion {
+  border-left-color: #42b4ff;
+}
+
+.awsui-dark-mode .live-card-warning {
+  border-left-color: #ffe347;
+}
+
+.awsui-dark-mode .live-card-urgent {
+  border-left-color: #ff7a7a;
+  background: #2a1a1d;
+}
+
+.awsui-dark-mode .live-card-kind,
+.awsui-dark-mode .live-card-body blockquote {
+  color: #c6c6cd;
+}
+
+.awsui-dark-mode .live-card-title,
+.awsui-dark-mode .live-card-body {
+  color: #dedee3;
+}
+
+.awsui-dark-mode .live-quick-actions {
+  border-top-color: #333843;
+}
+
+.awsui-dark-mode .live-quick-action {
+  background: #1e2a3a;
+  border-color: #33475e;
+  color: #b8e7ff;
+}
+
+.awsui-dark-mode .whiteboards-tab-live {
+  background: #001a0b;
+  color: #2bb534;
+}
+
+.awsui-dark-mode .whiteboards-tab-live-dot,
+.awsui-dark-mode .live-status-part-live::before,
+.awsui-dark-mode .live-panel-dot {
+  background: #2bb534;
+}
+
+/* A control the status line led to, marked for a moment (CallPanel showControl). */
+.live-control-highlight {
+  border-radius: 16px;
+  animation: live-control-flash 2s ease-out;
+}
+
+@keyframes live-control-flash {
+  0%,
+  40% {
+    box-shadow: 0 0 0 3px #006ce0;
+  }
+  100% {
+    box-shadow: 0 0 0 3px rgba(0, 108, 224, 0);
+  }
+}
