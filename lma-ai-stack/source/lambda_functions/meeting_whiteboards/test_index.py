@@ -665,6 +665,38 @@ def test_a_run_waits_for_enough_new_transcript(table, running) -> None:
     ]
 
 
+def test_a_playbook_meeting_fills_its_whiteboards_after_a_few_segments(table, running) -> None:
+    table.rows[(f"c#{CALL}", f"c#{CALL}")]["Playbook"] = {"SkillId": "retrospective"}
+    create(Template="retrospective")
+    _segments(table, 5)
+    running["answers"].append({"whiteboards": [], "notes": ""})
+    assert index.run(CALL)["ran"] is True
+    assert len(running["calls"]) == 1
+
+
+def test_a_playbook_meeting_needs_the_usual_segments_after_its_first_runs(table, running) -> None:
+    table.rows[(f"c#{CALL}", f"c#{CALL}")]["Playbook"] = {"SkillId": "retrospective"}
+    create(Template="retrospective")
+    running["lease"].state["RunCount"] = index.PLAYBOOK_EARLY_RUNS
+    _segments(table, 5)
+    assert index.run(CALL)["ran"] is False and running["calls"] == []
+
+
+def test_segments_needed_follows_the_trigger_the_playbook_and_the_runs_so_far() -> None:
+    settings = rules.Settings.from_raw({"minNewSegments": 15})
+    playbook = {"Playbook": {"SkillId": "sprint-planning"}}
+    assert index.segments_needed({}, settings, {}, "auto") == 15
+    assert index.segments_needed(playbook, settings, {}, "auto") == 5
+    assert index.segments_needed(playbook, settings, {"RunCount": 2}, "auto") == 5
+    assert index.segments_needed(playbook, settings, {"RunCount": 3}, "auto") == 15
+    assert index.segments_needed({}, settings, {}, "final") == 1
+    # A deployment that asks for fewer segments than the playbook's start keeps its own number.
+    fewer = rules.Settings.from_raw({"minNewSegments": 3})
+    assert index.segments_needed(playbook, fewer, {}, "auto") == 3
+    # A playbook asked for but not applied (no skill) is no playbook.
+    assert index.segments_needed({"Playbook": {"Requested": "gone"}}, settings, {}, "auto") == 15
+
+
 def test_a_run_makes_the_default_whiteboard_and_fills_it(table, running) -> None:
     _segments(table, 20)
 

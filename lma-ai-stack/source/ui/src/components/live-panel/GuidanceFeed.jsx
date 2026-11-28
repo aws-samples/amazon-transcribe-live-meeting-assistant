@@ -90,7 +90,9 @@ export const GuidanceCard = ({ notification, dismissed = false, isNew = false, n
   const updated = (notification.Revision || 1) > 1;
   return (
     <li
-      className={`live-card live-card-${level}${dismissed ? ' live-card-dismissed' : ''}${isNew ? ' live-card-new' : ''}`}
+      className={`live-card live-card-${level}${dismissed ? ' live-card-dismissed' : ''}${
+        isNew ? ' live-card-new' : ''
+      }`}
       data-testid="live-guidance-card"
       data-notification-id={notification.NotificationId}
       data-severity={notification.Severity}
@@ -170,7 +172,6 @@ GuidanceCard.propTypes = {
   onRestore: PropTypes.func.isRequired,
   client: PropTypes.func.isRequired,
 };
-
 
 /** What the feed says when it has no card to show. */
 export const emptyFeedText = ({ guidanceEnabled, isLive, hiddenCount }) => {
@@ -374,6 +375,5 @@ GuidanceFeed.propTypes = {
   onTurnOn: PropTypes.func,
   nowForTests: PropTypes.number,
 };
-
 
 export default GuidanceFeed;

@@ -22,7 +22,7 @@ meeting. With it off, nothing runs and nothing is billed.
 ## Contents
 
 - [What it produces](#what-it-produces)
-- [Who sees it](#who-sees-it)
+- [Who sees it](#who-sees-it) and [On the meeting page](#on-the-meeting-page)
 - [Turning it on](#turning-it-on)
 - [How often it runs](#how-often-it-runs)
 - [The digest](#the-digest)
@@ -114,7 +114,19 @@ mechanism's own rule (see [Who sees them](meeting-notifications.md#who-sees-them
 It is never posted to the meeting chat, never spoken by the voice assistant, and
 never visible to the meeting's other participants.
 
-On the meeting page it appears in the **Notifications** drawer, as it arrives.
+### On the meeting page
+
+Guidance appears in the meeting page's
+[Live panel](web-ui-guide.md#the-live-panel), above the assistant chat, as it
+arrives: urgent and warning items from the last ten minutes first, then the
+rest newest first, each a compact card with **Ask the assistant**, **Add to
+whiteboard**, its own buttons (**Mark covered**, **Copy question**, **Copy**)
+and **✕** to dismiss it (see
+[Guidance in the Live panel](web-ui-guide.md#guidance-in-the-live-panel)). The
+panel's status line says whether live guidance is on, and leads to the switch.
+Guidance is not shown in the Notifications drawer, which keeps the meeting's
+other notifications.
+
 Dismissing an item, or muting the `guidance` category, changes only your own
 view. **Muting does not stop live guidance or its cost**; turning it off for the
 meeting does.
@@ -172,11 +184,11 @@ read twice.
 
 ## The digest
 
-The **Digest so far** button beside the switch, and the MCP tool
-`request_meeting_digest`, make a short digest of the meeting so far: a summary,
+The **Digest so far** button beside the switch, the same item in the **⋮** menu
+of the Live panel's Guidance heading, and the MCP tool `request_meeting_digest`, make a short digest of the meeting so far: a summary,
 the items covered and still open, the decisions, and the actions with their
 owners and dates where they were said. It is published as a guidance item of
-type `meeting_digest` and shown in the Notifications drawer. It works whether or
+type `meeting_digest` and shown in the Live panel. It works whether or
 not live guidance is on for the meeting, for anyone who may change the meeting,
 unless an administrator has turned live guidance off for the deployment (Runs
 per meeting at most set to 0). Each request is one model call, billed to the
@@ -184,7 +196,7 @@ meeting, and a meeting gets at most one digest a minute: a second request
 within the minute is answered with a message to try again.
 
 The button waits for the digest. If the model takes longer than the 30 seconds
-the page waits, the page says so; the digest may still arrive in the drawer.
+the page waits, the page says so; the digest may still arrive in the Live panel.
 
 ## Settings
 

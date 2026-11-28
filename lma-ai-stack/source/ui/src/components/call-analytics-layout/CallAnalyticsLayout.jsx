@@ -127,30 +127,30 @@ const CallAnalyticsLayout = () => {
   return (
     <CallsContext.Provider value={callsContextValue}>
       <MeetingNotificationsContext.Provider value={notificationsContextValue}>
-      <AppLayout
-        headerSelector="#top-navigation"
-        navigation={<Navigation />}
-        navigationOpen={navigationOpen}
-        onNavigationChange={({ detail }) => setNavigationOpen(detail.open)}
-        breadcrumbs={<Breadcrumbs />}
-        notifications={<Flashbar items={notifications} />}
-        stickyNotifications={stickyNotifications}
-        // eslint-disable-next-line react/jsx-props-no-spreading
-        {...drawerProps}
-        splitPanelOpen={splitPanelOpen}
-        onSplitPanelToggle={onSplitPanelToggle}
-        splitPanelSize={splitPanelSize}
-        onSplitPanelResize={onSplitPanelResize}
-        splitPanel={<SplitPanel />}
-        content={
-          <Routes>
-            <Route index element={<CallList />} />
-            <Route path="query" element={<MeetingsQueryLayout />} />
-            <Route path=":callId" element={<CallDetails />} />
-          </Routes>
-        }
-        ariaLabels={appLayoutLabels}
-      />
+        <AppLayout
+          headerSelector="#top-navigation"
+          navigation={<Navigation />}
+          navigationOpen={navigationOpen}
+          onNavigationChange={({ detail }) => setNavigationOpen(detail.open)}
+          breadcrumbs={<Breadcrumbs />}
+          notifications={<Flashbar items={notifications} />}
+          stickyNotifications={stickyNotifications}
+          // eslint-disable-next-line react/jsx-props-no-spreading
+          {...drawerProps}
+          splitPanelOpen={splitPanelOpen}
+          onSplitPanelToggle={onSplitPanelToggle}
+          splitPanelSize={splitPanelSize}
+          onSplitPanelResize={onSplitPanelResize}
+          splitPanel={<SplitPanel />}
+          content={
+            <Routes>
+              <Route index element={<CallList />} />
+              <Route path="query" element={<MeetingsQueryLayout />} />
+              <Route path=":callId" element={<CallDetails />} />
+            </Routes>
+          }
+          ariaLabels={appLayoutLabels}
+        />
       </MeetingNotificationsContext.Provider>
     </CallsContext.Provider>
   );

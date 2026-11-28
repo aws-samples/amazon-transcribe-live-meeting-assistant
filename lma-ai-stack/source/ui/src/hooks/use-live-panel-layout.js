@@ -21,7 +21,7 @@ export const DEFAULT_WIDTH_CSS = 'clamp(340px, 30%, 440px)';
 export const MIN_WIDTH = 320;
 export const MAX_WIDTH = 760;
 /** The least room the tabs keep beside the panel; the panel is narrowed to leave it. */
-export const MIN_TABS_WIDTH = 480;
+export const MIN_TABS_WIDTH = 600;
 
 export const DEFAULT_FEED_SHARE = 0.5;
 export const MIN_FEED_SHARE = 0.15;

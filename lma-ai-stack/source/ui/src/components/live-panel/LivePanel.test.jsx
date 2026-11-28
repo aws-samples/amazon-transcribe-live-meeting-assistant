@@ -287,13 +287,25 @@ describe('the status line', () => {
   });
 
   it('gives an ended meeting its estimate without "so far", and no live guidance state', () => {
-    const parts = statusParts({ boards: 0, updatingBoards: 0, guidanceEnabled: true, isLive: false, costText: '$0.01' });
+    const parts = statusParts({
+      boards: 0,
+      updatingBoards: 0,
+      guidanceEnabled: true,
+      isLive: false,
+      costText: '$0.01',
+    });
     expect(parts.map((part) => part.text)).toEqual(['Est. $0.01']);
   });
 
   it('leads each part to its control', () => {
     const onSelect = vi.fn();
-    const parts = statusParts({ playbookName: 'Retro', boards: 0, updatingBoards: 0, guidanceEnabled: true, isLive: true });
+    const parts = statusParts({
+      playbookName: 'Retro',
+      boards: 0,
+      updatingBoards: 0,
+      guidanceEnabled: true,
+      isLive: true,
+    });
     render(<LiveStatusLine parts={parts} onSelect={onSelect} />);
     fireEvent.click(screen.getByRole('button', { name: /Guidance on/ }));
     expect(onSelect).toHaveBeenCalledWith('guidance');
@@ -316,7 +328,7 @@ describe('the remembered layout', () => {
     act(() => result.current.setFeedFolded(true));
     const again = renderHook(() => useLivePanelLayout({ storage }));
     expect(again.result.current.width).toBe(600);
-    expect(again.result.current.widthCss).toBe('max(320px, min(600px, calc(100% - 480px)))');
+    expect(again.result.current.widthCss).toBe('max(320px, min(600px, calc(100% - 600px)))');
     expect(again.result.current.feedShare).toBe(MAX_FEED_SHARE);
     expect(again.result.current.feedFolded).toBe(true);
     expect(storage.getItem(FEED_FOLDED_KEY)).toBe('true');
@@ -324,7 +336,7 @@ describe('the remembered layout', () => {
 
   it('keeps the panel between its least width and what leaves the tabs their room', () => {
     expect(clampWidth(100)).toBe(MIN_WIDTH);
-    expect(clampWidth(700, 1000)).toBe(520);
+    expect(clampWidth(700, 1000)).toBe(400);
   });
 });
 

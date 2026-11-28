@@ -95,7 +95,12 @@ or a **user**, once a person has written or changed it. See
 
 The **Whiteboards** tab of a meeting lists its whiteboards and shows one at a
 time, its panels side by side. Each panel shows whether the assistant keeps it
-or who last edited it, and when.
+or who last edited it, and when. While the meeting is in progress and the
+assistant keeps any of its whiteboards updated, the tab's label carries a green
+**Live** mark, which pulses for a few seconds after the assistant changes one,
+and the [Live panel](web-ui-guide.md#the-live-panel)'s status line says how many
+it is updating. A diagram that cannot be drawn shows its source on its panel
+and leaves nothing else on the page.
 
 - **New whiteboard** asks for a title, a template, optional instructions and
   whether the assistant keeps it updated. A [meeting playbook](meeting-playbooks.md)
@@ -136,8 +141,8 @@ tab says its whiteboards were deleted with it.
 Two buttons add a piece of text to a whiteboard without retyping it:
 
 - **Pin to whiteboard**, under each of the assistant chat's answers;
-- **Add to whiteboard**, on each guidance card in the
-  [Notifications drawer](live-guidance.md#guidance).
+- **Add to whiteboard**, on each guidance card in the meeting page's
+  [Live panel](web-ui-guide.md#guidance-in-the-live-panel).
 
 Each opens **Add to whiteboard**: choose one of the meeting's whiteboards (the
 most recent is chosen first) or **New whiteboard…**, then one of its Markdown
@@ -221,6 +226,12 @@ finished speech segment of the meeting can start one. A run happens:
 - one at a time for each meeting;
 - at most **Runs per meeting at most** (60 by default) times per meeting,
   **Update now** included, which waits at least 30 seconds after the previous run;
+- in a meeting that runs a [playbook](meeting-playbooks.md), for its first
+  three runs, after only 5 new segments (or **New transcript segments a run
+  needs**, when that is lower): a playbook starts the meeting with its
+  whiteboards empty, and a short meeting would otherwise not have them filled
+  until it ended. These runs still wait **Seconds between runs** and count
+  against **Runs per meeting at most**, so they cost no more than any other run;
 - once more when the meeting ends, so the whiteboards include its last minutes,
   unless a run is still in progress at that moment, in which case that run is
   the last;

@@ -74,7 +74,7 @@ Pre-configured suggestion buttons appear in the chat panel, allowing users to tr
 
 ### Live Guidance
 
-The assistant can also offer guidance without being asked. With [live guidance](live-guidance.md) on for a meeting, it reads the meeting as it goes, marks checklist items covered with evidence from the transcript, and offers the people running the meeting short guidance (a question to ask, a topic not yet covered, something to clarify, a risk to probe, an action with no owner or date, a time check) in the meeting page's Notifications drawer. It is off unless it is turned on, and is never posted to the meeting chat or spoken.
+The assistant can also offer guidance without being asked. With [live guidance](live-guidance.md) on for a meeting, it reads the meeting as it goes, marks checklist items covered with evidence from the transcript, and offers the people running the meeting short guidance (a question to ask, a topic not yet covered, something to clarify, a risk to probe, an action with no owner or date, a time check) in the meeting page's [Live panel](web-ui-guide.md#the-live-panel). It is off unless it is turned on, and is never posted to the meeting chat or spoken.
 
 ## Built-in Tools
 

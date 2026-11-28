@@ -1101,6 +1101,27 @@ EAGER_TRIGGERS = ("request", "final")
 #: The least time between a run on request and the run before it, so repeated
 #: presses of Update now cannot use up a meeting's runs at most.
 REQUEST_GAP_SECONDS = 30
+#: A meeting that runs a playbook starts with the playbook's whiteboards and
+#: nothing in them, so its first runs need only this many new segments (or
+#: New transcript segments a run needs, when that is lower) rather than the
+#: usual number: the whiteboards fill in the first minute of a short meeting
+#: instead of waiting until it ends. Each still waits Seconds between runs and
+#: counts against Runs per meeting at most. See docs/meeting-whiteboards.md.
+PLAYBOOK_EARLY_RUNS = 3
+PLAYBOOK_EARLY_RUN_SEGMENTS = 5
+
+
+def segments_needed(
+    meeting: Mapping[str, Any], settings: rules.Settings, state: Mapping[str, Any], trigger: str
+) -> int:
+    """How many new transcript segments this run needs before it calls the model."""
+    if trigger in EAGER_TRIGGERS:
+        return 1
+    playbook = meeting.get("Playbook")
+    runs = int(state.get("RunCount") or 0)
+    if isinstance(playbook, Mapping) and playbook.get("SkillId") and runs < PLAYBOOK_EARLY_RUNS:
+        return min(settings.min_new_segments, PLAYBOOK_EARLY_RUN_SEGMENTS)
+    return settings.min_new_segments
 
 
 def why_not(
@@ -1361,7 +1382,7 @@ def _update(  # pylint: disable=too-many-arguments,too-many-locals
     # A state row from before ShownSegmentIds was recorded is read by its marker alone.
     shown = _json_list(state.get("ShownSegmentIds")) if "ShownSegmentIds" in state else None
     fresh = live_pass.new_segments(segments, last_marker, shown)
-    needed = 1 if trigger in EAGER_TRIGGERS else settings.min_new_segments
+    needed = segments_needed(meeting, settings, state, trigger)
     if len(fresh) < needed:
         LIVE.release(call_id, lease, ran=False, now=now)
         return {"ran": False, "reason": f"{len(fresh)} new transcript segments"}

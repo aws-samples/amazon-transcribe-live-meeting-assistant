@@ -1,0 +1,109 @@
+# Copyright (c) 2025 Amazon.com
+# This file is licensed under the MIT-0 License.
+# See the LICENSE file in the project root for full license information.
+"""The meeting page's Live panel, in the web UI.
+
+One probe run (live_panel_probe.py) applies the Retrospective playbook to a
+synthetic meeting in progress, publishes guidance and a `meeting` notification
+to it, and drives its page in headless Chromium as the Cognito test user, at
+1500 and 1000 pixels: the status line, guidance in the panel and not in the
+Notifications drawer, a live arrival marked New, the quick actions, Ask the
+assistant, Dismiss, the Whiteboards tab's Live mark, the chat frame in dark
+mode, and the panel starting below the row of tabs on a narrow page.
+
+Opt-in: runs only with ``LMA_TEST_LIVE_PANEL=1``, and needs a Cognito test user
+and Playwright's Chromium (``pip install -r integ-tests/requirements.txt
+-r integ-tests/requirements-video.txt`` and ``python -m playwright install
+chromium``). About two minutes. Self-cleaning.
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+import os
+
+import cognito_test_user
+import pytest
+from live_panel_probe import BEFORE_TITLE, LIVE_TITLE, MEETING_TITLE
+
+ENABLED = os.environ.get("LMA_TEST_LIVE_PANEL", "") not in ("", "0", "false")
+
+pytestmark = [
+    pytest.mark.optional_feature,
+    pytest.mark.skipif(not ENABLED, reason="opt-in: set LMA_TEST_LIVE_PANEL=1"),
+]
+
+
+@pytest.fixture(scope="module")
+def observed(client):
+    for module in ("playwright", "pycognito"):
+        try:
+            importlib.import_module(module)
+        except ImportError:
+            pytest.fail(
+                f"LMA_TEST_LIVE_PANEL is set but {module} is missing "
+                "(pip install -r integ-tests/requirements.txt -r integ-tests/requirements-video.txt)"
+            )
+    if not cognito_test_user.available(client.region):
+        pytest.fail(
+            "LMA_TEST_LIVE_PANEL is set but there is no Cognito test user — "
+            f"{cognito_test_user.describe_sources()}"
+        )
+    from live_panel_probe import run_probe
+
+    result = run_probe(client.stack_name, region=client.region)
+    print(json.dumps(result, indent=1, default=str))
+    return result
+
+
+def test_the_panel_is_open_with_the_playbook_and_guidance_in_its_status_line(observed) -> None:
+    wide = observed["wide"]
+    assert wide["title"].strip().startswith("Live panel"), wide
+    assert observed["playbook"] == "Retrospective", observed
+    assert "Retrospective" in wide["status"], wide["status"]
+    assert "Guidance on" in wide["status"], wide["status"]
+    assert "updating" in wide["status"], wide["status"]
+
+
+def test_guidance_is_in_the_panel_and_other_notifications_are_in_the_drawer(observed) -> None:
+    wide = observed["wide"]
+    assert BEFORE_TITLE in wide["cards_before"], wide
+    assert wide["panel_text_has_meeting_notice"] is False, wide
+    assert wide["drawer_has_meeting_notice"] is True, wide
+    assert wide["drawer_has_guidance"] is False, wide
+
+
+def test_guidance_that_arrives_while_the_page_is_open_comes_first_marked_new(observed) -> None:
+    wide = observed["wide"]
+    # A warning from the last ten minutes is shown first.
+    assert wide["cards_after"][0] == LIVE_TITLE, wide["cards_after"]
+    assert wide["live_card_new"] is True, wide
+    assert wide["drawer_opened_by_itself"] is False, wide
+
+
+def test_the_playbooks_quick_actions_are_above_the_chat(observed) -> None:
+    assert observed["wide"]["quick_actions"] == observed["playbook_quick_actions"], observed
+    assert observed["wide"]["quick_actions"], observed
+
+
+def test_ask_the_assistant_attaches_the_card_to_the_next_question(observed) -> None:
+    assert observed["wide"]["ask_context_label"] == f"Guidance: {BEFORE_TITLE}"
+
+
+def test_dismiss_removes_the_card(observed) -> None:
+    assert BEFORE_TITLE not in observed["wide"]["cards_after_dismiss"], observed["wide"]
+
+
+def test_the_whiteboards_tab_is_marked_live(observed) -> None:
+    assert observed["wide"]["whiteboards_tab_live"] is True, observed["wide"]
+
+
+def test_the_chat_follows_the_page_into_dark_mode(observed) -> None:
+    assert observed["wide"]["frame_dark"] is True, observed["wide"]
+
+
+def test_on_a_narrow_page_the_panel_starts_below_the_tabs(observed) -> None:
+    narrow = observed["narrow"]
+    assert narrow["overlay"] is True, narrow
+    assert narrow["panel_top"] >= narrow["tabs_bottom"], narrow

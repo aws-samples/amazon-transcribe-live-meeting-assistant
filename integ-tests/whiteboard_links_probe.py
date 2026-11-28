@@ -8,7 +8,7 @@ conversation on the CallDataStream), publishes one guidance item to it through
 the hosted MCP server's ``push_meeting_guidance`` (read-write key), and opens the
 meeting's page in headless Chromium signed in as the test user. Then:
 
-1. the guidance card in the Notifications drawer has **Ask the assistant** and
+1. the guidance card in the Live panel has **Ask the assistant** and
    **Add to whiteboard**;
 2. **Ask the assistant** opens the assistant panel with the card shown above the
    composer (read from the chat frame);
@@ -54,12 +54,13 @@ def _ui(app_url: str, username: str, password: str, call_id: str) -> dict[str, A
             page.get_by_label("Password", exact=True).fill(password)
             page.get_by_role("button", name="Sign in").click()
             page.get_by_text(call_id).first.wait_for(timeout=PAGE_WAIT_MS)
-            # The drawer opens by itself for a notification that arrives while the
-            # page is open; one published before is behind its trigger.
+            # Guidance is in the Live panel, which a live meeting seen for the
+            # first time opens with.
             page.wait_for_timeout(8000)
-            if not page.get_by_text(GUIDANCE_TITLE).first.is_visible():
-                page.get_by_role("button", name=re.compile("^Notifications")).first.click()
-            card = page.locator("[data-testid='meeting-notification']", has_text=GUIDANCE_TITLE).first
+            live_panel = page.get_by_role("button", name=re.compile("^Live panel"))
+            if live_panel.get_attribute("aria-pressed") != "true":
+                live_panel.click()
+            card = page.locator("[data-testid='live-guidance-card']", has_text=GUIDANCE_TITLE).first
             card.wait_for(timeout=PAGE_WAIT_MS)
             seen["card_buttons"] = [b.inner_text().strip() for b in card.get_by_role("button").all()]
 
