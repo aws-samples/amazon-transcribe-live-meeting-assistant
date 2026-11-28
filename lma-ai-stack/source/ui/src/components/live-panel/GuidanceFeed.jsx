@@ -35,6 +35,7 @@ import {
 } from '../common/meeting-actions';
 import { FROM_GUIDANCE } from '../meeting-whiteboards/pin-to-whiteboard';
 import { DIGEST_FAILED_MESSAGE } from '../call-panel/LiveGuidancePanel';
+import { GUIDANCE_CATEGORY } from '../meeting-notifications/notification-views';
 import { ago, isLongBody, kindLabel, orderFeed, severityClass } from './guidance-feed';
 
 const logger = new ConsoleLogger('GuidanceFeed');
@@ -175,7 +176,8 @@ GuidanceCard.propTypes = {
 };
 
 /** What the feed says when it has no card to show. */
-export const emptyFeedText = ({ guidanceEnabled, isLive, hiddenCount }) => {
+export const emptyFeedText = ({ guidanceEnabled, isLive, hiddenCount, muted = false }) => {
+  if (muted) return 'Guidance is muted for you. Show it again from this menu.';
   if (hiddenCount > 0) return 'Nothing new. Dismissed cards are under Show dismissed.';
   if (!isLive) return 'No guidance was given in this meeting.';
   if (!guidanceEnabled) return 'Live guidance is off for this meeting.';
@@ -200,6 +202,8 @@ const GuidanceFeed = ({
   nowForTests = undefined,
 }) => {
   const { items, dismissed, isMuted, client, dismiss, restore } = notifications;
+  const mutedHere = (notifications.mutedHere || []).includes(GUIDANCE_CATEGORY);
+  const mutedEverywhere = (notifications.mutedEverywhere || []).includes(GUIDANCE_CATEGORY);
   const [showDismissed, setShowDismissed] = useState(false);
   const [digesting, setDigesting] = useState(false);
   const [digestNotice, setDigestNotice] = useState(null);
@@ -293,12 +297,22 @@ const GuidanceFeed = ({
   const menuItems = [
     ...(onDigest ? [{ id: 'digest', text: 'Digest so far', disabled: digesting }] : []),
     { id: 'dismissed', text: showDismissed ? 'Hide dismissed' : 'Show dismissed', disabled: hiddenCount === 0 },
+    // Muting changes only this user's view; live guidance and its cost go on.
+    { id: 'mute-here', text: mutedHere ? 'Show guidance on this meeting' : 'Mute guidance on this meeting' },
+    {
+      id: 'mute-everywhere',
+      text: mutedEverywhere ? 'Show guidance on every meeting' : 'Mute guidance on every meeting',
+    },
     ...(onShowSetting ? [{ id: 'setting', text: 'Live guidance setting' }] : []),
   ];
   const onMenu = ({ detail }) => {
     if (detail.id === 'digest') digest();
     else if (detail.id === 'dismissed') setShowDismissed((value) => !value);
-    else if (detail.id === 'setting') onShowSetting();
+    else if (detail.id === 'mute-here')
+      (mutedHere ? notifications.unmuteHere : notifications.muteHere)(GUIDANCE_CATEGORY);
+    else if (detail.id === 'mute-everywhere') {
+      (mutedEverywhere ? notifications.unmuteEverywhere : notifications.muteEverywhere)(GUIDANCE_CATEGORY);
+    } else if (detail.id === 'setting') onShowSetting();
   };
 
   const count = shown.filter((item) => !dismissed.includes(item.NotificationId)).length;
@@ -336,7 +350,9 @@ const GuidanceFeed = ({
           )}
           {shown.length === 0 ? (
             <div className="live-feed-empty" data-testid="live-feed-empty">
-              <span>{emptyFeedText({ guidanceEnabled, isLive, hiddenCount })}</span>
+              <span>
+                {emptyFeedText({ guidanceEnabled, isLive, hiddenCount, muted: mutedHere || mutedEverywhere })}
+              </span>
               {isLive && !guidanceEnabled && onTurnOn && (
                 <Button variant="inline-link" loading={turningOn} onClick={turnOn}>
                   Turn it on

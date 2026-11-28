@@ -12,6 +12,7 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
+import createWrapper from '@cloudscape-design/components/test-utils/dom';
 
 import GuidanceFeed, { emptyFeedText } from './GuidanceFeed';
 import LiveStatusLine, { statusParts } from './LiveStatusLine';
@@ -264,6 +265,34 @@ describe('GuidanceFeed', () => {
     const arrived = cards().find((card) => card.textContent.includes('Arrived'));
     expect(arrived.classList.contains('live-card-new')).toBe(true);
     expect(document.querySelectorAll('.live-card-new')).toHaveLength(1);
+  });
+
+  it('mutes guidance for the user from its menu, says so, and shows it again', () => {
+    const muteHere = vi.fn();
+    const unmuteEverywhere = vi.fn();
+    const { rerender } = renderFeed({ notifications: notificationsOf([notification('a')], { muteHere }) });
+    const wrapper = createWrapper(document.body);
+    wrapper.findButtonDropdown().openDropdown();
+    wrapper.findButtonDropdown().findItemById('mute-here').click();
+    expect(muteHere).toHaveBeenCalledWith('guidance');
+    rerender(
+      <GuidanceFeed
+        notifications={notificationsOf([notification('a')], {
+          mutedEverywhere: ['guidance'],
+          isMuted: (category) => category === 'guidance',
+          unmuteEverywhere,
+        })}
+        onFold={vi.fn()}
+        guidanceEnabled
+        isLive
+        nowForTests={NOW}
+      />,
+    );
+    expect(cards()).toHaveLength(0);
+    expect(screen.getByTestId('live-feed-empty').textContent).toMatch(/muted for you/);
+    wrapper.findButtonDropdown().openDropdown();
+    wrapper.findButtonDropdown().findItemById('mute-everywhere').click();
+    expect(unmuteEverywhere).toHaveBeenCalledWith('guidance');
   });
 
   it('offers to turn live guidance on when it is off', async () => {

@@ -127,8 +127,8 @@ panel's status line says whether live guidance is on, and leads to the switch.
 Guidance is not shown in the Notifications drawer, which keeps the meeting's
 other notifications.
 
-Dismissing an item, or muting the `guidance` category, changes only your own
-view. **Muting does not stop live guidance or its cost**; turning it off for the
+Dismissing an item, or muting guidance (from the **⋮** menu of the Live
+panel's Guidance heading), changes only your own view. **Muting does not stop live guidance or its cost**; turning it off for the
 meeting does.
 
 ## Turning it on

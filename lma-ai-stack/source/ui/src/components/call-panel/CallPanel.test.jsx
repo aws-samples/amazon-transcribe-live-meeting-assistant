@@ -25,6 +25,7 @@ const responses = vi.hoisted(() => ({
   vps: [],
   vncToggle: null,
   attachments: [],
+  whiteboards: null,
   // Every query and subscription the page made, in order.
   requests: [],
 }));
@@ -42,6 +43,9 @@ vi.mock('aws-amplify/api', () => {
       return { data: { getVideoKeyframes: { VideoKeyframes: responses.frames, nextToken: null } } };
     }
     if (query.includes('getCallCost')) return { data: { getCallCost: responses.cost } };
+    if (responses.whiteboards && query.includes('listMeetingWhiteboards')) {
+      return { data: { listMeetingWhiteboards: { Items: responses.whiteboards, WhiteboardsEnabled: true } } };
+    }
     if (query.includes('getChatAttachments')) {
       return { data: { getChatAttachments: { ChatAttachments: responses.attachments, nextToken: null } } };
     }
@@ -2185,6 +2189,17 @@ describe('the Live panel', () => {
     renderPage({ item: { ...LIVE, whiteboardsEnabled: true }, notifications: notificationsOf([]) });
     // No whiteboard yet, so nothing is being updated.
     expect(screen.queryByTestId('whiteboards-tab-live')).toBeNull();
+  });
+
+  it('marks the Whiteboards tab Live once the meeting has a whiteboard the assistant updates', async () => {
+    responses.whiteboards = [{ WhiteboardId: 'w1', Title: 'Retro', Template: 'retrospective', Panels: [] }];
+    try {
+      renderPage({ item: { ...LIVE, whiteboardsEnabled: true }, notifications: notificationsOf([]) });
+      expect(await screen.findByTestId('whiteboards-tab-live')).toBeTruthy();
+      expect(within(screen.getByTestId('live-status')).getByText('1 whiteboard updating')).toBeTruthy();
+    } finally {
+      responses.whiteboards = null;
+    }
   });
 
   it('shows the other categories above the tabs where the page has no drawer, and no guidance there', () => {

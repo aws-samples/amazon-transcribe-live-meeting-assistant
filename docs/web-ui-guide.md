@@ -612,10 +612,12 @@ it. Opening it puts the focus in the box where you type a question.
 - **Folding.** Select **Guidance** to fold the list to its heading, which then
   counts what arrived since. Folded or not is remembered in this browser.
 - **The ⋮ menu** also asks for a **Digest so far** (see
-  [The digest](live-guidance.md#the-digest)), which arrives as a card, and goes
-  to the **Live guidance setting**.
-- **When there is nothing to show** it says why: live guidance is off for the
-  meeting (with **Turn it on**, for someone who may change the meeting), or on
+  [The digest](live-guidance.md#the-digest)), which arrives as a card, mutes
+  guidance for you on this meeting or on every meeting (and shows it again),
+  and goes to the **Live guidance setting**. Muting changes only your own view;
+  live guidance, and its cost, go on until it is turned off for the meeting.
+- **When there is nothing to show** it says why: you muted guidance, live
+  guidance is off for the meeting (with **Turn it on**, for someone who may change the meeting), or on
   and nothing has been offered yet, or the meeting has ended without guidance.
 
 The meeting's other notifications (that its summary is ready, that someone
