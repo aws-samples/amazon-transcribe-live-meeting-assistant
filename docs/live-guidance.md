@@ -299,7 +299,8 @@ reason: its quote is not in its segment, its confidence is below the threshold,
 it is over a run's five, it repeats one already checked or waiting (by subject
 or by wording), the meeting's **claims and terms per meeting** are used, the
 queue is full, or the meeting's **research runs per meeting** are used (what
-still waits then is dropped), or there was nothing to search (no source is
+still waits then is dropped), the run at the meeting's end had no time left for
+it, or there was nothing to search (no source is
 available, the candidate is not counted as checked). The analyzer's log records how many were queued,
 deferred and dropped for each reason, never the claims themselves.
 

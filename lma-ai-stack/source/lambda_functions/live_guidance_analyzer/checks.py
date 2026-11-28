@@ -174,6 +174,7 @@ REASON_SIMILAR = "worded like one already checked or waiting"
 REASON_MEETING_CAP = "claims and terms per meeting reached"
 REASON_QUEUE_FULL = "queue full"
 REASON_RUNS_CAP = "research runs per meeting reached"
+REASON_END_TIME = "the meeting's end ran out of time"
 
 
 @dataclass

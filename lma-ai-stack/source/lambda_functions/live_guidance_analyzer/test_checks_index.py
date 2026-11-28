@@ -494,6 +494,32 @@ def test_the_end_run_waits_for_a_run_that_holds_the_run_lease(world, monkeypatch
     assert waits and result["found"] == 1 and len(facts(state)) == 1
 
 
+def test_what_the_end_run_has_no_time_for_is_dropped_and_logged(world):
+    state = world(answers=[answer()])
+    research_row(state)["Pending"] = [
+        json.dumps(
+            index.checks.Check(
+                "lookup",
+                f"t{n}",
+                f"term number {n}",
+                "q",
+                "seg-04",
+                "Lee",
+                30,
+                "",
+                0.9,
+                f"lookup:term:t{n}",
+            ).to_record()
+        )
+        for n in range(4)
+    ]
+    state["dynamo"].meeting["Status"] = "ENDED"
+    result = index.end_run(CALL_ID, until=index.time.monotonic() + 10)
+    assert state["requests"] == [] and result["research"]["deferred"] == 0
+    assert waiting(state) == []
+    assert [d["reason"] for d in drop_log(state)] == ["the meeting's end ran out of time"] * 4
+
+
 def test_candidates_nothing_was_searched_for_are_logged_not_counted(world):
     state = world(
         answers=[with_checks(PRICE)],

@@ -995,6 +995,10 @@ def drain(  # pylint: disable=too-many-arguments
         for key in ("researched", "findings", "published"):
             totals[key] += int(outcome.get(key) or 0)
         continuing = True
+    if at_end:
+        # No run follows the run at the end: what it had no time for is
+        # dropped, and logged, rather than left waiting.
+        _drop_waiting(call_id, _research_lease().read(call_id), checks.REASON_END_TIME)
     left = len(pending_checks(_research_lease().read(call_id)))
     LOGGER.info(
         "Guidance research drain for %s: runs=%d researched=%d published=%d deferred=%d end=%s",
@@ -1011,14 +1015,21 @@ def drain(  # pylint: disable=too-many-arguments
 def _drop_when_out_of_runs(call_id: str, settings: pure.Settings) -> None:
     """Drop, and log, what waits once the meeting has used its research runs."""
     row = _research_lease().read(call_id)
+    if int(row.get("RunCount") or 0) < settings.research_runs_per_meeting:
+        return
+    _drop_waiting(call_id, row, checks.REASON_RUNS_CAP)
+
+
+def _drop_waiting(call_id: str, row: Mapping[str, Any], reason: str) -> None:
+    """Move what waits on the research row to its drop log, with ``reason``."""
     queue = pending_checks(row)
     lease = row.get("LeaseUntil")
-    if not queue or int(row.get("RunCount") or 0) < settings.research_runs_per_meeting:
+    if not queue:
         return
     if isinstance(lease, (int, float)) and lease >= time.time():
         return
     now = time.time()
-    drops = [checks.Drop(c.kind, c.subject, checks.REASON_RUNS_CAP, now) for c in queue]
+    drops = [checks.Drop(c.kind, c.subject, reason, now) for c in queue]
     try:
         dynamodb.update_item(
             TableName=EVENT_SOURCING_TABLE,
@@ -1041,11 +1052,7 @@ def _drop_when_out_of_runs(call_id: str, settings: pure.Settings) -> None:
         if not _conflict(error):
             raise
         return
-    LOGGER.info(
-        "Guidance research for %s: %d waiting dropped, research runs per meeting reached",
-        call_id,
-        len(drops),
-    )
+    LOGGER.info("Guidance research for %s: %d waiting dropped: %s", call_id, len(drops), reason)
 
 
 def research_request(
