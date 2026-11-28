@@ -69,9 +69,12 @@ const useMeetingNotifications = (callId, { client: injected, now: nowForTests } 
   const [liveArrivals, setLiveArrivals] = useState(0);
   const [arrivalsByCategory, setArrivalsByCategory] = useState({});
   const [loading, setLoading] = useState(false);
-  // True once this meeting's first page of notifications has been read (or
-  // could not be), so a place that marks arrivals knows which were there before.
-  const [loaded, setLoaded] = useState(false);
+  // The meeting whose first page of notifications has been read (or could not
+  // be), so a place that marks arrivals knows which were there before. `loaded`
+  // is false while it is not `callId`, including the render in which the page
+  // has moved to another meeting and this state still holds the last one's.
+  const [loadedFor, setLoadedFor] = useState(null);
+  const loaded = Boolean(callId) && loadedFor === callId;
   const [error, setError] = useState(null);
   const [tick, setTick] = useState(Date.now());
   const { mutedEverywhere, muteEverywhere, unmuteEverywhere } = useNotificationPreferences({
@@ -87,7 +90,7 @@ const useMeetingNotifications = (callId, { client: injected, now: nowForTests } 
     setMutedHere([]);
     setLiveArrivals(0);
     setArrivalsByCategory({});
-    setLoaded(false);
+    setLoadedFor(null);
     setError(null);
     if (!callId) return undefined;
     let cancelled = false;
@@ -118,7 +121,7 @@ const useMeetingNotifications = (callId, { client: injected, now: nowForTests } 
       } finally {
         if (!cancelled) {
           setLoading(false);
-          setLoaded(true);
+          setLoadedFor(callId);
         }
       }
     };
