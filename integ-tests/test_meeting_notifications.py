@@ -11,7 +11,7 @@ the per-minute allowance, and deletion with the transcript and with the
 meeting. Live delivery is checked over the AppSync real-time endpoint with the
 web UI's own subscription, for a shared and an owned meeting, and, where
 Playwright and its Chromium are installed, in the web UI itself (the top
-navigation's count, and the Notifications drawer opening for a meeting's first
+navigation's count, and the Notifications drawer appearing, marked, for a meeting's first
 notification). Each test asserts one property of what it observed.
 
 Runs whenever a Cognito test user is configured, and skips without one. The two
@@ -148,7 +148,9 @@ def test_the_web_ui_shows_a_notification_as_it_arrives(observed) -> None:
     assert re.search(r"\b[1-9]\d* during this visit", page["bell_on_list"] or ""), page
     # The meeting had none, so its page offered no Notifications drawer until the publish.
     assert page["drawer_triggers_before"] == [], page
-    assert page["drawer_opened"], f"the meeting's first notification did not open its drawer: {page}"
+    assert any("has new notifications" in (label or "") for label in page["drawer_triggers_after"]), page
+    assert page["drawer_opened_by_itself"] is False, f"the drawer opened by itself: {page}"
+    assert page["drawer_shows_it"], f"the opened drawer did not show the notification: {page}"
 
 
 # ── dedup and the user's view ───────────────────────────────────────────────

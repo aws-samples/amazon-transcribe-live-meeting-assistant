@@ -123,9 +123,9 @@ describe('the vp-details embed', () => {
         </MemoryRouter>,
       );
 
-    it('opens the assistant panel when the embed asks for the chat', async () => {
+    it('opens the Live panel when the embed asks for the chat', async () => {
       renderEmbed(['transcript', 'chat']);
-      const button = await screen.findByRole('button', { name: /^Assistant/ });
+      const button = await screen.findByRole('button', { name: /^Live panel/ });
       expect(button.getAttribute('aria-pressed')).toBe('true');
       expect(document.querySelector('iframe[src*="strands-chat.html"]')).not.toBeNull();
     });
@@ -134,7 +134,7 @@ describe('the vp-details embed', () => {
       const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
       onTestFinished(() => width.mockRestore());
       renderEmbed(['transcript']);
-      const button = await screen.findByRole('button', { name: /^Assistant/ });
+      const button = await screen.findByRole('button', { name: /^Live panel/ });
       expect(button.getAttribute('aria-pressed')).toBe('false');
       expect(document.querySelector('iframe[src*="strands-chat.html"]')).toBeNull();
     });

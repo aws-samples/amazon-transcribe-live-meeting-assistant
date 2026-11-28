@@ -22,7 +22,7 @@ meeting. With it off, nothing runs and nothing is billed.
 ## Contents
 
 - [What it produces](#what-it-produces)
-- [Who sees it](#who-sees-it)
+- [Who sees it](#who-sees-it) and [On the meeting page](#on-the-meeting-page)
 - [Turning it on](#turning-it-on)
 - [How often it runs](#how-often-it-runs)
 - [The digest](#the-digest)
@@ -117,9 +117,21 @@ mechanism's own rule (see [Who sees them](meeting-notifications.md#who-sees-them
 It is never posted to the meeting chat, never spoken by the voice assistant, and
 never visible to the meeting's other participants.
 
-On the meeting page it appears in the **Notifications** drawer, as it arrives.
-Dismissing an item, or muting the `guidance` category, changes only your own
-view. **Muting does not stop live guidance or its cost**; turning it off for the
+### On the meeting page
+
+Guidance appears in the meeting page's
+[Live panel](web-ui-guide.md#the-live-panel), above the assistant chat, as it
+arrives: urgent and warning items from the last ten minutes first, then the
+rest newest first, each a compact card with **Ask** (the assistant) and
+**Whiteboard** (add it to one), its own buttons (**Mark covered**, **Copy question**, **Copy**)
+and **✕** to dismiss it (see
+[Guidance in the Live panel](web-ui-guide.md#guidance-in-the-live-panel)). The
+panel's status line says whether live guidance is on, and leads to the switch.
+Guidance is not shown in the Notifications drawer, which keeps the meeting's
+other notifications.
+
+Dismissing an item, or muting guidance (from the **⋮** menu of the Live
+panel's Guidance heading), changes only your own view. **Muting does not stop live guidance or its cost**; turning it off for the
 meeting does.
 
 ## Turning it on
@@ -178,11 +190,11 @@ read twice.
 
 ## The digest
 
-The **Digest so far** button beside the switch, and the MCP tool
-`request_meeting_digest`, make a short digest of the meeting so far: a summary,
+The **Digest so far** button beside the switch, the same item in the **⋮** menu
+of the Live panel's Guidance heading, and the MCP tool `request_meeting_digest`, make a short digest of the meeting so far: a summary,
 the items covered and still open, the decisions, and the actions with their
 owners and dates where they were said. It is published as a guidance item of
-type `meeting_digest` and shown in the Notifications drawer. It works whether or
+type `meeting_digest` and shown in the Live panel. It works whether or
 not live guidance is on for the meeting, for anyone who may change the meeting,
 unless an administrator has turned live guidance off for the deployment (Runs
 per meeting at most set to 0). Each request is one model call, billed to the
@@ -190,7 +202,7 @@ meeting, and a meeting gets at most one digest a minute: a second request
 within the minute is answered with a message to try again.
 
 The button waits for the digest. If the model takes longer than the 30 seconds
-the page waits, the page says so; the digest may still arrive in the drawer.
+the page waits, the page says so; the digest may still arrive in the Live panel.
 
 ## Fact checks and lookups
 
@@ -218,7 +230,7 @@ sources say; names up to three sources, each a link where the source has one
 S3 data source), with where it was found (Documents, Past meetings, Web, or the
 MCP server's name); and gives the confidence. It has a **Copy** button that
 copies the finding and its sources. It is a guidance item like the others: in
-the Notifications drawer, for the meeting's owner, the users it is shared with
+the Live panel, for the meeting's owner, the users it is shared with
 and Admins only, never posted to the meeting chat and never spoken.
 
 ### Where it looks
@@ -282,7 +294,7 @@ guidance stops asking for candidates for 15 minutes.
    may never have been read: this run reads them, in one model call that asks
    for candidates only (no other guidance is published once the meeting is
    over), and then researches whatever waits. Its findings are published as
-   usual, so the drawer holds them for the people reviewing the meeting. It
+   usual, so the Live panel holds them for the people reviewing the meeting. It
    makes no model call when nothing is left to read or research.
 5. **Publishing.** A finding is published when its verdict is one that is
    shown, its confidence reaches **Fact checks and lookups: confidence

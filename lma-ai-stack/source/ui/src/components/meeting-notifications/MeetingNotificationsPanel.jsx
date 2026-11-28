@@ -57,7 +57,7 @@ const ALL = 'all';
 
 // Markdown without raw HTML (react-markdown escapes it) and without pictures, so
 // a notification never makes the browser fetch from an address its text names.
-const markdownComponents = {
+export const markdownComponents = {
   a: ({ href, children }) => (
     <a href={href} target="_blank" rel="noopener noreferrer">
       {children}

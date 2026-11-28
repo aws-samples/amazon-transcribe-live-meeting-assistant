@@ -6,8 +6,8 @@
 
 /**
  * Links between a meeting page's surfaces that live in different parts of the
- * page: the Notifications drawer (the app layout's), and the assistant panel
- * and Whiteboards tab (the meeting page's own, CallPanel).
+ * page: the Live panel's guidance cards and chat, and the Whiteboards tab (the
+ * meeting page's own, CallPanel), and an embedded page's inline notifications.
  *
  * The meeting page registers what it can do for its meeting (useMeetingActions);
  * a guidance card or a whiteboard panel asks for it (requestMeetingAction) and

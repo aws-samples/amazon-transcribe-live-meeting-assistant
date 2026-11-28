@@ -56,6 +56,30 @@ describe('useMeetingNotifications', () => {
     expect(list.query).toContain('NewestFirst: $newestFirst');
   });
 
+  it('says when the first read is done, and counts live arrivals by category', async () => {
+    const { client, send } = fakeClient(answersWith([notification('a')]));
+    const { result } = renderHook(() => useMeetingNotifications('m1', { client }));
+    expect(result.current.loaded).toBe(false);
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    act(() => send(notification('b', { Category: 'meeting' })));
+    act(() => send(notification('c')));
+    expect(result.current.arrivalsByCategory).toEqual({ meeting: 1, guidance: 1 });
+    expect(result.current.liveArrivals).toBe(2);
+  });
+
+  it('is not loaded for another meeting until that meeting has been read', async () => {
+    const { client } = fakeClient(answersWith([notification('a')]));
+    const { result, rerender } = renderHook(({ callId }) => useMeetingNotifications(callId, { client }), {
+      initialProps: { callId: 'm1' },
+    });
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    let seenLoadedWithOldItems = false;
+    rerender({ callId: 'm2' });
+    // The first render for m2 still holds m1's state, and says it is not loaded.
+    if (result.current.loaded && result.current.items.some((n) => n.CallId === 'm1')) seenLoadedWithOldItems = true;
+    expect(seenLoadedWithOldItems).toBe(false);
+  });
+
   it('adds live notifications in time order and replaces an update in place', async () => {
     const { client, send } = fakeClient(answersWith([notification('b', { CreatedAt: '2026-11-19T14:05:00.000Z' })]));
     const { result } = renderHook(() => useMeetingNotifications('m1', { client }));

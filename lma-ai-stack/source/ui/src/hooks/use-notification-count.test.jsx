@@ -85,7 +85,7 @@ const memoryStorage = () => {
 };
 
 describe('useNotificationsDrawer', () => {
-  it('opens on the first arrival, and after the user closes it marks the trigger instead', () => {
+  it('never opens by itself: an arrival marks the trigger until the drawer is opened', () => {
     const storage = memoryStorage();
     const { result, rerender } = renderHook(
       ({ arrivals }) => useNotificationsDrawer({ callId: 'm1', liveArrivals: arrivals, storage }),
@@ -93,13 +93,16 @@ describe('useNotificationsDrawer', () => {
     );
     expect(result.current.open).toBe(false);
     rerender({ arrivals: 1 });
-    expect(result.current.open).toBe(true);
-    act(() => result.current.setOpen(false));
-    rerender({ arrivals: 2 });
     expect(result.current.open).toBe(false);
     expect(result.current.badge).toBe(true);
     act(() => result.current.setOpen(true));
     expect(result.current.badge).toBe(false);
+    rerender({ arrivals: 2 });
+    expect(result.current.open).toBe(true);
+    expect(result.current.badge).toBe(false);
+    act(() => result.current.setOpen(false));
+    rerender({ arrivals: 3 });
+    expect(result.current.badge).toBe(true);
   });
 
   it('remembers its width', () => {
@@ -108,37 +111,5 @@ describe('useNotificationsDrawer', () => {
     act(() => result.current.resize(480));
     const again = renderHook(() => useNotificationsDrawer({ callId: 'm1', liveArrivals: 0, storage }));
     expect(again.result.current.size).toBe(480);
-  });
-});
-
-describe('useNotificationsDrawer, put away for Help', () => {
-  it('still opens by itself after Help took its place', () => {
-    const storage = memoryStorage();
-    const { result, rerender } = renderHook(
-      ({ arrivals }) => useNotificationsDrawer({ callId: 'm1', liveArrivals: arrivals, storage }),
-      { initialProps: { arrivals: 0 } },
-    );
-    rerender({ arrivals: 1 });
-    expect(result.current.open).toBe(true);
-    act(() => result.current.hide());
-    expect(result.current.open).toBe(false);
-    rerender({ arrivals: 2 });
-    expect(result.current.open).toBe(true);
-    expect(result.current.badge).toBe(false);
-  });
-});
-
-describe('useNotificationsDrawer, with Help open', () => {
-  it('marks the trigger instead of opening behind Help', () => {
-    const storage = memoryStorage();
-    const { result, rerender } = renderHook(
-      ({ arrivals, covered }) => useNotificationsDrawer({ callId: 'm1', liveArrivals: arrivals, covered, storage }),
-      { initialProps: { arrivals: 0, covered: true } },
-    );
-    rerender({ arrivals: 1, covered: true });
-    expect(result.current.open).toBe(false);
-    expect(result.current.badge).toBe(true);
-    act(() => result.current.setOpen(true));
-    expect(result.current.badge).toBe(false);
   });
 });

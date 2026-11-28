@@ -45,6 +45,8 @@ describe('MermaidDiagram', () => {
       securityLevel: 'strict',
       htmlLabels: false,
       flowchart: { htmlLabels: false },
+      // A diagram that cannot be drawn throws rather than drawing an error picture.
+      suppressErrorRendering: true,
     });
     expect(purify.sanitize).toHaveBeenCalled();
   });
@@ -54,6 +56,22 @@ describe('MermaidDiagram', () => {
     render(<MermaidDiagram text={'flowchart TD\n  a-->'} />);
     expect(await screen.findByText(/could not be drawn/)).toBeTruthy();
     expect(screen.getByText(/a-->/)).toBeTruthy();
+  });
+
+  it('leaves nothing of a diagram that failed at the foot of the page', async () => {
+    // Mermaid draws in an element of its own on the page, d<id>, and a failed
+    // diagram's picture stays there unless it is removed.
+    mermaid.render.mockImplementation(async (id) => {
+      const leftover = document.createElement('div');
+      leftover.id = `d${id}`;
+      leftover.textContent = 'Syntax error in text';
+      document.body.appendChild(leftover);
+      throw new Error('Parse error');
+    });
+    render(<MermaidDiagram text={'flowchart TD\n  a-->'} />);
+    expect(await screen.findByText(/could not be drawn/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain('Syntax error in text');
+    expect(document.querySelector('[id^="dwb-diagram-"]')).toBeNull();
   });
 
   it('never draws a diagram outside the subset, and says why', () => {

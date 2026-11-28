@@ -70,8 +70,7 @@ const layoutDrawerProps = ({
     onDrawerChange: ({ detail }) => {
       setToolsOpen(detail.activeDrawerId === TOOLS_DRAWER_ID);
       if (!showNotifications) return;
-      // Opening Help in its place is not closing it: only a close of the
-      // Notifications drawer itself keeps it from opening by itself again.
+      // Opening Help in its place is not closing the Notifications drawer.
       if (detail.activeDrawerId === NOTIFICATIONS_DRAWER_ID) drawer.setOpen(true);
       else if (activeDrawerId === NOTIFICATIONS_DRAWER_ID && detail.activeDrawerId === null) drawer.setOpen(false);
       else drawer.hide();

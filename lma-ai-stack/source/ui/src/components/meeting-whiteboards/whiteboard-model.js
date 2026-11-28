@@ -25,6 +25,8 @@ export const KIND_MARKDOWN = 'markdown';
 export const KIND_MERMAID = 'mermaid';
 export const SOURCE_USER = 'user';
 export const SOURCE_ASSISTANT = 'assistant';
+/** Who a whiteboard the assistant changed was last updated by (rules.ASSISTANT_LABEL). */
+export const ASSISTANT_UPDATED_BY = 'LMA assistant';
 
 /** The shipped templates, as rules.TEMPLATES names them. */
 export const TEMPLATES = [

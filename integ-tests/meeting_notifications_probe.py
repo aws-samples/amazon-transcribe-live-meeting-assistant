@@ -32,8 +32,8 @@ a publish reaches both. A second synthetic meeting, owned by the test user and
 with no notifications, is used the same way, and first, where Playwright and
 its Chromium are installed, in the web UI: with the meeting list open a publish
 raises the top navigation's count, and with the meeting's page then opened by a
-change of route (no reload), the meeting's first notification opens its
-Notifications drawer.
+change of route (no reload), the meeting's first notification adds its
+Notifications drawer, marked on its trigger, without opening it.
 
 Every call names one of those meetings; it touches no other, and whatever is
 left is removed by its CallId at the end. The result is a dict of observations.
@@ -463,7 +463,8 @@ def page_delivery(listed: Probe, opened: Probe, app_url: str, username: str, pas
     the top navigation's count shows it. Then ``opened``'s meeting, which has
     no notifications, is opened by a change of route (not a reload), as a link
     in LMA opens it, and its first notification is published: its Notifications
-    drawer opens with it.
+    drawer appears with a badge on its trigger, without opening by itself, and
+    opening it shows the notification.
     """
     try:
         from playwright.sync_api import sync_playwright  # pylint: disable=import-outside-toplevel
@@ -510,15 +511,24 @@ def page_delivery(listed: Probe, opened: Probe, app_url: str, username: str, pas
                     for button in page.get_by_role("button", name=re.compile("^Notifications")).all()
                 ]
                 opened.publish(category="status", type="live", title=on_page)
+                # The drawer never opens by itself: its trigger appears, with a badge.
+                trigger = page.get_by_role("button", name=re.compile("^Notifications, has new"))
                 try:
-                    page.get_by_text(on_page).first.wait_for(state="visible", timeout=PAGE_WAIT_MS)
-                    seen["drawer_opened"] = True
+                    trigger.first.wait_for(timeout=PAGE_WAIT_MS)
                 except Exception:  # noqa: BLE001 — reported by the test
-                    seen["drawer_opened"] = False
+                    pass
+                page.wait_for_timeout(2000)
+                seen["drawer_opened_by_itself"] = page.get_by_text(on_page).first.is_visible()
                 seen["drawer_triggers_after"] = [
                     button.get_attribute("aria-label")
                     for button in page.get_by_role("button", name=re.compile("^Notifications")).all()
                 ]
+                try:
+                    page.get_by_role("button", name=re.compile("^Notifications")).first.click()
+                    page.get_by_text(on_page).first.wait_for(state="visible", timeout=PAGE_WAIT_MS)
+                    seen["drawer_shows_it"] = True
+                except Exception:  # noqa: BLE001 — reported by the test
+                    seen["drawer_shows_it"] = False
             finally:
                 browser.close()
     except Exception as error:  # noqa: BLE001 — reported by its own test, not the whole scenario

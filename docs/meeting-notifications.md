@@ -42,9 +42,18 @@ feature or an MCP client publishes something.
 
 ## On the meeting page
 
-Once a meeting has a notification, its page shows a **Notifications** drawer
-beside the help panel, with a bell icon. The drawer can be resized by dragging
-its edge, and closed to its icon. Its width is remembered in the browser.
+The meeting page shows each category of notification in one place, never in
+two:
+
+| Where | Categories | What is there |
+|---|---|---|
+| The [Live panel](web-ui-guide.md#the-live-panel), beside the tabs | `guidance` | [Live guidance](live-guidance.md) (its guidance, fact checks, lookups and digests) and the notes an AI assistant pushes with `push_meeting_guidance`, as cards; see [Guidance in the Live panel](web-ui-guide.md#guidance-in-the-live-panel) |
+| The **Notifications** drawer | every other category | LMA's own news about the meeting (`meeting`: the summary is ready, someone asked to be added to the participant list), and any category another feature or an MCP client publishes |
+
+Once a meeting has a notification of a drawer category, its page shows a
+**Notifications** drawer beside the help panel, with a bell icon. The drawer can
+be resized by dragging its edge, and closed to its icon. Its width is remembered
+in the browser.
 
 - The drawer lists the meeting's notifications **in the order they were first
   published**, both those published before the page was opened and those that
@@ -56,9 +65,11 @@ its edge, and closed to its icon. Its width is remembered in the browser.
   is replaced where it is, and marked **updated**.
 - A notification published with an expiry time leaves the page when that time
   passes. It is still stored, and still returned over MCP.
-- When a notification arrives while the page is open, the drawer opens by
-  itself. If you have closed it on this meeting during this visit, it stays
-  closed and its icon shows a badge instead.
+- **The drawer never opens by itself.** When a notification arrives while the
+  page is open and the drawer is closed, its icon shows a badge until the
+  drawer is opened, so news about the meeting does not push the page aside
+  while someone is running it. Guidance arriving while the Live panel is closed
+  puts a dot on the header's **Live panel** button instead.
 - The drawer's controls filter it by category, show dismissed notifications
   again, and mute a category (see below).
 
@@ -68,7 +79,8 @@ Links open in a new tab.
 
 A meeting shown without the drawer -- an embedded meeting or Virtual
 Participant page, or the meeting list's preview of a selected meeting -- shows
-the same feed above the meeting's tabs, in a section that can be folded.
+the drawer's categories above the meeting's tabs, in a section that can be
+folded, and its guidance in the Live panel as on the meeting page.
 
 **The count in the top navigation.** The bell in the top navigation counts the
 notifications that arrived **during the current visit to LMA**, for meetings
@@ -154,12 +166,12 @@ For example, a "Mark covered" button:
  "payload": {"action": "set_checklist_item_status", "args": {"itemId": "item-3", "status": "covered"}}}
 ```
 
-On the meeting page, a `guidance` notification also has two buttons of the
-page's own, whatever it carries: **Ask the assistant** (the card as the next
-question's context) and **Add to whiteboard**; see
+In the Live panel, a `guidance` notification also has two buttons of the
+page's own, whatever it carries: **Ask** (asks the assistant, with the card as
+the next question's context) and **Whiteboard** (adds it to a whiteboard); see
 [Live Guidance](live-guidance.md#guidance). They act only on the page, as the
-signed-in user, and are shown only while the page offers them: Ask the assistant
-while the meeting assistant is enabled, Add to whiteboard to someone who can
+signed-in user, and are shown only while the page offers them: Ask while the
+meeting assistant is enabled, Whiteboard to someone who can
 change the meeting's whiteboards.
 
 An action is added by one entry on each side: its name, its arguments and any

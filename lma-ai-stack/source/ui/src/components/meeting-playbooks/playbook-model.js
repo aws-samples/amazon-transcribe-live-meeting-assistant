@@ -245,20 +245,23 @@ export const costSentence = (estimate) => {
 /** What happens, and when, once a playbook is applied to a meeting in progress. */
 export const TAKES_EFFECT =
   'Its whiteboards are made at once. Live guidance uses its checks from the next run, within a minute or two ' +
-  'of speech. Its quick actions appear in the assistant chat at once, and the assistant follows its ' +
+  'of speech. Its quick actions appear above the assistant chat at once, and the assistant follows its ' +
   'instructions from the next question.';
 
-/** The meeting's quick actions as chat buttons ("N#LABEL": prompt), shown before the deployment's. */
-export const quickActionButtons = (playbook) => {
-  const buttons = {};
-  (playbook?.QuickActions || []).forEach((action) => {
-    const label = String(action?.Label || '').trim();
-    const prompt = String(action?.Prompt || '').trim();
-    if (label && prompt && !buttons[`0#${label}`]) buttons[`0#${label}`] = prompt;
-  });
-  return buttons;
+/**
+ * The meeting's quick actions, `{ label, prompt }`, as the Live panel shows
+ * them above the assistant chat: trimmed, without empty ones, each label once.
+ */
+export const quickActions = (playbook) => {
+  const seen = new Set();
+  return (playbook?.QuickActions || [])
+    .map((action) => ({ label: String(action?.Label || '').trim(), prompt: String(action?.Prompt || '').trim() }))
+    .filter((action) => {
+      if (!action.label || !action.prompt || seen.has(action.label)) return false;
+      seen.add(action.label);
+      return true;
+    });
 };
-
 /** The meeting's playbook record, as the meeting holds it. */
 export const meetingPlaybook = (item) => {
   const record = item?.playbook;

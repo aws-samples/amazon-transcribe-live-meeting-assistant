@@ -22,18 +22,18 @@ const readSize = (storage) => {
  * Whether the meeting page's Notifications drawer is open, its width, and
  * whether its trigger shows a badge.
  *
- * The drawer opens by itself when a notification arrives while the page is
- * open, unless the user has closed it on this meeting during this visit; then
- * the trigger shows a badge instead, until the drawer is opened; so it does
- * while another drawer (Help) is in its place (`covered`). Its width is
- * remembered in this browser. `liveArrivals` is useMeetingNotifications'
- * count of notifications that arrived while the page was open.
+ * The drawer holds the meeting's notifications other than guidance, which is
+ * in the page's Live panel (notification-views.js). It never opens by itself:
+ * a notification that arrives while the page is open and the drawer is closed
+ * puts a badge on its trigger, until the drawer is opened, so news about the
+ * meeting does not push the page aside while someone is running it. Its width
+ * is remembered in this browser. `liveArrivals` is the drawer's count of
+ * notifications that arrived while the page was open.
  */
-const useNotificationsDrawer = ({ callId, liveArrivals, covered = false, storage = window.localStorage }) => {
+const useNotificationsDrawer = ({ callId, liveArrivals, storage = window.localStorage }) => {
   const [open, setOpen] = useState(false);
   const [badge, setBadge] = useState(false);
   const [size, setSize] = useState(() => readSize(storage));
-  const closedOn = useRef(new Set());
   const seenArrivals = useRef(0);
 
   useEffect(() => {
@@ -48,25 +48,13 @@ const useNotificationsDrawer = ({ callId, liveArrivals, covered = false, storage
       return;
     }
     seenArrivals.current = liveArrivals;
-    if (open && !covered) return;
-    if (covered || closedOn.current.has(callId)) {
-      setBadge(true);
-    } else {
-      setOpen(true);
-    }
-  }, [callId, liveArrivals, open, covered]);
+    if (!open) setBadge(true);
+  }, [callId, liveArrivals, open]);
 
-  const change = useCallback(
-    (next) => {
-      setOpen(next);
-      if (next) {
-        setBadge(false);
-      } else if (callId) {
-        closedOn.current.add(callId);
-      }
-    },
-    [callId],
-  );
+  const change = useCallback((next) => {
+    setOpen(next);
+    if (next) setBadge(false);
+  }, []);
 
   // Put away for another drawer (Help), which is not the user closing it.
   const hide = useCallback(() => setOpen(false), []);

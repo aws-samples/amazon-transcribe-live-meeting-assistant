@@ -123,9 +123,9 @@ a reload opens the same tab; a link without one opens the **Transcript** tab. A
 link saved when the **Summary** tab was called **Overview** (`?tab=overview`)
 still opens it.
 Switching tabs keeps each tab as it was, including a summary or agenda being
-edited and the transcript's translation and scroll position. The meeting
-assistant is a panel beside the tabs, on every tab; see
-[Meeting assistant panel](#meeting-assistant-panel).
+edited and the transcript's translation and scroll position. The **Live
+panel** (the meeting's guidance, its status and the meeting assistant) is beside
+the tabs, on every tab; see [The Live panel](#the-live-panel).
 
 ### Meeting header
 
@@ -167,9 +167,10 @@ assistant is a panel beside the tabs, on every tab; see
   the panel itself.
 - **Est. cost** — the meeting's estimated cost. Select it to see the itemised
   estimate; see [Meeting Cost Estimate](meeting-cost-estimate.md).
-- **Assistant** — opens and closes the [meeting assistant panel](#meeting-assistant-panel),
-  when the deployment has the meeting assistant enabled. A dot on the button
-  means an answer finished while the panel was closed.
+- **Live panel** — opens and closes [the Live panel](#the-live-panel). A dot
+  on the button means guidance arrived, or an answer finished, while the panel
+  was closed. On a Participant's page the button is **Assistant** and opens the
+  meeting assistant alone, when the deployment has it enabled.
 - **Share**, **Download** and the **⋮** menu — **Download** is the one place a
   meeting is taken away from. Its groups open to the side:
   - **Summary** and, once the meeting has ended, **Transcript**, each as **Word
@@ -537,31 +538,101 @@ pass over chat messages, since they were typed rather than heard.
 
 During a live meeting with a Virtual Participant, the VP's **live view** (a
 real-time VNC viewer of the VP's browser) appears at the top of this tab when it
-is opened from the assistant panel's settings menu (**Open VP Live View**) or by
+is opened from the Live panel's settings menu (**Open VP Live View**) or by
 the assistant. Opening it from another tab switches to this one. You can see and
 control what the VP sees in the meeting.
 
-### Meeting assistant panel
+### The Live panel
 
-The meeting assistant's chat, in a panel on the right of the page, available on
-every tab. **Assistant** in the header opens and closes it, and the panel's
-**✕** closes it too, as does **Escape** while the keyboard focus is in the
-panel. Opening it puts the focus in the box where you type a question.
+The Live panel is where the people running a meeting (its owner, the users it
+is shared with, and Admins) follow it while it is in progress, and look back on
+it afterwards. It sits on the right of the page on every tab, and holds, from
+the top:
 
-- **While it is open** the tabs are narrower; when it is closed they have the
-  full width. Where the page is narrow (a small window, the meeting list's
-  split panel at the side, a narrow embed) the panel lies over the right of
-  the tabs instead of beside them. It stays in view while the page scrolls.
+1. **The title and the status line.** A green dot beside **Live panel** while
+   the meeting is in progress. Under it, one line says what is running for the
+   meeting, each part a link to its control: the **playbook** the meeting runs
+   (to the [Meeting playbook](meeting-playbooks.md) panel on the **Summary**
+   tab), **N whiteboards updating** while the assistant keeps whiteboards up to
+   date (to the **Whiteboards** tab), **Guidance on** or **Guidance off** while
+   the meeting is in progress (to the **Live guidance** switch on the **Summary**
+   tab), and the **estimated cost so far** (to the cost estimate on the
+   **Details** tab; read again every two minutes while the meeting is in
+   progress and the panel is open). A part with nothing to say is left out.
+2. **Guidance.** The meeting's [live guidance](live-guidance.md#on-the-meeting-page)
+   (questions to ask, topics not yet covered, things to clarify, risks, actions
+   without an owner or a date, time checks, digests), its
+   [fact checks and lookups](live-guidance.md#fact-checks-and-lookups), and the
+   notes an AI assistant pushed over MCP, as compact cards. See
+   [Guidance in the Live panel](#guidance-in-the-live-panel) below.
+3. **Quick actions.** When the meeting runs a playbook, its quick actions are a
+   row of buttons above the chat; each sends its question to the assistant.
+4. **The meeting assistant's chat**, when the deployment has the meeting
+   assistant enabled; see [The assistant chat](#the-assistant-chat).
+
+**Opening, closing and sizing it.** **Live panel** in the header opens and
+closes it, as do the panel's **✕** and **Escape** while the keyboard focus is in
+it. Opening it puts the focus in the box where you type a question.
+
 - **Open or closed is remembered** for you in this browser, for every meeting,
   once you have opened or closed it. Until then it is open where the page is
   wide enough for it to sit beside the tabs, and closed where it would lie over
   them. A live meeting you have not opened before starts with the panel open;
   after that it is as you last left it.
+- **Its width** is about 30% of the page until you drag its left edge (or focus
+  the edge and use the arrow keys); the width you choose is remembered in this
+  browser. It never takes so much that the tabs have less than about 600 pixels.
+- **The divider** between the guidance and the chat is dragged (or moved with
+  the arrow keys) to give either more room, and is remembered. Guidance takes
+  only the room its cards need, up to that share.
+- **Where the page is narrow** (a small window, the meeting list's split panel
+  at the side, a narrow embed, or the Notifications drawer open beside it), the
+  panel lies over the right of the tab's content instead of beside it, starting
+  below the row of tabs, so the tabs stay in view. Choosing a tab, or a link
+  that shows something on the page, closes it there.
+- It stays in view while the page scrolls, and fills the window below the top
+  navigation once it sticks there.
+
+#### Guidance in the Live panel
+
+- **Order.** Urgent and warning cards (a time check that is due, a claim the
+  sources contradict) from the last ten minutes come first; every other card
+  follows, newest first. A card that live guidance updates moves up as news.
+- **A card** shows its kind (**Question to ask**, **Fact check**, **Lookup**,
+  **Time check**, and so on, or **Note** for one an AI assistant pushed), how
+  long ago it arrived, its title and its text, with an edge in the colour of
+  its severity. A long card is cut to three lines until **Show more**. A card
+  that arrives while the page is open is marked **New** for two minutes.
+- **Its buttons:**
+  **Ask** (asks the assistant, with the card as the next question's context),
+  **Whiteboard** (adds the card to a whiteboard), the card's own (**Mark covered**, **Copy question**, **Copy**),
+  and **✕** to dismiss it. Dismissing changes only your own view; **Show
+  dismissed**, in the **⋮** menu of the Guidance heading, lists them again with
+  **Restore**.
+- **Folding.** Select **Guidance** to fold the list to its heading, which then
+  counts what arrived since. Folded or not is remembered in this browser.
+- **The ⋮ menu** also asks for a **Digest so far** (see
+  [The digest](live-guidance.md#the-digest)), which arrives as a card, mutes
+  guidance for you on this meeting or on every meeting (and shows it again),
+  and goes to the **Live guidance setting**. Muting changes only your own view;
+  live guidance, and its cost, go on until it is turned off for the meeting.
+- **When there is nothing to show** it says why: you muted guidance, live
+  guidance is off for the meeting (with **Turn it on**, for someone who may change the meeting), or on
+  and nothing has been offered yet, or the meeting has ended without guidance.
+
+The meeting's other notifications (that its summary is ready, that someone
+asked to be added to the participant list, and any other category a feature or
+an MCP client publishes) are in the **Notifications** drawer, not in the Live
+panel; see [Meeting Notifications](meeting-notifications.md#on-the-meeting-page).
+
+#### The assistant chat
+
 - **The conversation is kept** when you switch tabs or close and reopen the
   panel. Opening another meeting starts a conversation about that meeting.
 - **What it offers:** answers streamed as the Strands agent writes them, and
   [chat shortcut buttons](#chat-buttons) for common requests (Summary, Action
   Items, Topic and more), shown again after each answer.
+- **It follows the page's light or dark mode.**
 - **Frames of the shared screen** in an answer open full size when selected.
   Under the full-size frame, **Show in transcript** opens the **Transcript**
   tab at that moment and moves the [player](#the-recording-player) there,
@@ -575,17 +646,19 @@ panel. Opening it puts the focus in the box where you type a question.
   Neither is offered on a Participant's page, and **Pin to whiteboard** only to
   someone who can change the meeting.
 - **Asking about something on the page.** **Ask the assistant** on a guidance
-  card in the Notifications drawer, and the **Ask the assistant about** button
-  on a whiteboard panel, open the panel with that card or panel shown above the
-  box you type in. **Send** with the box empty asks what it means; or type your
-  own question. The card or panel is sent with the question as quoted context,
-  and **✕** drops it.
+  card, and the **Ask the assistant about** button on a whiteboard panel, open
+  the panel with that card or panel shown above the box you type in. **Send**
+  with the box empty asks what it means; or type your own question. The card or
+  panel is sent with the question as quoted context, and **✕** drops it.
 - **Settings menu** (administrators, in the Lambda assistant mode): **Edit Chat
   Buttons**, **Open VP Live View** / **Close VP Live View**, and **MCP
   Servers**.
 
-The panel is shown only when the deployment has the meeting assistant enabled;
-otherwise there is no **Assistant** button. In the embeddable components, a
+Where the deployment does not have the meeting assistant enabled, the Live
+panel shows the status line and the guidance without the chat. On a
+Participant's page the panel is the meeting assistant's chat alone, titled
+**Meeting assistant**, with no guidance, status line or quick actions, and only
+where the meeting assistant is enabled. In the embeddable components, a
 `call-details` embed and a `vp-details` embed whose `show` includes `chat` start
 with the panel open; see [Embeddable Components](embeddable-components.md).
 
@@ -1003,7 +1076,7 @@ See [User Management](user-management.md) for full documentation.
 
 Customize the chat shortcut buttons that appear in the meeting chat panel:
 - Open the **Edit Chat Buttons** modal from the settings menu of the meeting
-  detail page's [assistant panel](#meeting-assistant-panel)
+  detail page's [assistant chat](#the-assistant-chat)
 - Add new shortcut buttons with custom labels and prompts
 - Edit existing button labels and prompts
 - Delete buttons you no longer need

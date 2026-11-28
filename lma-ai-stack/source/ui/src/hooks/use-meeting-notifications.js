@@ -53,8 +53,9 @@ export const mergeNotification = (map, notification) => {
  * getMyNotificationPreferences for categories muted on every meeting).
  *
  * `liveArrivals` counts the notifications that arrived or changed while the
- * page was open and that this user would see, so the page can open the panel
- * or mark its trigger. `client` and `now` are for tests.
+ * page was open and that this user would see, so the page can mark the
+ * place that shows them; `arrivalsByCategory` is the same count for each
+ * category, for a place that shows only some (notification-views.js). `client` and `now` are for tests.
  */
 const useMeetingNotifications = (callId, { client: injected, now: nowForTests } = {}) => {
   const clientRef = useRef(injected || null);
@@ -66,7 +67,14 @@ const useMeetingNotifications = (callId, { client: injected, now: nowForTests } 
   const [dismissed, setDismissed] = useState([]);
   const [mutedHere, setMutedHere] = useState([]);
   const [liveArrivals, setLiveArrivals] = useState(0);
+  const [arrivalsByCategory, setArrivalsByCategory] = useState({});
   const [loading, setLoading] = useState(false);
+  // The meeting whose first page of notifications has been read (or could not
+  // be), so a place that marks arrivals knows which were there before. `loaded`
+  // is false while it is not `callId`, including the render in which the page
+  // has moved to another meeting and this state still holds the last one's.
+  const [loadedFor, setLoadedFor] = useState(null);
+  const loaded = Boolean(callId) && loadedFor === callId;
   const [error, setError] = useState(null);
   const [tick, setTick] = useState(Date.now());
   const { mutedEverywhere, muteEverywhere, unmuteEverywhere } = useNotificationPreferences({
@@ -81,6 +89,8 @@ const useMeetingNotifications = (callId, { client: injected, now: nowForTests } 
     setDismissed([]);
     setMutedHere([]);
     setLiveArrivals(0);
+    setArrivalsByCategory({});
+    setLoadedFor(null);
     setError(null);
     if (!callId) return undefined;
     let cancelled = false;
@@ -89,7 +99,7 @@ const useMeetingNotifications = (callId, { client: injected, now: nowForTests } 
     const load = async () => {
       setLoading(true);
       let nextToken = null;
-      let loaded = 0;
+      let readSoFar = 0;
       try {
         do {
           // eslint-disable-next-line no-await-in-loop
@@ -100,16 +110,19 @@ const useMeetingNotifications = (callId, { client: injected, now: nowForTests } 
           });
           const page = response?.data?.listMeetingNotifications || {};
           const items = (page.Items || []).filter(Boolean);
-          loaded += items.length;
+          readSoFar += items.length;
           if (cancelled) return;
           setById((current) => items.reduce(mergeNotification, current));
           nextToken = page.NextToken || null;
-        } while (nextToken && loaded < MAX_LOADED);
+        } while (nextToken && readSoFar < MAX_LOADED);
       } catch (err) {
         logger.error('could not load the meeting notifications', err);
         if (!cancelled) setError('The notifications could not be loaded.');
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setLoadedFor(callId);
+        }
       }
     };
 
@@ -140,6 +153,10 @@ const useMeetingNotifications = (callId, { client: injected, now: nowForTests } 
             !hidden.mutedEverywhere.includes(notification.Category)
           ) {
             setLiveArrivals((count) => count + 1);
+            setArrivalsByCategory((counts) => ({
+              ...counts,
+              [notification.Category]: (counts[notification.Category] || 0) + 1,
+            }));
           }
         },
         error: (err) => logger.error('meeting notification subscription failed', err),
@@ -242,25 +259,53 @@ const useMeetingNotifications = (callId, { client: injected, now: nowForTests } 
     [unmuteEverywhere],
   );
 
-  return {
-    items,
-    visible,
-    dismissed,
-    mutedHere,
-    mutedEverywhere,
-    isMuted,
-    liveArrivals,
-    loading,
-    error,
-    now,
-    client: getClient,
-    dismiss,
-    restore,
-    muteHere,
-    unmuteHere,
-    muteEverywhere: muteEverywhereSafely,
-    unmuteEverywhere: unmuteEverywhereSafely,
-  };
+  // One object while nothing in it changes, so the meetings layout can share it
+  // with the page through a context without re-rendering the page each time.
+  const client = useCallback(() => getClient(), []);
+  return useMemo(
+    () => ({
+      items,
+      visible,
+      dismissed,
+      mutedHere,
+      mutedEverywhere,
+      isMuted,
+      liveArrivals,
+      arrivalsByCategory,
+      loading,
+      loaded,
+      error,
+      now,
+      client,
+      dismiss,
+      restore,
+      muteHere,
+      unmuteHere,
+      muteEverywhere: muteEverywhereSafely,
+      unmuteEverywhere: unmuteEverywhereSafely,
+    }),
+    [
+      items,
+      visible,
+      dismissed,
+      mutedHere,
+      mutedEverywhere,
+      isMuted,
+      liveArrivals,
+      arrivalsByCategory,
+      loading,
+      loaded,
+      error,
+      now,
+      client,
+      dismiss,
+      restore,
+      muteHere,
+      unmuteHere,
+      muteEverywhereSafely,
+      unmuteEverywhereSafely,
+    ],
+  );
 };
 
 export default useMeetingNotifications;

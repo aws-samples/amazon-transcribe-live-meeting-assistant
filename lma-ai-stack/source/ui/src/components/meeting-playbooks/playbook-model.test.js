@@ -19,7 +19,7 @@ import {
   playbookForm,
   playbookProblems,
   playbookSection,
-  quickActionButtons,
+  quickActions,
 } from './playbook-model';
 import {
   describePlaybookChoice,
@@ -127,17 +127,18 @@ describe('the skill editor', () => {
 });
 
 describe('the meeting', () => {
-  it("shows the playbook's quick actions first among the chat buttons, once each", () => {
+  it("gives the playbook's quick actions for the Live panel, each label once, without empty ones", () => {
     expect(
-      quickActionButtons({
+      quickActions({
         QuickActions: [
-          { Label: 'Scope', Prompt: 'Add up.' },
+          { Label: ' Scope ', Prompt: 'Add up.' },
           { Label: 'Scope', Prompt: 'Again.' },
           { Label: '', Prompt: 'x' },
+          { Label: 'No prompt', Prompt: ' ' },
         ],
       }),
-    ).toEqual({ '0#Scope': 'Add up.' });
-    expect(quickActionButtons(null)).toEqual({});
+    ).toEqual([{ label: 'Scope', prompt: 'Add up.' }]);
+    expect(quickActions(null)).toEqual([]);
   });
 
   it('says what a playbook may cost, or that it turns no model calls on', () => {
