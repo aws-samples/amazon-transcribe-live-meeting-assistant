@@ -97,7 +97,7 @@ The **Whiteboards** tab of a meeting lists its whiteboards and shows one at a
 time, its panels side by side. Each panel shows whether the assistant keeps it
 or who last edited it, and when. While the meeting is in progress and the
 assistant keeps any of its whiteboards updated, the tab's label carries a green
-**Live** mark, which pulses for a few seconds after the assistant changes one,
+dot (a live mark), which pulses for a few seconds after the assistant changes one,
 and the [Live panel](web-ui-guide.md#the-live-panel)'s status line says how many
 it is updating. A diagram that cannot be drawn shows its source on its panel
 and leaves nothing else on the page.
