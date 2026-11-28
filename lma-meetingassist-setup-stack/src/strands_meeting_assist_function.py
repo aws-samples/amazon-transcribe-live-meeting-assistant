@@ -3491,6 +3491,17 @@ def _guidance_research(event: Dict[str, Any]) -> Dict[str, Any]:
         call_metering.bedrock_usage(outcome.usage, requests=max(1, outcome.cycles)),
         source='strands-meeting-assist',
     )
+    # A run still going when it answered is billed for the rest when it finishes.
+    guidance_research.late_usage(
+        outcome,
+        lambda usage, requests: call_metering.record(
+            request.call_id,
+            'GuidanceResearch',
+            f'bedrock/{request.model_id}',
+            call_metering.bedrock_usage(usage, requests=requests),
+            source='strands-meeting-assist',
+        ),
+    )
     # Counts only, never content: the claims and the findings are meeting content.
     logger.info(
         "Guidance research for %s: findings=%d toolCalls=%d modelCalls=%d stopped=%s",

@@ -676,3 +676,31 @@ def test_a_meeting_gets_at_most_one_digest_a_minute(world):
     state["clock"].now += 61
     assert press(owner)["Success"] is True
     assert len(state["bedrock"].calls) == 2
+
+
+def test_the_lease_default_is_the_templates_and_outlasts_the_function() -> None:
+    # A run killed at its timeout must not keep the meeting locked past its
+    # lease; the code's default and the template's value are one number.
+    template = (HERE.parents[2] / "deployment" / "lma-ai-lambda-resolvers.yaml").read_text()
+    block = template.split("CodeUri: ../source/lambda_functions/live_guidance_analyzer", 1)[1]
+    block = block.split("CodeUri:", 1)[0]
+    timeout = int(block.split("Timeout:", 1)[1].split()[0])
+    lease = int(block.split("LEASE_SECONDS:", 1)[1].split()[0].strip('"'))
+    assert lease == 360 and lease > timeout
+    saved = os.environ.pop("LEASE_SECONDS", None)
+    module = sys.modules.get("live_guidance_index")
+    try:
+        assert _load().LEASE_SECONDS == lease
+    finally:
+        if saved is not None:
+            os.environ["LEASE_SECONDS"] = saved
+        if module is not None:
+            sys.modules["live_guidance_index"] = module
+
+
+def test_the_analyzer_waits_for_a_research_answer_past_the_runs_own_waits() -> None:
+    # The meeting assist function answers by its deadline + 15 + 20 seconds
+    # (guidance_research.ANSWER_WAIT_SECONDS and LATE_FINISH_SECONDS, held by its
+    # own test); the analyzer waits 60, and a batch is fitted with as much.
+    assert index.RESEARCH_ANSWER_SLACK_SECONDS == 60
+    assert index.RESEARCH_ANSWER_SLACK_SECONDS <= index.BATCH_SLACK_SECONDS

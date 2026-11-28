@@ -969,7 +969,7 @@ def test_the_research_request_waits_past_its_deadline_and_reads_the_answer(monke
     (call,) = fake.calls
     assert call["InvocationType"] == "RequestResponse"
     assert call["FunctionName"] == "STRANDS-LMA-MeetingAssist"
-    assert timeouts == [105]
+    assert timeouts == [60 + index.RESEARCH_ANSWER_SLACK_SECONDS]
 
 
 def test_a_function_error_is_a_failed_request(monkeypatch):
