@@ -49,6 +49,16 @@ describe('MermaidDiagram', () => {
       suppressErrorRendering: true,
     });
     expect(purify.sanitize).toHaveBeenCalled();
+    expect(purify.sanitize.mock.calls[0][1]).toEqual({
+      USE_PROFILES: { svg: true, svgFilters: true },
+      FORBID_TAGS: ['image', 'feImage', 'a'],
+    });
+  });
+
+  it('never draws a diagram that holds a metadata block', () => {
+    render(<MermaidDiagram text={'flowchart TD\n  A@{ img: "https://example.com/a.png" }'} />);
+    expect(screen.getByText(/metadata/)).toBeTruthy();
+    expect(mermaid.render).not.toHaveBeenCalled();
   });
 
   it('shows the source of a diagram Mermaid cannot draw', async () => {

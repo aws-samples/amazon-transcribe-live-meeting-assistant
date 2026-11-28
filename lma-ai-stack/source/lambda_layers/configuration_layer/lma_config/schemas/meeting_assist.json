@@ -143,6 +143,14 @@
       "title": "Leave out sensitive personal information",
       "description": "Tell the assistant to leave sensitive personal information out of answers. An instruction, not a filter."
     },
+    "chatAttachmentReadsPerMeeting": {
+      "order": 20,
+      "type": "integer",
+      "title": "Chat attachment reads per meeting",
+      "description": "How many times the assistant may read the content of an image or file shared in the meeting chat in one meeting, across all answers and whoever asks (at most 4 in one answer). Each read is billed to the meeting as input tokens. 0 turns reading off; the attachments' titles and summaries are still listed.",
+      "minimum": 0,
+      "maximum": 200
+    },
     "toolSelection": {
       "order": 15,
       "type": "object",

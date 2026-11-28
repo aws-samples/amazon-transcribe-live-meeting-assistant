@@ -15,6 +15,16 @@ const logger = new ConsoleLogger('MermaidDiagram');
 let mermaidPromise = null;
 
 /**
+ * DOMPurify's SVG profile without the elements that load or link to another
+ * address (image, feImage, a): a drawing in the subset has none, so whatever the
+ * renderer adds of them is removed before the drawing is inserted.
+ */
+export const SANITIZE_OPTIONS = {
+  USE_PROFILES: { svg: true, svgFilters: true },
+  FORBID_TAGS: ['image', 'feImage', 'a'],
+};
+
+/**
  * Mermaid and DOMPurify, loaded the first time a diagram is shown, so a page
  * without one never downloads them. Strict mode: labels are escaped and the
  * diagram is not interactive. Labels are SVG text rather than HTML, so the
@@ -44,7 +54,7 @@ export const loadMermaid = () => {
           render: async (id, source) => {
             try {
               const { svg } = await mermaid.render(id, source);
-              return DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } });
+              return DOMPurify.sanitize(svg, SANITIZE_OPTIONS);
             } finally {
               [`d${id}`, `i${id}`].forEach((leftover) => document.getElementById(leftover)?.remove());
             }

@@ -276,6 +276,49 @@ def test_diagrams_outside_the_subset_are_refused(text: str, message: str) -> Non
         rules.check_mermaid(text)
 
 
+#: Node, edge and actor metadata in each spelling Mermaid reads, and some it does not.
+METADATA_FORMS = [
+    'flowchart TD\n  A@{ img: "https://example.com/a.png", label: "A" }',
+    'flowchart TD\n  A@{ shape: image, img: "https://example.com/a.png?q=1" }',
+    'flowchart TD\n  A@{ icon: "fa:user", form: "square" }',
+    "flowchart TD\n  A@{shape:rect}",
+    "flowchart TD\n  A @ { shape: rect }",
+    "flowchart TD\n  A@\t{ shape: rect }",
+    "graph LR\n  a --> b\n  b@{ img: 'https://example.com/b.png' }",
+    "flowchart LR\n  a e1@--> b\n  e1@{ animate: true }",
+    "flowchart LR\n  a --> b; c@{ img: x }",
+    'flowchart LR\n  a["x"]@{ img: "y" }',
+    'sequenceDiagram\n  participant Alice@{ "type": "boundary" }\n  Alice->>Bob: Hi',
+    "mindmap\n  root((Plan))\n    child@{ img: x }",
+    "timeline\n  2026 : a@{ img: x }",
+    "gantt\n  Task :t1, 2026-12-01, 1d\n  x@{ img: y }",
+    "%% a comment\nflowchart TD\n  A@{ img: x }",
+]
+
+
+@pytest.mark.parametrize("text", METADATA_FORMS)
+def test_node_and_edge_metadata_blocks_are_refused(text: str) -> None:
+    with pytest.raises(rules.WhiteboardError, match="metadata"):
+        rules.check_mermaid(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'sequenceDiagram\n  Alice->>Bob: Hi\n  properties Alice: {"icon": "https://example.com/a.png"}',
+        'sequenceDiagram\n  Alice->>Bob: Hi; properties Alice: {"class": "x"}',
+        "sequenceDiagram\n  PROPERTIES Bob: {}",
+    ],
+)
+def test_sequence_diagram_actor_properties_are_refused(text: str) -> None:
+    with pytest.raises(rules.WhiteboardError, match="actor properties"):
+        rules.check_mermaid(text)
+
+
+def test_a_flowchart_node_may_be_called_properties() -> None:
+    rules.check_mermaid("flowchart TD\n  properties --> b")
+
+
 def test_arrows_that_start_with_a_less_than_sign_are_not_html() -> None:
     rules.check_mermaid("flowchart LR\n  a <-- b\n  c <-.-> d\n  e <== f")
 

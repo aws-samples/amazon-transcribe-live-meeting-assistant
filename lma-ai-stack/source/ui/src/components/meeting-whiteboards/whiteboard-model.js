@@ -188,6 +188,14 @@ export const mermaidProblem = (text) => {
   ) {
     return 'A diagram may not hold click handlers, callbacks or links.';
   }
+  // A metadata block (id@{ … }) is also how a node names a picture or an icon to draw.
+  if (/@\s*\{/.test(String(text))) return 'A diagram may not hold node or edge metadata blocks (@{ … }).';
+  if (
+    first.split(/\s+/)[0] === 'sequenceDiagram' &&
+    statements.some((statement) => statement.split(/\s+/)[0].toLowerCase() === 'properties')
+  ) {
+    return 'A diagram may not hold actor properties.';
+  }
   const lowered = String(text).toLowerCase();
   if (/javascript\s*:/.test(lowered) || /<\s*\/?\s*[a-z!]/.test(lowered)) return 'A diagram may not hold HTML.';
   const fetching = statements.find((statement) => {

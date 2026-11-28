@@ -428,7 +428,8 @@ The Content-Security-Policy allows:
 | `frame-ancestors` | `'self'`, followed by the origins in the stack parameter `AllowedEmbedOrigins`, if any |
 | `script-src` | `'self'`. Every script is a file on the distribution, and none needs `eval`. |
 | `style-src` | `'self' 'unsafe-inline'`. The stylesheets are files on the distribution; the diagram, math and PDF libraries add style elements and attributes as they render. |
-| `img-src`, `media-src` | `'self'`, `blob:` (and `data:` for pictures), and the deployment's regional S3 endpoint in both URL forms, `https://*.s3.<region>.<suffix>` and `https://s3.<region>.<suffix>`, for presigned links to recordings, video and pictures |
+| `img-src` | `'self'`, `data:`, `blob:`, and the recordings bucket in both URL forms its presigned links use, `https://<bucket>.s3.<region>.<suffix>` and `https://s3.<region>.<suffix>/<bucket>/`: every picture the app shows (key frames, chat attachment previews, consent evidence) is in that bucket, so pictures load from no other bucket or host |
+| `media-src` | `'self'`, `blob:`, and the deployment's regional S3 endpoint in both URL forms, `https://*.s3.<region>.<suffix>` and `https://s3.<region>.<suffix>`, for presigned links to recordings and video |
 | `font-src` | `'self' data:` |
 | `worker-src` | `'self' blob:` |
 | `connect-src` | `'self'`; the stack's AppSync GraphQL host (`https://`) and real-time host (`wss://`); `cognito-idp`, `cognito-identity`, `ssm`, `sync-states` (Step Functions' `StartSyncExecution`, which Virtual Participant launches use) and `translate` in the stack's Region; the regional S3 endpoint as above; `https://registry.modelcontextprotocol.io` for the MCP Servers page; `wss://*.cloudfront.net` for the WebSocket transcriber, which has its own CloudFront distribution; and `wss://*.lambda-microvm.<region>.on.aws` for the Virtual Participant's live view when `VPLaunchType=MICROVM` |

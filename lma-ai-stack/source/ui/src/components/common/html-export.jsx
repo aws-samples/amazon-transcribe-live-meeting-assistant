@@ -126,15 +126,45 @@ const urlTransform = (url, key, node) => {
 // A summary's own headings sit under the page's section headings (h2).
 const SHIFTED_HEADINGS = { h1: 'h3', h2: 'h4', h3: 'h5', h4: 'h6', h5: 'h6', h6: 'h6' };
 
-const componentsFor = (thumbnails) => {
+/**
+ * The address a link is shown with, next to its label, or null when the label
+ * already is that address (a `mailto:` link's address is its email address).
+ */
+export const shownLinkAddress = (href, label) => {
+  const safe = safeLinkHref(href);
+  if (!safe) return null;
+  const shown = safe.replace(/^mailto:/i, '');
+  return shown === String(label ?? '').trim() ? null : shown;
+};
+
+/** Text of a rendered label (react-markdown children: strings and elements). */
+const textOf = (children) =>
+  React.Children.toArray(children)
+    .map((child) =>
+      typeof child === 'string' || typeof child === 'number' ? String(child) : textOf(child?.props?.children),
+    )
+    .join('');
+
+// With `showAddresses`, each link is followed by its address in brackets, as the
+// Whiteboards PDF writes it, so a reader sees where a link goes before opening it.
+const componentsFor = (thumbnails, { showAddresses = false } = {}) => {
   /* eslint-disable react/prop-types, no-unused-vars -- react-markdown's own props, and its hast `node` */
   const Link = ({ node, href, children }) => {
     const safe = safeLinkHref(href);
     if (!safe) return <span>{children}</span>;
+    const address = showAddresses ? shownLinkAddress(safe, textOf(children)) : null;
     return (
-      <a href={safe} target="_blank" rel="noopener noreferrer">
-        {children}
-      </a>
+      <>
+        <a href={safe} target="_blank" rel="noopener noreferrer">
+          {children}
+        </a>
+        {address && (
+          <span className="link-address" style={{ color: '#5f6b7a' }}>
+            {' '}
+            ({address})
+          </span>
+        )}
+      </>
     );
   };
   const Image = ({ node, src, alt }) => {
@@ -303,6 +333,7 @@ code { font-family: Consolas, Menlo, monospace; font-size: 13px; background: #f2
 pre { background: #f2f3f3; padding: 8px; white-space: pre-wrap; }
 blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid #d1d5db; color: #414d5c; }
 a { color: #0972d3; }
+span.link-address { color: #5f6b7a; word-break: break-all; }
 p.note { color: #5f6b7a; font-style: italic; }
 p.footer { margin-top: 24px; color: #5f6b7a; font-size: 12px; }
 `;
@@ -313,10 +344,11 @@ p.footer { margin-top: 24px; color: #5f6b7a; font-size: 12px; }
  * section in reading order as the Summary tab renders it, and a line naming
  * the attached files. Rendered with the same parser and sanitizer as the web
  * page download; a picture of the shared screen is written as its caption,
- * since the body holds no pictures.
+ * since the body holds no pictures, and each link's address is written after
+ * its label, unless the label is that address.
  */
 export const renderSummaryEmailHtml = ({ title, facts = [], sections = [], note = '', attachments = [] }) => {
-  const components = componentsFor({});
+  const components = componentsFor({}, { showAddresses: true });
   return asDocument(
     <html lang="en">
       <head>

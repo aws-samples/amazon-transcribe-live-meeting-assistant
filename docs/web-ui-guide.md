@@ -926,7 +926,9 @@ or the chapters, a whiteboard).
     subject *<meeting name> summary*, the summary as the body (the meeting's
     name and facts, then every section in the
     [reading order](#summary-section-order), as HTML and as plain text), and the
-    chosen files attached. Open it in your mail app to edit and send it. The
+    chosen files attached. In the HTML body each link is followed by its address
+    in brackets, unless its text already is that address, so a reader can see
+    where a link goes before opening it. Open it in your mail app to edit and send it. The
     file is marked `X-Unsent: 1`, the header Outlook reads to open a saved
     message as a draft rather than as a message received. A mail app that does
     not read that header opens the file as a received message, which most can
