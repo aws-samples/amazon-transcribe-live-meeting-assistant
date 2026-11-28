@@ -142,7 +142,10 @@ meeting does.
   meeting is then given only those checks, with the playbook's assertiveness
   (its confidence threshold in place of **Confidence threshold**) and at most its
   item rate, never more than **Guidance items per 10 minutes**. Fact checks and
-  lookups still need the deployment's own switches. The model is told which
+  lookups still need the deployment's own switches; a playbook that does not
+  name one turns it off for the meeting, and its assertiveness is also the
+  threshold a fact check or lookup is published at (in place of **Fact checks
+  and lookups: confidence threshold**), at the meeting's end too. The model is told which
   types the meeting asks for. Removing the playbook puts live guidance back as it
   was, with every type.
 
