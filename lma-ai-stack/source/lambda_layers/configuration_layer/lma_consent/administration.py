@@ -12,12 +12,19 @@ them, newest first, without reading anyone's partition by name.
 
 Erasing a person's consents, for an erasure request or with the account's
 deletion, removes the consent items and keeps an audit entry that holds no
-consent content: who erased, when, the address, the consent ids and how many
-(``PK = cnsaudit#<YYYY-MM>``). A consent still in force is withdrawn first and
-the withdrawal passed to the meetings in progress that counted it, so their
-capture stops as it does when the person withdraws. The per-meeting consent
-events (each meeting's ``Consent`` record) are not touched: they stay with
-their meetings and follow the meeting's retention.
+consent content and not the address: who erased, when, why, a salted hash of
+the address (:func:`address_hash`, with its salt, so the entry can be checked
+against an address someone names but not read back as one) and how many
+consents were removed and withdrawn (``PK = cnsaudit#<YYYY-MM>``). The entry
+expires with the meeting records' retention (``ExpiresAfter``). A consent
+still in force is withdrawn first and the withdrawal passed to the meetings in
+progress that counted it, so their capture stops as it does when the person
+withdraws. Erasing everything kept for a person also removes the names their
+account goes by in meetings (lma_consent.account_names) and their requests to
+be added to meetings' participant lists, which are found through a pointer kept
+under their address (its ``SK`` is the request's own partition key; see
+:func:`request_pointer`). The per-meeting consent events (each meeting's ``Consent`` record) are not
+touched: they stay with their meetings and follow the meeting's retention.
 
 Every function takes a low-level DynamoDB client (and, to pass a withdrawal
 on, a Lambda client), so the advance consent resolver and user management
@@ -26,6 +33,7 @@ erase alike. See docs/meeting-consent.md#administering-consents-given-in-advance
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import secrets
@@ -37,7 +45,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
 from botocore.exceptions import BotoCoreError, ClientError
 
-from . import advance
+from . import account_names, advance
 
 #: The meetings table's attribute and value that put a consent in TypeDateIndex.
 ITEM_TYPE = "advance_consent"
@@ -51,6 +59,12 @@ MAX_WITHDRAWAL_MEETINGS = 50
 #: The most consents one erasure removes (a person has at most a few hundred).
 MAX_ERASED = 1000
 MAX_NOTE_LENGTH = 500
+#: Under a person's address, how the pointer to each request to be added they made starts.
+REQUEST_POINTER_PREFIX = "pmr#"
+#: How the audit entry's address hash is made: PBKDF2-HMAC-SHA256 with a random
+#: salt per entry, so it is checked one entry and one address at a time.
+ADDRESS_HASH_METHOD = "pbkdf2-sha256"
+ADDRESS_HASH_ITERATIONS = 100_000
 
 LOGGER = logging.getLogger(__name__)
 
@@ -116,6 +130,74 @@ def _consents_read(client: Any, table: str, email: str, subject: str = "") -> tu
         if not response.get("LastEvaluatedKey"):
             return out, False
         arguments["ExclusiveStartKey"] = response["LastEvaluatedKey"]
+
+
+def address_hash(email: str, salt: str, iterations: int = ADDRESS_HASH_ITERATIONS) -> str:
+    """The audit entry's hash of an address (trimmed, in lower case), hex."""
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", email.strip().casefold().encode(), bytes.fromhex(salt), iterations
+    )
+    return digest.hex()
+
+
+def request_pointer(email: str, request_key: str, expires_after: int) -> Dict[str, Any]:
+    """The item, under the person's address, that points to a request to be added they made.
+
+    ``request_key`` is the request's partition (``pmr#c#<CallId>`` or
+    ``pmr#vp#<id>``; its sort key is the address). It expires with the request.
+    """
+    return {
+        "PK": partition(email),
+        "SK": request_key,
+        "RequestKey": request_key,
+        "ExpiresAfter": int(expires_after),
+    }
+
+
+def forget_requests(client: Any, table: str, email: str, forget: Optional[Any] = None) -> int:
+    """Remove the requests to be added kept for an address, and their pointers; how many.
+
+    ``forget(request_key)`` is called for each, to remove the request from
+    anywhere else it is kept (a Virtual Participant's row).
+    """
+    arguments: Dict[str, Any] = {
+        "TableName": table,
+        "KeyConditionExpression": "PK = :pk AND begins_with(SK, :r)",
+        "ExpressionAttributeValues": {
+            ":pk": {"S": partition(email)},
+            ":r": {"S": REQUEST_POINTER_PREFIX},
+        },
+        "ConsistentRead": True,
+    }
+    address = email.strip().casefold()
+    removed = 0
+    while True:
+        response = client.query(**arguments)
+        for raw in response.get("Items") or []:
+            pointer = item_of(raw)
+            request_key = str(pointer.get("RequestKey") or "")
+            if request_key.startswith("pmr#"):
+                client.delete_item(
+                    TableName=table, Key={"PK": {"S": request_key}, "SK": {"S": address}}
+                )
+                if forget is not None:
+                    forget(request_key)
+                removed += 1
+            client.delete_item(
+                TableName=table, Key={"PK": {"S": pointer["PK"]}, "SK": {"S": pointer["SK"]}}
+            )
+        if not response.get("LastEvaluatedKey"):
+            return removed
+        arguments["ExclusiveStartKey"] = response["LastEvaluatedKey"]
+
+
+def forget_names(client: Any, table: str, email: str, subject: str = "") -> bool:
+    """Remove the names kept for an address (only the account ``subject``'s, when named)."""
+    profile = account_names.read_profile(client, table, email)
+    if not profile or (subject and profile.get("Subject") != subject):
+        return False
+    account_names.delete_profile(client, table, email)
+    return True
 
 
 def in_force(consent: Mapping[str, Any], now: datetime) -> bool:
@@ -209,15 +291,20 @@ def erase(  # pylint: disable=too-many-arguments,too-many-locals
     subject: str = "",
     reason: str = "admin_request",
     pass_on: Optional[Any] = None,
+    forget_request: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Permanently remove consents kept under ``email`` and write the audit entry.
 
     ``consent_ids`` names the consents (others under the address are left);
     without it every consent under the address is removed, or, with
-    ``subject``, every one the account with that Cognito sub gave. A consent in
-    force is withdrawn first (reason ``erased``) and ``pass_on(consent)`` is
-    called with it, to stop capture in the meetings that counted it. Answers
-    ``Deleted``, ``Withdrawn``, the ``ConsentIds`` removed, the ``AuditId`` and
+    ``subject``, every one the account with that Cognito sub gave, and with
+    them the names kept for the address (only that account's, with
+    ``subject``) and the requests to be added kept for it (:func:`forget_requests`,
+    with ``forget_request``). A consent in force is withdrawn first (reason
+    ``erased``) and ``pass_on(consent)`` is called with it, to stop capture in
+    the meetings that counted it. The audit entry expires at
+    ``expires_after``. Answers ``Deleted``, ``Withdrawn``, the ``ConsentIds``
+    removed, ``NamesRemoved``, ``RequestsRemoved``, the ``AuditId`` and
     ``MoreRemain``.
 
     Named consents are read by their keys. Otherwise one erasure reads at most
@@ -253,6 +340,8 @@ def erase(  # pylint: disable=too-many-arguments,too-many-locals
                     pass_on(written)
     audit_id = f"{now.strftime('%Y%m%d%H%M%S')}-{secrets.token_hex(6)}"
     removed = [str(c.get("ConsentId")) for c in targets]
+    salt = secrets.token_hex(16)
+    everything = consent_ids is None
     audit = {
         "PK": f"{AUDIT_PREFIX}{now.strftime('%Y-%m')}",
         "SK": f"{advance.iso(now)}#{audit_id}",
@@ -261,12 +350,15 @@ def erase(  # pylint: disable=too-many-arguments,too-many-locals
         "Reason": reason,
         "ErasedBy": erased_by[:256],
         "ErasedAt": advance.iso(now),
-        "Email": email.strip().casefold(),
-        "ConsentIds": removed,
+        "EmailHash": address_hash(email, salt),
+        "EmailHashSalt": salt,
+        "EmailHashMethod": f"{ADDRESS_HASH_METHOD}:{ADDRESS_HASH_ITERATIONS}",
+        "Extent": "person" if everything else "selected",
         "Count": len(removed),
         "Withdrawn": withdrawn,
+        "ExpiresAfter": int(expires_after),
         # "pending" until every item is deleted, so an erasure that stops part
-        # way is on record with the consents it was removing.
+        # way is on record as one.
         "Status": "pending",
     }
     client.put_item(TableName=table, Item={k: _SER.serialize(v) for k, v in audit.items()})
@@ -274,6 +366,12 @@ def erase(  # pylint: disable=too-many-arguments,too-many-locals
         client.delete_item(
             TableName=table, Key={"PK": {"S": consent["PK"]}, "SK": {"S": consent["SK"]}}
         )
+    names_removed, requests_removed = False, 0
+    if everything:
+        names_removed = forget_names(client, table, email, subject)
+        requests_removed = forget_requests(client, table, email, forget_request)
+        audit["NamesRemoved"] = names_removed
+        audit["RequestsRemoved"] = requests_removed
     audit["Status"] = "partial" if more_remain else "complete"
     if more_remain:
         audit["MoreRemain"] = True
@@ -282,6 +380,8 @@ def erase(  # pylint: disable=too-many-arguments,too-many-locals
         "Deleted": len(removed),
         "Withdrawn": withdrawn,
         "ConsentIds": removed,
+        "NamesRemoved": names_removed,
+        "RequestsRemoved": requests_removed,
         "AuditId": audit_id,
         "MoreRemain": more_remain,
     }

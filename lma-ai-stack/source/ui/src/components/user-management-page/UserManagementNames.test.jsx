@@ -6,8 +6,9 @@
 
 /**
  * The names a user goes by in meetings, on User Management: set when the user
- * is created, shown in the list, and changed for one selected user. createUser
- * is sent the names only when some are typed.
+ * is created, shown in the list with the ones not yet confirmed, changed for
+ * one selected user, and confirmed as they are. createUser is sent the names
+ * only when some are typed.
  */
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -29,6 +30,7 @@ const USERS = [
     accountName: null,
     displayName: 'Ana Silva',
     shortNames: ['Ana'],
+    unconfirmedNames: ['Ana Silva', 'Ana'],
   },
   {
     username: 'bo@example.com',
@@ -40,6 +42,7 @@ const USERS = [
     accountName: 'Bo Chen',
     displayName: null,
     shortNames: [],
+    unconfirmedNames: [],
   },
 ];
 
@@ -105,5 +108,33 @@ describe('User Management: names in meetings', () => {
     expect(calls('mutation SetUserAccountNames')[0].variables).toEqual({
       input: { username: 'ana@example.com', displayName: 'Ana Souza', shortNames: ['Ana'] },
     });
+  });
+});
+
+describe('User Management: confirming names', () => {
+  it('shows which names are not confirmed yet', async () => {
+    render(<UserManagementPage />);
+    expect(await screen.findByText('Not confirmed: Ana Silva, Ana')).toBeTruthy();
+    expect(screen.queryByText(/Not confirmed: Bo/)).toBeNull();
+  });
+
+  it('confirms the names of the one user selected as they are', async () => {
+    render(<UserManagementPage />);
+    const row = (await screen.findByText('Ana Silva (Ana)')).closest('tr');
+    fireEvent.click(within(row).getByRole('checkbox'));
+    fireEvent.click(screen.getByText('Confirm names', { selector: 'button *' }));
+    await waitFor(() => expect(calls('mutation SetUserAccountNames')).toHaveLength(1));
+    expect(calls('mutation SetUserAccountNames')[0].variables).toEqual({
+      input: { username: 'ana@example.com', displayName: 'Ana Silva', shortNames: ['Ana'] },
+    });
+    await waitFor(() => expect(document.body.textContent).toMatch(/are confirmed/));
+  });
+
+  it('offers nothing to confirm for a user whose names are all confirmed', async () => {
+    render(<UserManagementPage />);
+    const row = (await screen.findByText('Bo Chen')).closest('tr');
+    fireEvent.click(within(row).getByRole('checkbox'));
+    const button = screen.getByText('Confirm names', { selector: 'button *' }).closest('button');
+    expect(button.disabled || button.getAttribute('aria-disabled') === 'true').toBe(true);
   });
 });

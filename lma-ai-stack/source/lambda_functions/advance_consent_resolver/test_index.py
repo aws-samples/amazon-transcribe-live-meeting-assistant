@@ -303,7 +303,21 @@ def give(username, **data):
 
 
 def stored(aws, email):
-    return [item for (pk, _sk), item in aws["dynamo"].events.items.items() if pk == f"pmc#{email}"]
+    """The consents kept under an address."""
+    return [
+        item
+        for (pk, sk), item in aws["dynamo"].events.items.items()
+        if pk == f"pmc#{email}" and sk.startswith("ac#")
+    ]
+
+
+def request_pointers(aws, email):
+    """The pointers kept under an address to its requests to be added."""
+    return [
+        sk
+        for (pk, sk) in aws["dynamo"].events.items
+        if pk == f"pmc#{email}" and sk.startswith("pmr#")
+    ]
 
 
 # ── who is asking ───────────────────────────────────────────────────────────
@@ -580,6 +594,8 @@ def test_asking_to_be_added_notifies_the_owner_once_and_records_no_consent(aws):
     )
     assert json.loads(built["Actions"][0]["Payload"]) == {"text": "Bo *Chen* <bo@example.com>"}
     assert stored(aws, BO) == []
+    # The request is found from the person's address, for an erasure.
+    assert request_pointers(aws, BO) == [f"pmr#c#{CALL_ID}"]
     # Asking again, and the page, say it was asked; nobody is notified again.
     call("askToBeAddedToMeeting", BO, {"input": {"CallId": CALL_ID}})
     assert len(aws["published"]) == 1
@@ -655,6 +671,8 @@ def test_a_link_to_no_meeting_is_answered_as_one_the_caller_is_not_listed_on(aws
     # Counted the same, so the next request is refused either way.
     with pytest.raises(index.BadRequest, match="at most 1"):
         call("askToBeAddedToMeeting", BO, {"input": {"CallId": CALL_ID}})
+    # A refused request leaves nothing under the address.
+    assert request_pointers(aws, BO) == ["pmr#c#no such meeting"]
 
 
 def test_a_consent_from_the_vp_link_covers_the_meeting_it_created(aws):

@@ -647,8 +647,9 @@ MyConsentsList.propTypes = {
 /**
  * The names the signed-in person goes by in meetings: a display name and short
  * names, by which LMA matches them among a meeting's attendees to their entry
- * on its participant list, for their consent given in advance. A name typed on
- * a meeting's participant list counts for that meeting as well.
+ * on its participant list, for their consent given in advance, once an
+ * administrator has confirmed them. A name typed on a meeting's participant
+ * list counts for that meeting as well.
  */
 export const MyNamesInMeetings = ({ answer = null, onSaved }) => {
   const names = answer?.Names || null;
@@ -673,7 +674,12 @@ export const MyNamesInMeetings = ({ answer = null, onSaved }) => {
     try {
       const { displayName: DisplayName, shortNames: ShortNames } = namesInput(displayName, shortNames);
       await client.graphql({ query: updateMyAccountNames, variables: { input: { DisplayName, ShortNames } } });
-      setResult({ type: 'success', text: 'Your names are saved. They apply in meetings from now on.' });
+      setResult({
+        type: 'success',
+        text:
+          'Your names are saved. Others can find you by them now; an administrator confirms a new or changed name ' +
+          'before it is used to recognise you in meetings.',
+      });
       onSaved();
     } catch (error) {
       logger.error('could not save your names', error);
@@ -689,8 +695,9 @@ export const MyNamesInMeetings = ({ answer = null, onSaved }) => {
         <Header
           variant="h2"
           description={
-            'These names are how LMA recognises you among a meeting’s attendees, for the consent you give in ' +
-            'advance, in every meeting whose participant list has your address.'
+            'Names you add help others find you; an administrator confirms them before they’re used to recognise ' +
+            'you in meetings, for the consent you give in advance, in every meeting whose participant list has your ' +
+            'address.'
           }
         >
           Your names in meetings
@@ -702,6 +709,11 @@ export const MyNamesInMeetings = ({ answer = null, onSaved }) => {
           <Alert type={result.type} dismissible onDismiss={() => setResult(null)}>
             {result.text}
           </Alert>
+        )}
+        {(names?.UnconfirmedNames || []).length > 0 && (
+          <StatusIndicator type="pending">
+            Waiting for an administrator to confirm: {names.UnconfirmedNames.join(', ')}
+          </StatusIndicator>
         )}
         <FormField
           label="Display name"
@@ -741,8 +753,9 @@ export const MyNamesInMeetings = ({ answer = null, onSaved }) => {
         </FormField>
         <Box>
           LMA counts your consent given in advance for an attendee only when exactly one person on the meeting&apos;s
-          list goes by the name the attendee shows, and nobody else present shows one of that person&apos;s names. A
-          name the organizer types for you on a meeting&apos;s participant list also counts for that meeting.
+          list goes by the name the attendee shows, and nobody else present shows one of that person&apos;s names. Only
+          names an administrator has confirmed count; a name you change goes back to waiting. A name the organizer types
+          for you on a meeting&apos;s participant list also counts for that meeting.
         </Box>
         <Button onClick={save} loading={saving} disabled={!answer || Boolean(problem) || unchanged}>
           Save names
@@ -758,6 +771,7 @@ MyNamesInMeetings.propTypes = {
       DisplayName: PropTypes.string,
       ShortNames: PropTypes.arrayOf(PropTypes.string),
       AccountName: PropTypes.string,
+      UnconfirmedNames: PropTypes.arrayOf(PropTypes.string),
     }),
   }),
   onSaved: PropTypes.func.isRequired,

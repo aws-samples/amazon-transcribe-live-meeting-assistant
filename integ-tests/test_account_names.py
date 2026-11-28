@@ -14,8 +14,16 @@ list by address only, with no names. Then:
 
 ``test_a_person_sets_their_own_names_and_an_admin_sets_another_users``
     Ana sets her display name and a short name on My consents
-    (updateMyAccountNames) and reads them back; the Admin sets Bo's
-    (setUserAccountNames); Cy sets a short name that Bo goes by too.
+    (updateMyAccountNames) and reads them back, both waiting for an Admin to
+    confirm them (``UnconfirmedNames``); the Admin sets Bo's
+    (setUserAccountNames), confirmed at once; Cy sets a short name that Bo goes
+    by too.
+``test_a_user_pool_name_is_set_by_an_admin_and_confirmed_with_the_names``
+    Ana's own UpdateUserAttributes for ``name``, with her access token from the
+    web UI's app client, is refused. The runner sets Cy's user pool ``name``
+    (AdminUpdateUserAttributes); it shows as Cy's account name and waits for
+    confirmation until the Admin confirms Cy's names as they are, which
+    listUsers then answers with nothing unconfirmed.
 ``test_the_account_search_finds_accounts_by_the_start_of_a_name_or_address``
     The owner finds Ana by the start of her display name, Bo by his short name
     and Cy by the start of his address, each with the display name and address
@@ -27,7 +35,10 @@ list by address only, with no names. Then:
     showing the short name both Bo and Cy go by is not matched; Ana, shown by
     her display name, and Bo, by his own short name, are recorded as consented
     under the consents they gave in advance, with ``MatchedNameSource``
-    ``display_name`` and ``short_name``, and capture is allowed. Skipped unless
+    ``display_name`` and ``short_name``, and capture is allowed. Before that,
+    Ana shown by the display name she set herself is not matched; she is once
+    the Admin confirms her names. A short name she adds afterwards waits for
+    confirmation again, while the others stay confirmed. Skipped unless
     the runner's credentials are an assumed role, which the consent API treats
     as a backend role.
 
@@ -52,7 +63,7 @@ pytest.importorskip("graphql")
 
 MEETING_RECORD_TIMEOUT_S = 90.0
 
-NAMES = "DisplayName ShortNames AccountName"
+NAMES = "DisplayName ShortNames AccountName UnconfirmedNames"
 UPDATE_MY_NAMES = (
     "mutation Names($input: UpdateMyAccountNamesInput!) { updateMyAccountNames(input: $input) { %s } }"
     % NAMES
@@ -60,8 +71,9 @@ UPDATE_MY_NAMES = (
 LIST_MINE = "query Mine { listMyAdvanceConsents { Enabled Email Names { %s } } }" % NAMES
 SET_USER_NAMES = (
     "mutation Set($input: SetUserAccountNamesInput!) "
-    "{ setUserAccountNames(input: $input) { username email displayName shortNames } }"
+    "{ setUserAccountNames(input: $input) { username email accountName displayName shortNames unconfirmedNames } }"
 )
+LIST_USERS = "query Users { listUsers { users { username accountName unconfirmedNames } } }"
 SEARCH = "query Search($text: String!) { searchAccounts(text: $text) { name email } }"
 INVITATION = (
     "query Invitation($CallId: ID) { getAdvanceConsentInvitation(CallId: $CallId) "
@@ -119,6 +131,8 @@ def names(stamp) -> dict:
         "bo_display": f"Integ Bo {stamp}",
         "bo_short": f"Bobby{stamp}",
         "shared": f"Integ Shared {stamp}",
+        "cy_pool": f"Integ Cy {stamp}",
+        "ana_added": f"Ana Added {stamp}",
     }
 
 
@@ -224,8 +238,10 @@ def test_a_person_sets_their_own_names_and_an_admin_sets_another_users(deploymen
         "updateMyAccountNames",
     )
     assert (mine["DisplayName"], mine["ShortNames"]) == (names["ana_display"], [names["ana_short"]])
+    assert mine["UnconfirmedNames"] == [names["ana_display"], names["ana_short"]]
     read = _data(probe.call(deployment, ana, LIST_MINE, {}), "listMyAdvanceConsents")["Names"]
     assert read["DisplayName"] == names["ana_display"]
+    assert read["UnconfirmedNames"] == [names["ana_display"], names["ana_short"]]
     # Names outside the limits are refused.
     refused = probe.call(
         deployment, ana, UPDATE_MY_NAMES, {"input": {"ShortNames": ["a1", "b2", "c3", "d4", "e5", "f6"]}}
@@ -248,6 +264,7 @@ def test_a_person_sets_their_own_names_and_an_admin_sets_another_users(deploymen
     )
     assert bo["displayName"] == names["bo_display"]
     assert bo["shortNames"] == [names["bo_short"], names["shared"]]
+    assert bo["unconfirmedNames"] == [], "names an Admin sets are confirmed"
     # Bo sees what the Admin set for him.
     theirs = _data(probe.call(deployment, users["bo"], LIST_MINE, {}), "listMyAdvanceConsents")["Names"]
     assert theirs["DisplayName"] == names["bo_display"]
@@ -255,6 +272,41 @@ def test_a_person_sets_their_own_names_and_an_admin_sets_another_users(deploymen
         probe.call(deployment, users["cy"], UPDATE_MY_NAMES, {"input": {"ShortNames": [names["shared"]]}}),
         "updateMyAccountNames",
     )
+
+
+def test_a_user_pool_name_is_set_by_an_admin_and_confirmed_with_the_names(deployment, users, names) -> None:
+    from botocore.exceptions import ClientError  # pylint: disable=import-outside-toplevel
+
+    cognito = deployment.session.client("cognito-idp")
+    with pytest.raises(ClientError) as refused:
+        cognito.update_user_attributes(
+            AccessToken=users["ana"].tokens["access"],
+            UserAttributes=[{"Name": "name", "Value": names["bo_display"]}],
+        )
+    assert refused.value.response["Error"]["Code"] == "NotAuthorizedException", refused.value.response
+    cy = users["cy"]
+    cognito.admin_update_user_attributes(
+        UserPoolId=deployment.pool_id,
+        Username=cy.username,
+        UserAttributes=[{"Name": "name", "Value": names["cy_pool"]}],
+    )
+    read = _data(probe.call(deployment, cy, LIST_MINE, {}), "listMyAdvanceConsents")["Names"]
+    assert read["AccountName"] == names["cy_pool"]
+    assert read["UnconfirmedNames"] == [names["cy_pool"], names["shared"]]
+    confirmed = _data(
+        probe.call(
+            deployment,
+            users["admin"],
+            SET_USER_NAMES,
+            {"input": {"username": cy.username, "displayName": "", "shortNames": [names["shared"]]}},
+        ),
+        "setUserAccountNames",
+    )
+    assert confirmed["accountName"] == names["cy_pool"] and confirmed["unconfirmedNames"] == []
+    every = _data(probe.call(deployment, users["admin"], LIST_USERS, {}), "listUsers")["users"]
+    listed = {u["username"]: u for u in every}
+    assert listed[cy.username]["unconfirmedNames"] == []
+    assert listed[users["ana"].username]["unconfirmedNames"] == [names["ana_display"], names["ana_short"]]
 
 
 def test_the_account_search_finds_accounts_by_the_start_of_a_name_or_address(deployment, users, names) -> None:
@@ -306,7 +358,27 @@ def test_attendees_are_matched_by_their_accounts_names(deployment, users, names,
         )["ConsentId"]
     backend(START_CONSENT, {"input": {"CallId": meeting, "Mode": "opt_in", "Rule": "each_participant"}})
 
-    # A name two listed people go by matches nobody.
+    # A display name Ana set for herself does not count until an Admin confirms it.
+    record = backend(LIST_PRESENT, {"input": {"CallId": meeting, "Participants": [names["ana_display"]]}})
+    record = record["setMeetingConsentParticipants"]["Consent"]
+    assert [e for e in record["Events"] if e["Source"] == "pre_meeting"] == []
+    _data(
+        probe.call(
+            deployment,
+            users["admin"],
+            SET_USER_NAMES,
+            {
+                "input": {
+                    "username": users["ana"].username,
+                    "displayName": names["ana_display"],
+                    "shortNames": [names["ana_short"]],
+                }
+            },
+        ),
+        "setUserAccountNames",
+    )
+
+    # A name two listed people go by (Bo's and Cy's, both confirmed) matches nobody.
     record = backend(LIST_PRESENT, {"input": {"CallId": meeting, "Participants": [names["shared"]]}})
     record = record["setMeetingConsentParticipants"]["Consent"]
     assert [e for e in record["Events"] if e["Source"] == "pre_meeting"] == []
@@ -325,3 +397,20 @@ def test_attendees_are_matched_by_their_accounts_names(deployment, users, names,
     assert events[bo_shown]["PreMeeting"]["MatchedNameSource"] == "short_name"
     assert "@" not in json.dumps(record["Events"]), "no address is copied into the meeting record"
     assert record["CaptureAllowed"] is True, "everyone present is covered"
+
+    # A name Ana adds herself waits for confirmation; the ones she kept stay confirmed.
+    mine = _data(
+        probe.call(
+            deployment,
+            users["ana"],
+            UPDATE_MY_NAMES,
+            {
+                "input": {
+                    "DisplayName": names["ana_display"],
+                    "ShortNames": [names["ana_short"], names["ana_added"]],
+                }
+            },
+        ),
+        "updateMyAccountNames",
+    )
+    assert mine["UnconfirmedNames"] == [names["ana_added"]]

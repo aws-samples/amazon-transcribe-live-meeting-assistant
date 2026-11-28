@@ -234,8 +234,13 @@ def _clean_names(payload):
         raise ValidationError(str(exc)) from exc
 
 
-def _save_names(email, sub, names, updated_by):
-    """Keep an account's names (a _clean_names answer) under its address."""
+def _save_names(email, sub, names, updated_by, confirmed=False, account_name=None):
+    """Keep an account's names (a _clean_names answer) under its address.
+
+    ``confirmed`` when an Admin keeps them: the names, and the user pool's
+    ``name`` passed as ``account_name``, then count when attendees are matched
+    to consent given in advance (lma_consent.account_names).
+    """
     module = _names_module()
     if not EVENT_SOURCING_TABLE:
         raise ValidationError("Account names are not available on this deployment")
@@ -249,16 +254,30 @@ def _save_names(email, sub, names, updated_by):
             subject=sub,
             updated_by=updated_by or "LMA",
             now=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            confirmed=confirmed,
+            account_name=account_name,
         )
     except (module.InvalidNames, module.NamesChanged) as exc:
         raise ValidationError(str(exc)) from exc
 
 
 def _with_names(user, profile, sub):
-    """The GraphQL `User` with the names kept for it, when they were kept for this account."""
+    """The GraphQL `User` with the names kept for it, when they were kept for this account.
+
+    ``unconfirmedNames`` are the account's names no Admin has set or
+    confirmed. The user pool's ``name`` is answered only when it is a valid
+    display name.
+    """
     mine = profile if profile and profile.get("Subject") == sub else {}
     user["displayName"] = mine.get("DisplayName") or None
     user["shortNames"] = list(mine.get("ShortNames") or [])
+    try:
+        module = _names_module()
+    except ValidationError:
+        return user
+    user["accountName"] = module.pool_name(user.get("accountName")) or None
+    every = module.account_names(profile, {"sub": sub, "name": user["accountName"]}) or {}
+    user["unconfirmedNames"] = list(every.get("unconfirmed") or [])
     return user
 
 
@@ -470,7 +489,15 @@ def create_user(event, args):
         return user
     sub = _attr(resp, "sub") or ""
     try:
-        profile = _save_names(email, sub, names, _get_caller_identity(event)["username"])
+        # An Admin names the account: the names count in meetings at once.
+        profile = _save_names(
+            email,
+            sub,
+            names,
+            _get_caller_identity(event)["username"],
+            confirmed=True,
+            account_name=_attr(resp, "name"),
+        )
     except (ValidationError, ClientError, BotoCoreError) as exc:
         logger.warning("The new user's names could not be kept", exc_info=True)
         raise ValidationError(
@@ -481,7 +508,12 @@ def create_user(event, args):
 
 
 def set_user_account_names(event, args):
-    """An Admin sets the display name and short names of any account."""
+    """An Admin sets the display name and short names of any account.
+
+    The names, and the account's user pool ``name``, are then confirmed: they
+    count when attendees are matched to consent given in advance. The User
+    Management page's Confirm names sends the account's names as they are.
+    """
     caller = _get_caller_identity(event)
     payload = args.get("input") or {}
     username = (payload.get("username") or "").strip()
@@ -496,8 +528,10 @@ def set_user_account_names(event, args):
     if not email:
         raise ValidationError("This user has no email address, which the names are kept with")
     sub = _attr(resp, "sub") or ""
-    profile = _save_names(email, sub, names, caller["username"])
-    logger.info("An Admin changed the names of %s", username)
+    profile = _save_names(
+        email, sub, names, caller["username"], confirmed=True, account_name=_attr(resp, "name")
+    )
+    logger.info("An Admin set and confirmed the names of %s", username)
     return _with_names(_format_cognito_user(resp), profile, sub)
 
 
@@ -570,7 +604,7 @@ def delete_user(event, args):
             "Cannot delete the last remaining Admin user. Create another Admin first."
         )
 
-    sub, email = _sub_and_email_of(username)
+    sub, email, readable = _sub_and_email_of(username)
     logger.info("Deleting user %s (role=%s)", username, target_role)
     try:
         cognito.admin_delete_user(UserPoolId=USER_POOL_ID, Username=username)
@@ -578,14 +612,28 @@ def delete_user(event, args):
         raise ValidationError(f"User {username} not found") from exc
 
     _delete_notification_preferences(username)
+    if not readable:
+        # Consents and names are kept under the address, for the account's sub;
+        # without them nothing of the account's can be withdrawn or removed.
+        logger.warning("A user was deleted whose sub and email could not be read first")
+        raise ValidationError(f"{CONSENTS_NOT_PROCESSED} ({NOT_READ_FIRST}); {CONSENTS_RETRY}")
     _delete_last_sign_in(sub)
     _delete_account_names(email, sub)
     if not erase_consents:
-        _withdraw_advance_consents(email, sub)
+        if not _withdraw_advance_consents(email, sub):
+            raise ValidationError(f"{CONSENTS_NOT_PROCESSED}; {CONSENTS_RETRY}")
         return {"username": username, "success": True}
     erased = _erase_advance_consents(email, sub, caller["username"])
     return {"username": username, "success": True, "consentRecordsDeleted": erased}
 
+
+#: What deleteUser answers when the account is deleted but its consents given in
+#: advance could not be withdrawn or erased.
+CONSENTS_NOT_PROCESSED = (
+    "The user's account was deleted, but their consent records could not be processed"
+)
+CONSENTS_RETRY = "withdraw or erase them on My consents › All consents (admin)"
+NOT_READ_FIRST = "the account could not be read before it was deleted"
 
 #: The most erasures one account deletion runs, each removing up to MAX_ERASED consents.
 MAX_ERASURE_ROUNDS = 5
@@ -653,16 +701,25 @@ def _erase_advance_consents(email, sub, erased_by):
 
 
 def _sub_and_email_of(username):
-    """The user's Cognito sub and email address, read before the user is deleted.
+    """The user's Cognito sub and email address, read before the user is deleted,
+    and whether they were read.
 
-    Each is "" when it cannot be read.
+    Read twice before giving up. A missing user answers ("", "", True): the
+    delete itself reports it.
     """
-    try:
-        user = cognito.admin_get_user(UserPoolId=USER_POOL_ID, Username=username)
-    except (ClientError, BotoCoreError):
-        # A missing user is reported by the delete itself.
-        return "", ""
-    return _attr(user, "sub") or "", (_attr(user, "email") or "").strip()
+    for attempt in range(2):
+        try:
+            user = cognito.admin_get_user(UserPoolId=USER_POOL_ID, Username=username)
+        except cognito.exceptions.UserNotFoundException:
+            return "", "", True
+        except (ClientError, BotoCoreError):
+            if attempt:
+                logger.warning("Could not read a user before deleting them", exc_info=True)
+                return "", "", False
+            time.sleep(0.2)
+            continue
+        return _attr(user, "sub") or "", (_attr(user, "email") or "").strip(), True
+    return "", "", False
 
 
 def _consents_in_force(table, partition, now):
@@ -685,7 +742,7 @@ def _consents_in_force(table, partition, now):
 
 
 def _withdraw_advance_consents(email, sub):
-    """Withdraw the consents a deleted user gave in advance. Best effort: the user is gone.
+    """Withdraw the consents a deleted user gave in advance; whether that was done.
 
     Consents are kept under the account's email address (PK pmc#<address>, see
     advance_consent_resolver); only those the deleted account gave (its sub)
@@ -694,7 +751,7 @@ def _withdraw_advance_consents(email, sub):
     withdrawn ones do.
     """
     if not EVENT_SOURCING_TABLE or not email or not sub:
-        return
+        return True
     table = boto3.resource("dynamodb").Table(EVENT_SOURCING_TABLE)
     moment = time.time()
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(moment))
@@ -719,6 +776,8 @@ def _withdraw_advance_consents(email, sub):
         logger.warning(
             "Could not withdraw the consents given in advance by a deleted user", exc_info=True
         )
+        return False
+    return True
 
 
 def _delete_account_names(email, sub):
@@ -1269,11 +1328,13 @@ def _create_participant_account(email, client_metadata=None):
     return "created"
 
 
-def _name_new_participant(email, name, created_by):
+def _name_new_participant(email, name, created_by, confirmed=False):
     """Give a new Participant account the name its list entry gives it. Best effort.
 
     The account then goes by that name in every meeting that lists its address,
-    not only this one. A name that is not a valid display name is not kept.
+    not only this one. A name that is not a valid display name is not kept. It
+    is confirmed (``confirmed``) only when an Admin creates the account; the
+    list entry's name counts in that meeting either way.
     """
     if not name or not EVENT_SOURCING_TABLE:
         return
@@ -1281,7 +1342,7 @@ def _name_new_participant(email, name, created_by):
         names = _clean_names({"displayName": name})
         sub = _attr(cognito.admin_get_user(UserPoolId=USER_POOL_ID, Username=email), "sub") or ""
         if names and sub:
-            _save_names(email, sub, names, created_by)
+            _save_names(email, sub, names, created_by, confirmed=confirmed)
     except Exception:  # pylint: disable=broad-except
         # The account was created and invited; only its name is missing.
         logger.warning("Could not keep a new participant account's name", exc_info=True)
@@ -1366,7 +1427,12 @@ def create_participant_accounts(event, args):
             logger.warning("Could not create a participant account: %s", exc)
             outcome = "failed"
         if outcome == "created":
-            _name_new_participant(email, listed_names.get(email.casefold()), caller["username"])
+            _name_new_participant(
+                email,
+                listed_names.get(email.casefold()),
+                caller["username"],
+                confirmed=caller["is_admin"],
+            )
         if outcome != "created" and limited:
             _release_daily_slot(caller["username"], now)
         results.append(
@@ -1516,7 +1582,7 @@ def _search(module, text, typed, limit):
         names = module.account_names(
             profiles.get(email), {"sub": _attr(record, "sub"), "name": _attr(record, "name")}
         )
-        candidates = [email, _attr(record, "name") or ""]
+        candidates = [email, module.pool_name(_attr(record, "name"))]
         candidates += [names["display_name"]] + names["short_names"] if names else []
         if any(module.normalize_name(c).startswith(text) for c in candidates):
             results.append({"name": (names or {}).get("display_name") or None, "email": email})

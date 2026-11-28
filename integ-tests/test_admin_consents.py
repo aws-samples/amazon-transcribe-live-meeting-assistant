@@ -27,12 +27,15 @@ every meeting on the deployment; Ana also sets a display name. Then:
     a minute. Skipped otherwise.
 ``test_an_admin_erasure_removes_the_items_and_keeps_an_audit_entry``
     Ana's consent records are deleted: no consent item is left under her
-    address and the audit entry names the consents without their text.
+    address, nor her names in meetings, and the audit entry holds the counts
+    and a salted hash of her address, never the address, the consent ids or
+    their text, with an expiry.
 ``test_deleting_a_user_withdraws_or_erases_their_consents``
     Bo is deleted without the option: his consent is kept, withdrawn
     (``account_deleted``). Cy is deleted with it: his consent items are gone
-    and an audit entry is kept. An account created again with Bo's address
-    sees none of the earlier account's consents.
+    and an audit entry is kept, found by the hash of his address. An account
+    created again with Bo's address sees none of the earlier account's
+    consents.
 
 Teardown deletes the users, every item under their addresses, the audit
 entries this run wrote, and the meeting's record and list row. Skipped where
@@ -42,7 +45,9 @@ graphql-core (requirements.txt).
 
 from __future__ import annotations
 
+import hashlib
 import json
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -129,6 +134,17 @@ def _audit(ddb, table: str, audit_id: str) -> dict | None:
         if item.get("AuditId", {}).get("S") == audit_id:
             return {k: TypeDeserializer().deserialize(v) for k, v in item.items()}
     return None
+
+
+def _hash_matches(audit: dict, email: str) -> bool:
+    """Whether an audit entry's address hash is of ``email`` (lma_consent.administration.address_hash)."""
+    method, _, rounds = str(audit.get("EmailHashMethod") or "").partition(":")
+    if method != "pbkdf2-sha256" or not audit.get("EmailHashSalt"):
+        return False
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", email.strip().casefold().encode(), bytes.fromhex(audit["EmailHashSalt"]), int(rounds)
+    )
+    return digest.hex() == audit.get("EmailHash")
 
 
 def _delete_partition(ddb, table: str, pk: str) -> None:
@@ -369,8 +385,20 @@ def test_an_admin_erasure_removes_the_items_and_keeps_an_audit_entry(deployment,
     assert _stored(ddb, table, ana.username) == []
     audit = _audit(ddb, table, answer["AuditId"])
     assert audit and audit["ErasedBy"] == admin.username and int(audit["Count"]) == len(before)
-    assert audit["Email"] == ana.username.casefold() and set(audit["ConsentIds"]) == before
+    kept = json.dumps(audit, default=str)
+    assert ana.username.casefold() not in kept.casefold() and "Email" not in audit
+    assert not any(consent_id in kept for consent_id in before), "no consent id is kept in the audit entry"
+    assert _hash_matches(audit, ana.username) and not _hash_matches(audit, admin.username)
+    assert time.time() < int(audit["ExpiresAfter"]) < time.time() + 4 * 366 * 86400
     assert not {"NoticeText", "NoticeHash", "Scope"} & set(audit), "the audit entry keeps no consent content"
+    # Her names in meetings went with the records.
+    assert audit["NamesRemoved"] is True
+    names = ddb.get_item(
+        TableName=table,
+        Key={"PK": {"S": f"pmc#{ana.username.casefold()}"}, "SK": {"S": "account-names"}},
+        ConsistentRead=True,
+    )
+    assert "Item" not in names
 
 
 def test_deleting_a_user_withdraws_or_erases_their_consents(deployment, run, stamp) -> None:
@@ -396,7 +424,7 @@ def test_deleting_a_user_withdraws_or_erases_their_consents(deployment, run, sta
             ExpressionAttributeValues={":pk": {"S": f"cnsaudit#{month}"}},
             ConsistentRead=True,
         ).get("Items", [])
-        if i.get("Email", {}).get("S") == cy.username.casefold()
+        if _hash_matches({k: v.get("S") for k, v in i.items() if "S" in v}, cy.username)
     ]
     assert audits and audits[-1]["Reason"]["S"] == "account_deleted"
     run["audits"] += [a["AuditId"]["S"] for a in audits]

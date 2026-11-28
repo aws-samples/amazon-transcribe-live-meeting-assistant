@@ -7,7 +7,9 @@ Unticked, the consents the account gave in advance are withdrawn and kept, as
 before. Ticked, they are erased by lma_consent.administration.erase: only those
 that account gave (its sub), with the withdrawal passed to the meetings in
 progress that counted them, and a failure is reported as such, since the
-account is already gone.
+account is already gone. An account whose sub and address cannot be read
+before it is deleted is reported the same way: its consents were not
+processed.
 """
 
 from __future__ import annotations
@@ -37,7 +39,12 @@ def calls_fixture(aws, monkeypatch):
         return {"Deleted": 3, "Withdrawn": 1, "ConsentIds": ["c1", "c2", "c3"], "AuditId": "a1"}
 
     monkeypatch.setattr(administration, "erase", erase)
-    monkeypatch.setattr(index, "_withdraw_advance_consents", lambda *a: calls["withdraw"].append(a))
+
+    def withdraw(*args):
+        calls["withdraw"].append(args)
+        return True
+
+    monkeypatch.setattr(index, "_withdraw_advance_consents", withdraw)
     monkeypatch.setattr(index, "MEETING_CONSENT_FUNCTION", "meeting-consent")
 
     class Lambda:
@@ -146,3 +153,31 @@ def test_a_round_that_fails_after_one_that_erased_says_how_many_were_erased(
     monkeypatch.setattr(administration, "erase", erase)
     with pytest.raises(Exception, match=r"could not all be erased \(2 were erased first\)"):
         delete(deleteConsentRecords=True)
+
+
+@pytest.mark.parametrize("erase", [False, True])
+def test_an_account_that_cannot_be_read_first_is_not_reported_as_a_plain_success(
+    aws, calls, monkeypatch, erase
+) -> None:
+    reads = []
+    real = aws.cognito.admin_get_user
+
+    def flaky(**kwargs):
+        reads.append(kwargs["Username"])
+        if kwargs["Username"] == USER:
+            raise ClientError({"Error": {"Code": "TooManyRequestsException"}}, "AdminGetUser")
+        return real(**kwargs)
+
+    monkeypatch.setattr(aws.cognito, "admin_get_user", flaky)
+    monkeypatch.setattr(index.time, "sleep", lambda _s: None)
+    with pytest.raises(Exception, match="account was deleted, but their consent records could"):
+        delete(deleteConsentRecords=erase)
+    assert USER not in aws.cognito.users
+    assert reads.count(USER) == 2
+    assert calls["erase"] == [] and calls["withdraw"] == []
+
+
+def test_a_withdrawal_that_fails_is_not_reported_as_a_plain_success(calls, monkeypatch) -> None:
+    monkeypatch.setattr(index, "_withdraw_advance_consents", lambda *a: False)
+    with pytest.raises(Exception, match="My consents › All consents"):
+        delete()

@@ -61,6 +61,7 @@ def test_the_user_pool_name_is_given_as_the_accounts_name(aws) -> None:
         "DisplayName": None,
         "ShortNames": [],
         "AccountName": "Ana S.",
+        "UnconfirmedNames": ["Ana S."],
         "UpdatedAt": None,
     }
 

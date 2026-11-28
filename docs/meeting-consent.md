@@ -1436,6 +1436,9 @@ consents (`PK = pmc#<address>`, `SK = account-names`):
 |---|---|
 | `Email`, `Subject` | The account's address in lower case and its Cognito sub; the names count only while that account holds the address |
 | `DisplayName`, `ShortNames` | The names, as described in [The match is by display name](#the-match-is-by-display-name) |
+| `ConfirmedNames` | Those of the names an Admin set or confirmed, as they are compared (trimmed, case-folded, spacing collapsed); only these count in a match |
+| `ConfirmedAccountName` | The user pool's `name` attribute as an Admin confirmed it, compared the same way; the attribute counts in a match only while it is still that value |
+| `ConfirmedBy`, `ConfirmedAt` | The Admin who last confirmed names, and when |
 | `UpdatedAt`, `UpdatedBy` | When they were last changed, and the username that changed them (the person or an Admin) |
 
 Each name of at least three characters also has a search entry for the
@@ -1444,6 +1447,12 @@ holding the name, the address and the display name, written and removed with
 the names. The names are not part of any meeting: a meeting's record keeps only
 which kind of name matched (`MatchedNameSource`), never the name's owner's
 address.
+
+A request to be added to a meeting's participant list is kept under the meeting
+(`PK = pmr#c#<CallId>` or `pmr#vp#<id>`, `SK = <address>`) for 30 days, with a
+pointer to it under the person's address (`PK = pmc#<address>`, `SK` the
+request's own key) that expires with it, so deleting everything kept for the
+person finds it.
 
 ### Withdrawing
 
@@ -1551,23 +1560,23 @@ consents given in advance are not looked up for them.
 
 A meeting platform shows each attendee by a display name, so that is what LMA
 matches against the participant list. Each listed person goes by up to three
-kinds of name, all of which count:
+kinds of name:
 
-| Name | Where it comes from | `MatchedNameSource` |
-|---|---|---|
-| The list entry's name | The `Name` of a `Name <email>` entry on the meeting's participant list, typed by the organizer or added with the list editor's account search | `list` |
-| The account's display name | **Your names in meetings** on My consents, or an Admin in User Management. When the account has none, the user pool's standard `name` attribute, when set | `display_name` |
-| The account's short names | Up to five other names the person shows in meetings ("Bob" for "Robert Chen"), set in the same places | `short_name` |
+| Name | Where it comes from | When it counts | `MatchedNameSource` |
+|---|---|---|---|
+| The list entry's name | The `Name` of a `Name <email>` entry on the meeting's participant list, typed by the organizer or added with the list editor's account search | Always, in that meeting | `list` |
+| The account's display name | **Your names in meetings** on My consents, or an Admin in User Management. When the account has none, the user pool's standard `name` attribute, when set | Once an Admin has set or confirmed it | `display_name` |
+| The account's short names | Up to five other names the person shows in meetings ("Bob" for "Robert Chen"), set in the same places | Once an Admin has set or confirmed it | `short_name` |
 
-The account's names apply in every meeting whose participant list has the
-account's address, so a list entry with no name, `ana@example.com` alone, can
-still match. A name typed on a meeting's list counts for that meeting in
+The account's confirmed names apply in every meeting whose participant list
+has the account's address, so a list entry with no name, `ana@example.com`
+alone, can still match. A name typed on a meeting's list counts for that meeting in
 addition to the account's names, and the record says it was the list's name
 when the attendee showed that one.
 
-The same safety rule applies across all of them: an attendee is matched to a
-listed person only when exactly one person on the list goes by the name the
-attendee shows (in any of the three ways), only one attendee shows it, and no
+The same safety rule applies across all the names that count: an attendee is
+matched to a listed person only when exactly one person on the list goes by the
+name the attendee shows (in any of the three ways), only one attendee shows it, and no
 other attendee present, or already on the meeting's consent record from an
 earlier listing, shows another of that person's names. When two people
 on the list go by "Sam", nobody showing "Sam" is matched, and both are asked in
@@ -1579,13 +1588,26 @@ sub, and they count only while the account that set them still holds that
 address. Deleting the account in User Management deletes its names. Each name
 is trimmed; control characters, `<` and `>` are refused; a display name is at
 most 100 characters, each short name at most 50; a name repeated, ignoring case
-and spacing, is kept once.
+and spacing, is kept once. The user pool's `name` attribute is read under the
+same rules, and one that breaks them is neither shown nor used. The web app's
+app clients do not let a signed-in user change their own `name` attribute:
+it is set by an Admin, in the user pool.
 
-**Who sets them.** Each person sets their own on My consents, whatever their
-role. An Admin sets them for any user in User Management, when creating the
-user or later with **Edit names**. A Participant account created from a
-meeting's list (**Create accounts for participants without one**) goes by the
-name its list entry gives it.
+**Who sets them, and who confirms them.** Each person sets their own on My
+consents, whatever their role; the names they add help others find them in the
+participant list's account search at once, and wait for an Admin to confirm
+them before they count in a match. An Admin sets names for any user in User
+Management, when creating the user or later with **Edit names**, and names an
+Admin saves are confirmed at once, as is the account's user pool `name` at that
+moment. **Confirm names** (one user selected, shown when some of their names
+are not confirmed) confirms the user's names as they are; the **Names in
+meetings** column lists the names not confirmed yet, and My consents shows the
+person which of theirs are waiting. A person changing their names keeps the
+confirmation of each name they kept unchanged; a name they add or change, or
+drop and add back, waits again. A Participant account created from a meeting's
+list (**Create accounts for participants without one**) goes by the name its
+list entry gives it, which is confirmed when an Admin creates the account and
+otherwise counts as the list entry's name in that meeting.
 
 **It is the weak link that remains.** Someone showing a listed person's name in
 the meeting would be counted under that person's consent. The record says so
@@ -1595,14 +1617,19 @@ anyone, including the person whose name is shown, can object at any time. A
 short name that many people use ("Sam") makes a match less likely, not more:
 the safety rule refuses a name two listed people go by.
 
-**Names a person sets for themselves count.** A display name or short name
-the account holder sets on My consents counts for matching exactly as one an
-Admin sets, without the organizer or an Admin confirming it, and so does the
-user pool's `name` attribute. This is deliberate: the names only ever tie an
-attendee to that account's own consents, and only in meetings whose list the
-organizer put the account's address on. The account holder could equally
-show any name in the meeting itself. A name that collides with another listed
-person's name, from any source, matches nobody.
+**Names count once someone other than the account holder vouched for them.**
+A name counts for matching when the meeting's organizer typed it on that
+meeting's list, or when an Admin set or confirmed it for the account; a name
+the account holder set alone helps others find them and does not count until
+an Admin confirms it, and the user pool's `name` attribute counts only while it
+is the value an Admin confirmed. Every name that counts is then one set by
+someone responsible for the meeting's list or for the deployment. A name that collides with another listed person's
+counted name matches nobody.
+
+After an update that brings confirmations in, names kept earlier are not
+confirmed: until an Admin confirms them (**Confirm names**, or **Edit names**
+and **Save**), an attendee is matched only by the names the meeting's list
+gives, and the others are asked in the meeting as usual.
 
 **When the names cannot be read.** If the user pool or the names cannot be
 read while the Virtual Participant lists who is present, that listing counts
@@ -1659,15 +1686,33 @@ dialog that names what is deleted and has to be acknowledged. A consent still in
 force is withdrawn first, so the meetings in progress that counted it stop
 capture as above; then the consent items are removed, and cannot be restored.
 An audit entry is written in the meetings table (`PK = cnsaudit#<YYYY-MM>`)
-before anything is removed, with who deleted them, when, the address, the
-consent ids, how many there were and how many were withdrawn first, and nothing
-of their content: not the text, the scope or the dates. Its `Status` is
-`pending` until every item is removed, then `complete`, so an erasure that
-stops part way is still on record. Audit entries are not removed by the
-table's time to live. Deleting a user in User Management with **Also
+before anything is removed, with who deleted them, when and why, how many there
+were and how many were withdrawn first, whether every record for the person was
+asked for (`Extent` `person`) or only some (`selected`), and, for the person, a
+salted hash of their address (`EmailHash`, PBKDF2-HMAC-SHA256 with the random
+`EmailHashSalt` of that entry and the iteration count in `EmailHashMethod`), so
+an auditor can check whether a given address was erased without the entry
+holding the address. It holds nothing of the consents: not the address, the
+consent ids, the text, the scope or the dates. Its `Status` is `pending` until
+every item is removed, then `complete`, so an erasure that stops part way is
+still on record. The entry expires with the meeting records' retention
+(`MeetingRecordExpirationInDays` after the erasure, by the table's time to
+live).
+
+**Delete all for this person** (and deleting a user with the records ticked)
+also removes the names the person's account goes by in meetings, with their
+search entries (only those kept for the deleted account, for a deletion), and
+their requests to be added to meetings' participant lists, including one kept
+on a Virtual Participant's row; the audit entry records `NamesRemoved` and
+`RequestsRemoved`. A request made before an update that brings this in has no
+pointer under the address and expires after its 30 days. Deleting a user in User Management with **Also
 permanently delete their consent records** ticked does the same for the
 consents that account gave, after the account is deleted, with the audit
-entry's reason `account_deleted`.
+entry's reason `account_deleted`. When the account's sub and address cannot be
+read before it is deleted, or its consents cannot be withdrawn or erased
+afterwards, the deletion reports that the account was deleted but its consent
+records could not be processed, to be withdrawn or erased on the **All
+consents** view.
 
 One deletion removes at most 1,000 consent records. **Delete all for this
 person** for an address with more removes the newest 1,000; its audit entry's

@@ -20,7 +20,17 @@ meeting that lists the account's address:
 
 Each name is trimmed; control characters, ``<`` and ``>`` are refused; a name
 repeated, compared ignoring case and spacing as attendees are matched, is kept
-once. The names are kept with the account's consents given in advance, under
+once. The user pool's ``name`` is read under the same rules: one that breaks
+them is not used.
+
+Every name helps others find the account, but only a *confirmed* name counts
+when attendees are matched to consent given in advance: one an Admin set or
+confirmed (``ConfirmedNames``, the names as they are compared, and
+``ConfirmedAccountName`` for the user pool's ``name``). Names an Admin keeps
+are confirmed as they are kept; a person changing their own names keeps the
+confirmation of each name they kept and none for a name they added. The name
+a meeting's participant list gives a person counts in that meeting whatever
+the account's names are (see :func:`lma_consent.advance.match_listed`). The names are kept with the account's consents given in advance, under
 its email address (``PK = pmc#<address>``, ``SK = account-names``), with the
 Cognito sub of the account they belong to, so they count only while that
 account holds the address. Each name of at least :data:`MIN_SEARCH_LENGTH`
@@ -180,6 +190,18 @@ def index_entries(email: str, display_name: str, short_names: Sequence[str]) -> 
     return list(entries.values())
 
 
+def pool_name(value: Any) -> str:
+    """The user pool's ``name`` under the rules for a display name; "" when it breaks them."""
+    try:
+        return clean_name(value, MAX_DISPLAY_NAME_LENGTH, "The account's name")
+    except InvalidNames:
+        return ""
+
+
+def _mine(profile: Optional[Mapping[str, Any]], account: Mapping[str, Any]) -> Mapping[str, Any]:
+    return profile if profile and profile.get("Subject") == account.get("sub") else {}
+
+
 def account_names(
     profile: Optional[Mapping[str, Any]], account: Optional[Mapping[str, Any]]
 ) -> Optional[Dict[str, Any]]:
@@ -188,16 +210,54 @@ def account_names(
     ``account`` is the user pool's answer for the address (``sub`` and
     ``name``); ``profile`` the names kept for it, which count only when they
     were kept for that account (the same ``sub``). The display name is the
-    profile's, or the account's ``name`` when the profile has none.
+    profile's, or the account's ``name`` (:func:`pool_name`) when the profile
+    has none. Every name, confirmed or not: what a search shows and finds.
+    ``unconfirmed`` lists those of them that do not count in a match.
     """
     if not account or not account.get("sub"):
         return None
-    mine = profile if profile and profile.get("Subject") == account.get("sub") else {}
+    mine = _mine(profile, account)
     display = str(mine.get("DisplayName") or "").strip()
+    shorts = [str(s) for s in mine.get("ShortNames") or [] if isinstance(s, str)]
+    named = display or pool_name(account.get("name"))
+    confirmed = confirmed_account_names(profile, account) or {}
+    counted = {normalize_name(n) for n in [confirmed.get("display_name")] if n}
+    counted |= {normalize_name(n) for n in confirmed.get("short_names") or []}
     return {
-        "display_name": display or str(account.get("name") or "").strip(),
-        "short_names": [str(s) for s in mine.get("ShortNames") or [] if isinstance(s, str)],
+        "display_name": named,
+        "short_names": shorts,
+        "unconfirmed": [n for n in [named] + shorts if n and normalize_name(n) not in counted],
     }
+
+
+def confirmed_account_names(
+    profile: Optional[Mapping[str, Any]], account: Optional[Mapping[str, Any]]
+) -> Optional[Dict[str, Any]]:
+    """The names an account goes by that count when attendees are matched, or None.
+
+    As :func:`account_names`, but only the names an Admin set or confirmed:
+    a display name or short name whose compared form is in the profile's
+    ``ConfirmedNames``, and the user pool's ``name`` only when it is the one
+    an Admin confirmed (``ConfirmedAccountName``) and the profile has no
+    display name of its own.
+    """
+    if not account or not account.get("sub"):
+        return None
+    mine = _mine(profile, account)
+    keys = {str(k) for k in mine.get("ConfirmedNames") or [] if isinstance(k, str)}
+    display = str(mine.get("DisplayName") or "").strip()
+    if not display:
+        pooled = pool_name(account.get("name"))
+        accepted = str(mine.get("ConfirmedAccountName") or "")
+        display = pooled if pooled and normalize_name(pooled) == accepted else ""
+    elif normalize_name(display) not in keys:
+        display = ""
+    shorts = [
+        str(s)
+        for s in mine.get("ShortNames") or []
+        if isinstance(s, str) and normalize_name(s) in keys
+    ]
+    return {"display_name": display, "short_names": shorts}
 
 
 # ── reads and writes ────────────────────────────────────────────────────────
@@ -210,6 +270,12 @@ def _profile_out(item: Mapping[str, Any]) -> Dict[str, Any]:
             v.get("S") for v in (item.get("ShortNames") or {}).get("L") or [] if v.get("S")
         ],
         "Subject": (item.get("Subject") or {}).get("S") or "",
+        "ConfirmedNames": [
+            v.get("S") for v in (item.get("ConfirmedNames") or {}).get("L") or [] if v.get("S")
+        ],
+        "ConfirmedAccountName": (item.get("ConfirmedAccountName") or {}).get("S") or "",
+        "ConfirmedBy": (item.get("ConfirmedBy") or {}).get("S") or "",
+        "ConfirmedAt": (item.get("ConfirmedAt") or {}).get("S") or "",
         "UpdatedAt": (item.get("UpdatedAt") or {}).get("S") or "",
         "Version": int((item.get("Version") or {}).get("N") or 0),
     }
@@ -252,17 +318,24 @@ def save_profile(
     subject: str,
     updated_by: str,
     now: str,
+    confirmed: bool = False,
+    account_name: Any = None,
 ) -> Dict[str, Any]:
     """Keep an account's names, replacing the ones kept before, with their search entries.
 
     ``subject`` is the Cognito sub of the account that holds ``email``. Names
-    kept for another account with that address are replaced. With no name
-    left, the names and their search entries are removed. One transaction,
-    conditional on the names being as read (their ``Version``, which every
-    write increases), retried a few times.
+    kept for another account with that address are replaced. With
+    ``confirmed`` (an Admin keeps them), every name kept is confirmed, and so
+    is the user pool's ``name``, passed as ``account_name``; otherwise each
+    name keeps the confirmation it had, so a name added or changed is not
+    confirmed. With no name and no confirmation left, the names and their
+    search entries are removed. One transaction, conditional on the names
+    being as read (their ``Version``, which every write increases), retried a
+    few times.
     """
     display, shorts = clean_names(display_name, short_names)
     address = email.strip().casefold()
+    kept_keys = [normalize_name(n) for n in [display] + shorts if n]
     key = profile_key(address)
     for _attempt in range(WRITE_ATTEMPTS):
         before = client.get_item(TableName=table, Key=key, ConsistentRead=True).get("Item")
@@ -284,24 +357,49 @@ def save_profile(
                 if (entry["PK"]["S"], entry["SK"]["S"]) not in new_keys:
                     stale.append({"PK": entry["PK"], "SK": entry["SK"]})
         items: List[Dict[str, Any]] = []
-        if display or shorts:
+        if confirmed:
+            confirmed_keys = list(dict.fromkeys(kept_keys))
+            accepted = normalize_name(pool_name(account_name))
+            confirmed_by, confirmed_at = updated_by[:256], now
+        else:
+            # Only what was confirmed for this account carries over, name by name.
+            prior = old if old and old.get("Subject") == subject else {}
+            confirmed_keys = [k for k in prior.get("ConfirmedNames") or [] if k in kept_keys]
+            accepted = str(prior.get("ConfirmedAccountName") or "")
+            confirmed_by = str(prior.get("ConfirmedBy") or "")
+            confirmed_at = str(prior.get("ConfirmedAt") or "")
+        if display or shorts or accepted:
             profile = {
                 **key,
                 "Email": {"S": address},
                 "Subject": {"S": subject},
                 "DisplayName": {"S": display},
                 "ShortNames": {"L": [{"S": s} for s in shorts]},
+                "ConfirmedNames": {"L": [{"S": k} for k in confirmed_keys]},
                 "UpdatedAt": {"S": now},
                 "UpdatedBy": {"S": updated_by[:256]},
                 "Version": {"N": str((old or {}).get("Version", 0) + 1)},
             }
+            if accepted:
+                profile["ConfirmedAccountName"] = {"S": accepted}
+            if confirmed_keys or accepted:
+                profile["ConfirmedBy"] = {"S": confirmed_by or updated_by[:256]}
+                profile["ConfirmedAt"] = {"S": confirmed_at or now}
             items.append({"Put": {"TableName": table, "Item": profile, **condition}})
         elif before:
             items.append({"Delete": {"TableName": table, "Key": key, **condition}})
         items += [{"Delete": {"TableName": table, "Key": k}} for k in stale]
         items += [{"Put": {"TableName": table, "Item": e}} for e in new_entries]
+        answer = {
+            "DisplayName": display,
+            "ShortNames": shorts,
+            "Subject": subject,
+            "ConfirmedNames": confirmed_keys,
+            "ConfirmedAccountName": accepted,
+            "UpdatedAt": now,
+        }
         if not items:
-            return {"DisplayName": "", "ShortNames": [], "Subject": subject, "UpdatedAt": ""}
+            return {**answer, "UpdatedAt": ""}
         try:
             client.transact_write_items(TransactItems=items)
         except client.exceptions.TransactionCanceledException as error:
@@ -311,7 +409,7 @@ def save_profile(
                 # Cancelled for another reason (throttling, for one): not a conflict.
                 raise NamesNotSaved("the names could not be saved; try again") from error
             continue
-        return {"DisplayName": display, "ShortNames": shorts, "Subject": subject, "UpdatedAt": now}
+        return answer
     raise NamesChanged("the names were changed at the same time; read them again")
 
 

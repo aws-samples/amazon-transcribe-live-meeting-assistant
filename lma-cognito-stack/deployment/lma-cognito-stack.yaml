@@ -329,6 +329,26 @@ Resources:
         - email_verified
         - preferred_username
       RefreshTokenValidity: 30
+      # Every attribute the user pool can hold a user may update themselves, except
+      # name: an account's name is set by an Admin (user management, or the user
+      # pool itself), since it counts towards recognising the person in meetings.
+      WriteAttributes:
+        - address
+        - birthdate
+        - email
+        - family_name
+        - gender
+        - given_name
+        - locale
+        - middle_name
+        - nickname
+        - phone_number
+        - picture
+        - preferred_username
+        - profile
+        - updated_at
+        - website
+        - zoneinfo
       SupportedIdentityProviders:
         - COGNITO
       UserPoolId: !Ref UserPool

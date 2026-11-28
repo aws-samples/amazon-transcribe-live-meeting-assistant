@@ -439,7 +439,9 @@ describe('Your names in meetings', () => {
     answer(withNames({ DisplayName: 'Ana Silva', ShortNames: ['Ana'], AccountName: null }));
     renderAt('/consents');
     expect(await screen.findByText('Your names in meetings')).toBeTruthy();
-    expect(screen.getByText(/how LMA recognises you among a meeting’s attendees/)).toBeTruthy();
+    expect(
+      screen.getByText(/Names you add help others find you; an administrator confirms them before they’re used/),
+    ).toBeTruthy();
     const display = await screen.findByLabelText('Display name');
     await waitFor(() => expect(display.value).toBe('Ana Silva'));
     expect(screen.getByLabelText('Short names').value).toBe('Ana');
@@ -450,6 +452,19 @@ describe('Your names in meetings', () => {
       input: { DisplayName: 'Ana Silva', ShortNames: ['Ana', 'A. Silva'] },
     });
     expect(await screen.findByText(/Your names are saved/)).toBeTruthy();
+  });
+
+  it('lists the names that wait for an administrator to confirm them', async () => {
+    answer(withNames({ DisplayName: 'Ana Silva', ShortNames: ['Ana'], AccountName: null, UnconfirmedNames: ['Ana'] }));
+    renderAt('/consents');
+    expect(await screen.findByText('Waiting for an administrator to confirm: Ana')).toBeTruthy();
+  });
+
+  it('shows no waiting names when every name is confirmed', async () => {
+    answer(withNames({ DisplayName: 'Ana Silva', ShortNames: [], AccountName: null, UnconfirmedNames: [] }));
+    renderAt('/consents');
+    await screen.findByText('Your names in meetings');
+    expect(screen.queryByText(/Waiting for an administrator to confirm/)).toBeNull();
   });
 
   it('says the account’s own name applies when no display name is kept', async () => {

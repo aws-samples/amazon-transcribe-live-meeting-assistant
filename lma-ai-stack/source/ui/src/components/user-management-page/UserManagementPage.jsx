@@ -21,6 +21,7 @@ import {
   Modal,
   Select,
   SpaceBetween,
+  StatusIndicator,
   Table,
   TextFilter,
 } from '@cloudscape-design/components';
@@ -164,6 +165,30 @@ NamesFields.propTypes = {
   accountName: PropTypes.string,
 };
 
+/** Whether some of a user's names in meetings wait for an Admin to confirm them. */
+export const hasUnconfirmedNames = (item) => (item?.unconfirmedNames || []).length > 0;
+
+/** The Names in meetings cell: the names, and whether some are not confirmed yet. */
+export const NamesCell = ({ item }) => {
+  const text = namesSummary(item.displayName, item.shortNames, item.accountName);
+  if (!hasUnconfirmedNames(item)) return text;
+  return (
+    <SpaceBetween direction="horizontal" size="xs">
+      <span>{text}</span>
+      <StatusIndicator type="pending">Not confirmed: {item.unconfirmedNames.join(', ')}</StatusIndicator>
+    </SpaceBetween>
+  );
+};
+
+NamesCell.propTypes = {
+  item: PropTypes.shape({
+    displayName: PropTypes.string,
+    shortNames: PropTypes.arrayOf(PropTypes.string),
+    accountName: PropTypes.string,
+    unconfirmedNames: PropTypes.arrayOf(PropTypes.string),
+  }).isRequired,
+};
+
 const columnDefinitions = (lastSignInAvailable) => [
   {
     id: 'email',
@@ -175,7 +200,7 @@ const columnDefinitions = (lastSignInAvailable) => [
   {
     id: 'names',
     header: 'Names in meetings',
-    cell: (item) => namesSummary(item.displayName, item.shortNames, item.accountName),
+    cell: (item) => <NamesCell item={item} />,
   },
   {
     id: 'role',
@@ -451,6 +476,35 @@ const UserManagementPage = () => {
     }
   };
 
+  // Sends the user's names as they are: names an Admin saves are confirmed.
+  const handleConfirmNames = async () => {
+    if (!namesTarget) return;
+    setNamesBusy(true);
+    setError(null);
+    try {
+      await client.graphql({
+        query: setUserAccountNames,
+        variables: {
+          input: {
+            username: namesTarget.username,
+            displayName: namesTarget.displayName || '',
+            shortNames: namesTarget.shortNames || [],
+          },
+        },
+      });
+      setSuccess(
+        `The names in meetings of ${namesTarget.email || namesTarget.username} are confirmed. ` +
+          'They are used to recognise the person in meetings from now on.',
+      );
+      await fetchUsers();
+    } catch (err) {
+      logger.error('confirming the names failed', err);
+      setError(formatError(err));
+    } finally {
+      setNamesBusy(false);
+    }
+  };
+
   const handleOpenDelete = () => {
     setDeleteErr(null);
     setDeleteConsents(false);
@@ -533,6 +587,16 @@ const UserManagementPage = () => {
                   onClick={handleOpenNames}
                 >
                   Edit names
+                </Button>
+                <Button
+                  disabled={!namesTarget || !hasUnconfirmedNames(namesTarget)}
+                  disabledReason={
+                    namesTarget ? 'Every name of this user is confirmed' : 'Select one user with names to confirm'
+                  }
+                  onClick={handleConfirmNames}
+                  loading={namesBusy && !namesOpen}
+                >
+                  Confirm names
                 </Button>
                 <Button disabled={selected.length === 0} onClick={handleOpenDelete}>
                   Delete
@@ -722,8 +786,9 @@ const UserManagementPage = () => {
           {namesErr && <Alert type="error">{namesErr}</Alert>}
           <Box variant="p">
             The names <strong>{namesTarget?.email || namesTarget?.username}</strong> goes by in meetings. LMA matches a
-            meeting&apos;s attendees to its participant list by them, for consent given in advance. The person can also
-            change them on their My consents page.
+            meeting&apos;s attendees to its participant list by them, for consent given in advance. Names you save here
+            are confirmed and used for that at once. The person can also change them on their My consents page; a name
+            they add or change waits for an administrator to confirm it.
           </Box>
           <NamesFields
             displayName={namesDisplay}
