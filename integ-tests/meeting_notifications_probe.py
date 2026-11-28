@@ -32,8 +32,8 @@ a publish reaches both. A second synthetic meeting, owned by the test user and
 with no notifications, is used the same way, and first, where Playwright and
 its Chromium are installed, in the web UI: with the meeting list open a publish
 raises the top navigation's count, and with the meeting's page then opened by a
-change of route (no reload), the meeting's first notification opens its
-Notifications drawer.
+change of route (no reload), the meeting's first notification adds its
+Notifications drawer, marked on its trigger, without opening it.
 
 Every call names one of those meetings; it touches no other, and whatever is
 left is removed by its CallId at the end. The result is a dict of observations.

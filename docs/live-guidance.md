@@ -230,7 +230,7 @@ sources say; names up to three sources, each a link where the source has one
 S3 data source), with where it was found (Documents, Past meetings, Web, or the
 MCP server's name); and gives the confidence. It has a **Copy** button that
 copies the finding and its sources. It is a guidance item like the others: in
-the Notifications drawer, for the meeting's owner, the users it is shared with
+the Live panel, for the meeting's owner, the users it is shared with
 and Admins only, never posted to the meeting chat and never spoken.
 
 ### Where it looks
