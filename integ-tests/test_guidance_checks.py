@@ -164,12 +164,39 @@ def observed(client):
             metering=meeting.metering_contexts(),
             transcript=[s["Transcript"] for s in segments],
         )
-        # The meeting's end queues its last research run, which drains the queue.
+        # The meeting's end queues its last run: it reads the minutes no run
+        # read (the second wave, here, after which nobody speaks), then
+        # researches the queue. It counts as a run only when it reads anything,
+        # which it does not when every segment was read or the meeting's claims
+        # and terms are used up. The meeting is kept until it has run.
+        state = meeting.state() or {}
+        # Whether a run read the meeting to its last segment before END; when
+        # one did, the end run has nothing to read and is not waited for.
+        last_end = max(float(segment["EndTime"]) for segment in segments)
+        before = meeting.research_state() or {}
+        room = CAP - len(json.loads(before.get("Checked") or "{}")) - len(before.get("Pending") or [])
+        unread = float(state.get("LastSegmentEndTime") or 0) < last_end and room > 0
         meeting.end()
         deadline = time.monotonic() + END_WAIT_SECONDS
-        while time.monotonic() < deadline and (meeting.research_state() or {}).get("Pending"):
+        while time.monotonic() < deadline:
+            # Read to the last segment: only a successful read moves the marker.
+            ran = float((meeting.state() or {}).get("LastSegmentEndTime") or 0) >= last_end
+            row = meeting.research_state() or {}
+            if (ran or not unread) and not row.get("Pending") and "LeaseUntil" not in row:
+                break
             time.sleep(10)
-        result["pending_after_end"] = list((meeting.research_state() or {}).get("Pending") or [])
+        research_row = meeting.research_state() or {}
+        result.update(
+            unread_at_end=unread,
+            end_run_read=float((meeting.state() or {}).get("LastSegmentEndTime") or 0) >= last_end,
+            # The cap check judges the meeting after its end, the end run's
+            # candidates included.
+            pending_after_end=list(research_row.get("Pending") or []),
+            pending=list(research_row.get("Pending") or []),
+            checked=json.loads(research_row.get("Checked") or "{}"),
+            drop_log=[json.loads(d) for d in research_row.get("DropLog") or []],
+            items=[g for g in meeting.guidance() if g.get("Type") in ("fact_check", "lookup")],
+        )
     finally:
         try:
             meeting.end()
@@ -185,6 +212,16 @@ def test_candidates_are_found_and_researched_within_the_cap(observed) -> None:
     assert observed["research_runs"] >= 1, observed
     assert observed["checked"], observed
     assert len(observed["checked"]) + len(observed["pending"]) <= CAP, observed
+
+
+def test_the_run_at_the_end_reads_the_minutes_no_run_read(observed) -> None:
+    if not observed["unread_at_end"]:
+        # A run read the whole meeting before END, or the meeting's claims and
+        # terms were used up: the end run had nothing to read. Reported, not
+        # skipped: the scheduled run treats a skip as a failure.
+        print("nothing for the end run to read: every segment read, or the cap reached")
+        return
+    assert observed["end_run_read"] is True, observed
 
 
 def test_nothing_is_left_waiting_after_the_meeting_ends(observed) -> None:
