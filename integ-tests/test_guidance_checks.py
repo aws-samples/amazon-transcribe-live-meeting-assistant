@@ -170,7 +170,6 @@ def observed(client):
         # which it does not when every segment was read or the meeting's claims
         # and terms are used up. The meeting is kept until it has run.
         state = meeting.state() or {}
-        runs_before = int(state.get("RunCount") or 0)
         # Whether a run read the meeting to its last segment before END; when
         # one did, the end run has nothing to read and is not waited for.
         last_end = max(float(segment["EndTime"]) for segment in segments)
@@ -180,7 +179,8 @@ def observed(client):
         meeting.end()
         deadline = time.monotonic() + END_WAIT_SECONDS
         while time.monotonic() < deadline:
-            ran = int((meeting.state() or {}).get("RunCount") or 0) > runs_before
+            # Read to the last segment: only a successful read moves the marker.
+            ran = float((meeting.state() or {}).get("LastSegmentEndTime") or 0) >= last_end
             row = meeting.research_state() or {}
             if (ran or not unread) and not row.get("Pending") and "LeaseUntil" not in row:
                 break
@@ -188,7 +188,7 @@ def observed(client):
         research_row = meeting.research_state() or {}
         result.update(
             unread_at_end=unread,
-            end_run_read=int((meeting.state() or {}).get("RunCount") or 0) > runs_before,
+            end_run_read=float((meeting.state() or {}).get("LastSegmentEndTime") or 0) >= last_end,
             # The cap check judges the meeting after its end, the end run's
             # candidates included.
             pending_after_end=list(research_row.get("Pending") or []),
