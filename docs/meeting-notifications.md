@@ -167,11 +167,11 @@ For example, a "Mark covered" button:
 ```
 
 In the Live panel, a `guidance` notification also has two buttons of the
-page's own, whatever it carries: **Ask the assistant** (the card as the next
-question's context) and **Add to whiteboard**; see
+page's own, whatever it carries: **Ask** (asks the assistant, with the card as
+the next question's context) and **Whiteboard** (adds it to a whiteboard); see
 [Live Guidance](live-guidance.md#guidance). They act only on the page, as the
-signed-in user, and are shown only while the page offers them: Ask the assistant
-while the meeting assistant is enabled, Add to whiteboard to someone who can
+signed-in user, and are shown only while the page offers them: Ask while the
+meeting assistant is enabled, Whiteboard to someone who can
 change the meeting's whiteboards.
 
 An action is added by one entry on each side: its name, its arguments and any

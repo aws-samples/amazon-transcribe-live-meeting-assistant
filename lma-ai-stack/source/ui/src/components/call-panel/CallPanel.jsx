@@ -70,7 +70,7 @@ import AgendaPanel from './AgendaPanel';
 import ChecklistPanel from './ChecklistPanel';
 import LiveGuidancePanel from './LiveGuidancePanel';
 import MeetingPlaybookPanel from '../meeting-playbooks/MeetingPlaybookPanel';
-import { meetingPlaybook } from '../meeting-playbooks/playbook-model';
+import { meetingPlaybook, quickActions } from '../meeting-playbooks/playbook-model';
 import GuidanceFeed from '../live-panel/GuidanceFeed';
 import LiveStatusLine, { statusParts } from '../live-panel/LiveStatusLine';
 import WhiteboardsTabLabel from '../live-panel/WhiteboardsTabLabel';
@@ -2181,16 +2181,7 @@ export const CallPanel = ({
   // The meeting playbook's quick actions are the Live panel's, above the
   // composer, for the people running the meeting (docs/meeting-playbooks.md).
   const playbook = participantMode ? null : meetingPlaybook(item);
-  const quickActions = useMemo(
-    () =>
-      (playbook?.QuickActions || [])
-        .map((action) => ({ label: String(action?.Label || '').trim(), prompt: String(action?.Prompt || '').trim() }))
-        .filter(
-          (action, index, all) =>
-            action.label && action.prompt && all.findIndex((a) => a.label === action.label) === index,
-        ),
-    [playbook],
-  );
+  const playbookQuickActions = useMemo(() => quickActions(playbook), [playbook]);
   useStrandsChatBridge(item.callId, { onAnswerComplete });
   useChatKeyframeLinks(item.callId, participantMode ? NO_KEYFRAMES : undefined);
 
@@ -3350,6 +3341,8 @@ export const CallPanel = ({
                     statusLine: <LiveStatusLine parts={liveStatus} onSelect={onStatusSelect} />,
                     feed: (
                       <GuidanceFeed
+                        // Another meeting is another feed: what was there before it opened is not new.
+                        key={item.callId}
                         notifications={liveNotifications}
                         folded={livePanelLayout.feedFolded}
                         onFold={livePanelLayout.setFeedFolded}
@@ -3370,7 +3363,7 @@ export const CallPanel = ({
                     ),
                     feedShare: livePanelLayout.feedFolded ? 1 : livePanelLayout.feedShare,
                     onFeedShare: livePanelLayout.feedFolded ? undefined : livePanelLayout.setFeedShare,
-                    quickActions,
+                    quickActions: playbookQuickActions,
                     quickActionsLabel: playbook?.DisplayName || playbook?.Name || '',
                     onResize: assistantOverlays ? undefined : livePanelLayout.setWidth,
                   }

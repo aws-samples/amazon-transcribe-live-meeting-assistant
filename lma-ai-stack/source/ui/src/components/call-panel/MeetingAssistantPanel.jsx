@@ -482,6 +482,7 @@ const MeetingAssistantPanel = ({
     const end = (endEvent) => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
       setDragging(null);
       if (kind === 'split' && onFeedShare && bodyBox.height > 0) {
         onFeedShare((endEvent.clientY - bodyBox.top) / bodyBox.height);
@@ -491,6 +492,8 @@ const MeetingAssistantPanel = ({
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', end);
+    // A touch the browser takes over (to scroll) ends the drag too.
+    window.addEventListener('pointercancel', end);
   };
   const regionWidth = () => regionRef.current?.getBoundingClientRect().width || 0;
   const keyResize = (event) => {

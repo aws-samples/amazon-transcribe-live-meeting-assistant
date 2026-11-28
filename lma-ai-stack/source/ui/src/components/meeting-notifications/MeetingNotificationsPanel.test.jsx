@@ -56,6 +56,17 @@ describe('useMeetingNotifications', () => {
     expect(list.query).toContain('NewestFirst: $newestFirst');
   });
 
+  it('says when the first read is done, and counts live arrivals by category', async () => {
+    const { client, send } = fakeClient(answersWith([notification('a')]));
+    const { result } = renderHook(() => useMeetingNotifications('m1', { client }));
+    expect(result.current.loaded).toBe(false);
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    act(() => send(notification('b', { Category: 'meeting' })));
+    act(() => send(notification('c')));
+    expect(result.current.arrivalsByCategory).toEqual({ meeting: 1, guidance: 1 });
+    expect(result.current.liveArrivals).toBe(2);
+  });
+
   it('adds live notifications in time order and replaces an update in place', async () => {
     const { client, send } = fakeClient(answersWith([notification('b', { CreatedAt: '2026-11-19T14:05:00.000Z' })]));
     const { result } = renderHook(() => useMeetingNotifications('m1', { client }));

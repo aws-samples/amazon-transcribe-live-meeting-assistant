@@ -62,7 +62,9 @@ def _ui(app_url: str, username: str, password: str, call_id: str) -> dict[str, A
                 live_panel.click()
             card = page.locator("[data-testid='live-guidance-card']", has_text=GUIDANCE_TITLE).first
             card.wait_for(timeout=PAGE_WAIT_MS)
-            seen["card_buttons"] = [b.inner_text().strip() for b in card.get_by_role("button").all()]
+            seen["card_buttons"] = [
+                (b.get_attribute("aria-label") or b.inner_text()).strip() for b in card.get_by_role("button").all()
+            ]
 
             card.get_by_role("button", name="Ask the assistant").click()
             frame = page.frame_locator("iframe.meeting-assistant-chat")

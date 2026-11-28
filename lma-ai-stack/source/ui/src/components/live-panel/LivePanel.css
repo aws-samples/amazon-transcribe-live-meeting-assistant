@@ -350,10 +350,10 @@
   padding-left: 18px;
 }
 
-/* A long body is cut to four lines until Show more. */
+/* A long body is cut to three lines until Show more. */
 .live-card-body-clamped {
   display: -webkit-box;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }

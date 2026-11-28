@@ -247,6 +247,25 @@ describe('GuidanceFeed', () => {
     expect(within(arrived).getByText('New')).toBeTruthy();
   });
 
+  it('marks nothing New that was there when the meeting was first read', () => {
+    const { rerender } = renderFeed({ notifications: notificationsOf([], { loaded: false, loading: false }) });
+    const feed = (items, extra = {}) => (
+      <GuidanceFeed
+        notifications={notificationsOf(items, { loaded: true, ...extra })}
+        onFold={vi.fn()}
+        guidanceEnabled
+        isLive
+        nowForTests={NOW}
+      />
+    );
+    rerender(feed([notification('a', { Title: 'Was there' })]));
+    expect(document.querySelector('.live-card-new')).toBeNull();
+    rerender(feed([notification('a', { Title: 'Was there' }), notification('b', { Title: 'Arrived' })]));
+    const arrived = cards().find((card) => card.textContent.includes('Arrived'));
+    expect(arrived.classList.contains('live-card-new')).toBe(true);
+    expect(document.querySelectorAll('.live-card-new')).toHaveLength(1);
+  });
+
   it('offers to turn live guidance on when it is off', async () => {
     const onTurnOn = vi.fn().mockResolvedValue({ ok: true });
     renderFeed({ guidanceEnabled: false, onTurnOn });

@@ -11,7 +11,7 @@ A **meeting playbook** sets a meeting up for one kind of meeting: a sprint
 planning, an architecture review, a customer discovery call, an incident review,
 a retrospective. Applied to a meeting, it makes the [whiteboards](meeting-whiteboards.md)
 that kind of meeting needs, turns on the [live guidance](live-guidance.md) checks
-that matter for it and no others, adds quick actions to the meeting's assistant
+that matter for it and no others, adds quick actions above the meeting's assistant
 chat, and gives the meeting assistant its instructions for that meeting.
 
 A playbook is a [skill](meeting-assistant-skills.md) with a playbook section. It
@@ -49,7 +49,7 @@ Applying a playbook to a meeting in progress does four things:
 |---|---|---|
 | **Whiteboards** | Each whiteboard the playbook names is made from its template, with its title and its instructions for the assistant, and with the assistant's updates on or off as the playbook says. A meeting that already has a whiteboard of the same title and template keeps that one rather than getting a second. While any of them is kept by the assistant, the meeting's **Assistant keeps whiteboards updated** switch is turned on. | At once; the assistant fills them at its next run. |
 | **Live guidance** | Live guidance is turned on for the meeting, and only the checks the playbook names are published, with the playbook's assertiveness and item rate. | From the next live guidance run, usually within a minute or two of speech. |
-| **Quick actions** | The playbook's quick actions are shown first among the buttons of the meeting page's assistant chat. | At once. |
+| **Quick actions** | The playbook's quick actions are a row of buttons above the assistant chat in the meeting page's [Live panel](web-ui-guide.md#the-live-panel); each sends its question to the assistant. | At once. |
 | **Instructions** | The playbook skill's instructions are in the meeting assistant's prompt for every request about the meeting that may use the skill, as if it had loaded the skill. | From the next question. |
 
 A playbook turns on only what it names. A playbook with no guidance part leaves

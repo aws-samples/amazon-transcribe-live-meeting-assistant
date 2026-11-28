@@ -137,13 +137,13 @@ export const GuidanceCard = ({ notification, dismissed = false, isNew = false, n
           </Button>
         )}
         {canAsk && (
-          <Button variant="inline-link" iconName="contact" onClick={ask}>
-            Ask the assistant
+          <Button variant="inline-link" iconName="contact" ariaLabel="Ask the assistant" onClick={ask}>
+            Ask
           </Button>
         )}
         {canPin && (
-          <Button variant="inline-link" iconName="add-plus" onClick={pin}>
-            Add to whiteboard
+          <Button variant="inline-link" iconName="add-plus" ariaLabel="Add to whiteboard" onClick={pin}>
+            Whiteboard
           </Button>
         )}
         {actions.map((action) => (
@@ -234,7 +234,9 @@ const GuidanceFeed = ({
   useEffect(() => {
     const revisions = new Map(items.map((item) => [item.NotificationId, item.Revision || 1]));
     if (known.current === null) {
-      if (!notifications.loading) known.current = revisions;
+      // What was there once the meeting's notifications were first read.
+      const ready = notifications.loaded ?? !notifications.loading;
+      if (ready) known.current = revisions;
       return;
     }
     const arrived = [];
@@ -251,7 +253,7 @@ const GuidanceFeed = ({
     }
     const added = arrived.filter((id) => !dismissed.includes(id)).length;
     if (added && folded) setUnseen((count) => count + added);
-  }, [items, notifications.loading]);
+  }, [items, notifications.loading, notifications.loaded]);
 
   useEffect(() => {
     if (!folded) setUnseen(0);

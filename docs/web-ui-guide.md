@@ -601,11 +601,11 @@ it. Opening it puts the focus in the box where you type a question.
 - **A card** shows its kind (**Question to ask**, **Fact check**, **Lookup**,
   **Time check**, and so on, or **Note** for one an AI assistant pushed), how
   long ago it arrived, its title and its text, with an edge in the colour of
-  its severity. A long card is cut to four lines until **Show more**. A card
+  its severity. A long card is cut to three lines until **Show more**. A card
   that arrives while the page is open is marked **New** for two minutes.
 - **Its buttons:**
-  **Ask the assistant** (the card as the next question's context), **Add to
-  whiteboard**, the card's own (**Mark covered**, **Copy question**, **Copy**),
+  **Ask** (asks the assistant, with the card as the next question's context),
+  **Whiteboard** (adds the card to a whiteboard), the card's own (**Mark covered**, **Copy question**, **Copy**),
   and **✕** to dismiss it. Dismissing changes only your own view; **Show
   dismissed**, in the **⋮** menu of the Guidance heading, lists them again with
   **Restore**.

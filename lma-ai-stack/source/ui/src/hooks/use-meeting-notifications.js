@@ -69,6 +69,9 @@ const useMeetingNotifications = (callId, { client: injected, now: nowForTests } 
   const [liveArrivals, setLiveArrivals] = useState(0);
   const [arrivalsByCategory, setArrivalsByCategory] = useState({});
   const [loading, setLoading] = useState(false);
+  // True once this meeting's first page of notifications has been read (or
+  // could not be), so a place that marks arrivals knows which were there before.
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(null);
   const [tick, setTick] = useState(Date.now());
   const { mutedEverywhere, muteEverywhere, unmuteEverywhere } = useNotificationPreferences({
@@ -84,6 +87,7 @@ const useMeetingNotifications = (callId, { client: injected, now: nowForTests } 
     setMutedHere([]);
     setLiveArrivals(0);
     setArrivalsByCategory({});
+    setLoaded(false);
     setError(null);
     if (!callId) return undefined;
     let cancelled = false;
@@ -92,7 +96,7 @@ const useMeetingNotifications = (callId, { client: injected, now: nowForTests } 
     const load = async () => {
       setLoading(true);
       let nextToken = null;
-      let loaded = 0;
+      let readSoFar = 0;
       try {
         do {
           // eslint-disable-next-line no-await-in-loop
@@ -103,16 +107,19 @@ const useMeetingNotifications = (callId, { client: injected, now: nowForTests } 
           });
           const page = response?.data?.listMeetingNotifications || {};
           const items = (page.Items || []).filter(Boolean);
-          loaded += items.length;
+          readSoFar += items.length;
           if (cancelled) return;
           setById((current) => items.reduce(mergeNotification, current));
           nextToken = page.NextToken || null;
-        } while (nextToken && loaded < MAX_LOADED);
+        } while (nextToken && readSoFar < MAX_LOADED);
       } catch (err) {
         logger.error('could not load the meeting notifications', err);
         if (!cancelled) setError('The notifications could not be loaded.');
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setLoaded(true);
+        }
       }
     };
 
@@ -259,6 +266,7 @@ const useMeetingNotifications = (callId, { client: injected, now: nowForTests } 
     liveArrivals,
     arrivalsByCategory,
     loading,
+    loaded,
     error,
     now,
     client: getClient,

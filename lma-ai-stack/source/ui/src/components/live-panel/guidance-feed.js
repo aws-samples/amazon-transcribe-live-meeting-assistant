@@ -81,7 +81,7 @@ export const ago = (iso, now) => {
 };
 
 /** A body longer than this is shown cut to a few lines, with "Show more". */
-export const LONG_BODY_CHARS = 240;
+export const LONG_BODY_CHARS = 180;
 
 export const isLongBody = (body) => String(body || '').length > LONG_BODY_CHARS;
 

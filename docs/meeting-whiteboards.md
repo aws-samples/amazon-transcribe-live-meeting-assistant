@@ -141,7 +141,7 @@ tab says its whiteboards were deleted with it.
 Two buttons add a piece of text to a whiteboard without retyping it:
 
 - **Pin to whiteboard**, under each of the assistant chat's answers;
-- **Add to whiteboard**, on each guidance card in the meeting page's
+- **Whiteboard** (named Add to whiteboard), on each guidance card in the meeting page's
   [Live panel](web-ui-guide.md#guidance-in-the-live-panel).
 
 Each opens **Add to whiteboard**: choose one of the meeting's whiteboards (the
@@ -231,7 +231,8 @@ finished speech segment of the meeting can start one. A run happens:
   needs**, when that is lower): a playbook starts the meeting with its
   whiteboards empty, and a short meeting would otherwise not have them filled
   until it ended. These runs still wait **Seconds between runs** and count
-  against **Runs per meeting at most**, so they cost no more than any other run;
+  against **Runs per meeting at most**, so they cost no more than any other run.
+  A run asked for with **Update now** counts among the three;
 - once more when the meeting ends, so the whiteboards include its last minutes,
   unless a run is still in progress at that moment, in which case that run is
   the last;
