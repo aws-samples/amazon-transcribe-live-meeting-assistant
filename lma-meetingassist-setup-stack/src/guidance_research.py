@@ -57,12 +57,14 @@ LOOKUP_VERDICTS = ("answered", "not_found")
 SOURCES = ("documents", "pastMeetings", "webSearch", "mcpServers")
 
 MAX_CANDIDATES = 5
-#: How much longer a run waits, once its deadline has passed, for a model call
-#: already under way to finish. The guard starts no call after the deadline,
-#: but one that started before it runs on; waiting for it puts its tokens in
-#: the run's usage, which is what the meeting is billed. The analyzer waits
-#: ``deadlineSeconds + 45`` for the answer (live_guidance_analyzer
-#: invoke_research), so the deadline's 15 seconds and these 20 leave it 10.
+#: How long past its deadline a run waits for the agent's own answer.
+ANSWER_WAIT_SECONDS = 15
+#: How much longer a run waits after that for a model call already under way
+#: to finish. The guard starts no call after the deadline, but one that started
+#: before it runs on; waiting for it puts its tokens in the run's usage, which
+#: is what the meeting is billed. The analyzer waits the deadline plus its
+#: RESEARCH_ANSWER_SLACK_SECONDS (60, live_guidance_analyzer/index.py) for the
+#: answer, which leaves it 25 seconds for a cold start and the transfer.
 LATE_FINISH_SECONDS = 20
 MAX_CLAIM_CHARS = 300
 MAX_CONTEXT_CHARS = 1500
@@ -757,7 +759,7 @@ def run(  # pylint: disable=too-many-arguments
     text = ""
     pending = None
     try:
-        answer = _result(future, max(1.0, deadline - clock() + 15))
+        answer = _result(future, max(1.0, deadline - clock() + ANSWER_WAIT_SECONDS))
         if answer is _NOT_YET:
             guard.stopped = guard.stopped or "deadline"
             logger.warning("Guidance research for %s passed its deadline", request.call_id)

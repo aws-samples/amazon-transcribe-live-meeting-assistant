@@ -535,7 +535,7 @@ def test_usage_since_counts_only_what_was_added():
     assert gr.usage_since(None, {"a": 1}) == {}
 
 
-def test_the_late_wait_leaves_the_analyzer_waiting_longer_than_the_run():
-    # The analyzer waits deadlineSeconds + 45 (live_guidance_analyzer invoke_research);
-    # the run answers by deadline + 15 + LATE_FINISH_SECONDS.
-    assert 15 + gr.LATE_FINISH_SECONDS < 45
+def test_the_late_wait_leaves_the_analyzer_room_for_a_cold_start():
+    # The analyzer waits its deadline plus RESEARCH_ANSWER_SLACK_SECONDS (60, held
+    # by its own test_index.py); the run answers by its deadline plus these two.
+    assert gr.ANSWER_WAIT_SECONDS + gr.LATE_FINISH_SECONDS <= 60 - 20

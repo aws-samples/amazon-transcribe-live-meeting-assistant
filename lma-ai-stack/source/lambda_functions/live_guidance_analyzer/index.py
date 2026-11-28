@@ -124,6 +124,12 @@ RESEARCH_INTERVAL_SECONDS = 20
 #: Seconds a research batch is allowed beyond its own deadline (the answer's
 #: transfer and the publishing), when deciding whether one more fits.
 BATCH_SLACK_SECONDS = 60
+#: How long past a research run's deadline the analyzer waits for its answer.
+#: The meeting assist function answers by its deadline plus ANSWER_WAIT_SECONDS
+#: plus LATE_FINISH_SECONDS (lma-meetingassist-setup-stack/src/guidance_research.py,
+#: 15 + 20 seconds), and its deadline counts from the request's arrival, so this
+#: also covers a cold start and the answer's transfer. At most BATCH_SLACK_SECONDS.
+RESEARCH_ANSWER_SLACK_SECONDS = 60
 #: An invocation's time when the context does not say (the tests).
 DEFAULT_BUDGET_SECONDS = 280.0
 #: Research answers for which nothing was searched: their candidates are logged
@@ -1108,7 +1114,7 @@ def research_request(
 
 def invoke_research(request: Mapping[str, Any], seconds: int) -> Dict[str, Any]:
     """The meeting assistant function's answer to a research request."""
-    response = _lambda_client(seconds + 45).invoke(
+    response = _lambda_client(seconds + RESEARCH_ANSWER_SLACK_SECONDS).invoke(
         FunctionName=MEETING_ASSIST_FUNCTION_ARN,
         InvocationType="RequestResponse",
         Payload=json.dumps(request, ensure_ascii=False).encode("utf-8"),
