@@ -18,6 +18,8 @@ Parameters:
     Type: String
     Description: LMA settings SSM Parameter store
 
+  # No resource here reads it; the integration tests' probes
+  # (integ-tests/role_access_probe.py) find the recordings bucket from it.
   S3BucketName:
     Type: String
     Default: ""
@@ -442,58 +444,11 @@ Resources:
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
         - !Ref AWS::NoValue
+      # The web UI plays and downloads recordings through links the server
+      # signs after checking that the user can open the meeting
+      # (getMeetingRecordingLinks, answered by participant_meeting_resolver in
+      # the AI stack), so this role grants no Amazon S3 or AWS KMS access.
       Policies:
-        - PolicyName: accessS3RecordingsPolicy
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              # Meeting playback in the web UI signs its own GET against the
-              # recording object (see meeting-player/MeetingPlayer.jsx, and the
-              # Details tab's Open file links in call-panel/MeetingAttributes.jsx,
-              # which call generate-s3-presigned-url.js with the browser's
-              # Cognito identity-pool credentials), so this role needs
-              # s3:GetObject on the recording objects themselves.
-              #
-              # The two prefixes below are the only keys those ever ask
-              # for: the audio prefix (AudioFilePrefix, passed to the
-              # transcriber, virtual participant and upload finalizer as
-              # "lma-audio-recordings/") and the video prefix
-              # (VideoRecordingsPrefix, "lma-video-recordings/"). Naming them
-              # explicitly keeps the grant equal to what playback reads, so the
-              # other prefixes this bucket holds — lma-transcripts/,
-              # lma-uploads-pending/, lma-video-chunks/ — stay reachable only by
-              # the backend roles that own them. If a new playback prefix is
-              # introduced in lma-main.yaml it must be added here as well.
-              - Effect: Allow
-                Action:
-                  - "s3:GetObject"
-                Resource:
-                  - !Sub
-                    - "arn:${AWS::Partition}:s3:::${bucket}/lma-audio-recordings/*"
-                    - bucket: !Ref S3BucketName
-                  - !Sub
-                    - "arn:${AWS::Partition}:s3:::${bucket}/lma-video-recordings/*"
-                    - bucket: !Ref S3BucketName
-              # The recording objects are encrypted with the stack's
-              # customer-managed key, so a signed GET also needs kms:Decrypt.
-              # Decrypt only, only through Amazon S3, and only for objects of
-              # this bucket (the S3 encryption context is the bucket ARN with an
-              # S3 Bucket Key, the object ARN without one).
-              - Effect: Allow
-                Action:
-                  - kms:Decrypt
-                Resource: !Ref CustomerManagedEncryptionKeyArn
-                Condition:
-                  StringEquals:
-                    "kms:ViaService": !Sub "s3.${AWS::Region}.${AWS::URLSuffix}"
-                  StringLike:
-                    "kms:EncryptionContext:aws:s3:arn":
-                      - !Sub
-                        - "arn:${AWS::Partition}:s3:::${bucket}"
-                        - bucket: !Ref S3BucketName
-                      - !Sub
-                        - "arn:${AWS::Partition}:s3:::${bucket}/*"
-                        - bucket: !Ref S3BucketName
         - PolicyName: accessParameterStore
           PolicyDocument:
             Version: 2012-10-17

@@ -373,6 +373,10 @@ GET_COST = "query ($id: ID!) { getCallCost(CallId: $id) { __typename } }"
 LIST_WHITEBOARDS = "query ($id: ID!) { listMeetingWhiteboards(CallId: $id) { __typename } }"
 LIST_NOTIFICATIONS = "query ($id: ID!) { listMeetingNotifications(CallId: $id) { __typename } }"
 PREPARE_ARCHIVE = "mutation ($id: ID!) { prepareMeetingArchive(CallId: $id) { __typename } }"
+GET_RECORDING_LINKS = (
+    "query ($id: ID!) { getMeetingRecordingLinks(CallId: $id) "
+    "{ Kind SessionNumber RecordingUrl Url ExpiresInSeconds } }"
+)
 LIST_CALLS = (
     "query ($s: AWSDateTime!, $e: AWSDateTime!, $n: String) "
     "{ listCallsDateRange(startDateTime: $s, endDateTime: $e, nextToken: $n) { Calls { CallId } nextToken } }"
@@ -544,6 +548,43 @@ def recording_probe_keys(call_id: str) -> dict[str, str]:
         "transcript file": f"lma-transcripts/{call_id}.txt",
         "pending upload": f"lma-uploads-pending/{call_id}.wav",
     }
+
+
+def recording_url(meeting: "Meeting", key: str) -> str:
+    """A recording's stored link, in the form the producers write it on the meeting record."""
+    return f"https://{meeting.bucket}.s3.{meeting.deployment.session.region_name}.amazonaws.com/{key}"
+
+
+def store_recording_urls(meeting: "Meeting", audio_key: str, video_key: str) -> None:
+    """Names the two recordings on the meeting record, as the call event processor does."""
+    ddb = meeting.deployment.session.client("dynamodb")
+    key = {"PK": {"S": f"c#{meeting.call_id}"}, "SK": {"S": f"c#{meeting.call_id}"}}
+    ddb.update_item(
+        TableName=meeting.table,
+        Key=key,
+        UpdateExpression="SET RecordingUrl = :a, RecordingUrls = :al, VideoRecordingUrl = :v, VideoRecordingUrls = :vl",
+        ExpressionAttributeValues={
+            ":a": {"S": recording_url(meeting, audio_key)},
+            ":al": {"L": [{"S": recording_url(meeting, audio_key)}]},
+            ":v": {"S": recording_url(meeting, video_key)},
+            ":vl": {"L": [{"S": recording_url(meeting, video_key)}]},
+        },
+    )
+
+
+def presigned_get_status(session, bucket: str, key: str) -> tuple[int, bytes]:
+    """(HTTP status, body) of a GET signed with ``session``'s credentials, as a browser would sign one itself."""
+    from botocore.config import Config  # pylint: disable=import-outside-toplevel
+
+    region = session.region_name
+    client = session.client(
+        "s3",
+        region_name=region,
+        config=Config(signature_version="s3v4", s3={"addressing_style": "virtual", "us_east_1_regional_endpoint": "regional"}),
+    )
+    url = client.generate_presigned_url("get_object", Params={"Bucket": bucket, "Key": key}, ExpiresIn=60)
+    status, _, body = http("GET", url)
+    return status, body
 
 
 def as_user(deployment: rbac.Deployment, user: rbac.RoleUser, document: str, variables: dict) -> tuple[int, dict]:

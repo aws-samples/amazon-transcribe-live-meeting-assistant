@@ -17,6 +17,7 @@
  */
 import mapCallsAttributes from '../common/map-call-attributes';
 import { mapTranscriptSegmentValue } from '../../hooks/use-calls-graphql-api';
+import { LINKS_REUSE_MS, recordingLinks as sharedRecordingLinks } from '../common/recording-links';
 
 /**
  * The name the page gives one recording, as the player's link for it: the
@@ -94,32 +95,14 @@ export const participantConsentState = (consent) => ({
   loading: false,
 });
 
-/** How long a read of the recording links is reused, for the player asking for each recording in turn. */
-export const LINKS_REUSE_MS = 30000;
+export { LINKS_REUSE_MS };
 
 /**
  * The recording links of one meeting, read through `fetchLinks` (the
  * getParticipantMeetingRecordings query): `load()` for the page, and
  * `sign(key)` for the player, which asks again when a link it was given stops
- * working (MeetingPlayer re-signs at most once a minute). A read is reused for
- * LINKS_REUSE_MS, so the page's read serves the player's first request.
+ * working (common/recording-links.js, which Admins and Users read their links
+ * through too). Each recording is named by recordingKey.
  */
-export const recordingLinks = (fetchLinks, { now = () => Date.now(), reuseMs = LINKS_REUSE_MS } = {}) => {
-  let last = null;
-  const load = async () => {
-    if (!last || now() - last.at > reuseMs) last = { at: now(), links: fetchLinks() };
-    const { links } = last;
-    try {
-      return (await links) || [];
-    } catch (error) {
-      if (last?.links === links) last = null;
-      throw error;
-    }
-  };
-  const sign = async (key) => {
-    const link = (await load()).find((candidate) => recordingKey(candidate) === key);
-    if (!link) throw new Error('The recording is no longer available.');
-    return link.Url;
-  };
-  return { load, sign };
-};
+export const recordingLinks = (fetchLinks, options = {}) =>
+  sharedRecordingLinks(fetchLinks, { ...options, matches: (link, key) => recordingKey(link) === key });

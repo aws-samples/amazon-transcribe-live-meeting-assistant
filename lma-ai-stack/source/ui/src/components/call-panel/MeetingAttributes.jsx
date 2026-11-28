@@ -15,7 +15,7 @@
  * A meeting continued in more than one capture session lists each session's
  * recordings, named by session.
  */
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
 import { ConsoleLogger } from 'aws-amplify/utils';
 import {
@@ -29,8 +29,7 @@ import {
   StatusIndicator,
 } from '@cloudscape-design/components';
 
-import useAppContext from '../../contexts/app';
-import generateS3PresignedUrl from '../common/generate-s3-presigned-url';
+import { meetingRecordingLinks } from '../common/recording-links';
 import { IN_PROGRESS_STATUS } from '../common/get-recording-status';
 import { formatDuration, formatMeetingStart } from '../common/meeting-header';
 import { sharedWithEntries } from '../common/shared-with';
@@ -55,19 +54,18 @@ const logger = new ConsoleLogger('MeetingAttributes');
 /**
  * A recording's actions: Play (on the Transcript tab) and Open, which opens
  * the file in a new browser tab, to watch or save. The tab is opened within
- * the click, before the link is signed, because a browser blocks one opened
- * after an await; the signed link lasts minutes, so it is signed on demand.
+ * the click, before the link is asked for, because a browser blocks one opened
+ * after an await; the server's link lasts minutes, so it is asked for on demand.
  */
-const RecordingActions = ({ url, kind, name = '', onPlay = undefined, sign = generateS3PresignedUrl }) => {
+const RecordingActions = ({ url, kind, name = '', onPlay = undefined, sign }) => {
   const which = name ? `${name} ${kind}` : kind;
-  const { currentCredentials } = useAppContext();
   const [error, setError] = useState(false);
   const open = async () => {
     setError(false);
     const tab = window.open('', '_blank');
     if (tab) tab.opener = null;
     try {
-      const signed = await sign(url, currentCredentials);
+      const signed = await sign(url);
       if (tab) tab.location.href = signed;
     } catch (e) {
       logger.error('could not sign the recording link', e);
@@ -102,7 +100,8 @@ RecordingActions.propTypes = {
   // The capture session's name, for a meeting with more than one.
   name: PropTypes.string,
   onPlay: PropTypes.func,
-  sign: PropTypes.func,
+  // Gives a playable link for `url` (common/recording-links.js).
+  sign: PropTypes.func.isRequired,
 };
 
 const MeetingAttributes = ({
@@ -112,7 +111,10 @@ const MeetingAttributes = ({
   onPlay = undefined,
   audioDefaultReason = null,
   sessions = [],
+  sign = undefined,
 }) => {
+  // The page's own reader of the meeting's recording links when it passes one.
+  const signRecording = useMemo(() => sign || meetingRecordingLinks(item.callId).sign, [sign, item.callId]);
   const recordingsReady = item.recordingStatusLabel !== IN_PROGRESS_STATUS;
   const storedMillis = Number(item.totalConversationDurationMillis) || 0;
   const sharedWith = sharedWithEntries(item.sharedWith);
@@ -164,6 +166,7 @@ const MeetingAttributes = ({
               kind={kind}
               name={session.name}
               onPlay={onPlay && (() => onPlay(kind, session.number))}
+              sign={signRecording}
             />
           ),
         });
@@ -174,7 +177,12 @@ const MeetingAttributes = ({
       label: 'Video recording',
       value: (
         <>
-          <RecordingActions url={item.videoRecordingUrl} kind="video" onPlay={onPlay && (() => onPlay('video'))} />
+          <RecordingActions
+            url={item.videoRecordingUrl}
+            kind="video"
+            onPlay={onPlay && (() => onPlay('video'))}
+            sign={signRecording}
+          />
           {audioDefaultReason && (
             <Box variant="small" color="text-body-secondary">
               The Transcript tab plays the audio recording for this meeting: its video has no key frames to line it up
@@ -188,7 +196,14 @@ const MeetingAttributes = ({
   if (sessions.length <= 1 && item.recordingUrl && recordingsReady) {
     items.push({
       label: 'Audio recording',
-      value: <RecordingActions url={item.recordingUrl} kind="audio" onPlay={onPlay && (() => onPlay('audio'))} />,
+      value: (
+        <RecordingActions
+          url={item.recordingUrl}
+          kind="audio"
+          onPlay={onPlay && (() => onPlay('audio'))}
+          sign={signRecording}
+        />
+      ),
     });
   }
 
@@ -216,6 +231,8 @@ MeetingAttributes.propTypes = {
       videoRecordingUrl: PropTypes.string,
     }),
   ),
+  /** Gives a playable link for a stored recording link; by default, through getMeetingRecordingLinks. */
+  sign: PropTypes.func,
 };
 
 export default MeetingAttributes;

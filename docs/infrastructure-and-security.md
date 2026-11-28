@@ -84,10 +84,12 @@ same key.
 
 Each role that reads or writes the bucket or the stream is granted the key only
 through that service (`kms:ViaService` for Amazon S3 or Kinesis). The web UI's
-Cognito identity-pool role, which signs playback URLs for recordings, is granted
-`kms:Decrypt` only, through Amazon S3, and only for objects of the recordings
-bucket. The transcript knowledge base's service role is granted `kms:Decrypt`
-through Amazon S3.
+Cognito identity-pool roles are granted neither the key nor the bucket: the web
+UI plays and downloads recordings through links the server issues after checking
+that the user can open the meeting (see
+[Recording Playback](user-based-access-control.md#recording-playback)). The
+transcript knowledge base's service role is granted `kms:Decrypt` through Amazon
+S3.
 
 When you update an existing stack:
 

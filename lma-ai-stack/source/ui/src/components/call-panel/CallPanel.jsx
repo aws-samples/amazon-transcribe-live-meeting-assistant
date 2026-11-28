@@ -100,6 +100,7 @@ import TranscriptionPauseAlert from './TranscriptionPauseAlert';
 import MeetingNotificationsInline from '../meeting-notifications/MeetingNotificationsInline';
 import CaptureContextPanel, { CONSENT_SETTING_ID } from './CaptureContextPanel';
 import { consentEnforced, hasRecordings } from '../common/meeting-context';
+import { meetingRecordingLinks } from '../common/recording-links';
 import TranscriptDeletionNotice from './TranscriptDeletionNotice';
 import RecordingDeletionNotice from './RecordingDeletionNotice';
 import useMeetingConsent from '../../hooks/use-meeting-consent';
@@ -1953,6 +1954,12 @@ export const CallPanel = ({
   // The meeting as the owner's queries and subscriptions name it; null on a
   // Participant's page, which turns each of them off.
   const ownerCallId = participantMode ? null : item.callId;
+  // Playable links to the meeting's recordings, which the server signs after
+  // checking that the reader can open the meeting: the Participant view's
+  // reader on a Participant's page, getMeetingRecordingLinks otherwise. One
+  // reader for the player, the Details tab's file links and the Download menu.
+  const ownerRecordings = useMemo(() => (ownerCallId ? meetingRecordingLinks(ownerCallId) : null), [ownerCallId]);
+  const signRecording = participantMeeting?.signRecording || ownerRecordings?.sign;
 
   // Neither context is provided on a Participant's page.
   const { settings } = useSettingsContext() || {};
@@ -2986,8 +2993,7 @@ export const CallPanel = ({
               sessionId={session ? String(session.number) : null}
               onSessionChange={selectSession}
               onEnded={playNextSession}
-              // A Participant's recordings are links the server signs.
-              sign={participantMeeting?.signRecording}
+              sign={signRecording}
             />
           ) : null
         }
@@ -3047,6 +3053,7 @@ export const CallPanel = ({
         onPlay={canPlayRecording ? playOnTranscriptTab : undefined}
         audioDefaultReason={audioDefaultReason}
         sessions={attributeSessions}
+        sign={signRecording}
       />
       <CaptureContextPanel
         item={item}
@@ -3238,6 +3245,7 @@ export const CallPanel = ({
             // The Speakers panel is not on a Participant's page.
             onSelectSpeaker={participantMode ? undefined : showSpeaker}
             participantMode={participantMode}
+            signRecording={signRecording}
             assistant={
               panelEnabled
                 ? {

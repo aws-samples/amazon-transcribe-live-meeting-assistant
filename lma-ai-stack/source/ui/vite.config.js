@@ -25,7 +25,6 @@ const manualChunkGroups = {
     '@aws-sdk/client-sfn',
     '@aws-sdk/client-ssm',
     '@aws-sdk/client-translate',
-    '@aws-sdk/s3-request-presigner',
   ],
   cloudscape: ['@cloudscape-design/components', '@cloudscape-design/global-styles'],
   'react-vendor': ['react', 'react-dom', 'react-router-dom'],

@@ -52,9 +52,10 @@
       "id": "meetings",
       "title": "Meetings list and meeting pages: transcripts, summaries, recordings, key frames, notifications, whiteboards, archives and cost",
       "roles": ["Admin", "User"],
-      "notes": "Admin: every meeting. User: their own meetings and those shared with them.",
+      "notes": "Admin: every meeting. User: their own meetings and those shared with them. Recordings play and download through links the server signs on request (getMeetingRecordingLinks), after the same check as getCall.",
       "appsync": [
         "Query.getCall",
+        "Query.getMeetingRecordingLinks",
         "Query.listCallsDateRange",
         "Query.getCallCount",
         "Query.getTranscriptSegments",
@@ -213,9 +214,9 @@
     },
     {
       "id": "web-credentials",
-      "title": "AWS credentials the web UI signs its own requests with: recording playback and file links, the deployment settings, and Virtual Participant launch",
+      "title": "AWS credentials the web UI signs its own requests with: the deployment settings and Virtual Participant launch",
       "roles": ["Admin", "User"],
-      "notes": "",
+      "notes": "No access to the recordings bucket: recordings are read through server-issued links.",
       "appsync": [],
       "surfaces": ["identity-pool-credentials"],
       "uiRoutes": []

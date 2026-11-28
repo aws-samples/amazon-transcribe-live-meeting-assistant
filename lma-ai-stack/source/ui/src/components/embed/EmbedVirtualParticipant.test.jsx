@@ -67,8 +67,12 @@ vi.mock('../../hooks/use-meeting-consent', () => ({ default: () => ({ consent: n
 vi.mock('../../hooks/use-strands-chat-bridge', () => ({ default: () => undefined }));
 vi.mock('../virtual-participant-layout/VNCViewer', () => ({ default: () => <div data-testid="vnc" /> }));
 vi.mock('../mcp-servers', () => ({ default: () => null }));
-vi.mock('../common/generate-s3-presigned-url', () => ({
-  default: vi.fn().mockResolvedValue('https://signed.example/x'),
+vi.mock('../common/recording-links', async (importOriginal) => ({
+  ...(await importOriginal()),
+  meetingRecordingLinks: () => ({
+    load: async () => [],
+    sign: vi.fn().mockResolvedValue('https://signed.example/x'),
+  }),
 }));
 
 // eslint-disable-next-line import/first

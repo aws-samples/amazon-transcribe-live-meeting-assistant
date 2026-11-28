@@ -14,8 +14,9 @@ module adds what a role check alone does not establish:
   with the web UI's identity-pool credentials, for every role;
 * a meeting is read by its owner, the users it is shared with and Admins, and
   by nobody else; it is changed, shared and deleted only as each operation's
-  rule allows; its key frames' signed links go only to those readers; and the
-  web UI's credentials read only the recordings prefixes;
+  rule allows; its key frames' and its recordings' signed links go only to
+  those readers; and the web UI's credentials read nothing from the
+  recordings bucket;
 * the WebSocket transcriber, the MCP server (API key endpoint and OAuth
   gateway), the Virtual Participant viewer path, the identity pool and the
   user pool's self sign-up refuse what they must; the stack declares no Lambda
@@ -368,10 +369,13 @@ def test_meeting_scoped_operations_refuse_a_user_who_cannot_see_the_meeting(depl
             )
 
 
-def test_the_web_ui_credentials_read_only_the_recordings_prefixes(deployment, accounts, meeting, recorded) -> None:
-    """The identity-pool grant: a User reads the audio and video recordings prefixes and no other; a Participant none.
+def test_web_ui_credentials_have_no_direct_recording_access(deployment, accounts, meeting, recorded) -> None:
+    """The identity-pool credentials of every role read nothing from the recordings bucket.
 
-    One object is written under each prefix for the run and deleted afterwards.
+    The owner, an unrelated User and a Participant, under the audio and video
+    recordings prefixes and the others, by GetObject and by a GET they sign
+    themselves. One object is written under each prefix for the run and
+    deleted afterwards.
     """
     from botocore.exceptions import ClientError  # pylint: disable=import-outside-toplevel
 
@@ -379,22 +383,73 @@ def test_the_web_ui_credentials_read_only_the_recordings_prefixes(deployment, ac
     keys = probe.recording_probe_keys(meeting.call_id)
     for key in keys.values():
         s3.put_object(Bucket=meeting.bucket, Key=key, Body=b"integ security test object")
-    readable_prefixes = ("audio recording", "video recording")
-    for label in ("sec-owner", "sec-participant"):
+    for label in ("sec-owner", "sec-other", "sec-participant"):
+        who = f"{label} identity-pool credentials"
         session = probe.identity_session(deployment, accounts[label])
         for kind, key in keys.items():
-            expected = "read" if label == "sec-owner" and kind in readable_prefixes else "refused"
             if session is None:
-                REPORT.record(probe.SUITE_MEETING, f"S3 GetObject: {kind}", f"{label} identity-pool credentials", expected, "refused", "no credentials")
+                REPORT.record(probe.SUITE_MEETING, f"S3 GetObject: {kind}", who, "refused", "refused", "no credentials")
                 continue
             try:
                 session.client("s3").get_object(Bucket=meeting.bucket, Key=key)["Body"].read()
                 observed, detail = "read", ""
             except ClientError as error:
                 observed, detail = "refused", error.response.get("Error", {}).get("Code", "")
+            REPORT.record(probe.SUITE_MEETING, f"S3 GetObject: {kind}", who, "refused", observed, detail)
+        if session is not None:
+            for kind in ("audio recording", "video recording"):
+                status, _ = probe.presigned_get_status(session, meeting.bucket, keys[kind])
+                REPORT.record(
+                    probe.SUITE_MEETING, f"GET signed with the caller's own credentials: {kind}", who,
+                    "refused", "read" if status == 200 else "refused", f"HTTP {status}",
+                )
+
+
+def test_recording_links_are_issued_only_to_users_who_can_open_the_meeting(deployment, accounts, meeting, recorded) -> None:
+    """getMeetingRecordingLinks: links that download the meeting's recordings to its readers, nothing to anyone else.
+
+    The meeting's record is given an audio and a video recording for the run
+    (objects under the two recordings prefixes, deleted afterwards).
+    """
+    s3 = deployment.session.client("s3")
+    keys = probe.recording_probe_keys(meeting.call_id)
+    bodies = {}
+    for kind in ("audio recording", "video recording"):
+        bodies[kind] = f"integ {kind} {meeting.call_id}".encode()
+        s3.put_object(Bucket=meeting.bucket, Key=keys[kind], Body=bodies[kind])
+    probe.store_recording_urls(meeting, keys["audio recording"], keys["video recording"])
+    stored = {
+        probe.recording_url(meeting, keys["audio recording"]): bodies["audio recording"],
+        probe.recording_url(meeting, keys["video recording"]): bodies["video recording"],
+    }
+    for label in (*READERS, "sec-other", "sec-participant"):
+        status, body = probe.as_user(deployment, accounts[label], probe.GET_RECORDING_LINKS, {"id": meeting.call_id})
+        links = (body.get("data") or {}).get("getMeetingRecordingLinks") or []
+        downloaded = 0
+        for link in links:
+            got_status, _, content = probe.http("GET", link.get("Url") or "")
+            if got_status == 200 and content == stored.get(link.get("RecordingUrl")):
+                downloaded += 1
+        expected = "issued" if label in READERS else "refused"
+        if downloaded == len(stored) and len(links) == len(stored):
+            observed = "issued"
+        elif not links and body.get("errors"):
+            observed = "refused"
+        else:
+            observed = f"{len(links)} links, {downloaded} downloaded"
+        REPORT.record(
+            probe.SUITE_MEETING,
+            "getMeetingRecordingLinks (links that download the recordings)",
+            label,
+            expected,
+            observed,
+            f"HTTP {status} {probe.error_text(body)}",
+        )
+        lifetimes = {link.get("ExpiresInSeconds") for link in links}
+        if links:
             REPORT.record(
-                probe.SUITE_MEETING, f"S3 GetObject: {kind}", f"{label} identity-pool credentials",
-                expected, observed, detail,
+                probe.SUITE_MEETING, "getMeetingRecordingLinks link lifetime (seconds)", label,
+                "at most 900", "at most 900" if lifetimes and all(0 < (t or 0) <= 900 for t in lifetimes) else str(sorted(lifetimes)), "",
             )
 
 

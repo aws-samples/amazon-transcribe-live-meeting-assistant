@@ -28,9 +28,15 @@ page:
     multipart/alternative inside multipart/mixed, and the three PDF files as
     base64 attachments.
 
+``test_the_meeting_page_plays_its_recording_through_a_server_issued_link``
+    The meeting's record names a short audio recording (a WAV file in the
+    recordings bucket); on the Transcript tab the player asks
+    ``getMeetingRecordingLinks`` for it and loads it from the signed link
+    the server returns.
+
 Screenshots of the dialogs and the files are kept in ``LMA_TEST_MEETING_PACK_OUT``
 when it is set. Everything written for the meeting (its records, whiteboard,
-key frames and pictures) is removed afterwards.
+key frames, pictures and recording) is removed afterwards.
 
 Opt-in: ``LMA_TEST_MEETING_PACK=1``, with the Cognito test user
 (``cognito_test_user``) and ``requirements-video.txt`` (playwright, Pillow) and
@@ -47,6 +53,7 @@ import re
 import time
 import urllib.parse
 import uuid
+import wave
 import zipfile
 from datetime import UTC, datetime
 from email import policy
@@ -94,6 +101,22 @@ UPDATE = "mutation U($i: UpdateMeetingWhiteboardInput!) { updateMeetingWhiteboar
 
 def _posix(name: str) -> str:
     return re.sub(r"_+$", "", re.sub(r"^_+", "", re.sub(r"[^a-zA-Z0-9_.]", "_", name)))
+
+
+def _wav(seconds: float, rate: int = 16000) -> bytes:
+    """A mono 16-bit WAV file of a quiet tone, for the player to load."""
+    import math  # pylint: disable=import-outside-toplevel
+
+    frames = bytearray()
+    for n in range(int(seconds * rate)):
+        frames += int(2000 * math.sin(2 * math.pi * 440 * n / rate)).to_bytes(2, "little", signed=True)
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(rate)
+        out.writeframes(bytes(frames))
+    return buffer.getvalue()
 
 
 def _jpeg(label: str) -> bytes:
@@ -158,6 +181,7 @@ def meeting(stack, credentials):
     kinesis = stack.session.client("kinesis")
     stream = outputs["CallDataStreamName"]
     frame_keys = []
+    recording_key = f"lma-audio-recordings/{posix}.wav"
     list_key = None
 
     def put(record: dict) -> None:
@@ -242,6 +266,23 @@ def meeting(stack, credentials):
                     "ExpiresAfter": {"N": expires},
                 },
             )
+        # A two-second recording, named on the meeting record as the call event
+        # processor names one.
+        s3.put_object(
+            Bucket=stack.recordings_bucket,
+            Key=recording_key,
+            Body=_wav(2.0),
+            ContentType="audio/wav",
+        )
+        ddb.update_item(
+            TableName=stack.event_table,
+            Key=key,
+            UpdateExpression="SET RecordingUrl = :u, RecordingUrls = :l",
+            ExpressionAttributeValues={
+                ":u": {"S": f"https://{stack.recordings_bucket}.s3.{stack.region}.amazonaws.com/{recording_key}"},
+                ":l": {"L": [{"S": f"https://{stack.recordings_bucket}.s3.{stack.region}.amazonaws.com/{recording_key}"}]},
+            },
+        )
         board = _graphql(
             gql_url,
             tokens["id"],
@@ -297,7 +338,7 @@ def meeting(stack, credentials):
         if list_key:
             with contextlib.suppress(Exception):
                 ddb.delete_item(TableName=stack.event_table, Key=list_key)
-        for object_key in frame_keys:
+        for object_key in [*frame_keys, recording_key]:
             with contextlib.suppress(Exception):
                 s3.delete_object(Bucket=stack.recordings_bucket, Key=object_key)
 
@@ -450,3 +491,26 @@ def test_email_participants_saves_an_eml_draft(page, meeting):
         assert attachment.get_content().startswith(b"%PDF-")
     assert b"\r\n" in raw and raw.count(b"\n") == raw.count(b"\r\n")
     dialog.get_by_role("button", name="Close").click()
+
+
+def test_the_meeting_page_plays_its_recording_through_a_server_issued_link(page, stack):
+    """Last in the module: it reloads the page, to see the requests the player makes."""
+    requests: list[str] = []
+    page.on(
+        "request",
+        lambda r: requests.append(r.post_data or "") if r.method == "POST" and "graphql" in r.url else None,
+    )
+    page.reload()
+    page.get_by_role("button", name="Download").wait_for(timeout=UI_TIMEOUT_MS)
+    page.get_by_role("tab", name="Transcript").click()
+    player = '[data-testid="meeting-player"] audio'
+    page.locator(player).wait_for(state="attached", timeout=UI_TIMEOUT_MS)
+    page.wait_for_function(
+        f"() => {{ const m = document.querySelector('{player}'); return m && m.readyState >= 1 && m.duration > 1; }}",
+        timeout=UI_TIMEOUT_MS,
+    )
+    src = page.locator(player).get_attribute("src") or ""
+    assert src.startswith(f"https://{stack.recordings_bucket}.s3."), src.split("?")[0]
+    assert "X-Amz-Signature=" in src
+    assert any("getMeetingRecordingLinks" in body for body in requests)
+    assert not page.get_by_text("The recording could not be loaded.").is_visible()

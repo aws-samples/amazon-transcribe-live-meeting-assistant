@@ -11,8 +11,8 @@
  * prepared on the server ("Preparing download…") and then its link.
  *
  * Every file is fetched through a time-limited signed link, after the same
- * access check as the meeting: a recording is signed with the viewer's own
- * credentials, as the Details tab's Open file is; a chat attachment is read
+ * access check as the meeting: a recording's link comes from
+ * getMeetingRecordingLinks, as the Details tab's Open file's does; a chat attachment is read
  * again through getChatAttachments for a fresh link, which saves the file
  * rather than showing it; an archive's link comes from getMeetingArchive.
  * An archive's link is taken off the page shortly before it lapses (an hour
@@ -24,12 +24,11 @@
  * first saves the Whiteboards PDF, the other two open MeetingPackModal. What
  * has been built is kept while the page is open, for either dialog.
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { Box, ButtonDropdown, Link, StatusIndicator } from '@cloudscape-design/components';
 
-import useAppContext from '../../contexts/app';
-import generateS3PresignedUrl from '../common/generate-s3-presigned-url';
+import { meetingRecordingLinks } from '../common/recording-links';
 import { DONE_STATUS, IN_PROGRESS_STATUS } from '../common/get-recording-status';
 import { parseSummaryState, summaryStatusText } from '../common/summary-state';
 import { loadEveryKeyframe, openDeckTab, printDeck } from '../common/slide-deck';
@@ -79,7 +78,7 @@ const MeetingDownloadMenu = ({
   chapters = [],
   loadAttachments = loadChatAttachments,
   prepareArchive = prepareAndWaitForArchive,
-  sign = generateS3PresignedUrl,
+  sign = undefined,
   openFile = openSignedFile,
   printSlides = undefined,
   whiteboards = [],
@@ -87,8 +86,9 @@ const MeetingDownloadMenu = ({
   packBuilders = defaultBuilders,
   saveFile = saveBlob,
 }) => {
-  const { currentCredentials } = useAppContext() || {};
   const { callId } = item;
+  // The page's own reader of the meeting's recording links when it passes one.
+  const signRecording = useMemo(() => sign || meetingRecordingLinks(callId).sign, [sign, callId]);
 
   // The meeting pack's PDF files, built in the browser and kept while the page is open.
   const participantNames = speakers.map((speaker) => speaker.label);
@@ -271,7 +271,7 @@ const MeetingDownloadMenu = ({
     } else if (kind === 'recording') {
       const [type, index] = rest.split(':');
       const url = (type === 'video' ? videoUrls : audioUrls)[Number(index)];
-      if (url && !(await openFile(() => sign(url, currentCredentials)))) {
+      if (url && !(await openFile(() => signRecording(url)))) {
         setNotice({ type: 'error', text: 'The recording could not be opened.' });
       }
     } else if (kind === 'attachment') {
@@ -357,6 +357,7 @@ MeetingDownloadMenu.propTypes = {
   chapters: PropTypes.array,
   loadAttachments: PropTypes.func,
   prepareArchive: PropTypes.func,
+  // Gives a playable link for a stored recording link; by default, through getMeetingRecordingLinks.
   sign: PropTypes.func,
   openFile: PropTypes.func,
   printSlides: PropTypes.func,
