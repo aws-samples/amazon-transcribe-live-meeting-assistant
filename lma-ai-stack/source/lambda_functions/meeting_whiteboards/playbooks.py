@@ -784,16 +784,37 @@ def apply(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
         ",".join(checks) or "-",
         len(notes),
     )
-    return _write(
-        caller,
-        call_id,
-        meeting,
-        record,
-        switches,
-        only_if_none=at_start,
-        actor=actor,
-        expected=expected,
-    )
+    try:
+        return _write(
+            caller,
+            call_id,
+            meeting,
+            record,
+            switches,
+            only_if_none=at_start,
+            actor=actor,
+            expected=expected,
+        )
+    except wb.ApiError as error:
+        if error.error_type == "PlaybookChanged":
+            # Changed by someone else between the check above and this write:
+            # the whiteboards this apply made belong to no playbook, so they go.
+            _remove_made(call_id, boards, own)
+        raise
+
+
+def _remove_made(call_id: str, boards: List[Dict[str, Any]], own: set) -> None:
+    """Delete the whiteboards an apply that was then refused made (none it reused)."""
+    for board in boards:
+        board_id = str(board.get("WhiteboardId") or "")
+        if not board_id or board.get("Reused") or board_id in own:
+            continue
+        try:
+            appsync_graphql(
+                _DELETE_MUTATION, {"input": {"CallId": call_id, "WhiteboardId": board_id}}
+            )
+        except NotificationError as error:
+            LOGGER.warning("Could not delete whiteboard %s: %s", board_id, error)
 
 
 # ── at a meeting's start ─────────────────────────────────────────────────────

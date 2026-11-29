@@ -607,6 +607,8 @@ def test_a_change_made_between_the_read_and_the_write_is_refused(versioned) -> N
         apply(SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
     assert refused.value.error_type == "PlaybookChanged"
     assert "changed by admin@example.com at 2026-11-29 10:15 UTC" in str(refused.value)
+    # The whiteboards it made before the write was refused are removed again.
+    assert boards() == []
 
 
 def test_a_change_that_names_no_version_is_not_held_to_one(versioned) -> None:

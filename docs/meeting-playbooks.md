@@ -159,7 +159,11 @@ someone else changed the meeting's playbook since, the change is refused before
 anything changes, whiteboards included, and the dialog says who changed it and
 when: "The meeting's playbook was changed by … at … UTC — review and apply
 again." The page shows their change within moments, so you can review it and
-choose again.
+choose again. The meeting's playbook record is also written only while it is
+still the one you saw. When the other change lands while yours is being
+applied, yours is refused at that write and the whiteboards it had made are
+deleted again. Whiteboards of the previous playbook that it had already
+deleted, which only the assistant had written on, stay deleted.
 
 ## What a playbook holds
 
