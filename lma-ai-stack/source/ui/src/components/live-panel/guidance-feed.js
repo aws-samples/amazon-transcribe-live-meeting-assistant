@@ -122,7 +122,7 @@ const plainText = (text) =>
     // Emphasis and code marks first, then the escapes, so an escaped mark stays as text.
     .replace(/(?<!\\)(\*\*|__|`)/g, '')
     .replace(/(?<![\\\w])[*_](?=\S)|(?<=\S)(?<!\\)[*_](?!\w)/g, '')
-    .replace(/\\([\\`*_{}[\]()#+\-.!|>~])/g, '$1')
+    .replace(/\\([\\`*_{}[\]()#+\-.!|<>~])/g, '$1')
     .trim();
 
 /**
@@ -136,7 +136,8 @@ export const factCheckHeadline = (notification) => {
   const match = SOURCES_SAY.exec(notification.Body || '');
   if (!match) return null;
   const said = plainText(match[1]);
-  const sentence = (said.match(/^.*?[.!?](?=\s|$)/) || [said])[0];
+  // A sentence ends at . ! or ? before a capital, a digit or the end: not at "e.g. us-east-1".
+  const sentence = (said.match(/^.*?[.!?](?=\s+[A-Z0-9"“(]|\s*$)/) || [said])[0];
   const headline =
     sentence.length > MAX_HEADLINE_CHARS ? `${sentence.slice(0, MAX_HEADLINE_CHARS - 1).trimEnd()}…` : sentence;
   const titleVerdict = String(notification.Title || '')

@@ -354,6 +354,18 @@ describe('GuidanceFeed', () => {
     expect(factCheckHeadline(card).headline).toBe('max_attempts defaults to 50.');
   });
 
+  it('undoes every escape the analyzer makes, and does not end a sentence at an abbreviation', () => {
+    const card = (said) => ({
+      Type: 'fact_check',
+      Title: 'Worth checking: x',
+      Body: `**What the sources say:** ${said}`,
+    });
+    expect(factCheckHeadline(card('Latency stays \\< 100 ms\\. Then more.')).headline).toBe('Latency stays < 100 ms.');
+    expect(factCheckHeadline(card('Limits differ, e.g. us-east-1 allows 10. More here.')).headline).toBe(
+      'Limits differ, e.g. us-east-1 allows 10.',
+    );
+  });
+
   it('names only a known verdict beside a fact check', () => {
     const card = notification('f', {
       Type: 'fact_check',
