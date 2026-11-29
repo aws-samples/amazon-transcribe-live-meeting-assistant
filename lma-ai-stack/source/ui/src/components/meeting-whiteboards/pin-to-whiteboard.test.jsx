@@ -165,6 +165,32 @@ describe('the Add to whiteboard dialog', () => {
     expect(change.Panels[1].Content).toBe('- Who signs off?\n\n- Budget?');
   });
 
+  it('offers first the whiteboard the viewer last used, while the meeting still has it', () => {
+    const boards = [board(), board({ WhiteboardId: 'wb2', Title: 'Newest' })];
+    const { unmount } = render(
+      <PinToWhiteboardModal
+        whiteboards={fakeWhiteboards(boards)}
+        text="x"
+        defaultWhiteboardId="wb1"
+        onDismiss={() => {}}
+        onDone={() => {}}
+      />,
+    );
+    expect(screen.getAllByText(board().Title).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Newest')).toBeNull();
+    unmount();
+    render(
+      <PinToWhiteboardModal
+        whiteboards={fakeWhiteboards(boards)}
+        text="x"
+        defaultWhiteboardId="gone"
+        onDismiss={() => {}}
+        onDone={() => {}}
+      />,
+    );
+    expect(screen.getByText('Newest')).toBeTruthy();
+  });
+
   it('says why a change was refused, and keeps the dialog open', async () => {
     const whiteboards = fakeWhiteboards([board()], {
       update: vi.fn(async () => ({ error: 'Too many changes to this meeting in the last minute.', conflict: false })),

@@ -14,12 +14,29 @@
   height: auto;
 }
 
+/* A wide diagram keeps a readable size and scrolls sideways (leastDrawnWidth). */
+.whiteboard-diagram[style] svg {
+  min-width: var(--whiteboard-diagram-least-width, 0);
+}
+
+/* A table in a panel scrolls sideways rather than squeezing its columns. */
+.whiteboard-panel table {
+  display: block;
+  overflow-x: auto;
+}
+
+.whiteboard-panel th,
+.whiteboard-panel td {
+  min-width: 7em;
+  vertical-align: top;
+}
+
 .whiteboard-diagram-source {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-/* Two columns of panels where there is room; a diagram takes the whole row. */
+/* Two columns of panels where there is room; a diagram or a table takes the whole row. */
 .whiteboard-panels {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
@@ -53,5 +70,28 @@
 }
 
 .awsui-dark-mode .whiteboard-pin-preview {
+  border-color: #414d5c;
+}
+
+/* A panel's two versions side by side, when it changed while it was being edited. */
+.whiteboard-conflict {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.whiteboard-conflict-text {
+  max-height: 200px;
+  overflow: auto;
+  margin: 4px 0 0;
+  padding: 8px;
+  border: 1px solid #c6c6cd;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.awsui-dark-mode .whiteboard-conflict-text {
   border-color: #414d5c;
 }

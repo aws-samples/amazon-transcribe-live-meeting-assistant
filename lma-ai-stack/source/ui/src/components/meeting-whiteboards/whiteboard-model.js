@@ -291,14 +291,30 @@ const ERROR_MESSAGES = {
   WhiteboardRateLimited: 'Too many changes to this meeting in the last minute. Try again shortly.',
 };
 
-/** The type of a refused GraphQL request: its errorType, else a Whiteboard… name in its message. */
+/**
+ * The refusals the whiteboards function names only in its message. AppSync
+ * reports an error the function raises as `Lambda:Unhandled`, whatever its
+ * type, so the type is read from the words the function uses for it
+ * (meeting_whiteboards/index.py).
+ */
+const MESSAGE_TYPES = [
+  [
+    /has changed since version|changed while this change was made|could not be stored; try again/i,
+    'WhiteboardConflict',
+  ],
+  [/no such whiteboard|whiteboard was deleted|whiteboard was already deleted/i, 'WhiteboardNotFound'],
+];
+
+/** The type of a refused GraphQL request: its errorType, else the type its message names or describes. */
 export const errorType = (error) => {
   const first = (error?.errors || [])[0] || {};
-  if (first.errorType) return first.errorType;
+  if (first.errorType && first.errorType !== 'Lambda:Unhandled') return first.errorType;
   const message = first.message || error?.message || '';
   if (/unauthorized/i.test(message)) return 'Unauthorized';
   const named = message.match(/\b(Whiteboard[A-Z][A-Za-z]+)\b/);
-  return named ? named[1] : null;
+  if (named) return named[1];
+  const described = MESSAGE_TYPES.find(([pattern]) => pattern.test(message));
+  return described ? described[1] : first.errorType || null;
 };
 
 /** A refused request in words. The server's own message names the limit an invalid change broke. */
@@ -312,3 +328,7 @@ export const errorMessage = (error) => {
 };
 
 export const isConflict = (error) => errorType(error) === 'WhiteboardConflict';
+
+/** Whether Markdown holds a table (a row of cells over a `|---|` line): its panel takes the whole row. */
+export const hasTable = (markdown) =>
+  /^\s*\|?.*\|.*\n\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/m.test(String(markdown || ''));
