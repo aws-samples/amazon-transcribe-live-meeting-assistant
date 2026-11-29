@@ -74,6 +74,24 @@ class Table(base.FakeTable):
             return {"Item": self._serialized(skill)} if skill else {}
         return super().get_item(**kwargs)
 
+    def update_item(self, **kwargs: Any) -> Dict[str, Any]:
+        # The run's state row: the pending-playbook marker apply_at_start sets and clears.
+        if kwargs["Key"]["SK"]["S"] == index.STATE_SORT_KEY:
+            key = self._k(kwargs["Key"])
+            expression = kwargs["UpdateExpression"]
+            if expression.startswith("REMOVE"):
+                if key not in self.rows:
+                    base._fail()
+                self.rows[key].pop("PlaybookPendingUntil", None)
+            else:
+                row = self.rows.setdefault(key, {"PK": key[0], "SK": key[1]})
+                values = kwargs["ExpressionAttributeValues"]
+                row["PlaybookPendingUntil"] = int(values[":until"]["N"])
+                if ":ttl" in values:
+                    row.setdefault("ExpiresAfter", int(values[":ttl"]["N"]))
+            return {}
+        return super().update_item(**kwargs)
+
     def _apply_update(self, key, expression, names, values):
         if "#pu" not in expression:
             return super()._apply_update(key, expression, names, values)
@@ -892,3 +910,101 @@ def test_a_pool_name_the_name_rules_refuse_is_not_used(versioned) -> None:
     named = {"username": "admin@example.com", "claims": {**ADMIN["claims"], "name": "<b>Dana</b>"}}
     apply(identity=named, SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
     assert "PlaybookUpdatedByName" not in meeting(versioned)
+
+
+# ── the assistant's default whiteboard ───────────────────────────────────────
+
+
+def default_board() -> Dict[str, Any]:
+    """The default whiteboard as a run of the assistant makes it (ensure_default_board)."""
+    return base.call(
+        "createMeetingWhiteboard",
+        BACKEND,
+        input={
+            "CallId": CALL,
+            "Template": rules.DEFAULT_TEMPLATE,
+            "Source": rules.SOURCE_ASSISTANT,
+            "UpdatedBy": rules.ASSISTANT_LABEL,
+        },
+    )
+
+
+def test_applying_a_playbook_removes_the_untouched_default_whiteboard(world) -> None:
+    default_board()
+    apply(SkillId="sprint-planning")
+    assert [b["Title"] for b in boards()] == ["Risks", "Sprint backlog", "Sprint plan"]
+
+
+def test_a_playbook_applied_at_the_start_removes_the_untouched_default_whiteboard(world) -> None:
+    default_board()
+    assert start(world, "sprint-planning", origin="profile-default") == {"applied": True}
+    assert [b["Title"] for b in boards()] == ["Risks", "Sprint backlog", "Sprint plan"]
+
+
+def test_a_default_whiteboard_someone_wrote_on_is_kept(world) -> None:
+    board = default_board()
+    panels = base.panels_of(board)
+    panels[0]["Content"] = "- Ship on Friday"
+    base.update(board, panels)
+    apply(SkillId="retrospective")
+    assert [b["Title"] for b in boards()] == ["Decisions and open questions", "Retrospective"]
+
+
+def test_a_default_whiteboard_renamed_or_made_by_a_person_is_kept(world) -> None:
+    renamed = default_board()
+    base.update(renamed, base.panels_of(renamed), Title="Launch decisions")
+    base.create(Template=rules.DEFAULT_TEMPLATE)  # a person's own, of the same template
+    apply(SkillId="retrospective")
+    assert [b["Title"] for b in boards()] == [
+        "Decisions and open questions",
+        "Launch decisions",
+        "Retrospective",
+    ]
+
+
+def test_a_playbook_that_makes_no_whiteboards_keeps_the_default_whiteboard(world) -> None:
+    world["table"].skills["checks-only"] = skill(
+        "checks-only", {"guidance": {"checks": ["action_missing_owner"]}}
+    )
+    default_board()
+    apply(SkillId="checks-only")
+    assert [b["Title"] for b in boards()] == ["Decisions and open questions"]
+
+
+def test_a_playbook_that_reuses_the_default_whiteboard_keeps_it(world) -> None:
+    world["table"].skills["decisions"] = skill(
+        "decisions",
+        {"whiteboards": [{"template": "decisions", "title": "Decisions and open questions"}]},
+    )
+    board = default_board()
+    applied = apply(SkillId="decisions")
+    assert [b["WhiteboardId"] for b in boards()] == [board["WhiteboardId"]]
+    assert applied["Playbook"]["Whiteboards"][0]["Reused"] is True
+
+
+def test_a_start_apply_marks_the_playbook_pending_while_it_is_applied(world, monkeypatch) -> None:
+    seen: List[Any] = []
+    graphql = playbooks.appsync_graphql
+
+    def watching(document: str, variables: Dict[str, Any]) -> Dict[str, Any]:
+        if "applyMeetingPlaybook" in document:
+            row = world["table"].rows.get((f"wb#{CALL}", index.STATE_SORT_KEY)) or {}
+            seen.append(row.get("PlaybookPendingUntil"))
+        return graphql(document, variables)
+
+    monkeypatch.setattr(playbooks, "appsync_graphql", watching)
+    assert start(world, "sprint-planning")["applied"] is True
+    assert seen and seen[0] > 0
+    # Cleared afterwards, so a later run makes the default if the meeting has no whiteboard.
+    row = world["table"].rows[(f"wb#{CALL}", index.STATE_SORT_KEY)]
+    assert "PlaybookPendingUntil" not in row and row["ExpiresAfter"]
+
+
+def test_a_start_apply_that_fails_clears_the_pending_mark(world, monkeypatch) -> None:
+    def failing(document: str, variables: Dict[str, Any]) -> Dict[str, Any]:
+        raise playbooks.NotificationError("unavailable", "ServiceUnavailable")
+
+    monkeypatch.setattr(playbooks, "appsync_graphql", failing)
+    assert start(world, "sprint-planning")["applied"] is False
+    row = world["table"].rows[(f"wb#{CALL}", index.STATE_SORT_KEY)]
+    assert "PlaybookPendingUntil" not in row

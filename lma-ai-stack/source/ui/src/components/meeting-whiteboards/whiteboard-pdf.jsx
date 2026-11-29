@@ -5,7 +5,7 @@
  */
 
 /**
- * The Whiteboards PDF: every whiteboard of a meeting as the Whiteboards tab
+ * The Whiteboards PDF: every whiteboard of a meeting as the Live tab
  * shows it -- its title, its panels in order, each with its title, who it
  * belongs to and when it changed, and its content -- one whiteboard per
  * section, after a cover with the meeting's name, date and owner and a list
@@ -283,7 +283,7 @@ const metaParagraph = (text, extra = {}) => ({
 
 const templateLabel = (name) => TEMPLATES.find((template) => template.name === name)?.label || name || '';
 
-/** When something changed, as the Whiteboards tab writes it. */
+/** When something changed, as the Live tab's whiteboards write it. */
 const localTime = (iso) => {
   if (!iso) return '';
   const date = new Date(iso);

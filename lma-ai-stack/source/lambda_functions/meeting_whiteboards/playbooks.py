@@ -440,6 +440,49 @@ def _remove_boards(call_id: str, record: Mapping[str, Any], notes: List[str]) ->
         )
 
 
+def _is_untouched_default(board: Mapping[str, Any]) -> bool:
+    """The default whiteboard a run of the assistant made, as it made it.
+
+    Nobody has written on it (``_untouched``, the rule a switch deletes by),
+    renamed it, given it instructions or turned its updates off.
+    """
+    label = board_rules.TEMPLATES[board_rules.DEFAULT_TEMPLATE]["label"]
+    return (
+        board.get("Template") == board_rules.DEFAULT_TEMPLATE
+        and board.get("CreatedBy") == board_rules.ASSISTANT_LABEL
+        and board.get("Title") == label
+        and not board.get("Instructions")
+        and board.get("AssistantUpdates") is not False
+        and _untouched(board)
+    )
+
+
+def _remove_default_board(call_id: str, playbook: Mapping[str, Any]) -> None:
+    """Delete the assistant's default whiteboard before a playbook makes its own.
+
+    Only when the playbook makes whiteboards, and not one the playbook would
+    reuse (the same title and template). Read consistently: the run may have
+    made it a moment ago.
+    """
+    planned = playbook.get("whiteboards") or []
+    if not planned:
+        return
+    reused = {(b.get("title"), b.get("template")) for b in planned}
+    for board in wb.query_partition(call_id, "b#", ConsistentRead=True):
+        if not _is_untouched_default(board):
+            continue
+        if (board.get("Title"), board.get("Template")) in reused:
+            continue
+        try:
+            appsync_graphql(
+                _DELETE_MUTATION,
+                {"input": {"CallId": call_id, "WhiteboardId": board["WhiteboardId"]}},
+            )
+            LOGGER.info("Default whiteboard %s removed for a playbook", board["WhiteboardId"])
+        except NotificationError as error:
+            LOGGER.warning("Could not delete whiteboard %s: %s", board["WhiteboardId"], error)
+
+
 def _create_boards(
     call_id: str,
     playbook: Mapping[str, Any],
@@ -941,6 +984,9 @@ def _apply(
         for b in ((applied or {}).get("Whiteboards") or [])
         if not b.get("Reused") and (applied or {}).get("SkillId") == skill_id
     }
+    # The assistant's default whiteboard, made before the playbook was applied,
+    # gives way to the playbook's own (and frees its place under the cap).
+    _remove_default_board(call_id, playbook)
     boards = _create_boards(call_id, playbook, display_name, board_settings, notes, own, shortfalls)
 
     switches: Dict[str, Optional[bool]] = {
@@ -1070,6 +1116,8 @@ def apply_at_start(event: Mapping[str, Any]) -> Dict[str, Any]:
     if isinstance(meeting.get("Playbook"), Mapping):
         # Chosen on the meeting page before this ran: the person's choice stands.
         return {"applied": False, "reason": "the meeting already has a playbook"}
+    # A whiteboards run meanwhile does not make the default whiteboard.
+    wb.note_playbook_pending(call_id, meeting)
     try:
         appsync_graphql(
             _APPLY_MUTATION_HEAD + wb.SUBSCRIBED_CALL_FIELDS + "}\n}",
@@ -1085,6 +1133,8 @@ def apply_at_start(event: Mapping[str, Any]) -> Dict[str, Any]:
     except NotificationError as error:
         LOGGER.warning("Playbook %s not applied to %s: %s", skill_id, call_id, error)
         return {"applied": False, "reason": str(error)}
+    finally:
+        wb.clear_playbook_pending(call_id)
     return {"applied": True}
 
 

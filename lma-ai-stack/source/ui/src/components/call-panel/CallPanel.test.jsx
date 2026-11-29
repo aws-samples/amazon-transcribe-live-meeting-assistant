@@ -26,6 +26,8 @@ const responses = vi.hoisted(() => ({
   vncToggle: null,
   attachments: [],
   whiteboards: null,
+  whiteboardsEnabled: undefined,
+  whiteboardsAvailable: false,
   // Every query and subscription the page made, in order.
   requests: [],
 }));
@@ -44,7 +46,15 @@ vi.mock('aws-amplify/api', () => {
     }
     if (query.includes('getCallCost')) return { data: { getCallCost: responses.cost } };
     if (responses.whiteboards && query.includes('listMeetingWhiteboards')) {
-      return { data: { listMeetingWhiteboards: { Items: responses.whiteboards, WhiteboardsEnabled: true } } };
+      return {
+        data: {
+          listMeetingWhiteboards: {
+            Items: responses.whiteboards,
+            WhiteboardsEnabled: responses.whiteboardsEnabled ?? true,
+            AssistantAvailable: Boolean(responses.whiteboardsAvailable),
+          },
+        },
+      };
     }
     if (query.includes('getChatAttachments')) {
       return { data: { getChatAttachments: { ChatAttachments: responses.attachments, nextToken: null } } };
@@ -1932,15 +1942,17 @@ describe('the meeting preparation', () => {
   it('sends live guidance on as an updateCallGuidance change while the meeting is in progress', async () => {
     const send = vi.fn(async () => ({ ok: true }));
     callsContext.value = { calls: [], sendUpdateMeetingPreparation: send, sendRequestMeetingDigest: vi.fn() };
-    renderPage({ item: { ...ITEM, recordingStatusLabel: IN_PROGRESS_STATUS }, url: '/calls/m?tab=summary' });
-    fireEvent.click(within(screen.getAllByTestId('live-guidance-panel')[0]).getByRole('checkbox'));
+    renderPage({ item: { ...ITEM, recordingStatusLabel: IN_PROGRESS_STATUS }, url: '/calls/m?tab=live' });
+    fireEvent.click(
+      within(screen.getByTestId('live-guidance-panel')).getByRole('checkbox', { name: /for this meeting/ }),
+    );
     await waitFor(() => expect(send).toHaveBeenCalledWith(ITEM.callId, 'guidance', { GuidanceEnabled: true }));
   });
 
   it('asks for a digest of the meeting from its Live guidance panel', async () => {
     const digest = vi.fn(async () => ({ Success: true }));
     callsContext.value = { calls: [], sendUpdateMeetingPreparation: vi.fn(), sendRequestMeetingDigest: digest };
-    renderPage({ item: ITEM, url: '/calls/m?tab=summary' });
+    renderPage({ item: ITEM, url: '/calls/m?tab=live' });
     fireEvent.click(within(screen.getByTestId('live-guidance-panel')).getByRole('button', { name: 'Digest so far' }));
     await waitFor(() => expect(digest).toHaveBeenCalledWith(ITEM.callId));
   });
@@ -2072,7 +2084,7 @@ describe('the Participant mode', () => {
 
   it("leaves the owner's page as it was", async () => {
     renderMode(false);
-    expect(tabLabels()).toEqual(['Summary', 'Transcript', 'Whiteboards', 'Details']);
+    expect(tabLabels()).toEqual(['Summary', 'Transcript', 'Live', 'Details']);
     expect(screen.getByRole('button', { name: 'Share' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Download' })).toBeTruthy();
     // Each header action is its own item of the actions row, so they line up in one row.
@@ -2220,28 +2232,97 @@ describe('the Live panel', () => {
     );
   });
 
-  it('leads from the status line to live guidance on the Summary tab, not shown on the Transcript tab', () => {
-    callsContext.value = { calls: [], sendUpdateMeetingPreparation: vi.fn() };
+  it('turns live guidance off from the status line in place, without leaving the tab', async () => {
+    const send = vi.fn(async () => ({ ok: true }));
+    callsContext.value = { calls: [], sendUpdateMeetingPreparation: send };
     renderPage({ item: LIVE, notifications: notificationsOf([]) });
     expect(selectedTab().textContent).toBe('Transcript');
-    expect(document.getElementById('live-guidance-setting')).not.toBeNull();
-    // Only the Summary tab's copy: none on the Transcript tab.
+    // The Live tab's panel is the one copy: none on the Transcript tab.
     expect(screen.getAllByTestId('live-guidance-panel')).toHaveLength(1);
-    fireEvent.click(within(screen.getByTestId('live-status')).getByRole('button', { name: /Guidance on/ }));
-    expect(selectedTab().textContent).toBe('Summary');
+    const part = within(screen.getByTestId('live-status')).getByRole('button', { name: /Guidance on/ });
+    fireEvent.click(part);
+    expect(part.getAttribute('aria-expanded')).toBe('true');
+    const popover = screen.getByTestId('live-status-popover-guidance');
+    fireEvent.click(within(popover).getByRole('checkbox', { name: /On for this meeting/ }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(LIVE.callId, 'guidance', { GuidanceEnabled: false }));
+    expect(selectedTab().textContent).toBe('Transcript');
+    // Muting is the user's own, and the rest is a link to the Live tab.
+    expect(within(popover).getByRole('checkbox', { name: 'Mute it for me on this meeting' })).toBeTruthy();
+    fireEvent.click(within(popover).getByRole('button', { name: 'Digest, checks and settings on the Live tab' }));
+    expect(selectedTab().textContent).toBe('Live');
+    expect(screen.queryByTestId('live-status-popover-guidance')).toBeNull();
   });
 
-  it("marks the Whiteboards tab Live while the assistant keeps the meeting's whiteboards up to date", () => {
+  it('closes a status part on Escape, gives the focus back to it, and leaves the panel open', () => {
+    callsContext.value = { calls: [], sendUpdateMeetingPreparation: vi.fn() };
+    renderPage({ item: LIVE, notifications: notificationsOf([]) });
+    const part = within(screen.getByTestId('live-status')).getByRole('button', { name: /Sprint planning/ });
+    fireEvent.click(part);
+    const popover = screen.getByRole('dialog', { name: 'Playbook: Sprint planning' });
+    // The focus is in the popover, on its first control.
+    expect(popover.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Playbook: Sprint planning' })).toBeNull();
+    expect(document.activeElement).toBe(part);
+    expect(document.getElementById('meeting-assistant-panel').hidden).toBe(false);
+  });
+
+  it('lets the owner change or remove the playbook from the status line', () => {
+    callsContext.value = { calls: [], sendUpdateMeetingPreparation: vi.fn() };
+    renderPage({ item: LIVE, notifications: notificationsOf([]) });
+    fireEvent.click(within(screen.getByTestId('live-status')).getByRole('button', { name: /Sprint planning/ }));
+    const popover = screen.getByTestId('live-status-popover-playbook');
+    expect(within(popover).getByRole('button', { name: 'Change' })).toBeTruthy();
+    fireEvent.click(within(popover).getByRole('button', { name: 'Remove' }));
+    // The same dialog as the Live tab's, with its version check; the popover makes way for it.
+    expect(screen.queryByTestId('live-status-popover-playbook')).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Remove the meeting playbook' })).toBeTruthy();
+  });
+
+  it('offers the owner a playbook from the status line when the meeting runs none', () => {
+    callsContext.value = { calls: [], sendUpdateMeetingPreparation: vi.fn() };
+    renderPage({ item: { ...LIVE, playbook: null }, notifications: notificationsOf([]) });
+    fireEvent.click(within(screen.getByTestId('live-status')).getByRole('button', { name: 'No playbook' }));
+    const popover = screen.getByTestId('live-status-popover-playbook');
+    expect(within(popover).getByRole('button', { name: 'Choose a playbook' })).toBeTruthy();
+  });
+
+  it('shows a shared user which playbook runs from the status line, without the controls', () => {
+    callsContext.value = { calls: [], sendUpdateMeetingPreparation: vi.fn() };
+    renderPage({ item: { ...LIVE, owner: 'bob', sharedWith: '[alice]' }, notifications: notificationsOf([]) });
+    fireEvent.click(within(screen.getByTestId('live-status')).getByRole('button', { name: /Sprint planning/ }));
+    const popover = screen.getByTestId('live-status-popover-playbook');
+    expect(within(popover).getByTestId('playbook-chosen-by')).toBeTruthy();
+    expect(within(popover).queryByRole('button', { name: 'Change' })).toBeNull();
+    expect(within(popover).queryByRole('button', { name: 'Remove' })).toBeNull();
+    // A shared user still turns live guidance on and off.
+    fireEvent.click(within(screen.getByTestId('live-status')).getByRole('button', { name: /Guidance on/ }));
+    expect(
+      within(screen.getByTestId('live-status-popover-guidance')).getByRole('checkbox', { name: /On for this meeting/ })
+        .disabled,
+    ).toBe(false);
+  });
+
+  it('does not offer a playbook from the status line to a shared user when the meeting runs none', () => {
+    callsContext.value = { calls: [], sendUpdateMeetingPreparation: vi.fn() };
+    renderPage({
+      item: { ...LIVE, playbook: null, owner: 'bob', sharedWith: '[alice]' },
+      notifications: notificationsOf([]),
+    });
+    expect(within(screen.getByTestId('live-status')).queryByRole('button', { name: 'No playbook' })).toBeNull();
+  });
+
+  it("marks the Live tab while the assistant keeps the meeting's whiteboards up to date", () => {
     renderPage({ item: { ...LIVE, whiteboardsEnabled: true }, notifications: notificationsOf([]) });
     // No whiteboard yet, so nothing is being updated.
-    expect(screen.queryByTestId('whiteboards-tab-live')).toBeNull();
+    expect(screen.queryByTestId('live-tab-live')).toBeNull();
   });
 
-  it('marks the Whiteboards tab Live once the meeting has a whiteboard the assistant updates', async () => {
+  it('marks the Live tab once the meeting has a whiteboard the assistant updates', async () => {
     responses.whiteboards = [{ WhiteboardId: 'w1', Title: 'Retro', Template: 'retrospective', Panels: [] }];
     try {
       renderPage({ item: { ...LIVE, whiteboardsEnabled: true }, notifications: notificationsOf([]) });
-      expect(await screen.findByTestId('whiteboards-tab-live')).toBeTruthy();
+      expect(await screen.findByTestId('live-tab-live')).toBeTruthy();
       expect(within(screen.getByTestId('live-status')).getByText('1 whiteboard updating')).toBeTruthy();
     } finally {
       responses.whiteboards = null;
@@ -2274,6 +2355,103 @@ describe('the Live panel', () => {
       </MeetingNotificationsContext.Provider>,
     );
     expect(screen.getByRole('button', { name: /^Live panel/ }).textContent).toContain('new guidance');
+  });
+});
+
+describe('the Live tab', () => {
+  const LIVE = {
+    ...ITEM,
+    recordingStatusLabel: IN_PROGRESS_STATUS,
+    recordingStatusIcon: 'in-progress',
+    guidanceEnabled: true,
+    whiteboardsEnabled: false,
+    playbook: {
+      SkillId: 'sprint-planning',
+      Name: 'sprint-planning',
+      DisplayName: 'Sprint planning',
+      Origin: 'chosen',
+      Guidance: { Checks: ['risk_probe', 'time_check'] },
+    },
+  };
+  const tabPanel = (name) =>
+    document.getElementById(screen.getByRole('tab', { name: new RegExp(`^${name}`) }).getAttribute('aria-controls'));
+
+  beforeEach(() => {
+    vi.stubEnv('VITE_ENABLE_AGENT_ASSIST', 'true');
+    window.localStorage.clear();
+    callsContext.value = {
+      calls: [],
+      sendUpdateMeetingPreparation: vi.fn(async () => ({ ok: true })),
+      sendRequestMeetingDigest: vi.fn(),
+    };
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    responses.whiteboards = null;
+    responses.whiteboardsEnabled = undefined;
+    responses.whiteboardsAvailable = false;
+  });
+
+  it('holds the playbook, live guidance and the whiteboards, in that order, and the Summary tab none of them', () => {
+    renderPage({ item: LIVE, url: '/calls/m?tab=live', notifications: notificationsOf([]) });
+    expect(selectedTab().textContent).toBe('Live');
+    const live = tabPanel('Live');
+    const playbook = within(live).getByTestId('meeting-playbook-panel');
+    const guidance = within(live).getByTestId('live-guidance-panel');
+    const boards = within(live).getByRole('heading', { name: /^Whiteboards/ });
+    // eslint-disable-next-line no-bitwise
+    expect(playbook.compareDocumentPosition(guidance) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // eslint-disable-next-line no-bitwise
+    expect(guidance.compareDocumentPosition(boards) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Live guidance names the checks the playbook turned on, and mutes it for the user.
+    expect(within(guidance).getByTestId('live-guidance-checks').textContent).toMatch(
+      /^Checks from the Sprint planning/,
+    );
+    expect(within(guidance).getByRole('checkbox', { name: 'Mute it for me on every meeting' })).toBeTruthy();
+    // The deployment's settings are an Admin's, and this user is not one.
+    expect(within(guidance).queryByTestId('live-guidance-settings-link')).toBeNull();
+    const summary = tabPanel('Summary');
+    expect(within(summary).queryByTestId('meeting-playbook-panel')).toBeNull();
+    expect(within(summary).queryByTestId('live-guidance-panel')).toBeNull();
+  });
+
+  it('opens for a link saved when it was the Whiteboards tab', () => {
+    renderPage({ item: LIVE, url: '/calls/m?tab=whiteboards', notifications: notificationsOf([]) });
+    expect(selectedTab().textContent).toBe('Live');
+  });
+
+  it('is not on a Participant page, where a link to it opens the transcript', () => {
+    render(
+      <MemoryRouter initialEntries={['/calls/m?tab=live']}>
+        <CallPanel
+          item={LIVE}
+          callTranscriptPerCallId={TRANSCRIPT}
+          setToolsOpen={vi.fn()}
+          getCallDetailsFromCallIds={vi.fn()}
+          tabInUrl
+          participantMode
+          participantMeeting={{ consent: null, participantNames: [], signRecording: vi.fn() }}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Summary', 'Transcript', 'Details']);
+    expect(selectedTab().textContent).toBe('Transcript');
+  });
+
+  it("turns the whiteboards' assistant on from the status line, and the Live tab's switch follows", async () => {
+    responses.whiteboards = [];
+    responses.whiteboardsEnabled = false;
+    responses.whiteboardsAvailable = true;
+    renderPage({ item: LIVE, notifications: notificationsOf([]) });
+    const status = screen.getByTestId('live-status');
+    fireEvent.click(await within(status).findByRole('button', { name: 'Whiteboards off' }));
+    const popover = screen.getByTestId('live-status-popover-whiteboards');
+    expect(within(popover).getByText('No whiteboards yet.')).toBeTruthy();
+    fireEvent.click(within(popover).getByRole('checkbox', { name: /Assistant keeps whiteboards updated/ }));
+    await waitFor(() => expect(within(status).getByRole('button', { name: 'Whiteboards on' })).toBeTruthy());
+    expect(responses.requests.some((query) => query.includes('updateCallWhiteboards'))).toBe(true);
+    const tabSwitch = within(tabPanel('Live')).getByRole('checkbox', { name: /Assistant keeps whiteboards updated/ });
+    expect(tabSwitch.checked).toBe(true);
   });
 });
 

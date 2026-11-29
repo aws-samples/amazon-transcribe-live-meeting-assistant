@@ -6,7 +6,7 @@
 
 /**
  * Links between a meeting page's surfaces that live in different parts of the
- * page: the Live panel's guidance cards and chat, and the Whiteboards tab (the
+ * page: the Live panel's guidance cards and chat, and the whiteboards on the Live tab (the
  * meeting page's own, CallPanel), and an embedded page's inline notifications.
  *
  * The meeting page registers what it can do for its meeting (useMeetingActions);

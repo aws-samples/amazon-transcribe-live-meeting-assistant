@@ -7,7 +7,7 @@
 /**
  * The Live panel's parts: where each category of notification is shown, the
  * guidance feed's order, labels and cards, the status line, the remembered
- * layout, and the Whiteboards tab's live mark.
+ * layout, and the Live tab's mark.
  */
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -16,7 +16,7 @@ import createWrapper from '@cloudscape-design/components/test-utils/dom';
 
 import GuidanceFeed, { emptyFeedText } from './GuidanceFeed';
 import LiveStatusLine, { statusParts } from './LiveStatusLine';
-import WhiteboardsTabLabel from './WhiteboardsTabLabel';
+import LiveTabLabel from './LiveTabLabel';
 import {
   ago,
   factCheckHeadline,
@@ -492,7 +492,17 @@ describe('the status line', () => {
     expect(parts.map((part) => part.text)).toEqual(['Est. $0.01']);
   });
 
-  it('leads each part to its control', () => {
+  it('offers a choice where there is nothing yet to name, to the people who may make it', () => {
+    const base = { boards: 0, updatingBoards: 0, guidanceEnabled: false, isLive: true };
+    expect(statusParts(base).map((part) => part.text)).toEqual(['Guidance off']);
+    const parts = statusParts({ ...base, canChoosePlaybook: true, canChangeBoards: true });
+    expect(parts.map((part) => part.text)).toEqual(['No playbook', 'Whiteboards off', 'Guidance off']);
+    expect(statusParts({ ...base, canChangeBoards: true, boardsAssistantOn: true })[0].text).toBe('Whiteboards on');
+    // After the meeting there is nothing to choose.
+    expect(statusParts({ ...base, isLive: false, canChoosePlaybook: true, canChangeBoards: true })).toEqual([]);
+  });
+
+  it('opens each part but the cost in place, and leads the cost to its estimate', () => {
     const onSelect = vi.fn();
     const parts = statusParts({
       playbookName: 'Retro',
@@ -500,12 +510,75 @@ describe('the status line', () => {
       updatingBoards: 0,
       guidanceEnabled: true,
       isLive: true,
+      costText: '$0.02',
     });
-    render(<LiveStatusLine parts={parts} onSelect={onSelect} />);
-    fireEvent.click(screen.getByRole('button', { name: /Guidance on/ }));
-    expect(onSelect).toHaveBeenCalledWith('guidance');
-    fireEvent.click(screen.getByRole('button', { name: /Retro/ }));
-    expect(onSelect).toHaveBeenCalledWith('playbook');
+    const Line = () => {
+      const [openId, setOpenId] = React.useState(null);
+      return (
+        <LiveStatusLine
+          parts={parts}
+          onSelect={onSelect}
+          openId={openId}
+          onOpenChange={setOpenId}
+          renderControl={(id) => <button type="button">{`control of ${id}`}</button>}
+        />
+      );
+    };
+    render(<Line />);
+    const guidance = screen.getByRole('button', { name: /Guidance on/ });
+    expect(guidance.getAttribute('aria-haspopup')).toBe('dialog');
+    fireEvent.click(guidance);
+    expect(guidance.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('dialog', { name: 'Live guidance is on' })).toBeTruthy();
+    expect(document.activeElement.textContent).toBe('control of guidance');
+    expect(onSelect).not.toHaveBeenCalled();
+    // Another part replaces it; a second click on the same part closes it.
+    const playbook = screen.getByRole('button', { name: /Retro/ });
+    fireEvent.click(playbook);
+    expect(screen.queryByRole('dialog', { name: 'Live guidance is on' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Playbook: Retro' })).toBeTruthy();
+    fireEvent.click(playbook);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /\$0.02 so far/ }));
+    expect(onSelect).toHaveBeenCalledWith('cost');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('closes on Escape or its close button with the focus back on the part, and on a click elsewhere', () => {
+    const parts = statusParts({ boards: 2, updatingBoards: 2, guidanceEnabled: true, isLive: true });
+    const Line = () => {
+      const [openId, setOpenId] = React.useState(null);
+      return (
+        <div>
+          <LiveStatusLine
+            parts={parts}
+            onSelect={vi.fn()}
+            openId={openId}
+            onOpenChange={setOpenId}
+            renderControl={() => <button type="button">switch</button>}
+          />
+          <p>elsewhere</p>
+        </div>
+      );
+    };
+    render(<Line />);
+    const boards = screen.getByRole('button', { name: '2 whiteboards updating' });
+    fireEvent.click(boards);
+    const outer = vi.fn();
+    document.addEventListener('keydown', outer);
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+    document.removeEventListener('keydown', outer);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(boards);
+    // The Live panel around the line does not see the Escape the popover took.
+    expect(outer).not.toHaveBeenCalled();
+    fireEvent.click(boards);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(boards);
+    fireEvent.click(boards);
+    fireEvent.mouseDown(screen.getByText('elsewhere'));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 
@@ -542,17 +615,16 @@ describe('the remembered layout', () => {
   });
 });
 
-describe('the Whiteboards tab label', () => {
-  it('counts the whiteboards, and is marked Live while the assistant keeps them up to date', () => {
-    const { rerender } = render(<WhiteboardsTabLabel count={3} />);
-    expect(screen.getByTestId('whiteboards-tab-label').textContent).toBe('Whiteboards (3)');
-    rerender(<WhiteboardsTabLabel count={3} updating />);
-    expect(screen.getByTestId('whiteboards-tab-live').textContent).toMatch(/live, updated by the assistant/);
-    expect(screen.getByTestId('whiteboards-tab-live').getAttribute('title')).toMatch(
-      /keeping these whiteboards up to date/,
-    );
-    rerender(<WhiteboardsTabLabel count={3} updating justUpdated />);
-    expect(screen.getByTestId('whiteboards-tab-live').classList.contains('whiteboards-tab-live-just')).toBe(true);
+describe('the Live tab label', () => {
+  it('is Live, marked while the assistant keeps the whiteboards up to date', () => {
+    const { rerender } = render(<LiveTabLabel />);
+    expect(screen.getByTestId('live-tab-label').textContent).toBe('Live');
+    expect(screen.queryByTestId('live-tab-live')).toBeNull();
+    rerender(<LiveTabLabel updating />);
+    expect(screen.getByTestId('live-tab-live').textContent).toMatch(/whiteboards updated by the assistant/);
+    expect(screen.getByTestId('live-tab-live').getAttribute('title')).toMatch(/keeping the whiteboards up to date/);
+    rerender(<LiveTabLabel updating justUpdated />);
+    expect(screen.getByTestId('live-tab-live').classList.contains('live-tab-live-just')).toBe(true);
   });
 
   it('is marked for a moment after a change, but not when first read or for another meeting', () => {

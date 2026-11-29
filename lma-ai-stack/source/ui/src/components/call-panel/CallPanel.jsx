@@ -69,11 +69,17 @@ import TranscriptSpeakerChips from './TranscriptSpeakerChips';
 import AgendaPanel from './AgendaPanel';
 import ChecklistPanel from './ChecklistPanel';
 import LiveGuidancePanel from './LiveGuidancePanel';
-import MeetingPlaybookPanel from '../meeting-playbooks/MeetingPlaybookPanel';
+import MeetingPlaybookPanel, { useMeetingPlaybook } from '../meeting-playbooks/MeetingPlaybookPanel';
 import { meetingPlaybook, quickActions } from '../meeting-playbooks/playbook-model';
 import GuidanceFeed from '../live-panel/GuidanceFeed';
 import LiveStatusLine, { statusParts } from '../live-panel/LiveStatusLine';
-import WhiteboardsTabLabel from '../live-panel/WhiteboardsTabLabel';
+import LiveTabLabel from '../live-panel/LiveTabLabel';
+import {
+  FROM_STATUS,
+  GuidanceStatusControl,
+  PlaybookStatusControl,
+  WhiteboardsStatusControl,
+} from '../live-panel/StatusControls';
 import '../live-panel/LivePanel.css';
 import useJustChanged from '../../hooks/use-just-changed';
 import useLivePanelLayout from '../../hooks/use-live-panel-layout';
@@ -110,7 +116,7 @@ import MeetingAttributes from './MeetingAttributes';
 import MeetingAssistantPanel from './MeetingAssistantPanel';
 import useAssistantPanel from '../../hooks/use-assistant-panel';
 import { NodeSlot, useDetachedNode } from './NodeSlot';
-import { TAB_DETAILS, TAB_SCREEN_SHARE, TAB_SUMMARY, TAB_TRANSCRIPT, TAB_WHITEBOARDS } from './meeting-tabs';
+import { TAB_DETAILS, TAB_LIVE, TAB_SCREEN_SHARE, TAB_SUMMARY, TAB_TRANSCRIPT } from './meeting-tabs';
 import SummarySections from './SummarySections';
 import useMeetingTab from '../../hooks/use-meeting-tab';
 import useTranscriptTranslation from '../../hooks/use-transcript-translation';
@@ -234,9 +240,10 @@ export const tabRowBottom = (tabList, tabRow, rowHeight) => {
 };
 /** How often the cost estimate is read again while the Live panel shows a meeting in progress. */
 const COST_REFRESH_MS = 120000;
-/** The controls the Live panel's status line leads to, on the Summary and Details tabs. */
+/** What the Live panel's status line leads to: the Live tab's sections, and the cost on the Details tab. */
 export const PLAYBOOK_SETTING_ID = 'meeting-playbook-setting';
 export const GUIDANCE_SETTING_ID = 'live-guidance-setting';
+export const WHITEBOARDS_SECTION_ID = 'meeting-whiteboards-section';
 export const COST_PANEL_ID = 'meeting-cost-estimate';
 
 /* eslint-disable react/prop-types, react/destructuring-assignment */
@@ -2238,9 +2245,39 @@ export const CallPanel = ({
   }, [item.callId]);
   const hasKeyframes = keyframes.count > 0;
   // The meeting's whiteboards, kept current by their own subscription; held
-  // here so the tab's label can count them. See docs/meeting-whiteboards.md.
+  // here so the Live panel's status line can count them and change their
+  // switch. See docs/meeting-whiteboards.md.
   const whiteboards = useMeetingWhiteboards(ownerCallId);
-  const [activeTab, setActiveTab] = useMeetingTab({ inUrl: tabInUrl, isLive, hasKeyframes });
+  // No Live tab on a Participant's page: a link to it opens the default tab.
+  const [activeTab, setActiveTab] = useMeetingTab({
+    inUrl: tabInUrl,
+    isLive,
+    hasKeyframes,
+    hasLive: !participantMode,
+  });
+  // The whiteboards' assistant switch, one for the Live tab and the status
+  // line: a change made on the page is shown from the moment it is stored, and
+  // the meeting's own value is followed again once it moves.
+  const [boardsChosen, setBoardsChosen] = useState(undefined);
+  const [boardsSwitchError, setBoardsSwitchError] = useState(null);
+  useEffect(() => {
+    setBoardsChosen(undefined);
+    setBoardsSwitchError(null);
+  }, [item.whiteboardsEnabled, item.callId]);
+  const boardsAssistantOn = Boolean(
+    boardsChosen ??
+      (typeof item.whiteboardsEnabled === 'boolean' ? item.whiteboardsEnabled : whiteboards.whiteboardsEnabled),
+  );
+  const setBoardsAssistant = whiteboards.setAssistantEnabled;
+  const toggleBoardsAssistant = useCallback(
+    async (checked) => {
+      const message = await setBoardsAssistant(checked);
+      if (!message) setBoardsChosen(checked);
+      setBoardsSwitchError(message || null);
+      return message;
+    },
+    [setBoardsAssistant],
+  );
 
   // The links between the assistant, the guidance cards and the whiteboards
   // (common/meeting-actions.js): ask the assistant about something on the
@@ -2271,7 +2308,7 @@ export const CallPanel = ({
   );
   const openWhiteboard = useCallback(
     ({ whiteboardId, panelId }) => {
-      setActiveTab(TAB_WHITEBOARDS);
+      setActiveTab(TAB_LIVE);
       // A new object each time (`at`), so asking for the same whiteboard again shows it again.
       setWhiteboardSelect({ whiteboardId, panelId, at: Date.now() });
       // On a narrow page the assistant lies over the tabs.
@@ -2783,6 +2820,9 @@ export const CallPanel = ({
 
   // A control the Live panel's status line or feed points to: its tab is
   // shown and the control is scrolled into view and marked for a moment.
+  // Which part of the status line has its control open in place.
+  const [statusOpen, setStatusOpen] = useState(null);
+  useEffect(() => setStatusOpen(null), [item.callId]);
   const [controlRequest, setControlRequest] = useState(null);
   const showControl = useCallback(
     (tab, elementId) => {
@@ -2804,30 +2844,18 @@ export const CallPanel = ({
     return () => clearTimeout(timer);
   }, [controlRequest, activeTab]);
 
-  // What the Live panel's status line says, and where each part leads.
+  // What the Live panel's status line says.
   const updatingBoards =
-    isLive && item.whiteboardsEnabled === true
-      ? whiteboards.items.filter((board) => board.AssistantUpdates !== false).length
-      : 0;
-  const liveStatus = statusParts({
-    playbookName: playbook?.DisplayName || playbook?.Name || '',
-    boards: whiteboards.items.length,
-    updatingBoards,
-    guidanceEnabled: item.guidanceEnabled === true,
-    isLive,
-    costText: cost.estimate?.RecordCount ? costSummaryText(cost, { short: true }) : '',
-  });
+    isLive && boardsAssistantOn ? whiteboards.items.filter((board) => board.AssistantUpdates !== false).length : 0;
   // A moment after the assistant changed a whiteboard while the page was open,
-  // the Whiteboards tab's live mark pulses.
+  // the Live tab's live mark pulses.
   const latestAssistantUpdate = whiteboards.items
     .filter((board) => board.UpdatedBy === ASSISTANT_UPDATED_BY)
     .reduce((latest, board) => (board.UpdatedAt > latest ? board.UpdatedAt : latest), '');
   const boardsJustUpdated = useJustChanged(latestAssistantUpdate, item.callId);
+  // The part of the status line that has no control of its own leads to it.
   const onStatusSelect = (part) => {
-    if (part === 'playbook') showControl(TAB_SUMMARY, PLAYBOOK_SETTING_ID);
-    else if (part === 'guidance') showControl(TAB_SUMMARY, GUIDANCE_SETTING_ID);
-    else if (part === 'whiteboards') showControl(TAB_WHITEBOARDS, null);
-    else if (part === 'cost') showControl(TAB_DETAILS, COST_PANEL_ID);
+    if (part === 'cost') showControl(TAB_DETAILS, COST_PANEL_ID);
   };
 
   // The summary's sections that the Summary tab shows in their own place: the
@@ -2902,26 +2930,92 @@ export const CallPanel = ({
     onShowTime: (seconds) => showInTranscript(seconds, { reveal: true }),
   };
   const hasChecklist = Array.isArray(item.checklist) && item.checklist.length > 0;
-  // Live guidance, beside the checklist it reads. See docs/live-guidance.md.
+  // Live guidance, on the Live tab. See docs/live-guidance.md.
+  const toggleGuidance = savePreparation
+    ? (enabled) => savePreparation('guidance', { GuidanceEnabled: enabled })
+    : undefined;
   const liveGuidancePanel = (
     <LiveGuidancePanel
       item={item}
       readOnly={speakerNamesReadOnly}
       isLive={isLive}
-      onToggle={savePreparation ? (enabled) => savePreparation('guidance', { GuidanceEnabled: enabled }) : undefined}
+      onToggle={toggleGuidance}
       onRequestDigest={sendRequestMeetingDigest ? () => sendRequestMeetingDigest(item.callId) : undefined}
+      notifications={liveNotifications}
+      playbook={playbook}
+      isAdmin={!!isAdminUser}
     />
   );
   // The meeting playbook, chosen by the meeting's owner or an Admin; others who
-  // can see the meeting see which one it runs. See docs/meeting-playbooks.md.
-  const playbookPanel = (
-    <MeetingPlaybookPanel
-      item={item}
-      isLive={isLive}
-      canChoose={Boolean(savePreparation) && (!!isAdminUser || (!!user?.username && item.owner === user.username))}
-      onApply={(input) => savePreparation('playbook', input)}
-    />
-  );
+  // can see the meeting see which one it runs. One choosing for the Live tab's
+  // panel and the status line, whose dialogs are rendered below; a change
+  // made from the status line opens its popover again to say what it did.
+  // See docs/meeting-playbooks.md.
+  const canChoosePlaybook =
+    !participantMode &&
+    Boolean(savePreparation) &&
+    (!!isAdminUser || (!!user?.username && item.owner === user.username));
+  const playbookControl = useMeetingPlaybook({
+    item,
+    isLive,
+    canChoose: canChoosePlaybook,
+    onApply: (input) => savePreparation('playbook', input),
+    onApplied: (from) => {
+      if (from === FROM_STATUS) setStatusOpen('playbook');
+    },
+  });
+  const liveStatus = statusParts({
+    playbookName: playbook?.SkillId ? playbook.DisplayName || playbook.Name || '' : '',
+    canChoosePlaybook,
+    boards: whiteboards.items.length,
+    updatingBoards,
+    boardsAssistantOn,
+    canChangeBoards: canChangeWhiteboards && whiteboards.assistantAvailable,
+    guidanceEnabled: item.guidanceEnabled === true,
+    isLive,
+    costText: cost.estimate?.RecordCount ? costSummaryText(cost, { short: true }) : '',
+  });
+  // Each part's control, opened in place under the status line.
+  const renderStatusControl = (part, { close }) => {
+    if (part === 'playbook') {
+      return (
+        <PlaybookStatusControl
+          control={playbookControl}
+          onShowOnTab={() => showControl(TAB_LIVE, PLAYBOOK_SETTING_ID)}
+          close={close}
+        />
+      );
+    }
+    if (part === 'guidance') {
+      return (
+        <GuidanceStatusControl
+          enabled={item.guidanceEnabled === true}
+          isLive={isLive}
+          readOnly={speakerNamesReadOnly}
+          onToggle={toggleGuidance}
+          notifications={liveNotifications}
+          onShowOnTab={() => showControl(TAB_LIVE, GUIDANCE_SETTING_ID)}
+          close={close}
+        />
+      );
+    }
+    if (part === 'whiteboards') {
+      return (
+        <WhiteboardsStatusControl
+          count={whiteboards.items.length}
+          assistantOn={boardsAssistantOn}
+          canChange={canChangeWhiteboards}
+          available={whiteboards.assistantAvailable}
+          isLive={isLive}
+          onToggle={toggleBoardsAssistant}
+          error={boardsSwitchError}
+          onShowOnTab={() => showControl(TAB_LIVE, WHITEBOARDS_SECTION_ID)}
+          close={close}
+        />
+      );
+    }
+    return null;
+  };
   // eslint-disable-next-line react/jsx-props-no-spreading
   const checklistPanel = <ChecklistPanel {...checklistProps} />;
   // The checklist again at the top of the Transcript tab, where a live meeting
@@ -2974,8 +3068,6 @@ export const CallPanel = ({
         )}
       </Grid>
       {ownerPanels && contextPanel}
-      {ownerPanels && <div id={PLAYBOOK_SETTING_ID}>{playbookPanel}</div>}
-      {ownerPanels && <div id={GUIDANCE_SETTING_ID}>{liveGuidancePanel}</div>}
       {ownerPanels && checklistPanel}
       {enableSentimentAnalysis && (
         <Grid gridDefinition={[{ colspan: 12 }]}>
@@ -3009,7 +3101,7 @@ export const CallPanel = ({
       )}
       {transcriptAgenda}
       {/* The playbook and live guidance are in the Live panel's status line while
-          the meeting is followed here, with their controls on the Summary tab. */}
+          the meeting is followed here, with their panels on the Live tab. */}
       {ownerPanels && transcriptChecklist}
       <CallTranscriptContainer
         item={item}
@@ -3144,42 +3236,49 @@ export const CallPanel = ({
     </SpaceBetween>
   );
 
+  // The Live tab: running the meeting, from the top its playbook, live
+  // guidance and whiteboards. The status line in the Live panel opens the
+  // same controls in place.
+  const liveTab = (
+    <SpaceBetween size="l">
+      <div id={PLAYBOOK_SETTING_ID}>
+        <MeetingPlaybookPanel control={playbookControl} />
+      </div>
+      <div id={GUIDANCE_SETTING_ID}>{liveGuidancePanel}</div>
+      <div id={WHITEBOARDS_SECTION_ID}>
+        <WhiteboardsTab
+          whiteboards={whiteboards}
+          selectRequest={whiteboardSelect}
+          onAskAboutPanel={assistantEnabled ? onAskAboutPanel : undefined}
+          readOnly={speakerNamesReadOnly}
+          assistantEnabled={boardsAssistantOn}
+          onToggleAssistant={toggleBoardsAssistant}
+          meetingEnded={item.recordingStatusLabel === DONE_STATUS}
+          onSelect={setLastWhiteboardId}
+          visible={activeTab === TAB_LIVE}
+        />
+      </div>
+    </SpaceBetween>
+  );
   // Every tab stays mounted while another is shown ('eager'): switching tabs
   // keeps the transcript's translations and scroll position, a summary or
   // agenda being edited, and the assistant's conversation.
-  // No Whiteboards tab on a Participant's page; no Screen share tab either, as
+  // No Live tab on a Participant's page; no Screen share tab either, as
   // no key frames are read there (hasKeyframes stays false).
-  const whiteboardsTab = participantMode
+  const liveTabs = participantMode
     ? []
     : [
         {
-          id: TAB_WHITEBOARDS,
-          label: (
-            <WhiteboardsTabLabel
-              count={whiteboards.items.length}
-              updating={updatingBoards > 0}
-              justUpdated={boardsJustUpdated}
-            />
-          ),
-          content: (
-            <WhiteboardsTab
-              whiteboards={whiteboards}
-              selectRequest={whiteboardSelect}
-              onAskAboutPanel={assistantEnabled ? onAskAboutPanel : undefined}
-              readOnly={speakerNamesReadOnly}
-              assistantEnabled={typeof item.whiteboardsEnabled === 'boolean' ? item.whiteboardsEnabled : undefined}
-              meetingEnded={item.recordingStatusLabel === DONE_STATUS}
-              onSelect={setLastWhiteboardId}
-              visible={activeTab === TAB_WHITEBOARDS}
-            />
-          ),
+          id: TAB_LIVE,
+          label: <LiveTabLabel updating={updatingBoards > 0} justUpdated={boardsJustUpdated} />,
+          content: liveTab,
           contentRenderStrategy: 'eager',
         },
       ];
   const tabs = [
     { id: TAB_SUMMARY, label: 'Summary', content: summaryTab, contentRenderStrategy: 'eager' },
     { id: TAB_TRANSCRIPT, label: 'Transcript', content: transcript, contentRenderStrategy: 'eager' },
-    ...whiteboardsTab,
+    ...liveTabs,
     ...(hasKeyframes
       ? [
           {
@@ -3332,7 +3431,7 @@ export const CallPanel = ({
             dismissible
             onDismiss={() => setWhiteboardNotice(null)}
             action={
-              activeTab === TAB_WHITEBOARDS ? null : (
+              activeTab === TAB_LIVE ? null : (
                 <Button
                   onClick={() => {
                     openWhiteboard(whiteboardNotice);
@@ -3347,6 +3446,7 @@ export const CallPanel = ({
             {whiteboardNotice.text}
           </Alert>
         )}
+        {playbookControl.dialogs}
         {pinRequest && (
           <PinToWhiteboardModal
             whiteboards={whiteboards}
@@ -3364,7 +3464,7 @@ export const CallPanel = ({
                 whiteboardId: board?.WhiteboardId,
                 panelId: panel?.PanelId,
               });
-              // Shown on the Whiteboards tab now, or when it is next opened, so the
+              // Shown on the Live tab now, or when it is next opened, so the
               // tab and the next addition offer the whiteboard just added to.
               setWhiteboardSelect({ whiteboardId: board?.WhiteboardId, panelId: panel?.PanelId, at: Date.now() });
             }}
@@ -3406,7 +3506,15 @@ export const CallPanel = ({
                 ? {
                     title: 'Live panel',
                     live: isLive,
-                    statusLine: <LiveStatusLine parts={liveStatus} onSelect={onStatusSelect} />,
+                    statusLine: (
+                      <LiveStatusLine
+                        parts={liveStatus}
+                        onSelect={onStatusSelect}
+                        openId={statusOpen}
+                        onOpenChange={setStatusOpen}
+                        renderControl={renderStatusControl}
+                      />
+                    ),
                     feed: (
                       <GuidanceFeed
                         // Another meeting is another feed: what was there before it opened is not new.
@@ -3421,7 +3529,7 @@ export const CallPanel = ({
                             ? () => sendRequestMeetingDigest(item.callId)
                             : undefined
                         }
-                        onShowSetting={() => showControl(TAB_SUMMARY, GUIDANCE_SETTING_ID)}
+                        onShowSetting={() => showControl(TAB_LIVE, GUIDANCE_SETTING_ID)}
                         onTurnOn={
                           savePreparation && !speakerNamesReadOnly
                             ? () => savePreparation('guidance', { GuidanceEnabled: true })

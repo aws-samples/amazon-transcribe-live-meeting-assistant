@@ -117,11 +117,16 @@ Click a VP from the list to open its detail page. The page shows:
 ## Meeting Detail Page
 
 Clicking a meeting from the list opens the meeting detail page: a compact
-header with what the meeting was, and four tabs under it. The selected tab is
+header with what the meeting was, and its tabs under it: **Summary**,
+**Transcript**, **Live** (running the meeting: its playbook, live guidance and
+whiteboards), **Screen share** for a meeting whose shared screen was captured,
+and **Details**. The selected tab is
 part of the page's address (`#/calls/<Meeting ID>?tab=summary`), so a link or
 a reload opens the same tab; a link without one opens the **Transcript** tab. A
 link saved when the **Summary** tab was called **Overview** (`?tab=overview`)
-still opens it.
+still opens it, and one saved when the **Live** tab was the **Whiteboards** tab
+(`?tab=whiteboards`) opens the **Live** tab. A Participant's page has no **Live**
+tab; a link to it opens the **Transcript** tab there.
 Switching tabs keeps each tab as it was, including a summary or agenda being
 edited and the transcript's translation and scroll position. The **Live
 panel** (the meeting's guidance, its status and the meeting assistant) is beside
@@ -257,14 +262,6 @@ recording that began before transcription can be longer than either.
   tab at its time and, after the meeting, plays the recording from there in the
   [player](#the-recording-player). See
   [Meeting Video and Key Frames](meeting-video.md#chapters).
-- **Meeting playbook** — which [meeting playbook](meeting-playbooks.md) the
-  meeting runs and what it turned on, with any note on what it could not apply.
-  For the meeting's owner and Admins, **Choose a playbook** (or **Change**)
-  lists the playbooks with the suggested ones marked, what each makes, turns on
-  and may cost, and applies one; **Remove** takes it off. With no playbook, a
-  playbook the meeting's name or agenda suggests is shown with **Review**. Not
-  shown to Participants. While the meeting is in progress it is also on the
-  **Transcript** tab.
 - **Agenda** — the meeting's agenda, who last changed it, and its coverage. A
   meeting without an agenda shows one line with **Derive agenda** and **Add
   agenda** for those who can change it. The agenda is also at the top of the
@@ -550,6 +547,32 @@ is opened from the Live panel's settings menu (**Open VP Live View**) or by
 the assistant. Opening it from another tab switches to this one. You can see and
 control what the VP sees in the meeting.
 
+### Live tab
+
+Running the meeting, from the top. Not on a Participant's page.
+
+- **Meeting playbook** — which [meeting playbook](meeting-playbooks.md) the
+  meeting runs, what it set up (its whiteboards, the live guidance checks and
+  the quick actions in the assistant chat) and when, with any note on what it
+  could not apply. For the meeting's owner and Admins, **Choose a playbook** (or
+  **Change**) lists the playbooks with the suggested ones marked, what each
+  makes, turns on and may cost, and applies one; **Remove** takes it off. With no
+  playbook, a playbook the meeting's name or agenda suggests is shown with
+  **Review**. A user the meeting is shared with sees it read-only.
+- **Live guidance** — the switch that turns [live guidance](live-guidance.md) on
+  or off for the meeting while it is in progress, **Mute it for me on this
+  meeting** and **on every meeting** (your own view only; guidance and its cost
+  go on), the checks the meeting's playbook turned on, **Digest so far**, and,
+  for an Admin, a link to the deployment's live guidance settings on the
+  Configuration page.
+- **Whiteboards** — the meeting's [whiteboards](meeting-whiteboards.md#on-the-meeting-page),
+  with **Assistant keeps whiteboards updated**, **Update now** and **New
+  whiteboard**. While the assistant keeps any of them up to date in a meeting in
+  progress, the tab's label carries a green dot.
+
+The same controls open in place from the Live panel's status line (below), so a
+meeting can be run without leaving the tab you are on.
+
 ### The Live panel
 
 The Live panel is where the people running a meeting (its owner, the users it
@@ -559,14 +582,29 @@ the top:
 
 1. **The title and the status line.** A green dot beside **Live panel** while
    the meeting is in progress. Under it, one line says what is running for the
-   meeting, each part a link to its control: the **playbook** the meeting runs
-   (to the [Meeting playbook](meeting-playbooks.md) panel on the **Summary**
-   tab), **N whiteboards updating** while the assistant keeps whiteboards up to
-   date (to the **Whiteboards** tab), **Guidance on** or **Guidance off** while
-   the meeting is in progress (to the **Live guidance** switch on the **Summary**
-   tab), and the **estimated cost so far** (to the cost estimate on the
-   **Details** tab; read again every two minutes while the meeting is in
-   progress and the panel is open). A part with nothing to say is left out.
+   meeting, and each part opens its control in place, under the line, so a
+   meeting can be run without leaving the panel:
+   - the **playbook** the meeting runs, or **No playbook** for its owner and
+     Admins while the meeting is in progress: what it set up and its notes, with
+     **Change**, **Choose a playbook** and **Remove** for the owner and Admins,
+     which open the same dialogs as the Live tab (with the same version check
+     and cost estimate). After a change made there it opens again to say what
+     the change did. A user the meeting is shared with sees it read-only;
+   - the **whiteboards**: **N whiteboards updating** while the assistant keeps
+     whiteboards up to date, **N whiteboards** otherwise, or **Whiteboards on**
+     / **Whiteboards off** while a meeting in progress has none yet: the
+     assistant's switch, for those who can change the meeting;
+   - **Guidance on** or **Guidance off** while the meeting is in progress: the
+     switch, for those who can change the meeting, and **Mute it for me on this
+     meeting**;
+   - the **estimated cost so far**, which leads to the cost estimate on the
+     **Details** tab (read again every two minutes while the meeting is in
+     progress and the panel is open).
+
+   Each control has a link to its place on the **Live** tab. **Escape**, the
+   control's **✕**, a click elsewhere or moving the focus out of it closes it;
+   **Escape** and **✕** put the focus back on its part, and the panel stays
+   open. A part with nothing to say is left out.
 2. **Guidance.** The meeting's [live guidance](live-guidance.md#on-the-meeting-page)
    (questions to ask, topics not yet covered, things to clarify, risks, actions
    without an owner or a date, time checks, digests), its
@@ -633,7 +671,7 @@ it (an open menu in the panel closes first). Opening it puts the focus in the bo
 - **The ⋮ menu** also asks for a **Digest so far** (see
   [The digest](live-guidance.md#the-digest)), which arrives as a card, mutes
   guidance for you on this meeting or on every meeting (and shows it again),
-  and goes to the **Live guidance setting**. Muting changes only your own view;
+  and goes to the **Live guidance** panel on the **Live** tab. Muting changes only your own view;
   live guidance, and its cost, go on until it is turned off for the meeting.
 - **When there is nothing to show** it says why: you muted guidance, live
   guidance is off for the meeting (with **Turn it on**, for someone who may change the meeting), or on
@@ -659,7 +697,7 @@ panel; see [Meeting Notifications](meeting-notifications.md#on-the-meeting-page)
 - **Whiteboards.** Ask it to "put the options on a whiteboard" or "add this to
   the open questions", and it makes or changes the meeting's
   [whiteboards](meeting-whiteboards.md#asking-the-assistant) as you; under an
-  answer that did, **Open "<whiteboard>"** shows it on the **Whiteboards** tab.
+  answer that did, **Open "<whiteboard>"** shows it on the **Live** tab.
   Under every answer, **Pin to whiteboard** adds the answer to a whiteboard you
   choose (see [Adding to a whiteboard](meeting-whiteboards.md#adding-to-a-whiteboard)).
   Neither is offered on a Participant's page, and **Pin to whiteboard** only to

@@ -833,6 +833,49 @@ def test_the_default_whiteboard_is_made_once_and_not_again_after_it_is_deleted(
     assert index.read_boards(CALL) == []
 
 
+def test_no_default_whiteboard_is_made_while_a_playbook_is_being_applied(table, running) -> None:
+    running["lease"].state["PlaybookPendingUntil"] = int(index.time.time()) + 60
+    _segments(table, 20)
+    assert index.run(CALL) == {"ran": False, "reason": "a playbook is being applied"}
+    assert index.read_boards(CALL) == [] and running["calls"] == []
+    # Given back uncounted and without DefaultMade, so the next run decides.
+    assert running["lease"].releases[-1] == {
+        "ran": False,
+        "now": pytest.approx(running["lease"].releases[-1]["now"]),
+    }
+    # The mark gone (applied, or could not be) and no whiteboard: the default is made.
+    del running["lease"].state["PlaybookPendingUntil"]
+    assert index.run(CALL)["ran"] is True
+    assert [b["Template"] for b in index.read_boards(CALL)] == [rules.DEFAULT_TEMPLATE]
+
+
+def test_a_pending_mark_that_has_lapsed_does_not_hold_the_default_back(table, running) -> None:
+    running["lease"].state["PlaybookPendingUntil"] = int(index.time.time()) - 1
+    _segments(table, 20)
+    assert index.run(CALL)["ran"] is True
+    assert len(index.read_boards(CALL)) == 1
+
+
+def test_no_default_whiteboard_for_a_meeting_whose_playbook_makes_whiteboards(
+    table, running
+) -> None:
+    # The playbook's whiteboards were deleted by the meeting's people.
+    table.rows[(f"c#{CALL}", f"c#{CALL}")]["Playbook"] = {
+        "SkillId": "retrospective",
+        "Whiteboards": [{"WhiteboardId": "gone", "Title": "Retrospective"}],
+    }
+    _segments(table, 20)
+    assert index.run(CALL) == {"ran": False, "reason": "no whiteboard the assistant updates"}
+    assert index.read_boards(CALL) == []
+
+
+def test_a_playbook_without_whiteboards_still_gets_the_default(table, running) -> None:
+    table.rows[(f"c#{CALL}", f"c#{CALL}")]["Playbook"] = {"SkillId": "checks-only"}
+    _segments(table, 20)
+    assert index.run(CALL)["ran"] is True
+    assert len(index.read_boards(CALL)) == 1
+
+
 def test_deleting_a_whiteboard_counts_as_a_change(table, monkeypatch) -> None:
     monkeypatch.setattr(index, "WRITES_PER_MINUTE", 1)
     board = create()

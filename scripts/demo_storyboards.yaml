@@ -264,7 +264,7 @@ storyboards:
     chapters:
       - label: 'Header and tabs'
         say: >-
-          The meeting page keeps everything about a meeting in one place: a compact header with its actions in one row, the speakers named from their introductions, and tabs for the summary, the transcript, whiteboards and the details.
+          The meeting page keeps everything about a meeting in one place: a compact header with its actions in one row, the speakers named from their introductions, and tabs for the summary, the transcript, Live (the playbook, live guidance and whiteboards) and the details.
         do:
           - 'Perform the steps the narration describes, on the fixtures above.'
       - label: 'Agenda and the recording'
@@ -294,7 +294,7 @@ storyboards:
           - 'Perform the steps the narration describes, on the fixtures above.'
       - label: 'Whiteboards'
         say: >-
-          Whiteboards are named panels for decisions, a process or a comparison, made from a template and shared with everyone who can see the meeting. While a meeting is live, the assistant can keep its own whiteboards up to date from the transcript, a switch on each meeting.
+          Whiteboards, on the Live tab, are named panels for decisions, a process or a comparison, made from a template and shared with everyone who can see the meeting. While a meeting is live, the assistant can keep its own whiteboards up to date from the transcript, a switch on each meeting that is also in the Live panel's status line.
         do:
           - 'Perform the steps the narration describes, on the fixtures above.'
       - label: 'How long each part is kept'

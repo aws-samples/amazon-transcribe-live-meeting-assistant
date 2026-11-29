@@ -127,20 +127,28 @@ first), each a compact card with **Ask** (the assistant) and
 **Whiteboard** (add it to one), its own buttons (**Mark covered**, **Copy question**, **Copy**)
 and **✕** to dismiss it (see
 [Guidance in the Live panel](web-ui-guide.md#guidance-in-the-live-panel)). The
-panel's status line says whether live guidance is on, and leads to the switch.
-Guidance is not shown in the Notifications drawer, which keeps the meeting's
-other notifications.
+panel's status line says whether live guidance is on (**Guidance on** or
+**Guidance off**); selecting it opens, in place, the switch for the meeting,
+**Mute it for me on this meeting**, and a link to the **Live guidance** panel on
+the [Live tab](web-ui-guide.md#live-tab). That panel has the switch, muting on
+this meeting or on every meeting, the checks the meeting's
+[playbook](meeting-playbooks.md) turned on, **Digest so far**, and, for an Admin,
+a link to the deployment's settings (**Meeting Assistant** on the Configuration
+page). Guidance is not shown in the Notifications drawer, which keeps the
+meeting's other notifications.
 
 Dismissing an item, or muting guidance (from the **⋮** menu of the Live
-panel's Guidance heading), changes only your own view. **Muting does not stop live guidance or its cost**; turning it off for the
+panel's Guidance heading, the status line, or the Live tab), changes only your
+own view. **Muting does not stop live guidance or its cost**; turning it off for the
 meeting does.
 
 ## Turning it on
 
-- **For one meeting, on the meeting page.** The **Live guidance** control above
-  the checklist has an on/off switch for the meeting while it is in progress,
-  for anyone who may change the meeting (its owner, the users it is shared
-  with, and Admins).
+- **For one meeting, on the meeting page.** The **Live guidance** panel on the
+  [Live tab](web-ui-guide.md#live-tab), and **Guidance on** / **Guidance off** in
+  the Live panel's status line, have an on/off switch for the meeting while it
+  is in progress, for anyone who may change the meeting (its owner, the users it
+  is shared with, and Admins).
 - **For a meeting a Virtual Participant records.** The Virtual Participant form
   (start, schedule, edit a scheduled one, and Join again) has a **Live
   guidance** choice: *The deployment's setting*, *On* or *Off*.
@@ -220,7 +228,7 @@ read twice.
 
 ## The digest
 
-The **Digest so far** button beside the switch, the same item in the **⋮** menu
+The **Digest so far** button of the Live tab's Live guidance panel, the same item in the **⋮** menu
 of the Live panel's Guidance heading, and the MCP tool `request_meeting_digest`, make a short digest of the meeting so far: a summary,
 the items covered and still open, the decisions, and the actions with their
 owners and dates where they were said. It is published as a guidance item of

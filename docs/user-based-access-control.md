@@ -293,7 +293,7 @@ from Amazon Translate while the transcript's **Translate** switch is on.
   offered, and the deployment's own button set (which Admins edit) is read by
   Admins and Users only, so a Participant always sees these six.
 
-Not on the page, as the owner's: the Whiteboards and Screen share tabs, the
+Not on the page, as the owner's: the Live and Screen share tabs (a link to the Live tab opens the Transcript tab), the
 labels and audience, the meeting context, the checklist, live guidance, the
 summary profile, the Speakers panel, the capture details, the meeting's
 attributes and cost, the participant list's addresses and accounts, and every

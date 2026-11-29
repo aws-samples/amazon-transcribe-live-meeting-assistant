@@ -7,14 +7,13 @@ import { describe, it, expect } from 'vitest';
 
 import {
   TAB_DETAILS,
+  TAB_LIVE,
   TAB_SUMMARY,
   TAB_SCREEN_SHARE,
   TAB_TRANSCRIPT,
-  TAB_WHITEBOARDS,
   availableTabs,
   defaultTab,
   resolveTab,
-  whiteboardsTabLabel,
 } from './meeting-tabs';
 
 describe('meeting tabs', () => {
@@ -25,11 +24,11 @@ describe('meeting tabs', () => {
   });
 
   it('offers Screen share only for a meeting with key frames', () => {
-    expect(availableTabs({ hasKeyframes: false })).toEqual([TAB_SUMMARY, TAB_TRANSCRIPT, TAB_WHITEBOARDS, TAB_DETAILS]);
+    expect(availableTabs({ hasKeyframes: false })).toEqual([TAB_SUMMARY, TAB_TRANSCRIPT, TAB_LIVE, TAB_DETAILS]);
     expect(availableTabs({ hasKeyframes: true })).toEqual([
       TAB_SUMMARY,
       TAB_TRANSCRIPT,
-      TAB_WHITEBOARDS,
+      TAB_LIVE,
       TAB_SCREEN_SHARE,
       TAB_DETAILS,
     ]);
@@ -43,13 +42,19 @@ describe('meeting tabs', () => {
     expect(resolveTab('agenda')).toBe(TAB_TRANSCRIPT);
   });
 
-  it('offers Whiteboards on every meeting, counting them once there is one', () => {
-    expect(resolveTab(TAB_WHITEBOARDS)).toBe(TAB_WHITEBOARDS);
-    expect(whiteboardsTabLabel(0)).toBe('Whiteboards');
-    expect(whiteboardsTabLabel(3)).toBe('Whiteboards (3)');
+  it('offers the Live tab on every meeting, except on a Participant page', () => {
+    expect(resolveTab(TAB_LIVE)).toBe(TAB_LIVE);
+    expect(resolveTab(TAB_LIVE, { isLive: false })).toBe(TAB_LIVE);
+    expect(availableTabs({ hasLive: false })).toEqual([TAB_SUMMARY, TAB_TRANSCRIPT, TAB_DETAILS]);
+    expect(resolveTab(TAB_LIVE, { hasLive: false })).toBe(TAB_TRANSCRIPT);
   });
 
   it('opens the Summary tab for a link saved when it was called Overview', () => {
     expect(resolveTab('overview')).toBe(TAB_SUMMARY);
+  });
+
+  it('opens the Live tab for a link saved when it was the Whiteboards tab', () => {
+    expect(resolveTab('whiteboards')).toBe(TAB_LIVE);
+    expect(resolveTab('whiteboards', { hasLive: false })).toBe(TAB_TRANSCRIPT);
   });
 });

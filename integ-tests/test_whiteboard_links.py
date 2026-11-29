@@ -76,3 +76,7 @@ def test_add_to_whiteboard_makes_a_whiteboard_holding_the_card_as_the_users(obse
 
 def test_a_whiteboard_panel_offers_ask_the_assistant_about_it(observed) -> None:
     assert "Ask the assistant about From guidance" in observed["ui"]["ask_about_buttons"]
+
+
+def test_open_whiteboard_shows_it_on_the_live_tab(observed) -> None:
+    assert observed["ui"]["tab_shown"].startswith("Live"), observed["ui"]

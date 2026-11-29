@@ -154,7 +154,7 @@ describe('MeetingPlaybookPanel', () => {
   it('says a playbook applied in full was applied', () => {
     expect(appliedNotice({ Playbook: { Shortfalls: [] } })).toEqual({
       type: 'success',
-      text: 'Playbook applied. Its whiteboards are on the Whiteboards tab.',
+      text: 'Playbook applied. Its whiteboards are on the Live tab.',
     });
     expect(appliedNotice(null).type).toBe('success');
   });

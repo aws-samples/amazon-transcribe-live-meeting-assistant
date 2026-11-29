@@ -15,7 +15,8 @@ meeting's page in headless Chromium signed in as the test user. Then:
 3. **Add to whiteboard**, then **Add** in the dialog, makes a whiteboard holding
    the card's text in a panel titled "From guidance" (read back with
    ``listMeetingWhiteboards``), recorded as the test user's;
-4. on the Whiteboards tab, the panel has **Ask the assistant about**.
+4. **Open whiteboard** shows it on the Live tab, where the panel has **Ask the
+   assistant about**.
 
 No model is called. Every call names the one meeting, the API key is revoked,
 and the meeting is removed by its CallId at the end. See
@@ -83,6 +84,7 @@ def _ui(app_url: str, username: str, password: str, call_id: str) -> dict[str, A
             ask_about = page.locator("button[aria-label^='Ask the assistant about']")
             ask_about.first.wait_for(timeout=PAGE_WAIT_MS)
             seen["ask_about_buttons"] = [b.get_attribute("aria-label") for b in ask_about.all()]
+            seen["tab_shown"] = page.locator("[role='tab'][aria-selected='true']").first.inner_text().strip()
         finally:
             browser.close()
     return seen

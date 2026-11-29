@@ -4,14 +4,28 @@
  * See the LICENSE file in the project root for full license information.
  */
 /**
- * Live guidance for one meeting: the switch that turns it on or off, and the
- * Digest so far button. The guidance itself arrives in the meeting page's
- * Live panel, for the meeting's owner and the users it is shared
- * with; it is never posted to the meeting chat or spoken. See
- * docs/live-guidance.md.
+ * Live guidance for one meeting, on the Live tab: the switch that turns it on
+ * or off, muting it for yourself, the checks the meeting's playbook turned on,
+ * the Digest so far button, and, for an Admin, the deployment's settings. The
+ * guidance itself arrives in the meeting page's Live panel, for the meeting's
+ * owner and the users it is shared with; it is never posted to the meeting
+ * chat or spoken. See docs/live-guidance.md.
  */
 import React, { useState } from 'react';
-import { Alert, Box, Button, Container, Header, SpaceBetween, Toggle } from '@cloudscape-design/components';
+import {
+  Alert,
+  Box,
+  Button,
+  Checkbox,
+  Container,
+  Header,
+  Link,
+  SpaceBetween,
+  Toggle,
+} from '@cloudscape-design/components';
+import { GUIDANCE_CATEGORY } from '../meeting-notifications/notification-views';
+import { checkLabel } from '../meeting-playbooks/playbook-model';
+import { CONFIGURATION_PATH } from '../../routes/constants';
 
 /* eslint-disable react/prop-types */
 
@@ -21,9 +35,92 @@ const DESCRIPTION =
   'Offers guidance in the Live panel while the meeting is in progress. ' +
   'Each run is a model call billed to this meeting.';
 export const DIGEST_PUBLISHED_MESSAGE = 'The digest was published to the Live panel.';
+/** The Configuration page's section that holds the deployment's live guidance settings. */
+export const GUIDANCE_SETTINGS_HREF = `#${CONFIGURATION_PATH}?section=meeting_assist`;
+export const MUTE_HINT = 'Muting changes only what you see; live guidance and its cost go on.';
 
-const LiveGuidancePanel = ({ item, readOnly = false, isLive = false, onToggle, onRequestDigest }) => {
+/** Why the switch cannot be used, or '' when it can. */
+export const toggleReason = ({ readOnly, isLive }) => {
+  if (readOnly) return 'You may not change this meeting.';
+  if (!isLive) return 'Live guidance runs only while the meeting is in progress.';
+  return '';
+};
+
+/** "Checks from the Sprint planning playbook: …", or '' when the playbook names none. */
+export const playbookChecksText = (playbook) => {
+  const checks = playbook?.Guidance?.Checks || [];
+  if (!playbook?.SkillId || !checks.length) return '';
+  const name = playbook.DisplayName || playbook.Name;
+  return `Checks from the ${name} playbook: ${checks.map(checkLabel).join(', ')}.`;
+};
+
+/**
+ * Muting guidance for the signed-in user, on this meeting and on every
+ * meeting: `notifications` is the Live panel's view of the meeting's
+ * notifications (livePanelView).
+ */
+export const GuidanceMute = ({ notifications, everywhere = true }) => {
+  if (!notifications?.muteHere) return null;
+  const here = (notifications.mutedHere || []).includes(GUIDANCE_CATEGORY);
+  const all = (notifications.mutedEverywhere || []).includes(GUIDANCE_CATEGORY);
+  return (
+    <SpaceBetween size="xxs">
+      <Checkbox
+        checked={here}
+        onChange={({ detail }) =>
+          (detail.checked ? notifications.muteHere : notifications.unmuteHere)(GUIDANCE_CATEGORY)
+        }
+      >
+        Mute it for me on this meeting
+      </Checkbox>
+      {everywhere && (
+        <Checkbox
+          checked={all}
+          onChange={({ detail }) =>
+            (detail.checked ? notifications.muteEverywhere : notifications.unmuteEverywhere)(GUIDANCE_CATEGORY)
+          }
+        >
+          Mute it for me on every meeting
+        </Checkbox>
+      )}
+      <Box variant="small" color="text-body-secondary">
+        {MUTE_HINT}
+      </Box>
+    </SpaceBetween>
+  );
+};
+
+/**
+ * The switch, with its save and its error. Used by the panel and by the Live
+ * panel's status line, so both behave alike.
+ */
+export const useGuidanceToggle = (onToggle) => {
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+  const toggle = async (checked) => {
+    setSaving(true);
+    setError(null);
+    try {
+      const result = await onToggle(checked);
+      if (!result?.ok) setError(result?.message || 'Live guidance could not be changed.');
+    } finally {
+      setSaving(false);
+    }
+  };
+  return { saving, error, setError, toggle };
+};
+
+const LiveGuidancePanel = ({
+  item,
+  readOnly = false,
+  isLive = false,
+  onToggle,
+  onRequestDigest,
+  notifications = null,
+  playbook = null,
+  isAdmin = false,
+}) => {
+  const { saving, error, setError, toggle } = useGuidanceToggle(onToggle);
   const [digesting, setDigesting] = useState(false);
   const [notice, setNotice] = useState(null);
 
@@ -32,22 +129,8 @@ const LiveGuidancePanel = ({ item, readOnly = false, isLive = false, onToggle, o
 
   const enabled = item.guidanceEnabled === true;
   const toggleDisabled = readOnly || !onToggle || !isLive || saving;
-  let toggleReason;
-  if (readOnly) toggleReason = 'You may not change this meeting.';
-  else if (!isLive) toggleReason = 'Live guidance runs only while the meeting is in progress.';
-
-  const toggle = async (checked) => {
-    setSaving(true);
-    setNotice(null);
-    try {
-      const result = await onToggle(checked);
-      if (!result?.ok) {
-        setNotice({ type: 'error', text: result?.message || 'Live guidance could not be changed.' });
-      }
-    } finally {
-      setSaving(false);
-    }
-  };
+  const reason = toggleReason({ readOnly, isLive });
+  const checks = playbookChecksText(playbook);
 
   const digest = async () => {
     setDigesting(true);
@@ -85,10 +168,29 @@ const LiveGuidancePanel = ({ item, readOnly = false, isLive = false, onToggle, o
         <Toggle checked={enabled} disabled={toggleDisabled} onChange={({ detail }) => toggle(detail.checked)}>
           {enabled ? 'On for this meeting' : 'Off for this meeting'}
         </Toggle>
-        {toggleReason && (
+        {reason && (
           <Box variant="small" color="text-body-secondary">
-            {toggleReason}
+            {reason}
           </Box>
+        )}
+        {checks && (
+          <Box variant="small" color="text-body-secondary" data-testid="live-guidance-checks">
+            {checks}
+          </Box>
+        )}
+        <GuidanceMute notifications={notifications} />
+        {isAdmin && (
+          <Box variant="small">
+            <Link href={GUIDANCE_SETTINGS_HREF} data-testid="live-guidance-settings-link">
+              Live guidance settings for the deployment
+            </Link>{' '}
+            (Configuration, Meeting Assistant)
+          </Box>
+        )}
+        {error && (
+          <Alert type="error" dismissible onDismiss={() => setError(null)}>
+            {error}
+          </Alert>
         )}
         {notice && (
           <Alert type={notice.type} dismissible onDismiss={() => setNotice(null)}>
