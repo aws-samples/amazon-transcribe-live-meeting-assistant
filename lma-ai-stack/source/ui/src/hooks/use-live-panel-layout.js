@@ -14,6 +14,7 @@
  * once it has (`feedShareFor`).
  */
 import { useCallback, useState } from 'react';
+import { keyFor } from './use-assistant-panel';
 
 export const WIDTH_KEY = 'lma-live-panel-width';
 export const FEED_SHARE_KEY = 'lma-live-panel-feed-share';
@@ -59,8 +60,7 @@ const write = (storage, key, value) => {
   }
 };
 
-/** A key for one user's choice. */
-export const keyFor = (key, username) => `${key}:${username || ''}`;
+export { keyFor };
 
 const useLivePanelLayout = ({ username = '', storage = window.localStorage } = {}) => {
   const widthKey = keyFor(WIDTH_KEY, username);
