@@ -25,6 +25,34 @@ const MAX_HISTORY_MESSAGES = 10; // 5 pairs (user + assistant)
 // Thinking steps tracking
 const thinkingSteps = new Map();
 
+// The conversation as shown, kept in this browser tab's sessionStorage under
+// the key the page gives (STRANDS_HOST_FEATURES `conversationKey`: one per
+// signed-in user and meeting), so a reload of the meeting page shows it again
+// and the assistant still has its history. The page removes these keys when
+// its user signs out. Each entry is { role, text, about, boards }.
+const shownConversation = [];
+const MAX_SAVED_ENTRIES = 40;
+let conversationKey = null;
+let conversationRestored = false;
+
+function saveConversation() {
+    if (!conversationKey) return;
+    try {
+        window.sessionStorage.setItem(conversationKey, JSON.stringify({
+            entries: shownConversation.slice(-MAX_SAVED_ENTRIES),
+            history: conversationHistory,
+        }));
+    } catch (error) {
+        // Storage full or unavailable: the conversation lasts for this page only.
+    }
+}
+
+function remember(entry) {
+    shownConversation.push(entry);
+    if (shownConversation.length > MAX_SAVED_ENTRIES) shownConversation.shift();
+    saveConversation();
+}
+
 // Filled by loadButtonConfiguration, which runs at the end of this script.
 let buttonConfig = null;
 
@@ -268,6 +296,10 @@ window.addEventListener('message', (event) => {
         hostFeatures.showInTranscript = event.data.showInTranscript === true;
         hostFeatures.pinToWhiteboard = event.data.pinToWhiteboard === true;
         hostFeatures.openWhiteboard = event.data.openWhiteboard === true;
+        if (typeof event.data.conversationKey === 'string' && event.data.conversationKey) {
+            conversationKey = event.data.conversationKey.slice(0, 500);
+            restoreConversation();
+        }
     } else if (event.data?.type === 'STRANDS_ASK_WITH_CONTEXT') {
         const { label, text, question } = event.data;
         if (typeof label !== 'string' || typeof text !== 'string' || !text.trim()) return;
@@ -296,6 +328,92 @@ document.addEventListener('keydown', (event) => {
     if (document.querySelector('.lma-keyframe-overlay')) return;
     window.parent.postMessage({ type: 'STRANDS_ESCAPE' }, PARENT_ORIGIN);
 });
+
+// Where an answer is shown: the box follows it down as it grows, but never
+// past its start, so the start of the newest answer stays in view however long
+// it is; what is above it is a scroll up.
+function followAnswer(element) {
+    const start = element.getBoundingClientRect().top - chatMessages.getBoundingClientRect().top
+        + chatMessages.scrollTop - 8;
+    const bottom = chatMessages.scrollHeight - chatMessages.clientHeight;
+    chatMessages.scrollTop = Math.max(0, Math.min(start, bottom));
+}
+
+function scrollToEnd() {
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+/** A question as it is shown, and what it is about when the page attached something. */
+function renderQuestion(question, about) {
+    const messageDiv = document.createElement('div');
+    messageDiv.className = 'message user';
+    messageDiv.textContent = question;
+    if (about) {
+        const aboutSpan = document.createElement('span');
+        aboutSpan.className = 'message-context';
+        aboutSpan.textContent = 'About: ' + about;
+        messageDiv.appendChild(aboutSpan);
+    }
+    chatMessages.appendChild(messageDiv);
+    return messageDiv;
+}
+
+/** An answer as it is shown: rendered from Markdown, or as text. */
+function renderAnswer(text, messageDiv = document.createElement('div')) {
+    messageDiv.className = 'message assistant';
+    const rendered = renderAssistantMarkdown(text);
+    if (rendered !== null) {
+        messageDiv.innerHTML = rendered;
+        resolveKeyframes(messageDiv);
+    } else {
+        messageDiv.textContent = text;
+    }
+    if (!messageDiv.parentNode) chatMessages.appendChild(messageDiv);
+    return messageDiv;
+}
+
+/** The conversation kept for this tab, shown again once, below the welcome. */
+function restoreConversation() {
+    if (conversationRestored || !conversationKey) return;
+    conversationRestored = true;
+    let saved = null;
+    try {
+        saved = JSON.parse(window.sessionStorage.getItem(conversationKey) || 'null');
+    } catch (error) {
+        saved = null;
+    }
+    if (!saved || !Array.isArray(saved.entries)) return;
+    let lastAnswer = null;
+    saved.entries.forEach((entry, index) => {
+        if (!entry || typeof entry.text !== 'string') return;
+        shownConversation.push(entry);
+        if (entry.role === 'user') {
+            renderQuestion(entry.text, typeof entry.about === 'string' ? entry.about : '');
+        } else if (entry.role === 'assistant') {
+            const messageId = 'restored-' + index;
+            if (Array.isArray(entry.boards) && entry.boards.length) {
+                boardsByMessage.set(messageId, new Map(entry.boards
+                    .filter((board) => Array.isArray(board) && typeof board[0] === 'string')
+                    .map(([id, title]) => [id, typeof title === 'string' ? title : ''])));
+            }
+            lastAnswer = renderAnswer(entry.text);
+            appendAnswerActions(messageId, entry.text, lastAnswer);
+        } else {
+            const errorDiv = document.createElement('div');
+            errorDiv.className = 'message error';
+            errorDiv.textContent = entry.text;
+            chatMessages.appendChild(errorDiv);
+        }
+    });
+    if (Array.isArray(saved.history)) {
+        saved.history
+            .filter((item) => item && typeof item.content === 'string' && ['user', 'assistant'].includes(item.role))
+            .slice(-MAX_HISTORY_MESSAGES)
+            .forEach((item) => conversationHistory.push(item));
+    }
+    if (lastAnswer) followAnswer(lastAnswer);
+    else scrollToEnd();
+}
 
 // Thinking process functions
 function createThinkingContainer(messageId) {
@@ -545,20 +663,18 @@ function finalizeThinkingContainer(messageId) {
 }
 
 function addMessage(text, type = 'assistant') {
-    const messageDiv = document.createElement('div');
-    messageDiv.className = `message ${type}`;
-
-    // Use markdown rendering for assistant messages, plain text for user/error
-    const rendered = type === 'assistant' ? renderAssistantMarkdown(text) : null;
-    if (rendered !== null) {
-        messageDiv.innerHTML = rendered;
-        resolveKeyframes(messageDiv);
+    // Markdown for the assistant's answers, plain text for questions and errors.
+    let messageDiv;
+    if (type === 'assistant') {
+        messageDiv = renderAnswer(text);
+        followAnswer(messageDiv);
     } else {
+        messageDiv = document.createElement('div');
+        messageDiv.className = 'message ' + type;
         messageDiv.textContent = text;
+        chatMessages.appendChild(messageDiv);
+        scrollToEnd();
     }
-
-    chatMessages.appendChild(messageDiv);
-    chatMessages.scrollTop = chatMessages.scrollHeight;
 
     // Store in conversation history (skip error messages)
     if (type !== 'error') {
@@ -573,23 +689,19 @@ function addMessage(text, type = 'assistant') {
             conversationHistory.shift(); // Remove oldest
         }
     }
+    // Saved last, so what is kept holds this message in the history too.
+    remember({ role: type, text });
 }
 
 /** A question asked about something on the page: the question, and what it is about. */
 function addContextQuestion(question, context, message) {
-    const messageDiv = document.createElement('div');
-    messageDiv.className = 'message user';
-    messageDiv.textContent = question;
-    const about = document.createElement('span');
-    about.className = 'message-context';
-    about.textContent = `About: ${context.label}`;
-    messageDiv.appendChild(about);
-    chatMessages.appendChild(messageDiv);
-    chatMessages.scrollTop = chatMessages.scrollHeight;
+    renderQuestion(question, context.label);
+    scrollToEnd();
     conversationHistory.push({ role: 'user', content: message, timestamp: new Date().toISOString() });
     if (conversationHistory.length > MAX_HISTORY_MESSAGES) {
         conversationHistory.shift();
     }
+    remember({ role: 'user', text: question, about: context.label });
 }
 
 function addLoadingMessage() {
@@ -617,10 +729,6 @@ async function sendMessage() {
     if (!question) return;
     const message = context ? withContext(question, context) : question;
 
-    // Remove inline suggestion buttons while processing
-    const previousInline = chatMessages.querySelectorAll('.inline-suggestions');
-    previousInline.forEach(el => el.remove());
-
     if (context) {
         addContextQuestion(question, context, message);
         setAskContext(null);
@@ -647,8 +755,6 @@ async function sendMessage() {
                 finalizeThinkingContainer(messageId);
                 addMessage(response.data.sendChatMessage.Response, 'assistant');
                 appendAnswerActions(messageId, response.data.sendChatMessage.Response, null);
-                // Append shortcut buttons after fallback response
-                appendInlineSuggestionButtons();
             }
         } else {
             addMessage('Unexpected response format', 'error');
@@ -726,7 +832,7 @@ function subscribeToTokenStream(messageId) {
     streamingMessageDiv.id = `streaming-message-${messageId}`;
     streamingMessageDiv.textContent = '';
     chatMessages.appendChild(streamingMessageDiv);
-    chatMessages.scrollTop = chatMessages.scrollHeight;
+    scrollToEnd();
 
     // The answer's chunks, put back in the order they were published.
     const answer = createAnswerAssembler();
@@ -786,9 +892,16 @@ function subscribeToTokenStream(messageId) {
                     }
 
                     appendAnswerActions(messageId, accumulatedText, streamingMessageDiv);
-
-                    // Append shortcut buttons after response completes
-                    appendInlineSuggestionButtons();
+                    if (accumulatedText) {
+                        const boards = boardsByMessage.get(messageId);
+                        remember({
+                            role: 'assistant',
+                            text: accumulatedText,
+                            boards: boards ? [...boards.entries()] : undefined,
+                        });
+                    }
+                    // The start of the answer, however long it is.
+                    followAnswer(streamingMessageDiv);
 
                     window.removeEventListener('message', tokenHandler);
                 } else if (token.Token && !token.ThinkingStep) {
@@ -809,89 +922,13 @@ function subscribeToTokenStream(messageId) {
                         streamingMessageDiv.textContent = accumulatedText;
                     }
 
-                    chatMessages.scrollTop = chatMessages.scrollHeight;
+                    followAnswer(streamingMessageDiv);
                 }
             }
         }
     };
 
     window.addEventListener('message', tokenHandler);
-}
-
-// Append shortcut buttons inline in the chat after a response completes
-function appendInlineSuggestionButtons() {
-    if (!buttonConfig || Object.keys(buttonConfig).length === 0) return;
-
-    // Remove any previous inline suggestion buttons (keep only the original in welcome message)
-    const previousInline = chatMessages.querySelectorAll('.inline-suggestions');
-    previousInline.forEach(el => el.remove());
-
-    // Create a new inline suggestions container
-    const container = document.createElement('div');
-    container.className = 'suggestions-container inline-suggestions';
-
-    // Sort buttons by sequence number
-    const sortedButtons = Object.entries(buttonConfig)
-        // A button is stored under an "N#LABEL" key, which is what the sort
-        // and the label below both already assume. Testing for it here too
-        // keeps this renderer from depending on what the parent sent: any
-        // other attribute of the stored record would otherwise draw a button
-        // labelled with its own key.
-        .filter(([key]) => /^\d+#/.test(key))
-        .sort((a, b) => {
-            const getSequence = (key) => {
-                const match = key.match(/^(\d+)#/);
-                return match ? parseInt(match[1]) : 999;
-            };
-            return getSequence(a[0]) - getSequence(b[0]);
-        });
-
-    const visibleCount = 4;
-    let hasHiddenButtons = false;
-
-    sortedButtons.forEach(([key, prompt], index) => {
-        if (!prompt || prompt.trim() === '' || prompt.toUpperCase() === 'NONE') return;
-
-        const label = key.replace(/^\d+#/, '');
-        const button = document.createElement('button');
-        button.className = 'suggestion-button';
-        button.setAttribute('data-prompt', prompt);
-        button.textContent = label;
-
-        if (index >= visibleCount) {
-            button.classList.add('extra-suggestion-inline');
-            button.style.display = 'none';
-            hasHiddenButtons = true;
-        }
-
-        button.addEventListener('click', () => {
-            messageInput.value = prompt;
-            messageInput.focus();
-            sendMessage();
-        });
-
-        container.appendChild(button);
-    });
-
-    if (hasHiddenButtons) {
-        const moreButton = document.createElement('button');
-        moreButton.className = 'more-button';
-        moreButton.textContent = 'MORE';
-        moreButton.addEventListener('click', () => {
-            const extraButtons = container.querySelectorAll('.extra-suggestion-inline');
-            extraButtons.forEach(btn => {
-                btn.style.display = 'inline-block';
-            });
-            moreButton.style.display = 'none';
-        });
-        container.appendChild(moreButton);
-    }
-
-    // Only append if we actually added buttons
-    if (container.children.length > 0) {
-        chatMessages.appendChild(container);
-        chatMessages.scrollTop = chatMessages.scrollHeight;
-    }
 }
 
 // Load button configuration from DynamoDB
@@ -1008,6 +1045,8 @@ function renderSuggestionButtons(config) {
                 btn.style.display = 'inline-block';
             });
             moreButton.style.display = 'none';
+            // The row wraps once every button is shown.
+            container.classList.add('expanded');
         });
         container.appendChild(moreButton);
     }

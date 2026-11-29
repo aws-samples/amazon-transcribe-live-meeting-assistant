@@ -643,7 +643,7 @@ describe('the remembered layout', () => {
     const { result } = renderHook(() => useLivePanelLayout({ username: 'ana', storage }));
     expect(result.current.width).toBeNull();
     expect(result.current.widthCss).toBe(DEFAULT_WIDTH_CSS);
-    // Most of the panel for guidance until the chat is used, then half.
+    // Most of the panel for guidance until the chat is used, then DEFAULT_FEED_SHARE.
     expect(result.current.feedShareFor(false)).toBe(UNUSED_CHAT_FEED_SHARE);
     expect(result.current.feedShareFor(true)).toBe(DEFAULT_FEED_SHARE);
     act(() => result.current.setWidth(600, { remember: false }));

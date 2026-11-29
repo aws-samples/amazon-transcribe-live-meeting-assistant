@@ -108,6 +108,8 @@ const MeetingAssistantPanel = ({
   chatEnabled = true,
   // The panel's edge, dragged to change its width (absent where the panel lies over the tabs).
   onResize = undefined,
+  // The sessionStorage key the chat keeps its conversation under; none keeps it for the page only.
+  conversationKey = null,
 }) => {
   const regionRef = useRef(null);
   const bodyRef = useRef(null);
@@ -442,6 +444,8 @@ const MeetingAssistantPanel = ({
       showInTranscript: Boolean(onShowInTranscriptRef.current),
       pinToWhiteboard: Boolean(onPinAnswerRef.current),
       openWhiteboard: Boolean(onOpenWhiteboardRef.current),
+      // Where the frame keeps the conversation for this browser tab (common/chat-conversation.js).
+      ...(conversationKey ? { conversationKey } : {}),
     });
 
   // The frame follows the page's light or dark mode (Cloudscape's
@@ -858,6 +862,7 @@ MeetingAssistantPanel.propTypes = {
   quickActions: PropTypes.arrayOf(PropTypes.shape({ label: PropTypes.string, prompt: PropTypes.string })),
   /** Shown before the quick actions: the playbook's name. */
   quickActionsLabel: PropTypes.string,
+  conversationKey: PropTypes.string,
   /** Whether the assistant chat is shown (the meeting assistant is enabled for the deployment). */
   chatEnabled: PropTypes.bool,
   /** Called with a new width (and `{ remember }`) as the panel's edge is moved; none, the edge does not move. */

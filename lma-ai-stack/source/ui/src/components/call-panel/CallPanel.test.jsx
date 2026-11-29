@@ -2335,12 +2335,12 @@ describe('the Live panel', () => {
     expect(bridge.options.extraButtons).toBeUndefined();
   });
 
-  it('gives guidance most of the panel until the chat is used, then half', () => {
+  it('gives guidance most of the panel until the chat is used, then 40%', () => {
     renderPage({ item: LIVE, notifications: notificationsOf([guidance]) });
     const feed = () => document.querySelector('.live-panel-feed');
     expect(feed().style.maxHeight).toBe('70%');
     act(() => bridge.options.onQuestion());
-    expect(feed().style.maxHeight).toBe('50%');
+    expect(feed().style.maxHeight).toBe('40%');
   });
 
   it('leaves the panel open on Escape while the Guidance menu is open, which closes the menu', () => {
@@ -2358,6 +2358,20 @@ describe('the Live panel', () => {
     menu.focus();
     fireEvent.keyDown(menu, { key: 'Escape' });
     expect(document.getElementById('meeting-assistant-panel').hidden).toBe(true);
+  });
+
+  it("gives the chat frame the key of this user's conversation about this meeting when it loads", () => {
+    renderPage({ item: LIVE, notifications: notificationsOf([]) });
+    const chat = document.querySelector('iframe[src*="strands-chat.html"]');
+    const post = vi.spyOn(chat.contentWindow, 'postMessage');
+    fireEvent.load(chat);
+    expect(post).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'STRANDS_HOST_FEATURES',
+        conversationKey: `lma-chat-conversation:alice:${LIVE.callId}`,
+      }),
+      window.location.origin,
+    );
   });
 
   it('sends a quick action to the chat frame as the next question', () => {

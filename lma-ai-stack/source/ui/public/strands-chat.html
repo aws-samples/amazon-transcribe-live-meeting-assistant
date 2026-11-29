@@ -23,11 +23,10 @@
         <div class="chat-messages" id="chatMessages">
             <div class="message assistant">
                 <p><em>LMA Meeting Assistant is ready. Ask knowledge base questions or request a summary of the current meeting.</em></p>
-                <div class="suggestions-container" id="suggestionsContainer">
-                    <!-- Buttons will be loaded dynamically -->
-                </div>
             </div>
         </div>
+        <!-- The chat buttons: one row at the composer, loaded from the configuration. -->
+        <div class="suggestions-container composer-suggestions" id="suggestionsContainer" role="group" aria-label="Chat buttons"></div>
         <div class="ask-context" id="askContext" hidden>
             <div class="ask-context-text">
                 <span class="ask-context-label" id="askContextLabel"></span>

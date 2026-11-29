@@ -19,9 +19,13 @@ user at 1280x800, 1366x768 and 1440x900. At each size it reads:
 
 Then, at 1440x900: the agenda opens in full from the line and is still open
 after a reload; and the side navigation, opened, is still open after a
-reload. Both are put back as they were found.
+reload. Both are put back as they were found. Where the stack has the meeting
+assistant, one short question is asked in its chat: the start of the answer is
+in the chat's view when it has arrived, the chat buttons are not repeated
+under it, and the question is still in the chat after a reload.
 
-No model is called. Every call names the one meeting, which is removed by its
+The page calls the assistant's model once, for that question, on a stack with
+the assistant. Every call names the one meeting, which is removed by its
 CallId at the end. See docs/web-ui-guide.md#transcript-tab.
 """
 
@@ -38,6 +42,8 @@ from meeting_whiteboards_probe import CONVERSATION, Deployment, Meeting
 from ws_stream_probe import _mint_tokens
 
 PAGE_WAIT_MS = 60000
+#: A question with a short answer, about the meeting's own transcript.
+QUESTION = "In one sentence: what launch date was agreed?"
 SIZES = [(1280, 800), (1366, 768), (1440, 900)]
 CHECKLIST = [
     {
@@ -166,9 +172,49 @@ def _sizes(pw, app_url, username, password, call_id, rows) -> dict[str, Any]:
         page.get_by_role("button", name="Close side navigation").first.click()
         page.wait_for_timeout(800)
         seen["nav_closed_again"] = not page.evaluate(MEASURE)["nav_open"]
+        if page.locator("iframe.meeting-assistant-chat").count():
+            seen["assistant"] = _assistant(page, app_url, call_id, rows)
         context.close()
     finally:
         browser.close()
+    return seen
+
+
+def _assistant(page, app_url: str, call_id: str, rows: int) -> dict[str, Any]:
+    """One short question to the assistant, at 1440x900: where its answer is, and after a reload."""
+    seen: dict[str, Any] = {}
+    frame = page.frame_locator("iframe.meeting-assistant-chat")
+    frame.locator("#messageInput").fill(QUESTION)
+    frame.locator("#sendButton").click()
+    answer = frame.locator(".message.assistant[id^='streaming-message-']").last
+    answer.wait_for(timeout=PAGE_WAIT_MS)
+    # Done when the thinking line says so (or a minute and a half has passed).
+    try:
+        frame.locator(".thinking-current-step", has_text="Complete").last.wait_for(timeout=90000)
+    except Exception:  # noqa: BLE001 - measured as it is
+        seen["answer_timed_out"] = True
+    page.wait_for_timeout(1500)
+    seen.update(
+        page.evaluate(
+            """() => {
+                const doc = document.querySelector('iframe.meeting-assistant-chat').contentDocument;
+                const box = doc.getElementById('chatMessages').getBoundingClientRect();
+                const answers = [...doc.querySelectorAll('.message.assistant')];
+                const last = answers[answers.length - 1].getBoundingClientRect();
+                return {
+                    answer_text: answers[answers.length - 1].innerText.slice(0, 400),
+                    answer_start_in_view: last.top >= box.top - 1 && last.top < box.bottom,
+                    answer_whole_in_view: last.top >= box.top - 1 && last.bottom <= box.bottom + 1,
+                    messages_height: Math.round(box.height),
+                    rows_of_buttons_in_messages: doc.querySelectorAll('#chatMessages .suggestions-container').length,
+                };
+            }"""
+        )
+    )
+    _open(page, app_url, call_id, rows)
+    page.wait_for_timeout(3000)
+    restored = page.frame_locator("iframe.meeting-assistant-chat").locator(".message.user", has_text=QUESTION)
+    seen["question_after_reload"] = restored.count() == 1
     return seen
 
 
