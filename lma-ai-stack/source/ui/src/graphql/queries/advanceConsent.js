@@ -101,6 +101,7 @@ export const deleteAdvanceConsentRecords = /* GraphQL */ `
       ConsentIds
       AuditId
       MoreRemain
+      NamesAndRequestsIncomplete
     }
   }
 `;

@@ -162,6 +162,7 @@ When something cannot be done, the dialog says which case it was:
 - **The account cannot be read:** nothing is deleted; try again.
 - **The consents cannot be withdrawn** (the option not ticked): the account is deleted, and the dialog says its consent records could not be processed; withdraw or erase them from the All consents view.
 - **The erasure fails, or more records remain** (the option ticked): the account is deleted, the consents left are withdrawn where possible, and the dialog says whether they were; erase them from the All consents view.
+- **The person's requests to be added cannot all be removed** (the option ticked, the consents erased): the deletion reports success and the failure is logged; a request to be added expires 30 days after it was made.
 
 ## Last sign-in
 

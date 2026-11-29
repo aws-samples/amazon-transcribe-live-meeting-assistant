@@ -307,8 +307,8 @@ def erase(  # pylint: disable=too-many-arguments,too-many-locals
     removed, ``NamesRemoved``, ``RequestsRemoved``, the ``AuditId`` and
     ``MoreRemain``. The audit entry's status is written once the consents are
     removed; a failure removing the names or requests after that is logged and
-    answered (and kept on the entry) as ``NamesAndRequestsIncomplete``, and
-    erasing again removes what is left.
+    answered (and kept on the entry) as ``NamesAndRequestsIncomplete``: the
+    names can be cleared by an Admin, and a request expires with its row.
 
     Named consents are read by their keys. Otherwise one erasure reads at most
     MAX_ERASED consents under the address; when more are kept there,

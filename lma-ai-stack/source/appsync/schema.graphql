@@ -4000,6 +4000,9 @@ type DeleteAdvanceConsentRecordsOutput @aws_cognito_user_pools {
 	# True when more consents are kept under the address than one erasure
 	# reads; erasing again removes the next ones.
 	MoreRemain: Boolean
+	# True when the consents were removed but the person's names in meetings or
+	# requests to be added could not all be removed with them.
+	NamesAndRequestsIncomplete: Boolean
 }
 
 type AdvanceConsentList @aws_cognito_user_pools {

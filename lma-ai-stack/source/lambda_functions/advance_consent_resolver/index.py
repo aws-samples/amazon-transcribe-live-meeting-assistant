@@ -1402,7 +1402,11 @@ def delete_advance_consent_records(caller: Mapping[str, Any], data: Mapping[str,
         answer["Withdrawn"],
         answer["MoreRemain"],
     )
-    return {k: answer[k] for k in ("Deleted", "Withdrawn", "ConsentIds", "AuditId", "MoreRemain")}
+    fields = ("Deleted", "Withdrawn", "ConsentIds", "AuditId", "MoreRemain")
+    return {
+        **{k: answer[k] for k in fields},
+        "NamesAndRequestsIncomplete": bool(answer.get("NamesAndRequestsIncomplete")),
+    }
 
 
 OPERATIONS = {

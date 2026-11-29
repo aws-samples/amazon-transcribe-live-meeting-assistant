@@ -438,3 +438,25 @@ def test_erasing_everything_for_a_person_removes_their_requests_to_be_added(admi
     assert admin["dynamo"].vps.items[(base.VP_ID, None)]["participantListRequests"] == []
     audit = admin["low"].puts[-1]
     assert audit["RequestsRemoved"] == 2 and audit["NamesRemoved"] is False
+
+
+def test_an_erasure_says_when_the_names_or_requests_were_not_all_removed(
+    admin, monkeypatch
+) -> None:
+    store(admin, ANA, 1)
+    real = index.administration.forget_requests
+
+    def refused(*_a, **_k):
+        raise base.ClientError({"Error": {"Code": "AccessDeniedException"}}, "DeleteItem")
+
+    monkeypatch.setattr(index.administration, "forget_requests", refused)
+    answer = as_admin(
+        "deleteAdvanceConsentRecords", {"input": {"Email": ANA, "AllForPerson": True}}
+    )
+    assert answer["Deleted"] == 1 and answer["NamesAndRequestsIncomplete"] is True
+    monkeypatch.setattr(index.administration, "forget_requests", real)
+    store(admin, ANA, 2)
+    answer = as_admin(
+        "deleteAdvanceConsentRecords", {"input": {"Email": ANA, "AllForPerson": True}}
+    )
+    assert answer["NamesAndRequestsIncomplete"] is False

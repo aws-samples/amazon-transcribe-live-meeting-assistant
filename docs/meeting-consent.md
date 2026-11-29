@@ -1706,7 +1706,10 @@ live).
 also removes the names the person's account goes by in meetings, with their
 search entries (only those kept for the deleted account, for a deletion), and
 their requests to be added to meetings' participant lists; the audit entry
-records `NamesRemoved` and `RequestsRemoved`. For an address with more than
+records `NamesRemoved` and `RequestsRemoved`. If the names or requests cannot
+all be removed once the consents are gone, the view says so: clear the names
+with **Edit names** on User Management, and a request to be added expires 30
+days after it was made. For an address with more than
 1,000 records they go with the deletion that removes the last of them (the
 last **Delete the next ones**). **Delete all for this person**
 also removes a request kept on a Virtual Participant's row; after a user
