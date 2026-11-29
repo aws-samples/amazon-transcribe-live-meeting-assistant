@@ -705,6 +705,7 @@ def test_a_removal_refused_at_the_write_deletes_no_whiteboard(versioned) -> None
 
 def test_a_switch_that_fails_after_its_claim_puts_the_version_back(versioned, monkeypatch) -> None:
     first = apply(SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    meeting(versioned)["PlaybookUpdatedByName"] = "Dana A."
     before = copy.deepcopy(meeting(versioned))
 
     def unavailable(*_args, **_kwargs):
@@ -721,6 +722,8 @@ def test_a_switch_that_fails_after_its_claim_puts_the_version_back(versioned, mo
     row = meeting(versioned)
     assert row["PlaybookUpdatedAt"] == before["PlaybookUpdatedAt"]
     assert row.get("PlaybookUpdatedBy") == before.get("PlaybookUpdatedBy")
+    # And the name the earlier change was made under, which a refusal names.
+    assert row.get("PlaybookUpdatedByName") == "Dana A."
     monkeypatch.setattr(playbooks, "_create_boards", create_boards)
     # The same page can try again.
     again = apply(
