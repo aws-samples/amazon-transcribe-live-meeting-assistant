@@ -210,7 +210,7 @@ Instructions for the assistant in a launch review ...
 | `whiteboards[].instructions` | The whiteboard's instructions for the assistant. | Up to 1,000 characters. |
 | `whiteboards[].assistantUpdates` | Whether the assistant keeps it updated. | `true` (the default) or `false`. |
 | `guidance.checks` | The live guidance types the meeting publishes: `ask_question`, `uncovered_topic`, `clarify`, `risk_probe`, `action_missing_owner`, `action_missing_due_date`, `time_check`, `fact_check`, `lookup`. | Without a `guidance` part, live guidance is left as it is. |
-| `guidance.assertiveness` | `quiet`, `balanced` or `assertive`: the confidence an item needs, 0.85, 0.75 or 0.65, in place of the deployment's **Confidence threshold**. | `balanced` when absent. |
+| `guidance.assertiveness` | `quiet`, `balanced` or `assertive`: the confidence an item needs, 0.85, 0.7 (the shipped **Confidence threshold**) or 0.65, in place of the deployment's **Confidence threshold**; a fact check's or lookup's finding needs 0.85, 0.75 (the shipped research threshold) or 0.65. | `balanced` when absent. |
 | `guidance.maxItemsPer10Min` | The most items in any 10 minutes. | 1 to 20; never more than the deployment's **Guidance items per 10 minutes**. |
 | `quickActions` | Buttons in the meeting's assistant chat: `label` and the `prompt` it sends as the user's question. | Up to 6; a label up to 40 characters, a prompt up to 1,000. |
 

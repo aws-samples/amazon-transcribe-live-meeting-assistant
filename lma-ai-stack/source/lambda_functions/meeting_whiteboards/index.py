@@ -1099,6 +1099,13 @@ SUBSCRIBED_CALL_FIELDS = """
 #: of the interval) and the run at a meeting's end (which waits only for the
 #: lease).
 EAGER_TRIGGERS = ("request", "final")
+#: A follow-up after a pause, run by a one-time schedule the call event processor
+#: makes an interval after a segment it queued no run for: it reads whatever is
+#: new, one segment or more, and waits out Seconds between runs like an
+#: automatic run.
+PAUSE_TRIGGER = "pause"
+#: The triggers that run as the meeting goes, and stop once it has ended.
+LIVE_TRIGGERS = ("auto", PAUSE_TRIGGER)
 #: The least time between a run on request and the run before it, so repeated
 #: presses of Update now cannot use up a meeting's runs at most.
 REQUEST_GAP_SECONDS = 30
@@ -1116,7 +1123,7 @@ def segments_needed(
     meeting: Mapping[str, Any], settings: rules.Settings, state: Mapping[str, Any], trigger: str
 ) -> int:
     """How many new transcript segments this run needs before it calls the model."""
-    if trigger in EAGER_TRIGGERS:
+    if trigger in EAGER_TRIGGERS or trigger == PAUSE_TRIGGER:
         return 1
     playbook = meeting.get("Playbook")
     runs = int(state.get("RunCount") or 0)
@@ -1137,7 +1144,7 @@ def why_not(
         return "the meeting's transcript is deleted"
     if meeting.get("WhiteboardsEnabled") is not True:
         return "the assistant's whiteboard updates are off for this meeting"
-    if trigger == "auto" and meeting.get("Status") == "ENDED":
+    if trigger in LIVE_TRIGGERS and meeting.get("Status") == "ENDED":
         return "the meeting has ended"
     return None
 
@@ -1461,7 +1468,11 @@ def handler(event: Dict[str, Any], _context: Any) -> Any:
         return playbooks.apply_at_start(event)
     if not isinstance(info, Mapping):
         call_id = event.get("CallId")
-        trigger = str(event.get("Trigger")) if event.get("Trigger") in ("auto", "final") else "auto"
+        trigger = (
+            str(event.get("Trigger"))
+            if event.get("Trigger") in ("auto", "final", PAUSE_TRIGGER)
+            else "auto"
+        )
         if not isinstance(call_id, str) or not call_id:
             return {"ran": False, "reason": "no CallId"}
         result = run(call_id, trigger)

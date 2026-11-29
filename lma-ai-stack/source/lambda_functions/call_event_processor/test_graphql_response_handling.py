@@ -2854,13 +2854,46 @@ def test_a_segment_of_a_deleted_transcript_is_dropped_with_a_transcript_hook_set
 GUIDANCE_ARN = "arn:aws:lambda:us-east-1:123456789012:function:stack-LiveGuidanceAnalyzer"
 
 
+class RecordingScheduler:
+    """EventBridge Scheduler: the follow-up schedules made."""
+
+    def __init__(self) -> None:
+        self.made: List[Dict[str, Any]] = []
+
+    def create_schedule(self, **kwargs: Any) -> Dict[str, Any]:
+        self.made.append(kwargs)
+        return {"ScheduleArn": f"arn:aws:scheduler:::schedule/{kwargs['Name']}"}
+
+
+FOLLOW_UP_GROUP = "stack-LivePassFollowUpScheduleGroup"
+FOLLOW_UP_ROLE = "arn:aws:iam::123456789012:role/stack-LivePassFollowUpSchedulerRole"
+
+
 @pytest.fixture
-def guidance_hook(monkeypatch) -> RecordingLambda:
+def follow_ups(monkeypatch) -> RecordingScheduler:
+    scheduler = RecordingScheduler()
+    monkeypatch.setattr(cep, "scheduler_client", lambda: scheduler)
+    monkeypatch.setattr(cep, "FOLLOW_UP_SCHEDULE_GROUP", FOLLOW_UP_GROUP)
+    monkeypatch.setattr(cep, "FOLLOW_UP_SCHEDULER_ROLE_ARN", FOLLOW_UP_ROLE)
+    return scheduler
+
+
+def _follow_ups(scheduler: RecordingScheduler, function_arn: str) -> List[Dict[str, Any]]:
+    return [
+        json.loads(m["Target"]["Input"])
+        for m in scheduler.made
+        if m["Target"]["Arn"] == function_arn
+    ]
+
+
+@pytest.fixture
+def guidance_hook(monkeypatch, follow_ups) -> RecordingLambda:
     hook = RecordingLambda()
     monkeypatch.setattr(cep, "LIVE_GUIDANCE_ANALYZER_ARN", GUIDANCE_ARN)
     monkeypatch.setattr(cep, "GUIDANCE_RUN_QUEUED", {})
     monkeypatch.setattr(cep, "LAMBDA_HOOK_CLIENT", hook, raising=False)
     monkeypatch.setattr(cep, "live_guidance_settings", lambda: (False, 90.0, True))
+    monkeypatch.setattr(cep, "live_guidance_min_segments", lambda: 2)
     return hook
 
 
@@ -2887,11 +2920,12 @@ def _guidance_runs(hook: RecordingLambda) -> List[Dict[str, Any]]:
 
 
 def test_a_meeting_with_guidance_on_queues_a_run_at_most_every_interval(
-    schema, emitted, guidance_hook, monkeypatch
+    schema, emitted, guidance_hook, follow_ups, monkeypatch
 ):
+    """With two segments a run: the first segment alone queues no run, but a follow-up."""
     now = {"t": 0.0}
     monkeypatch.setattr(cep.time, "monotonic", lambda: now["t"])
-    for at, end in ((1000.0, 10.0), (1030.0, 20.0), (1095.0, 30.0)):
+    for at, end in ((1000.0, 10.0), (1030.0, 20.0), (1095.0, 30.0), (1125.0, 40.0)):
         now["t"] = at
         process_event(_guided(schema), _segment(end), monkeypatch)
     assert _guidance_runs(guidance_hook) == [
@@ -2899,6 +2933,68 @@ def test_a_meeting_with_guidance_on_queues_a_run_at_most_every_interval(
         {"CallId": "call-1", "Trigger": "auto"},
     ]
     assert all(i["InvocationType"] == "Event" for i in guidance_hook.invocations)
+    # At 1000 and 1095, each run an interval later unless a run comes first.
+    assert _follow_ups(follow_ups, GUIDANCE_ARN) == [
+        {"CallId": "call-1", "Trigger": "pause"},
+        {"CallId": "call-1", "Trigger": "pause"},
+    ]
+    assert {m["GroupName"] for m in follow_ups.made} == {FOLLOW_UP_GROUP}
+    assert {m["Target"]["RoleArn"] for m in follow_ups.made} == {FOLLOW_UP_ROLE}
+
+
+def test_a_failure_to_queue_a_follow_up_does_not_fail_the_segment(
+    schema, emitted, guidance_hook, follow_ups, monkeypatch
+):
+    def refuse(**_kwargs: Any) -> Dict[str, Any]:
+        raise RuntimeError("throttled")
+
+    monkeypatch.setattr(follow_ups, "create_schedule", refuse)
+    process_event(_guided(schema), _segment(10.0), monkeypatch)
+    assert emitted.counts.get(metric_names.TRANSCRIPT_SEGMENTS_WRITTEN) == 1
+
+
+def test_no_follow_up_is_made_without_its_schedule_group(
+    schema, emitted, guidance_hook, follow_ups, monkeypatch
+):
+    monkeypatch.setattr(cep, "FOLLOW_UP_SCHEDULE_GROUP", "")
+    process_event(_guided(schema), _segment(10.0), monkeypatch)
+    assert follow_ups.made == []
+
+
+def test_a_follow_up_runs_once_an_interval_from_now_and_deletes_itself():
+    from datetime import datetime, timezone  # noqa: PLC0415
+
+    now = datetime(2026, 11, 29, 10, 0, 0, tzinfo=timezone.utc)
+    schedule = cep.follow_up_schedule(GUIDANCE_ARN, "Sprint 42 planning", now, 90.0)
+    assert schedule["ScheduleExpression"] == "at(2026-11-29T10:01:35)"
+    # Never early: a fraction of a second rounds up.
+    later = cep.follow_up_schedule(GUIDANCE_ARN, "m", now.replace(microsecond=400000), 90.0)
+    assert later["ScheduleExpression"] == "at(2026-11-29T10:01:36)"
+    assert schedule["ScheduleExpressionTimezone"] == "UTC"
+    assert schedule["ActionAfterCompletion"] == "DELETE"
+    assert schedule["FlexibleTimeWindow"] == {"Mode": "OFF"}
+    assert schedule["Target"]["RetryPolicy"]["MaximumRetryAttempts"] == 0
+    assert json.loads(schedule["Target"]["Input"]) == {
+        "CallId": "Sprint 42 planning",
+        "Trigger": "pause",
+    }
+    # A schedule name: at most 64 of [0-9a-zA-Z-_.], one per pass, meeting and second.
+    name = schedule["Name"]
+    assert len(name) <= 64 and all(c.isalnum() or c in "-_." for c in name)
+    assert cep.follow_up_schedule(WHITEBOARDS_ARN, "Sprint 42 planning", now, 90.0)["Name"] != name
+    assert cep.follow_up_schedule(GUIDANCE_ARN, "Other meeting", now, 90.0)["Name"] != name
+
+
+def test_a_follow_up_made_twice_for_the_same_moment_is_one(
+    schema, emitted, guidance_hook, follow_ups, monkeypatch
+):
+    from botocore.exceptions import ClientError  # noqa: PLC0415
+
+    def conflict(**_kwargs: Any) -> Dict[str, Any]:
+        raise ClientError({"Error": {"Code": "ConflictException"}}, "CreateSchedule")
+
+    monkeypatch.setattr(follow_ups, "create_schedule", conflict)
+    cep.queue_follow_up(GUIDANCE_ARN, "call-1", 90.0)
 
 
 @pytest.mark.parametrize("enabled", [False, None])
@@ -2960,19 +3056,29 @@ WHITEBOARDS_ARN = "arn:aws:lambda:us-east-1:123456789012:function:stack-MeetingW
 
 
 @pytest.fixture
-def whiteboards_hook(monkeypatch) -> RecordingLambda:
+def whiteboards_hook(monkeypatch, follow_ups) -> RecordingLambda:
     hook = RecordingLambda()
     monkeypatch.setattr(cep, "MEETING_WHITEBOARDS_ARN", WHITEBOARDS_ARN)
     monkeypatch.setattr(cep, "WHITEBOARD_RUN_QUEUED", {})
     monkeypatch.setattr(cep, "LAMBDA_HOOK_CLIENT", hook, raising=False)
     monkeypatch.setattr(cep, "meeting_whiteboards_settings", lambda: (False, 180.0, True))
+    needed = {"playbook": None}
+
+    def min_segments(has_playbook: bool) -> int:
+        needed["playbook"] = has_playbook
+        return 1
+
+    monkeypatch.setattr(cep, "meeting_whiteboards_min_segments", min_segments)
+    hook.needed = needed
     return hook
 
 
-def _with_whiteboards(schema: Any, enabled: Any = True) -> QueuedSession:
+def _with_whiteboards(schema: Any, enabled: Any = True, playbook: Any = None) -> QueuedSession:
     meeting = {"CallId": "call-1", "Status": "STARTED"}
     if enabled is not None:
         meeting["WhiteboardsEnabled"] = enabled
+    if playbook is not None:
+        meeting["Playbook"] = playbook
     return QueuedSession(
         schema,
         [
@@ -2992,7 +3098,7 @@ def _whiteboard_runs(hook: RecordingLambda) -> List[Dict[str, Any]]:
 
 
 def test_a_meeting_with_whiteboards_on_queues_a_run_at_most_every_interval(
-    schema, emitted, whiteboards_hook, monkeypatch
+    schema, emitted, whiteboards_hook, follow_ups, monkeypatch
 ):
     now = {"t": 0.0}
     monkeypatch.setattr(cep.time, "monotonic", lambda: now["t"])
@@ -3004,6 +3110,27 @@ def test_a_meeting_with_whiteboards_on_queues_a_run_at_most_every_interval(
         {"CallId": "call-1", "Trigger": "auto"},
     ]
     assert all(i["InvocationType"] == "Event" for i in whiteboards_hook.invocations)
+    assert _follow_ups(follow_ups, WHITEBOARDS_ARN) == [{"CallId": "call-1", "Trigger": "pause"}]
+    assert whiteboards_hook.needed["playbook"] is False
+
+
+def test_a_playbook_meeting_s_whiteboards_need_its_early_segments(
+    schema, emitted, whiteboards_hook, monkeypatch
+):
+    process_event(
+        _with_whiteboards(schema, playbook={"SkillId": "sprint-planning"}),
+        _segment(10.0),
+        monkeypatch,
+    )
+    assert whiteboards_hook.needed["playbook"] is True
+
+
+def test_the_segments_a_whiteboard_run_needs_are_fewer_for_a_playbook(monkeypatch):
+    monkeypatch.setattr(cep, "read_setting", lambda *_a, **_k: {"minNewSegments": 15})
+    assert cep.meeting_whiteboards_min_segments(False) == 15
+    assert cep.meeting_whiteboards_min_segments(True) == 5
+    monkeypatch.setattr(cep, "read_setting", lambda *_a, **_k: {"minNewSegments": 3})
+    assert cep.meeting_whiteboards_min_segments(True) == 3
 
 
 @pytest.mark.parametrize("enabled", [False, None])

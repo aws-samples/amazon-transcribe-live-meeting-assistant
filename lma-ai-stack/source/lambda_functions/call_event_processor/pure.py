@@ -295,31 +295,90 @@ def whiteboard_settings(raw: Any) -> "tuple[bool, float, bool]":
     )
 
 
-def guidance_run_due(
+#: What a finished speech segment queues for a meeting's periodic pass (live_run_gate).
+QUEUE_RUN = "run"
+QUEUE_FOLLOW_UP = "follow-up"
+#: The shipped New transcript segments a live guidance run needs.
+GUIDANCE_DEFAULT_MIN_SEGMENTS = 10
+#: The shipped New transcript segments a whiteboard run needs, and what a
+#: meeting running a playbook needs for its first runs (meeting_whiteboards'
+#: PLAYBOOK_EARLY_RUN_SEGMENTS).
+WHITEBOARD_DEFAULT_MIN_SEGMENTS = 15
+WHITEBOARD_PLAYBOOK_MIN_SEGMENTS = 5
+#: The most meetings one execution environment keeps a gate for.
+MAX_GATES = 5000
+
+
+def min_segments_setting(raw: Any, default: int) -> int:
+    """A section's New transcript segments a run needs, at least 1."""
+    raw = raw if isinstance(raw, dict) else {}
+    try:
+        value = int(raw.get("minNewSegments", default))
+    except (TypeError, ValueError):
+        value = default
+    # The analyzer's bounds for the setting.
+    return min(500, max(1, value))
+
+
+class RunGate:  # pylint: disable=too-few-public-methods
+    """What one execution environment knows of a meeting's periodic pass.
+
+    ``last_queued``: when it last queued a run, or None. ``unread``: finished
+    speech segments it has seen since. ``follow_up_at``: when the follow-up
+    queued for those segments arrives, or None.
+    """
+
+    __slots__ = ("last_queued", "unread", "follow_up_at")
+
+    def __init__(self) -> None:
+        self.last_queued: Optional[float] = None
+        self.unread = 0
+        self.follow_up_at: Optional[float] = None
+
+
+def live_run_gate(
     call_id: Optional[str],
     now: float,
     interval_seconds: float,
-    last_queued: "Dict[str, float]",
-) -> bool:
-    """Whether a finished segment should queue a live guidance run for its meeting.
+    min_segments: int,
+    gates: "Dict[str, RunGate]",
+) -> Optional[str]:
+    """What a meeting's finished speech segment queues: a run, a follow-up, or nothing.
 
-    At most once every ``interval_seconds`` per meeting in this execution
-    environment, recorded in ``last_queued``. That only keeps a busy meeting
-    from queueing a run per segment; the analyzer's own conditional claim on
-    the meeting is what holds the interval across environments and keeps two
-    runs from overlapping. Bounded: a warm environment sees meeting after
-    meeting, and forgetting them costs at most an early queue each, which the
-    claim absorbs.
+    A run (QUEUE_RUN) is queued once ``min_segments`` segments have been seen
+    since the last run this environment queued, and at most once every
+    ``interval_seconds``; so a meeting's first run waits for something to read
+    rather than starting on its first segment and then holding the next one
+    back for an interval. Until a run is queued, the first unread segment
+    queues one follow-up (QUEUE_FOLLOW_UP), delivered ``interval_seconds``
+    later, which runs on whatever is unread then: what was said before a pause
+    is read about an interval later instead of waiting for more speech or the
+    meeting's end.
+
+    Only this environment's view: the pass's own conditional claim on the
+    meeting is what holds the interval and the runs-per-meeting cap across
+    environments, so a follow-up that finds a recent run, or nothing new,
+    stops after that write. Bounded as the claim is: at most one follow-up per
+    interval per meeting here.
     """
     if not call_id:
-        return False
-    last = last_queued.get(call_id)
-    if last is not None and now - last < interval_seconds:
-        return False
-    if len(last_queued) >= 5000:
-        last_queued.clear()
-    last_queued[call_id] = now
-    return True
+        return None
+    gate = gates.get(call_id)
+    if gate is None:
+        if len(gates) >= MAX_GATES:
+            gates.clear()
+        gate = gates[call_id] = RunGate()
+    gate.unread += 1
+    due = gate.last_queued is None or now - gate.last_queued >= interval_seconds
+    if due and gate.unread >= max(1, int(min_segments)):
+        gate.last_queued = now
+        gate.unread = 0
+        gate.follow_up_at = None
+        return QUEUE_RUN
+    if gate.follow_up_at is None or now >= gate.follow_up_at:
+        gate.follow_up_at = now + interval_seconds
+        return QUEUE_FOLLOW_UP
+    return None
 
 
 def apply_meeting_access(segment: Dict[str, Any], meeting: Dict[str, Any]) -> None:

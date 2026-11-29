@@ -5,11 +5,12 @@
 """Transcribe API Mutation Processor"""
 
 import asyncio
+import hashlib
 import json
 import math
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from os import getenv
 from statistics import fmean
@@ -17,6 +18,7 @@ from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
     Any,
+    Callable,
     Coroutine,
     Dict,
     List,
@@ -80,7 +82,13 @@ from metrics_utils.emf import METRICS
 # The AWS-free computation, split out so it can be tested without importing this
 # module (which needs aiohttp, powertools and the layer on the path). See pure.py.
 from pure import (  # noqa: E402
+    GUIDANCE_DEFAULT_MIN_SEGMENTS,
+    QUEUE_FOLLOW_UP,
+    QUEUE_RUN,
+    WHITEBOARD_DEFAULT_MIN_SEGMENTS,
+    WHITEBOARD_PLAYBOOK_MIN_SEGMENTS,
     ChannelType,
+    RunGate,
     Sentiment,
     SentimentByPeriodEntry,
     SentimentEntry,
@@ -91,10 +99,11 @@ from pure import (  # noqa: E402
     convert_keys_to_uppercamelcase,
     forget_language,
     get_sentiment_per_quarter,
-    guidance_run_due,
     guidance_settings,
     language_to_record,
+    live_run_gate,
     merge_dicts,
+    min_segments_setting,
     segment_analyses,
     session_number_of,
     transcription_pause_state,
@@ -133,14 +142,21 @@ TRANSCRIPT_DELETION_FUNCTION_ARN = getenv("TRANSCRIPT_DELETION_FUNCTION_ARN", ""
 # agenda_derivation_threshold() seconds in, for an agenda somebody stated. 0
 # turns it off. See agenda_deriver.
 AGENDA_DERIVER_ARN = getenv("AGENDA_DERIVER_ARN", "")
-# Live guidance runs, queued for a finished speech segment of a meeting whose
-# GuidanceEnabled is true, at most every intervalSeconds per meeting here. See
-# live_guidance_analyzer and docs/live-guidance.md.
+# Live guidance runs, queued from the finished speech segments of a meeting whose
+# GuidanceEnabled is true as live_run_gate decides, at most every intervalSeconds
+# per meeting here. See live_guidance_analyzer and docs/live-guidance.md.
 LIVE_GUIDANCE_ANALYZER_ARN = getenv("LIVE_GUIDANCE_ANALYZER_ARN", "")
 # The assistant's whiteboard runs, queued the same way for a meeting whose
 # WhiteboardsEnabled is true, and once more at each meeting's end. See
 # meeting_whiteboards and docs/meeting-whiteboards.md.
 MEETING_WHITEBOARDS_ARN = getenv("MEETING_WHITEBOARDS_ARN", "")
+# Where each pass's follow-up is made: a one-time EventBridge Scheduler schedule
+# an interval ahead, in this group and run as this role, so what was said
+# before a pause is read then (live_run_gate). Either empty, none is made.
+FOLLOW_UP_SCHEDULE_GROUP = getenv("FOLLOW_UP_SCHEDULE_GROUP", "")
+FOLLOW_UP_SCHEDULER_ROLE_ARN = getenv("FOLLOW_UP_SCHEDULER_ROLE_ARN", "")
+#: How much later than an interval a follow-up runs (follow_up_schedule).
+FOLLOW_UP_SLACK_SECONDS = 5
 # Reads the text of each key frame, once, after it is stored. See
 # keyframe_text_extractor.
 KEYFRAME_TEXT_EXTRACTOR_ARN = getenv("KEYFRAME_TEXT_EXTRACTOR_ARN", "")
@@ -153,11 +169,11 @@ AGENDA_DERIVATION_AFTER_SECONDS = 300.0
 # Meetings this execution environment has already queued the pass for; see
 # agenda_derivation_due for why this is not what makes the pass run once.
 AGENDA_PASS_QUEUED: set = set()
-# When this execution environment last queued a live guidance run per meeting;
-# see guidance_run_due.
-GUIDANCE_RUN_QUEUED: Dict[str, float] = {}
-# When this execution environment last queued a whiteboard run per meeting.
-WHITEBOARD_RUN_QUEUED: Dict[str, float] = {}
+# What this execution environment knows of each meeting's live guidance runs;
+# see live_run_gate.
+GUIDANCE_RUN_QUEUED: Dict[str, RunGate] = {}
+# ...and of its whiteboard runs.
+WHITEBOARD_RUN_QUEUED: Dict[str, RunGate] = {}
 # The languages this execution environment has added to each meeting's
 # DetectedLanguages; see language_to_record.
 DETECTED_LANGUAGES_NOTED: Dict[str, set] = {}
@@ -251,6 +267,104 @@ def live_guidance_settings() -> "tuple[bool, float, bool]":
         LOGGER.warning("Could not read the Live guidance settings; using the shipped ones")
         raw = {}
     return guidance_settings(raw)
+
+
+def live_guidance_min_segments() -> int:
+    """Meeting Assistant › Live guidance › New transcript segments a run needs."""
+    try:
+        raw = read_setting(MEETING_ASSIST.name, "guidance", default={})
+    except Exception:  # pylint: disable=broad-except
+        raw = {}
+    return min_segments_setting(raw, GUIDANCE_DEFAULT_MIN_SEGMENTS)
+
+
+def meeting_whiteboards_min_segments(has_playbook: bool) -> int:
+    """Meeting Assistant › Whiteboards › New transcript segments a run needs.
+
+    For a meeting running a playbook, the fewer its first runs need
+    (meeting_whiteboards.segments_needed); a later run that needs more is told
+    so by the function, which gives the claim back without counting it.
+    """
+    try:
+        raw = read_setting(MEETING_ASSIST.name, "whiteboards", default={})
+    except Exception:  # pylint: disable=broad-except
+        raw = {}
+    needed = min_segments_setting(raw, WHITEBOARD_DEFAULT_MIN_SEGMENTS)
+    return min(needed, WHITEBOARD_PLAYBOOK_MIN_SEGMENTS) if has_playbook else needed
+
+
+def follow_up_schedule(
+    function_arn: str, call_id: str, now: datetime, delay_seconds: float
+) -> Dict[str, Any]:
+    """The one-time schedule that invokes a pass's function for a meeting after a pause.
+
+    Named for the pass, the meeting and the second it runs, so two made for the
+    same moment are one (a ConflictException, which is ignored). It deletes
+    itself once it has run, and is not retried: the next segment makes another.
+    """
+    # A few seconds late rather than early: the pass's claim counts the interval
+    # from when the run it queued began, which is after it was queued.
+    at = now + timedelta(seconds=max(1.0, delay_seconds) + FOLLOW_UP_SLACK_SECONDS)
+    if at.microsecond:
+        at = at.replace(microsecond=0) + timedelta(seconds=1)
+    meeting = hashlib.sha256(call_id.encode("utf-8")).hexdigest()[:20]
+    target = function_arn.rsplit(":", 1)[-1][-16:]
+    return {
+        "Name": f"lp-{target}-{meeting}-{int(at.timestamp())}"[:64],
+        "GroupName": FOLLOW_UP_SCHEDULE_GROUP,
+        "ScheduleExpression": f"at({at.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%S})",
+        "ScheduleExpressionTimezone": "UTC",
+        "FlexibleTimeWindow": {"Mode": "OFF"},
+        "ActionAfterCompletion": "DELETE",
+        "Target": {
+            "Arn": function_arn,
+            "RoleArn": FOLLOW_UP_SCHEDULER_ROLE_ARN,
+            "Input": json.dumps({"CallId": call_id, "Trigger": "pause"}),
+            "RetryPolicy": {"MaximumRetryAttempts": 0, "MaximumEventAgeInSeconds": 300},
+        },
+    }
+
+
+def queue_follow_up(function_arn: str, call_id: str, delay_seconds: float) -> None:
+    """Make a pass's follow-up for a meeting, run ``delay_seconds`` from now.
+
+    The function runs the pass with whatever has not been read (Trigger
+    ``pause``), as its claim allows. A failure is logged and the segment
+    processed regardless, as queue_guidance_run's is.
+    """
+    if not (function_arn and FOLLOW_UP_SCHEDULE_GROUP and FOLLOW_UP_SCHEDULER_ROLE_ARN):
+        return
+    try:
+        scheduler_client().create_schedule(
+            **follow_up_schedule(function_arn, call_id, datetime.now(timezone.utc), delay_seconds)
+        )
+    except Exception as error:  # pylint: disable=broad-except
+        if getattr(error, "response", {}).get("Error", {}).get("Code") == "ConflictException":
+            return
+        LOGGER.exception("Could not make a follow-up run; continuing", extra=dict(call_id=call_id))
+
+
+@lru_cache(maxsize=1)
+def scheduler_client() -> Any:
+    """The EventBridge Scheduler client for the follow-ups, made on first use."""
+    return BOTO3_SESSION.client("scheduler", config=CLIENT_CONFIG)
+
+
+def queue_live_pass(  # pylint: disable=too-many-arguments
+    call_id: str,
+    gates: Dict[str, RunGate],
+    interval: float,
+    min_segments: int,
+    queue_run: Callable[[str], None],
+    function_arn: str,
+) -> Optional[str]:
+    """Queue what live_run_gate decides for a meeting's finished speech segment."""
+    decision = live_run_gate(call_id, time.monotonic(), interval, min_segments, gates)
+    if decision == QUEUE_RUN:
+        queue_run(call_id)
+    elif decision == QUEUE_FOLLOW_UP:
+        queue_follow_up(function_arn, call_id, interval)
+    return decision
 
 
 def queue_guidance_run(call_id: str, trigger: str = "auto") -> None:
@@ -2151,6 +2265,7 @@ async def get_call_details(
                 schema.Call.TranscriptDeletedAt,
                 *guidance_field(schema),
                 *whiteboards_field(schema),
+                *playbook_field(schema),
             )
         )
     )
@@ -2193,6 +2308,8 @@ async def get_call_details(
         details["GuidanceEnabled"] = True
     if call.get("WhiteboardsEnabled") is True:
         details["WhiteboardsEnabled"] = True
+    if isinstance(call.get("Playbook"), dict) and call["Playbook"].get("SkillId"):
+        details["HasPlaybook"] = True
     return details
 
 
@@ -2205,6 +2322,14 @@ def guidance_field(schema: DSLSchema) -> tuple:
     # pylint: disable-next=protected-access
     if "GuidanceEnabled" in schema.Call._type.fields:
         return (schema.Call.GuidanceEnabled,)
+    return ()
+
+
+def playbook_field(schema: DSLSchema) -> tuple:
+    """Call.Playbook's SkillId, when the schema the API is running declares it (see guidance_field)."""
+    # pylint: disable-next=protected-access
+    if "Playbook" in schema.Call._type.fields:
+        return (schema.Call.Playbook.select(schema.CallPlaybook.SkillId),)
     return ()
 
 
@@ -2786,13 +2911,15 @@ async def execute_process_event_api_mutation(
                 and is_speech_channel(normalized_message.get("Channel"))
             ):
                 _default_on, interval, available = live_guidance_settings()
-                if available and guidance_run_due(
-                    normalized_message.get("CallId"),
-                    time.monotonic(),
-                    interval,
-                    GUIDANCE_RUN_QUEUED,
-                ):
-                    queue_guidance_run(normalized_message["CallId"])
+                if available:
+                    queue_live_pass(
+                        normalized_message["CallId"],
+                        GUIDANCE_RUN_QUEUED,
+                        interval,
+                        live_guidance_min_segments(),
+                        queue_guidance_run,
+                        LIVE_GUIDANCE_ANALYZER_ARN,
+                    )
             if (
                 MEETING_WHITEBOARDS_ARN
                 and payload.get("WhiteboardsEnabled") is True
@@ -2800,13 +2927,15 @@ async def execute_process_event_api_mutation(
                 and is_speech_channel(normalized_message.get("Channel"))
             ):
                 _default_on, interval, available = meeting_whiteboards_settings()
-                if available and guidance_run_due(
-                    normalized_message.get("CallId"),
-                    time.monotonic(),
-                    interval,
-                    WHITEBOARD_RUN_QUEUED,
-                ):
-                    queue_whiteboard_run(normalized_message["CallId"])
+                if available:
+                    queue_live_pass(
+                        normalized_message["CallId"],
+                        WHITEBOARD_RUN_QUEUED,
+                        interval,
+                        meeting_whiteboards_min_segments(payload.get("HasPlaybook") is True),
+                        queue_whiteboard_run,
+                        MEETING_WHITEBOARDS_ARN,
+                    )
             if analyses.agent_assist:
                 LAMBDA_HOOK_CLIENT.invoke(
                     FunctionName=ASYNC_AGENT_ASSIST_ORCHESTRATOR_ARN,
