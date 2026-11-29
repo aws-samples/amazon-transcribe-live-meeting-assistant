@@ -278,9 +278,54 @@ def describe(
     }
 
 
+def boards_not_made(
+    boards: List[Mapping[str, Any]],
+    existing: List[Mapping[str, Any]],
+    max_whiteboards: int,
+    removed: frozenset = frozenset(),
+) -> List[str]:
+    """The titles of a playbook's whiteboards an apply now would not make for the limit.
+
+    The same count as :func:`_create_boards`: a whiteboard of the same title
+    and template already on the meeting is reused and costs nothing, and each
+    one made counts against ``max_whiteboards``. ``removed`` are the ids a
+    switch deletes first (the current playbook's that only the assistant has
+    written on).
+    """
+    remaining = [b for b in existing if str(b.get("WhiteboardId")) not in removed]
+    count = len(remaining)
+    missing: List[str] = []
+    for board in boards:
+        if any(
+            b.get("Title") == board.get("title") and b.get("Template") == board.get("template")
+            for b in remaining
+        ):
+            continue
+        if count >= max_whiteboards:
+            missing.append(str(board.get("title")))
+            continue
+        count += 1
+    return missing
+
+
+def _removed_on_switch(record: Optional[Mapping[str, Any]], existing: List[Mapping[str, Any]]):
+    """The ids a switch that deletes the current playbook's whiteboards removes (_remove_boards)."""
+    made = {
+        str(b.get("WhiteboardId"))
+        for b in ((record or {}).get("Whiteboards") or [])
+        if not b.get("Reused")
+    }
+    return frozenset(
+        str(b.get("WhiteboardId"))
+        for b in existing
+        if str(b.get("WhiteboardId")) in made and _untouched(b)
+    )
+
+
 def options(caller: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str, Any]:
     """``meetingPlaybookOptions``."""
     current = None
+    meeting: Optional[Mapping[str, Any]] = None
     title = arguments.get("Title") or ""
     agenda = arguments.get("Agenda") or ""
     call_id = arguments.get("CallId")
@@ -312,8 +357,27 @@ def options(caller: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str
         )
 
     stored = stored_playbooks()
+    described = [describe(skill, limits, estimate) for skill in stored]
+    last_change = None
+    if meeting is not None:
+        existing = wb.read_boards(str(call_id))
+        removed = _removed_on_switch(current if isinstance(current, Mapping) else None, existing)
+        for entry in described:
+            planned = [
+                {"title": b["title"], "template": b["template"]} for b in entry["Whiteboards"]
+            ]
+            entry["WhiteboardsNotMade"] = boards_not_made(planned, existing, boards.max_whiteboards)
+            entry["WhiteboardsNotMadeOnSwitch"] = boards_not_made(
+                planned, existing, boards.max_whiteboards, removed
+            )
+        if meeting.get("PlaybookUpdatedAt"):
+            last_change = {
+                "At": meeting.get("PlaybookUpdatedAt"),
+                "By": changed_by(meeting),
+            }
     return {
-        "Playbooks": [describe(skill, limits, estimate) for skill in stored],
+        "Playbooks": described,
+        "LastChange": last_change,
         "Suggestions": playbook_rules.suggest(
             stored, title, agenda, arguments.get("Invitation") or ""
         ),
@@ -512,6 +576,7 @@ def _write(
     only_if_none: bool = False,
     actor: str = "",
     expected: Optional[str] = None,
+    actor_display: str = "",
 ) -> Dict[str, Any]:
     """Store the meeting's playbook and switches, as one write conditional on the access read.
 
@@ -519,7 +584,9 @@ def _write(
     replaces one the owner chose in the meantime. ``expected``: the
     PlaybookUpdatedAt the caller's change was based on ("" for none yet); the
     write is made only while the meeting's is still that one. ``actor`` is
-    recorded as PlaybookUpdatedBy, which a refused change names.
+    recorded as PlaybookUpdatedBy, and ``actor_display`` (the account's display
+    name, see :func:`actor_name`) as PlaybookUpdatedByName, removed when there
+    is none; a refused change names the second where there is one.
     """
     _meeting, check = wb.load_for_write(caller, call_id)
     condition = check["ConditionCheck"]
@@ -531,6 +598,7 @@ def _write(
         "#p": "Playbook",
         "#pu": "PlaybookUpdatedAt",
         "#pb": "PlaybookUpdatedBy",
+        "#pn": "PlaybookUpdatedByName",
     }
     values = {
         **condition.get("ExpressionAttributeValues", {}),
@@ -545,6 +613,11 @@ def _write(
             expression_condition += " AND attribute_not_exists(#pu)"
     sets = ["#pu = :pu", "#pb = :pb"]
     removes: List[str] = []
+    if actor_display:
+        sets.append("#pn = :pn")
+        values[":pn"] = {"S": actor_display}
+    else:
+        removes.append("#pn")
     if record is None:
         removes.append("#p")
     else:
@@ -588,6 +661,57 @@ def _write(
     return wb._from_item(result["Attributes"]) or {}
 
 
+#: Where an account's names are kept (lma_consent.account_names): its address's partition.
+ACCOUNT_NAMES_PREFIX = "pmc#"
+ACCOUNT_NAMES_SK = "account-names"
+
+
+def actor_name(caller: Mapping[str, Any]) -> str:
+    """The signed-in caller's display name, or "" when none is known.
+
+    The display name kept with the account's names (lma_consent.account_names),
+    read under the caller's username, which is the account's address in LMA's
+    user pool, with only the two attributes this needs, and used only when it
+    was kept for the caller's own account (the token's sub). Without one, the
+    user pool's ``name`` when the token carries it (an ID token does), as
+    account_names falls back to it. Recorded with a playbook change so the
+    meeting page and a refused change can name the person rather than their
+    address.
+    """
+    username = str(caller.get("username") or "").strip().casefold()
+    sub = str(caller.get("sub") or "")
+    if caller.get("is_backend") or not username or not sub:
+        return ""
+    try:
+        item = wb.DYNAMODB.get_item(
+            TableName=wb.EVENT_SOURCING_TABLE,
+            Key={
+                "PK": {"S": f"{ACCOUNT_NAMES_PREFIX}{username}"},
+                "SK": {"S": ACCOUNT_NAMES_SK},
+            },
+            ProjectionExpression="#d, #s",
+            ExpressionAttributeNames={"#d": "DisplayName", "#s": "Subject"},
+        ).get("Item")
+    except ClientError as error:
+        LOGGER.warning("Account names not read for the playbook change: %s", error)
+        return ""
+    kept = ""
+    if item and (item.get("Subject") or {}).get("S") == sub:
+        kept = board_rules.attribution((item.get("DisplayName") or {}).get("S"), "")
+    return kept or board_rules.attribution(caller.get("name"), "")
+
+
+def changed_by(meeting: Mapping[str, Any]) -> str:
+    """Who made the meeting's last playbook change: their display name, else their address."""
+    record = meeting.get("Playbook") if isinstance(meeting.get("Playbook"), Mapping) else {}
+    return str(
+        meeting.get("PlaybookUpdatedByName")
+        or meeting.get("PlaybookUpdatedBy")
+        or (record or {}).get("AppliedBy")
+        or "someone else"
+    )
+
+
 def expected_version(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Optional[str]:
     """The PlaybookUpdatedAt a signed-in caller's change is based on, or None when not given.
 
@@ -609,8 +733,7 @@ def _clock(value: Any) -> str:
 
 def changed_meanwhile(meeting: Mapping[str, Any]) -> Exception:
     """The refusal of a change based on a view of the playbook that is no longer current."""
-    record = meeting.get("Playbook") if isinstance(meeting.get("Playbook"), Mapping) else {}
-    who = str(meeting.get("PlaybookUpdatedBy") or (record or {}).get("AppliedBy") or "someone else")
+    who = changed_by(meeting)
     when = _clock(meeting.get("PlaybookUpdatedAt"))
     return wb.refuse(
         "PlaybookChanged",
@@ -702,6 +825,7 @@ def _apply(
         skill_id = ""
     origin = ORIGIN_CHOSEN
     actor = caller["username"]
+    display = actor_name(caller)
     if caller["is_backend"]:
         origin = str(data.get("Origin")) if data.get("Origin") in BACKEND_ORIGINS else ORIGIN_CHOSEN
         actor = board_rules.attribution(data.get("UpdatedBy"), "LMA")
@@ -774,6 +898,7 @@ def _apply(
             },
             actor=actor,
             expected=expected,
+            actor_display=display,
         )
 
     if target_missing or skill is None:
@@ -790,7 +915,16 @@ def _apply(
                 "playbook was applied."
             ],
         }
-        return _write(caller, call_id, meeting, record, {}, only_if_none=at_start, actor=actor)
+        return _write(
+            caller,
+            call_id,
+            meeting,
+            record,
+            {},
+            only_if_none=at_start,
+            actor=actor,
+            actor_display=display,
+        )
 
     playbook, problems = playbook_rules.lenient_playbook(playbook_rules.playbook_of(skill))
     notes.extend(f"Left out: {problem}." for problem in problems)
@@ -880,6 +1014,7 @@ def _apply(
             only_if_none=at_start,
             actor=actor,
             expected=expected,
+            actor_display=display,
         )
     except wb.ApiError as error:
         if error.error_type == "PlaybookChanged":

@@ -20,6 +20,8 @@ afterwards:
   whiteboards nobody wrote on; removing it puts back what was on before;
 * a change based on an earlier PlaybookUpdatedAt is refused, naming who changed
   the playbook, and changes nothing; based on the current one it is made;
+* the options name the change's author by their display name, as a refused
+  change does, and before an apply name the whiteboards it would not make;
 * a playbook over the meeting's whiteboard cap says what it did not make
   (Shortfalls), with whatever else the stack's settings keep from it (its fact
   checks, on a stack with fact checks off), and one the stack allows in full
@@ -435,6 +437,76 @@ def test_a_playbook_the_meeting_cannot_get_all_of_names_its_shortfalls(world):
     assert len(made) == cap - 3 and len(not_made) == 6 - cap, (made, missing)
     assert all(m.startswith("the whiteboard “") and m.endswith("” was not made") for m in not_made)
     assert rest == settings_keep, (missing, settings_keep)
+
+
+UPDATE_MY_NAMES = (
+    "mutation Names($input: UpdateMyAccountNamesInput!) { "
+    "updateMyAccountNames(input: $input) { DisplayName } }"
+)
+
+
+def test_a_playbook_change_is_named_by_the_display_name_of_who_made_it(world):
+    """The owner's display name, not their address, in the options and in a refusal."""
+    name = f"Integ Playbook Owner {datetime.now(timezone.utc).strftime('%H%M%S')}"
+    world.data(world.owner, UPDATE_MY_NAMES, {"input": {"DisplayName": name}})
+    try:
+        meeting = world.meeting("named-change")
+        first = world.data(
+            world.owner,
+            APPLY,
+            {"i": {"CallId": meeting.call_id, "SkillId": "retrospective", "ExpectedPlaybookUpdatedAt": ""}},
+        )["applyMeetingPlaybook"]
+        options = _options(
+            world.data(world.owner, OPTIONS, {"c": meeting.call_id})["meetingPlaybookOptions"]
+        )
+        assert options["LastChange"] == {"At": first["PlaybookUpdatedAt"], "By": name}
+        body = world.call(
+            world.owner,
+            APPLY,
+            {"i": {"CallId": meeting.call_id, "SkillId": None, "ExpectedPlaybookUpdatedAt": ""}},
+        )
+        errors = body.get("errors") or []
+        assert errors, f"a removal based on an earlier version was made: {body}"
+        assert f"changed by {name} at " in errors[0]["message"]
+        assert world.owner_name not in errors[0]["message"]
+    finally:
+        world.data(world.owner, UPDATE_MY_NAMES, {"input": {"DisplayName": "", "ShortNames": []}})
+        ddb = world.roles.session.client("dynamodb")
+        ddb.delete_item(
+            TableName=world.roles.ai_resources["EventSourcingTable"],
+            Key={
+                "PK": {"S": f"pmc#{world.owner.username.casefold()}"},
+                "SK": {"S": "account-names"},
+            },
+        )
+
+
+def test_the_options_name_the_whiteboards_an_apply_would_not_make(world):
+    """Before Architecture review is applied over Sprint planning, the options say which do not fit."""
+    meeting = world.meeting("limit-warning")
+    world.data(world.owner, APPLY, {"i": {"CallId": meeting.call_id, "SkillId": "sprint-planning"}})
+    options = _options(
+        world.data(world.owner, OPTIONS, {"c": meeting.call_id})["meetingPlaybookOptions"]
+    )
+    cap = options["Deployment"]["maxWhiteboards"]
+    planned = next(p for p in options["Playbooks"] if p["SkillId"] == "architecture-review")
+    titles = [b["title"] for b in planned["Whiteboards"]]
+    room = max(cap - 3, 0)
+    assert planned["WhiteboardsNotMade"] == titles[room:], (cap, planned["WhiteboardsNotMade"])
+    # Deleting Sprint planning's three untouched whiteboards first leaves room for
+    # as many as the cap allows.
+    assert planned["WhiteboardsNotMadeOnSwitch"] == titles[cap:], planned["WhiteboardsNotMadeOnSwitch"]
+    kept = world.data(
+        world.owner,
+        APPLY.replace("Notes", "Notes Shortfalls"),
+        {"i": {"CallId": meeting.call_id, "SkillId": "architecture-review", "DeleteWhiteboards": False}},
+    )["applyMeetingPlaybook"]
+    not_made = [
+        s[len("the whiteboard “") : -len("” was not made")]
+        for s in kept["Playbook"]["Shortfalls"]
+        if s.startswith("the whiteboard “") and s.endswith("” was not made")
+    ]
+    assert not_made == planned["WhiteboardsNotMade"]
 
 
 # ── at a meeting's start ─────────────────────────────────────────────────────

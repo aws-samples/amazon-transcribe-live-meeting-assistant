@@ -1475,6 +1475,26 @@ Resources:
                       - "trs#*"
                       - "kf#*"
                       - "wb#*"
+              # The display name of the person changing a meeting's playbook,
+              # from their account's names (lma_consent.account_names): one
+              # GetItem of two attributes, so nothing else kept under the
+              # address is readable.
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${EventSourcingTable}"
+                Condition:
+                  ForAllValues:StringLike:
+                    "dynamodb:LeadingKeys":
+                      - "pmc#*"
+                  ForAllValues:StringEquals:
+                    "dynamodb:Attributes":
+                      - "PK"
+                      - "SK"
+                      - "DisplayName"
+                      - "Subject"
+                  StringEqualsIfExists:
+                    "dynamodb:Select": "SPECIFIC_ATTRIBUTES"
               # Each write is a transaction that checks the meeting row and
               # writes only under wb#; the meeting switch is the one write of the
               # meeting row (updateCallWhiteboards).

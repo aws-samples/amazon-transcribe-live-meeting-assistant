@@ -250,6 +250,9 @@ def caller_of(event: Mapping[str, Any]) -> Dict[str, Any]:
     is_backend = not claims and ":assumed-role/" in user_arn
     return {
         "username": "" if is_backend else str(identity.get("username") or ""),
+        "sub": "" if is_backend else str(claims.get("sub") or ""),
+        # The user pool's name, when the token carries it (playbooks.actor_name).
+        "name": "" if is_backend else str(claims.get("name") or ""),
         "is_admin": not is_backend and ADMIN_GROUP in groups,
         "is_backend": is_backend,
     }
