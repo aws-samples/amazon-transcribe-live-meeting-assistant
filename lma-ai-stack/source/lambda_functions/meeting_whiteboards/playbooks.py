@@ -23,6 +23,8 @@ switches):
     on the meeting the checks, the quick actions and what was on before it.
     Removing it puts that back; the whiteboards it made are kept unless
     ``DeleteWhiteboards`` is set, and then only those only the assistant has written on.
+    A change based on the version of the playbook the page showed is held to it
+    before any whiteboard is deleted, so one that is refused deletes none.
 
 A playbook applies what it can: a part a release does not know (a template or
 a check) is left out and noted on the meeting rather than refusing the rest.
@@ -673,6 +675,18 @@ def apply(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
     if applied and data.get("DeleteWhiteboards") is True:
         # The write's own condition, checked before anything is deleted.
         wb.load_for_write(caller, call_id)
+        if expected is not None:
+            # Claimed first, with the write's own condition on the version the
+            # page showed: the meeting's playbook record is written again as it
+            # is, under a new PlaybookUpdatedAt, which the change below is then
+            # written against. A change refused for a playbook changed meanwhile
+            # is refused here, before any whiteboard is deleted, and a change
+            # based on the earlier version cannot land between the deletion and
+            # the write.
+            claimed = _write(
+                caller, call_id, meeting, dict(applied), {}, actor=actor, expected=expected
+            )
+            expected = str(claimed.get("PlaybookUpdatedAt") or "")
         _remove_boards(call_id, applied, notes)
 
     if not skill_id:

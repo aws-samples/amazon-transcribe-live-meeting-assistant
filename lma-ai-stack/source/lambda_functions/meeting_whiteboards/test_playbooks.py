@@ -611,6 +611,74 @@ def test_a_change_made_between_the_read_and_the_write_is_refused(versioned) -> N
     assert boards() == []
 
 
+def test_a_switch_refused_at_the_write_deletes_no_whiteboard(versioned) -> None:
+    """DeleteWhiteboards on a switch the write refuses: the previous playbook's boards stay."""
+    first = apply(SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    before = copy.deepcopy(meeting(versioned))
+    kept = sorted(b["WhiteboardId"] for b in boards())
+    assert len(kept) == 3
+
+    def someone_else_writes(row):
+        row["PlaybookUpdatedAt"] = "2026-11-29T10:15:00.000Z"
+        row["PlaybookUpdatedBy"] = "admin@example.com"
+
+    versioned["table"].before_write = someone_else_writes
+    with pytest.raises(index.ApiError) as refused:
+        apply(
+            SkillId="retrospective",
+            ExpectedPlaybookUpdatedAt=first["PlaybookUpdatedAt"],
+            DeleteWhiteboards=True,
+        )
+    assert refused.value.error_type == "PlaybookChanged"
+    # Every board of the previous playbook is still there, and the one the
+    # refused switch made is gone again.
+    assert sorted(b["WhiteboardId"] for b in boards()) == kept
+    assert meeting(versioned)["Playbook"] == before["Playbook"]
+
+
+def test_a_removal_refused_at_the_write_deletes_no_whiteboard(versioned) -> None:
+    first = apply(SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    kept = sorted(b["WhiteboardId"] for b in boards())
+
+    def someone_else_writes(row):
+        row["PlaybookUpdatedAt"] = "2026-11-29T10:15:00.000Z"
+
+    versioned["table"].before_write = someone_else_writes
+    with pytest.raises(index.ApiError) as refused:
+        apply(
+            SkillId=None,
+            ExpectedPlaybookUpdatedAt=first["PlaybookUpdatedAt"],
+            DeleteWhiteboards=True,
+        )
+    assert refused.value.error_type == "PlaybookChanged"
+    assert sorted(b["WhiteboardId"] for b in boards()) == kept
+
+
+def test_a_switch_based_on_the_current_version_deletes_and_replaces_the_whiteboards(
+    versioned,
+) -> None:
+    versioned["whiteboards"] = {"maxWhiteboardsPerMeeting": 3}
+    first = apply(SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    switched = apply(
+        SkillId="retrospective",
+        ExpectedPlaybookUpdatedAt=first["PlaybookUpdatedAt"],
+        DeleteWhiteboards=True,
+    )
+    assert switched["Playbook"]["SkillId"] == "retrospective"
+    assert [b["Title"] for b in boards()] == ["Retrospective"]
+    assert switched["Playbook"]["Shortfalls"] == []
+    assert switched["PlaybookUpdatedAt"] != first["PlaybookUpdatedAt"]
+    # A page still showing the first version is refused.
+    with pytest.raises(index.ApiError) as refused:
+        apply(
+            SkillId=None,
+            ExpectedPlaybookUpdatedAt=first["PlaybookUpdatedAt"],
+            DeleteWhiteboards=True,
+        )
+    assert refused.value.error_type == "PlaybookChanged"
+    assert [b["Title"] for b in boards()] == ["Retrospective"]
+
+
 def test_a_change_that_names_no_version_is_not_held_to_one(versioned) -> None:
     apply(SkillId="sprint-planning")
     assert apply(SkillId="retrospective")["Playbook"]["SkillId"] == "retrospective"

@@ -162,8 +162,10 @@ again." The page shows their change within moments, so you can review it and
 choose again. The meeting's playbook record is also written only while it is
 still the one you saw. When the other change lands while yours is being
 applied, yours is refused at that write and the whiteboards it had made are
-deleted again. Whiteboards of the previous playbook that it had already
-deleted, which only the assistant had written on, stay deleted.
+deleted again. A switch or removal that deletes the previous playbook's
+whiteboards first records, under the same condition, that the meeting's
+playbook is being changed, and deletes them only then, so a change that is
+refused deletes none of them.
 
 ## What a playbook holds
 
