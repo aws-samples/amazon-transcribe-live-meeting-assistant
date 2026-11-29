@@ -92,7 +92,6 @@ NOT_EXERCISED = (
     "The browser extension and the Desktop Capture App are covered by their own unit tests, "
     "not by these tests.",
     "Token revocation after sign-out, TLS protocol versions and rate limits are not tested.",
-    "Recording links are held to their prefix scope, not to a per-meeting decision.",
     "ZAP sends HTTP requests only; it does not scan the WebSocket transcriber.",
 )
 
