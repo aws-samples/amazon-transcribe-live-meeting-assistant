@@ -1762,22 +1762,47 @@ def test_without_the_batch_context_a_rejected_status_write_fails_as_before(
     assert len(mutation_inputs(session, "updateCallStatus")) == 4
 
 
-def test_a_status_write_rejected_for_a_stored_meeting_fails_the_record(
+def test_a_status_write_rejected_for_a_stored_meeting_is_retried_and_succeeds(
     schema, emitted, monkeypatch
 ):
-    """The other half of the condition is not a missing meeting, so it is redelivered."""
+    """The other half of the condition: the row's UpdatedAt is not older than the write.
+
+    A segment's aggregation, written with its writer's clock, can leave it so for
+    a moment. The meeting reads as stored, so the write alone is run again with
+    its retries, and the END closes the meeting as it did before.
+    """
+    stored = {"getCall": {"CallId": "call-1", "Status": "STARTED"}}
     session = QueuedSession(
         schema,
         [
-            {"getCall": {"CallId": "call-1", "Status": "STARTED"}},
+            stored,
             _rejected("updateCallStatus"),
-            {"getCall": {"CallId": "call-1"}},
+            stored,
+            {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}},
         ],
     )
 
-    with pytest.raises(cep.MeetingNotUpdatedError):
+    apply_in_batch(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+
+    assert len(mutation_inputs(session, "updateCallStatus")) == 2
+    assert emitted.counts.get(metric_names.MEETINGS_ENDED) == 1
+    assert not _not_stored_lines()
+
+
+def test_a_status_write_still_rejected_for_a_stored_meeting_fails_the_record(
+    schema, emitted, monkeypatch
+):
+    """Retried as before, and reported when the retries run out; never dropped."""
+    stored = {"getCall": {"CallId": "call-1", "Status": "STARTED"}}
+    session = QueuedSession(
+        schema, [stored, _rejected("updateCallStatus"), stored, _rejected("updateCallStatus")]
+    )
+
+    with pytest.raises(TransportQueryError):
         apply_in_batch(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
 
+    assert len(mutation_inputs(session, "updateCallStatus")) == 1 + 4
+    assert metric_names.MEETINGS_ENDED not in emitted.counts
     assert not _not_stored_lines()
 
 

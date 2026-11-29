@@ -700,7 +700,7 @@ SUMMARY_NOT_STORED: Mapping[str, Any] = MappingProxyType({"ok": True, "SummaryNo
 
 # Stands in for a meeting status or recording link write that its resolver's
 # condition rejected and that was not retried (see put_condition_handling).
-# Never returned to the dispatch: the write raises MeetingNotUpdatedError on it.
+# Never returned to the dispatch: see execute_meeting_write.
 MEETING_NOT_UPDATED: Mapping[str, Any] = MappingProxyType({"ok": False, "MeetingNotUpdated": True})
 
 # The result of a record dropped because its meeting is not stored
@@ -725,11 +725,12 @@ class MeetingNotUpdatedError(Exception):
 def put_condition_handling(retry_put_condition: bool) -> Dict[str, Any]:
     """The retry arguments for a meeting write, given whether a rejection is retried.
 
-    Retried (the default, and what every write did before) when the event's
+    Retried (the default, and what these three writes did before) when the event's
     meeting may still be being created by a START in the same batch. Otherwise a
     rejection is answered at once with :data:`MEETING_NOT_UPDATED`: retrying a
     write to a meeting record that is not there waits several seconds for a
     result that cannot change, and holds up the batch's other records meanwhile.
+    :func:`execute_meeting_write` restores the retries for a meeting that is stored.
     """
     if retry_put_condition:
         return {}
@@ -739,10 +740,41 @@ def put_condition_handling(retry_put_condition: bool) -> Dict[str, Any]:
     }
 
 
-def raise_if_meeting_not_updated(result: Any, mutation: str) -> None:
-    """Raises :class:`MeetingNotUpdatedError` for the :data:`MEETING_NOT_UPDATED` marker."""
-    if isinstance(result, Mapping) and result.get("MeetingNotUpdated"):
+async def execute_meeting_write(
+    query: Any,
+    message: Dict[str, Any],
+    appsync_session: AppsyncAsyncClientSession,
+    retry_put_condition: bool,
+    mutation: str,
+) -> Any:
+    """Runs a meeting status or recording link write, as :func:`put_condition_handling` says.
+
+    The template's condition is also rejected for a meeting that is stored:
+    when the row's ``UpdatedAt`` is not older than the resolver's clock, which a
+    transcript segment's aggregation, written with the writer's clock, can
+    leave it at. So a rejection that was not retried is followed by an
+    immediate read of the meeting, and if the meeting is there the write is
+    run again with its retries, as it always was; only the write is repeated,
+    not the rest of the event. A meeting that does not read as stored raises
+    :class:`MeetingNotUpdatedError`, for ``execute_process_event_api_mutation``
+    to confirm and drop.
+    """
+    result = await execute_gql_query_with_retries(
+        query,
+        client_session=appsync_session,
+        logger=LOGGER,
+        **put_condition_handling(retry_put_condition),
+    )
+    if not (isinstance(result, Mapping) and result.get("MeetingNotUpdated")):
+        return result
+    status, _started_session = await get_call_state(message, appsync_session)
+    if status is None:
         raise MeetingNotUpdatedError(f"{mutation} was rejected by its resolver's condition")
+    return await execute_gql_query_with_retries(
+        query,
+        client_session=appsync_session,
+        logger=LOGGER,
+    )
 
 
 def is_put_condition_failure(error: Any) -> bool:
@@ -785,9 +817,11 @@ def is_put_condition_failure(error: Any) -> bool:
       the condition failed and drops the event.
     * ``updateCallStatus``, ``updateRecordingUrl`` and ``updateVideoRecordingUrl``
       pass it only through :func:`put_condition_handling`, for an event whose
-      meeting the batch does not create. A rejection there raises
-      :class:`MeetingNotUpdatedError`, and ``execute_process_event_api_mutation``
-      drops the record if the meeting is not stored and reports it otherwise.
+      meeting the batch does not create. A rejection there is retried as before
+      when a read finds the meeting (:func:`execute_meeting_write`); otherwise it
+      raises :class:`MeetingNotUpdatedError`, and
+      ``execute_process_event_api_mutation`` drops the record once a second read
+      confirms the meeting is not stored.
 
     The messages are read off whatever the transport raised -- gql keeps them in
     an ``errors`` attribute on the exception, and a bare error mapping is
@@ -1329,13 +1363,9 @@ async def execute_update_call_status_mutation(
             )
         )
     )
-    result = await execute_gql_query_with_retries(
-        query,
-        client_session=appsync_session,
-        logger=LOGGER,
-        **put_condition_handling(retry_put_condition),
+    result = await execute_meeting_write(
+        query, message, appsync_session, retry_put_condition, "updateCallStatus"
     )
-    raise_if_meeting_not_updated(result, "updateCallStatus")
 
     query_string = print_ast(query)
     LOGGER.debug("query result", extra=dict(query=query_string, result=result))
@@ -1831,13 +1861,9 @@ async def execute_add_s3_recording_mutation(
         )
     )
 
-    result = await execute_gql_query_with_retries(
-        query,
-        client_session=appsync_session,
-        logger=LOGGER,
-        **put_condition_handling(retry_put_condition),
+    result = await execute_meeting_write(
+        query, message, appsync_session, retry_put_condition, "updateRecordingUrl"
     )
-    raise_if_meeting_not_updated(result, "updateRecordingUrl")
 
     query_string = print_ast(query)
     LOGGER.debug("query result", extra=dict(query=query_string, result=result))
@@ -1954,13 +1980,9 @@ async def execute_add_s3_video_recording_mutation(
         )
     )
 
-    result = await execute_gql_query_with_retries(
-        query,
-        client_session=appsync_session,
-        logger=LOGGER,
-        **put_condition_handling(retry_put_condition),
+    result = await execute_meeting_write(
+        query, message, appsync_session, retry_put_condition, "updateVideoRecordingUrl"
     )
-    raise_if_meeting_not_updated(result, "updateVideoRecordingUrl")
 
     query_string = print_ast(query)
     LOGGER.debug("query result", extra=dict(query=query_string, result=result))
