@@ -243,10 +243,12 @@ const WhiteboardPanel = ({
                   <div className="whiteboard-conflict">
                     <div>
                       <Box variant="awsui-key-label">Their version</Box>
+                      {theirs.Title !== opened?.Title && <Box variant="small">Title: {theirs.Title}</Box>}
                       <pre className="whiteboard-conflict-text">{theirs.Content || ''}</pre>
                     </div>
                     <div>
                       <Box variant="awsui-key-label">Yours</Box>
+                      {theirs.Title !== opened?.Title && <Box variant="small">Title: {title}</Box>}
                       <pre className="whiteboard-conflict-text">{content}</pre>
                     </div>
                   </div>

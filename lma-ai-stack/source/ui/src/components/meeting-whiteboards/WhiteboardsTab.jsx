@@ -238,8 +238,13 @@ const WhiteboardView = ({ board, readOnly, whiteboards, onAskAboutPanel = undefi
         setConflict(false);
         return result;
       }
-      // eslint-disable-next-line no-await-in-loop
-      const fresh = await whiteboards.readVersion(board.WhiteboardId);
+      let fresh;
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        fresh = await whiteboards.readVersion(board.WhiteboardId);
+      } catch (err) {
+        return { error: 'The panel could not be saved. Try again.' };
+      }
       if (!fresh) return { error: 'This whiteboard no longer exists.' };
       // Kept, so the page shows it at once, and the next save starts from it.
       latestRead.current = fresh;

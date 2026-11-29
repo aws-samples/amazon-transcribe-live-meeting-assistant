@@ -207,6 +207,18 @@ describe('WhiteboardsTab', () => {
     expect(screen.queryByTestId('whiteboard-panel-conflict')).toBeNull();
   });
 
+  it('says the save failed, and frees the editor, when the whiteboard cannot be read again', async () => {
+    const state = stateWith({
+      update: vi.fn().mockResolvedValue({ error: 'changed', conflict: true }),
+      readVersion: vi.fn().mockRejectedValue(new Error('network')),
+    });
+    render(<WhiteboardsTab whiteboards={state} />);
+    editNotes('Mine');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('The panel could not be saved. Try again.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cancel' }).disabled).toBe(false);
+  });
+
   it('reads the whiteboard again when a save races another, and asks if the panel changed', async () => {
     const state = stateWith({
       update: vi.fn().mockResolvedValue({ error: 'changed', conflict: true }),
