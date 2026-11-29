@@ -445,7 +445,9 @@ const UserManagementPage = () => {
     }
   };
 
-  const namesTarget = selected.length === 1 ? selected[0] : null;
+  // The selected user as last listed, so Refresh shows and sends their current names.
+  const namesTarget =
+    selected.length === 1 ? users.find((u) => u.username === selected[0].username) || selected[0] : null;
 
   const handleOpenNames = () => {
     if (!namesTarget) return;
@@ -463,7 +465,9 @@ const UserManagementPage = () => {
     try {
       await client.graphql({
         query: setUserAccountNames,
-        variables: { input: { username: namesTarget.username, ...names } },
+        variables: {
+          input: { username: namesTarget.username, ...names, accountName: namesTarget.accountName || null },
+        },
       });
       setSuccess(`The names in meetings of ${namesTarget.email || namesTarget.username} are saved.`);
       setNamesOpen(false);

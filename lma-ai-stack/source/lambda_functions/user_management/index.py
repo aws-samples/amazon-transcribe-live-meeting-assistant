@@ -519,7 +519,9 @@ def set_user_account_names(event, args):
     ``confirmOnly`` (the User Management page's Confirm names), the names and
     ``accountName`` sent are the ones the Admin saw, and are confirmed only
     while they are still the ones kept; otherwise the Admin is asked to read
-    them again.
+    them again. Without it, an ``accountName`` sent (Edit names sends the one
+    its dialog showed) is checked the same way before the user pool name is
+    confirmed.
     """
     caller = _get_caller_identity(event)
     payload = args.get("input") or {}
@@ -540,7 +542,7 @@ def set_user_account_names(event, args):
     confirm_only = payload.get("confirmOnly") is True
     # The user pool name counts only as the display name shown, when there is no other.
     if (
-        confirm_only
+        (confirm_only or "accountName" in payload)
         and not names[0]
         and module.normalize_name(pooled)
         != module.normalize_name(module.pool_name(payload.get("accountName")))

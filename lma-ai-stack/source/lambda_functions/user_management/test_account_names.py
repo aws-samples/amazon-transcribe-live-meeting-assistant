@@ -381,6 +381,16 @@ def test_confirm_names_refuses_a_user_pool_name_changed_since_it_was_read(aws, s
     assert answer["unconfirmedNames"] == []
 
 
+def test_edit_names_checks_the_user_pool_name_its_dialog_showed(aws) -> None:
+    aws.cognito.add("pat@example.com", name="Pat Lee")
+    arguments = {
+        "input": {"username": "pat@example.com", "shortNames": ["Pat"], "accountName": None}
+    }
+    with pytest.raises(Exception, match="read it again"):
+        index.handler(event("setUserAccountNames", arguments), None)
+    assert profile(aws, "pat@example.com") is None
+
+
 def test_user_management_lists_the_names_no_admin_confirmed(aws) -> None:
     aws.cognito.add("pat@example.com", name="Pat Lee")
     names = index._names_module()  # pylint: disable=protected-access

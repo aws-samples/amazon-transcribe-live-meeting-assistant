@@ -1568,18 +1568,18 @@ kinds of name:
 | The account's display name | **Your names in meetings** on My consents, or an Admin in User Management. When the account has none, the user pool's standard `name` attribute, when set | Once an Admin has set or confirmed it | `display_name` |
 | The account's short names | Up to five other names the person shows in meetings ("Bob" for "Robert Chen"), set in the same places | Once an Admin has set or confirmed it | `short_name` |
 
-The account's confirmed names apply in every meeting whose participant list
-has the account's address, so a list entry with no name, `ana@example.com`
-alone, can still match. A name typed on a meeting's list counts for that meeting in
+The account's confirmed names apply in every meeting whose participant list has
+the account's address, so a list entry with no name, `ana@example.com` alone,
+can still match. A name typed on a meeting's list counts for that meeting in
 addition to the account's names, and the record says it was the list's name
 when the attendee showed that one.
 
 The same safety rule applies across all the names that count: an attendee is
 matched to a listed person only when exactly one person on the list goes by the
-name the attendee shows (in any of the three ways), only one attendee shows it, and no
-other attendee present, or already on the meeting's consent record from an
-earlier listing, shows another of that person's names. When two people
-on the list go by "Sam", nobody showing "Sam" is matched, and both are asked in
+name the attendee shows (in any of the three ways), only one attendee shows it,
+and no other attendee present, or already on the meeting's consent record from
+an earlier listing, shows another of that person's names. When two people on
+the list go by "Sam", nobody showing "Sam" is matched, and both are asked in
 the meeting as usual.
 
 **The names belong to the account.** They are kept with the account's
@@ -1598,18 +1598,18 @@ consents, whatever their role; the names they add help others find them in the
 participant list's account search at once, and wait for an Admin to confirm
 them before they count in a match. An Admin sets names for any user in User
 Management, when creating the user or later with **Edit names**, and names an
-Admin saves are confirmed at once, as is the account's user pool `name` when
-the account has no display name (when it is the display name shown). **Confirm names** (one user selected, shown when some of their names
-are not confirmed) confirms the user's names as the list shows them, and asks
-to refresh the list if the user changed them since (`setUserAccountNames` with
-`confirmOnly`); the **Names in
-meetings** column lists the names not confirmed yet, and My consents shows the
-person which of theirs are waiting. A person changing their names keeps the
-confirmation of each name they kept unchanged; a name they add or change, or
-drop and add back, waits again. A Participant account created from a meeting's
-list (**Create accounts for participants without one**) goes by the name its
-list entry gives it, which is confirmed when an Admin creates the account and
-otherwise counts as the list entry's name in that meeting.
+Admin saves are confirmed at once, as is the account's user pool `name` when no
+display name is saved. **Confirm names** (one user selected, shown when some of
+their names are not confirmed) confirms the user's names as the list shows
+them, and asks to refresh the list if the user changed them since
+(`setUserAccountNames` with `confirmOnly`); the **Names in meetings** column
+lists the names not confirmed yet, and My consents shows the person which of
+theirs are waiting. A person changing their names keeps the confirmation of
+each name they kept unchanged; a name they add or change, or drop and add back,
+waits again. A Participant account created from a meeting's list (**Create
+accounts for participants without one**) goes by the name its list entry gives
+it, which is confirmed when an Admin creates the account and otherwise counts
+as the list entry's name in that meeting.
 
 **It is the weak link that remains.** Someone showing a listed person's name in
 the meeting would be counted under that person's consent. The record says so
@@ -1619,14 +1619,14 @@ anyone, including the person whose name is shown, can object at any time. A
 short name that many people use ("Sam") makes a match less likely, not more:
 the safety rule refuses a name two listed people go by.
 
-**Names count once someone other than the account holder vouched for them.**
-A name counts for matching when the meeting's organizer typed it on that
+**Names count once someone other than the account holder vouched for them.** A
+name counts for matching when the meeting's organizer typed it on that
 meeting's list, or when an Admin set or confirmed it for the account; a name
-the account holder set alone helps others find them and does not count until
-an Admin confirms it, and the user pool's `name` attribute counts only while it
-is the value an Admin confirmed. Every name that counts is then one set by
-someone responsible for the meeting's list or for the deployment. A name that collides with another listed person's
-counted name matches nobody.
+the account holder set alone helps others find them and does not count until an
+Admin confirms it, and the user pool's `name` attribute counts only while it is
+the value an Admin confirmed. Every name that counts is then one set by someone
+responsible for the meeting's list or for the deployment. A name that collides
+with another listed person's counted name matches nobody.
 
 On a stack deployed from `develop` before confirmations, names kept then are
 not confirmed: until an Admin confirms them (**Confirm names**, or **Edit names**
@@ -1707,17 +1707,18 @@ search entries (only those kept for the deleted account, for a deletion), and
 their requests to be added to meetings' participant lists; the audit entry
 records `NamesRemoved` and `RequestsRemoved`. **Delete all for this person**
 also removes a request kept on a Virtual Participant's row; after a user
-deletion, one kept there goes with the row when it expires. On a stack deployed from `develop` before this, a request made then has no
-pointer under the address and expires after its 30 days, and an audit entry
-written then keeps the fields it was written with (the address and consent ids,
-with no expiry); delete those entries by hand if they must not be kept. Deleting a user in User Management with **Also
-permanently delete their consent records** ticked does the same for the
-consents that account gave, after the account is deleted, with the audit
-entry's reason `account_deleted`. When the account's sub and address cannot be
-read, nothing is deleted and the deletion can be tried again. When its consents
-cannot be withdrawn or erased after the account is deleted, the deletion
-reports that the account was deleted but its consent records could not be
-processed, to be withdrawn or erased on the **All consents** view.
+deletion, one kept there goes with the row when it expires. On a stack deployed
+from `develop` before this, a request made then has no pointer under the
+address and expires after its 30 days, and an audit entry written then keeps
+the fields it was written with (the address and consent ids, with no expiry);
+delete those entries by hand if they must not be kept. Deleting a user in User
+Management with **Also permanently delete their consent records** ticked does
+the same for the consents that account gave, after the account is deleted, with
+the audit entry's reason `account_deleted`. When the account's sub and address
+cannot be read, nothing is deleted and the deletion can be tried again. When
+its consents cannot be withdrawn or erased after the account is deleted, the
+deletion reports that the account was deleted but its consent records could not
+be processed, to be withdrawn or erased on the **All consents** view.
 
 One deletion removes at most 1,000 consent records. **Delete all for this
 person** for an address with more removes the newest 1,000; its audit entry's

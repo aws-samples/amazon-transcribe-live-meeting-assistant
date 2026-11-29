@@ -106,7 +106,7 @@ describe('User Management: names in meetings', () => {
     fireEvent.click(within(dialog).getByText('Save', { selector: 'button *' }));
     await waitFor(() => expect(calls('mutation SetUserAccountNames')).toHaveLength(1));
     expect(calls('mutation SetUserAccountNames')[0].variables).toEqual({
-      input: { username: 'ana@example.com', displayName: 'Ana Souza', shortNames: ['Ana'] },
+      input: { username: 'ana@example.com', displayName: 'Ana Souza', shortNames: ['Ana'], accountName: null },
     });
   });
 });
@@ -140,6 +140,48 @@ describe('User Management: confirming names', () => {
     render(<UserManagementPage />);
     const row = (await screen.findByText('Bo Chen')).closest('tr');
     fireEvent.click(within(row).getByRole('checkbox'));
+    const button = screen.getByText('Confirm names', { selector: 'button *' }).closest('button');
+    expect(button.disabled || button.getAttribute('aria-disabled') === 'true').toBe(true);
+  });
+});
+
+describe('User Management: confirming names after a refresh', () => {
+  it('sends the names the list shows now, not the ones shown when the row was selected', async () => {
+    let listed = USERS;
+    graphqlMock.mockImplementation(({ query }) => {
+      if (query.includes('query ListUsers')) {
+        return Promise.resolve({ data: { listUsers: { users: listed, lastSignInAvailable: true } } });
+      }
+      if (query.includes('query ListInvitableMeetings')) {
+        return Promise.resolve({ data: { listVirtualParticipants: [], listCallsDateRange: { Calls: [] } } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    render(<UserManagementPage />);
+    const row = (await screen.findByText('Ana Silva (Ana)')).closest('tr');
+    fireEvent.click(within(row).getByRole('checkbox'));
+    listed = [{ ...USERS[0], shortNames: ['Ani'], unconfirmedNames: ['Ani'] }, USERS[1]];
+    fireEvent.click(screen.getByText('Refresh', { selector: 'button *' }));
+    await screen.findByText('Ana Silva (Ani)');
+    fireEvent.click(screen.getByText('Confirm names', { selector: 'button *' }));
+    await waitFor(() => expect(calls('mutation SetUserAccountNames')).toHaveLength(1));
+    expect(calls('mutation SetUserAccountNames')[0].variables.input.shortNames).toEqual(['Ani']);
+  });
+
+  it('offers nothing to confirm once the refreshed list has every name confirmed', async () => {
+    let listed = USERS;
+    graphqlMock.mockImplementation(({ query }) => {
+      if (query.includes('query ListUsers')) {
+        return Promise.resolve({ data: { listUsers: { users: listed, lastSignInAvailable: true } } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    render(<UserManagementPage />);
+    const row = (await screen.findByText('Ana Silva (Ana)')).closest('tr');
+    fireEvent.click(within(row).getByRole('checkbox'));
+    listed = [{ ...USERS[0], unconfirmedNames: [] }, USERS[1]];
+    fireEvent.click(screen.getByText('Refresh', { selector: 'button *' }));
+    await waitFor(() => expect(screen.queryByText(/Not confirmed: Ana Silva/)).toBeNull());
     const button = screen.getByText('Confirm names', { selector: 'button *' }).closest('button');
     expect(button.disabled || button.getAttribute('aria-disabled') === 'true').toBe(true);
   });

@@ -3501,7 +3501,8 @@ input SetUserAccountNamesInput {
 	# Admin saw, and are confirmed only if they are still the ones kept (otherwise
 	# an error asks to read them again); nothing is changed.
 	confirmOnly: Boolean
-	# With confirmOnly: the user pool name the Admin saw (null for none).
+	# The user pool name the Admin saw (null for none): with no displayName, the
+	# names are refused when it is no longer the account's.
 	accountName: String
 }
 

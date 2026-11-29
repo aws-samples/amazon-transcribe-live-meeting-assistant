@@ -28,14 +28,15 @@ when attendees are matched to consent given in advance: one an Admin set or
 confirmed (``ConfirmedNames``, the names as they are compared, and
 ``ConfirmedAccountName`` for the user pool's ``name``). Names an Admin keeps
 are confirmed as they are kept; a person changing their own names keeps the
-confirmation of each name they kept and none for a name they added. The name
-a meeting's participant list gives a person counts in that meeting whatever
-the account's names are (see :func:`lma_consent.advance.match_listed`). The names are kept with the account's consents given in advance, under
-its email address (``PK = pmc#<address>``, ``SK = account-names``), with the
-Cognito sub of the account they belong to, so they count only while that
-account holds the address. Each name of at least :data:`MIN_SEARCH_LENGTH`
-characters is also written to a search entry (``PK = acn#<first three
-characters>``) that the participant list's account search reads by prefix.
+confirmation of each name they kept and none for a name they added. The name a
+meeting's participant list gives a person counts in that meeting whatever the
+account's names are (see :func:`lma_consent.advance.match_listed`). The names
+are kept with the account's consents given in advance, under its email address
+(``PK = pmc#<address>``, ``SK = account-names``), with the Cognito sub of the
+account they belong to, so they count only while that account holds the
+address. Each name of at least :data:`MIN_SEARCH_LENGTH` characters is also
+written to a search entry (``PK = acn#<first three characters>``) that the
+participant list's account search reads by prefix.
 
 The pure rules come first, then the reads and writes, which take a low-level
 DynamoDB client so every function that keeps or reads these names does so
