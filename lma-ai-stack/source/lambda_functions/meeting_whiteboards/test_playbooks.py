@@ -16,7 +16,9 @@ tests' fake; AppSync calls are routed back into the same function.
 from __future__ import annotations
 
 import copy
+import itertools
 import sys
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
 
 import pytest
@@ -73,11 +75,12 @@ class Table(base.FakeTable):
         return super().get_item(**kwargs)
 
     def _apply_update(self, key, expression, names, values):
-        if "#pu = :pu" not in expression:
+        if "#pu" not in expression:
             return super()._apply_update(key, expression, names, values)
         row = self.rows[key]
-        sets, _, removes = expression[len("SET ") :].partition(" REMOVE ")
-        for clause in sets.split(", "):
+        sets, _, removes = expression.partition("REMOVE ")
+        sets = sets.strip()[len("SET ") :] if sets.strip() else ""
+        for clause in filter(None, sets.split(", ")):
             name, value = (part.strip() for part in clause.split("="))
             row[names[name]] = index._plain(base.DES.deserialize(values[value]))
         for name in filter(None, (r.strip() for r in removes.split(","))):
@@ -550,6 +553,8 @@ class VersionedTable(Table):
             base._fail()
         if "attribute_not_exists(#pu)" in condition and row.get("PlaybookUpdatedAt"):
             base._fail()
+        if ":claimed" in values and row.get("PlaybookUpdatedAt") != values[":claimed"]["S"]:
+            base._fail()
         return super().update_item(**kwargs)
 
 
@@ -559,6 +564,19 @@ def versioned(world, monkeypatch):
     fake.rows = world["table"].rows
     fake.skills = world["table"].skills
     monkeypatch.setattr(index, "DYNAMODB", fake)
+    # A version is a millisecond time: one clock tick per call, so two applies in
+    # one test never share a version, however fast the machine.
+    start = datetime.now(timezone.utc)
+    ticks = itertools.count(1)
+    monkeypatch.setattr(
+        index,
+        "now_iso",
+        lambda: (
+            (start + timedelta(milliseconds=next(ticks)))
+            .isoformat(timespec="milliseconds")
+            .replace("+00:00", "Z")
+        ),
+    )
     world["table"] = fake
     return world
 
@@ -609,6 +627,117 @@ def test_a_change_made_between_the_read_and_the_write_is_refused(versioned) -> N
     assert "changed by admin@example.com at 2026-11-29 10:15 UTC" in str(refused.value)
     # The whiteboards it made before the write was refused are removed again.
     assert boards() == []
+
+
+def test_a_switch_refused_at_the_write_deletes_no_whiteboard(versioned) -> None:
+    """DeleteWhiteboards on a switch the write refuses: the previous playbook's boards stay."""
+    first = apply(SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    before = copy.deepcopy(meeting(versioned))
+    kept = sorted(b["WhiteboardId"] for b in boards())
+    assert len(kept) == 3
+
+    def someone_else_writes(row):
+        row["PlaybookUpdatedAt"] = "2026-11-29T10:15:00.000Z"
+        row["PlaybookUpdatedBy"] = "admin@example.com"
+
+    versioned["table"].before_write = someone_else_writes
+    with pytest.raises(index.ApiError) as refused:
+        apply(
+            SkillId="retrospective",
+            ExpectedPlaybookUpdatedAt=first["PlaybookUpdatedAt"],
+            DeleteWhiteboards=True,
+        )
+    assert refused.value.error_type == "PlaybookChanged"
+    # Every board of the previous playbook is still there, and the refused
+    # switch made none.
+    assert sorted(b["WhiteboardId"] for b in boards()) == kept
+    assert meeting(versioned)["Playbook"] == before["Playbook"]
+
+
+def test_a_removal_refused_at_the_write_deletes_no_whiteboard(versioned) -> None:
+    first = apply(SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    kept = sorted(b["WhiteboardId"] for b in boards())
+
+    def someone_else_writes(row):
+        row["PlaybookUpdatedAt"] = "2026-11-29T10:15:00.000Z"
+
+    versioned["table"].before_write = someone_else_writes
+    with pytest.raises(index.ApiError) as refused:
+        apply(
+            SkillId=None,
+            ExpectedPlaybookUpdatedAt=first["PlaybookUpdatedAt"],
+            DeleteWhiteboards=True,
+        )
+    assert refused.value.error_type == "PlaybookChanged"
+    assert sorted(b["WhiteboardId"] for b in boards()) == kept
+
+
+def test_a_switch_that_fails_after_its_claim_puts_the_version_back(versioned, monkeypatch) -> None:
+    first = apply(SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    before = copy.deepcopy(meeting(versioned))
+
+    def unavailable(*_args, **_kwargs):
+        raise RuntimeError("AppSync is unavailable")
+
+    create_boards = playbooks._create_boards
+    monkeypatch.setattr(playbooks, "_create_boards", unavailable)
+    with pytest.raises(RuntimeError):
+        apply(
+            SkillId="retrospective",
+            ExpectedPlaybookUpdatedAt=first["PlaybookUpdatedAt"],
+            DeleteWhiteboards=True,
+        )
+    row = meeting(versioned)
+    assert row["PlaybookUpdatedAt"] == before["PlaybookUpdatedAt"]
+    assert row.get("PlaybookUpdatedBy") == before.get("PlaybookUpdatedBy")
+    monkeypatch.setattr(playbooks, "_create_boards", create_boards)
+    # The same page can try again.
+    again = apply(
+        SkillId="retrospective",
+        ExpectedPlaybookUpdatedAt=first["PlaybookUpdatedAt"],
+        DeleteWhiteboards=True,
+    )
+    assert again["Playbook"]["SkillId"] == "retrospective"
+
+
+def test_a_claim_on_a_meeting_with_no_version_yet_is_put_back_to_none(
+    versioned, monkeypatch
+) -> None:
+    # The backend applied the first playbook, which records no version the page saw.
+    apply(identity=BACKEND, SkillId="sprint-planning", Origin="virtual-participant")
+    row = meeting(versioned)
+    row.pop("PlaybookUpdatedAt", None)
+    row.pop("PlaybookUpdatedBy", None)
+    monkeypatch.setattr(playbooks, "_create_boards", lambda *_a, **_k: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        apply(SkillId="retrospective", ExpectedPlaybookUpdatedAt="", DeleteWhiteboards=True)
+    assert "PlaybookUpdatedAt" not in meeting(versioned)
+    assert "PlaybookUpdatedBy" not in meeting(versioned)
+
+
+def test_a_switch_based_on_the_current_version_deletes_and_replaces_the_whiteboards(
+    versioned,
+) -> None:
+    versioned["whiteboards"] = {"maxWhiteboardsPerMeeting": 3}
+    first = apply(SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    switched = apply(
+        SkillId="retrospective",
+        ExpectedPlaybookUpdatedAt=first["PlaybookUpdatedAt"],
+        DeleteWhiteboards=True,
+    )
+    assert switched["Playbook"]["SkillId"] == "retrospective"
+    assert [b["Title"] for b in boards()] == ["Retrospective"]
+    assert switched["Playbook"]["Shortfalls"] == []
+    assert switched["PlaybookUpdatedAt"] != first["PlaybookUpdatedAt"]
+    # A page still showing the first version is refused.
+    with pytest.raises(index.ApiError) as refused:
+        apply(
+            SkillId=None,
+            ExpectedPlaybookUpdatedAt=first["PlaybookUpdatedAt"],
+            DeleteWhiteboards=True,
+        )
+    assert refused.value.error_type == "PlaybookChanged"
+    assert [b["Title"] for b in boards()] == ["Retrospective"]
 
 
 def test_a_change_that_names_no_version_is_not_held_to_one(versioned) -> None:
