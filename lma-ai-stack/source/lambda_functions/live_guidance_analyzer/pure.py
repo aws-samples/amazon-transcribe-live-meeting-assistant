@@ -982,10 +982,15 @@ class Analysis:
     reported_types: Dict[str, int] = field(default_factory=dict)
     below_types: Dict[str, int] = field(default_factory=dict)
 
-    def saw(self, entry: Any) -> None:
-        """Count a guidance entry's type (``other`` when it names none this release knows)."""
+    @staticmethod
+    def type_of(entry: Any) -> str:
+        """An entry's type for the log: one RUN_TYPES names, else ``other``."""
         type_ = entry.get("type") if isinstance(entry, Mapping) else None
-        name = type_ if type_ in RUN_TYPES else "other"
+        return type_ if type_ in RUN_TYPES else "other"
+
+    def saw(self, entry: Any) -> None:
+        """Count a guidance entry's type."""
+        name = self.type_of(entry)
         self.reported_types[name] = self.reported_types.get(name, 0) + 1
 
     def drop(self, reason: str, confidence: Optional[float] = None) -> None:
@@ -1093,9 +1098,7 @@ def parse_analysis(  # pylint: disable=too-many-locals
         if candidate is None:
             analysis.drop(reason, _entry_confidence(entry))
             if reason == DROP_BELOW_THRESHOLD:
-                # Only a known type reaches the threshold check (DROP_UNKNOWN_TYPE first).
-                type_ = str(entry.get("type"))
-                type_ = type_ if type_ in RUN_TYPES else "other"
+                type_ = Analysis.type_of(entry)
                 analysis.below_types[type_] = analysis.below_types.get(type_, 0) + 1
             continue
         analysis.candidates.append(candidate)

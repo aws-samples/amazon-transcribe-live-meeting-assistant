@@ -16,10 +16,11 @@ from __future__ import annotations
 
 import copy
 
-import pure
 import pytest
-from lma_playbooks import rules as playbook_rules  # pylint: disable=import-error
 from test_index import CALL_ID, OWNER, RECORDED, answer, ask, automatic, index, world  # noqa: F401
+
+pure = index.pure
+playbook_rules = index.playbook_rules
 
 
 def playbook_meeting(checks, **guidance):
@@ -214,3 +215,14 @@ def test_an_admin_may_read_the_status(world):  # noqa: F811
     world()
     identity = {"username": "admin@example.com", "claims": {"sub": "z"}, "groups": ["Admin"]}
     assert status(identity)["CallId"] == CALL_ID
+
+
+def test_a_status_read_that_fails_is_reported_in_neutral_words(world, monkeypatch):  # noqa: F811
+    world()
+
+    def broken(call_id):
+        raise RuntimeError("table detail that is not for the page")
+
+    monkeypatch.setattr(index, "read_state", broken)
+    with pytest.raises(index.StatusError, match="could not be read just now"):
+        status(OWNER_IDENTITY)

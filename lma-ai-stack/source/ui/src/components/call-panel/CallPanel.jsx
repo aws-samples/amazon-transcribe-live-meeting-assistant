@@ -3541,7 +3541,7 @@ export const CallPanel = ({
                         onShowSetting={() => showControl(TAB_LIVE, GUIDANCE_SETTING_ID)}
                         status={guidanceStatus.status}
                         onChoosePlaybook={
-                          speakerNamesReadOnly ? undefined : () => showControl(TAB_LIVE, PLAYBOOK_SETTING_ID)
+                          canChoosePlaybook ? () => showControl(TAB_LIVE, PLAYBOOK_SETTING_ID) : undefined
                         }
                         onTurnOn={
                           savePreparation && !speakerNamesReadOnly

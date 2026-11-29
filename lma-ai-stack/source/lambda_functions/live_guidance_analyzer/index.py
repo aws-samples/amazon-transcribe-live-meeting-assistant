@@ -436,7 +436,8 @@ def meeting_settings(meeting: Mapping[str, Any]) -> pure.Settings:
 
     A meeting running a playbook publishes only the checks it names, with its
     assertiveness and at most the deployment's item rate (lma_playbooks.rules;
-    docs/meeting-playbooks.md). Without one, the deployment's settings.
+    docs/meeting-playbooks.md). Without one, the deployment's settings, and the
+    meeting runs the default checks (pure.Settings.run_types).
     """
     raw = read_setting(MEETING_ASSIST.name, "guidance", default={})
     raw = raw if isinstance(raw, Mapping) else {}
@@ -2014,15 +2015,16 @@ def final_candidates(
 
 
 def handler(event, context):
-    """Entry point for the AppSync resolver (a digest), and the backend invoke (a run,
-    or a follow-up run after a pause, from its one-time schedule)."""
+    """Entry point for the AppSync resolvers (a digest, or the meeting's guidance status),
+    and the backend invoke (a run, or a follow-up run after a pause, from its one-time
+    schedule)."""
     arguments = event.get("arguments") or {}
     call_id = arguments.get("CallId") or event.get("CallId")
     if not call_id or not isinstance(call_id, str):
         raise ValueError("no CallId in event")
     identity = event.get("identity")
     # Only the backend asks for a run: a browser caller arrives with an identity,
-    # and its request is a digest.
+    # and its request is a digest or, from meetingGuidanceStatus, the status.
     until = time.monotonic() + (
         context.get_remaining_time_in_millis() / 1000.0 - 10
         if context is not None and hasattr(context, "get_remaining_time_in_millis")
@@ -2044,8 +2046,15 @@ def handler(event, context):
         LOGGER.info("Live guidance for %s: %s", call_id, result.get("reason") or "ran")
         return result
     if event.get("field") == STATUS_FIELD:
-        # Raised to AppSync as the field's error.
-        return guidance_status(call_id, identity)
+        # A StatusError reaches AppSync as the field's error; anything else is
+        # logged and reported in the same neutral words.
+        try:
+            return guidance_status(call_id, identity)
+        except StatusError:
+            raise
+        except Exception as error:  # noqa: BLE001 - reported to the caller neutrally
+            LOGGER.exception("Live guidance status failed for %s", call_id)
+            raise StatusError("The live guidance status could not be read just now.") from error
     try:
         result = digest(call_id, identity)
     except DigestError as error:
