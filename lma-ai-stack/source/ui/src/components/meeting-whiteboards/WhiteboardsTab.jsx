@@ -60,6 +60,8 @@ export const emptyText = ({ canChange, assistantAvailable, enabled, meetingEnded
     return 'No whiteboards yet. The assistant makes one once enough has been said, or make one with New whiteboard.';
   }
   if (enabled) return 'No whiteboards yet. Make one with New whiteboard, or use Update now.';
+  if (meetingEnded)
+    return 'No whiteboards yet. Make one with New whiteboard, or turn on the switch above and use Update now.';
   return 'No whiteboards yet. Make one with New whiteboard, or turn on the switch above and the assistant makes one.';
 };
 

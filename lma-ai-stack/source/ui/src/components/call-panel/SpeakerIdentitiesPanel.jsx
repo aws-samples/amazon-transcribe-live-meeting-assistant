@@ -453,8 +453,9 @@ const SpeakerIdentitiesPanel = ({
   const expanded = expandedOverride ?? hasMultipleVoicesOnAChannel(roster, { captureSource, groups });
 
   // A speaker chosen in the meeting header (or Name speakers, for the first
-  // voice): the panel opens, and that voice's row is scrolled to, outlined for a moment and its name field focused.
-  // Carried out once the Details tab is shown, since a hidden tab has no
+  // voice): the panel opens, and that voice's row is scrolled to, outlined for
+  // a moment and its name field focused. Carried out once the Details tab is
+  // shown, since a hidden tab has no
   // layout to scroll; the request's time stamp tells one choice from the next.
   const rowsRef = useRef(null);
   const appliedFocusRef = useRef(null);

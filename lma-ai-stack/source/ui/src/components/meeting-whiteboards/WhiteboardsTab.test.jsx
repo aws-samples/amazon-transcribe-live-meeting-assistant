@@ -338,6 +338,9 @@ describe('what the whiteboards say when there is nothing to show', () => {
     expect(emptyText({ ...base, enabled: true })).toMatch(/The assistant makes one once enough has been said/);
     expect(emptyText({ ...base, enabled: false })).toMatch(/turn on the switch above/);
     expect(emptyText({ ...base, enabled: true, meetingEnded: true })).toMatch(/or use Update now/);
+    expect(emptyText({ ...base, enabled: false, meetingEnded: true })).toMatch(
+      /turn on the switch above and use Update now/,
+    );
     expect(emptyText({ ...base, assistantAvailable: false, enabled: false })).toBe(
       'No whiteboards yet. Make one with New whiteboard.',
     );
