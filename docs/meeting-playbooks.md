@@ -165,7 +165,8 @@ applied, yours is refused at that write and the whiteboards it had made are
 deleted again. A switch or removal that deletes the previous playbook's
 whiteboards first records, under the same condition, that the meeting's
 playbook is being changed, and deletes them only then, so a change that is
-refused deletes none of them.
+refused deletes none of them. A change that fails for another reason after that
+record is written puts the earlier version back, so the same page can try again.
 
 ## What a playbook holds
 

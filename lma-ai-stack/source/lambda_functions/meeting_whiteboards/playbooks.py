@@ -627,6 +627,64 @@ def _without_none(value: Any) -> Any:
 
 def apply(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
     """``applyMeetingPlaybook``: the meeting row afterwards."""
+    claims: List[Dict[str, str]] = []
+    try:
+        return _apply(caller, data, claims)
+    except Exception as error:
+        refused_as_changed = (
+            isinstance(error, wb.ApiError) and error.error_type == "PlaybookChanged"
+        )
+        if claims and not refused_as_changed:
+            # Failed after its claim: the meeting goes back to the version the
+            # caller's page showed, so the change can be tried again from there.
+            _release_claim(claims[0])
+        raise
+
+
+def _release_claim(claim: Mapping[str, str]) -> None:
+    """Put back the version a claim replaced, while the claim is still the meeting's.
+
+    Best effort: a failure is logged, and the error that ended the change is
+    the one the caller gets.
+    """
+    names = {"#pu": "PlaybookUpdatedAt", "#pb": "PlaybookUpdatedBy"}
+    values: Dict[str, Any] = {":claimed": {"S": claim["claimed"]}}
+    sets: List[str] = []
+    removes: List[str] = []
+    for name, placeholder, prior in (
+        ("#pu", ":pu", claim["expected"]),
+        ("#pb", ":pb", claim["by"]),
+    ):
+        if prior:
+            sets.append(f"{name} = {placeholder}")
+            values[placeholder] = {"S": prior}
+        else:
+            removes.append(name)
+    expression = " ".join(
+        part
+        for part in (
+            "SET " + ", ".join(sets) if sets else "",
+            "REMOVE " + ", ".join(removes) if removes else "",
+        )
+        if part
+    )
+    try:
+        wb.DYNAMODB.update_item(
+            TableName=wb.EVENT_SOURCING_TABLE,
+            Key=wb._meeting_key(claim["call_id"]),
+            UpdateExpression=expression,
+            ConditionExpression="#pu = :claimed",
+            ExpressionAttributeNames=names,
+            ExpressionAttributeValues=values,
+        )
+    except ClientError as error:
+        LOGGER.warning("Could not put back the playbook version of %s: %s", claim["call_id"], error)
+
+
+def _apply(
+    caller: Mapping[str, Any], data: Mapping[str, Any], claims: List[Dict[str, str]]
+) -> Dict[str, Any]:
+    """apply(), recording in ``claims`` the claim it makes before deleting whiteboards."""
     call_id = wb.required_call_id(data)
     meeting = wb.read_meeting(call_id, full=True)
     if meeting is None or not wb.may_see(caller, meeting):
@@ -673,20 +731,32 @@ def apply(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
         # Refused before anything changes, the current playbook's whiteboards included.
         raise wb.refuse("BadRequest", f"There is no playbook {skill_id}")
     if applied and data.get("DeleteWhiteboards") is True:
-        # The write's own condition, checked before anything is deleted.
-        wb.load_for_write(caller, call_id)
-        if expected is not None:
-            # Claimed first, with the write's own condition on the version the
-            # page showed: the meeting's playbook record is written again as it
-            # is, under a new PlaybookUpdatedAt, which the change below is then
-            # written against. A change refused for a playbook changed meanwhile
-            # is refused here, before any whiteboard is deleted, and a change
-            # based on the earlier version cannot land between the deletion and
-            # the write.
+        if expected is None:
+            # The write's own condition, checked before anything is deleted.
+            wb.load_for_write(caller, call_id)
+        else:
+            # Claimed first, with the write's own conditions (the access read and
+            # the version the page showed): the meeting's playbook record is
+            # written again as it is, under a new PlaybookUpdatedAt, which the
+            # change below is then written against. A change refused for a
+            # playbook changed meanwhile is refused here, before any whiteboard
+            # is deleted, and a change based on the earlier version cannot land
+            # between the deletion and the write. A change that fails after the
+            # claim puts the earlier version back (apply); one refused at its
+            # final write, for a change based on the claimed version, has
+            # deleted the whiteboards by then.
             claimed = _write(
                 caller, call_id, meeting, dict(applied), {}, actor=actor, expected=expected
             )
-            expected = str(claimed.get("PlaybookUpdatedAt") or "")
+            claims.append(
+                {
+                    "call_id": call_id,
+                    "claimed": str(claimed.get("PlaybookUpdatedAt") or ""),
+                    "expected": expected,
+                    "by": str(meeting.get("PlaybookUpdatedBy") or ""),
+                }
+            )
+            expected = claims[0]["claimed"]
         _remove_boards(call_id, applied, notes)
 
     if not skill_id:

@@ -73,11 +73,12 @@ class Table(base.FakeTable):
         return super().get_item(**kwargs)
 
     def _apply_update(self, key, expression, names, values):
-        if "#pu = :pu" not in expression:
+        if "#pu" not in expression:
             return super()._apply_update(key, expression, names, values)
         row = self.rows[key]
-        sets, _, removes = expression[len("SET ") :].partition(" REMOVE ")
-        for clause in sets.split(", "):
+        sets, _, removes = expression.partition("REMOVE ")
+        sets = sets.strip()[len("SET ") :] if sets.strip() else ""
+        for clause in filter(None, sets.split(", ")):
             name, value = (part.strip() for part in clause.split("="))
             row[names[name]] = index._plain(base.DES.deserialize(values[value]))
         for name in filter(None, (r.strip() for r in removes.split(","))):
@@ -550,6 +551,8 @@ class VersionedTable(Table):
             base._fail()
         if "attribute_not_exists(#pu)" in condition and row.get("PlaybookUpdatedAt"):
             base._fail()
+        if ":claimed" in values and row.get("PlaybookUpdatedAt") != values[":claimed"]["S"]:
+            base._fail()
         return super().update_item(**kwargs)
 
 
@@ -630,8 +633,8 @@ def test_a_switch_refused_at_the_write_deletes_no_whiteboard(versioned) -> None:
             DeleteWhiteboards=True,
         )
     assert refused.value.error_type == "PlaybookChanged"
-    # Every board of the previous playbook is still there, and the one the
-    # refused switch made is gone again.
+    # Every board of the previous playbook is still there, and the refused
+    # switch made none.
     assert sorted(b["WhiteboardId"] for b in boards()) == kept
     assert meeting(versioned)["Playbook"] == before["Playbook"]
 
@@ -652,6 +655,49 @@ def test_a_removal_refused_at_the_write_deletes_no_whiteboard(versioned) -> None
         )
     assert refused.value.error_type == "PlaybookChanged"
     assert sorted(b["WhiteboardId"] for b in boards()) == kept
+
+
+def test_a_switch_that_fails_after_its_claim_puts_the_version_back(versioned, monkeypatch) -> None:
+    first = apply(SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    before = copy.deepcopy(meeting(versioned))
+
+    def unavailable(*_args, **_kwargs):
+        raise RuntimeError("AppSync is unavailable")
+
+    create_boards = playbooks._create_boards
+    monkeypatch.setattr(playbooks, "_create_boards", unavailable)
+    with pytest.raises(RuntimeError):
+        apply(
+            SkillId="retrospective",
+            ExpectedPlaybookUpdatedAt=first["PlaybookUpdatedAt"],
+            DeleteWhiteboards=True,
+        )
+    row = meeting(versioned)
+    assert row["PlaybookUpdatedAt"] == before["PlaybookUpdatedAt"]
+    assert row.get("PlaybookUpdatedBy") == before.get("PlaybookUpdatedBy")
+    monkeypatch.setattr(playbooks, "_create_boards", create_boards)
+    # The same page can try again.
+    again = apply(
+        SkillId="retrospective",
+        ExpectedPlaybookUpdatedAt=first["PlaybookUpdatedAt"],
+        DeleteWhiteboards=True,
+    )
+    assert again["Playbook"]["SkillId"] == "retrospective"
+
+
+def test_a_claim_on_a_meeting_with_no_version_yet_is_put_back_to_none(
+    versioned, monkeypatch
+) -> None:
+    # The backend applied the first playbook, which records no version the page saw.
+    apply(identity=BACKEND, SkillId="sprint-planning", Origin="virtual-participant")
+    row = meeting(versioned)
+    row.pop("PlaybookUpdatedAt", None)
+    row.pop("PlaybookUpdatedBy", None)
+    monkeypatch.setattr(playbooks, "_create_boards", lambda *_a, **_k: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        apply(SkillId="retrospective", ExpectedPlaybookUpdatedAt="", DeleteWhiteboards=True)
+    assert "PlaybookUpdatedAt" not in meeting(versioned)
+    assert "PlaybookUpdatedBy" not in meeting(versioned)
 
 
 def test_a_switch_based_on_the_current_version_deletes_and_replaces_the_whiteboards(
