@@ -123,8 +123,10 @@ const AgendaPanel = ({
   }, [controlled, expandedProp]);
   const expanded = controlled ? expandedProp : expandedChoice ?? lastControlled.current ?? defaultExpanded;
   const setExpanded = (open) => {
-    if (controlled) onExpandedChange?.(open);
-    else setExpandedChoice(open);
+    // Told only of a change, so opening what is already open (Edit) moves nothing.
+    if (controlled) {
+      if (open !== expandedProp) onExpandedChange?.(open);
+    } else setExpandedChoice(open);
   };
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');

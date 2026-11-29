@@ -1935,6 +1935,16 @@ describe('the agenda on the Transcript tab', () => {
     expect(document.activeElement).toBe(stripPart('agenda'));
   });
 
+  it('leaves the focus on Edit in an agenda opened from the strip', () => {
+    callsContext.value = { calls: [], sendUpdateCallAgenda: vi.fn() };
+    renderPage({ item: { ...LIVE, ...AGENDA } });
+    fireEvent.click(stripPart('agenda'));
+    const edit = within(screen.getByTestId('agenda-collapsible')).getByRole('button', { name: 'Edit' });
+    edit.focus();
+    fireEvent.click(edit);
+    expect(document.activeElement).not.toBe(agendaToggle());
+  });
+
   it('leaves another ended meeting shown in the same panel with its agenda closed', () => {
     const { rerender } = renderPage({ item: { ...LIVE, ...AGENDA } });
     fireEvent.click(stripPart('agenda'));
