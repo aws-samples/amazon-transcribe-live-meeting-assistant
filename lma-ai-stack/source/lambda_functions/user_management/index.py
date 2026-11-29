@@ -706,6 +706,8 @@ def _erase_advance_consents(email, sub, erased_by):
                 ),
             )
             deleted += answer["Deleted"]
+            if answer.get("NamesAndRequestsIncomplete"):
+                logger.warning("A deleted user's requests to be added could not all be removed")
             if not answer.get("MoreRemain"):
                 break
     except (ImportError, ClientError, BotoCoreError) as exc:

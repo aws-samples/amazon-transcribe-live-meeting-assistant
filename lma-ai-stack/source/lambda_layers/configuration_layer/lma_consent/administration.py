@@ -305,7 +305,10 @@ def erase(  # pylint: disable=too-many-arguments,too-many-locals
     the meetings that counted it. The audit entry expires at
     ``expires_after``. Answers ``Deleted``, ``Withdrawn``, the ``ConsentIds``
     removed, ``NamesRemoved``, ``RequestsRemoved``, the ``AuditId`` and
-    ``MoreRemain``.
+    ``MoreRemain``. The audit entry's status is written once the consents are
+    removed; a failure removing the names or requests after that is logged and
+    answered (and kept on the entry) as ``NamesAndRequestsIncomplete``, and
+    erasing again removes what is left.
 
     Named consents are read by their keys. Otherwise one erasure reads at most
     MAX_ERASED consents under the address; when more are kept there,
@@ -366,22 +369,30 @@ def erase(  # pylint: disable=too-many-arguments,too-many-locals
         client.delete_item(
             TableName=table, Key={"PK": {"S": consent["PK"]}, "SK": {"S": consent["SK"]}}
         )
-    names_removed, requests_removed = False, 0
-    if everything:
-        names_removed = forget_names(client, table, email, subject)
-        requests_removed = forget_requests(client, table, email, forget_request)
-        audit["NamesRemoved"] = names_removed
-        audit["RequestsRemoved"] = requests_removed
+    # The consents are gone: the entry says so before anything else is removed.
     audit["Status"] = "partial" if more_remain else "complete"
     if more_remain:
         audit["MoreRemain"] = True
     client.put_item(TableName=table, Item={k: _SER.serialize(v) for k, v in audit.items()})
+    names_removed, requests_removed, follow_up_failed = False, 0, False
+    if everything:
+        try:
+            names_removed = forget_names(client, table, email, subject)
+            requests_removed = forget_requests(client, table, email, forget_request)
+        except (ClientError, BotoCoreError, account_names.NamesChanged):
+            LOGGER.exception("could not remove the names or requests kept for an erased address")
+            follow_up_failed = True
+        audit.update(NamesRemoved=names_removed, RequestsRemoved=requests_removed)
+        if follow_up_failed:
+            audit["NamesAndRequestsIncomplete"] = True
+        client.put_item(TableName=table, Item={k: _SER.serialize(v) for k, v in audit.items()})
     return {
         "Deleted": len(removed),
         "Withdrawn": withdrawn,
         "ConsentIds": removed,
         "NamesRemoved": names_removed,
         "RequestsRemoved": requests_removed,
+        "NamesAndRequestsIncomplete": follow_up_failed,
         "AuditId": audit_id,
         "MoreRemain": more_remain,
     }

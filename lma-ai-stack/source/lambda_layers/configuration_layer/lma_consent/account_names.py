@@ -28,7 +28,9 @@ when attendees are matched to consent given in advance: one an Admin set or
 confirmed (``ConfirmedNames``, the names as they are compared, and
 ``ConfirmedAccountName`` for the user pool's ``name``). Names an Admin keeps
 are confirmed as they are kept; a person changing their own names keeps the
-confirmation of each name they kept and none for a name they added. The name a
+confirmation of each name they kept and none for a name they added.
+Confirmation is of a name as it is compared, whichever field holds it: a
+confirmed short name made the display name stays confirmed. The name a
 meeting's participant list gives a person counts in that meeting whatever the
 account's names are (see :func:`lma_consent.advance.match_listed`). The names
 are kept with the account's consents given in advance, under its email address

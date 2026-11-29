@@ -32,7 +32,8 @@ every meeting on the deployment; Ana also sets a display name. Then:
     their text, with an expiry.
 ``test_deleting_a_user_withdraws_or_erases_their_consents``
     Bo is deleted without the option: his consent is kept, withdrawn
-    (``account_deleted``). Cy is deleted with it: his consent items are gone
+    (``account_deleted``). Cy asks to be added to the meeting, then is deleted
+    with it: his consent items and his request to be added are gone
     and an audit entry is kept, found by the hash of his address. An account
     created again with Bo's address sees none of the earlier account's
     consents.
@@ -74,6 +75,9 @@ WITHDRAW_AS_ADMIN = (
 ERASE = (
     "mutation E($input: DeleteAdvanceConsentRecordsInput!) "
     "{ deleteAdvanceConsentRecords(input: $input) { Deleted Withdrawn ConsentIds AuditId } }"
+)
+ASK_TO_BE_ADDED = (
+    "mutation Ask($input: AskToBeAddedToMeetingInput!) { askToBeAddedToMeeting(input: $input) { Requested Listed } }"
 )
 DELETE_USER = (
     "mutation D($input: DeleteUserInput!) { deleteUser(input: $input) { username success consentRecordsDeleted } }"
@@ -266,8 +270,11 @@ def run(deployment, stamp):
             ).get("Items", []):
                 if item.get("AuditId", {}).get("S") == audit_id:
                     ddb.delete_item(TableName=table, Key={"PK": item["PK"], "SK": item["SK"]})
-        for pk in (f"c#{call_id}", f"nt#{call_id}"):
+        for pk in (f"c#{call_id}", f"nt#{call_id}", f"pmr#c#{call_id}"):
             _delete_partition(ddb, table, pk)
+        for user in everyone:
+            # The daily count of requests to be added.
+            _delete_partition(ddb, table, f"usr#{user.username}")
         shard = f"{int(created_at[11:13]) // 4:02d}"
         ddb.delete_item(
             TableName=table,
@@ -409,11 +416,22 @@ def test_deleting_a_user_withdraws_or_erases_their_consents(deployment, run, sta
     assert kept["success"] is True and kept["consentRecordsDeleted"] is None
     [item] = [i for i in _stored(ddb, table, bo.username) if i["ConsentId"] == run["bo_standing"]]
     assert item["WithdrawnReason"] == "account_deleted"
+    # Cy, not on the meeting's list, asks to be added before his account is deleted.
+    asked = _data(
+        probe.call(deployment, cy, ASK_TO_BE_ADDED, {"input": {"CallId": run["call_id"]}}), "askToBeAddedToMeeting"
+    )
+    assert asked["Requested"] is True
+    request_key = {"PK": {"S": f"pmr#c#{run['call_id']}"}, "SK": {"S": cy.username.casefold()}}
+    assert "Item" in ddb.get_item(TableName=table, Key=request_key, ConsistentRead=True)
     erased = _data(
         probe.call(deployment, admin, DELETE_USER, {"input": {"username": cy.username, "deleteConsentRecords": True}}),
         "deleteUser",
     )
     assert erased["consentRecordsDeleted"] == 1
+    # His request to be added, and its pointer under his address, went with the records.
+    assert "Item" not in ddb.get_item(TableName=table, Key=request_key, ConsistentRead=True)
+    pointer = {"PK": {"S": f"pmc#{cy.username.casefold()}"}, "SK": {"S": f"pmr#c#{run['call_id']}"}}
+    assert "Item" not in ddb.get_item(TableName=table, Key=pointer, ConsistentRead=True)
     assert _stored(ddb, table, cy.username) == []
     month = datetime.now(timezone.utc).strftime("%Y-%m")
     audits = [

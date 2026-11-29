@@ -1390,6 +1390,8 @@ def delete_advance_consent_records(caller: Mapping[str, Any], data: Mapping[str,
     except administration.ConsentsUnreadable as error:
         # Raised before anything is withdrawn or removed.
         raise BadRequest(str(error)) from error
+    if answer.get("NamesAndRequestsIncomplete"):
+        LOGGER.warning("the names or requests kept for an erased address were not all removed")
     LOGGER.info(
         "an Admin erased %d consents given in advance (%d withdrawn first, more remain: %s)",
         answer["Deleted"],

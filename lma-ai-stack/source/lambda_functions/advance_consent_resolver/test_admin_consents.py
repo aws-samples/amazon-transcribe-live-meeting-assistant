@@ -283,9 +283,10 @@ def test_an_erasure_withdraws_first_removes_the_items_and_audits_without_content
     assert [i["advanceConsentWithdrawn"]["CallId"] for i in admin["invoked"]] == ["Weekly"]
     left = {k for k in admin["dynamo"].events.items if k[0].startswith("pmc#")}
     assert left == {(f"pmc#{BO}", "ac#20261123120000-000000000003")}
-    pending, audit = admin["low"].puts
-    assert pending["Status"] == "pending" and audit["Status"] == "complete"
+    pending, removed, audit = admin["low"].puts
+    assert pending["Status"] == "pending" and removed["Status"] == audit["Status"] == "complete"
     assert pending["AuditId"] == audit["AuditId"]
+    assert audit["NamesRemoved"] is False and audit["RequestsRemoved"] == 0
     assert audit["PK"].startswith("cnsaudit#") and audit["ErasedBy"] == ADMIN
     assert audit["Count"] == 2 and audit["Withdrawn"] == 1 and len(answer["ConsentIds"]) == 2
     kept = json.dumps(audit, default=str)

@@ -265,3 +265,20 @@ def test_an_account_erasure_leaves_names_another_account_keeps_for_the_address()
     assert (f"pmc#{EMAIL}", "account-names") in client.others
     # Requests to be added are the address's, whichever account made them.
     assert answer["RequestsRemoved"] == 2
+
+
+def test_names_or_requests_that_cannot_be_removed_leave_the_erasure_on_record_as_done(monkeypatch):
+    from botocore.exceptions import ClientError  # pylint: disable=import-outside-toplevel
+
+    client = PagedClient(count=2, page=5)
+    _names_and_requests(client)
+
+    def refused(*_a, **_k):
+        raise ClientError({"Error": {"Code": "AccessDeniedException"}}, "DeleteItem")
+
+    monkeypatch.setattr(administration, "forget_requests", refused)
+    answer = erase(client)
+    assert answer["Deleted"] == 2 and answer["NamesAndRequestsIncomplete"] is True
+    audit = client.puts[-1]
+    assert audit["Status"] == "complete" and audit["NamesAndRequestsIncomplete"] is True
+    assert client.items == {}
