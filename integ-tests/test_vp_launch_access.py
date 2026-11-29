@@ -24,7 +24,8 @@ test_role_access.py) and check:
     Opt-in (``LMA_TEST_VP_START_MEETING``, see below), because it launches a real
     Virtual Participant: another User is refused Start now, the owner's Start
     now launches it (the row leaves INITIALIZING), a second Start now is
-    refused, and the Virtual Participant is ended and deleted in a ``finally``.
+    refused, and the Virtual Participant is ended and deleted, and the owner's
+    saved browser profile deleted, in a ``finally``.
 
 ``LMA_TEST_VP_START_MEETING`` is ``<PLATFORM> <meeting id or join URL>``, for
 example ``TEAMS https://teams.microsoft.com/l/meetup-join/...``. A meeting that
@@ -280,6 +281,10 @@ def test_the_owner_starts_a_virtual_participant_once(deployment, users) -> None:
         row = table.get_item(Key={"id": vp_id}, ConsistentRead=True)["Item"]
         assert row["Owner"] == owner.username
         assert row.get("launchRequestedAt")
+        # FAILED is a launch only when the Virtual Participant itself reported it
+        # (a meeting that has ended, say); the launch state machine's own failure
+        # is recorded as "VP launch failed: ...".
+        assert not str(row.get("errorMessage") or "").startswith("VP launch failed"), row.get("errorMessage")
     finally:
         probe.call(
             deployment,
@@ -289,3 +294,15 @@ def test_the_owner_starts_a_virtual_participant_once(deployment, users) -> None:
         )
         probe.call(deployment, owner, DELETE, {"input": {"ids": [vp_id]}})
         _delete_rows(deployment, [vp_id])
+        # The Virtual Participant saves the owner's browser profile as it exits,
+        # and the account is deleted after the module, so the profile goes first:
+        # once it is there (or after two minutes, for a run that saves none).
+        def profile_saved() -> bool:
+            status = _data(
+                probe.call(deployment, owner, "query S { getMyChromeProfileStatus { present } }", {}),
+                "getMyChromeProfileStatus",
+            )
+            return bool((status or {}).get("present"))
+
+        _wait(profile_saved, 120, step=10)
+        probe.call(deployment, owner, "mutation P { deleteMyChromeProfile }", {})
