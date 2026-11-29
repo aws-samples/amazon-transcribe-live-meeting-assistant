@@ -311,6 +311,22 @@ describe('MeetingPlaybookPanel while someone else changes the playbook', () => {
     fireEvent.click(within(dialog).getByText('Sprint planning'));
     expect(within(dialog).queryByTestId('playbook-whiteboard-limit')).toBeNull();
   });
+
+  it("names the assistant's default whiteboard an apply deletes, before Apply", async () => {
+    const options = {
+      ...OPTIONS,
+      Playbooks: [{ ...SPRINT, WhiteboardsReplaced: ['Decisions and open questions'] }, RETRO],
+    };
+    render(<MeetingPlaybookPanel item={ITEM} canChoose isLive onApply={vi.fn()} client={clientWith(options)} />);
+    fireEvent.click(await screen.findByTestId('choose-playbook'));
+    const dialog = await screen.findByRole('dialog', { name: 'Choose a meeting playbook' });
+    await within(dialog).findAllByText('Sprint planning');
+    expect(within(dialog).getByTestId('playbook-replaces-default')).toHaveTextContent(
+      'Applying it deletes “Decisions and open questions”',
+    );
+    fireEvent.click(within(dialog).getByText('Retrospective'));
+    expect(within(dialog).queryByTestId('playbook-replaces-default')).toBeNull();
+  });
 });
 
 describe('MeetingPlaybookPanel reads the options again', () => {

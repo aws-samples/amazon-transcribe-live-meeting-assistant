@@ -1017,8 +1017,12 @@ def test_the_options_count_the_default_whiteboard_an_apply_replaces(world) -> No
     # The default goes before the playbook's three are made, so all three fit.
     assert listed["sprint-planning"]["WhiteboardsNotMade"] == []
     assert listed["sprint-planning"]["WhiteboardsNotMadeOnSwitch"] == []
+    # The dialog names the whiteboard the apply deletes.
+    assert listed["sprint-planning"]["WhiteboardsReplaced"] == ["Decisions and open questions"]
     apply(SkillId="sprint-planning")
     assert len(boards()) == 3
+    listed = {p["SkillId"]: p for p in options(CallId=CALL)["Playbooks"]}
+    assert listed["retrospective"]["WhiteboardsReplaced"] == []
 
 
 def test_a_change_refused_at_its_claim_deletes_no_default_whiteboard(versioned) -> None:

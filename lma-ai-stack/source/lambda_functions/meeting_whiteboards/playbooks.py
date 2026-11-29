@@ -369,6 +369,9 @@ def options(caller: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str
                 {"title": b["title"], "template": b["template"]} for b in entry["Whiteboards"]
             ]
             replaced = default_boards_replaced(planned, existing)
+            entry["WhiteboardsReplaced"] = [
+                str(b.get("Title")) for b in existing if str(b.get("WhiteboardId")) in replaced
+            ]
             entry["WhiteboardsNotMade"] = boards_not_made(
                 planned, existing, boards.max_whiteboards, replaced
             )
@@ -1009,7 +1012,10 @@ def _apply(
     }
     # The assistant's default whiteboard, made before the playbook was applied,
     # gives way to the playbook's own (and frees its place under the cap). Read
-    # consistently: the run may have made it a moment ago.
+    # consistently: the run may have made it a moment ago. Deleted before the
+    # final write on purpose: a start-of-meeting apply whose only_if_none write
+    # then finds a playbook a person chose meanwhile leaves it deleted, which
+    # that person's own apply does as well.
     replaced = default_boards_replaced(
         playbook.get("whiteboards") or [],
         wb.query_partition(call_id, "b#", ConsistentRead=True),

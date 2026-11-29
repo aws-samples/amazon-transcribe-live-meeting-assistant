@@ -115,11 +115,13 @@ CLIENT_CONFIG = Config(retries={"mode": "adaptive", "max_attempts": 3})
 DYNAMODB = boto3.client("dynamodb", config=CLIENT_CONFIG)
 SERIALIZER = TypeSerializer()
 DESERIALIZER = TypeDeserializer()
+#: The run's state row (``updater``), which also holds the pending-playbook marker.
+STATE_SORT_KEY = "updater"
 LIVE = LivePass(
     DYNAMODB,
     EVENT_SOURCING_TABLE,
     prefix="wb#",
-    sort_key="updater",
+    sort_key=STATE_SORT_KEY,
     lease_seconds=LEASE_SECONDS,
     name="whiteboards",
     # The meeting's gate row, which the call event processor counts on.
@@ -1428,8 +1430,6 @@ def reapply(
 #: How long a playbook being applied at a meeting's start holds back the default
 #: whiteboard (apply_at_start in playbooks.py clears it as soon as it is done).
 PLAYBOOK_PENDING_SECONDS = 120
-#: The run's state row (``updater``), which also holds that marker.
-STATE_SORT_KEY = "updater"
 
 
 def note_playbook_pending(call_id: str, meeting: Mapping[str, Any]) -> None:

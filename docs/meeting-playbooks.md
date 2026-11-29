@@ -154,8 +154,10 @@ before the playbook was applied. Applying a playbook that makes whiteboards
 deletes that whiteboard while nobody has written on it, renamed it, given it
 instructions or turned its updates off, so the meeting has the playbook's
 whiteboards and not one more; this happens for a playbook chosen on the page and
-for one applied at the meeting's start. While a playbook is being applied at the
-start, the first run does not make the default whiteboard at all.
+for one applied at the meeting's start. The choose dialog names that whiteboard
+before **Apply** (`WhiteboardsReplaced` in `meetingPlaybookOptions`). While a
+playbook is being applied at the start, the first run does not make the default
+whiteboard at all.
 
 **Removing** a playbook puts live guidance and the whiteboard updates back to what
 they were before the first playbook was applied to the meeting, takes its quick
