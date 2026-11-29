@@ -155,6 +155,8 @@ MEETING_WHITEBOARDS_ARN = getenv("MEETING_WHITEBOARDS_ARN", "")
 # before a pause is read then (live_run_gate). Either empty, none is made.
 FOLLOW_UP_SCHEDULE_GROUP = getenv("FOLLOW_UP_SCHEDULE_GROUP", "")
 FOLLOW_UP_SCHEDULER_ROLE_ARN = getenv("FOLLOW_UP_SCHEDULER_ROLE_ARN", "")
+#: How much later than an interval a follow-up runs (follow_up_schedule).
+FOLLOW_UP_SLACK_SECONDS = 5
 # Reads the text of each key frame, once, after it is stored. See
 # keyframe_text_extractor.
 KEYFRAME_TEXT_EXTRACTOR_ARN = getenv("KEYFRAME_TEXT_EXTRACTOR_ARN", "")
@@ -300,7 +302,11 @@ def follow_up_schedule(
     same moment are one (a ConflictException, which is ignored). It deletes
     itself once it has run, and is not retried: the next segment makes another.
     """
-    at = now + timedelta(seconds=max(1, math.ceil(delay_seconds)))
+    # A few seconds late rather than early: the pass's claim counts the interval
+    # from when the run it queued began, which is after it was queued.
+    at = now + timedelta(seconds=max(1.0, delay_seconds) + FOLLOW_UP_SLACK_SECONDS)
+    if at.microsecond:
+        at = at.replace(microsecond=0) + timedelta(seconds=1)
     meeting = hashlib.sha256(call_id.encode("utf-8")).hexdigest()[:20]
     target = function_arn.rsplit(":", 1)[-1][-16:]
     return {

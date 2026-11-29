@@ -580,6 +580,7 @@ def test_the_segments_a_run_needs_are_read_from_the_section():
     assert min_segments_setting({"minNewSegments": 4}, 10) == 4
     assert min_segments_setting({"minNewSegments": 0}, 10) == 1
     assert min_segments_setting({"minNewSegments": "many"}, 10) == 10
+    assert min_segments_setting({"minNewSegments": 900}, 10) == 500
 
 
 def test_whiteboard_settings_take_the_shipped_values_and_bounds():

@@ -429,10 +429,10 @@ def meeting_settings(meeting: Mapping[str, Any]) -> pure.Settings:
     raw = raw if isinstance(raw, Mapping) else {}
     effective, types = playbook_rules.effective_guidance_settings(raw, meeting)
     guidance = playbook_rules.meeting_guidance(meeting) or {}
-    threshold = playbook_rules.ASSERTIVENESS.get(str(guidance.get("Assertiveness") or ""))
+    threshold = playbook_rules.RESEARCH_ASSERTIVENESS.get(str(guidance.get("Assertiveness") or ""))
     if types and threshold is not None:
         # The playbook's assertiveness is the meeting's: a fact check or lookup
-        # is published at its threshold too, as the other guidance is.
+        # is published at its research threshold (RESEARCH_ASSERTIVENESS).
         effective = {**effective, "researchConfidenceThreshold": threshold}
     return dataclasses.replace(pure.Settings.from_raw(effective), playbook_types=tuple(types or ()))
 

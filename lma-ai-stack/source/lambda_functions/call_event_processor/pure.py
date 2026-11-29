@@ -316,7 +316,8 @@ def min_segments_setting(raw: Any, default: int) -> int:
         value = int(raw.get("minNewSegments", default))
     except (TypeError, ValueError):
         value = default
-    return max(1, value)
+    # The analyzer's bounds for the setting.
+    return min(500, max(1, value))
 
 
 class RunGate:  # pylint: disable=too-few-public-methods

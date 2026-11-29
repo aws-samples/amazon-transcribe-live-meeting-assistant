@@ -2966,7 +2966,10 @@ def test_a_follow_up_runs_once_an_interval_from_now_and_deletes_itself():
 
     now = datetime(2026, 11, 29, 10, 0, 0, tzinfo=timezone.utc)
     schedule = cep.follow_up_schedule(GUIDANCE_ARN, "Sprint 42 planning", now, 90.0)
-    assert schedule["ScheduleExpression"] == "at(2026-11-29T10:01:30)"
+    assert schedule["ScheduleExpression"] == "at(2026-11-29T10:01:35)"
+    # Never early: a fraction of a second rounds up.
+    later = cep.follow_up_schedule(GUIDANCE_ARN, "m", now.replace(microsecond=400000), 90.0)
+    assert later["ScheduleExpression"] == "at(2026-11-29T10:01:36)"
     assert schedule["ScheduleExpressionTimezone"] == "UTC"
     assert schedule["ActionAfterCompletion"] == "DELETE"
     assert schedule["FlexibleTimeWindow"] == {"Mode": "OFF"}
