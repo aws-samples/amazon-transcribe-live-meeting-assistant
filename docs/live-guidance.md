@@ -174,7 +174,17 @@ meeting with live guidance on can start a run. A run happens:
 
 - at most once every **Seconds between runs** (90 by default) for each meeting;
 - only when at least **New transcript segments a run needs** (10 by default)
-  have been said since the last run, so a quiet meeting costs nothing;
+  have been said since the last run, so a quiet meeting costs nothing. The
+  first run of a meeting starts once that many segments have been said, and a
+  run that finds too few new segments makes no model call and does not count,
+  so the next one need not wait an interval;
+- after a pause: until a run is started, the first segment it has not read also
+  sets a follow-up, a one-time schedule about one interval ahead, which runs on
+  whatever is new by then, however few segments. So what was said just before
+  a pause is read about an interval later rather than when speech resumes or
+  the meeting ends. A follow-up is a run like any other: it waits **Seconds
+  between runs**, makes no model call when nothing is new, and counts against
+  **Runs per meeting at most**;
 - one at a time for each meeting: a run holds the meeting until it finishes,
   and any other run that would start meanwhile does not;
 - at most **Runs per meeting at most** (120 by default) times per meeting;
@@ -182,6 +192,13 @@ meeting with live guidance on can start a run. A run happens:
 
 A run that fails is logged and skipped. It is not retried; the next run, an
 interval later, reads the meeting again.
+
+Each run logs, as counts only, how many new segments it read, what the model
+reported, how many items it published, and why the others were not: dropped
+from the answer, with a count for each reason (`below_threshold`,
+`no_confidence`, `unknown_item`, `item_closed` and so on), of a type the
+meeting's playbook does not ask for (`not_offered`), about an item the same
+run marked covered (`closed`), or left out as a repeat or over the item rate.
 
 A run reads the segments said since the last run. It also reads a segment that
 ended up to two minutes before the last run's latest segment but was finalized
@@ -487,8 +504,10 @@ when the meeting is deleted.
   are there to correct it, and a status a user sets is never changed by it.
 - **Quotes are transcript content**, with the transcript's own errors, and are
   shown to everyone who can see the meeting.
-- **It runs on speech.** During a long silence nothing runs, so a time check
-  that falls due then arrives when speech resumes.
+- **It runs on speech.** What was said before a silence is read about one
+  interval into it (the follow-up), and then nothing runs until speech resumes,
+  so a time check that falls due later in the silence arrives when speech
+  resumes.
 - **It needs a few segments.** The first run starts once enough has been said,
   and a meeting that turned it on late is read from its most recent part,
   up to about 24,000 characters, with earlier parts known only from the summary.

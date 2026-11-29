@@ -600,10 +600,20 @@ def build_request(  # pylint: disable=too-many-arguments
     )
     if settings.playbook_types:
         # The meeting's playbook: the same on every run, so it stays in the cached part.
+        # The people running the meeting chose these checks for it, so the run looks
+        # for each of them rather than holding back as for a meeting without one; the
+        # confidence threshold, the repeats filter and the item rate still apply. Measured
+        # before this wording, on a deployed stack (2026-11-29): sprint planning and
+        # architecture review meetings at real-time pace got no item from any run that
+        # read new segments, because the model reported almost nothing, not because
+        # what it reported was dropped.
         prepared += (
             "\n\n<playbook>\nThis meeting runs a playbook that asks only for these guidance "
             f"types: {', '.join(settings.playbook_types)}. Report no other type of guidance. "
-            "Report checklist progress as usual.\n</playbook>"
+            "The people running the meeting chose these checks for this kind of meeting: look "
+            "for each of them in the new transcript, and report each instance that would help "
+            "them now, one item per distinct subject, rather than holding back. Report "
+            "checklist progress as usual.\n</playbook>"
         )
     current = (
         f"{time_line(elapsed, planned_minutes(meeting.get('Labels')))}\n\n"
@@ -731,6 +741,25 @@ class Analysis:
     changes: List[ChecklistChange] = field(default_factory=list)
     candidates: List[Candidate] = field(default_factory=list)
     dropped: int = 0
+    #: How many entries were dropped for each reason (DROP_* below), for the log.
+    drop_reasons: Dict[str, int] = field(default_factory=dict)
+
+    def drop(self, reason: str) -> None:
+        self.dropped += 1
+        self.drop_reasons[reason] = self.drop_reasons.get(reason, 0) + 1
+
+
+#: Why an entry of the model's answer was dropped, as the run's log line counts them.
+DROP_MALFORMED = "malformed"
+DROP_NO_CONFIDENCE = "no_confidence"
+DROP_BELOW_THRESHOLD = "below_threshold"
+DROP_UNKNOWN_TYPE = "unknown_type"
+DROP_NO_TITLE = "no_title"
+DROP_UNKNOWN_ITEM = "unknown_item"
+DROP_ITEM_CLOSED = "item_closed"
+DROP_NO_EVIDENCE = "no_evidence"
+DROP_NOT_FORWARD = "not_forward"
+DROP_REPEATED = "repeated"
 
 
 _SUBJECT_CHARS = re.compile(r"[^a-z0-9]+")
@@ -803,17 +832,19 @@ def parse_analysis(  # pylint: disable=too-many-locals
 
     changed = set()
     for entry in answer.get("checklist") or []:
-        change = _checked_change(entry, items, names, threshold)
-        if change is None or change.item_id in changed:
-            analysis.dropped += 1
+        change, reason = _checked_change(entry, items, names, threshold)
+        if change is not None and change.item_id in changed:
+            change, reason = None, DROP_REPEATED
+        if change is None:
+            analysis.drop(reason)
             continue
         changed.add(change.item_id)
         analysis.changes.append(change)
 
     for entry in (answer.get("guidance") or [])[:MAX_CANDIDATES]:
-        candidate = _checked_candidate(entry, items, names, threshold)
+        candidate, reason = _checked_candidate(entry, items, names, threshold)
         if candidate is None:
-            analysis.dropped += 1
+            analysis.drop(reason)
             continue
         analysis.candidates.append(candidate)
     return analysis
@@ -824,22 +855,29 @@ def _checked_change(
     items: Mapping[str, Mapping[str, Any]],
     names: Mapping[str, Segment],
     threshold: float,
-) -> Optional[ChecklistChange]:
+) -> Tuple[Optional[ChecklistChange], str]:
+    """The checked change, or None and why it was dropped."""
     if not isinstance(entry, Mapping):
-        return None
+        return None, DROP_MALFORMED
     item = items.get(str(entry.get("itemId") or ""))
     status = entry.get("status")
     confidence = _confidence(entry.get("confidence"))
-    if item is None or status not in ("covered", "partial") or confidence is None:
-        return None
-    if confidence < threshold or not eligible(item):
-        return None
+    if item is None:
+        return None, DROP_UNKNOWN_ITEM
+    if status not in ("covered", "partial"):
+        return None, DROP_MALFORMED
+    if confidence is None:
+        return None, DROP_NO_CONFIDENCE
+    if confidence < threshold:
+        return None, DROP_BELOW_THRESHOLD
+    if not eligible(item):
+        return None, DROP_ITEM_CLOSED
     if STATUS_RANK[status] <= STATUS_RANK.get(item.get("Status") or "open", 0):
-        return None
+        return None, DROP_NOT_FORWARD
     evidence, _ids = _evidence(entry.get("evidence"), names)
     if not evidence:
-        return None
-    return ChecklistChange(str(item["ItemId"]), status, confidence, evidence)
+        return None, DROP_NO_EVIDENCE
+    return ChecklistChange(str(item["ItemId"]), status, confidence, evidence), ""
 
 
 def _checked_candidate(
@@ -847,19 +885,26 @@ def _checked_candidate(
     items: Mapping[str, Mapping[str, Any]],
     names: Mapping[str, Segment],
     threshold: float,
-) -> Optional[Candidate]:
+) -> Tuple[Optional[Candidate], str]:
+    """The checked candidate, or None and why it was dropped."""
     if not isinstance(entry, Mapping):
-        return None
+        return None, DROP_MALFORMED
     type_ = entry.get("type")
     confidence = _confidence(entry.get("confidence"))
     title = _cut(entry.get("title"), MAX_TITLE_CHARS)
     body = _cut(entry.get("body"), MAX_BODY_CHARS)
-    if type_ not in RUN_TYPES or confidence is None or confidence < threshold or not title:
-        return None
+    if type_ not in RUN_TYPES:
+        return None, DROP_UNKNOWN_TYPE
+    if confidence is None:
+        return None, DROP_NO_CONFIDENCE
+    if confidence < threshold:
+        return None, DROP_BELOW_THRESHOLD
+    if not title:
+        return None, DROP_NO_TITLE
     item_id = str(entry.get("itemId") or "").strip() or None
     item = items.get(item_id) if item_id else None
     if item_id and item is None:
-        return None
+        return None, DROP_UNKNOWN_ITEM
     # Guidance about an item that is no longer open has nothing left to ask. An
     # open item a user set still may: their status is theirs, the question is not.
     if (
@@ -867,7 +912,7 @@ def _checked_candidate(
         and type_ in ITEM_BOUND_TYPES
         and (item.get("Status") or "open") not in ELIGIBLE_STATUSES
     ):
-        return None
+        return None, DROP_ITEM_CLOSED
     severity = str(entry.get("severity")) if entry.get("severity") in SEVERITIES else "suggestion"
     question = _cut(entry.get("question"), MAX_COPY_CHARS) or None
     candidate = Candidate(
@@ -883,7 +928,7 @@ def _checked_candidate(
         question=question,
     )
     candidate.dedup_key = dedup_key(type_, item_id, candidate.subject)
-    return candidate
+    return candidate, ""
 
 
 def parse_digest(answer: Optional[Mapping[str, Any]]) -> Optional[str]:

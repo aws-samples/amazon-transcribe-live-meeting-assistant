@@ -513,15 +513,73 @@ def test_guidance_settings_are_off_for_new_meetings_and_bounded():
     assert guidance_settings({"intervalSeconds": "often"})[1] == 90.0
 
 
-def test_a_guidance_run_is_due_at_most_every_interval_per_meeting():
-    from pure import guidance_run_due
+def _gate_run(segments, interval=90.0, min_segments=3, call_id="m1", gates=None):
+    """What each of (time, ...) finished segments queues, through live_run_gate."""
+    from pure import live_run_gate  # noqa: PLC0415
 
-    queued = {}
-    assert guidance_run_due("m1", 100.0, 90.0, queued)
-    assert not guidance_run_due("m1", 150.0, 90.0, queued)
-    assert guidance_run_due("m2", 150.0, 90.0, queued)
-    assert guidance_run_due("m1", 190.0, 90.0, queued)
-    assert not guidance_run_due(None, 500.0, 90.0, queued)
+    gates = {} if gates is None else gates
+    return [live_run_gate(call_id, t, interval, min_segments, gates) for t in segments]
+
+
+def test_a_meetings_first_segment_queues_no_run_but_a_follow_up():
+    """Nothing to read yet: the first run waits for the segments it needs."""
+    assert _gate_run([0.0]) == ["follow-up"]
+
+
+def test_the_first_run_is_queued_once_the_segments_it_needs_exist():
+    assert _gate_run([0.0, 5.0, 10.0]) == ["follow-up", None, "run"]
+
+
+def test_runs_are_queued_at_most_every_interval():
+    decisions = _gate_run([0.0, 5.0, 10.0, 20.0, 30.0, 40.0, 100.0])
+    assert decisions == ["follow-up", None, "run", "follow-up", None, None, "run"]
+
+
+def test_segments_before_a_pause_queue_one_follow_up_an_interval():
+    """Two segments, then silence: one follow-up, to read them an interval later."""
+    assert _gate_run([0.0, 5.0], min_segments=10) == ["follow-up", None]
+
+
+def test_another_follow_up_is_queued_once_the_last_one_is_due():
+    decisions = _gate_run([0.0, 50.0, 95.0, 120.0], min_segments=10)
+    assert decisions == ["follow-up", None, "follow-up", None]
+
+
+def test_a_queued_run_takes_the_place_of_the_follow_up():
+    from pure import live_run_gate  # noqa: PLC0415
+
+    gates = {}
+    _gate_run([0.0, 1.0, 2.0], gates=gates)
+    assert gates["m1"].follow_up_at is None and gates["m1"].unread == 0
+    # The next unread segment queues a follow-up of its own.
+    assert live_run_gate("m1", 3.0, 90.0, 3, gates) == "follow-up"
+
+
+def test_meetings_are_gated_apart_and_a_segment_without_a_meeting_queues_nothing():
+    from pure import live_run_gate  # noqa: PLC0415
+
+    gates = {}
+    assert _gate_run([0.0, 1.0, 2.0], gates=gates)[-1] == "run"
+    assert live_run_gate("m2", 3.0, 90.0, 1, gates) == "run"
+    assert live_run_gate(None, 4.0, 90.0, 1, gates) is None
+
+
+def test_the_gates_kept_are_bounded():
+    from pure import MAX_GATES, live_run_gate  # noqa: PLC0415
+
+    gates = {f"m{i}": None for i in range(MAX_GATES)}
+    assert live_run_gate("new", 0.0, 90.0, 1, gates) == "run"
+    assert list(gates) == ["new"]
+
+
+def test_the_segments_a_run_needs_are_read_from_the_section():
+    from pure import min_segments_setting  # noqa: PLC0415
+
+    assert min_segments_setting({}, 10) == 10
+    assert min_segments_setting(None, 15) == 15
+    assert min_segments_setting({"minNewSegments": 4}, 10) == 4
+    assert min_segments_setting({"minNewSegments": 0}, 10) == 1
+    assert min_segments_setting({"minNewSegments": "many"}, 10) == 10
 
 
 def test_whiteboard_settings_take_the_shipped_values_and_bounds():

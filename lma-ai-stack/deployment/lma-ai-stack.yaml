@@ -3252,6 +3252,21 @@ Resources:
               Action:
                 - sqs:SendMessage
               Resource: !GetAtt CallEventProcessorDiscardedRecordsQueue.Arn
+            # The follow-ups of live guidance and of the whiteboards' runs:
+            # one-time schedules in their own group, run as their own role.
+            - Effect: Allow
+              Action:
+                - scheduler:CreateSchedule
+              Resource: !Sub
+                - "arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${Group}/*"
+                - Group: !GetAtt LambdaResolversStack.Outputs.LivePassFollowUpScheduleGroupName
+            - Effect: Allow
+              Action:
+                - iam:PassRole
+              Resource: !GetAtt LambdaResolversStack.Outputs.LivePassFollowUpSchedulerRoleArn
+              Condition:
+                StringEquals:
+                  "iam:PassedToService": !Sub "scheduler.${AWS::URLSuffix}"
             # The discarded records queue is encrypted with a customer-managed
             # KMS key, so the sender needs a data key for it.
             - Effect: Allow
@@ -3320,6 +3335,9 @@ Resources:
           LIVE_GUIDANCE_ANALYZER_ARN: !GetAtt LambdaResolversStack.Outputs.LiveGuidanceAnalyzerFunctionArn
           # The whiteboards' assistant; see docs/meeting-whiteboards.md.
           MEETING_WHITEBOARDS_ARN: !GetAtt LambdaResolversStack.Outputs.MeetingWhiteboardsFunctionArn
+          # Their follow-ups after a pause: one-time schedules in this group.
+          FOLLOW_UP_SCHEDULE_GROUP: !GetAtt LambdaResolversStack.Outputs.LivePassFollowUpScheduleGroupName
+          FOLLOW_UP_SCHEDULER_ROLE_ARN: !GetAtt LambdaResolversStack.Outputs.LivePassFollowUpSchedulerRoleArn
           # Reads the text of each key frame once it is stored.
           KEYFRAME_TEXT_EXTRACTOR_ARN: !GetAtt KeyframeTextExtractorFunction.Arn
           # Gives each stored chat attachment its title and summary.

@@ -375,3 +375,29 @@ def test_a_digest_list_given_as_text_is_read_as_lines():
     )
     assert "**Covered**\n- Price and term" in text
     assert "**Still open**\n- Budget owner\n- Go or no-go" in text
+
+
+def test_each_dropped_entry_is_counted_with_its_reason():
+    checklist = [{"ItemId": "i1", "Text": "Budget", "Kind": "topic", "Status": "open"}]
+    answer = {
+        "summary": "s",
+        "checklist": [{"itemId": "nope", "status": "covered", "confidence": 0.9}],
+        "guidance": [
+            {"type": "ask_question", "title": "Who owns the budget?", "confidence": 0.5},
+            {"type": "ask_question", "title": "Who owns it?"},
+            {"type": "sentiment_alarm", "title": "Tense", "confidence": 0.9},
+            {"type": "ask_question", "title": "", "confidence": 0.9},
+            {"type": "ask_question", "title": "Owner?", "confidence": 0.9, "itemId": "gone"},
+            "not an entry",
+        ],
+    }
+    analysis = pure.parse_analysis(answer, checklist, {}, 0.7)
+    assert analysis.dropped == 7
+    assert analysis.drop_reasons == {
+        "below_threshold": 1,
+        "malformed": 1,
+        "no_confidence": 1,
+        "no_title": 1,
+        "unknown_item": 2,
+        "unknown_type": 1,
+    }

@@ -851,3 +851,36 @@ def test_a_malformed_answer_changes_nothing_and_counts_the_run(table, running) -
     assert result["reason"] == "malformed answer"
     assert running["lease"].releases[-1]["ran"] is True
     assert index.read_boards(CALL)[0]["Version"] == 1
+
+
+# ── a follow-up after a pause ────────────────────────────────────────────────
+
+
+def _follow_up(call_id: str) -> Dict[str, Any]:
+    """As its one-time schedule invokes the function."""
+    return index.handler({"CallId": call_id, "Trigger": "pause"}, None)
+
+
+def test_a_follow_up_reads_what_was_said_before_a_pause(table, running) -> None:
+    """Five new segments are too few for a run, and enough for a follow-up."""
+    _segments(table, 5)
+    running["answers"].append({"whiteboards": [], "notes": ""})
+    assert _follow_up(CALL)["ran"] is True
+    assert len(running["calls"]) == 1
+
+
+def test_a_follow_up_with_nothing_new_calls_no_model(table, running) -> None:
+    assert _follow_up(CALL)["ran"] is False
+    assert running["calls"] == []
+
+
+def test_a_follow_up_stops_once_the_meeting_has_ended(table, running) -> None:
+    table.rows[(f"c#{CALL}", f"c#{CALL}")]["Status"] = "ENDED"
+    _segments(table, 5)
+    _follow_up(CALL)
+    assert running["calls"] == [] and running["lease"].claims == []
+
+
+def test_a_follow_up_needs_one_new_segment() -> None:
+    settings = rules.Settings.from_raw({"minNewSegments": 15})
+    assert index.segments_needed({}, settings, {}, index.PAUSE_TRIGGER) == 1

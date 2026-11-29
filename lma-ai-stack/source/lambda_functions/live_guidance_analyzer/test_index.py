@@ -704,3 +704,38 @@ def test_the_analyzer_waits_for_a_research_answer_past_the_runs_own_waits() -> N
     # own test); the analyzer waits 60, and a batch is fitted with as much.
     assert index.RESEARCH_ANSWER_SLACK_SECONDS == 60
     assert index.RESEARCH_ANSWER_SLACK_SECONDS <= index.BATCH_SLACK_SECONDS
+
+
+# ── a follow-up after a pause ────────────────────────────────────────────────
+
+
+def _follow_up():
+    """As its one-time schedule invokes the function."""
+    return index.handler({"CallId": CALL_ID, "Trigger": "pause"}, None)
+
+
+def test_a_follow_up_reads_what_was_said_before_a_pause(world):
+    """Three new segments are too few for a run, and enough for a follow-up."""
+    state = world()
+    automatic()
+    later(state, segments=3)
+    assert _follow_up()["ran"] is True
+    assert len(state["bedrock"].calls) == 2
+    assert state["dynamo"].state["RunCount"] == 2
+
+
+def test_a_follow_up_waits_out_the_interval_like_a_run(world):
+    state = world()
+    automatic()
+    later(state, seconds=30, segments=3)
+    _follow_up()
+    assert len(state["bedrock"].calls) == 1
+
+
+def test_a_follow_up_with_nothing_new_calls_no_model_and_does_not_count(world):
+    state = world()
+    automatic()
+    later(state, segments=0)
+    _follow_up()
+    assert len(state["bedrock"].calls) == 1
+    assert state["dynamo"].state["RunCount"] == 1

@@ -1294,6 +1294,45 @@ Resources:
                   Resource: !Ref MeetingAssistFunctionArn
                 - !Ref AWS::NoValue
 
+  # The follow-ups of live guidance and of the whiteboards' runs. The call event
+  # processor makes a one-time schedule here, an interval ahead, for the first
+  # finished speech segment of a meeting it queued no run for; at that time the
+  # schedule invokes the function with Trigger "pause", which runs on whatever
+  # is new, so what was said before a pause is read about an interval later.
+  # Each is a run like any other for the function's claim on the meeting, so
+  # the interval and the runs-per-meeting cap hold. A schedule deletes itself
+  # once it has run, and one that fails is not retried: the next segment makes
+  # another.
+  LivePassFollowUpScheduleGroup:
+    Type: AWS::Scheduler::ScheduleGroup
+
+  LivePassFollowUpSchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Lets EventBridge Scheduler run the live guidance and whiteboard follow-ups
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: !Sub "scheduler.${AWS::URLSuffix}"
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
+      Policies:
+        - PolicyName: !Sub ${AIStackName}-LivePassFollowUps
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                Resource:
+                  - !GetAtt LiveGuidanceAnalyzerFunction.Arn
+                  - !GetAtt MeetingWhiteboardsFunction.Arn
+
   AppSyncLiveGuidanceAnalyzerLambdaRole:
     Type: AWS::IAM::Role
     Properties:
@@ -3104,3 +3143,8 @@ Outputs:
     Value: !GetAtt LiveGuidanceAnalyzerFunction.Arn
   MeetingWhiteboardsFunctionArn:
     Value: !GetAtt MeetingWhiteboardsFunction.Arn
+  # Where the call event processor makes the follow-ups, and the role they run as.
+  LivePassFollowUpScheduleGroupName:
+    Value: !Ref LivePassFollowUpScheduleGroup
+  LivePassFollowUpSchedulerRoleArn:
+    Value: !GetAtt LivePassFollowUpSchedulerRole.Arn

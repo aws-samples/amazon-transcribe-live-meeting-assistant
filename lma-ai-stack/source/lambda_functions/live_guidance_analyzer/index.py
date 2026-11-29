@@ -7,16 +7,24 @@
 Reached two ways:
 
 * **A run** -- invoked asynchronously by the call event processor, at most once
-  every ``intervalSeconds`` per execution environment, for a finished speech
-  segment of a meeting whose ``GuidanceEnabled`` is true. The run claims the
+  every ``intervalSeconds`` per execution environment, once a meeting whose
+  ``GuidanceEnabled`` is true has ``minNewSegments`` finished speech segments
+  since the last one it queued. The run claims the
   meeting's state row (``gd#<CallId>`` / ``analyzer``) with one conditional
   write, which holds only when no other run holds it, the last run was at least
   ``intervalSeconds`` ago and the meeting has not used ``maxRunsPerMeeting``
   runs; so of the several invocations a busy stream produces, one reaches the
   model and the others stop after that write. A run with fewer than
-  ``minNewSegments`` new segments releases the row and calls no model. A failed
-  run is logged and counted, and the next one waits a full interval: nothing is
-  retried (the function's asynchronous retries are off too).
+  ``minNewSegments`` new segments releases the row, calls no model and does not
+  count, so the next run need not wait an interval. A failed run is logged and
+  counted, and the next one waits a full interval: nothing is retried (the
+  function's asynchronous retries are off too).
+* **A follow-up** -- for the first segment it has not queued a run for, the
+  processor also makes a one-time EventBridge Scheduler schedule that invokes
+  this function an interval later (``Trigger: pause``). It is a run that needs
+  only one new segment, so what was said before a pause is read then rather
+  than waiting for more speech or the meeting's end; its claim is the run's, so
+  it stops at once when a run was recent or nothing is new.
 * **A digest on request** -- the meeting page's "Digest so far" button and the
   MCP tool ``request_meeting_digest``, through the ``requestMeetingDigest``
   AppSync mutation. The caller's own identity is checked here, as the agenda
@@ -672,11 +680,17 @@ def why_not(
     return None
 
 
-def run(call_id: str, until: Optional[float] = None) -> Dict[str, Any]:
+#: A run on a follow-up after a pause: it reads whatever is new.
+PAUSE_TRIGGER = "pause"
+
+
+def run(call_id: str, until: Optional[float] = None, trigger: str = "auto") -> Dict[str, Any]:
     """One automatic run. Returns a small result for the log and the tests.
 
     ``until`` is when the invocation must be done (``time.monotonic``), which
-    bounds how many research runs follow it (drain).
+    bounds how many research runs follow it (drain). ``trigger`` is ``auto``,
+    or PAUSE_TRIGGER for a follow-up, which needs one new segment rather than
+    ``minNewSegments``.
     """
     until = until if until is not None else time.monotonic() + DEFAULT_BUDGET_SECONDS
     settings = load_settings()
@@ -690,8 +704,9 @@ def run(call_id: str, until: Optional[float] = None) -> Dict[str, Any]:
     if state is None:
         return {"ran": False, "reason": "another run holds the meeting, or one ran recently"}
     lease = state["LeaseUntil"]
+    needed = 1 if trigger == PAUSE_TRIGGER else settings.min_new_segments
     try:
-        return _analyse(call_id, meeting, settings, state, now, until)
+        return _analyse(call_id, meeting, settings, state, now, until, needed, trigger)
     except Exception:  # pylint: disable=broad-except
         LOGGER.exception("Live guidance run failed for %s; the next one waits an interval", call_id)
         release(call_id, lease, ran=True, now=now)
@@ -705,6 +720,8 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
     state: Mapping[str, Any],
     now: float,
     until: float,
+    needed: Optional[int] = None,
+    trigger: str = "auto",
 ) -> Dict[str, Any]:
     lease = state["LeaseUntil"]
     segments = pure.final_segments(
@@ -713,7 +730,7 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
     # A state row from before ShownSegmentIds was recorded is read by its marker alone.
     shown = _json_field(state, "ShownSegmentIds", []) if "ShownSegmentIds" in state else None
     fresh = live_pass.new_segments(segments, state.get("LastSegmentEndTime"), shown)
-    if len(fresh) < settings.min_new_segments:
+    if len(fresh) < (settings.min_new_segments if needed is None else needed):
         release(call_id, lease, ran=False, now=now)
         return {"ran": False, "reason": f"{len(fresh)} new segments"}
 
@@ -758,7 +775,10 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
         for c in analysis.candidates
         if not (c.item_id and c.type in pure.ITEM_BOUND_TYPES and c.item_id not in still_open)
     ]
-    candidates = [c for c in candidates if settings.allows(c.type)]
+    closed_by_run = len(analysis.candidates) - len(candidates)
+    allowed = [c for c in candidates if settings.allows(c.type)]
+    not_allowed = len(candidates) - len(allowed)
+    candidates = allowed
     recent = pure.recent_publishes(_json_field(state, "PublishTimes", []), now)
     # Fact checks and lookups count toward the same cap; their times are kept
     # on the research row.
@@ -791,15 +811,26 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
         PublishTimes=json.dumps(recent),
     )
     # Counts only, never content: a dropped candidate's reason, not its claim.
+    # candidates= is what the model reported that passed the checks; of those,
+    # not_offered= are types the meeting's playbook does not ask for, closed= are
+    # about an item this run marked covered, and the rest that were not
+    # published were repeats or over the item rate.
     LOGGER.info(
-        "Live guidance run for %s: segments=%d changes=%d/%d published=%d dropped=%d "
+        "Live guidance run for %s (%s): segments=%d changes=%d/%d candidates=%d published=%d "
+        "dropped=%d reasons=%s not_offered=%d closed=%d threshold=%.2f "
         "checks queued=%d waiting=%d dropped=%s",
         call_id,
+        trigger,
         len(fresh),
         changed,
         len(analysis.changes),
+        len(analysis.candidates),
         count,
         analysis.dropped,
+        json.dumps(analysis.drop_reasons, sort_keys=True),
+        not_allowed,
+        closed_by_run,
+        settings.confidence_threshold,
         len(research.new),
         len(research.pending),
         json.dumps(checks.drop_counts(research.drops)),
@@ -1621,7 +1652,8 @@ def final_candidates(
 
 
 def handler(event, context):
-    """Entry point for the AppSync resolver (a digest) and the backend invoke (a run)."""
+    """Entry point for the AppSync resolver (a digest), and the backend invoke (a run,
+    or a follow-up run after a pause, from its one-time schedule)."""
     arguments = event.get("arguments") or {}
     call_id = arguments.get("CallId") or event.get("CallId")
     if not call_id or not isinstance(call_id, str):
@@ -1638,8 +1670,8 @@ def handler(event, context):
         result = end_run(call_id, until)
         LOGGER.info("Live guidance at the end of %s: %s", call_id, result.get("reason") or "ran")
         return result
-    if identity is None and event.get("Trigger") == "auto":
-        result = run(call_id, until)
+    if identity is None and event.get("Trigger") in ("auto", PAUSE_TRIGGER):
+        result = run(call_id, until, trigger=event["Trigger"])
         LOGGER.info("Live guidance for %s: %s", call_id, result.get("reason") or "ran")
         return result
     try:
