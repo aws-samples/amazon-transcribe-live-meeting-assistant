@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import index  # noqa: E402
 import join_again  # noqa: E402
 import rejoin  # noqa: E402
+import start  # noqa: E402
 from access import NotAuthorizedError  # noqa: E402
 
 OWNER = {
@@ -316,6 +317,27 @@ def test_a_refusal_carries_no_meeting_password(world, monkeypatch):
         )
         assert response["statusCode"] in (400, 403)
         assert not _contains(response, STORED_PASSWORD)
+
+
+def test_a_join_again_launched_now_is_recorded_as_launched(world):
+    # Start now (start.py) refuses a row that records a launch, so the row
+    # Join again launches itself is not launched a second time.
+    w = world()
+    join_again.join_again_virtual_participant(w.manager, form(), OWNER)
+    row = _new_row(w)
+    assert row["launchRequestedAt"] == row["createdAt"]
+    assert len(w.state_machine.executions) == 1
+
+    with pytest.raises(start.StartRefused):
+        start.start_virtual_participant(w.manager, row["id"], OWNER)
+    assert len(w.state_machine.executions) == 1
+
+
+def test_a_scheduled_join_again_records_no_launch(world):
+    w = world()
+    meeting_time = int(datetime.now(timezone.utc).timestamp()) + 3600
+    join_again.join_again_virtual_participant(w.manager, form(meetingTime=meeting_time), OWNER)
+    assert "launchRequestedAt" not in _new_row(w)
 
 
 # ── scheduling, failure and the create resolver's rules ─────────────────────
