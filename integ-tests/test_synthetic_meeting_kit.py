@@ -21,6 +21,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import meeting_cleanup
 import pytest
 
 KIT = Path(__file__).resolve().parents[1] / "scripts" / "synthetic_meetings"
@@ -45,6 +46,8 @@ def test_synthetic_meeting_replays_through_kinesis_and_cleans_up(
 ) -> None:
     meeting = kit.find_meeting(MEETING)
     call_id = kit.default_call_id(meeting, datetime.now(timezone.utc), f"it{secrets.token_hex(2)}")
+    # The kit's own --cleanup removes it (that is under test); the run's list check covers it.
+    meeting_cleanup.track(call_id)
     ddb = stack.client("dynamodb")
     expected = {kit.segment_id(call_id, t): t for t in kit.build_timeline(meeting)}
     cleanup_args = ["--stack", client.stack_name, "--cleanup", call_id]

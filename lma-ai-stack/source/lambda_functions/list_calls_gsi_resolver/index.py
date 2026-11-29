@@ -142,9 +142,9 @@ def _call_visible_to(caller, detail_item):
     return any(sw in identities for sw in shared_with)
 
 
-def _batch_get_call_details(table, call_ids):
+def _batch_get_call_details(table, call_ids, consistent=False):
     """BatchGetItem on `c#<CallId>` detail rows. Handles 100-item batches
-    and unprocessed keys retry.
+    and unprocessed keys retry. ``consistent`` asks for strongly consistent reads.
     """
     if not call_ids:
         return {}
@@ -158,6 +158,8 @@ def _batch_get_call_details(table, call_ids):
     for i in range(0, len(keys), BATCH_GET_LIMIT):
         batch = keys[i : i + BATCH_GET_LIMIT]
         request = {table_name: {"Keys": batch}}
+        if consistent:
+            request[table_name]["ConsistentRead"] = True
         # Retry unprocessed keys a few times
         for _attempt in range(5):
             response = client.batch_get_item(RequestItems=request)
@@ -173,8 +175,8 @@ def _batch_get_call_details(table, call_ids):
 
 
 def _merge_list_into_call(list_item, detail):
-    """Overlay the call-detail item onto the GSI list-item, filling any
-    gaps (e.g. if a detail row is missing) from the GSI projection.
+    """Overlay the call-detail item onto the GSI list-item, keeping from the
+    GSI projection any attribute the detail row does not carry.
 
     IMPORTANT: the ``Call`` type in schema.graphql exposes ``PK`` / ``SK`` but
     NOT ``ListPK`` / ``ListSK``.  The legacy ``listCalls`` VTL returned rows
@@ -305,10 +307,26 @@ def list_calls_date_range(event):
         # Fetch call-detail rows in one batch
         call_ids = [it["CallId"] for it in list_items if it.get("CallId")]
         details = _batch_get_call_details(table, call_ids)
+        unread = [call_id for call_id in call_ids if call_id not in details]
+        if unread:
+            # Read again, strongly consistent, before leaving a row out: an
+            # eventually consistent read can miss a record written a moment ago.
+            details.update(_batch_get_call_details(table, unread, consistent=True))
 
         for position, list_item in enumerate(list_items):
             call_id = list_item.get("CallId")
-            detail = details.get(call_id, {})
+            detail = details.get(call_id)
+            if not detail:
+                # createCall writes the record and this row in one transaction,
+                # so a row without a record is one whose meeting is gone: deleted
+                # without its list row, or removed by its time to live before
+                # the row was. It has nothing to open, so it is not listed.
+                logger.info(
+                    "Leaving out list row %s: meeting %s has no record",
+                    list_item.get("SK"),
+                    call_id,
+                )
+                continue
             merged = _merge_list_into_call(list_item, detail)
             if not _call_visible_to(caller, merged):
                 continue

@@ -54,6 +54,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
+import meeting_cleanup
 import pytest
 import role_access_probe as probe
 from live_meeting import read_meeting, wait_for
@@ -190,6 +191,7 @@ def meeting(deployment, users, stamp):
     call_id = f"integ-test-account-names-{stamp}"
     created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     owner = users["owner"].username
+    meeting_cleanup.track(call_id)
     session.client("kinesis").put_record(
         StreamName=deployment.outputs["CallDataStreamName"],
         Data=json.dumps(
@@ -215,15 +217,8 @@ def meeting(deployment, users, stamp):
         assert found, f"the START for {call_id} did not create a meeting within {MEETING_RECORD_TIMEOUT_S:.0f}s"
         yield call_id
     finally:
-        for pk in (f"c#{call_id}", f"nt#{call_id}"):
-            _delete_partition(ddb, table, pk)
-        shard = f"{int(created_at[11:13]) // 4:02d}"
-        ddb.delete_item(
-            TableName=table,
-            Key={
-                "PK": {"S": f"cls#{created_at[:10]}#s#{shard}"},
-                "SK": {"S": f"ts#{created_at}#id#{call_id}"},
-            },
+        meeting_cleanup.delete_meeting(
+            deployment.stack_name, call_id, session=session, created_at=created_at
         )
 
 

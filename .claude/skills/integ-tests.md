@@ -237,7 +237,15 @@ AWS_PROFILE=default lma delete --stack-name lma-integtest1 --yes
 
 Add tests to `integ-tests/test_lma_integration.py`. Use the session-scoped
 `client` (a real `LMAClient`) and `outputs` fixtures from `conftest.py`. Keep
-mutating tests self-cleaning (delete what you create in a `finally`). Mark
+mutating tests self-cleaning (delete what you create in a `finally`). Delete a
+meeting with `meeting_cleanup.delete_meeting(stack_name, call_id, ...)`, never by
+deleting its items yourself: it sends the meeting to the meeting controls
+function's `deleteMeetings`, which removes the record together with its row in
+the meetings list, and a record deleted without that row leaves an entry in the
+list that cannot be opened. Every CallId given to it (or to
+`meeting_cleanup.track` when the meeting is made) is checked at the end of the
+session by conftest.py's `meeting_list_integrity`, which removes and reports any
+list row of them left without its record and fails the run. Mark
 anything that needs a real meeting or user creds `@pytest.mark.live` or gate it on
 env vars + `pytest.skip` so the default `make integ-tests` run stays green and
 side-effect-free. The reusable probes are `kds_pipeline_probe.py` (Kinesis→DDB)

@@ -335,23 +335,42 @@ def get_call_metadata(callid):
         )
         raise
     else:
-        return metadata["Item"]
+        # None when the meeting has no record.
+        return metadata.get("Item")
 
 
 def verify_permissions(event):
+    """Whether the caller may share or delete every meeting named.
+
+    A meeting is the owner's or an Admin's to act on. A meeting whose record is
+    gone may still have its row in the meetings list; only deleteMeetings acts
+    on one, for an Admin or for the owner that row names.
+    """
     request_owner = event["identity"]["username"]
     isAdminUser = False
     groups = event["identity"].get("groups")
     if groups:
         isAdminUser = "Admin" in groups
+    action = (event.get("info") or {}).get("fieldName")
 
     calls = event["arguments"]["input"]["Calls"]
     for call in calls:
         callid = call["CallId"]
-        call["ListPK"]  # noqa: F841
-        call["ListSK"]  # noqa: F841
+        list_pk = call["ListPK"]
+        list_sk = call["ListSK"]
 
         metadata = get_call_metadata(callid)
+        if metadata is None:
+            if action != "deleteMeetings" or not _is_list_row_of(callid, list_pk, list_sk):
+                return False
+            if isAdminUser:
+                continue
+            row = ddbTable.get_item(Key={"PK": list_pk, "SK": list_sk}, ConsistentRead=True).get(
+                "Item"
+            )
+            if not row or row.get("Owner", "") != request_owner:
+                return False
+            continue
         if metadata.get("Owner", "") != request_owner and not isAdminUser:
             return False
 
@@ -679,6 +698,11 @@ def delete_meetings(calls, owner):
     """
     if not calls:
         return {"Result": "No meetings to delete"}
+    # Each meeting's ListPK/ListSK name its own row in the meetings list, as for
+    # shareMeetings: deleteCall removes the record and that row together.
+    for call in calls:
+        if not _is_list_row_of(call["CallId"], call.get("ListPK"), call.get("ListSK")):
+            return {"Result": "Invalid meeting list key provided"}
 
     with appsync_client as appsync_session:
         if not appsync_session.client.schema:
@@ -806,6 +830,7 @@ def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
             )
         )
         appsync_session.execute(mutation)
+        delete_listed_row(callid, call_details.get("CreatedAt"), listPK, listSK)
     except ClientError as err:
         logger.error(
             "Error deleting meetings %s: %s",
@@ -815,6 +840,24 @@ def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
         raise
     else:
         return
+
+
+def delete_listed_row(callid, created_at, list_pk, list_sk):
+    """Delete the meetings-list row createCall wrote, when it is not the one deleteCall removed.
+
+    deleteCall removes the row the caller named (ListPK/ListSK). createCall
+    names its row after the meeting's CreatedAt (auto_share.list_row_key); a
+    caller that worked its keys out from a CreatedAt written differently (an
+    offset instead of Z, say) names another key, and the meeting's own row would
+    otherwise be left in the list with no meeting to open. Returns whether a
+    second row was deleted.
+    """
+    own = auto_share.list_row_key(callid, created_at)
+    if not own or (own["PK"], own["SK"]) == (list_pk, list_sk):
+        return False
+    ddbTable.delete_item(Key={"PK": own["PK"], "SK": own["SK"]})
+    logger.info("Deleted the list row %s of %s as well", own["SK"], callid)
+    return True
 
 
 def delete_metering_records(callid):

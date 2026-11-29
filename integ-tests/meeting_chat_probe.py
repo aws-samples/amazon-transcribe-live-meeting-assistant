@@ -47,6 +47,7 @@ from typing import Any, Callable, Dict, List, Optional
 import boto3
 from boto3.dynamodb.types import TypeDeserializer
 
+import meeting_cleanup
 from kds_pipeline_probe import _stack_resources, _stream_name
 
 CHAT_CHANNEL = "MEETING_CHAT"
@@ -78,6 +79,7 @@ class ChatProbe:
     text: str
     bucket: Optional[str] = None
     attachment_id: Optional[str] = None
+    stack_name: str = ""
 
     @classmethod
     def for_stack(cls, stack_name: str, region: Optional[str] = None) -> "ChatProbe":
@@ -95,6 +97,7 @@ class ChatProbe:
             raise RuntimeError(f"{stack_name} has no AISTACK nested stack")
         ai = {r["LogicalResourceId"]: r["PhysicalResourceId"] for r in _stack_resources(cfn, ai_stack)}
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
+        meeting_cleanup.track(f"integ-test-chat-{stamp}")
         parameters = cfn.describe_stacks(StackName=ai_stack)["Stacks"][0].get("Parameters", [])
         bucket = next((p["ParameterValue"] for p in parameters if p["ParameterKey"] == "S3BucketName"), None)
         return cls(
@@ -111,6 +114,7 @@ class ChatProbe:
             bucket=bucket,
             # Zero-padded milliseconds plus a suffix, as attachmentIdFor writes.
             attachment_id=f"0000001500-{stamp[-8:]}",
+            stack_name=stack_name,
         )
 
     # ── the events a Virtual Participant sends ────────────────────────────────
@@ -298,8 +302,7 @@ class ChatProbe:
         return self._invoke(self.deletion_function, {"CallId": self.call_id, "Trigger": "scheduled"})
 
     def cleanup(self) -> None:
-        """Best effort: the synthetic meeting's record and anything left of its transcript."""
-        ddb = self.session.client("dynamodb")
+        """Best effort: every version of its attachments, then the meeting as the product deletes it."""
         if self.bucket:
             try:
                 s3 = self.session.client("s3")
@@ -309,15 +312,7 @@ class ChatProbe:
                         s3.delete_object(Bucket=self.bucket, Key=v["Key"], VersionId=v["VersionId"])
             except Exception:  # noqa: BLE001
                 pass
-        for pk in (f"c#{self.call_id}", f"trs#{self.call_id}", f"att#{self.call_id}"):
-            try:
-                for item in self._items(pk):
-                    ddb.delete_item(
-                        TableName=self.table,
-                        Key={"PK": {"S": item["PK"]}, "SK": {"S": item["SK"]}},
-                    )
-            except Exception:  # noqa: BLE001
-                pass
+        meeting_cleanup.delete_meeting(self.stack_name, self.call_id, session=self.session)
 
 
 def wait_for(predicate: Callable[[], Any], timeout: float, interval: float = 3.0) -> Any:

@@ -30,6 +30,7 @@ import time
 from datetime import datetime, timezone
 
 import boto3
+import meeting_cleanup
 
 
 def _stream_name(cfn, stack_name: str) -> str:
@@ -93,6 +94,7 @@ def run_probe(stack_name: str, region: str | None = None, timeout_s: float = 90.
     # and it's easy to spot / clean up.
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
     call_id = f"integ-test-kds-{stamp}"
+    meeting_cleanup.track(call_id)
     owner = "integ-test@lma.aws"
     now_iso = datetime.now(timezone.utc).isoformat()
 
@@ -151,27 +153,17 @@ def run_probe(stack_name: str, region: str | None = None, timeout_s: float = 90.
     }
 
 
-def cleanup(stack_name: str, call_id: str, region: str | None = None) -> None:
-    """Best-effort delete of the synthetic call's DDB items (PK = c#<callId>)."""
-    session = boto3.Session(region_name=region)
-    cfn = session.client("cloudformation")
-    ddb = session.client("dynamodb")
-    table = _event_sourcing_table(cfn, ddb, stack_name)
-    pk = f"c#{call_id}"
-    # Query all items in the partition and delete them.
-    resp = ddb.query(
-        TableName=table,
-        KeyConditionExpression="PK = :pk",
-        ExpressionAttributeValues={":pk": {"S": pk}},
+def cleanup(
+    stack_name: str, call_id: str, region: str | None = None, created_at: str | None = None
+) -> bool:
+    """Delete the synthetic meeting as the product does, with its list row (meeting_cleanup).
+
+    Best effort: a delete that does not complete is recorded and fails the run's
+    end-of-session list check rather than raising here.
+    """
+    return meeting_cleanup.delete_meeting(
+        stack_name, call_id, region=region, created_at=created_at
     )
-    for it in resp.get("Items", []):
-        try:
-            ddb.delete_item(
-                TableName=table,
-                Key={"PK": it["PK"], "SK": it["SK"]},
-            )
-        except Exception:  # noqa: BLE001
-            pass
 
 
 if __name__ == "__main__":

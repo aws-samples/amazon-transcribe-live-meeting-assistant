@@ -246,20 +246,9 @@ def labelled(client, stack: Stack, users: dict[str, str]):
         yield {"label": value, "call_ids": call_ids, "created_at": created_at, "files": files}
     finally:
         for name, call_id in call_ids.items():
-            cleanup(client.stack_name, call_id, region=client.region)
-            # cleanup() removes the c#<CallId> partition only; the meeting's list
-            # entry, which lma meetings delete reads, is removed here.
-            try:
-                ddb.delete_item(TableName=stack.event_table, Key=_list_key(created_at[name], call_id))
-            except Exception:  # noqa: BLE001
-                pass
-            try:
-                ddb.delete_item(
-                    TableName=stack.event_table,
-                    Key={"PK": {"S": f"trs#{call_id}"}, "SK": {"S": "ts#2026-01-01T00:00:00Z#id#integ-segment"}},
-                )
-            except Exception:  # noqa: BLE001
-                pass
+            # The product's delete of each meeting left (the test deletes some
+            # itself): record, list entry, transcript items and files.
+            cleanup(client.stack_name, call_id, region=client.region, created_at=created_at[name])
         for key in files:
             try:
                 s3.delete_object(Bucket=stack.recordings_bucket, Key=key)

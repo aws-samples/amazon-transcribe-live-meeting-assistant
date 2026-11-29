@@ -162,7 +162,12 @@ appeared in the UI. The probe is reusable standalone:
   `/api/v1/ws`), so it can't be probed over the internet. The transcriber health
   test therefore asserts on ALB **target health** (via `elbv2`), not an HTTP GET.
 - The default run is **idempotent and self-cleaning**: the VP registry test ends
-  every row it creates in a `finally` block.
+  every row it creates in a `finally` block, and every meeting a test makes is
+  deleted through `meeting_cleanup.delete_meeting`, the product's own delete
+  (record, list entry, transcript, files). At the end of the session conftest.py
+  checks that no meeting the run made left an entry in the meetings list without
+  its record, removes any such entry, and fails the run if it found one
+  (`LMA_INTEG_LIST_CHECK=0` turns the check off).
 - These are intentionally dependency-light (stdlib `urllib` + `boto3`/`lma_sdk`),
   so they add no new packages to the repo.
 - For the manual/observational Zoom checklist (active-speaker, chat commands,

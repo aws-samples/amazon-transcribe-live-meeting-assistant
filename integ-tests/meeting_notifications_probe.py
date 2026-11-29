@@ -58,6 +58,7 @@ from typing import Any
 
 import boto3
 import cognito_test_user
+import meeting_cleanup
 from mcp_api_key_probe import ProbeError, _graphql, _graphql_url
 from mcp_meeting_tools_probe import _claims
 from ws_stream_probe import _mint_tokens, _outputs, _stack_resources
@@ -100,6 +101,7 @@ class Deployment:
     """What the probe needs from the stack, resolved once."""
 
     def __init__(self, stack_name: str, region: str | None):
+        self.stack_name = stack_name
         self.session = boto3.Session(region_name=region)
         cfn = self.session.client("cloudformation")
         self.outputs = _outputs(cfn, stack_name)
@@ -148,6 +150,7 @@ class Probe:
         self.n = notifications
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
         self.call_id = f"integ-test-notifications-{stamp}-{uuid.uuid4().hex[:8]}"
+        meeting_cleanup.track(self.call_id)
         self.owner = owner or f"integ-notifications-{uuid.uuid4().hex[:8]}@example.com"
         self.observed: dict[str, Any] = {"call_id": self.call_id}
         self.list_keys: dict[str, str] = {}
@@ -224,15 +227,8 @@ class Probe:
         return self._controls("shareMeetings", {"MeetingRecipients": recipients})
 
     def cleanup(self) -> None:
-        """Remove whatever is left of this probe's meeting, by its CallId only."""
-        for pk in (f"c#{self.call_id}", f"trs#{self.call_id}", f"nt#{self.call_id}"):
-            for item in self.partition(pk):
-                self.d.ddb.delete_item(TableName=self.d.table, Key={"PK": item["PK"], "SK": item["SK"]})
-        if self.list_keys:
-            self.d.ddb.delete_item(
-                TableName=self.d.table,
-                Key={"PK": {"S": self.list_keys["ListPK"]}, "SK": {"S": self.list_keys["ListSK"]}},
-            )
+        """Remove whatever is left of this probe's meeting, as the product deletes a meeting."""
+        meeting_cleanup.delete_meeting(self.d.stack_name, self.call_id, session=self.d.session)
 
     # ── as the test user ───────────────────────────────────────────────────
 

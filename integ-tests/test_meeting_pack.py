@@ -61,6 +61,7 @@ from email.parser import BytesParser
 from pathlib import Path
 
 import cognito_test_user
+import meeting_cleanup
 import meeting_consent_probe
 import pytest
 from live_meeting import read_meeting, wait_for
@@ -182,7 +183,7 @@ def meeting(stack, credentials):
     stream = outputs["CallDataStreamName"]
     frame_keys = []
     recording_key = f"lma-audio-recordings/{posix}.wav"
-    list_key = None
+    meeting_cleanup.track(call_id)
 
     def put(record: dict) -> None:
         base = {"CallId": call_id, "AccessToken": "", "IdToken": "", "RefreshToken": ""}
@@ -214,12 +215,6 @@ def meeting(stack, credentials):
         assert record, (
             f"the START did not create the meeting within {MEETING_TIMEOUT_S:.0f}s"
         )
-        # The meeting list's entry, deleted by its key afterwards.
-        stored = record["CreatedAt"]
-        list_key = {
-            "PK": {"S": f"cls#{stored[:10]}#s#{int(stored[11:13]) // 4:02d}"},
-            "SK": {"S": f"ts#{stored}#id#{call_id}"},
-        }
         put({"EventType": "END"})
         wait_for(
             lambda: (
@@ -323,21 +318,9 @@ def meeting(stack, credentials):
         )
         yield {"call_id": call_id, "username": username, "password": password}
     finally:
-        for prefix in ("c#", "trs#", "kf#", "wb#", "nt#", "mtr#", "gd#"):
-            with contextlib.suppress(Exception):
-                items = ddb.query(
-                    TableName=stack.event_table,
-                    KeyConditionExpression="PK = :pk",
-                    ExpressionAttributeValues={":pk": {"S": f"{prefix}{call_id}"}},
-                ).get("Items", [])
-                for item in items:
-                    ddb.delete_item(
-                        TableName=stack.event_table,
-                        Key={"PK": item["PK"], "SK": item["SK"]},
-                    )
-        if list_key:
-            with contextlib.suppress(Exception):
-                ddb.delete_item(TableName=stack.event_table, Key=list_key)
+        meeting_cleanup.delete_meeting(
+            stack.name, call_id, session=stack.session, created_at=created_at
+        )
         for object_key in [*frame_keys, recording_key]:
             with contextlib.suppress(Exception):
                 s3.delete_object(Bucket=stack.recordings_bucket, Key=object_key)

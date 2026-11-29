@@ -54,6 +54,7 @@ from urllib.parse import parse_qs, urlparse
 
 import boto3
 import cognito_test_user
+import meeting_cleanup
 from mcp_api_key_probe import LIST_KEYS, REVOKE_KEY, ProbeError, _graphql, _graphql_url, _post
 from ws_stream_probe import _mint_tokens, _outputs, _stack_resources
 
@@ -87,6 +88,7 @@ class Deployment:
     """What the probe needs from the stack, resolved once."""
 
     def __init__(self, stack_name: str, region: str | None):
+        self.stack_name = stack_name
         self.session = boto3.Session(region_name=region)
         cfn = self.session.client("cloudformation")
         self.outputs = _outputs(cfn, stack_name)
@@ -122,6 +124,7 @@ class Probe:
         self.username = username
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
         self.call_id = f"integ-test-mcp-{stamp}-{uuid.uuid4().hex[:8]}"
+        meeting_cleanup.track(self.call_id)
         self.recording_key = f"{self.d.recordings_prefix}{self.call_id}.wav"
         self.observed: dict[str, Any] = {"enabled": True, "call_id": self.call_id}
 
@@ -193,25 +196,13 @@ class Probe:
         )
 
     def cleanup(self) -> None:
-        """Remove whatever is left of this probe's meeting, by its CallId only."""
-        for pk in (f"c#{self.call_id}", f"trs#{self.call_id}", f"nt#{self.call_id}"):
-            items = self.d.ddb.query(
-                TableName=self.d.table,
-                KeyConditionExpression="PK = :pk",
-                ExpressionAttributeValues={":pk": {"S": pk}},
-            ).get("Items", [])
-            for item in items:
-                self.d.ddb.delete_item(TableName=self.d.table, Key={"PK": item["PK"], "SK": item["SK"]})
-        created = (self.observed.get("created_at") or "")
-        if len(created) >= 13:
-            shard = int(created[11:13]) // 4
-            self.d.ddb.delete_item(
-                TableName=self.d.table,
-                Key={
-                    "PK": {"S": f"cls#{created[:10]}#s#{shard:02d}"},
-                    "SK": {"S": f"ts#{created}#id#{self.call_id}"},
-                },
-            )
+        """Remove whatever is left of this probe's meeting, as the product deletes a meeting."""
+        meeting_cleanup.delete_meeting(
+            self.d.stack_name,
+            self.call_id,
+            session=self.d.session,
+            created_at=self.observed.get("created_at"),
+        )
         # Only if delete_meeting left it: on a versioned bucket a second delete
         # would add a delete marker.
         try:
