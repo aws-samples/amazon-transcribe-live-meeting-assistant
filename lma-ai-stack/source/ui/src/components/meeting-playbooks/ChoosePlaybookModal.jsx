@@ -6,8 +6,9 @@
 /**
  * Choosing a meeting playbook: every playbook, the suggested ones marked with
  * why, what the selected one does and costs, and, when the meeting already runs
- * one, whether to delete the whiteboards it made that only the assistant has written on.
- * Nothing is applied until Apply. See docs/meeting-playbooks.md.
+ * one, whether to delete the whiteboards it made that only the assistant has
+ * written on (yes unless unticked: a whiteboard someone wrote on is kept either
+ * way). Nothing is applied until Apply. See docs/meeting-playbooks.md.
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -64,14 +65,14 @@ const ChoosePlaybookModal = ({
     playbooks.find((p) => p.SkillId !== currentSkillId)?.SkillId ||
     '';
   const [selected, setSelected] = useState(firstChoice);
-  const [deleteBoards, setDeleteBoards] = useState(false);
+  const [deleteBoards, setDeleteBoards] = useState(true);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState('');
 
   useEffect(() => {
     if (visible) {
       setSelected(firstChoice);
-      setDeleteBoards(false);
+      setDeleteBoards(true);
       setFailure('');
     }
     // Reset each time the dialog opens, not on every new options object.
@@ -164,7 +165,11 @@ const ChoosePlaybookModal = ({
           </Box>
         )}
         {switching && (
-          <Checkbox checked={deleteBoards} onChange={({ detail }) => setDeleteBoards(detail.checked)}>
+          <Checkbox
+            checked={deleteBoards}
+            onChange={({ detail }) => setDeleteBoards(detail.checked)}
+            description="Whiteboards someone has written on are kept. Untick to keep them all."
+          >
             {deleteLabel(current?.DisplayName)}
           </Checkbox>
         )}

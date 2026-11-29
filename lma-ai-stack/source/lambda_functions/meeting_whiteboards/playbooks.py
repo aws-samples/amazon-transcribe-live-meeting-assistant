@@ -378,9 +378,12 @@ def _create_boards(
     settings: board_rules.Settings,
     notes: List[str],
     own: Optional[set] = None,
+    shortfalls: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
     """The playbook's whiteboards, made or found: one of the same title and template is reused."""
-    existing = wb.read_boards(call_id)
+    # Read consistently: on a switch the previous playbook's whiteboards were
+    # deleted just before, and a stale read would count them against the limit.
+    existing = board_rules.sort_whiteboards(wb.query_partition(call_id, "b#", ConsistentRead=True))
     count = len(existing)
     made: List[Dict[str, Any]] = []
     for board in playbook.get("whiteboards") or []:
@@ -408,6 +411,8 @@ def _create_boards(
                 f"The whiteboard “{board['title']}” was not made: the meeting already has "
                 f"{count} whiteboards, the most this deployment allows."
             )
+            if shortfalls is not None:
+                shortfalls.append(f"the whiteboard “{board['title']}” was not made")
             continue
         try:
             data = appsync_graphql(
@@ -429,6 +434,8 @@ def _create_boards(
         except NotificationError as error:
             LOGGER.warning("Playbook whiteboard %s not made: %s", board["title"], error)
             notes.append(f"The whiteboard “{board['title']}” could not be made just now.")
+            if shortfalls is not None:
+                shortfalls.append(f"the whiteboard “{board['title']}” could not be made")
             continue
         created = data.get("createMeetingWhiteboard") or {}
         count += 1
@@ -499,20 +506,40 @@ def _write(
     switches: Mapping[str, Optional[bool]],
     *,
     only_if_none: bool = False,
+    actor: str = "",
+    expected: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Store the meeting's playbook and switches, as one write conditional on the access read.
 
     ``only_if_none``: a playbook applied at a meeting's start, which never
-    replaces one the owner chose in the meantime.
+    replaces one the owner chose in the meantime. ``expected``: the
+    PlaybookUpdatedAt the caller's change was based on ("" for none yet); the
+    write is made only while the meeting's is still that one. ``actor`` is
+    recorded as PlaybookUpdatedBy, which a refused change names.
     """
     _meeting, check = wb.load_for_write(caller, call_id)
     condition = check["ConditionCheck"]
     expression_condition = condition["ConditionExpression"]
     if only_if_none:
         expression_condition += " AND attribute_not_exists(#p.SkillId)"
-    names = {**condition["ExpressionAttributeNames"], "#p": "Playbook", "#pu": "PlaybookUpdatedAt"}
-    values = {**condition.get("ExpressionAttributeValues", {}), ":pu": {"S": wb.now_iso()}}
-    sets = ["#pu = :pu"]
+    names = {
+        **condition["ExpressionAttributeNames"],
+        "#p": "Playbook",
+        "#pu": "PlaybookUpdatedAt",
+        "#pb": "PlaybookUpdatedBy",
+    }
+    values = {
+        **condition.get("ExpressionAttributeValues", {}),
+        ":pu": {"S": wb.now_iso()},
+        ":pb": {"S": actor or "LMA"},
+    }
+    if expected is not None:
+        if expected:
+            expression_condition += " AND #pu = :expected"
+            values[":expected"] = {"S": expected}
+        else:
+            expression_condition += " AND attribute_not_exists(#pu)"
+    sets = ["#pu = :pu", "#pb = :pb"]
     removes: List[str] = []
     if record is None:
         removes.append("#p")
@@ -539,6 +566,10 @@ def _write(
         )
     except ClientError as error:
         if wb._conflict(error):
+            if expected is not None:
+                current = wb.read_meeting(call_id, full=True) or {}
+                if str(current.get("PlaybookUpdatedAt") or "") != expected:
+                    raise changed_meanwhile(current) from error
             if only_if_none:
                 current = wb.read_meeting(call_id, full=True) or {}
                 if isinstance(current.get("Playbook"), Mapping) and current["Playbook"].get(
@@ -551,6 +582,37 @@ def _write(
             raise wb._meeting_refusal(caller, call_id) from error
         raise
     return wb._from_item(result["Attributes"]) or {}
+
+
+def expected_version(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Optional[str]:
+    """The PlaybookUpdatedAt a signed-in caller's change is based on, or None when not given.
+
+    The meeting page sends the one its view of the meeting was read with (""
+    when the meeting had no playbook change yet). A backend caller applies a
+    playbook at the meeting's start, which is conditional of its own, and is
+    not held to one.
+    """
+    if caller["is_backend"] or data.get("ExpectedPlaybookUpdatedAt") is None:
+        return None
+    return str(data.get("ExpectedPlaybookUpdatedAt"))
+
+
+def _clock(value: Any) -> str:
+    """An ISO time as "HH:MM UTC" on the day it names, or "" when it is not one."""
+    match = re.match(r"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})", str(value or ""))
+    return f"{match.group(1)} {match.group(2)} UTC" if match else ""
+
+
+def changed_meanwhile(meeting: Mapping[str, Any]) -> Exception:
+    """The refusal of a change based on a view of the playbook that is no longer current."""
+    record = meeting.get("Playbook") if isinstance(meeting.get("Playbook"), Mapping) else {}
+    who = str(meeting.get("PlaybookUpdatedBy") or (record or {}).get("AppliedBy") or "someone else")
+    when = _clock(meeting.get("PlaybookUpdatedAt"))
+    return wb.refuse(
+        "PlaybookChanged",
+        f"The meeting's playbook was changed by {who}{f' at {when}' if when else ''} "
+        "— review and apply again.",
+    )
 
 
 def _without_none(value: Any) -> Any:
@@ -585,6 +647,10 @@ def apply(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
         raise wb.refuse(
             "BadRequest", "The meeting has ended; a playbook applies to a meeting in progress"
         )
+    expected = expected_version(caller, data)
+    if expected is not None and str(meeting.get("PlaybookUpdatedAt") or "") != expected:
+        # Refused before anything changes: the page showed an earlier playbook.
+        raise changed_meanwhile(meeting)
 
     current = meeting.get("Playbook") if isinstance(meeting.get("Playbook"), Mapping) else None
     applied = current if current and current.get("SkillId") else None
@@ -620,6 +686,8 @@ def apply(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
                 "GuidanceEnabled": previous.get("GuidanceEnabled") is True,
                 "WhiteboardsEnabled": previous.get("WhiteboardsEnabled") is True,
             },
+            actor=actor,
+            expected=expected,
         )
 
     if target_missing or skill is None:
@@ -636,10 +704,13 @@ def apply(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
                 "playbook was applied."
             ],
         }
-        return _write(caller, call_id, meeting, record, {}, only_if_none=at_start)
+        return _write(caller, call_id, meeting, record, {}, only_if_none=at_start, actor=actor)
 
     playbook, problems = playbook_rules.lenient_playbook(playbook_rules.playbook_of(skill))
     notes.extend(f"Left out: {problem}." for problem in problems)
+    # What the playbook names that the meeting does not get, each a short phrase;
+    # recorded so the page can say the playbook was applied partly, and what of it.
+    shortfalls: List[str] = [f"left out {problem}" for problem in problems]
     display_name = str(skill.get("DisplayName") or skill.get("Name") or skill_id)
     board_settings = board_rules.Settings.from_raw(whiteboard_settings_raw())
     guidance = guidance_settings()
@@ -649,7 +720,7 @@ def apply(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
         for b in ((applied or {}).get("Whiteboards") or [])
         if not b.get("Reused") and (applied or {}).get("SkillId") == skill_id
     }
-    boards = _create_boards(call_id, playbook, display_name, board_settings, notes, own)
+    boards = _create_boards(call_id, playbook, display_name, board_settings, notes, own, shortfalls)
 
     switches: Dict[str, Optional[bool]] = {
         # Off unless something below turns it on: a switch the previous playbook
@@ -671,9 +742,11 @@ def apply(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
                     f"{playbook_rules.GUIDANCE_CHECKS[check]} are turned off for this "
                     "deployment, so they do not run."
                 )
+                shortfalls.append(f"{playbook_rules.GUIDANCE_CHECKS[check].lower()} do not run")
         if not limits["guidanceAvailable"]:
             running = []
             notes.append("Live guidance is turned off for this deployment, so no check runs.")
+            shortfalls.append("live guidance does not run")
         elif running:
             switches["GuidanceEnabled"] = True
         else:
@@ -689,6 +762,7 @@ def apply(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
                 "The assistant's whiteboard updates are turned off for this deployment; the "
                 "whiteboards are kept by hand."
             )
+            shortfalls.append("the assistant does not keep the whiteboards up to date")
     record = _record(
         skill,
         playbook,
@@ -699,6 +773,7 @@ def apply(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
         previous=previous,
         running=running,
     )
+    record["Shortfalls"] = shortfalls
     LOGGER.info(
         "Playbook %s applied to %s by %s (%s): whiteboards=%d checks=%s notes=%d",
         skill_id,
@@ -709,7 +784,16 @@ def apply(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
         ",".join(checks) or "-",
         len(notes),
     )
-    return _write(caller, call_id, meeting, record, switches, only_if_none=at_start)
+    return _write(
+        caller,
+        call_id,
+        meeting,
+        record,
+        switches,
+        only_if_none=at_start,
+        actor=actor,
+        expected=expected,
+    )
 
 
 # ── at a meeting's start ─────────────────────────────────────────────────────

@@ -9,6 +9,10 @@
  * (shown, never applied by itself), and, for the meeting's owner and Admins,
  * choosing, switching and removing one. Not shown to Participants. A component
  * of its own so the Live panel can place it. See docs/meeting-playbooks.md.
+ *
+ * Each change names the PlaybookUpdatedAt the page last read, so a change made
+ * on a view another person has since changed is refused rather than applied
+ * over theirs; the refusal says who changed it and when.
  */
 import React, { useState } from 'react';
 import { Alert, Box, Button, Checkbox, Container, Header, Modal, SpaceBetween } from '@cloudscape-design/components';
@@ -33,6 +37,19 @@ const timeOf = (value) => {
   if (!value) return '';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+};
+
+/**
+ * What to say once a playbook is applied: in full, or partly with what of it
+ * the meeting did not get (the server's Shortfalls).
+ */
+export const appliedNotice = (stored) => {
+  const shortfalls = stored?.Playbook?.Shortfalls || [];
+  if (shortfalls.length) {
+    const text = shortfalls.join('; ');
+    return { type: 'warning', text: `Applied partly — ${text.charAt(0).toUpperCase()}${text.slice(1)}.` };
+  }
+  return { type: 'success', text: 'Playbook applied. Its whiteboards are on the Whiteboards tab.' };
 };
 
 /** One line saying what the applied playbook turned on. */
@@ -69,11 +86,16 @@ const MeetingPlaybookPanel = ({ item, canChoose = false, isLive = false, onApply
   });
 
   const apply = async (skillId, { deleteWhiteboards = false } = {}) => {
-    const result = await onApply({ SkillId: skillId || null, DeleteWhiteboards: deleteWhiteboards });
+    const result = await onApply({
+      SkillId: skillId || null,
+      DeleteWhiteboards: deleteWhiteboards,
+      // The version this page shows; "" when the meeting has had no playbook change.
+      ExpectedPlaybookUpdatedAt: item?.playbookUpdatedAt || '',
+    });
     if (result?.ok) {
       setNotice(
         skillId
-          ? { type: 'success', text: 'Playbook applied. Its whiteboards are on the Whiteboards tab.' }
+          ? appliedNotice(result.stored)
           : { type: 'success', text: 'Playbook removed; what was on before it is back.' },
       );
     }

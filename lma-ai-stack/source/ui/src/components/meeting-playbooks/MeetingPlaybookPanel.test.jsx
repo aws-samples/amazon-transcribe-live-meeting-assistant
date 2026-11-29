@@ -14,7 +14,7 @@ import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import MeetingPlaybookPanel from './MeetingPlaybookPanel';
+import MeetingPlaybookPanel, { appliedNotice } from './MeetingPlaybookPanel';
 import { PREPARATION_MUTATIONS } from '../../hooks/use-calls-graphql-api';
 
 vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
@@ -67,7 +67,13 @@ describe('MeetingPlaybookPanel', () => {
     expect(within(dialog).getByText(/Fact checks is turned off for this deployment/)).toBeInTheDocument();
     expect(within(dialog).getByText(/up to about \$0.06 per meeting-hour/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByTestId('apply-playbook'));
-    await waitFor(() => expect(onApply).toHaveBeenCalledWith({ SkillId: 'sprint-planning', DeleteWhiteboards: false }));
+    await waitFor(() =>
+      expect(onApply).toHaveBeenCalledWith({
+        SkillId: 'sprint-planning',
+        DeleteWhiteboards: false,
+        ExpectedPlaybookUpdatedAt: '',
+      }),
+    );
     expect(PREPARATION_MUTATIONS.playbook[0]).toBe('applyMeetingPlaybook');
   });
 
@@ -94,7 +100,9 @@ describe('MeetingPlaybookPanel', () => {
     fireEvent.click(screen.getByTestId('remove-playbook'));
     fireEvent.click(await screen.findByRole('checkbox', { name: /delete the whiteboards it made/i }));
     fireEvent.click(screen.getByTestId('confirm-remove-playbook'));
-    await waitFor(() => expect(onApply).toHaveBeenCalledWith({ SkillId: null, DeleteWhiteboards: true }));
+    await waitFor(() =>
+      expect(onApply).toHaveBeenCalledWith({ SkillId: null, DeleteWhiteboards: true, ExpectedPlaybookUpdatedAt: '' }),
+    );
   });
 
   it('shows someone who may not choose which playbook runs, without the controls', () => {
@@ -128,5 +136,67 @@ describe('MeetingPlaybookPanel', () => {
     );
     expect(screen.getByTestId('choose-playbook')).toBeDisabled();
     expect(screen.getByText('A playbook applies to a meeting in progress.')).toBeInTheDocument();
+  });
+
+  it('says a playbook was applied partly, and what of it the meeting did not get', async () => {
+    const stored = {
+      Playbook: { SkillId: 'sprint-planning', Shortfalls: ['the whiteboard “Sprint plan” was not made'] },
+    };
+    const onApply = vi.fn(async () => ({ ok: true, stored }));
+    render(<MeetingPlaybookPanel item={ITEM} canChoose isLive onApply={onApply} client={clientWith(OPTIONS)} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Choose a meeting playbook' });
+    fireEvent.click(within(dialog).getByTestId('apply-playbook'));
+    expect(await screen.findByText('Applied partly — The whiteboard “Sprint plan” was not made.')).toBeInTheDocument();
+    expect(screen.queryByText(/^Playbook applied/)).toBeNull();
+  });
+
+  it('says a playbook applied in full was applied', () => {
+    expect(appliedNotice({ Playbook: { Shortfalls: [] } })).toEqual({
+      type: 'success',
+      text: 'Playbook applied. Its whiteboards are on the Whiteboards tab.',
+    });
+    expect(appliedNotice(null).type).toBe('success');
+  });
+
+  it('sends the version the page shows, and shows the refusal of a change made meanwhile', async () => {
+    const message =
+      'The meeting’s playbook was changed by admin@example.com at 2026-11-29 10:15 UTC — review and apply again.';
+    const onApply = vi.fn(async () => ({ ok: false, message, errorType: 'PlaybookChanged' }));
+    const item = {
+      ...ITEM,
+      playbookUpdatedAt: '2026-11-29T10:00:00.000Z',
+      playbook: { SkillId: 'sprint-planning', DisplayName: 'Sprint planning', Origin: 'chosen' },
+    };
+    render(<MeetingPlaybookPanel item={item} canChoose isLive onApply={onApply} client={clientWith(OPTIONS)} />);
+    fireEvent.click(screen.getByTestId('choose-playbook'));
+    const dialog = await screen.findByRole('dialog', { name: 'Change the meeting playbook' });
+    await waitFor(() => expect(within(dialog).getByTestId('apply-playbook')).not.toBeDisabled());
+    fireEvent.click(within(dialog).getByTestId('apply-playbook'));
+    await waitFor(() =>
+      expect(onApply).toHaveBeenCalledWith({
+        SkillId: 'retrospective',
+        // On a switch the whiteboards only the assistant wrote on go, unless unticked.
+        DeleteWhiteboards: true,
+        ExpectedPlaybookUpdatedAt: '2026-11-29T10:00:00.000Z',
+      }),
+    );
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+  });
+
+  it('keeps the previous playbook’s whiteboards on a switch when that is unticked', async () => {
+    const onApply = vi.fn(async () => ({ ok: true }));
+    const item = {
+      ...ITEM,
+      playbook: { SkillId: 'sprint-planning', DisplayName: 'Sprint planning', Origin: 'chosen' },
+    };
+    render(<MeetingPlaybookPanel item={item} canChoose isLive onApply={onApply} client={clientWith(OPTIONS)} />);
+    fireEvent.click(screen.getByTestId('choose-playbook'));
+    const dialog = await screen.findByRole('dialog', { name: 'Change the meeting playbook' });
+    const keep = await within(dialog).findByRole('checkbox', { name: /Delete the whiteboards Sprint planning made/ });
+    expect(keep).toBeChecked();
+    fireEvent.click(keep);
+    fireEvent.click(within(dialog).getByTestId('apply-playbook'));
+    await waitFor(() => expect(onApply.mock.calls[0][0].DeleteWhiteboards).toBe(false));
   });
 });
