@@ -18,9 +18,8 @@ Parameters:
     Type: String
     Description: LMA settings SSM Parameter store
 
-  # No resource here reads it; the integration tests' probes (for example
-  # integ-tests/role_access_probe.py and session_playback_probe.py) find the
-  # recordings bucket from it.
+  # No resource here reads it; integ-tests/role_access_probe.py (and, through
+  # it, test_role_access.py) finds the recordings bucket from it.
   S3BucketName:
     Type: String
     Default: ""
