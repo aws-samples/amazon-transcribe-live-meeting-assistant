@@ -219,7 +219,7 @@ const TRANSCRIPT_HEIGHT = 'max(360px, calc(100vh - 420px))';
  * large screen; never shorter than this. TRANSCRIPT_HEIGHT is its height until
  * it has been measured.
  */
-export const MIN_TRANSCRIPT_HEIGHT_PX = 240;
+export const MIN_TRANSCRIPT_HEIGHT_PX = 200;
 const TRANSCRIPT_BOTTOM_GAP_PX = 16;
 
 /** The height that takes a box from where it starts on the page to the foot of the window. */
@@ -1166,6 +1166,8 @@ const TranscriptToolbar = ({
   chipEntries = null,
   onSetSpeakerMode = undefined,
   onRenameVoices = undefined,
+  // The transcript's switches (Auto-scroll, Translate), at the end of the search's row.
+  controls = null,
 }) => {
   let countText = '';
   if (query.trim()) {
@@ -1214,6 +1216,7 @@ const TranscriptToolbar = ({
             {countText}
           </span>
         </div>
+        {controls && <div className="transcript-toolbar-controls">{controls}</div>}
         {(filterable || hasChat || offersNames) && (
           <div className="transcript-speaker-filter" role="group" aria-label="Show speakers">
             {filterable && (
@@ -1302,6 +1305,7 @@ const CallInProgressTranscript = ({
   onSeek = null,
   onSaveSpeakerIdentities = undefined,
   participantMode = false,
+  controls = null,
 }) => {
   const containerRef = useRef();
   const transcriptHeight = useFillWindowHeight(containerRef, active);
@@ -1743,6 +1747,7 @@ const CallInProgressTranscript = ({
         chipEntries={chipEntries}
         onSetSpeakerMode={canWriteSpeakers ? setSpeakerMode : undefined}
         onRenameVoices={canWriteSpeakers ? renameVoices : undefined}
+        controls={controls}
       />
       {editingRows.length > 0 && (
         <SpeakerAssignmentModal
@@ -1873,47 +1878,9 @@ const CallTranscriptContainer = ({
   return (
     <div className="transcript-column">
       {player}
-      <Container
-        fitHeight="true"
-        disableContentPaddings
-        header={
-          <Header
-            variant="h4"
-            info={<InfoLink onFollow={() => setToolsOpen(true)} />}
-            actions={
-              // The transcript's downloads are in the page header's Download menu.
-              <SpaceBetween direction="horizontal" size="m" alignItems="center">
-                <Toggle
-                  onChange={({ detail }) => setAutoScroll(detail.checked)}
-                  checked={autoScroll}
-                  disabled={autoScrollDisabled}
-                >
-                  Auto-scroll
-                </Toggle>
-                {/* Translation calls Amazon Translate with the viewer's own
-                    identity pool credentials, for a Participant too: their
-                    role allows translation and nothing else. */}
-                <Toggle onChange={({ detail }) => setTranslateOn(detail.checked)} checked={translateOn}>
-                  Translate
-                </Toggle>
-                {translateOn && (
-                  <Select
-                    selectedOption={selectedLanguage}
-                    onChange={handleLanguageSelect}
-                    options={LANGUAGE_OPTIONS}
-                    placeholder="Choose a language"
-                    filteringType="auto"
-                    ariaLabel="Translation language"
-                    expandToViewport
-                  />
-                )}
-              </SpaceBetween>
-            }
-          >
-            Transcript
-          </Header>
-        }
-      >
+      {/* No heading of its own: the tab names it, and its switches are in the
+          toolbar's first row, which leaves the lines more of the window. */}
+      <Container fitHeight="true" disableContentPaddings>
         <TranscriptDeletionNotice
           deletedAt={item.transcriptDeletedAt}
           scheduledFor={item.transcriptDeletionScheduledFor}
@@ -1942,6 +1909,36 @@ const CallTranscriptContainer = ({
           onSeek={onSeek}
           onSaveSpeakerIdentities={onSaveSpeakerIdentities}
           participantMode={participantMode}
+          controls={
+            // The transcript's downloads are in the page header's Download menu.
+            <SpaceBetween direction="horizontal" size="m" alignItems="center">
+              <Toggle
+                onChange={({ detail }) => setAutoScroll(detail.checked)}
+                checked={autoScroll}
+                disabled={autoScrollDisabled}
+              >
+                Auto-scroll
+              </Toggle>
+              {/* Translation calls Amazon Translate with the viewer's own
+                  identity pool credentials, for a Participant too: their
+                  role allows translation and nothing else. */}
+              <Toggle onChange={({ detail }) => setTranslateOn(detail.checked)} checked={translateOn}>
+                Translate
+              </Toggle>
+              {translateOn && (
+                <Select
+                  selectedOption={selectedLanguage}
+                  onChange={handleLanguageSelect}
+                  options={LANGUAGE_OPTIONS}
+                  placeholder="Choose a language"
+                  filteringType="auto"
+                  ariaLabel="Translation language"
+                  expandToViewport
+                />
+              )}
+              <InfoLink onFollow={() => setToolsOpen(true)} />
+            </SpaceBetween>
+          }
         />
       </Container>
     </div>

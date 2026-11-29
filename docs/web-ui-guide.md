@@ -309,14 +309,16 @@ The tab a meeting opens on. Real-time transcription displayed with:
   view. Scrolling away pauses it, and **Resume** returns to the newest segment
   or to the one being played
 - **Translate**, with the language chosen beside it; see
-  [Live Translation](#live-translation)
+  [Live Translation](#live-translation). **Auto-scroll** and **Translate** are at
+  the right of the search, in the toolbar's first row, so the lines have more of
+  the window
 - **Search the transcript** and the speaker filter; see
   [Searching and filtering](#searching-and-filtering)
 - Messages typed in the meeting chat, where a Virtual Participant added them;
   see [Meeting chat messages](#meeting-chat-messages)
 
 The transcript keeps its own scroll area, which reaches from where it starts on
-the page to the foot of the window (never less than 240 pixels tall), so
+the page to the foot of the window (never less than 200 pixels tall), so
 following a live meeting keeps the newest segment in view without scrolling the
 page, at 1280x800 as on a large screen, while you can still scroll back. It is
 measured again when the window, or what lies above it (the header, the agenda

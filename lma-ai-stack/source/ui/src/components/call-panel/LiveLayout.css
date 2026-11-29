@@ -101,6 +101,16 @@
   color: #a4abb5;
 }
 
+/* The transcript's switches, at the right of the search's row; the speaker
+   filter takes the next row of its own. */
+.transcript-toolbar-controls {
+  margin-left: auto;
+}
+
+.transcript-toolbar > .transcript-speaker-filter {
+  flex-basis: 100%;
+}
+
 /* The speaker filter above the transcript: one multiselect, and the names row it opens. */
 .transcript-speaker-select {
   min-width: 12rem;
