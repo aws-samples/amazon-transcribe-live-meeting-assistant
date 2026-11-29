@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import copy
 import itertools
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
@@ -458,6 +459,18 @@ def test_the_apply_mutation_selects_every_field_the_meeting_page_subscribes_to()
     assert "PlaybookUpdatedAt" in selected
     assert "Playbook {" in selected
     assert sorted(f for f in selected if f not in index.SUBSCRIBED_CALL_FIELDS) == []
+
+
+def test_the_delete_mutation_selects_every_field_the_whiteboards_subscribe_to() -> None:
+    """So an open page sees a whiteboard a playbook deletes go (onMeetingWhiteboard)."""
+    subscription = (
+        base.HERE.parents[1] / "ui" / "src" / "graphql" / "queries" / "onMeetingWhiteboard.js"
+    ).read_text(encoding="utf-8")
+    body = subscription.split("onMeetingWhiteboard(CallId: $callId) {", 1)[1]
+    selected = set(re.findall(r"\b([A-Z]\w*)\b", body))
+    mutation = set(re.findall(r"\b([A-Z]\w*)\b", playbooks._DELETE_MUTATION.split("{", 2)[2]))
+    assert {"Title", "Version", "Deleted"} <= selected
+    assert sorted(selected - mutation) == []
 
 
 def test_a_stored_record_holds_no_empty_values(world) -> None:

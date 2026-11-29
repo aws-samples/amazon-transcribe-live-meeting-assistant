@@ -399,9 +399,13 @@ def options(caller: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str
 
 # ── applying one ─────────────────────────────────────────────────────────────
 
+# Selects every field onMeetingWhiteboard does: AppSync publishes the mutation's
+# own response to the subscription, and a field the subscription selects that the
+# mutation did not is null on every open page, which a non-null field (Title,
+# Version) does not allow, so the page would not see the whiteboard go.
 _DELETE_MUTATION = (
     "mutation DeleteMeetingWhiteboard($input: DeleteMeetingWhiteboardInput!) {\n"
-    "  deleteMeetingWhiteboard(input: $input) { CallId WhiteboardId Deleted Owner SharedWith }\n}"
+    "  deleteMeetingWhiteboard(input: $input) {" + wb._BOARD_FIELDS + "}\n}"
 )
 
 
