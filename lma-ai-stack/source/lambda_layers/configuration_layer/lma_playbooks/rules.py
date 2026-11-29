@@ -66,7 +66,9 @@ MAX_WHITEBOARD_INSTRUCTIONS_CHARS = whiteboard_rules.MAX_INSTRUCTIONS_CHARS
 #: How assertive a playbook's guidance is: the confidence threshold an item
 #: must reach, in place of the deployment's. Words rather than a number, so a
 #: playbook is stored and exported without a decimal value in it.
-ASSERTIVENESS: Dict[str, float] = {"quiet": 0.85, "balanced": 0.75, "assertive": 0.65}
+#: Balanced is the shipped Confidence threshold, so a playbook meeting at its default is no
+#: quieter than a meeting without one.
+ASSERTIVENESS: Dict[str, float] = {"quiet": 0.85, "balanced": 0.7, "assertive": 0.65}
 DEFAULT_ASSERTIVENESS = "balanced"
 #: The bounds of a playbook's own item rate.
 MIN_ITEMS_PER_10_MIN, MAX_ITEMS_PER_10_MIN = 1, 20

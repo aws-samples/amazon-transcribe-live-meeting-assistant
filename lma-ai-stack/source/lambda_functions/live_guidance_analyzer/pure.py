@@ -744,9 +744,14 @@ class Analysis:
     #: How many entries were dropped for each reason (DROP_* below), for the log.
     drop_reasons: Dict[str, int] = field(default_factory=dict)
 
-    def drop(self, reason: str) -> None:
+    #: The confidences of the entries dropped below the threshold, for the log.
+    below_threshold: List[float] = field(default_factory=list)
+
+    def drop(self, reason: str, confidence: Optional[float] = None) -> None:
         self.dropped += 1
         self.drop_reasons[reason] = self.drop_reasons.get(reason, 0) + 1
+        if reason == DROP_BELOW_THRESHOLD and confidence is not None:
+            self.below_threshold.append(round(confidence, 2))
 
 
 #: Why an entry of the model's answer was dropped, as the run's log line counts them.
@@ -836,7 +841,7 @@ def parse_analysis(  # pylint: disable=too-many-locals
         if change is not None and change.item_id in changed:
             change, reason = None, DROP_REPEATED
         if change is None:
-            analysis.drop(reason)
+            analysis.drop(reason, _entry_confidence(entry))
             continue
         changed.add(change.item_id)
         analysis.changes.append(change)
@@ -844,10 +849,14 @@ def parse_analysis(  # pylint: disable=too-many-locals
     for entry in (answer.get("guidance") or [])[:MAX_CANDIDATES]:
         candidate, reason = _checked_candidate(entry, items, names, threshold)
         if candidate is None:
-            analysis.drop(reason)
+            analysis.drop(reason, _entry_confidence(entry))
             continue
         analysis.candidates.append(candidate)
     return analysis
+
+
+def _entry_confidence(entry: Any) -> Optional[float]:
+    return _confidence(entry.get("confidence")) if isinstance(entry, Mapping) else None
 
 
 def _checked_change(

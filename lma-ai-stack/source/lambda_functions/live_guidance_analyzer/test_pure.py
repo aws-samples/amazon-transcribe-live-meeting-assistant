@@ -401,3 +401,4 @@ def test_each_dropped_entry_is_counted_with_its_reason():
         "unknown_item": 2,
         "unknown_type": 1,
     }
+    assert analysis.below_threshold == [0.5]

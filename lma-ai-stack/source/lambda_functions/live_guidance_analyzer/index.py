@@ -817,7 +817,7 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
     # published were repeats or over the item rate.
     LOGGER.info(
         "Live guidance run for %s (%s): segments=%d changes=%d/%d candidates=%d published=%d "
-        "dropped=%d reasons=%s not_offered=%d closed=%d threshold=%.2f "
+        "dropped=%d reasons=%s below=%s not_offered=%d closed=%d threshold=%.2f "
         "checks queued=%d waiting=%d dropped=%s",
         call_id,
         trigger,
@@ -828,6 +828,7 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
         count,
         analysis.dropped,
         json.dumps(analysis.drop_reasons, sort_keys=True),
+        json.dumps(sorted(analysis.below_threshold)),
         not_allowed,
         closed_by_run,
         settings.confidence_threshold,

@@ -33,7 +33,7 @@ export const RESEARCH_CHECKS = { fact_check: 'factChecksEnabled', lookup: 'looku
 
 export const ASSERTIVENESS = [
   { value: 'quiet', label: 'Quiet', description: 'Only what the assistant is most sure of (confidence 0.85).' },
-  { value: 'balanced', label: 'Balanced', description: 'The usual (confidence 0.75).' },
+  { value: 'balanced', label: 'Balanced', description: 'The usual (confidence 0.7).' },
   { value: 'assertive', label: 'Assertive', description: 'More suggestions, some less certain (confidence 0.65).' },
 ];
 
