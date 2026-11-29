@@ -226,8 +226,6 @@ const GuidanceFeed = ({
   }, [nowForTests]);
   const now = nowForTests ?? tick;
 
-  // Every card that may be shown, dismissed ones included, so a card keeps its
-  // place whether or not dismissed cards are being shown.
   // Every card that may be shown, dismissed and muted ones included, so a card
   // keeps its place whether or not they are being shown.
   const candidates = useMemo(
@@ -253,7 +251,7 @@ const GuidanceFeed = ({
   const hiddenCount = items.filter((item) => dismissed.includes(item.NotificationId)).length;
 
   // The first set of cards is what was there when the page opened; anything
-  // added or changed later arrived live.
+  // added later arrived live.
   useEffect(() => {
     const revisions = new Map(items.map((item) => [item.NotificationId, item.Revision || 1]));
     if (known.current === null) {
@@ -262,8 +260,9 @@ const GuidanceFeed = ({
       return;
     }
     const arrived = [];
+    // A card seen for the first time is New; an update keeps its place and says updated.
     revisions.forEach((revision, id) => {
-      if (known.current.get(id) !== revision) arrived.push(id);
+      if (!known.current.has(id)) arrived.push(id);
     });
     known.current = revisions;
     if (arrived.length) {
