@@ -88,7 +88,8 @@ panel; a change made in either place shows in both.
   browser.
 - **After the meeting** it is closed, and opens with a click. Opening or
   closing it yourself holds for as long as the page stays on that meeting,
-  including when the meeting ends; choosing **Edit** opens it.
+  including when the meeting ends (an agenda opened from the line stays open);
+  choosing **Edit** opens it.
 - **Coverage**: once the summary has been written, each item is marked
   **Covered**, **Partly covered** or **Not covered**, read from the summary's
   [AGENDA COVERAGE](#agenda-coverage-in-the-summary) section. Each line of

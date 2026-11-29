@@ -19,14 +19,13 @@
  * under the items it is about.
  *
  * On the Transcript tab the same panel is `collapsible`: a section that opens
- * and closes, open by default while the meeting is live (`defaultExpanded`)
- * and closed after it, until the viewer opens or closes it. There the
+ * and closes, closed until the viewer opens it (`defaultExpanded`). There the
  * coverage is shown as a status beside each item (Covered, Partly covered,
  * Not covered) when the section pairs one line with each item, rather than
  * as its text. While the meeting is live the page folds it into one line with
  * the checklist (LivePreparationStrip) and opens it from there (`expanded`).
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Badge,
@@ -110,7 +109,17 @@ const AgendaPanel = ({
     setExpandedChoice(null);
   }, [item.callId]);
   const controlled = typeof expandedProp === 'boolean';
-  const expanded = controlled ? expandedProp : expandedChoice ?? defaultExpanded;
+  // Given back to the panel (the meeting ended while it was shown), it keeps the
+  // page's last choice rather than falling back to its default.
+  const lastControlled = useRef(null);
+  useEffect(() => {
+    if (controlled) lastControlled.current = expandedProp;
+    else if (lastControlled.current !== null) {
+      setExpandedChoice(lastControlled.current);
+      lastControlled.current = null;
+    }
+  }, [controlled, expandedProp]);
+  const expanded = controlled ? expandedProp : expandedChoice ?? lastControlled.current ?? defaultExpanded;
   const setExpanded = (open) => {
     if (controlled) onExpandedChange?.(open);
     else setExpandedChoice(open);

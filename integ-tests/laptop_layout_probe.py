@@ -22,7 +22,7 @@ after a reload; and the side navigation, opened, is still open after a
 reload. Both are put back as they were found.
 
 No model is called. Every call names the one meeting, which is removed by its
-CallId at the end. See docs/web-ui-guide.md#following-a-live-meeting-on-a-laptop.
+CallId at the end. See docs/web-ui-guide.md#transcript-tab.
 """
 
 from __future__ import annotations

@@ -1881,6 +1881,7 @@ const CallTranscriptContainer = ({
       {/* No heading of its own: the tab names it, and its switches are in the
           toolbar's first row, which leaves the lines more of the window. */}
       <Container fitHeight="true" disableContentPaddings>
+        <h2 className="meeting-assistant-visually-hidden">Transcript</h2>
         <TranscriptDeletionNotice
           deletedAt={item.transcriptDeletedAt}
           scheduledFor={item.transcriptDeletionScheduledFor}

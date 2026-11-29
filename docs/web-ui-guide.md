@@ -26,13 +26,13 @@ The LMA web UI is a React application hosted on Amazon S3 and served via Amazon 
 
 ## Navigation
 
-The left sidebar organizes the application into the following sections:
-
 A meeting's page (`#/calls/<Meeting ID>`, and a Participant's
 `#/shared-meetings/<Meeting ID>`) opens with the sidebar closed, so that on a
 laptop the width goes to the transcript and the Live panel. Open it with the
 menu button at the top left; whether it is open on meeting pages is then
 remembered for you in this browser, separately from the other pages.
+
+The left sidebar organizes the application into the following sections:
 
 ### Sources
 - **Virtual Participant** — Join meetings via a virtual participant bot

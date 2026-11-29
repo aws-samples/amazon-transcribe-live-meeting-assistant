@@ -18,7 +18,7 @@
  * Hidden when the meeting has none and the viewer cannot add one. On the
  * Transcript tab it is `collapsible`, open while the meeting is live.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Badge,
   Box,
@@ -265,7 +265,17 @@ const ChecklistPanel = ({
   const [expandedChoice, setExpandedChoice] = useState(null);
   useEffect(() => setExpandedChoice(null), [item.callId]);
   const controlled = typeof expandedProp === 'boolean';
-  const expanded = controlled ? expandedProp : expandedChoice ?? defaultExpanded;
+  // Given back to the panel (the meeting ended while it was shown), it keeps the
+  // page's last choice rather than falling back to its default.
+  const lastControlled = useRef(null);
+  useEffect(() => {
+    if (controlled) lastControlled.current = expandedProp;
+    else if (lastControlled.current !== null) {
+      setExpandedChoice(lastControlled.current);
+      lastControlled.current = null;
+    }
+  }, [controlled, expandedProp]);
+  const expanded = controlled ? expandedProp : expandedChoice ?? lastControlled.current ?? defaultExpanded;
   const setExpanded = (open) => {
     if (controlled) onExpandedChange?.(open);
     else setExpandedChoice(open);

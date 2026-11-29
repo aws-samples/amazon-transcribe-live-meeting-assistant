@@ -1909,6 +1909,24 @@ describe('the agenda on the Transcript tab', () => {
     expect(stripPart('agenda')).toBeTruthy();
   });
 
+  it('keeps an agenda opened from the strip open when the meeting ends while it is shown', () => {
+    const { rerender } = renderPage({ item: { ...LIVE, ...AGENDA } });
+    fireEvent.click(stripPart('agenda'));
+    expect(agendaToggle().getAttribute('aria-expanded')).toBe('true');
+    rerender(
+      <MemoryRouter initialEntries={['/calls/m']}>
+        <CallPanel
+          item={{ ...ITEM, ...AGENDA }}
+          callTranscriptPerCallId={TRANSCRIPT}
+          setToolsOpen={vi.fn()}
+          getCallDetailsFromCallIds={vi.fn()}
+          tabInUrl
+        />
+      </MemoryRouter>,
+    );
+    expect(agendaToggle().getAttribute('aria-expanded')).toBe('true');
+  });
+
   it('says how far the meeting got and what is next, when the coverage pairs a line with each item', () => {
     const coverage = '- Introductions: Covered\n- Budget: Partly covered\n- Hiring: Not covered';
     renderPage({ item: { ...LIVE, ...AGENDA, callSummaryText: JSON.stringify({ 'AGENDA COVERAGE': coverage }) } });
