@@ -14,6 +14,7 @@ import useNotificationPreferences from '../../hooks/use-notification-preferences
 import { meetingCallIdOf, meetingHref } from '../meeting-notifications/meeting-route';
 import NotificationPreferencesModal from '../meeting-notifications/NotificationPreferencesModal';
 import { PARTICIPANT, effectiveRole } from '../common/roles';
+import { clearChatConversations } from '../common/chat-conversation';
 
 const logger = new ConsoleLogger('TopNavigation');
 
@@ -21,6 +22,8 @@ const logger = new ConsoleLogger('TopNavigation');
 const SignOutModal = ({ visible, setVisible }) => {
   async function handleSignOut() {
     try {
+      // The assistant chat's conversations are the signed-in user's.
+      clearChatConversations();
       await signOut();
       logger.debug('signed out');
       window.location.reload();

@@ -10,8 +10,9 @@
  * whether the feed is folded. Each is remembered for the signed-in user, for
  * every meeting; the panel being open is remembered separately
  * (use-assistant-panel.js). Until the viewer moves the divider, the guidance
- * has most of the panel while the meeting's chat has not been used, and half
- * once it has (`feedShareFor`).
+ * has most of the panel while the meeting's chat has not been used, and 40%
+ * once it has (`feedShareFor`), which leaves the chat room for a short answer
+ * whole on a laptop's screen.
  */
 import { useCallback, useState } from 'react';
 import { keyFor } from './use-assistant-panel';
@@ -27,7 +28,7 @@ export const MAX_WIDTH = 760;
 /** The least room the tabs keep beside the panel; the panel is narrowed to leave it. */
 export const MIN_TABS_WIDTH = 600;
 
-export const DEFAULT_FEED_SHARE = 0.5;
+export const DEFAULT_FEED_SHARE = 0.4;
 /** The guidance's share before anything has been asked in the chat. */
 export const UNUSED_CHAT_FEED_SHARE = 0.7;
 export const MIN_FEED_SHARE = 0.15;

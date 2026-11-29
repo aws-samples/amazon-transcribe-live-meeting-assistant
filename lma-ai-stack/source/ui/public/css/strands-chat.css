@@ -552,3 +552,26 @@ img.lma-keyframe {
     padding: 6px 0 0;
     gap: 4px;
 }
+/* The chat buttons: one row at the composer, never repeated under the answers.
+   It scrolls sideways rather than taking a second line, until MORE shows every button. */
+.composer-suggestions {
+    flex: none;
+    flex-wrap: nowrap;
+    gap: 4px;
+    padding: 6px 12px 0;
+    overflow-x: auto;
+    border-top: 1px solid var(--chat-divider);
+    scrollbar-width: thin;
+}
+.composer-suggestions.expanded {
+    flex-wrap: wrap;
+}
+.composer-suggestions .suggestion-button,
+.composer-suggestions .more-button {
+    flex: none;
+    white-space: nowrap;
+}
+.composer-suggestions + .ask-context + .input-container,
+.composer-suggestions + .input-container {
+    border-top: 0;
+}

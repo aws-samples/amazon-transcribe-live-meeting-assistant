@@ -641,8 +641,9 @@ the top:
    [fact checks and lookups](live-guidance.md#fact-checks-and-lookups), and the
    notes an AI assistant pushed over MCP, as compact cards. See
    [Guidance in the Live panel](#guidance-in-the-live-panel) below.
-3. **Quick actions.** When the meeting runs a playbook, its quick actions are a
-   row of buttons above the chat; each sends its question to the assistant.
+3. **Quick actions.** When the meeting runs a playbook, its quick actions are
+   one compact row of buttons above the chat, which scrolls sideways when they
+   do not fit; each sends its question to the assistant.
 4. **The meeting assistant's chat**, when the deployment has the meeting
    assistant enabled; see [The assistant chat](#the-assistant-chat).
 
@@ -662,7 +663,8 @@ it (an open menu in the panel closes first). Opening it puts the focus in the bo
 - **The divider** between the guidance and the chat is dragged (or moved with
   the arrow keys) to give either more room, and is remembered for you. Until
   you move it, guidance may take 70% of the panel while nothing has been asked
-  in the chat, and half once something has; the chat's welcome is kept short.
+  in the chat, and 40% once something has, which leaves the chat room for a
+  short answer; the chat's welcome is kept short.
   Guidance takes only the room its cards need, up to that share.
 - **Where the page is narrow** (a small window, the meeting list's split panel
   at the side, a narrow embed, or the Notifications drawer open beside it), the
@@ -723,10 +725,18 @@ panel; see [Meeting Notifications](meeting-notifications.md#on-the-meeting-page)
 #### The assistant chat
 
 - **The conversation is kept** when you switch tabs or close and reopen the
-  panel. Opening another meeting starts a conversation about that meeting.
+  panel, and when the page is reloaded: it is kept in the browser tab's session
+  storage, for you and this meeting, until the tab is closed or you sign out.
+  Opening another meeting starts a conversation about that meeting.
 - **What it offers:** answers streamed as the Strands agent writes them, and
   [chat shortcut buttons](#chat-buttons) for common requests (Summary, Action
-  Items, Topic and more), shown again after each answer.
+  Items, Topic and more), in one row above the box you type in (it scrolls
+  sideways when they do not fit; **MORE** shows the rest). They are not repeated
+  under the answers.
+- **The newest answer is shown from its start.** As an answer arrives the chat
+  follows it down, but never past its first line, so a long answer is read from
+  the top; what was asked before is a scroll up. At 1440x900 a short answer is
+  in view whole.
 - **It follows the page's light or dark mode.**
 - **Frames of the shared screen** in an answer open full size when selected.
   Under the full-size frame, **Show in transcript** opens the **Transcript**

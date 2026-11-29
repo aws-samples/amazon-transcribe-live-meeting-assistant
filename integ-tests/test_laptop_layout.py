@@ -100,3 +100,28 @@ def test_the_agenda_opened_from_the_line_is_remembered(observed) -> None:
 def test_the_side_navigation_opened_on_a_meeting_page_is_remembered(observed) -> None:
     assert observed["nav_open_after_reload"] is True, observed
     assert observed["nav_closed_again"] is True, observed
+
+
+def _assistant(observed) -> dict:
+    if "assistant" not in observed:
+        pytest.skip("the stack has no meeting assistant chat")
+    return observed["assistant"]
+
+
+def test_the_start_of_the_newest_answer_is_in_view(observed) -> None:
+    seen = _assistant(observed)
+    assert seen.get("answer_timed_out") is not True, seen
+    assert seen["answer_start_in_view"] is True, seen
+
+
+def test_a_short_answer_is_shown_whole_at_1440x900(observed) -> None:
+    seen = _assistant(observed)
+    assert seen["answer_whole_in_view"] is True, seen
+
+
+def test_the_chat_buttons_are_not_repeated_under_the_answers(observed) -> None:
+    assert _assistant(observed)["rows_of_buttons_in_messages"] == 0, observed["assistant"]
+
+
+def test_the_conversation_is_kept_across_a_reload(observed) -> None:
+    assert _assistant(observed)["question_after_reload"] is True, observed["assistant"]

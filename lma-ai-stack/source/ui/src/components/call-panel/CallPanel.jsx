@@ -121,6 +121,7 @@ import CallCostPanel, { costSummaryText } from './CallCostPanel';
 import MeetingHeader from './MeetingHeader';
 import MeetingAttributes from './MeetingAttributes';
 import MeetingAssistantPanel from './MeetingAssistantPanel';
+import { chatConversationKey } from '../common/chat-conversation';
 import useAssistantPanel from '../../hooks/use-assistant-panel';
 import { NodeSlot, useDetachedNode } from './NodeSlot';
 import { TAB_DETAILS, TAB_LIVE, TAB_SCREEN_SHARE, TAB_SUMMARY, TAB_TRANSCRIPT } from './meeting-tabs';
@@ -3665,6 +3666,7 @@ export const CallPanel = ({
               onPinAnswer={canChangeWhiteboards ? onPinAnswer : undefined}
               onOpenWhiteboard={participantMode ? undefined : (whiteboardId) => openWhiteboard({ whiteboardId })}
               chatEnabled={assistantEnabled}
+              conversationKey={chatConversationKey(user?.username, item.callId)}
               // The Live panel's parts, for the people running the meeting.
               // eslint-disable-next-line react/jsx-props-no-spreading
               {...(livePanelEnabled
