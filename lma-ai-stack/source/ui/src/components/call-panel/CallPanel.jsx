@@ -90,7 +90,6 @@ import './LiveLayout.css';
 import useJustChanged from '../../hooks/use-just-changed';
 import useLivePanelLayout from '../../hooks/use-live-panel-layout';
 import useGuidanceStatus from '../../hooks/use-guidance-status';
-import useRememberedChoice from '../../hooks/use-remembered-choice';
 import useMeetingNotifications from '../../hooks/use-meeting-notifications';
 import useMeetingNotificationsContext from '../../contexts/meeting-notifications';
 import { drawerView, livePanelView } from '../meeting-notifications/notification-views';
@@ -127,6 +126,7 @@ import { NodeSlot, useDetachedNode } from './NodeSlot';
 import { TAB_DETAILS, TAB_LIVE, TAB_SCREEN_SHARE, TAB_SUMMARY, TAB_TRANSCRIPT } from './meeting-tabs';
 import SummarySections from './SummarySections';
 import useMeetingTab from '../../hooks/use-meeting-tab';
+import useRememberedChoice from '../../hooks/use-remembered-choice';
 import useTranscriptTranslation from '../../hooks/use-transcript-translation';
 import useCallCost from '../../hooks/use-call-cost';
 
