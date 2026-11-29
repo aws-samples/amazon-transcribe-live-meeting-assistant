@@ -381,6 +381,76 @@ def live_run_gate(
     return None
 
 
+class SharedGateStep(NamedTuple):
+    """What a meeting's shared gate row queues, and the conditional write that takes it.
+
+    ``values`` are plain numbers, for the caller to type for DynamoDB. The
+    condition holds only while the row is as it was read, so of the execution
+    environments that read the same row, one queues.
+    """
+
+    decision: str
+    update: str
+    condition: str
+    values: Dict[str, float]
+
+
+def _gate_number(value: Any) -> Optional[float]:
+    try:
+        return None if value is None else float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def shared_gate_step(
+    row: Dict[str, Any], now: float, interval_seconds: float, min_segments: int
+) -> Optional[SharedGateStep]:
+    """What a meeting's finished speech segment queues, from the meeting's shared gate row.
+
+    The rule is live_run_gate's, over counts every execution environment
+    shares, and over what the runs themselves read. ``row`` is the row after
+    this segment was counted:
+
+    * ``Seen``, the meeting's finished speech segments, counted here;
+    * ``ReadSeen`` and ``RunAt``, the count when the last run that counted
+      claimed the meeting and when it began, written by that run (lma_live_pass),
+      a follow-up after a pause included; a run that found too few new segments
+      writes only what it read, so it neither restarts the interval nor leaves
+      the segments an earlier run read counted as unread;
+    * ``QueuedAt``, when a run was last queued here, which the run clears as it
+      finishes: until then, or for an interval if it never does, no other run is
+      queued;
+    * ``FollowUpAt``, when the follow-up last queued arrives.
+
+    A meeting's segments reach whichever environment is free, so a count kept in
+    one environment can stay short of ``min_segments`` while the meeting has said
+    far more; and an environment cannot see what a follow-up read.
+    """
+    seen = _gate_number(row.get("Seen")) or 0.0
+    read = _gate_number(row.get("ReadSeen")) or 0.0
+    run_at = _gate_number(row.get("RunAt"))
+    queued_at = _gate_number(row.get("QueuedAt"))
+    follow_up_at = _gate_number(row.get("FollowUpAt"))
+    due = (run_at is None or now - run_at >= interval_seconds) and (
+        queued_at is None or now - queued_at >= interval_seconds
+    )
+    if due and seen - read >= max(1, int(min_segments)):
+        values: Dict[str, float] = {":now": now}
+        condition = "attribute_not_exists(QueuedAt)"
+        if queued_at is not None:
+            condition = "QueuedAt = :queued"
+            values[":queued"] = queued_at
+        return SharedGateStep(QUEUE_RUN, "SET QueuedAt = :now REMOVE FollowUpAt", condition, values)
+    if follow_up_at is None or now >= follow_up_at:
+        values = {":at": now + interval_seconds}
+        condition = "attribute_not_exists(FollowUpAt)"
+        if follow_up_at is not None:
+            condition = "FollowUpAt = :was"
+            values[":was"] = follow_up_at
+        return SharedGateStep(QUEUE_FOLLOW_UP, "SET FollowUpAt = :at", condition, values)
+    return None
+
+
 def apply_meeting_access(segment: Dict[str, Any], meeting: Dict[str, Any]) -> None:
     """Gives a transcript segment its meeting's Owner and SharedWith, in place.
 

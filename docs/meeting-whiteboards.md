@@ -231,12 +231,14 @@ finished speech segment of the meeting can start one. A run happens:
 - at most once every **Seconds between runs** (180 by default) for each meeting;
 - only when at least **New transcript segments a run needs** (15 by default)
   have been said since the last run, so a quiet meeting costs nothing; the
-  first run of a meeting starts once that many have been said, and a run that
-  finds too few makes no model call and does not count;
+  first run of a meeting starts once that many have been said (counted for the
+  whole meeting on one row, `wb#<CallId>` / `gate`), and a run that finds too
+  few makes no model call and does not count;
 - after a pause, as live guidance's follow-up does: the first segment no run
   has read also sets a one-time schedule about one interval ahead, which runs
   on whatever is new by then, however few segments, within the same interval
-  and runs-per-meeting limits;
+  and runs-per-meeting limits. The segments it read are not counted again, and
+  the next run's interval counts from it;
 - one at a time for each meeting;
 - at most **Runs per meeting at most** (60 by default) times per meeting,
   **Update now** included, which waits at least 30 seconds after the previous run;

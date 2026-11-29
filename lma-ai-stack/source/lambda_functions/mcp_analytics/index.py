@@ -1048,6 +1048,9 @@ TOOL_HANDLERS: Dict[str, Callable[[Any, Dict[str, Any]], Any]] = {
     "ask_meeting_assistant": lambda caller, a: ask_assistant.execute(
         _meeting(caller), a.get("meetingId"), a.get("question")
     ),
+    "get_meeting_assistant_answer": lambda caller, a: ask_assistant.get_answer(
+        _meeting(caller), a.get("meetingId"), a.get("answerId")
+    ),
     "get_meeting_record": lambda caller, a: meeting_record.execute(
         _meeting(caller), a.get("meetingId"), include=a.get("include")
     ),

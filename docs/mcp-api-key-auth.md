@@ -180,7 +180,8 @@ The **Scope** column is the key scope a tool needs; **Access** is who it answers
 | `update_checklist_item` | read-write | owner, shared, Admin | Set one item's status (recorded as the user's) or note |
 | `update_meeting_metadata` | read-write | owner, shared, Admin | Replace the labels, set the audience, or both |
 | `push_meeting_guidance` | read-write | owner, shared, Admin | Show a note on the meeting page; see [Meeting Guidance](#meeting-guidance) |
-| `ask_meeting_assistant` | read-write | owner, shared, Admin | Ask the meeting assistant about one meeting, as the meeting page's assistant chat does; the answer is returned and also added to the meeting's assistant conversation |
+| `ask_meeting_assistant` | read-write | owner, shared, Admin | Ask the meeting assistant about one meeting, as the meeting page's assistant chat does; the answer is returned (or, when it takes longer than about 20 seconds, an id to fetch it by) and also added to the meeting's assistant conversation |
+| `get_meeting_assistant_answer` | read | owner, shared, Admin | The answer to a question `ask_meeting_assistant` returned as pending, once it is stored |
 | `regenerate_meeting_summary` | read-write | owner, shared, Admin | Generate the summary again; the new one replaces the current one, including edits, when it finishes |
 | `share_meeting` | read-write | owner, Admin | Add email addresses to (`action: "add"`, the default), or remove them from (`"remove"`), the people the meeting is shared with |
 | `end_meeting` | read-write | VP owner, Admin | End the meeting's Virtual Participant (the End button's path), which ends the meeting. A meeting streamed from a browser tab, the desktop app or the browser extension is ended where it is streamed |

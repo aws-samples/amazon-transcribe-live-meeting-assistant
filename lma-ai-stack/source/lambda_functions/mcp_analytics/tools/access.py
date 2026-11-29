@@ -194,3 +194,24 @@ def invoke_function(function_name: str, payload: Dict[str, Any], read_timeout: i
         message = (result or {}).get("errorMessage") if isinstance(result, dict) else None
         raise ValueError(message or "The operation failed")
     return result
+
+
+def invoke_function_async(function_name: str, payload: Dict[str, Any]) -> None:
+    """Invoke a Lambda asynchronously: queued, and not waited for.
+
+    Not retried here, for invoke_function's reason. Lambda retries an
+    asynchronous invocation that fails, so a function invoked here acts once
+    only if it does not fail: the meeting assistant's orchestrator answers
+    nothing rather than fail when the assistant gives no answer.
+    """
+    if not function_name:
+        raise ValueError("This operation is not configured on this deployment")
+    client = boto3.client(
+        "lambda",
+        config=BotoCoreConfig(connect_timeout=5, retries={"total_max_attempts": 1}),
+    )
+    client.invoke(
+        FunctionName=function_name,
+        InvocationType="Event",
+        Payload=json.dumps(payload, default=str).encode("utf-8"),
+    )

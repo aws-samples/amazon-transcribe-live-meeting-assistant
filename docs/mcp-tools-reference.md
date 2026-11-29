@@ -80,6 +80,7 @@ client connects, and the API key scopes, are in
 | `list_summary_profiles` | no | |
 | `list_meeting_whiteboards` | no | |
 | `get_meeting_whiteboard` | no | |
+| `get_meeting_assistant_answer` | no | |
 | `schedule_meeting` | yes | the caller schedules for themselves |
 | `start_meeting_now` | yes | the caller starts it for themselves |
 | `update_scheduled_meeting` | yes | the Virtual Participant's owner and Admin |
@@ -99,7 +100,7 @@ client connects, and the API key scopes, are in
 | `end_virtual_participant` | yes | the Virtual Participant's owner and Admin |
 | `delete_meeting` | yes | owner and Admin |
 
-That is 36 tools. The examples below show the `arguments` of a `tools/call`
+That is 37 tools. The examples below show the `arguments` of a `tools/call`
 request and the JSON of the answer, shortened where marked.
 
 ## Before the meeting
@@ -409,6 +410,30 @@ whiteboard and keeps its other two panels: they are sent with their `panelId` an
 
 ```json
 {"meetingId": "e3b9…", "whiteboardId": "4c1f…", "title": "Plan", "version": 8, "panels": [{"panelId": "decisions", "title": "Decisions", "kind": "markdown", "content": "- Launch on March 4", "source": "user", "updatedBy": "user@example.com", "updatedAt": "…"}, {"panelId": "open-questions", "…": "…"}, {"panelId": "notes", "…": "…"}], "…": "…"}
+```
+
+### ask_meeting_assistant, get_meeting_assistant_answer
+
+Ask the meeting assistant a question about one meeting, as the meeting page's
+assistant chat does; the answer is also added to the meeting's assistant
+conversation. The assistant uses its model and tools, so an answer can take from
+a few seconds to a few minutes, and API Gateway ends a request after 29 seconds.
+`ask_meeting_assistant` therefore returns within about 20 seconds: with `status`
+`answered` and the `answer` when it is ready by then, and otherwise with `status`
+`pending` and an `answerId`. Pass that to `get_meeting_assistant_answer` every
+few seconds until its `status` is `answered`, or `failed` when no answer came (an
+answer takes at most about six minutes). Asking needs a read-write key.
+
+```json
+{"meetingId": "e3b9…", "question": "Make a Gantt chart of the launch plan."}
+```
+
+```json
+{"meetingId": "e3b9…", "answerId": "mcp-1795925237-6c2f…", "status": "pending", "question": "Make a Gantt chart of the launch plan.", "message": "The meeting assistant is still answering. …"}
+```
+
+```json
+{"meetingId": "e3b9…", "answerId": "mcp-1795925237-6c2f…", "status": "answered", "answer": "I added a Gantt chart of the launch plan to a new whiteboard, Launch plan. …"}
 ```
 
 ### list_summary_profiles

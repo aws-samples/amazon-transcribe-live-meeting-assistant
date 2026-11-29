@@ -93,6 +93,7 @@ from pure import (  # noqa: E402
     SentimentByPeriodEntry,
     SentimentEntry,
     SentimentPerChannel,
+    SharedGateStep,
     agenda_derivation_due,
     apply_meeting_access,
     capture_context_fields,
@@ -106,6 +107,7 @@ from pure import (  # noqa: E402
     min_segments_setting,
     segment_analyses,
     session_number_of,
+    shared_gate_step,
     transcription_pause_state,
     whiteboard_settings,
 )
@@ -157,6 +159,23 @@ FOLLOW_UP_SCHEDULE_GROUP = getenv("FOLLOW_UP_SCHEDULE_GROUP", "")
 FOLLOW_UP_SCHEDULER_ROLE_ARN = getenv("FOLLOW_UP_SCHEDULER_ROLE_ARN", "")
 #: How much later than an interval a follow-up runs (follow_up_schedule).
 FOLLOW_UP_SLACK_SECONDS = 5
+# Where each meeting's periodic passes are gated, so that every execution
+# environment counts the same segments (shared_gate_step): the row ``gate`` in
+# each pass's own partition (``gd#<CallId>``, ``wb#<CallId>``), which the
+# meeting's deletion removes with the rest. It costs one write per finished
+# speech segment for each pass on, and a second when a run or a follow-up is
+# queued. Empty, each environment gates on its own (live_run_gate).
+LIVE_PASS_GATE_TABLE_NAME = getenv("LIVE_PASS_GATE_TABLE_NAME", "")
+LIVE_PASS_GATE_SK = "gate"
+GUIDANCE_GATE_PREFIX = "gd#"
+WHITEBOARD_GATE_PREFIX = "wb#"
+#: How long a gate row outlives the meeting's last finished speech segment.
+LIVE_PASS_GATE_TTL_SECONDS = 2 * 24 * 60 * 60
+#: The runs queued while a batch is processed, invoked once its segments are
+#: stored (queue_pending_live_runs): a run invoked as soon as the segment that
+#: makes up the number is counted reads the table before that segment, and the
+#: others processed with it, are in it, finds too few, and makes no model call.
+PENDING_LIVE_RUNS: List[Tuple[Callable[[str], None], str]] = []
 # Reads the text of each key frame, once, after it is stored. See
 # keyframe_text_extractor.
 KEYFRAME_TEXT_EXTRACTOR_ARN = getenv("KEYFRAME_TEXT_EXTRACTOR_ARN", "")
@@ -350,6 +369,69 @@ def scheduler_client() -> Any:
     return BOTO3_SESSION.client("scheduler", config=CLIENT_CONFIG)
 
 
+@lru_cache(maxsize=1)
+def gate_client() -> Any:
+    """The DynamoDB client for the meetings' shared gate rows, made on first use."""
+    return BOTO3_SESSION.client("dynamodb", config=CLIENT_CONFIG)
+
+
+def _gate_attributes(values: Dict[str, float]) -> Dict[str, Dict[str, str]]:
+    return {name: {"N": repr(float(value))} for name, value in values.items()}
+
+
+def shared_live_run_gate(
+    prefix: str, call_id: str, interval: float, min_segments: int, expires: Any = None
+) -> Optional[str]:
+    """Count a meeting's finished speech segment on its shared gate row; what it queues.
+
+    The row expires LIVE_PASS_GATE_TTL_SECONDS after the segment, or with the
+    segment (``expires``) if that is sooner, so it never outlives the transcript.
+    One write counts the segment and reads the row back; when shared_gate_step
+    finds a run or a follow-up due, a second, conditional write takes it, so
+    one environment queues it. A lost race queues nothing. Any other failure
+    is raised, for the caller to gate in this environment instead.
+    """
+    now = time.time()
+    ttl = int(now) + LIVE_PASS_GATE_TTL_SECONDS
+    try:
+        ttl = min(ttl, int(float(expires))) if expires is not None else ttl
+    except (TypeError, ValueError):
+        pass
+    key = {"PK": {"S": f"{prefix}{call_id}"}, "SK": {"S": LIVE_PASS_GATE_SK}}
+    row = (
+        gate_client()
+        .update_item(
+            TableName=LIVE_PASS_GATE_TABLE_NAME,
+            Key=key,
+            UpdateExpression="SET ExpiresAfter = :ttl ADD Seen :one",
+            ExpressionAttributeValues={
+                ":one": {"N": "1"},
+                ":ttl": {"N": str(ttl)},
+            },
+            ReturnValues="ALL_NEW",
+        )
+        .get("Attributes", {})
+    )
+    plain = {name: value.get("N") for name, value in row.items() if isinstance(value, dict)}
+    step: Optional[SharedGateStep] = shared_gate_step(plain, now, interval, min_segments)
+    if step is None:
+        return None
+    try:
+        gate_client().update_item(
+            TableName=LIVE_PASS_GATE_TABLE_NAME,
+            Key=key,
+            UpdateExpression=step.update,
+            ConditionExpression=step.condition,
+            ExpressionAttributeValues=_gate_attributes(step.values),
+        )
+    except Exception as error:  # pylint: disable=broad-except
+        code = getattr(error, "response", {}).get("Error", {}).get("Code")
+        if code == "ConditionalCheckFailedException":
+            return None
+        raise
+    return step.decision
+
+
 def queue_live_pass(  # pylint: disable=too-many-arguments
     call_id: str,
     gates: Dict[str, RunGate],
@@ -357,14 +439,47 @@ def queue_live_pass(  # pylint: disable=too-many-arguments
     min_segments: int,
     queue_run: Callable[[str], None],
     function_arn: str,
+    gate_prefix: str = "",
+    expires: Any = None,
 ) -> Optional[str]:
-    """Queue what live_run_gate decides for a meeting's finished speech segment."""
-    decision = live_run_gate(call_id, time.monotonic(), interval, min_segments, gates)
+    """Queue what the meeting's gate decides for its finished speech segment.
+
+    The shared gate row when there is one (shared_live_run_gate); this
+    environment's own gate (live_run_gate) without one, or when the row cannot
+    be written, which at worst queues a run later than the shared count would.
+    """
+    decision = None
+    shared = bool(LIVE_PASS_GATE_TABLE_NAME and gate_prefix and call_id)
+    if shared:
+        try:
+            decision = shared_live_run_gate(gate_prefix, call_id, interval, min_segments, expires)
+        except Exception as error:  # pylint: disable=broad-except
+            LOGGER.warning(
+                "Could not count the segment on the meeting's gate row; gating here - error: [%s]",
+                describe_exception(error),
+                extra=dict(call_id=call_id),
+            )
+            shared = False
+    if not shared:
+        decision = live_run_gate(call_id, time.monotonic(), interval, min_segments, gates)
     if decision == QUEUE_RUN:
-        queue_run(call_id)
+        PENDING_LIVE_RUNS.append((queue_run, call_id))
     elif decision == QUEUE_FOLLOW_UP:
         queue_follow_up(function_arn, call_id, interval)
     return decision
+
+
+def queue_pending_live_runs() -> int:
+    """Invoke the runs queue_live_pass queued for the batch just processed; how many.
+
+    Called once the batch's segments are stored. Each pass's run for a meeting
+    is invoked once. Never raises: each queue function logs its own failure.
+    """
+    pending = list(dict.fromkeys(PENDING_LIVE_RUNS))
+    PENDING_LIVE_RUNS.clear()
+    for queue_run, call_id in pending:
+        queue_run(call_id)
+    return len(pending)
 
 
 def queue_guidance_run(call_id: str, trigger: str = "auto") -> None:
@@ -2919,6 +3034,8 @@ async def execute_process_event_api_mutation(
                         live_guidance_min_segments(),
                         queue_guidance_run,
                         LIVE_GUIDANCE_ANALYZER_ARN,
+                        GUIDANCE_GATE_PREFIX,
+                        normalized_message.get("ExpiresAfter"),
                     )
             if (
                 MEETING_WHITEBOARDS_ARN
@@ -2935,6 +3052,8 @@ async def execute_process_event_api_mutation(
                         meeting_whiteboards_min_segments(payload.get("HasPlaybook") is True),
                         queue_whiteboard_run,
                         MEETING_WHITEBOARDS_ARN,
+                        WHITEBOARD_GATE_PREFIX,
+                        normalized_message.get("ExpiresAfter"),
                     )
             if analyses.agent_assist:
                 LAMBDA_HOOK_CLIENT.invoke(

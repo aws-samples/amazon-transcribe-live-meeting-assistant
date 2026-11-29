@@ -588,16 +588,113 @@ def test_the_cost_is_read_for_callers_get_call_answers(calls_table, appsync):
 # ── ask_meeting_assistant ───────────────────────────────────────────────────
 
 
-def test_the_assistant_is_asked_as_the_meeting_page_chat_asks_it(calls_table, lambdas):
+def _answers_with(calls_table, lambdas, monkeypatch, text, partial=False):
+    """The orchestrator, invoked: it stores its answer under the id it was given."""
+    asked = lambdas.invoke
+
+    def invoke(function_name, payload, read_timeout=70):
+        asked(function_name, payload)
+        calls_table.put(
+            {
+                "PK": f"trs#{payload['CallId']}",
+                "SK": f"s#{payload['AnswerSegmentId']}",
+                "Channel": "CHAT_ASSISTANT",
+                "IsPartial": partial,
+                "Transcript": text,
+            }
+        )
+
+    monkeypatch.setattr(ask_assistant, "invoke_function_async", invoke)
+
+
+def test_the_assistant_is_asked_as_the_meeting_page_chat_asks_it(calls_table, lambdas, monkeypatch):
     calls_table.put(meeting_row())
-    lambdas.answers["assistant-fn"] = {"message": "They agreed on Tuesday."}
+    _answers_with(calls_table, lambdas, monkeypatch, "They agreed on Tuesday.")
     answer = ask_assistant.execute(caller(SHARED), "m1", " When is the next call? ")
-    assert answer["answer"] == "They agreed on Tuesday."
+    assert answer["status"] == "answered" and answer["answer"] == "They agreed on Tuesday."
     ((function, payload),) = lambdas.calls
     assert function == "assistant-fn"
     assert payload["CallId"] == "m1" and payload["Channel"] == "CHAT_ASSISTANT"
     assert payload["Transcript"] == "When is the next call?"
     assert payload["Owner"] == SHARED and payload["IsPartial"] is False
+    assert payload["AnswerSegmentId"] == answer["answerId"]
+    assert ask_assistant.ANSWER_ID.match(answer["answerId"])
+
+
+def test_a_slow_answer_is_returned_by_its_id_once_it_is_stored(calls_table, lambdas, monkeypatch):
+    """Within the gateway's limit the ask returns pending; the answer is fetched later."""
+    calls_table.put(meeting_row())
+    _answers_with(calls_table, lambdas, monkeypatch, "Checking...", partial=True)
+    monkeypatch.setattr(ask_assistant, "POLL_SECONDS", 0.01)
+    pending = ask_assistant.execute(caller(SHARED), "m1", "Draw the plan", wait_seconds=0.05)
+    assert pending["status"] == "pending" and "answer" not in pending
+    assert "get_meeting_assistant_answer" in pending["message"]
+    answer_id = pending["answerId"]
+    assert ask_assistant.get_answer(caller(SHARED), "m1", answer_id)["status"] == "pending"
+    (row,) = [i for i in calls_table.items if i.get("SK") == f"s#{answer_id}"]
+    row.update(IsPartial=False, Transcript="Here is the plan.")
+    assert ask_assistant.get_answer(caller(SHARED), "m1", answer_id) == {
+        "meetingId": "m1",
+        "answerId": answer_id,
+        "status": "answered",
+        "answer": "Here is the plan.",
+    }
+
+
+def test_the_ask_returns_within_the_gateways_limit():
+    assert ask_assistant.ANSWER_WAIT_SECONDS + 5 < 29
+
+
+def test_an_answer_the_assistant_could_not_give_is_reported_as_failed(
+    calls_table, lambdas, monkeypatch
+):
+    calls_table.put(meeting_row())
+    _answers_with(calls_table, lambdas, monkeypatch, ask_assistant.NO_ANSWER_TEXT)
+    failed = ask_assistant.execute(caller(SHARED), "m1", "Draw the plan")
+    assert failed["status"] == "failed" and "answer" not in failed
+    assert ask_assistant.get_answer(caller(SHARED), "m1", failed["answerId"])["status"] == "failed"
+
+
+def test_an_answer_that_never_came_is_reported_as_failed(calls_table, lambdas, monkeypatch):
+    calls_table.put(meeting_row())
+    now = 1_800_000_000
+    monkeypatch.setattr(ask_assistant.time, "time", lambda: now)
+    begun = f"mcp-{now - 100}-{'a' * 32}"
+    calls_table.put(
+        {"PK": "trs#m1", "SK": f"s#{begun}", "Channel": "CHAT_ASSISTANT", "IsPartial": True}
+    )
+    # Begun 100 seconds ago and still being written.
+    assert ask_assistant.get_answer(caller(), "m1", begun)["status"] == "pending"
+    # Never begun after a minute: the question did not reach the assistant.
+    assert ask_assistant.get_answer(caller(), "m1", f"mcp-{now - 100}-{'b' * 32}")["status"] == (
+        "failed"
+    )
+    # Begun, but past the longest an answer can take.
+    stale = f"mcp-{now - 400}-{'c' * 32}"
+    calls_table.put(
+        {"PK": "trs#m1", "SK": f"s#{stale}", "Channel": "CHAT_ASSISTANT", "IsPartial": True}
+    )
+    assert ask_assistant.get_answer(caller(), "m1", stale)["status"] == "failed"
+
+
+def test_an_answer_is_read_only_by_an_id_the_ask_made_and_on_a_meeting_the_caller_sees(
+    calls_table, lambdas
+):
+    calls_table.put(meeting_row())
+    calls_table.put(
+        {
+            "PK": "trs#m1",
+            "SK": "s#seg-1",
+            "Channel": "REMOTE",
+            "IsPartial": False,
+            "Transcript": "x",
+        }
+    )
+    for answer_id in ("seg-1", "", None, "mcp-1-abc", "s#mcp-1794240852-" + "a" * 32):
+        with pytest.raises(ValueError, match="answerId"):
+            ask_assistant.get_answer(caller(), "m1", answer_id)
+    with pytest.raises(PermissionError):
+        ask_assistant.get_answer(caller(OTHER), "m1", f"mcp-1794240852-{'a' * 32}")
 
 
 def test_the_assistant_is_not_asked_about_a_hidden_meeting_or_an_empty_question(
@@ -609,13 +706,6 @@ def test_the_assistant_is_not_asked_about_a_hidden_meeting_or_an_empty_question(
     with pytest.raises(ValueError):
         ask_assistant.execute(caller(), "m1", "   ")
     assert lambdas.calls == []
-
-
-def test_no_answer_from_the_assistant_is_an_error(calls_table, lambdas):
-    calls_table.put(meeting_row())
-    lambdas.answers["assistant-fn"] = {}
-    with pytest.raises(ValueError, match="no answer"):
-        ask_assistant.execute(caller(), "m1", "anything")
 
 
 # ── get_meeting_record ──────────────────────────────────────────────────────

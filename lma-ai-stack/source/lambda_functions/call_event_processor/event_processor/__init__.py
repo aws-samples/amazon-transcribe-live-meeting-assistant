@@ -4,6 +4,6 @@
 
 """API Mutation Event Processors"""
 
-from .call_event_processor import execute_process_event_api_mutation
+from .call_event_processor import execute_process_event_api_mutation, queue_pending_live_runs
 
-__all__ = ["execute_process_event_api_mutation"]
+__all__ = ["execute_process_event_api_mutation", "queue_pending_live_runs"]

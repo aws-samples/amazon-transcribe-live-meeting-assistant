@@ -104,7 +104,7 @@ def written(monkeypatch):
             }
 
     monkeypatch.setattr(orchestrator.KINESIS_CLIENT, "put_record", put_record)
-    monkeypatch.setattr(orchestrator, "LAMBDA_CLIENT", _Lambda())
+    monkeypatch.setattr(orchestrator, "AGENT_ASSIST_CLIENT", _Lambda())
     monkeypatch.setattr(orchestrator, "CALL_DATA_STREAM_NAME", "CallDataStream")
     monkeypatch.setattr(orchestrator, "DYNAMODB_TABLE_NAME", "EventSourcingTable")
     monkeypatch.setattr(orchestrator, "get_transcription_ttl", lambda: 0)
@@ -273,3 +273,111 @@ def test_a_spoken_request_names_nobody_to_stream_its_answer_to(written):
     spoken = {"Channel": "AGENT_ASSISTANT", "StartTime": 1.0, "EndTime": 2.0}
     written({**spoken, "Requester": "sam@example.com"}, _meeting(0))
     assert "requester" not in REQUESTS[0]
+
+
+NAMED_ID = "mcp-1794240852-" + "0123456789abcdef" * 2
+
+
+def test_an_answer_is_stored_under_the_id_its_caller_named(written):
+    """ask_meeting_assistant names the id, to read the answer back once it is stored."""
+    checking, answer = written({**CHAT_QUESTION, "AnswerSegmentId": NAMED_ID}, _meeting(1))
+    assert checking["SegmentId"] == answer["SegmentId"] == NAMED_ID
+    assert checking["IsPartial"] is True and answer["IsPartial"] is False
+
+
+@pytest.mark.parametrize(
+    "named", [None, "", "x" * 129, "s#other", 7, "mcp-1794240852-ab12", NAMED_ID + "0"]
+)
+def test_an_answer_without_an_id_of_the_tools_form_gets_a_new_one(written, named):
+    checking, answer = written({**CHAT_QUESTION, "AnswerSegmentId": named}, _meeting(1))
+    assert checking["SegmentId"] == answer["SegmentId"]
+    assert len(checking["SegmentId"]) == 36 and checking["SegmentId"] != named
+
+
+def test_a_named_id_is_used_only_for_a_question_on_the_assistant_chat(written):
+    spoken = {"Channel": "AGENT_ASSISTANT", "StartTime": 1.0, "EndTime": 2.0}
+    checking, answer = written({**spoken, "AnswerSegmentId": NAMED_ID}, _meeting(1))
+    assert checking["SegmentId"] == answer["SegmentId"] != NAMED_ID
+
+
+def test_the_meeting_assistant_is_waited_for_as_long_as_it_may_run_and_not_retried():
+    config = orchestrator.AGENT_ASSIST_CLIENT.meta.config
+    assert config.read_timeout >= 300
+    assert config.retries["total_max_attempts"] == 1
+
+
+def test_an_assistant_that_does_not_answer_fails_no_invocation(written, monkeypatch):
+    """Lambda retries a failed asynchronous invocation, which would ask the assistant again."""
+
+    class _Timeout:
+        @staticmethod
+        def invoke(**_kwargs):
+            raise TimeoutError("Read timeout on endpoint URL")
+
+    monkeypatch.setattr(orchestrator, "AGENT_ASSIST_CLIENT", _Timeout())
+    checking, closed = written({**CHAT_QUESTION, "AnswerSegmentId": NAMED_ID}, _meeting(1))
+    # The placeholder is closed, under its own id, rather than left in place.
+    assert checking["IsPartial"] is True and closed["IsPartial"] is False
+    assert closed["SegmentId"] == checking["SegmentId"] == NAMED_ID
+    assert closed["Transcript"] == orchestrator.NO_ANSWER_TEXT
+
+
+def test_the_no_answer_text_is_the_one_the_mcp_tool_reports_as_failed():
+    tool = Path(__file__).resolve().parents[1] / "mcp_analytics" / "tools" / "ask_assistant.py"
+    assert f'NO_ANSWER_TEXT = "{orchestrator.NO_ANSWER_TEXT}"' in tool.read_text(encoding="utf-8")
+
+
+class _Flaky:
+    """The meeting assistant's Lambda: raises each of ``errors`` in turn, then answers."""
+
+    def __init__(self, errors):
+        self.errors = list(errors)
+        self.calls = 0
+
+    def invoke(self, **_kwargs):
+        self.calls += 1
+        if self.errors:
+            raise self.errors.pop(0)
+        return {"Payload": io.BytesIO(json.dumps({"message": "Friday."}).encode())}
+
+
+def test_an_invocation_that_did_not_reach_the_assistant_is_retried(monkeypatch):
+    from botocore.exceptions import ClientError, EndpointConnectionError  # noqa: PLC0415
+
+    throttled = ClientError({"Error": {"Code": "TooManyRequestsException"}}, "Invoke")
+    flaky = _Flaky([throttled, EndpointConnectionError(endpoint_url="https://lambda")])
+    monkeypatch.setattr(orchestrator, "AGENT_ASSIST_CLIENT", flaky)
+    waits = []
+    response = orchestrator.invoke_agent_assist({}, sleep=waits.append)
+    assert flaky.calls == 3 and waits == [1, 2]
+    assert orchestrator.process_lambda_response(response) == "Friday."
+
+
+def test_an_invocation_that_may_have_reached_the_assistant_is_not_retried(monkeypatch):
+    from botocore.exceptions import ClientError, ReadTimeoutError  # noqa: PLC0415
+
+    for error in (
+        ReadTimeoutError(endpoint_url="https://lambda"),
+        ClientError({"Error": {"Code": "ServiceException"}}, "Invoke"),
+    ):
+        flaky = _Flaky([error])
+        monkeypatch.setattr(orchestrator, "AGENT_ASSIST_CLIENT", flaky)
+        with pytest.raises(type(error)):
+            orchestrator.invoke_agent_assist({}, sleep=lambda _s: None)
+        assert flaky.calls == 1
+
+
+def test_the_named_id_form_is_the_one_the_mcp_tool_makes():
+    """An id the tool makes is stored under; one the tool would refuse is not."""
+    import re  # noqa: PLC0415
+    import uuid  # noqa: PLC0415
+
+    tool = Path(__file__).resolve().parents[1] / "mcp_analytics" / "tools" / "ask_assistant.py"
+    source = tool.read_text(encoding="utf-8")
+    made = re.search(r'answer_id = f"mcp-\{int\(now\)\}-\{uuid\.uuid4\(\)\.hex\}"', source)
+    assert made, "ask_meeting_assistant no longer makes its answer ids as this test expects"
+    pattern = re.compile(re.search(r'ANSWER_ID = re\.compile\(r"([^"]+)"\)', source).group(1))
+    for candidate in (f"mcp-1794240852-{uuid.uuid4().hex}", "mcp-1794240852-ab12", NAMED_ID + "0"):
+        assert bool(pattern.match(candidate)) == bool(
+            orchestrator.ANSWER_SEGMENT_ID.match(candidate)
+        ), candidate

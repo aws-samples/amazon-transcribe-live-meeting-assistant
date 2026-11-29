@@ -884,6 +884,16 @@ def process_event(session: Any, message: Dict[str, Any], monkeypatch) -> None:
             sentiment_analysis_args={},
         )
     )
+    # As the handler does once the batch is processed.
+    cep.queue_pending_live_runs()
+
+
+@pytest.fixture(autouse=True)
+def no_pending_live_runs():
+    """No test sees the runs another queued and did not invoke."""
+    cep.PENDING_LIVE_RUNS.clear()
+    yield
+    cep.PENDING_LIVE_RUNS.clear()
 
 
 def test_a_first_start_event_counts_one_meeting_started(schema, emitted, monkeypatch):
@@ -2997,6 +3007,121 @@ def test_a_follow_up_made_twice_for_the_same_moment_is_one(
     cep.queue_follow_up(GUIDANCE_ARN, "call-1", 90.0)
 
 
+class GateTable:
+    """DynamoDB: the meetings' shared gate rows, with update_item's conditions."""
+
+    def __init__(self) -> None:
+        self.rows: Dict[Any, Dict[str, Any]] = {}
+        self.fail: Any = None
+
+    def update_item(self, **kwargs: Any) -> Dict[str, Any]:
+        if self.fail:
+            raise self.fail
+        from botocore.exceptions import ClientError  # noqa: PLC0415
+
+        key = (kwargs["Key"]["PK"]["S"], kwargs["Key"]["SK"]["S"])
+        row = self.rows.setdefault(key, {})
+        values = {k: float(v["N"]) for k, v in kwargs["ExpressionAttributeValues"].items()}
+        condition = kwargs.get("ConditionExpression")
+        held = {
+            None: True,
+            "attribute_not_exists(QueuedAt)": "QueuedAt" not in row,
+            "QueuedAt = :queued": row.get("QueuedAt") == values.get(":queued"),
+            "attribute_not_exists(FollowUpAt)": "FollowUpAt" not in row,
+            "FollowUpAt = :was": row.get("FollowUpAt") == values.get(":was"),
+        }[condition]
+        if not held:
+            raise ClientError({"Error": {"Code": "ConditionalCheckFailedException"}}, "UpdateItem")
+        update = kwargs["UpdateExpression"]
+        if "ADD Seen" in update:
+            row["Seen"] = row.get("Seen", 0) + 1
+            row["ExpiresAfter"] = values[":ttl"]
+        if "QueuedAt = :now" in update:
+            row["QueuedAt"] = values[":now"]
+            row.pop("FollowUpAt", None)
+        if "FollowUpAt = :at" in update:
+            row["FollowUpAt"] = values[":at"]
+        return {"Attributes": {k: {"N": repr(v)} for k, v in row.items()}}
+
+
+@pytest.fixture
+def gate_table(monkeypatch) -> GateTable:
+    table = GateTable()
+    monkeypatch.setattr(cep, "LIVE_PASS_GATE_TABLE_NAME", "stack-EventSourcingTable")
+    monkeypatch.setattr(cep, "gate_client", lambda: table)
+    return table
+
+
+def test_segments_processed_in_different_environments_queue_the_first_run_together(
+    schema, emitted, guidance_hook, follow_ups, gate_table, monkeypatch
+):
+    """The shared gate row counts every environment's segments: two here, then one there."""
+    now = {"t": 1000.0}
+    monkeypatch.setattr(cep.time, "time", lambda: now["t"])
+    process_event(_guided(schema), _segment(10.0), monkeypatch)
+    # Another environment: its own gate has seen nothing of the meeting.
+    monkeypatch.setattr(cep, "GUIDANCE_RUN_QUEUED", {})
+    now["t"] = 1020.0
+    process_event(_guided(schema), _segment(20.0), monkeypatch)
+    assert _guidance_runs(guidance_hook) == [{"CallId": "call-1", "Trigger": "auto"}]
+    assert _follow_ups(follow_ups, GUIDANCE_ARN) == [{"CallId": "call-1", "Trigger": "pause"}]
+    row = gate_table.rows[("gd#call-1", "gate")]
+    assert row["Seen"] == 2 and row["QueuedAt"] == 1020.0
+    # Two days on: the segment's own expiry, the transcript's, is later.
+    assert row["ExpiresAfter"] == 1020 + cep.LIVE_PASS_GATE_TTL_SECONDS
+    assert "FollowUpAt" not in row
+
+
+def test_a_run_is_invoked_once_the_batch_that_made_up_the_number_is_stored(
+    schema, emitted, guidance_hook, follow_ups, monkeypatch
+):
+    """The run reads the table: it is invoked after the batch's segments are written."""
+    monkeypatch.setattr(cep, "live_guidance_min_segments", lambda: 1)
+    for end in (10.0, 20.0):
+        run(
+            cep.execute_process_event_api_mutation(
+                message=_segment(end),
+                appsync_session=_guided(schema),
+                agent_assist_args={},
+                sentiment_analysis_args={},
+            )
+        )
+        monkeypatch.setattr(cep, "GUIDANCE_RUN_QUEUED", {})
+    assert _guidance_runs(guidance_hook) == []
+    # One run for the meeting, however many of the batch's segments queued it.
+    assert cep.queue_pending_live_runs() == 1
+    assert _guidance_runs(guidance_hook) == [{"CallId": "call-1", "Trigger": "auto"}]
+    assert cep.queue_pending_live_runs() == 0
+
+
+def test_a_run_another_environment_queued_first_is_not_queued_again(
+    schema, emitted, guidance_hook, follow_ups, gate_table, monkeypatch
+):
+    monkeypatch.setattr(cep.time, "time", lambda: 1000.0)
+    gate_table.rows[("gd#call-1", "gate")] = {"Seen": 1, "QueuedAt": 900.0, "FollowUpAt": 1090.0}
+    original = gate_table.update_item
+
+    def raced(**kwargs: Any) -> Dict[str, Any]:
+        answer = original(**kwargs)
+        if "ADD Seen" in kwargs["UpdateExpression"]:
+            gate_table.rows[("gd#call-1", "gate")]["QueuedAt"] = 999.0
+        return answer
+
+    monkeypatch.setattr(gate_table, "update_item", raced)
+    process_event(_guided(schema), _segment(10.0), monkeypatch)
+    assert _guidance_runs(guidance_hook) == []
+
+
+def test_a_gate_row_that_cannot_be_written_gates_in_this_environment(
+    schema, emitted, guidance_hook, follow_ups, gate_table, monkeypatch
+):
+    gate_table.fail = RuntimeError("throttled")
+    for end in (10.0, 20.0):
+        process_event(_guided(schema), _segment(end), monkeypatch)
+    assert _guidance_runs(guidance_hook) == [{"CallId": "call-1", "Trigger": "auto"}]
+    assert emitted.counts.get(metric_names.TRANSCRIPT_SEGMENTS_WRITTEN) == 2
+
+
 @pytest.mark.parametrize("enabled", [False, None])
 def test_with_guidance_off_no_run_is_queued(schema, emitted, guidance_hook, monkeypatch, enabled):
     process_event(_guided(schema, enabled), _segment(10.0), monkeypatch)
@@ -3112,6 +3237,21 @@ def test_a_meeting_with_whiteboards_on_queues_a_run_at_most_every_interval(
     assert all(i["InvocationType"] == "Event" for i in whiteboards_hook.invocations)
     assert _follow_ups(follow_ups, WHITEBOARDS_ARN) == [{"CallId": "call-1", "Trigger": "pause"}]
     assert whiteboards_hook.needed["playbook"] is False
+
+
+def test_whiteboard_runs_are_gated_on_their_own_row(
+    schema, emitted, whiteboards_hook, follow_ups, gate_table, monkeypatch
+):
+    monkeypatch.setattr(cep.time, "time", lambda: 1000.0)
+    process_event(_with_whiteboards(schema), _segment(10.0), monkeypatch)
+    assert _whiteboard_runs(whiteboards_hook) == [{"CallId": "call-1", "Trigger": "auto"}]
+    assert list(gate_table.rows) == [("wb#call-1", "gate")]
+
+
+def test_a_gate_row_never_outlives_the_transcript_it_counts(gate_table, monkeypatch):
+    monkeypatch.setattr(cep.time, "time", lambda: 1000.0)
+    cep.shared_live_run_gate("gd#", "call-1", 90.0, 10, expires=5000)
+    assert gate_table.rows[("gd#call-1", "gate")]["ExpiresAfter"] == 5000
 
 
 def test_a_playbook_meeting_s_whiteboards_need_its_early_segments(

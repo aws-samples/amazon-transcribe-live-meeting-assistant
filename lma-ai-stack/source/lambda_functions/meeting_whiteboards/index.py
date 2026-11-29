@@ -122,6 +122,8 @@ LIVE = LivePass(
     sort_key="updater",
     lease_seconds=LEASE_SECONDS,
     name="whiteboards",
+    # The meeting's gate row, which the call event processor counts on.
+    gate=True,
 )
 # Every model call is billed to its meeting. Inert when METERING_TABLE_NAME is unset.
 METERING = MeteringWriter(source="meeting-whiteboards", client=DYNAMODB)
@@ -1392,7 +1394,7 @@ def _update(  # pylint: disable=too-many-arguments,too-many-locals
     fresh = live_pass.new_segments(segments, last_marker, shown)
     needed = segments_needed(meeting, settings, state, trigger)
     if len(fresh) < needed:
-        LIVE.release(call_id, lease, ran=False, now=now)
+        LIVE.release(call_id, lease, ran=False, now=now, unread=len(fresh))
         return {"ran": False, "reason": f"{len(fresh)} new transcript segments"}
     boards = read_boards(call_id)
     # The default whiteboard once per meeting: a meeting whose people have

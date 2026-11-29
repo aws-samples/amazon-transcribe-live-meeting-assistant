@@ -111,7 +111,7 @@ class TestMCPToolsList(unittest.TestCase):
             "update_meeting_whiteboard",
         ):
             self.assertIn(name, tool_names)
-        self.assertEqual(len(tool_names), 36)
+        self.assertEqual(len(tool_names), 37)
         for removed in ("get_live_transcript", "unshare_meeting"):
             self.assertNotIn(removed, tool_names)
 

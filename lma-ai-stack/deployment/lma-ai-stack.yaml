@@ -2793,7 +2793,9 @@ Resources:
           # this parameter's.
           TRANSCRIPTION_RECORD_EXPIRATION_IN_DAYS: !Ref TranscriptionExpirationInDays
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
-      Timeout: 60
+      # Longer than the meeting assistant's own 300 seconds, which it waits
+      # for, so a slow answer is still added to the meeting's conversation.
+      Timeout: 330
       MemorySize: 128
       Handler: lambda_function.handler
       Layers:
@@ -3340,6 +3342,9 @@ Resources:
           # Their follow-ups after a pause: one-time schedules in this group.
           FOLLOW_UP_SCHEDULE_GROUP: !GetAtt LambdaResolversStack.Outputs.LivePassFollowUpScheduleGroupName
           FOLLOW_UP_SCHEDULER_ROLE_ARN: !GetAtt LambdaResolversStack.Outputs.LivePassFollowUpSchedulerRoleArn
+          # Where each meeting's runs are gated, so every execution environment
+          # counts the same segments: a row in each pass's own partition.
+          LIVE_PASS_GATE_TABLE_NAME: !Ref EventSourcingTable
           # Reads the text of each key frame once it is stored.
           KEYFRAME_TEXT_EXTRACTOR_ARN: !GetAtt KeyframeTextExtractorFunction.Arn
           # Gives each stored chat attachment its title and summary.
