@@ -78,8 +78,7 @@ describe('renderSummaryEmailHtml', () => {
     ['[Ana](mailto:ana@example.com)', 'Ana (ana@example.com)'],
     ['[ana@example.com](mailto:ana@example.com)', 'ana@example.com'],
     ['[https://example.com/a](https://example.com/a)', 'https://example.com/a'],
-    ['<https://example.com/c>', 'https://example.com/c'],
-  ])('writes the address of the link in %j after its label', (markdown, text) => {
+    ['<https://example.com/c>', 'https://example.com/c'],  ])('writes the address of the link in %j after its label', (markdown, text) => {
     const doc = parse(render({ note: '', attachments: [], sections: [{ title: 'SUMMARY', markdown }] }));
     expect(doc.querySelector('main, body').textContent).toContain(text);
     const paragraph = doc.querySelector('a').closest('p, li, div');

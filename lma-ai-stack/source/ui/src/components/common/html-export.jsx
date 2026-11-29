@@ -158,6 +158,7 @@ const componentsFor = (thumbnails, { showAddresses = false } = {}) => {
         <a href={safe} target="_blank" rel="noopener noreferrer">
           {children}
         </a>
+        {/* Styled inline as well, for mail apps that drop the <style> element. */}
         {address && (
           <span className="link-address" style={{ color: '#5f6b7a' }}>
             {' '}

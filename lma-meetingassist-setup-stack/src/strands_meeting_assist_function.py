@@ -2260,7 +2260,8 @@ def create_whiteboard_tools(call_id: str, user_email: str, message_id: str = Non
                 "mermaid"}. A Markdown panel is at most 8000 characters; a diagram panel at
                 most 6000 characters of Mermaid starting with flowchart, graph,
                 sequenceDiagram, timeline, mindmap or gantt, with no %%{ directives, click,
-                link or callback lines, HTML, @{ metadata blocks or url(.
+                link or callback lines, HTML, @{ metadata blocks, actor properties lines
+                or url(.
             keep_updated: false to keep the panels exactly as written; otherwise the
                 template's panels are kept current by the assistant's automatic updates when
                 those are on.

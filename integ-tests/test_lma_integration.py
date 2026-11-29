@@ -359,8 +359,9 @@ def test_the_assistant_reads_chat_attachments_up_to_the_meetings_cap(client: LMA
     **Meeting Assistant › Chat attachment reads per meeting** can be, and asks
     the assistant for the codeword: the answer does not hold it and the count is
     unchanged. Then sets the count to 0 and asks again: the answer holds the
-    codeword and the count is 1, which the meeting assistant function's role
-    wrote. Two assistant answers on the Meeting assistant model. Self-cleaning.
+    codeword and the meeting assistant function's role has counted the read (at least
+    1: the model may call the tool more than once). Two assistant answers on
+    the Meeting assistant model. Self-cleaning.
     """
     from assistant_profile_probe import invoke_assistant
     from meeting_chat_probe import ChatProbe, wait_for
