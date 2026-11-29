@@ -12,8 +12,12 @@ later record of the meetings that share it until its retries run out.
 The test stores a meeting, deletes it, and puts its END and recording link on
 the stream. It then puts the START of a second meeting with the first one's
 partition key, which Kinesis and the event source mapping deliver in order on
-the same shard and in the same concurrent batch, behind the deleted meeting's
-records, and measures how long the second meeting takes to be stored. No
+the same shard and in the same one of its concurrent batches, behind the
+deleted meeting's records. The START is put a moment after them so that it
+reaches a later batch than theirs (likely, not guaranteed: a START processed in
+the same batch is never held up, and the test then passes whatever the
+processor does), and the test measures how long the second meeting takes to be
+stored. No
 Cognito user and no model call of its own (the END may queue a summary for the
 deleted meeting, which finds nothing to store). Self-cleaning.
 
