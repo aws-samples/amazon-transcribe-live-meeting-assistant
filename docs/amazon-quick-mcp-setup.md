@@ -165,11 +165,29 @@ Cognito as the identity provider:
 |---|---|
 | `MCPServerEndpoint` | OAuth-protected MCP server URL (BedrockAgentCore Gateway) |
 | `MCPServerClientId` | OAuth Client ID |
-| `MCPServerClientSecret` | OAuth Client Secret (sensitive — store securely) |
+| `MCPServerClientSecretCommand` | The AWS CLI command that prints the OAuth Client Secret (see below) |
+| `MCPServerUserPoolId` | The Cognito user pool the client belongs to |
 | `MCPServerTokenURL` | Cognito OAuth token endpoint |
 | `MCPServerAuthorizationURL` | Cognito OAuth authorization endpoint |
 
 > These outputs only appear when the stack was deployed with `EnableMCP=true`.
+
+5. Read the OAuth Client Secret from Amazon Cognito. It is not a stack output, so
+   only someone allowed to describe the user pool's app clients
+   (`cognito-idp:DescribeUserPoolClient`) can read it. Either:
+   - run the command in `MCPServerClientSecretCommand` with the AWS CLI, which
+     prints the secret:
+     ```bash
+     aws cognito-idp describe-user-pool-client --region <region> \
+       --user-pool-id <MCPServerUserPoolId> --client-id <MCPServerClientId> \
+       --query UserPoolClient.ClientSecret --output text
+     ```
+   - or, in the **Amazon Cognito** console, open the user pool named by
+     `MCPServerUserPoolId`, choose **App clients**, open the app client whose
+     **Client ID** is `MCPServerClientId`, and choose **Show client secret**.
+
+   Treat the secret as sensitive: paste it into Quick Suite and do not store it
+   anywhere else.
 
 Also copy `MCPServerApiKeyEndpoint` while you are on this tab. That is the
 per-user API key endpoint, and it is the route to use if tool calls through
@@ -212,7 +230,7 @@ per-user API key endpoint, and it is the route to use if tool calls through
    > LMA's Cognito does not support Dynamic Client Registration (DCR).
 3. Enter:
    - **Client ID**: `MCPServerClientId`
-   - **Client Secret**: `MCPServerClientSecret`
+   - **Client Secret**: the secret from Step 1, item 5
    - **Token URL**: `MCPServerTokenURL`
    - **Auth URL**: `MCPServerAuthorizationURL`
    - **Redirect URL**: use Quick Suite's callback URL (provided by Quick Suite)
@@ -621,8 +639,8 @@ headers.
 
 ## Security Best Practices
 
-- **Protect secrets** — never commit `MCPServerClientSecret` or LMA API keys
-  to version control
+- **Protect secrets** — never commit the MCP app client's secret or LMA API
+  keys to version control
 - **HTTPS only** — both OAuth and MCP transport must be HTTPS
 - **Rotate** — periodically rotate Cognito client secrets and API keys
 - **Limit scope** — keep OAuth scopes at `openid email profile` (LMA default)

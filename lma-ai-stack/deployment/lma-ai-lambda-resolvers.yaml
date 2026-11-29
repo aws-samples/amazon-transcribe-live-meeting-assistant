@@ -1325,9 +1325,12 @@ Resources:
             Principal:
               Service: !Sub "scheduler.${AWS::URLSuffix}"
             Action: sts:AssumeRole
+            # Assumed only for the schedules in this stack's follow-up group:
+            # EventBridge Scheduler names the schedule group as aws:SourceArn.
             Condition:
               StringEquals:
                 aws:SourceAccount: !Ref AWS::AccountId
+                aws:SourceArn: !GetAtt LivePassFollowUpScheduleGroup.Arn
       PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
       Policies:
         - PolicyName: !Sub ${AIStackName}-LivePassFollowUps
