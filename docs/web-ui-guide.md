@@ -750,7 +750,7 @@ panel; see [Meeting Notifications](meeting-notifications.md#on-the-meeting-page)
 Where the deployment does not have the meeting assistant enabled, the Live
 panel shows the status line and the guidance without the chat. On a
 Participant's page the panel is the meeting assistant's chat alone, titled
-**Meeting assistant**, with no guidance, status line or quick actions, and only
+**Assistant** as its header button is, with no guidance, status line or quick actions, and only
 where the meeting assistant is enabled. In the embeddable components, a
 `call-details` embed and a `vp-details` embed whose `show` includes `chat` start
 with the panel open; see [Embeddable Components](embeddable-components.md).
