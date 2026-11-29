@@ -147,7 +147,7 @@ Two buttons add a piece of text to a whiteboard without retyping it:
   [Live panel](web-ui-guide.md#guidance-in-the-live-panel).
 
 Each opens **Add to whiteboard**: choose one of the meeting's whiteboards (the
-one you last looked at on the Whiteboards tab or added to in this meeting is
+one you last chose on the Whiteboards tab or added to in this meeting is
 chosen first, otherwise the most recent) or **New whiteboard…**, then one of its Markdown
 panels (its **Pinned answers** panel for an answer, or **From guidance** for a
 guidance card, is chosen first, and a new panel takes that title) or **New

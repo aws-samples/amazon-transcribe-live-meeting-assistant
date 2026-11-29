@@ -224,6 +224,8 @@ const useMeetingWhiteboards = (callId, { client: injected } = {}) => {
     error,
     reload: load,
     reloadBoard,
+    // A whiteboard read again elsewhere (after a conflict), kept as the page's copy when it is newer.
+    remember: merge,
     create,
     update,
     remove,

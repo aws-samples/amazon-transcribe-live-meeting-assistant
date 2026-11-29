@@ -74,6 +74,7 @@ const stateWith = (overrides = {}) => ({
   update: vi.fn().mockResolvedValue({ error: null, conflict: false }),
   remove: vi.fn().mockResolvedValue({ error: null, conflict: false }),
   reloadBoard: vi.fn().mockResolvedValue(null),
+  remember: vi.fn(),
   readVersion: vi.fn(),
   listVersions: vi.fn().mockResolvedValue({ items: [], nextToken: null }),
   setAssistantEnabled: vi.fn().mockResolvedValue(null),
@@ -218,6 +219,14 @@ describe('WhiteboardsTab', () => {
     expect(state.readVersion).toHaveBeenCalledWith('wb1');
     expect(conflict.textContent).toContain('Saved a moment before');
     expect(state.update).toHaveBeenCalledTimes(1);
+    // The copy read again is the page's now, and a re-apply starts from it.
+    expect(state.remember).toHaveBeenCalledWith(expect.objectContaining({ Version: 5 }));
+    state.update.mockResolvedValue({ error: null, conflict: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Reload and re-apply mine' }));
+    await waitFor(() => expect(state.update).toHaveBeenCalledTimes(2));
+    const [sent, change] = state.update.mock.calls[1];
+    expect(sent.Version).toBe(5);
+    expect(change.Panels.find((p) => p.PanelId === 'notes').Content).toBe('Mine');
   });
 
   it('offers no changes to someone who cannot change the meeting', () => {

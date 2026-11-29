@@ -4,7 +4,7 @@
  * See the LICENSE file in the project root for full license information.
  */
 /* eslint-disable react/prop-types */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Badge,
@@ -200,6 +200,7 @@ const WhiteboardView = ({ board, readOnly, whiteboards, onAskAboutPanel = undefi
   const [dialog, setDialog] = useState(null);
   const [error, setError] = useState(null);
   const [conflict, setConflict] = useState(false);
+  const latestRead = useRef(null);
   const panels = board.Panels || [];
   const assistantOn = board.AssistantUpdates !== false;
 
@@ -221,7 +222,9 @@ const WhiteboardView = ({ board, readOnly, whiteboards, onAskAboutPanel = undefi
   // this panel is never written over without asking: `changedPanel` is
   // returned instead, for the editor to show.
   const savePanel = async (panelId, change, { opened } = {}) => {
-    let current = whiteboards.items.find((b) => b.WhiteboardId === board.WhiteboardId) || board;
+    const held = whiteboards.items.find((b) => b.WhiteboardId === board.WhiteboardId) || board;
+    // The newest copy: the page's, or one this editor read again after a conflict.
+    let current = latestRead.current && latestRead.current.Version > held.Version ? latestRead.current : held;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const now = (current.Panels || []).find((p) => p.PanelId === panelId);
       if (!now) return { error: 'This panel was removed while you were editing it.' };
@@ -238,6 +241,9 @@ const WhiteboardView = ({ board, readOnly, whiteboards, onAskAboutPanel = undefi
       // eslint-disable-next-line no-await-in-loop
       const fresh = await whiteboards.readVersion(board.WhiteboardId);
       if (!fresh) return { error: 'This whiteboard no longer exists.' };
+      // Kept, so the page shows it at once, and the next save starts from it.
+      latestRead.current = fresh;
+      whiteboards.remember?.(fresh);
       current = fresh;
     }
     return { error: 'Someone kept changing this whiteboard. Try saving again in a moment.' };

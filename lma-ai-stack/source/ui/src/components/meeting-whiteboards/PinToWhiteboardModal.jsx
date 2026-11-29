@@ -44,7 +44,7 @@ const defaultPanel = (board, title) => {
  * holds; when somebody changed the whiteboard meanwhile, it is read again and
  * the text added to the newer version. `onDone(board, panelTitle)` is called
  * once it is stored. It offers first `defaultWhiteboardId` (the whiteboard the
- * viewer last looked at or added to in this meeting) when the meeting still
+ * viewer last chose or added to in this meeting) when the meeting still
  * has it, and otherwise its newest whiteboard.
  */
 const PinToWhiteboardModal = ({
