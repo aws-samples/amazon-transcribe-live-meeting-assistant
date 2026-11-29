@@ -1866,7 +1866,8 @@ def guidance_status(call_id: str, identity: Optional[Mapping[str, Any]] = None) 
     Whether it is available for the deployment and on for the meeting, the
     checks it runs and where they come from (the meeting's playbook, or the
     default checks), when a run last read the meeting and how many have, and
-    how many new segments a run needs. Read only: two reads, no model call.
+    how many new segments a run needs. Read only: the meeting and its state row
+    (the settings come from the configuration cache), no model call.
     For the people who see the meeting's guidance, as the digest is.
     """
     caller = caller_of(identity)

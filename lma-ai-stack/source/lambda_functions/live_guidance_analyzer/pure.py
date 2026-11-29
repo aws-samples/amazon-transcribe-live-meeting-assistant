@@ -777,7 +777,7 @@ no slack; 0.6 or less when you are inferring a risk nobody pointed to."""
 
 
 def checks_block(settings: Settings) -> str:
-    """The run's ``<guidance_checks>``: the types the meeting runs, what each looks for, how sure."""
+    """The run's ``<guidance_checks>``: the types it runs, what each looks for, how sure."""
     types = settings.run_types
     if settings.checks_from == "playbook":
         source = "This meeting runs a playbook that asks only for these guidance types"
@@ -785,8 +785,8 @@ def checks_block(settings: Settings) -> str:
         source = "This meeting has no playbook, so it runs the default checks, these guidance types"
     if not types:
         return (
-            "<guidance_checks>\nThis meeting runs a playbook that asks for no guidance items: report "
-            "none. Report checklist progress as usual.\n</guidance_checks>"
+            "<guidance_checks>\nThis meeting runs a playbook that asks for no guidance "
+            "items: report none. Report checklist progress as usual.\n</guidance_checks>"
         )
     lines = "\n".join(f"- {t}: {CHECK_DEFINITIONS[t]}" for t in types)
     return (
@@ -1093,7 +1093,9 @@ def parse_analysis(  # pylint: disable=too-many-locals
         if candidate is None:
             analysis.drop(reason, _entry_confidence(entry))
             if reason == DROP_BELOW_THRESHOLD:
+                # Only a known type reaches the threshold check (DROP_UNKNOWN_TYPE first).
                 type_ = str(entry.get("type"))
+                type_ = type_ if type_ in RUN_TYPES else "other"
                 analysis.below_types[type_] = analysis.below_types.get(type_, 0) + 1
             continue
         analysis.candidates.append(candidate)

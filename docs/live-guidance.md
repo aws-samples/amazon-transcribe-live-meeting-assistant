@@ -198,7 +198,7 @@ live guidance is available and on, `ChecksFrom` `playbook` or `default`, the
 `Checks`, `LastRunAt` and `RunCount`, and the run settings), answered by the
 live guidance function to an Admin, the meeting's owner and the users it is
 shared with. It reads it again every 45 seconds while the meeting is in
-progress with live guidance on; each read is two database reads and no model
+progress with live guidance on; each read is two database reads (the meeting and its guidance state, with the settings read from the configuration cache) and no model
 call.
 
 Dismissing an item, or muting guidance (from the **⋮** menu of the Live

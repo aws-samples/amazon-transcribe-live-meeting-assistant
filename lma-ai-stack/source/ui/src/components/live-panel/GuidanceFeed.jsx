@@ -183,14 +183,15 @@ GuidanceCard.propTypes = {
   client: PropTypes.func.isRequired,
 };
 
-/** How long ago an ISO time was, as m:ss ("0:45"), or '' when it cannot be read. */
+/** How long ago an ISO time was, as m:ss ("0:45") or h:mm:ss, or '' when it cannot be read. */
 export const sinceText = (iso, now) => {
   const then = Date.parse(iso || '');
   if (Number.isNaN(then)) return '';
   const seconds = Math.max(0, Math.round((now - then) / 1000));
   const minutes = Math.floor(seconds / 60);
-  if (minutes >= 60) return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:00`;
-  return `${minutes}:${String(seconds % 60).padStart(2, '0')}`;
+  const secs = String(seconds % 60).padStart(2, '0');
+  if (minutes >= 60) return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${secs}`;
+  return `${minutes}:${secs}`;
 };
 
 /**

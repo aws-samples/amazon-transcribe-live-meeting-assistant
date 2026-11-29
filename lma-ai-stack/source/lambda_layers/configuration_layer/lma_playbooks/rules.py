@@ -451,8 +451,9 @@ def effective_guidance_settings(
     """The live guidance settings a meeting runs with, and the types it may publish.
 
     Without a playbook (or one with no guidance part), the deployment's settings
-    and None: every type, as before. With one, only the checks it names; its
-    assertiveness's confidence threshold in place of the deployment's; its item rate but never
+    and None: the meeting runs DEFAULT_GUIDANCE_CHECKS. With one, only the checks it
+    names; its assertiveness's confidence threshold in place of the deployment's; its
+    item rate but never
     more than the deployment's; and a research check only where the
     deployment's own switch for it is on. The digest, made on request, is
     always allowed.
@@ -472,7 +473,8 @@ def effective_guidance_settings(
             checks.remove(check)
             out[switch] = False
     if not checks:
-        # Every check it names is off in this deployment: as without a guidance part.
+        # Every check it names is off in this deployment: as without a guidance part,
+        # the default checks.
         return dict(settings), None
     threshold = ASSERTIVENESS.get(str(guidance.get("Assertiveness") or ""))
     if threshold is not None:

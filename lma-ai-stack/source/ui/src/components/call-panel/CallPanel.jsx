@@ -2809,15 +2809,15 @@ export const CallPanel = ({
     ownerCallId,
     `${item.recordingStatusLabel || ''}|${(item.callSummaryText || '').length}|${item.callSummaryState || ''}`,
   );
-  // While the meeting is in progress the estimate grows with each run of live
-  // guidance and the whiteboards' assistant: read again every two minutes
-  // while the Live panel shows it.
   // Live guidance's status for the Live panel's feed and the Live tab: the
   // checks it runs and when it last read the meeting (docs/live-guidance.md).
   const guidanceStatus = useGuidanceStatus(ownerCallId, {
     active: isLive && item.guidanceEnabled === true,
     refreshKey: `${item.guidanceEnabled === true}|${playbook?.SkillId || ''}`,
   });
+  // While the meeting is in progress the estimate grows with each run of live
+  // guidance and the whiteboards' assistant: read again every two minutes
+  // while the Live panel shows it.
   const refreshCost = cost.refresh;
   useEffect(() => {
     if (!isLive || !ownerCallId || !assistant.open) return undefined;
