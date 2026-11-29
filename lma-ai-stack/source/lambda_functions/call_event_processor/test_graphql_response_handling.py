@@ -884,6 +884,16 @@ def process_event(session: Any, message: Dict[str, Any], monkeypatch) -> None:
             sentiment_analysis_args={},
         )
     )
+    # As the handler does once the batch is processed.
+    cep.queue_pending_live_runs()
+
+
+@pytest.fixture(autouse=True)
+def no_pending_live_runs():
+    """No test sees the runs another queued and did not invoke."""
+    cep.PENDING_LIVE_RUNS.clear()
+    yield
+    cep.PENDING_LIVE_RUNS.clear()
 
 
 def test_a_first_start_event_counts_one_meeting_started(schema, emitted, monkeypatch):
@@ -3060,6 +3070,28 @@ def test_segments_processed_in_different_environments_queue_the_first_run_togeth
     # Two days on: the segment's own expiry, the transcript's, is later.
     assert row["ExpiresAfter"] == 1020 + cep.LIVE_PASS_GATE_TTL_SECONDS
     assert "FollowUpAt" not in row
+
+
+def test_a_run_is_invoked_once_the_batch_that_made_up_the_number_is_stored(
+    schema, emitted, guidance_hook, follow_ups, monkeypatch
+):
+    """The run reads the table: it is invoked after the batch's segments are written."""
+    monkeypatch.setattr(cep, "live_guidance_min_segments", lambda: 1)
+    for end in (10.0, 20.0):
+        run(
+            cep.execute_process_event_api_mutation(
+                message=_segment(end),
+                appsync_session=_guided(schema),
+                agent_assist_args={},
+                sentiment_analysis_args={},
+            )
+        )
+        monkeypatch.setattr(cep, "GUIDANCE_RUN_QUEUED", {})
+    assert _guidance_runs(guidance_hook) == []
+    # One run for the meeting, however many of the batch's segments queued it.
+    assert cep.queue_pending_live_runs() == 1
+    assert _guidance_runs(guidance_hook) == [{"CallId": "call-1", "Trigger": "auto"}]
+    assert cep.queue_pending_live_runs() == 0
 
 
 def test_a_run_another_environment_queued_first_is_not_queued_again(

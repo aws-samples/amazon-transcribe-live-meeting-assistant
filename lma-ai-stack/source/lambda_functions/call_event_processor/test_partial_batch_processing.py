@@ -258,5 +258,30 @@ def test_an_empty_batch_reports_no_failures() -> None:
     assert invoke({"Records": []}) == {"batchItemFailures": []}
 
 
+def test_the_runs_a_batch_queued_are_invoked_after_all_its_records_are_processed() -> None:
+    """A live run reads the stored segments, so it waits for the whole batch."""
+    order: List[str] = []
+
+    async def mutation(*, message, **_kwargs):
+        order.append(f"processed {message.get('CallId')}")
+        return {"ok": True}
+
+    context = mock.MagicMock()
+    context.function_name = "CallEventProcessor"
+    context.invoked_function_arn = (
+        "arn:aws:lambda:us-east-1:123456789012:function:CallEventProcessor"
+    )
+    with (
+        mock.patch.object(lambda_function, "APPSYNC_CLIENT", _FakeAppsyncClient()),
+        mock.patch.object(lambda_function, "execute_process_event_api_mutation", mutation),
+        mock.patch.object(
+            lambda_function, "queue_pending_live_runs", lambda: order.append("runs queued")
+        ),
+    ):
+        lambda_function.handler(kinesis_event(["100", "200"]), context)
+    assert order[-1] == "runs queued" and order.count("runs queued") == 1
+    assert sorted(order[:-1]) == ["processed call-100", "processed call-200"]
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))

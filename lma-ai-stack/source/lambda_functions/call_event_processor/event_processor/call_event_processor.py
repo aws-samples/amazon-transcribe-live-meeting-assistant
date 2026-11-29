@@ -171,6 +171,11 @@ GUIDANCE_GATE_PREFIX = "gd#"
 WHITEBOARD_GATE_PREFIX = "wb#"
 #: How long a gate row outlives the meeting's last finished speech segment.
 LIVE_PASS_GATE_TTL_SECONDS = 2 * 24 * 60 * 60
+#: The runs queued while a batch is processed, invoked once its segments are
+#: stored (queue_pending_live_runs): a run invoked as soon as the segment that
+#: makes up the number is counted reads the table before that segment, and the
+#: others processed with it, are in it, finds too few, and makes no model call.
+PENDING_LIVE_RUNS: List[Tuple[Callable[[str], None], str]] = []
 # Reads the text of each key frame, once, after it is stored. See
 # keyframe_text_extractor.
 KEYFRAME_TEXT_EXTRACTOR_ARN = getenv("KEYFRAME_TEXT_EXTRACTOR_ARN", "")
@@ -458,10 +463,23 @@ def queue_live_pass(  # pylint: disable=too-many-arguments
     if not shared:
         decision = live_run_gate(call_id, time.monotonic(), interval, min_segments, gates)
     if decision == QUEUE_RUN:
-        queue_run(call_id)
+        PENDING_LIVE_RUNS.append((queue_run, call_id))
     elif decision == QUEUE_FOLLOW_UP:
         queue_follow_up(function_arn, call_id, interval)
     return decision
+
+
+def queue_pending_live_runs() -> int:
+    """Invoke the runs queue_live_pass queued for the batch just processed; how many.
+
+    Called once the batch's segments are stored. Each pass's run for a meeting
+    is invoked once. Never raises: each queue function logs its own failure.
+    """
+    pending = list(dict.fromkeys(PENDING_LIVE_RUNS))
+    PENDING_LIVE_RUNS.clear()
+    for queue_run, call_id in pending:
+        queue_run(call_id)
+    return len(pending)
 
 
 def queue_guidance_run(call_id: str, trigger: str = "auto") -> None:
