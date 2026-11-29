@@ -146,6 +146,10 @@
       "type": "boolean",
       "default": false
     },
+    "chatAttachmentReadsPerMeeting": {
+      "type": "integer",
+      "default": 20
+    },
     "toolSelection": {
       "type": "object",
       "default": {

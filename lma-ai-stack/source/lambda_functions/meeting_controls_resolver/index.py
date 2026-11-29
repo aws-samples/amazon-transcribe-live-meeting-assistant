@@ -823,9 +823,11 @@ def delete_metering_records(callid):
     They hold the usage behind the meeting's cost estimate and would otherwise
     outlive a deleted meeting until their TTL. Item by item with DeleteItem,
     which this function is already granted: a meeting has tens of these, not
-    thousands.
+    thousands. The meeting assistant's count of the meeting's chat attachment
+    reads (PK ``atr#<CallId>``, one item) goes with them.
     """
-    return _delete_partition(f"mtr#{callid}", "metering record", callid)
+    deleted = _delete_partition(f"mtr#{callid}", "metering record", callid)
+    return deleted + _delete_partition(f"atr#{callid}", "chat attachment read count", callid)
 
 
 def delete_meeting_notifications(callid):

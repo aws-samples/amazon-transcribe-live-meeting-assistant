@@ -63,7 +63,7 @@ https://crm.example.com,https://portal.example.org:8443
 
 - An origin is `https://`, a lowercase host name or IP address, and an optional port. It has no path
   and no trailing slash: the browser compares the embedding page's origin, never its path.
-- Separate origins with commas and no spaces. The whole value may be up to 600 characters, which keeps
+- Separate origins with commas and no spaces. The whole value may be up to 560 characters, which keeps
   the policy within CloudFront's limit on the length of the header.
 - A host may start with `*.` to match every subdomain of the rest of the host:
   `https://*.intranet.example.com` matches `https://app.intranet.example.com` but not

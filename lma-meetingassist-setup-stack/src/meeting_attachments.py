@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 import urllib.error
 import urllib.request
 from typing import Any, Callable, Dict, List, Mapping, Optional
@@ -123,8 +124,36 @@ def _clock(seconds: Any) -> str:
     return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes:02d}:{secs:02d}"
 
 
+#: What a delimiter character in quoted participant content is written as.
+_QUOTED_DELIMITERS = {"<": "\u2039", ">": "\u203a"}
+
+
+def quoted(text: str) -> str:
+    """``text`` with every character that reads as ``<`` or ``>`` written as ``‹`` or ``›``.
+
+    A character is replaced when its compatibility form (NFKC) holds either
+    sign, so the fullwidth and small forms are too; everything else is kept as
+    it is. The content of a quoted block can then hold no tag, its own closing
+    tag included, in any spelling. (fetch_transcript writes the ASCII ``<`` and
+    ``>`` of a meeting chat message as ``‹`` and ``›`` too, without the
+    compatibility forms.)
+    """
+    out = []
+    for character in text:
+        if character in _QUOTED_DELIMITERS:
+            out.append(_QUOTED_DELIMITERS[character])
+            continue
+        if ord(character) > 127:
+            folded = unicodedata.normalize("NFKC", character)
+            if "<" in folded or ">" in folded:
+                out.append("\u2039" if "<" in folded else "\u203a")
+                continue
+        out.append(character)
+    return "".join(out)
+
+
 def _one_line(text: Any) -> str:
-    return " ".join(str(text).split()) if isinstance(text, str) else ""
+    return quoted(" ".join(str(text).split())) if isinstance(text, str) else ""
 
 
 def describe(attachment: Mapping[str, Any]) -> str:
@@ -230,6 +259,117 @@ TOO_MANY_READS = (
     f"At most {MAX_READS_PER_ANSWER} chat attachments can be read for one answer, and that many "
     "have been. Answer from what has been read, and from the titles and summaries of the rest."
 )
+
+
+#: The shipped "Chat attachment reads per meeting" (Meeting Assistant section),
+#: and the most an Admin can set.
+DEFAULT_READS_PER_MEETING = 20
+MAX_READS_PER_MEETING = 200
+
+#: The meeting's count of attachment contents given to the assistant: one item
+#: of its own, under a partition only this count uses, so the meeting assistant's
+#: role may update that partition and no other. It expires with the meeting record
+#: and is deleted with the meeting (meeting_controls_resolver).
+COUNTER_PK_PREFIX = "atr#"
+COUNTER_SK = "chat-attachment-reads"
+READS_ATTRIBUTE = "ReadCount"
+
+#: Where an Admin sets the cap, as the tool's answers name it.
+_READS_SETTING = "Meeting Assistant > Chat attachment reads per meeting"
+
+
+def reads_per_meeting(value: Any) -> int:
+    """The setting's value as a cap: an integer from 0 to MAX_READS_PER_MEETING."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return DEFAULT_READS_PER_MEETING
+    return max(0, min(MAX_READS_PER_MEETING, int(value)))
+
+
+def meeting_reads_used_up(cap: int) -> str:
+    """What the tool answers once the meeting's reads are used up (or none are allowed)."""
+    if cap <= 0:
+        return (
+            f"Reading the content of chat attachments is turned off ({_READS_SETTING}). Answer "
+            "from the titles and summaries get_chat_attachments lists, and say so."
+        )
+    return (
+        f"Chat attachments have been read {cap} times in this meeting, the most the "
+        f"configuration allows ({_READS_SETTING}). Answer from what has been read and from the "
+        "titles and summaries get_chat_attachments lists, and say that no more attachments can "
+        "be read in this meeting."
+    )
+
+
+def counter_key(call_id: str) -> Dict[str, Dict[str, str]]:
+    """The key of the meeting's read count."""
+    return {"PK": {"S": f"{COUNTER_PK_PREFIX}{call_id}"}, "SK": {"S": COUNTER_SK}}
+
+
+def reserve_meeting_read(
+    client: Any, table: str, call_id: str, cap: int, expires_after: Optional[int] = None
+) -> Optional[int]:
+    """Count one read against the meeting's cap: the reads counted so far, this one
+    included, or None when the cap is reached.
+
+    One conditional ADD on the meeting's count, so answers running at the same
+    time in one meeting cannot pass the cap between them. ``expires_after`` (epoch
+    seconds) is set on the count's first write. Other errors are raised.
+    """
+    if cap <= 0:
+        return None
+    update = "ADD #reads :one SET #call = :call"
+    values: Dict[str, Dict[str, str]] = {
+        ":one": {"N": "1"},
+        ":cap": {"N": str(cap)},
+        ":call": {"S": call_id},
+    }
+    names = {"#reads": READS_ATTRIBUTE, "#call": "CallId"}
+    if expires_after:
+        update += ", #ttl = if_not_exists(#ttl, :ttl)"
+        values[":ttl"] = {"N": str(int(expires_after))}
+        names["#ttl"] = "ExpiresAfter"
+    try:
+        response = client.update_item(
+            TableName=table,
+            Key=counter_key(call_id),
+            UpdateExpression=update,
+            ConditionExpression="attribute_not_exists(#reads) OR #reads < :cap",
+            ExpressionAttributeNames=names,
+            ExpressionAttributeValues=values,
+            ReturnValues="UPDATED_NEW",
+        )
+    except client.exceptions.ConditionalCheckFailedException:
+        return None
+    return int(response["Attributes"][READS_ATTRIBUTE]["N"])
+
+
+def release_meeting_read(client: Any, table: str, call_id: str) -> None:
+    """Give back a read reserve_meeting_read counted whose content was not given."""
+    try:
+        client.update_item(
+            TableName=table,
+            Key=counter_key(call_id),
+            UpdateExpression="ADD #reads :minus",
+            ConditionExpression="#reads > :zero",
+            ExpressionAttributeNames={"#reads": READS_ATTRIBUTE},
+            ExpressionAttributeValues={":minus": {"N": "-1"}, ":zero": {"N": "0"}},
+            ReturnValues="NONE",
+        )
+    except Exception as error:  # pylint: disable=broad-except
+        logger.warning(
+            "A chat attachment read was not given back to the meeting's count: %s",
+            error_code(error),
+        )
+
+
+def error_code(error: BaseException) -> str:
+    """An AWS error's code (``AccessDeniedException``, ...), or the exception's type."""
+    response = getattr(error, "response", None)
+    if isinstance(response, dict):
+        code = (response.get("Error") or {}).get("Code")
+        if code:
+            return str(code)
+    return type(error).__name__
 
 
 class ContentGone(Exception):
@@ -394,14 +534,17 @@ def content_result(
         }
     else:
         text = body.decode("utf-8", errors="replace")
-        header += " Its text is between the attachment_content tags."
+        header += (
+            " Its text is between the attachment_content tags, with each < and > in it written"
+            " as \u2039 and \u203a."
+        )
         if len(text) > MAX_TEXT_CHARS:
             text = text[:MAX_TEXT_CHARS]
             header += (
                 f" Only its first {MAX_TEXT_CHARS:,} characters are given: say that the answer "
                 "comes from the start of the file."
             )
-        block = {"text": f"<attachment_content>\n{text}\n</attachment_content>"}
+        block = {"text": f"<attachment_content>\n{quoted(text)}\n</attachment_content>"}
     return {"status": "success", "content": [{"text": header}, block]}
 
 

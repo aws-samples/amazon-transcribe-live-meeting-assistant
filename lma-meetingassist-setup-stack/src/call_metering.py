@@ -142,6 +142,11 @@ def _retention_days() -> Optional[float]:
         return None
 
 
+def retention_days() -> Optional[float]:
+    """Days an item written now for the meeting is kept (see _retention_days), or None."""
+    return _retention_days()
+
+
 _client = None
 
 

@@ -2260,7 +2260,8 @@ def create_whiteboard_tools(call_id: str, user_email: str, message_id: str = Non
                 "mermaid"}. A Markdown panel is at most 8000 characters; a diagram panel at
                 most 6000 characters of Mermaid starting with flowchart, graph,
                 sequenceDiagram, timeline, mindmap or gantt, with no %%{ directives, click,
-                link or callback lines, HTML or url(.
+                link or callback lines, HTML, @{ metadata blocks, actor properties lines
+                or url(.
             keep_updated: false to keep the panels exactly as written; otherwise the
                 template's panels are kept current by the assistant's automatic updates when
                 those are on.
@@ -2366,6 +2367,22 @@ def create_chat_attachments_tool(call_id: str, message_id: str = None):
     return get_chat_attachments
 
 
+_counter_client = None
+
+
+def counter_client():
+    """A low-level DynamoDB client for the read count, made once.
+
+    Not ``dynamodb.meta.client``: the resource's client serializes plain Python
+    values in Key and ExpressionAttributeValues itself, so the typed values
+    meeting_attachments passes would be sent as maps.
+    """
+    global _counter_client  # pylint: disable=global-statement
+    if _counter_client is None:
+        _counter_client = boto3.client('dynamodb')
+    return _counter_client
+
+
 def create_read_chat_attachment_tool(call_id: str, model_id: str, message_id: str = None):
     """Factory for the tool that gives the agent one chat attachment's content.
 
@@ -2378,9 +2395,16 @@ def create_read_chat_attachment_tool(call_id: str, model_id: str, message_id: st
     does not, a text file goes as text and anything else is described by its
     title and summary. The content is billed as the answer's input tokens, which
     the answer's own metering record counts.
+
+    Reads are capped per answer (meeting_attachments.MAX_READS_PER_ANSWER) and
+    per meeting, across every answer and requester (Meeting Assistant > Chat
+    attachment reads per meeting), counted in the meeting table
+    (METERING_TABLE_NAME) under the meeting's own atr# partition, the only one this
+    function's role may update. Without that table only the per-answer cap applies.
     """
     from strands import tool
 
+    counter_table = os.environ.get(call_metering.TABLE_ENV_VAR, '')
     accepts_files = meeting_frames.model_accepts_images(model_id)
     # Document names must differ across the request's messages (Converse).
     reads = itertools.count(1)
@@ -2412,23 +2436,48 @@ def create_read_chat_attachment_tool(call_id: str, model_id: str, message_id: st
             return refused, 'not found' if attachment is None else 'not read'
         if read_count[0] >= meeting_attachments.MAX_READS_PER_ANSWER:
             return {'status': 'success', 'content': [{'text': meeting_attachments.TOO_MANY_READS}]}, 'read limit'
-        content_type = attachment.get('ContentType')
-        try:
-            body = meeting_attachments.download(
-                attachment.get('DownloadUrl'), meeting_attachments.size_limit(content_type)
+        # The meeting's own cap, across every answer, counted before the content
+        # is fetched and given back if it is not given.
+        # A deployment of this stack without the meeting table has the per-answer
+        # cap only.
+        counted = None
+        if counter_table:
+            cap = meeting_attachments.reads_per_meeting(read_setting(
+                'meeting_assist', 'chatAttachmentReadsPerMeeting',
+                default=meeting_attachments.DEFAULT_READS_PER_MEETING,
+            ))
+            days = call_metering.retention_days()
+            counted = meeting_attachments.reserve_meeting_read(
+                counter_client(), counter_table, call_id, cap,
+                expires_after=int(time.time() + days * 86400) if days and days > 0 else None,
             )
-        except meeting_attachments.ContentGone as gone:
-            # 404, or 403 for a missing object read without list permission;
-            # a 403 can also be a permission of the signing role, hence the status.
-            return meeting_attachments.gone_result(attachment), f'content not found (HTTP {gone.status})'
-        if body is None:
-            return meeting_attachments.too_large_result(attachment), 'too large'
-        result = meeting_attachments.content_result(
-            attachment, body, accepts_files=accepts_files,
-            name=meeting_attachments.document_name(valid_id, next(reads)),
-        )
+            if counted is None:
+                text = meeting_attachments.meeting_reads_used_up(cap)
+                return {'status': 'success', 'content': [{'text': text}]}, f'meeting read limit ({cap})'
+        given = False
+        try:
+            content_type = attachment.get('ContentType')
+            try:
+                body = meeting_attachments.download(
+                    attachment.get('DownloadUrl'), meeting_attachments.size_limit(content_type)
+                )
+            except meeting_attachments.ContentGone as gone:
+                # 404, or 403 for a missing object read without list permission;
+                # a 403 can also be a permission of the signing role, hence the status.
+                return meeting_attachments.gone_result(attachment), f'content not found (HTTP {gone.status})'
+            if body is None:
+                return meeting_attachments.too_large_result(attachment), 'too large'
+            result = meeting_attachments.content_result(
+                attachment, body, accepts_files=accepts_files,
+                name=meeting_attachments.document_name(valid_id, next(reads)),
+            )
+            given = True
+        finally:
+            if counted is not None and not given:
+                meeting_attachments.release_meeting_read(counter_client(), counter_table, call_id)
         read_count[0] += 1  # only content actually given counts
-        return result, f'{len(body)} bytes'
+        meeting_reads = f', meeting read {counted}' if counted is not None else ''
+        return result, f'{len(body)} bytes{meeting_reads}'
 
     @tool
     def read_chat_attachment(attachment_id: str) -> dict:
@@ -2457,7 +2506,11 @@ def create_read_chat_attachment_tool(call_id: str, model_id: str, message_id: st
         try:
             result, outcome = read(attachment_id)
         except Exception as e:
-            logger.error(f"Error reading a chat attachment of {call_id}: {type(e).__name__}")
+            # The error's type and code only: never the attachment or its link.
+            logger.error(
+                f"Error reading a chat attachment of {call_id}: {type(e).__name__} "
+                f"({meeting_attachments.error_code(e)})"
+            )
             result = {'status': 'error', 'content': [{'text': "The chat attachment could not be read just now."}]}
             outcome = 'error'
             success = False

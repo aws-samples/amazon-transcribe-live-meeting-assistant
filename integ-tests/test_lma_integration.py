@@ -351,6 +351,78 @@ def test_the_assistant_answers_from_a_chat_attachments_content_in_its_own_meetin
         other.cleanup()
 
 
+def test_the_assistant_reads_chat_attachments_up_to_the_meetings_cap(client: LMAClient) -> None:
+    """The meeting's count of chat attachment reads caps what the assistant reads.
+
+    Stores a Markdown file with a codeword as a Virtual Participant does (no AI
+    title or summary), sets the meeting's read count (atr#<CallId>) to 200, the most
+    **Meeting Assistant › Chat attachment reads per meeting** can be, and asks
+    the assistant for the codeword: the answer does not hold it and the count is
+    unchanged. Then sets the count to 0 and asks again: the answer holds the
+    codeword and the meeting assistant function's role has counted the read (at least
+    1: the model may call the tool more than once). Two assistant answers on
+    the Meeting assistant model. Self-cleaning.
+    """
+    from assistant_profile_probe import invoke_assistant
+    from meeting_chat_probe import ChatProbe, wait_for
+
+    codeword = f"HERON-{int(time.time()) % 100000:05d}"
+    body = f"# Supplier notes\n\n- The supplier codeword is {codeword}\n".encode("utf-8")
+    question = (
+        "A Markdown file was shared in this meeting's chat. Read its content and tell me the "
+        "supplier codeword it gives, exactly as written."
+    )
+    probe = ChatProbe.for_stack(client.stack_name, region=client.region)
+    ddb = probe.session.client("dynamodb")
+    key = {"PK": {"S": f"atr#{probe.call_id}"}, "SK": {"S": "chat-attachment-reads"}}
+
+    def set_reads(count: int) -> None:
+        ddb.update_item(
+            TableName=probe.table,
+            Key=key,
+            UpdateExpression="SET #count = :n",
+            ExpressionAttributeNames={"#count": "ReadCount"},
+            ExpressionAttributeValues={":n": {"N": str(count)}},
+        )
+
+    def reads() -> int:
+        item = ddb.get_item(TableName=probe.table, Key=key, ConsistentRead=True).get("Item") or {}
+        return int(item.get("ReadCount", {}).get("N", "0"))
+
+    try:
+        probe.send_start()
+        assert wait_for(probe.meeting, 90), f"no meeting record for {probe.call_id} within 90s"
+        probe.send_chat_segment()
+        assert wait_for(probe.stored_segment, 60), "the chat segment was not stored within 60s"
+        probe.send_attachment(body=body, summarize=False)
+        stored = wait_for(probe.attachment_item, 60)
+        assert stored and stored["Status"] == "STORED", f"the attachment of {probe.call_id} was not stored"
+
+        set_reads(200)
+        capped = invoke_assistant(probe.session, client.stack_name, question, call_id=probe.call_id)
+        assert not capped["function_error"], capped
+        assert codeword not in capped["message"], (
+            f"the attachment was read past the meeting's cap: {capped['message']!r}"
+        )
+        assert reads() == 200, "a read past the cap changed the meeting's count"
+
+        set_reads(0)
+        answer = invoke_assistant(probe.session, client.stack_name, question, call_id=probe.call_id)
+        assert not answer["function_error"], answer
+        assert codeword in answer["message"], (
+            f"the answer did not use the attachment's content: {answer['message']!r}; check that "
+            "Meeting Assistant > Chat attachment reads per meeting is not 0 in the active profile, "
+            "and the assistant's log for 'Read chat attachment tool'"
+        )
+        assert reads() >= 1, (
+            "the read was not counted in the meeting's read count; check the meeting assistant role's "
+            "ChatAttachmentReadsPolicy and its log for 'Read chat attachment tool'"
+        )
+    finally:
+        ddb.delete_item(TableName=probe.table, Key=key)
+        probe.cleanup()
+
+
 # ────────────────────────────────────────────────────────────────────────────
 # 3c. WebSocket transcriber front door (Fastify 5 / @fastify/websocket 11 upgrade)
 # ────────────────────────────────────────────────────────────────────────────

@@ -220,7 +220,7 @@ Parameters:
   AllowedEmbedOrigins:
     Type: String
     Default: ""
-    MaxLength: 600
+    MaxLength: 560
     Description: >-
       Comma separated list of https:// origins (no spaces, no paths) whose pages may show the web UI
       and its embeddable components in an iframe, for example
@@ -13819,11 +13819,19 @@ Resources:
             #     from this distribution; 'unsafe-inline' is for the style
             #     elements and attributes that libraries add at run time
             #     (mermaid, KaTeX, jsPDF, html2canvas, cytoscape, React).
-            #   - img-src / media-src: pictures, recordings and video are read
-            #     from S3 presigned URLs on the deployment's regional endpoint,
-            #     virtual-hosted (<bucket>.s3.<region>.<suffix>) or path-style
-            #     (s3.<region>.<suffix>); data: and blob: cover locally built
-            #     images and object URLs. Recording links are signed by
+            #   - img-src names the recordings bucket (S3BucketName) and no other
+            #     bucket: every picture the app shows (key frames, chat attachment
+            #     previews, consent evidence) is in it, signed in the URL form its
+            #     resolver picks (path-style for a bucket name with a dot), so both
+            #     forms are named, the path-style one as s3.<region>.<suffix>/<bucket>/.
+            #     The bucket's name can be 63 characters long, which is why
+            #     AllowedEmbedOrigins is at most 560. data: and blob: cover
+            #     locally built images and object URLs.
+            #   - media-src: recordings and video are read from S3 presigned
+            #     URLs on the deployment's regional endpoint, virtual-hosted
+            #     (<bucket>.s3.<region>.<suffix>) or path-style
+            #     (s3.<region>.<suffix>); blob: covers object URLs. Recording
+            #     links are signed by
             #     participant_meeting_resolver (getMeetingRecordingLinks and
             #     getParticipantMeetingRecordings) on the regional endpoint,
             #     which media-src admits.
@@ -13866,7 +13874,7 @@ Resources:
             #     parameter's MaxLength keeps the whole value within
             #     CloudFront's limit on this header.
             ContentSecurityPolicy: !Sub
-              - "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.s3.${AWS::Region}.${AWS::URLSuffix} https://s3.${AWS::Region}.${AWS::URLSuffix}; media-src 'self' blob: https://*.s3.${AWS::Region}.${AWS::URLSuffix} https://s3.${AWS::Region}.${AWS::URLSuffix}; font-src 'self' data:; worker-src 'self' blob:; frame-src 'self'; connect-src 'self' https://${AppSyncApiEncrypted.GraphQLDns} wss://${AppSyncApiEncrypted.RealtimeDns} https://cognito-idp.${AWS::Region}.${AWS::URLSuffix} https://cognito-identity.${AWS::Region}.${AWS::URLSuffix} https://ssm.${AWS::Region}.${AWS::URLSuffix} https://sync-states.${AWS::Region}.${AWS::URLSuffix} https://translate.${AWS::Region}.${AWS::URLSuffix} https://*.s3.${AWS::Region}.${AWS::URLSuffix} https://s3.${AWS::Region}.${AWS::URLSuffix} https://registry.modelcontextprotocol.io wss://*.cloudfront.net wss://*.lambda-microvm.${AWS::Region}.on.aws; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'${EmbedAncestors}"
+              - "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://${S3BucketName}.s3.${AWS::Region}.${AWS::URLSuffix} https://s3.${AWS::Region}.${AWS::URLSuffix}/${S3BucketName}/; media-src 'self' blob: https://*.s3.${AWS::Region}.${AWS::URLSuffix} https://s3.${AWS::Region}.${AWS::URLSuffix}; font-src 'self' data:; worker-src 'self' blob:; frame-src 'self'; connect-src 'self' https://${AppSyncApiEncrypted.GraphQLDns} wss://${AppSyncApiEncrypted.RealtimeDns} https://cognito-idp.${AWS::Region}.${AWS::URLSuffix} https://cognito-identity.${AWS::Region}.${AWS::URLSuffix} https://ssm.${AWS::Region}.${AWS::URLSuffix} https://sync-states.${AWS::Region}.${AWS::URLSuffix} https://translate.${AWS::Region}.${AWS::URLSuffix} https://*.s3.${AWS::Region}.${AWS::URLSuffix} https://s3.${AWS::Region}.${AWS::URLSuffix} https://registry.modelcontextprotocol.io wss://*.cloudfront.net wss://*.lambda-microvm.${AWS::Region}.on.aws; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'${EmbedAncestors}"
               - EmbedAncestors: !If
                   - ShouldAllowEmbedOrigins
                   - !Join ["", [" ", !Join [" ", !Split [",", !Ref AllowedEmbedOrigins]]]]

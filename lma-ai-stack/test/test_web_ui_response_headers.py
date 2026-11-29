@@ -30,11 +30,16 @@ UI = ROOT / "lma-ai-stack" / "source" / "ui"
 MCP_INDEX = ROOT / "lma-ai-stack" / "source" / "lambda_functions" / "mcp_analytics" / "index.py"
 
 S3 = "https://*.s3.${AWS::Region}.${AWS::URLSuffix} https://s3.${AWS::Region}.${AWS::URLSuffix}"
+# The recordings bucket in both URL forms its pictures are signed in.
+RECORDINGS_BUCKET = (
+    "https://${S3BucketName}.s3.${AWS::Region}.${AWS::URLSuffix} "
+    "https://s3.${AWS::Region}.${AWS::URLSuffix}/${S3BucketName}/"
+)
 EXPECTED_CSP = {
     "default-src": "'self'",
     "script-src": "'self'",
     "style-src": "'self' 'unsafe-inline'",
-    "img-src": f"'self' data: blob: {S3}",
+    "img-src": f"'self' data: blob: {RECORDINGS_BUCKET}",
     "media-src": f"'self' blob: {S3}",
     "font-src": "'self' data:",
     "worker-src": "'self' blob:",
@@ -145,9 +150,11 @@ def headers_for(policy: dict, csp_sub: list, origins: str) -> dict[str, str]:
 
 
 def _render_long_deployment(csp: str) -> str:
-    """``csp`` for the longest Region name, a China URL suffix and AppSync hosts of the length AppSync generates."""
+    """``csp`` for the longest Region name, a China URL suffix, AppSync hosts of the length AppSync
+    generates and a recordings bucket name of the longest length S3 allows."""
     return (
-        csp.replace("${AWS::Region}", "ap-southeast-5")
+        csp.replace("${S3BucketName}", "b" * 63)
+        .replace("${AWS::Region}", "ap-southeast-5")
         .replace("${AWS::URLSuffix}", "amazonaws.com.cn")
         .replace("${AppSyncApiEncrypted.GraphQLDns}", f"{'a' * 26}.appsync-api.ap-southeast-5.amazonaws.com.cn")
         .replace("${AppSyncApiEncrypted.RealtimeDns}", f"{'a' * 26}.appsync-realtime-api.ap-southeast-5.amazonaws.com.cn")
@@ -186,6 +193,28 @@ def csp(csp_template) -> dict[str, str]:
 
 def test_content_security_policy_directives(csp) -> None:
     assert csp == EXPECTED_CSP
+
+
+def test_pictures_load_from_the_recordings_bucket_only(csp) -> None:
+    sources = csp["img-src"].split()
+    assert not [source for source in sources if "*" in source], "img-src names a wildcard host"
+    remote = [source for source in sources if source.startswith("https://")]
+    assert remote and all("${S3BucketName}" in source for source in remote), remote
+    # A path-style source must end in "/" to match the objects under the bucket.
+    assert all(source.endswith("/") for source in remote if source.startswith("https://s3.")), remote
+
+
+def test_every_picture_signer_signs_in_the_recordings_bucket(resources) -> None:
+    # The functions that sign the pictures the app shows: key frames, chat
+    # attachment previews and consent evidence.
+    signers = {
+        "VideoKeyframesResolverFunction",
+        "ChatAttachmentsResolverFunction",
+        "MeetingConsentResolverFunction",
+    }
+    for name in signers:
+        variables = resources[name]["Properties"]["Environment"]["Variables"]
+        assert variables["RECORDINGS_BUCKET"] == {"Ref": "S3BucketName"}, name
 
 
 def test_scripts_load_from_this_origin_only(csp) -> None:

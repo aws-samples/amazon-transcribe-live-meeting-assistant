@@ -527,6 +527,27 @@ Resources:
                       "dynamodb:LeadingKeys":
                         - "mtr#*"
           - !Ref AWS::NoValue
+        # The per-meeting count of chat attachment reads (read_chat_attachment):
+        # UpdateItem only, and only under the atr# partitions of the meeting
+        # table, which hold that count and nothing else.
+        - !If
+          - HasEventSourcingTable
+          - PolicyName: ChatAttachmentReadsPolicy
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action: "dynamodb:UpdateItem"
+                  Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${EventSourcingTableName}"
+                  Condition:
+                    ForAllValues:StringLike:
+                      "dynamodb:LeadingKeys":
+                        - "atr#*"
+                    StringEqualsIfExists:
+                      "dynamodb:ReturnValues":
+                        - "NONE"
+                        - "UPDATED_NEW"
+          - !Ref AWS::NoValue
 
   StrandsMeetingAssistFunction:
     Condition: ShouldDeployStrandsFunction

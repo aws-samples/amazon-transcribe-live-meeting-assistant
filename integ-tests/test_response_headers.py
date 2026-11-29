@@ -156,6 +156,56 @@ def test_connect_src_admits_the_regional_services_the_ui_calls(csp, ui_env, serv
     assert _allows(csp["connect-src"], url), f"connect-src does not admit {url}"
 
 
+def _allows_path(sources: list[str], url: str) -> bool:
+    """Whether a CSP source list admits ``url``, by scheme, host and path (a source path
+    that ends in "/" admits everything under it; any other admits that path only)."""
+    parsed = urllib.parse.urlsplit(url)
+    for source in sources:
+        if "://" not in source:
+            continue
+        scheme, rest = source.split("://", 1)
+        host, slash, path = rest.partition("/")
+        if scheme != parsed.scheme or not fnmatch.fnmatchcase(parsed.hostname or "", host):
+            continue
+        if not slash:
+            return True
+        wanted = "/" + path
+        if parsed.path == wanted or (wanted.endswith("/") and parsed.path.startswith(wanted)):
+            return True
+    return False
+
+
+@pytest.fixture(scope="module")
+def recordings_bucket(outputs) -> str:
+    bucket = outputs.get("RecordingsS3Bucket")
+    if not bucket:
+        pytest.fail("stack has no RecordingsS3Bucket output")
+    return bucket
+
+
+def test_img_src_admits_the_recordings_bucket(csp, ui_env, recordings_bucket) -> None:
+    region = ui_env["VITE_AWS_REGION"]
+    for url in (
+        f"https://{recordings_bucket}.s3.{region}.amazonaws.com/lma-video-keyframes/m/f.jpg",
+        f"https://s3.{region}.amazonaws.com/{recordings_bucket}/lma-chat-attachments/m/a.png",
+    ):
+        assert _allows_path(csp["img-src"], url), (
+            f"img-src does not admit {url}: key frames and attachment previews would not show"
+        )
+
+
+def test_img_src_refuses_other_buckets_and_hosts(csp, ui_env, recordings_bucket) -> None:
+    region = ui_env["VITE_AWS_REGION"]
+    other = f"{recordings_bucket}-other"
+    for url in (
+        f"https://{other}.s3.{region}.amazonaws.com/x.png",
+        f"https://s3.{region}.amazonaws.com/{other}/x.png",
+        f"https://s3.{region}.amazonaws.com/x.png",
+        "https://example.com/x.png",
+    ):
+        assert not _allows_path(csp["img-src"], url), f"img-src admits {url}"
+
+
 def test_connect_src_refuses_other_hosts(csp, ui_env) -> None:
     region = ui_env["VITE_AWS_REGION"]
     other = "eu-west-1" if region != "eu-west-1" else "us-east-1"

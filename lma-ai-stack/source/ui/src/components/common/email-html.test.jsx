@@ -70,4 +70,27 @@ describe('renderSummaryEmailHtml', () => {
     expect(doc.querySelector('p.note')).toBeNull();
     expect(doc.body.textContent).not.toContain('Attached:');
   });
+
+  it.each([
+    ['[the agenda](https://example.com/agenda)', 'the agenda (https://example.com/agenda)'],
+    ['[**Pay** here](https://pay.example.net/x?y=1)', 'Pay here (https://pay.example.net/x?y=1)'],
+    ['[https://example.com/a](https://example.org/b)', 'https://example.com/a (https://example.org/b)'],
+    ['[Ana](mailto:ana@example.com)', 'Ana (ana@example.com)'],
+    ['[ana@example.com](mailto:ana@example.com)', 'ana@example.com'],
+    ['[https://example.com/a](https://example.com/a)', 'https://example.com/a'],
+    ['<https://example.com/c>', 'https://example.com/c'],
+  ])('writes the address of the link in %j after its label', (markdown, text) => {
+    const doc = parse(render({ note: '', attachments: [], sections: [{ title: 'SUMMARY', markdown }] }));
+    expect(doc.querySelector('main, body').textContent).toContain(text);
+    const paragraph = doc.querySelector('a').closest('p, li, div');
+    expect(paragraph.textContent.trim()).toBe(text);
+  });
+
+  it('writes a link it does not keep as its text, with no address', () => {
+    const doc = parse(
+      render({ note: '', attachments: [], sections: [{ title: 'SUMMARY', markdown: '[x](javascript:alert(1))' }] }),
+    );
+    expect(doc.querySelector('a')).toBeNull();
+    expect(doc.body.textContent).not.toContain('javascript');
+  });
 });

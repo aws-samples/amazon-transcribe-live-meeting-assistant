@@ -55,10 +55,15 @@ A whiteboard is an ordered list of named **panels**. Each panel is one of:
 - **A diagram**, written in a subset of [Mermaid](https://mermaid.js.org/):
   a `flowchart` (or `graph`), `sequenceDiagram`, `timeline`, `mindmap` or
   `gantt` chart. A diagram may not hold Mermaid directives or front matter,
-  `click`, `link` or `callback` lines, HTML, or a style that fetches anything
-  (`url(` or `@import`); the server refuses one that does, and the page renders
-  diagrams in Mermaid's strict security mode. A diagram that cannot be drawn is
-  shown as its source.
+  `click`, `link` or `callback` lines, HTML, node or edge metadata blocks
+  (`A@{ … }`, which include Mermaid's picture and icon shapes), a sequence
+  diagram's actor `properties`, or a style that fetches anything (`url(` or
+  `@import`; a label may say those two, but no part of a diagram, labels
+  included, may hold `@{`), so a drawn diagram loads nothing from anywhere. The
+  server refuses a diagram that holds any of them, the page shows such a diagram
+  as its source without drawing it, and diagrams are drawn in Mermaid's strict security mode,
+  with pictures and links removed from the drawing. A diagram that cannot be
+  drawn is shown as its source.
 
 A whiteboard is made from a **template**, which gives it its first panels and
 tells the assistant what it is for and how to keep each panel (the shape of a

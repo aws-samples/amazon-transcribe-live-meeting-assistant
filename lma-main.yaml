@@ -405,7 +405,7 @@ Parameters:
   AllowedEmbedOrigins:
     Type: String
     Default: ""
-    MaxLength: 600
+    MaxLength: 560
     Description: >-
       Comma separated list of https:// origins (no spaces, no paths) whose pages may show the web UI
       and its embeddable components in an iframe, for example

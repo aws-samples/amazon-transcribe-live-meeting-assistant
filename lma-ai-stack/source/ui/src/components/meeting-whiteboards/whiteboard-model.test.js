@@ -128,6 +128,39 @@ describe('checks before sending', () => {
     expect(mermaidProblem('flowchart TD\n a-->b\n style a fill:url(https://example.com/x.svg)')).toMatch(/fetch/);
   });
 
+  // The same forms as test_rules.METADATA_FORMS.
+  it.each([
+    'flowchart TD\n  A@{ img: "https://example.com/a.png", label: "A" }',
+    'flowchart TD\n  A@{ shape: image, img: "https://example.com/a.png?q=1" }',
+    'flowchart TD\n  A@{ icon: "fa:user", form: "square" }',
+    'flowchart TD\n  A@{shape:rect}',
+    'flowchart TD\n  A @ { shape: rect }',
+    'flowchart TD\n  A@\t{ shape: rect }',
+    "graph LR\n  a --> b\n  b@{ img: 'https://example.com/b.png' }",
+    'flowchart LR\n  a e1@--> b\n  e1@{ animate: true }',
+    'flowchart LR\n  a --> b; c@{ img: x }',
+    'flowchart LR\n  a["x"]@{ img: "y" }',
+    'sequenceDiagram\n  participant Alice@{ "type": "boundary" }\n  Alice->>Bob: Hi',
+    'mindmap\n  root((Plan))\n    child@{ img: x }',
+    'timeline\n  2026 : a@{ img: x }',
+    'gantt\n  Task :t1, 2026-12-01, 1d\n  x@{ img: y }',
+    '%% a comment\nflowchart TD\n  A@{ img: x }',
+  ])('refuses the node and edge metadata block in %j', (text) => {
+    expect(mermaidProblem(text)).toMatch(/metadata/);
+  });
+
+  it.each([
+    'sequenceDiagram\n  Alice->>Bob: Hi\n  properties Alice: {"icon": "https://example.com/a.png"}',
+    'sequenceDiagram\n  Alice->>Bob: Hi; properties Alice: {"class": "x"}',
+    'sequenceDiagram\n  PROPERTIES Bob: {}',
+  ])('refuses the sequence diagram actor properties in %j', (text) => {
+    expect(mermaidProblem(text)).toMatch(/actor properties/);
+  });
+
+  it('lets a flowchart node be called properties', () => {
+    expect(mermaidProblem('flowchart TD\n  properties --> b')).toBeNull();
+  });
+
   it('lets a label name a URL or an import; only a style statement may not fetch one', () => {
     expect(mermaidProblem('flowchart LR\n  api["Orders URL (v2)"] --> imp["@import job"]')).toBeNull();
     expect(mermaidProblem('gantt\n  Update URL (staging) :t1, 2026-12-01, 2d')).toBeNull();

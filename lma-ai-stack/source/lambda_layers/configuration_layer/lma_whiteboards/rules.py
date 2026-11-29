@@ -66,6 +66,8 @@ ASSISTANT_LABEL = "LMA assistant"
 MERMAID_TYPES = ("flowchart", "graph", "sequenceDiagram", "timeline", "mindmap", "gantt")
 #: A label within a statement: quoted text, or a node's text in brackets.
 _LABEL = re.compile(r'"[^"]*"|\[[^\]]*\]|\([^)]*\)|\{[^}]*\}')
+#: A node, edge or actor metadata block, ``id@{ … }``, anywhere in a diagram.
+METADATA_BLOCK = re.compile(r"@\s*\{")
 #: The statements that carry CSS in the subset, by their first word, lowered.
 STYLE_STATEMENTS = ("style", "classdef", "linkstyle")
 
@@ -325,10 +327,14 @@ def check_mermaid(text: str) -> None:
 
     The subset: a diagram whose first line names one of MERMAID_TYPES, with no
     directives or front matter (which change how it is rendered), no click
-    handlers, callbacks or links (which make it interactive), no HTML tags, and
-    no style statement (``style``, ``classDef``, ``linkStyle``) that fetches
-    anything (``url(`` or ``@import``); a label may say either. The page renders
-    it in Mermaid's strict mode as well.
+    handlers, callbacks or links (which make it interactive), no HTML tags, no
+    node or edge metadata block (``A@{ shape: … }``, which is also how a node
+    names a picture or an icon to draw), no sequence diagram actor properties
+    (which name an actor's picture), and no style statement (``style``,
+    ``classDef``, ``linkStyle``) that fetches anything (``url(`` or
+    ``@import``); a label may say either of those two, but nowhere in a diagram,
+    labels included, may ``@`` be followed by ``{``. A drawn diagram therefore loads
+    nothing from anywhere. The page renders it in Mermaid's strict mode as well.
     """
     lines = [line.strip() for line in text.splitlines()]
     meaningful = [line for line in lines if line and not line.startswith("%%")]
@@ -351,6 +357,12 @@ def check_mermaid(text: str) -> None:
         word = statement.split(None, 1)[0].lower()
         if word in ("click", "callback", "link", "links", "href"):
             raise _invalid("A diagram may not hold click handlers, callbacks or links")
+    if METADATA_BLOCK.search(text):
+        raise _invalid("A diagram may not hold node or edge metadata blocks (@{ … })")
+    if first.split(None, 1)[0] == "sequenceDiagram" and any(
+        statement.split(None, 1)[0].lower() == "properties" for statement in statements
+    ):
+        raise _invalid("A diagram may not hold actor properties")
     if re.search(r"javascript\s*:", lowered) or re.search(r"<\s*/?\s*[a-z!]", lowered):
         raise _invalid("A diagram may not hold HTML")
     for statement in statements:
