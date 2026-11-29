@@ -46,7 +46,15 @@ export const appendChange = (board, { panelId, newTitle, text, keepWithAssistant
   const title = panelId === NEW_PANEL || !panelId ? (newTitle || '').trim() : target?.Title;
   if (!content || !title || !isGatheringTitle(title)) return null;
   if (target && target.Kind === 'mermaid') return null;
-  return { AppendToPanel: { Title: title, Content: content, KeepWithAssistant: Boolean(keepWithAssistant) } };
+  return {
+    AppendToPanel: {
+      Title: title,
+      Content: content,
+      KeepWithAssistant: Boolean(keepWithAssistant),
+      // The panel chosen, which two of the same title can need.
+      ...(target ? { PanelId: target.PanelId } : {}),
+    },
+  };
 };
 
 /** A short title from the first line of a text: no Markdown marks, at most `limit` characters. */

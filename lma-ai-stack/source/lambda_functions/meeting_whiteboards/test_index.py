@@ -1015,3 +1015,19 @@ def test_an_addition_by_someone_without_access_is_refused(table) -> None:
     board = create(Title="Notes")
     with refused("Unauthorized"):
         append(board, "Pinned answers", "x", user(OTHER))
+
+
+def test_an_addition_goes_to_the_panel_chosen_when_two_share_its_title(table) -> None:
+    board = create(
+        Title="Notes",
+        Panels=[
+            {"Title": "Pinned answers", "Content": "First"},
+            {"Title": "Pinned answers", "Content": "Second"},
+        ],
+    )
+    second = board["Panels"][1]["PanelId"]
+    result = append(board, "Pinned answers", "Mine", PanelId=second)
+    assert [p["Content"] for p in result["Panels"]] == ["First", "Second\n\nMine"]
+    # A panel that is gone: the first of that title.
+    result = append(result, "Pinned answers", "Again", PanelId="gone")
+    assert [p["Content"] for p in result["Panels"]] == ["First\n\nAgain", "Second\n\nMine"]

@@ -270,7 +270,12 @@ describe('adding to a gathering panel (Pinned answers, From guidance)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(whiteboards.update).toHaveBeenCalled());
     expect(whiteboards.update.mock.calls[0][1]).toEqual({
-      AppendToPanel: { Title: 'From guidance', Content: 'Nobody owns the quote.', KeepWithAssistant: true },
+      AppendToPanel: {
+        Title: 'From guidance',
+        Content: 'Nobody owns the quote.',
+        KeepWithAssistant: true,
+        PanelId: 'g',
+      },
     });
   });
 

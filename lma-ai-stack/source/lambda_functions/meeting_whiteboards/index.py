@@ -765,13 +765,19 @@ def _same_title(a: Any, b: Any) -> bool:
 
 
 def append_panels(
-    board: Mapping[str, Any], title: str, content: str, keep_with_assistant: bool
+    board: Mapping[str, Any],
+    title: str,
+    content: str,
+    keep_with_assistant: bool,
+    panel_id: str = "",
 ) -> List[Dict[str, Any]]:
     """The whole panel list of ``board`` with ``content`` added to the panel titled ``title``.
 
-    The first Markdown panel of that title (compared ignoring case and
-    spacing) gets the text at its end, after a blank line; without one, a new
-    panel of that title is added after the others. A panel kept by the
+    The Markdown panel ``panel_id`` (the one the sender chose) when the
+    whiteboard still has it, else the first Markdown panel of that title
+    (compared ignoring case and spacing), gets the text at its end, after a
+    blank line; without one, a new panel of that title is added after the
+    others. A panel kept by the
     assistant stays the assistant's when ``keep_with_assistant``; otherwise
     the changed panel becomes the sender's (rules.apply_change). The rules
     check the result as for any change: the panel count and the text limits.
@@ -786,8 +792,11 @@ def append_panels(
         for p in board.get("Panels") or []
     ]
     stored = {p.get("PanelId"): p for p in board.get("Panels") or []}
-    for panel in panels:
-        if panel["Kind"] == rules.KIND_MARKDOWN and _same_title(panel["Title"], title):
+    chosen = [p for p in panels if panel_id and p["PanelId"] == panel_id]
+    for panel in chosen + panels:
+        if panel["Kind"] == rules.KIND_MARKDOWN and (
+            panel in chosen or _same_title(panel["Title"], title)
+        ):
             existing = str(panel["Content"]).rstrip()
             panel["Content"] = f"{existing}\n\n{content}" if existing else content
             source = stored.get(panel["PanelId"], {}).get("Source")
@@ -797,8 +806,8 @@ def append_panels(
     return panels + [{"Title": title, "Kind": rules.KIND_MARKDOWN, "Content": content}]
 
 
-def _append_input(data: Mapping[str, Any]) -> Optional[Tuple[str, str, bool]]:
-    """An AppendToPanel change's panel title, text and choice; None when the change has none."""
+def _append_input(data: Mapping[str, Any]) -> Optional[Tuple[str, str, bool, str]]:
+    """An AppendToPanel change's panel title, text, choice and panel; None when it has none."""
     raw = data.get("AppendToPanel")
     if raw is None:
         return None
@@ -812,7 +821,7 @@ def _append_input(data: Mapping[str, Any]) -> Optional[Tuple[str, str, bool]]:
     content = str(raw.get("Content") or "").strip()
     if not title or not content:
         raise refuse("BadRequest", "AppendToPanel needs a Title and some Content")
-    return title, content, raw.get("KeepWithAssistant") is True
+    return title, content, raw.get("KeepWithAssistant") is True, str(raw.get("PanelId") or "")
 
 
 def update_whiteboard(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:

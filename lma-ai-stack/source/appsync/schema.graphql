@@ -3696,6 +3696,8 @@ input UpdateMeetingWhiteboardInput {
 input WhiteboardAppendInput {
 	Title: String!
 	Content: String!
+	# The panel the sender chose, preferred while the whiteboard has it.
+	PanelId: ID
 	# Keeps a panel the assistant keeps the assistant's (it may reword it).
 	KeepWithAssistant: Boolean
 }
