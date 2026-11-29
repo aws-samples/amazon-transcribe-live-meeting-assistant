@@ -489,6 +489,7 @@ const UserManagementPage = () => {
             username: namesTarget.username,
             displayName: namesTarget.displayName || '',
             shortNames: namesTarget.shortNames || [],
+            accountName: namesTarget.accountName || null,
             confirmOnly: true,
           },
         },

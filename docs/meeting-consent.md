@@ -1598,8 +1598,8 @@ consents, whatever their role; the names they add help others find them in the
 participant list's account search at once, and wait for an Admin to confirm
 them before they count in a match. An Admin sets names for any user in User
 Management, when creating the user or later with **Edit names**, and names an
-Admin saves are confirmed at once, as is the account's user pool `name` at that
-moment. **Confirm names** (one user selected, shown when some of their names
+Admin saves are confirmed at once, as is the account's user pool `name` when
+the account has no display name (when it is the display name shown). **Confirm names** (one user selected, shown when some of their names
 are not confirmed) confirms the user's names as the list shows them, and asks
 to refresh the list if the user changed them since (`setUserAccountNames` with
 `confirmOnly`); the **Names in

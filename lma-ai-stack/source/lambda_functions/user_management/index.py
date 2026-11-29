@@ -499,7 +499,7 @@ def create_user(event, args):
             names,
             _get_caller_identity(event)["username"],
             confirmed=True,
-            account_name=_attr(resp, "name"),
+            account_name=None if names[0] else _attr(resp, "name"),
         )
     except (ValidationError, ClientError, BotoCoreError) as exc:
         logger.warning("The new user's names could not be kept", exc_info=True)
@@ -513,11 +513,13 @@ def create_user(event, args):
 def set_user_account_names(event, args):
     """An Admin sets the display name and short names of any account.
 
-    The names, and the account's user pool ``name``, are then confirmed: they
-    count when attendees are matched to consent given in advance. With
-    ``confirmOnly`` (the User Management page's Confirm names), the names sent
-    are the ones the Admin saw, and are confirmed only while they are still the
-    ones kept; otherwise the Admin is asked to read them again.
+    The names are then confirmed: they count when attendees are matched to
+    consent given in advance; so is the account's user pool ``name`` when no
+    display name is kept, which is when it is shown as the display name. With
+    ``confirmOnly`` (the User Management page's Confirm names), the names and
+    ``accountName`` sent are the ones the Admin saw, and are confirmed only
+    while they are still the ones kept; otherwise the Admin is asked to read
+    them again.
     """
     caller = _get_caller_identity(event)
     payload = args.get("input") or {}
@@ -533,14 +535,26 @@ def set_user_account_names(event, args):
     if not email:
         raise ValidationError("This user has no email address, which the names are kept with")
     sub = _attr(resp, "sub") or ""
+    module = _names_module()
+    pooled = module.pool_name(_attr(resp, "name"))
+    confirm_only = payload.get("confirmOnly") is True
+    # The user pool name counts only as the display name shown, when there is no other.
+    if (
+        confirm_only
+        and not names[0]
+        and module.normalize_name(pooled)
+        != module.normalize_name(module.pool_name(payload.get("accountName")))
+    ):
+        raise ValidationError("The user's account name changed since it was read; read it again")
     profile = _save_names(
         email,
         sub,
         names,
         caller["username"],
         confirmed=True,
-        account_name=_attr(resp, "name"),
-        unchanged=payload.get("confirmOnly") is True,
+        # The user pool name is the display name shown only when there is no other.
+        account_name=None if names[0] else pooled,
+        unchanged=confirm_only,
     )
     logger.info("An Admin set and confirmed the names of %s", username)
     return _with_names(_format_cognito_user(resp), profile, sub)
@@ -695,19 +709,21 @@ def _erase_advance_consents(email, sub, erased_by):
     except (ImportError, ClientError, BotoCoreError) as exc:
         logger.warning("Could not erase a deleted user's consent records", exc_info=True)
         # At least what a deletion without erasure leaves: none still in force.
-        _withdraw_advance_consents(email, sub)
+        withdrawn = _withdraw_advance_consents(email, sub)
         done = f" ({deleted} were erased first)" if deleted else ""
+        left = "those left are withdrawn" if withdrawn else "those left could not be withdrawn"
         raise ValidationError(
-            f"The user was deleted, but their consent records could not all be erased{done}; "
-            "erase them on My consents › All consents (admin)"
+            f"The user was deleted, but their consent records could not all be erased{done} and "
+            f"{left}; erase them on My consents › All consents (admin)"
         ) from exc
     logger.info("Erased %d consent records of a deleted user", deleted)
     if answer.get("MoreRemain"):
         # Those left are at least withdrawn, as a deletion without erasure leaves them.
-        _withdraw_advance_consents(email, sub)
+        withdrawn = _withdraw_advance_consents(email, sub)
+        left = "they are withdrawn" if withdrawn else "they could not be withdrawn"
         raise ValidationError(
             f"The user was deleted and {deleted} of their consent records were erased, but more "
-            "remain; erase them on My consents › All consents (admin)"
+            f"remain and {left}; erase them on My consents › All consents (admin)"
         )
     return deleted
 

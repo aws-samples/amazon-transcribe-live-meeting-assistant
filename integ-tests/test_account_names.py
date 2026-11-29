@@ -298,7 +298,15 @@ def test_a_user_pool_name_is_set_by_an_admin_and_confirmed_with_the_names(deploy
         deployment,
         users["admin"],
         SET_USER_NAMES,
-        {"input": {"username": cy.username, "displayName": "", "shortNames": [], "confirmOnly": True}},
+        {
+            "input": {
+                "username": cy.username,
+                "displayName": "",
+                "shortNames": [],
+                "accountName": names["cy_pool"],
+                "confirmOnly": True,
+            }
+        },
     )
     assert "read them again" in _errors(stale), stale
     confirmed = _data(
@@ -311,6 +319,7 @@ def test_a_user_pool_name_is_set_by_an_admin_and_confirmed_with_the_names(deploy
                     "username": cy.username,
                     "displayName": "",
                     "shortNames": [names["shared"]],
+                    "accountName": names["cy_pool"],
                     "confirmOnly": True,
                 }
             },

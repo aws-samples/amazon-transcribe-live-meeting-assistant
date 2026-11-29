@@ -125,7 +125,13 @@ describe('User Management: confirming names', () => {
     fireEvent.click(screen.getByText('Confirm names', { selector: 'button *' }));
     await waitFor(() => expect(calls('mutation SetUserAccountNames')).toHaveLength(1));
     expect(calls('mutation SetUserAccountNames')[0].variables).toEqual({
-      input: { username: 'ana@example.com', displayName: 'Ana Silva', shortNames: ['Ana'], confirmOnly: true },
+      input: {
+        username: 'ana@example.com',
+        displayName: 'Ana Silva',
+        shortNames: ['Ana'],
+        accountName: null,
+        confirmOnly: true,
+      },
     });
     await waitFor(() => expect(document.body.textContent).toMatch(/are confirmed/));
   });

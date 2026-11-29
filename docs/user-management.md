@@ -122,11 +122,13 @@ list's account search at once, and count in a match once confirmed.
   after them, as **Not confirmed**.
 - **Create user** takes both, optionally; they are confirmed.
 - **Edit names**, with one user selected, changes them for any user; the names
-  saved, and the user pool's `name` attribute at that moment, are confirmed.
+  saved are confirmed, and so is the user pool's `name` attribute when no
+  display name is saved.
 - **Confirm names**, with one user selected who has names not confirmed yet,
   confirms their names as the list shows them, including the user pool's `name`
-  attribute; if the user changed them since the list was read, nothing is
-  confirmed and **Refresh** shows the new ones.
+  attribute when it is shown as the display name; if the names or that
+  attribute changed since the list was read, nothing is confirmed and
+  **Refresh** shows the new ones.
 - Each person also sets their own on **My consents › Your names in meetings**,
   whatever their role. A name they add or change waits for an Admin to confirm
   it; the names they keep unchanged stay confirmed.

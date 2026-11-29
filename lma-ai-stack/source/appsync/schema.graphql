@@ -688,8 +688,8 @@ type Mutation @aws_iam {
 	setUserRole(input: SetUserRoleInput!): User @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	deleteUser(input: DeleteUserInput!): DeleteUserOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	# Sets any user's display name and short names in meetings (Admin only). The
-	# names, and the account's user pool name, are then confirmed: they count when
-	# attendees are matched to consent given in advance.
+	# names are then confirmed: they count when attendees are matched to consent
+	# given in advance; so is the user pool name when no display name is kept.
 	setUserAccountNames(input: SetUserAccountNamesInput!): User @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	# Creates Participant accounts, and only Participant accounts, for people on
 	# a meeting's (or a Virtual Participant's) participant list who have no
@@ -3497,10 +3497,12 @@ input SetUserAccountNamesInput {
 	# Both replace the names kept before; with neither, they are removed.
 	displayName: String
 	shortNames: [String!]
-	# Confirm names: displayName and shortNames are the names the Admin saw, and
-	# are confirmed only if they are still the ones kept (otherwise an error asks
-	# to read them again); nothing is changed.
+	# Confirm names: displayName, shortNames and accountName are the names the
+	# Admin saw, and are confirmed only if they are still the ones kept (otherwise
+	# an error asks to read them again); nothing is changed.
 	confirmOnly: Boolean
+	# With confirmOnly: the user pool name the Admin saw (null for none).
+	accountName: String
 }
 
 # An account the participant list's search found: its display name (null when

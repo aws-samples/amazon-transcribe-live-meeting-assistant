@@ -8,8 +8,9 @@ What is pinned here:
 * an Admin sets any account's display name and short names, when creating it or
   later, and they are kept with that account's sub under its address; invalid
   names are refused before anything is created;
-* names an Admin sets, and the account's user pool name then, are confirmed
-  and count in a match; User Management lists each account's names no Admin
+* names an Admin sets are confirmed and count in a match, with the account's
+  user pool name when no display name hides it; Confirm names confirms only
+  what the Admin saw; User Management lists each account's names no Admin
   confirmed; a user pool name outside the rules for names is not used;
 * a new Participant account made from a meeting's list goes by the name the
   list gives it, confirmed only when an Admin made the account;
@@ -346,6 +347,38 @@ def test_names_an_admin_sets_are_confirmed_with_the_user_pool_name(aws) -> None:
     kept = profile(aws, "pat@example.com")
     assert [v["S"] for v in kept["ConfirmedNames"]["L"]] == ["pat"]
     assert kept["ConfirmedAccountName"]["S"] == "pat lee"
+
+
+def test_the_user_pool_name_is_not_confirmed_while_a_display_name_hides_it(aws) -> None:
+    aws.cognito.add("pat@example.com", name="Pat Lee")
+    index.handler(
+        event(
+            "setUserAccountNames",
+            {"input": {"username": "pat@example.com", "displayName": "Patricia Lee"}},
+        ),
+        None,
+    )
+    assert "ConfirmedAccountName" not in profile(aws, "pat@example.com")
+
+
+@pytest.mark.parametrize("seen", [None, "Pat Lee Old", "Someone Else"])
+def test_confirm_names_refuses_a_user_pool_name_changed_since_it_was_read(aws, seen) -> None:
+    aws.cognito.add("pat@example.com", name="Pat Lee")
+    arguments = {
+        "input": {
+            "username": "pat@example.com",
+            "displayName": "",
+            "shortNames": [],
+            "accountName": seen,
+            "confirmOnly": True,
+        }
+    }
+    with pytest.raises(Exception, match="read it again"):
+        index.handler(event("setUserAccountNames", arguments), None)
+    assert profile(aws, "pat@example.com") is None
+    arguments["input"]["accountName"] = "pat  LEE"
+    answer = index.handler(event("setUserAccountNames", arguments), None)
+    assert answer["unconfirmedNames"] == []
 
 
 def test_user_management_lists_the_names_no_admin_confirmed(aws) -> None:
