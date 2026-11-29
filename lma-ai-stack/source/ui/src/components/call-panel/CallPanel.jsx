@@ -2214,11 +2214,15 @@ export const CallPanel = ({
   const canChangeWhiteboards = !participantMode && !speakerNamesReadOnly && whiteboards.writable;
   const [assistantContext, setAssistantContext] = useState(null);
   const [pinRequest, setPinRequest] = useState(null);
+  // The whiteboard the viewer last looked at or added to in this meeting: the
+  // one Add to whiteboard offers first.
+  const [lastWhiteboardId, setLastWhiteboardId] = useState(null);
   const [whiteboardSelect, setWhiteboardSelect] = useState(null);
   const [whiteboardNotice, setWhiteboardNotice] = useState(null);
   useEffect(() => {
     setAssistantContext(null);
     setPinRequest(null);
+    setLastWhiteboardId(null);
     setWhiteboardSelect(null);
     setWhiteboardNotice(null);
   }, [item.callId]);
@@ -3130,6 +3134,7 @@ export const CallPanel = ({
               readOnly={speakerNamesReadOnly}
               assistantEnabled={typeof item.whiteboardsEnabled === 'boolean' ? item.whiteboardsEnabled : undefined}
               meetingEnded={item.recordingStatusLabel === DONE_STATUS}
+              onSelect={setLastWhiteboardId}
             />
           ),
           contentRenderStrategy: 'eager',
@@ -3292,9 +3297,11 @@ export const CallPanel = ({
             text={pinRequest.text}
             title={pinRequest.title}
             heading={pinRequest.heading}
+            defaultWhiteboardId={lastWhiteboardId}
             onDismiss={() => setPinRequest(null)}
             onDone={(board, panelTitle) => {
               setPinRequest(null);
+              if (board?.WhiteboardId) setLastWhiteboardId(board.WhiteboardId);
               const panel = (board?.Panels || []).find((p) => p.Title === panelTitle);
               setWhiteboardNotice({
                 text: `Added to "${board?.Title}"${panelTitle ? `, in the panel "${panelTitle}"` : ''}.`,

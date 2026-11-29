@@ -4,7 +4,7 @@
  * See the LICENSE file in the project root for full license information.
  */
 /* eslint-disable react/prop-types */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Badge,
@@ -200,6 +200,7 @@ const WhiteboardView = ({ board, readOnly, whiteboards, onAskAboutPanel = undefi
   const [dialog, setDialog] = useState(null);
   const [error, setError] = useState(null);
   const [conflict, setConflict] = useState(false);
+  const latestRead = useRef(null);
   const panels = board.Panels || [];
   const assistantOn = board.AssistantUpdates !== false;
 
@@ -213,6 +214,44 @@ const WhiteboardView = ({ board, readOnly, whiteboards, onAskAboutPanel = undefi
     const message = await whiteboards.reloadBoard(board.WhiteboardId);
     setError(message);
     setConflict(false);
+  };
+
+  // One panel's edit, made against the panel as it was when editing began
+  // (`opened`). A change to another panel meanwhile is kept: the edit is
+  // applied to the newest whiteboard, read again after a conflict. A change to
+  // this panel is never written over without asking: `changedPanel` is
+  // returned instead, for the editor to show.
+  const savePanel = async (panelId, change, { opened } = {}) => {
+    const held = whiteboards.items.find((b) => b.WhiteboardId === board.WhiteboardId) || board;
+    // The newest copy: the page's, or one this editor read again after a conflict.
+    let current = latestRead.current && latestRead.current.Version > held.Version ? latestRead.current : held;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const now = (current.Panels || []).find((p) => p.PanelId === panelId);
+      if (!now) return { error: 'This panel was removed while you were editing it.' };
+      if (opened && (now.Title !== opened.Title || (now.Content || '') !== (opened.Content || ''))) {
+        return { changedPanel: now };
+      }
+      // eslint-disable-next-line no-await-in-loop
+      const result = await whiteboards.update(current, { Panels: withPanelEdited(current.Panels, panelId, change) });
+      if (!result.conflict) {
+        setError(result.error);
+        setConflict(false);
+        return result;
+      }
+      let fresh;
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        fresh = await whiteboards.readVersion(board.WhiteboardId);
+      } catch (err) {
+        return { error: 'The panel could not be saved. Try again.' };
+      }
+      if (!fresh) return { error: 'This whiteboard no longer exists.' };
+      // Kept, so the page shows it at once, and the next save starts from it.
+      latestRead.current = fresh;
+      whiteboards.remember?.(fresh);
+      current = fresh;
+    }
+    return { error: 'Someone kept changing this whiteboard. Try saving again in a moment.' };
   };
 
   const onMenu = ({ detail }) => {
@@ -296,7 +335,7 @@ const WhiteboardView = ({ board, readOnly, whiteboards, onAskAboutPanel = undefi
                 isLast={index === panels.length - 1}
                 readOnly={readOnly}
                 assistantOn={assistantOn}
-                onSave={(change) => apply({ Panels: withPanelEdited(panels, panel.PanelId, change) })}
+                onSave={(change, options) => savePanel(panel.PanelId, change, options)}
                 onHandBack={() => apply({ Panels: withPanelHandedBack(panels, panel.PanelId) })}
                 onMove={(delta) => apply({ Panels: withPanelMoved(panels, panel.PanelId, delta) })}
                 onRemove={() => apply({ Panels: withPanelRemoved(panels, panel.PanelId) })}
@@ -404,6 +443,8 @@ const WhiteboardView = ({ board, readOnly, whiteboards, onAskAboutPanel = undefi
  * `assistantEnabled` is the meeting's switch as the page last read it; a change
  * made here is shown from the moment it is stored, and the page's copy is
  * followed again once it moves. `meetingEnded` says the meeting has ended.
+ * `onSelect` is told which whiteboard is shown, so the page can offer it first
+ * when something is added to a whiteboard.
  */
 const WhiteboardsTab = ({
   whiteboards,
@@ -412,6 +453,7 @@ const WhiteboardsTab = ({
   meetingEnded = false,
   selectRequest = null,
   onAskAboutPanel = undefined,
+  onSelect = undefined,
 }) => {
   const [selectedId, setSelectedId] = useState(null);
   // A whiteboard the page asked to show (a pinned answer, the assistant's
@@ -440,6 +482,10 @@ const WhiteboardsTab = ({
   const enabled = chosen ?? assistantEnabled ?? whiteboards.whiteboardsEnabled;
   const canChange = !readOnly && writable;
   const selected = items.find((b) => b.WhiteboardId === selectedId) || items[0] || null;
+  const shownId = selected?.WhiteboardId || null;
+  useEffect(() => {
+    if (shownId && selectedId) onSelect?.(shownId);
+  }, [shownId, selectedId]);
 
   const toggle = async (checked) => {
     const message = await whiteboards.setAssistantEnabled(checked);

@@ -43,13 +43,26 @@ const defaultPanel = (board, title) => {
  * edited first. Sent as the signed-in user's change, from the version the page
  * holds; when somebody changed the whiteboard meanwhile, it is read again and
  * the text added to the newer version. `onDone(board, panelTitle)` is called
- * once it is stored.
+ * once it is stored. It offers first `defaultWhiteboardId` (the whiteboard the
+ * viewer last chose or added to in this meeting) when the meeting still
+ * has it, and otherwise its newest whiteboard.
  */
-const PinToWhiteboardModal = ({ whiteboards, text, title, heading = 'Add to whiteboard', onDismiss, onDone }) => {
+const PinToWhiteboardModal = ({
+  whiteboards,
+  text,
+  title,
+  heading = 'Add to whiteboard',
+  defaultWhiteboardId = null,
+  onDismiss,
+  onDone,
+}) => {
   const boards = whiteboards.items || [];
   const canCreate = boards.length < (whiteboards.maxWhiteboards || 5);
   const suggested = titleFrom(title || text);
-  const [boardId, setBoardId] = useState(boards.length ? boards[boards.length - 1].WhiteboardId : NEW_WHITEBOARD);
+  const [boardId, setBoardId] = useState(() => {
+    if (boards.some((b) => b.WhiteboardId === defaultWhiteboardId)) return defaultWhiteboardId;
+    return boards.length ? boards[boards.length - 1].WhiteboardId : NEW_WHITEBOARD;
+  });
   const board = boards.find((b) => b.WhiteboardId === boardId) || null;
   const [panelId, setPanelId] = useState(() => (board ? defaultPanel(board, suggested) : NEW_PANEL));
   const [newTitle, setNewTitle] = useState(suggested);

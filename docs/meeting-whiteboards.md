@@ -100,7 +100,9 @@ assistant keeps any of its whiteboards updated, the tab's label carries a green
 dot (a live mark), which pulses for a few seconds after the assistant changes one,
 and the [Live panel](web-ui-guide.md#the-live-panel)'s status line says how many
 it is updating. A diagram that cannot be drawn shows its source on its panel
-and leaves nothing else on the page.
+and leaves nothing else on the page. A diagram wider than its panel is drawn
+at no less than 60% of its own size and scrolls sideways, rather than shrinking
+until it cannot be read, and a panel that holds a table takes the whole row.
 
 - **New whiteboard** asks for a title, a template, optional instructions and
   whether the assistant keeps it updated. A [meeting playbook](meeting-playbooks.md)
@@ -145,7 +147,8 @@ Two buttons add a piece of text to a whiteboard without retyping it:
   [Live panel](web-ui-guide.md#guidance-in-the-live-panel).
 
 Each opens **Add to whiteboard**: choose one of the meeting's whiteboards (the
-most recent is chosen first) or **New whiteboard…**, then one of its Markdown
+one you last chose on the Whiteboards tab or added to in this meeting is
+chosen first, otherwise the most recent) or **New whiteboard…**, then one of its Markdown
 panels (its **Pinned answers** panel for an answer, or **From guidance** for a
 guidance card, is chosen first, and a new panel takes that title) or **New
 panel…**, and edit the text before it is added. The text goes at the end of the
@@ -293,6 +296,20 @@ the user's.
 Every change names the version it was made from, and is refused if the
 whiteboard has moved on since (`WhiteboardConflict`), so two people never
 overwrite each other without seeing it.
+
+On the meeting page, an edit to a panel is saved against the panel as it was
+when editing began:
+
+- If someone else (a person or the assistant) changed **another** panel of the
+  whiteboard meanwhile, the edit is saved on top of their change, which is
+  kept.
+- If someone changed **the same** panel meanwhile, nothing is saved. The editor
+  shows their version beside yours: **Keep theirs** drops your edit, and
+  **Reload and re-apply mine** saves yours over theirs, now that you have seen
+  it. Their version stays in **Versions** either way.
+- **Add to whiteboard** and **Pin to whiteboard** read the whiteboard again and
+  add the text to the newer version by themselves; they say so only if the
+  whiteboard keeps changing.
 
 ## Who can see and change them
 
