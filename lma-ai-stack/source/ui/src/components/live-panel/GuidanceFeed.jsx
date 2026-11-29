@@ -36,7 +36,7 @@ import {
 import { FROM_GUIDANCE } from '../meeting-whiteboards/pin-to-whiteboard';
 import { DIGEST_FAILED_MESSAGE } from '../call-panel/LiveGuidancePanel';
 import { GUIDANCE_CATEGORY } from '../meeting-notifications/notification-views';
-import { ago, isLongBody, kindLabel, orderFeed, severityClass } from './guidance-feed';
+import { ago, factCheckHeadline, isLongBody, kindLabel, severityClass, stableOrder } from './guidance-feed';
 
 const logger = new ConsoleLogger('GuidanceFeed');
 
@@ -57,10 +57,12 @@ export const GuidanceCard = ({ notification, dismissed = false, isNew = false, n
   const [expanded, setExpanded] = useState(false);
   const level = severityClass(notification.Severity);
   const title = notification.Title || 'Guidance for this meeting';
+  // A fact check is headed by its correction; its quote and sources are the details.
+  const factCheck = factCheckHeadline(notification);
   const actions = notificationActions(notification);
   const canAsk = useMeetingActionAvailable(notification.CallId, ASK_ASSISTANT);
   const canPin = useMeetingActionAvailable(notification.CallId, ADD_TO_WHITEBOARD);
-  const long = isLongBody(notification.Body);
+  const long = Boolean(factCheck) || isLongBody(notification.Body);
   const ask = () =>
     requestMeetingAction(notification.CallId, ASK_ASSISTANT, {
       label: `Guidance: ${title}`,
@@ -102,7 +104,10 @@ export const GuidanceCard = ({ notification, dismissed = false, isNew = false, n
       <div className="live-card-head">
         <span className="live-card-kind">
           <Icon name={SEVERITY_ICONS[level]} size="small" ariaLabel={SEVERITY_WORDS[level]} />
-          <span>{kindLabel(notification)}</span>
+          <span>
+            {kindLabel(notification)}
+            {factCheck?.verdict ? ` · ${factCheck.verdict}` : ''}
+          </span>
         </span>
         <span className="live-card-time" title={new Date(notification.CreatedAt || 0).toLocaleString()}>
           {isNew && <span className="live-card-new-pill">New</span>}
@@ -122,10 +127,10 @@ export const GuidanceCard = ({ notification, dismissed = false, isNew = false, n
           />
         )}
       </div>
-      <div className="live-card-title" role="heading" aria-level={4}>
-        {title}
+      <div className="live-card-title" role="heading" aria-level={4} title={factCheck ? title : undefined}>
+        {factCheck ? factCheck.headline : title}
       </div>
-      {notification.Body && (
+      {notification.Body && (!factCheck || expanded) && (
         <div className={`live-card-body${long && !expanded ? ' live-card-body-clamped' : ''}`}>
           <ReactMarkdown disallowedElements={['img']} unwrapDisallowed components={markdownComponents}>
             {notification.Body}
@@ -231,7 +236,14 @@ const GuidanceFeed = ({
       ),
     [items, isMuted, now, showDismissed, dismissed],
   );
-  const shown = useMemo(() => orderFeed(active, now), [active, now]);
+  // Cards keep their places while the page is open; new ones arrive at the top.
+  const placed = useRef(null);
+  const shown = useMemo(() => {
+    const ordered = stableOrder(active, placed.current, now);
+    placed.current = ordered.map((item) => item.NotificationId);
+    return ordered;
+    // `now` only orders cards not yet placed; a tick of the clock moves none.
+  }, [active]);
   const hiddenCount = items.filter((item) => dismissed.includes(item.NotificationId)).length;
 
   // The first set of cards is what was there when the page opened; anything

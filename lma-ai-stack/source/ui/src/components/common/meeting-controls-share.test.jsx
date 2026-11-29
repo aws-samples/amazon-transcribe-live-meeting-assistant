@@ -80,6 +80,26 @@ describe('adding users in the share dialog', () => {
   });
 });
 
+describe('adding users while the dialog reads the current list', () => {
+  it('keeps Submit available for addresses added before the list has been read', async () => {
+    let finish;
+    const details = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve([{ CallId: 'm1', SharedWith: '[ana@example.com]' }]);
+        }),
+    );
+    renderDialog(details);
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    fireEvent.change(screen.getByPlaceholderText('Enter email addresses'), { target: { value: 'ben@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await screen.findByText('ben@example.com');
+    finish();
+    await screen.findByText('ana@example.com');
+    expect(screen.getByRole('button', { name: 'Submit' }).disabled).toBe(false);
+  });
+});
+
 describe('the share dialog saves on condition of the list it read', () => {
   it('sends each meeting the list it read as ExpectedSharedWith', async () => {
     api.answer = () => Promise.resolve({ data: { shareMeetings: { Result: 'Meetings shared successfully' } } });

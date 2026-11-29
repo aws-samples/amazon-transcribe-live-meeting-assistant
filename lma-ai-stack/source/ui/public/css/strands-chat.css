@@ -539,3 +539,16 @@ img.lma-keyframe {
     background-color: var(--chat-code-bg);
     color: var(--chat-text);
 }
+/* The welcome message, before anything is asked: compact, so a short panel keeps room for the conversation. */
+.chat-messages > .message.assistant:first-child {
+    padding: 6px 10px;
+    font-size: 13px;
+    line-height: 18px;
+}
+.chat-messages > .message.assistant:first-child p {
+    margin: 0;
+}
+.chat-messages > .message.assistant:first-child .suggestions-container {
+    padding: 6px 0 0;
+    gap: 4px;
+}

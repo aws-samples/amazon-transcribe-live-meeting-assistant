@@ -269,8 +269,9 @@ cost estimate for its live guidance and whiteboard runs together.
 
 - **Choosing, switching and removing** a meeting's playbook is for the meeting's
   **owner** and **Admins**, and for LMA's own backend (a Virtual Participant's
-  choice, the profile's default). A user the meeting is shared with sees which
-  playbook it runs and what that turned on, but cannot change it.
+  choice, the profile's default). A user the meeting is shared with sees the
+  Meeting playbook panel read-only: which playbook it runs and what that turned
+  on, or that it runs none, and that its owner or an Admin chooses it.
 - **The list of playbooks and the suggestions** (`meetingPlaybookOptions`) are
   for every signed-in Admin and User; with a meeting named, only for someone who
   can see that meeting.

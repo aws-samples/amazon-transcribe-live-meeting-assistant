@@ -572,7 +572,7 @@ the top:
 
 **Opening, closing and sizing it.** **Live panel** in the header opens and
 closes it, as do the panel's **✕** and **Escape** while the keyboard focus is in
-it. Opening it puts the focus in the box where you type a question.
+it (an open menu in the panel closes first). Opening it puts the focus in the box where you type a question.
 
 - **Open or closed is remembered** for you in this browser, for every meeting,
   once you have opened or closed it. Until then it is open where the page is
@@ -580,11 +580,14 @@ it. Opening it puts the focus in the box where you type a question.
   them. A live meeting you have not opened before starts with the panel open;
   after that it is as you last left it.
 - **Its width** is about 30% of the page until you drag its left edge (or focus
-  the edge and use the arrow keys); the width you choose is remembered in this
-  browser. It never takes so much that the tabs have less than about 600 pixels.
+  the edge and use the arrow keys); the width you choose is remembered for you
+  in this browser. It never takes so much that the tabs have less than about
+  600 pixels.
 - **The divider** between the guidance and the chat is dragged (or moved with
-  the arrow keys) to give either more room, and is remembered. Guidance takes
-  only the room its cards need, up to that share.
+  the arrow keys) to give either more room, and is remembered for you. Until
+  you move it, guidance may take 70% of the panel while nothing has been asked
+  in the chat, and half once something has; the chat's welcome is kept short.
+  Guidance takes only the room its cards need, up to that share.
 - **Where the page is narrow** (a small window, the meeting list's split panel
   at the side, a narrow embed, or the Notifications drawer open beside it), the
   panel lies over the right of the tab's content instead of beside it, starting
@@ -595,14 +598,21 @@ it. Opening it puts the focus in the box where you type a question.
 
 #### Guidance in the Live panel
 
-- **Order.** Urgent and warning cards (a time check that is due, a claim the
-  sources contradict) from the last ten minutes come first; every other card
-  follows, newest first. A card that live guidance updates moves up as news.
+- **Order.** When the page opens, urgent and warning cards (a time check that is
+  due, a claim the sources contradict) from the last ten minutes come first,
+  and every other card follows, newest first. While the page is open a card
+  keeps its place, so nothing moves while you read; a new card arrives at the
+  top, marked **New**, and a card live guidance updates stays where it is,
+  marked **updated**.
 - **A card** shows its kind (**Question to ask**, **Fact check**, **Lookup**,
   **Time check**, and so on, or **Note** for one an AI assistant pushed), how
   long ago it arrived, its title and its text, with an edge in the colour of
   its severity. A long card is cut to three lines until **Show more**. A card
-  that arrives while the page is open is marked **New** for two minutes.
+  that arrives while the page is open is marked **New** for two minutes. A fact
+  check is headed by what the sources say (for example *A Lambda function runs
+  for up to 15 minutes.*), with its verdict (**Possibly inaccurate**, **Worth
+  checking**) beside **Fact check**; the claim as it was said, the sources and
+  the confidence are under **Show more**.
 - **Its buttons:**
   **Ask** (asks the assistant, with the card as the next question's context),
   **Whiteboard** (adds the card to a whiteboard), the card's own (**Mark covered**, **Copy question**, **Copy**),
