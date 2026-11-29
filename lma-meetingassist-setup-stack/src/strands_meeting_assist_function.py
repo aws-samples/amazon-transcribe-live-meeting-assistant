@@ -542,7 +542,9 @@ _ANSWER_REQUESTERS: Dict[str, str] = {}
 def register_answer_requester(message_id: str, requester: str) -> None:
     """Record who the answer streamed on ``message_id`` is for (see _ANSWER_REQUESTERS)."""
     # One answer per invocation: an entry left by an earlier invocation of this
-    # execution environment is not for this one.
+    # execution environment is not for this one. A thinking step that an earlier
+    # answer's background thread sends after this finds no requester and is not
+    # published, which is right: that answer has finished.
     _ANSWER_REQUESTERS.clear()
     if message_id and requester:
         _ANSWER_REQUESTERS[message_id] = requester
