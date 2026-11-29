@@ -820,7 +820,8 @@ const useCallsGraphQlApi = ({ initialDateRange } = {}) => {
       if (stored) {
         setCalls((currentCalls) => currentCalls.map((c) => (c.CallId === callId ? mergeCallUpdate(c, stored) : c)));
       }
-      return { ok: true, message: '' };
+      // The stored meeting as the mutation answered it, for a caller that reports on it.
+      return { ok: true, message: '', stored: stored || null };
     } catch (error) {
       logger.error(`failed to save the meeting ${kind}`, error);
       return { ok: false, message: preparationErrorMessage(error) };

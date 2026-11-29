@@ -169,6 +169,7 @@ ERRORS: Dict[str, type] = {
         "WhiteboardRateLimited",
         "WhiteboardUserPanel",
         "WhiteboardAssistantOff",
+        "PlaybookChanged",
     )
 }
 

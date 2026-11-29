@@ -3701,6 +3701,10 @@ type CallPlaybook @aws_cognito_user_pools @aws_iam {
 	Whiteboards: [CallPlaybookWhiteboard]
 	# What was left out or did not run, in a sentence each.
 	Notes: [String]
+	# What the playbook names that the meeting did not get, a short phrase
+	# each ("the whiteboard “Decision log” was not made"); empty when it was
+	# applied in full.
+	Shortfalls: [String]
 	# The meeting's switches before its first playbook, put back when the last
 	# one is removed.
 	Previous: CallPlaybookSwitches
@@ -3743,6 +3747,11 @@ input ApplyMeetingPlaybookInput {
 	# ("virtual-participant" or "profile-default") and whom to record.
 	Origin: String
 	UpdatedBy: String
+	# The meeting's PlaybookUpdatedAt that the caller's view was read with,
+	# "" when the meeting had none. When given, the change is refused
+	# with a message naming who changed it and when, unless the meeting's is
+	# still that one. The meeting page always sends it.
+	ExpectedPlaybookUpdatedAt: String
 }
 
 schema {

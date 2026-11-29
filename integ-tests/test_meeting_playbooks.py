@@ -18,6 +18,10 @@ afterwards:
   the Participant are refused, the Participant the options too;
 * switching to Retrospective with DeleteWhiteboards removes the Sprint planning
   whiteboards nobody wrote on; removing it puts back what was on before;
+* a change based on an earlier PlaybookUpdatedAt is refused, naming who changed
+  the playbook, and changes nothing; based on the current one it is made;
+* a playbook over the meeting's whiteboard cap says what it did not make
+  (Shortfalls), and one applied in full says nothing;
 * a START that names a playbook, as a Virtual Participant's does, gets it
   applied once the meeting exists; one that names a playbook that no longer
   exists runs without one and says why;
@@ -319,6 +323,73 @@ def test_switching_deletes_the_whiteboards_nobody_wrote_on_and_removing_restores
     assert [b["Template"] for b in world.boards(meeting)] == ["retrospective"], (
         "kept unless asked"
     )
+
+
+def test_a_playbook_change_based_on_an_earlier_version_is_refused(world):
+    """Two pages that read the meeting before either applied: the second is refused."""
+    meeting = world.meeting("version-check")
+    first = world.data(
+        world.owner,
+        APPLY,
+        {"i": {"CallId": meeting.call_id, "SkillId": "sprint-planning", "ExpectedPlaybookUpdatedAt": ""}},
+    )["applyMeetingPlaybook"]
+    boards = sorted(b["WhiteboardId"] for b in world.boards(meeting))
+    body = world.call(
+        world.owner,
+        APPLY,
+        {
+            "i": {
+                "CallId": meeting.call_id,
+                "SkillId": "retrospective",
+                "DeleteWhiteboards": True,
+                "ExpectedPlaybookUpdatedAt": "",
+            }
+        },
+    )
+    errors = body.get("errors") or []
+    assert errors, f"a change based on an earlier version was applied: {body}"
+    assert f"changed by {world.owner_name} at " in errors[0]["message"]
+    assert errors[0]["message"].endswith("review and apply again.")
+    row = meeting.meeting() or {}
+    assert row["Playbook"]["SkillId"] == "sprint-planning"
+    assert row["PlaybookUpdatedAt"] == first["PlaybookUpdatedAt"]
+    assert sorted(b["WhiteboardId"] for b in world.boards(meeting)) == boards
+    # Based on the version the meeting has, the same change is made.
+    switched = world.data(
+        world.owner,
+        APPLY,
+        {
+            "i": {
+                "CallId": meeting.call_id,
+                "SkillId": "retrospective",
+                "DeleteWhiteboards": True,
+                "ExpectedPlaybookUpdatedAt": first["PlaybookUpdatedAt"],
+            }
+        },
+    )["applyMeetingPlaybook"]
+    assert switched["Playbook"]["SkillId"] == "retrospective"
+
+
+def test_a_playbook_the_meeting_cannot_get_all_of_names_its_shortfalls(world):
+    """Sprint planning's three whiteboards, then Architecture review's three, over the cap (five as shipped)."""
+    shortfalls = APPLY.replace("Notes", "Notes Shortfalls")
+    meeting = world.meeting("shortfalls")
+    full = world.data(
+        world.owner, shortfalls, {"i": {"CallId": meeting.call_id, "SkillId": "sprint-planning"}}
+    )["applyMeetingPlaybook"]
+    assert full["Playbook"]["Shortfalls"] == []
+    kept = world.data(
+        world.owner,
+        shortfalls,
+        {"i": {"CallId": meeting.call_id, "SkillId": "architecture-review", "DeleteWhiteboards": False}},
+    )["applyMeetingPlaybook"]
+    made = [b["Title"] for b in kept["Playbook"]["Whiteboards"]]
+    missing = kept["Playbook"]["Shortfalls"]
+    cap = len(world.boards(meeting))
+    if cap >= 6:
+        pytest.skip(f"this stack allows {cap} or more whiteboards per meeting; both playbooks fit")
+    assert len(made) == cap - 3 and len(missing) == 6 - cap, (made, missing)
+    assert all(m.startswith("the whiteboard “") and m.endswith("” was not made") for m in missing)
 
 
 # ── at a meeting's start ─────────────────────────────────────────────────────

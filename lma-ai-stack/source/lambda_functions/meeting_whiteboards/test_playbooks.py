@@ -530,3 +530,129 @@ def test_only_the_checks_that_run_here_are_recorded(world) -> None:
     )
     applied = apply(SkillId="arch")
     assert applied["Playbook"]["Guidance"]["Checks"] == ["risk_probe"]
+
+
+# ── a change based on the version the page showed ──────────────────────────
+
+
+class VersionedTable(Table):
+    """The playbook write's condition on the PlaybookUpdatedAt the caller saw, held."""
+
+    before_write = None
+
+    def update_item(self, **kwargs: Any) -> Dict[str, Any]:
+        condition = kwargs.get("ConditionExpression", "")
+        values = kwargs.get("ExpressionAttributeValues", {})
+        row = self.rows.get(self._k(kwargs["Key"])) or {}
+        if self.before_write and "#pu = :pu" in kwargs["UpdateExpression"]:
+            self.before_write(row)  # pylint: disable=not-callable
+        if ":expected" in values and row.get("PlaybookUpdatedAt") != values[":expected"]["S"]:
+            base._fail()
+        if "attribute_not_exists(#pu)" in condition and row.get("PlaybookUpdatedAt"):
+            base._fail()
+        return super().update_item(**kwargs)
+
+
+@pytest.fixture
+def versioned(world, monkeypatch):
+    fake = VersionedTable()
+    fake.rows = world["table"].rows
+    fake.skills = world["table"].skills
+    monkeypatch.setattr(index, "DYNAMODB", fake)
+    world["table"] = fake
+    return world
+
+
+def test_a_change_based_on_the_current_version_is_applied(versioned) -> None:
+    first = apply(SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    switched = apply(SkillId="retrospective", ExpectedPlaybookUpdatedAt=first["PlaybookUpdatedAt"])
+    assert switched["Playbook"]["SkillId"] == "retrospective"
+    assert meeting(versioned)["PlaybookUpdatedBy"] == OWNER
+
+
+def test_a_change_based_on_an_earlier_version_is_refused_and_changes_nothing(versioned) -> None:
+    applied = apply(identity=ADMIN, SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    before = copy.deepcopy(meeting(versioned))
+    made = [b["WhiteboardId"] for b in boards()]
+    with pytest.raises(index.ApiError) as refused:
+        # The owner's page still shows the meeting without a playbook.
+        apply(SkillId="retrospective", ExpectedPlaybookUpdatedAt="", DeleteWhiteboards=True)
+    assert refused.value.error_type == "PlaybookChanged"
+    message = str(refused.value)
+    assert "changed by admin@example.com at " in message
+    assert message.endswith("— review and apply again.")
+    assert applied["PlaybookUpdatedAt"][:10] in message
+    assert meeting(versioned) == before
+    assert [b["WhiteboardId"] for b in boards()] == made
+
+
+def test_a_removal_based_on_an_earlier_version_is_refused(versioned) -> None:
+    first = apply(SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    apply(SkillId="retrospective", ExpectedPlaybookUpdatedAt=first["PlaybookUpdatedAt"])
+    with pytest.raises(index.ApiError) as refused:
+        apply(SkillId=None, ExpectedPlaybookUpdatedAt=first["PlaybookUpdatedAt"])
+    assert refused.value.error_type == "PlaybookChanged"
+    assert meeting(versioned)["Playbook"]["SkillId"] == "retrospective"
+
+
+def test_a_change_made_between_the_read_and_the_write_is_refused(versioned) -> None:
+    """The write itself is conditional on the version, not only the read before it."""
+
+    def someone_else_writes(row):
+        row["PlaybookUpdatedAt"] = "2026-11-29T10:15:00.000Z"
+        row["PlaybookUpdatedBy"] = "admin@example.com"
+
+    versioned["table"].before_write = someone_else_writes
+    with pytest.raises(index.ApiError) as refused:
+        apply(SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    assert refused.value.error_type == "PlaybookChanged"
+    assert "changed by admin@example.com at 2026-11-29 10:15 UTC" in str(refused.value)
+    # The whiteboards it made before the write was refused are removed again.
+    assert boards() == []
+
+
+def test_a_change_that_names_no_version_is_not_held_to_one(versioned) -> None:
+    apply(SkillId="sprint-planning")
+    assert apply(SkillId="retrospective")["Playbook"]["SkillId"] == "retrospective"
+
+
+def test_the_backend_is_not_held_to_a_version(versioned) -> None:
+    result = apply(
+        identity=BACKEND,
+        SkillId="retrospective",
+        Origin="virtual-participant",
+        ExpectedPlaybookUpdatedAt="2000-01-01T00:00:00.000Z",
+    )
+    assert result["Playbook"]["SkillId"] == "retrospective"
+
+
+# ── reporting what could not be made ───────────────────────────────────────
+
+
+def test_a_playbook_applied_in_full_has_no_shortfalls(world) -> None:
+    result = apply(SkillId="sprint-planning")
+    assert result["Playbook"]["Shortfalls"] == []
+
+
+def test_a_whiteboard_over_the_cap_is_a_shortfall(world) -> None:
+    world["whiteboards"] = {"maxWhiteboardsPerMeeting": 2}
+    result = apply(SkillId="sprint-planning")
+    assert len(result["Playbook"]["Shortfalls"]) == 1
+    assert result["Playbook"]["Shortfalls"][0].endswith("was not made")
+
+
+def test_a_switch_that_deletes_the_previous_whiteboards_has_room_for_its_own(world) -> None:
+    """Three boards of one playbook and a cap of three: the switch deletes them first."""
+    world["whiteboards"] = {"maxWhiteboardsPerMeeting": 3}
+    apply(SkillId="sprint-planning")
+    switched = apply(SkillId="retrospective", DeleteWhiteboards=True)
+    assert [b["Title"] for b in boards()] == ["Retrospective"]
+    assert switched["Playbook"]["Shortfalls"] == []
+
+
+def test_research_checks_off_in_the_deployment_are_shortfalls(world) -> None:
+    world["table"].skills["arch"] = skill(
+        "arch", {"guidance": {"checks": ["fact_check", "risk_probe"]}}
+    )
+    result = apply(SkillId="arch")
+    assert result["Playbook"]["Shortfalls"] == ["fact checks do not run"]

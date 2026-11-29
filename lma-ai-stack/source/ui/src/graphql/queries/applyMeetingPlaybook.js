@@ -11,6 +11,8 @@
  * reason given in updateSpeakerIdentities.js: this mutation is published to
  * onUpdateCall, and a field the subscription selects but the mutation did not
  * arrives as null in every connected client. See docs/meeting-playbooks.md.
+ * Playbook.Shortfalls is selected here only, for the page that applied it, to
+ * say whether it was applied in full; onUpdateCall does not select it.
  */
 export default /* GraphQL */ `
   mutation ApplyMeetingPlaybook($input: ApplyMeetingPlaybookInput!) {
@@ -89,6 +91,7 @@ export default /* GraphQL */ `
           Reused
         }
         Notes
+        Shortfalls
         Previous {
           GuidanceEnabled
           WhiteboardsEnabled

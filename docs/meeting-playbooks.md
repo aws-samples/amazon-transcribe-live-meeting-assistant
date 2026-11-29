@@ -131,10 +131,11 @@ words, not a model call.
 ## Applying, switching and removing
 
 **Switching** to another playbook takes the first one off and applies the second.
-The whiteboards the first one made are kept, unless **Delete the whiteboards …
-made that only the assistant has written on** is ticked, which deletes those whose panels are
-all still the assistant's; a whiteboard someone wrote on is always kept, and so is
-one the meeting already had that the playbook found and kept rather than made.
+**Delete the whiteboards … made that only the assistant has written on** is ticked
+in the dialog, so the switch deletes the whiteboards the first one made whose
+panels are all still the assistant's, before the second makes its own; a
+whiteboard someone wrote on is always kept, and so is one the meeting already had
+that the playbook found and kept rather than made. Untick it to keep them all.
 Switching to a playbook that no longer exists is refused before anything changes.
 
 **Removing** a playbook puts live guidance and the whiteboard updates back to what
@@ -148,7 +149,21 @@ deployment cannot apply is left out and the rest applied, and the meeting record
 a note for each, shown on the meeting page: a whiteboard over the meeting's
 **Whiteboards per meeting**, a check turned off for the deployment, a template or
 check a playbook names that this release does not know (one imported from a later
-release, for example), or a playbook that no longer exists.
+release, for example), or a playbook that no longer exists. The page that applied
+it then says **Applied partly —** and what the meeting did not get ("The whiteboard
+“Decision log” was not made"), rather than **Playbook applied**.
+
+**A change is made on the playbook you saw.** Applying, switching and removing a
+playbook send the meeting's `PlaybookUpdatedAt` as the page last read it. When
+someone else changed the meeting's playbook since, the change is refused before
+anything changes, whiteboards included, and the dialog says who changed it and
+when: "The meeting's playbook was changed by … at … UTC — review and apply
+again." The page shows their change within moments, so you can review it and
+choose again. The meeting's playbook record is also written only while it is
+still the one you saw. When the other change lands while yours is being
+applied, yours is refused at that write and the whiteboards it had made are
+deleted again. Whiteboards of the previous playbook that it had already
+deleted, which only the assistant had written on, stay deleted.
 
 ## What a playbook holds
 
@@ -286,8 +301,8 @@ cost estimate for its live guidance and whiteboard runs together.
 | Operation | What it does |
 |---|---|
 | `meetingPlaybookOptions(CallId, Title, Agenda, Invitation)` | AWSJSON: `Playbooks` (each with `SkillId`, `DisplayName`, `Description`, `Whiteboards`, `Guidance`, `QuickActions`, `Notes` and `Estimate`), `Suggestions` (`SkillId`, `DisplayName`, `Reason`, `MatchedPhrase`, `MatchedIn`), `ProfileDefault`, `Current` (the meeting's playbook, when `CallId` is given), `Deployment` (what the deployment allows), `Templates` and `Checks`. |
-| `applyMeetingPlaybook(input)` | `CallId`, `SkillId` (null or empty removes the playbook), `DeleteWhiteboards`. Returns the meeting, published to `onUpdateCall`. A backend caller also names `Origin` (`virtual-participant` or `profile-default`) and `UpdatedBy`. |
-| `Call.Playbook` | `SkillId`, `Name`, `DisplayName`, `AppliedAt`, `AppliedBy`, `Origin` (`chosen`, `virtual-participant` or `profile-default`), `Guidance` (`Checks`, `Assertiveness`, `MaxItemsPer10Min`), `QuickActions` (`Label`, `Prompt`), `Whiteboards` (`WhiteboardId`, `Title`, `Template`, `Reused`), `Notes`, and `Previous` (the switches before the first playbook). For a playbook that could not be applied, `Requested` and `Notes` without a `SkillId`. Null when none is applied. `Call.PlaybookUpdatedAt` is when it last changed. |
+| `applyMeetingPlaybook(input)` | `CallId`, `SkillId` (null or empty removes the playbook), `DeleteWhiteboards`, and `ExpectedPlaybookUpdatedAt`: the meeting's `PlaybookUpdatedAt` the change is based on (`""` when it has none). When given, the change is refused, with a message naming who changed the playbook and when ("The meeting's playbook was changed by … at … UTC — review and apply again."), unless the meeting's is still that one; left out, the change is not held to one. Returns the meeting, published to `onUpdateCall`. A backend caller also names `Origin` (`virtual-participant` or `profile-default`) and `UpdatedBy`, and is not held to `ExpectedPlaybookUpdatedAt`. |
+| `Call.Playbook` | `SkillId`, `Name`, `DisplayName`, `AppliedAt`, `AppliedBy`, `Origin` (`chosen`, `virtual-participant` or `profile-default`), `Guidance` (`Checks`, `Assertiveness`, `MaxItemsPer10Min`), `QuickActions` (`Label`, `Prompt`), `Whiteboards` (`WhiteboardId`, `Title`, `Template`, `Reused`), `Notes`, `Shortfalls` (what the playbook names that the meeting did not get, a short phrase each; empty when it was applied in full), and `Previous` (the switches before the first playbook). For a playbook that could not be applied, `Requested` and `Notes` without a `SkillId`. Null when none is applied. `Call.PlaybookUpdatedAt` is when it last changed. |
 | `VirtualParticipant.playbook` | A skill id or `none`; absent for the profile's default. Set through `createVirtualParticipant`, `updateScheduledVirtualParticipant` (null removes it) and `joinAgainVirtualParticipant`. The Virtual Participant sends it in its START event as `PlaybookId`, which the call event processor takes off the event and applies once the meeting exists. |
 
 Refusals: `Unauthorized` (not the owner or an Admin, or a Participant),
