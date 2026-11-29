@@ -14,7 +14,7 @@ data stream in three bursts, with no END until the observations are made:
    segments were processed, and not by the follow-up;
 2. a few more segments after that run, then silence: a follow-up about one
    interval later reads them, without more speech or the meeting's end;
-3. half an interval after that follow-up, fewer segments than a run needs
+3. 15 seconds short of an interval after that follow-up, fewer segments than a run needs
    (counted with the three the follow-up read, as many as it needs): no run is
    queued for them, and the meeting's gate row keeps the follow-up's start as
    its last run; once an interval has passed since the follow-up, enough more
@@ -132,7 +132,9 @@ def observed(client):
         }
         follow_up_at = float(state.get("LastRunAt") or time.time())
         if len(topped_up) == needed - resumed_count and needed > 1:
-            _sleep_until(follow_up_at + settings["interval"] / 2)
+            # Late in the interval, so that a run queued and skipped now would
+            # hold the next one back well past when the count is made up.
+            _sleep_until(follow_up_at + settings["interval"] - 15)
             meeting.send_segments(resumed)
             resumed_at = time.time()
             time.sleep(15)
@@ -140,7 +142,10 @@ def observed(client):
             result["resumed"] = {
                 "segments": len(resumed),
                 "queued": "QueuedAt" in gate,
-                "gate_run_at": gate.get("RunAt"),
+                # What the gate counts as unread: the resumed segments only, not
+                # the ones the follow-up read.
+                "unread": float(gate.get("Seen") or 0) - float(gate.get("ReadSeen") or 0),
+                "gate_run_at": float(gate["RunAt"]) if "RunAt" in gate else None,
                 "follow_up_at": follow_up_at,
                 "runs": int((meeting.state() or {}).get("RunCount") or 0),
             }
@@ -196,6 +201,9 @@ def test_a_run_skipped_for_segments_a_follow_up_read_does_not_hold_the_next_back
         f"a run was queued for segments the follow-up had read: {observed}"
     )
     assert resumed["gate_run_at"] == pytest.approx(resumed["follow_up_at"]), observed
+    assert resumed["unread"] == resumed["segments"], (
+        f"the gate counts segments the follow-up read as unread: {observed}"
+    )
     assert topped_up["runs"] >= 3 and topped_up["read_to"] >= topped_up["last_end"], (
         f"no run read the segments said since the follow-up within an interval of speech resuming: {observed}"
     )

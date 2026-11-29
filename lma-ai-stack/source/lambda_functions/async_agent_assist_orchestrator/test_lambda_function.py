@@ -365,3 +365,19 @@ def test_an_invocation_that_may_have_reached_the_assistant_is_not_retried(monkey
         with pytest.raises(type(error)):
             orchestrator.invoke_agent_assist({}, sleep=lambda _s: None)
         assert flaky.calls == 1
+
+
+def test_the_named_id_form_is_the_one_the_mcp_tool_makes():
+    """An id the tool makes is stored under; one the tool would refuse is not."""
+    import re  # noqa: PLC0415
+    import uuid  # noqa: PLC0415
+
+    tool = Path(__file__).resolve().parents[1] / "mcp_analytics" / "tools" / "ask_assistant.py"
+    source = tool.read_text(encoding="utf-8")
+    made = re.search(r'answer_id = f"mcp-\{int\(now\)\}-\{uuid\.uuid4\(\)\.hex\}"', source)
+    assert made, "ask_meeting_assistant no longer makes its answer ids as this test expects"
+    pattern = re.compile(re.search(r'ANSWER_ID = re\.compile\(r"([^"]+)"\)', source).group(1))
+    for candidate in (f"mcp-1794240852-{uuid.uuid4().hex}", "mcp-1794240852-ab12", NAMED_ID + "0"):
+        assert bool(pattern.match(candidate)) == bool(
+            orchestrator.ANSWER_SEGMENT_ID.match(candidate)
+        ), candidate
