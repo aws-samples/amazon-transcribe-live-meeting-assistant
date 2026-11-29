@@ -26,6 +26,16 @@ The LMA web UI is a React application hosted on Amazon S3 and served via Amazon 
 
 ## Navigation
 
+**Skip to main content** is the first thing the keyboard reaches on every page
+(press **Tab** once): it moves the focus past the top navigation and the
+sidebar to the page's content.
+
+**Light, dark or the browser's setting.** The page follows the browser's light
+or dark preference. **Theme** in the user menu at the top right chooses
+**Light**, **Dark** or **System** (the browser's preference, followed as it
+changes); the choice is remembered for you in this browser. The meeting
+assistant chat follows the page.
+
 A meeting's page (`#/calls/<Meeting ID>`, and a Participant's
 `#/shared-meetings/<Meeting ID>`) opens with the sidebar closed, so that on a
 laptop the width goes to the transcript and the Live panel. Open it with the
@@ -49,7 +59,7 @@ The left sidebar organizes the application into the following sections:
 ### A Participant's navigation
 A [Participant](user-based-access-control.md#participant) sees none of the sections above. Their navigation has four entries:
 - **Home** — What the Participant's account is for
-- **Shared meetings** — The meetings shared with them, each opening the [Meeting Detail Page](#meeting-detail-page) read-only: the header, the Summary, Transcript (with Auto-scroll and, once the meeting has ended, the player) and Details tabs, and the meeting assistant panel beside them, without the owner's panels and controls (see [The shared meeting's page](user-based-access-control.md#the-shared-meetings-page))
+- **Shared meetings** — The meetings shared with them, each opening the [Meeting Detail Page](#meeting-detail-page) read-only (a link to a meeting's own page, `#/calls/<Meeting ID>`, opens this page of it, `#/shared-meetings/<Meeting ID>`): the header, the Summary, Transcript (with Auto-scroll and, once the meeting has ended, the player) and Details tabs, and the meeting assistant panel beside them, without the owner's panels and controls (see [The shared meeting's page](user-based-access-control.md#the-shared-meetings-page))
 - **My consents** — The consents they gave before meetings, and withdrawing them (see [Consent given in advance](meeting-consent.md#consent-given-in-advance))
 - **Voice enrollment** — Enrolling their own voice, and deleting it (see [Voice Enrollment](voice-enrollment.md))
 
@@ -128,10 +138,14 @@ header with what the meeting was, and its tabs under it: **Summary**,
 whiteboards), **Screen share** for a meeting whose shared screen was captured,
 and **Details**. The selected tab is
 part of the page's address (`#/calls/<Meeting ID>?tab=summary`), so a link or
-a reload opens the same tab; a link without one opens the **Transcript** tab. A
+a reload opens the same tab. A link without one opens a live meeting on its
+**Transcript** tab, which is where it is followed, and an ended meeting on its
+**Summary** tab, which is what a visit afterwards is mostly for; a meeting that
+ends while its page is open stays on the tab shown. A Participant's page of a
+meeting does the same. A
 link saved when the **Summary** tab was called **Overview** (`?tab=overview`)
 still opens it, and `?tab=whiteboards` also opens the **Live** tab. A Participant's page has no **Live**
-tab; a link to it opens the **Transcript** tab there.
+tab; a link to it opens the default tab there.
 Switching tabs keeps each tab as it was, including a summary or agenda being
 edited and the transcript's translation and scroll position. The **Live
 panel** (the meeting's guidance, its status and the meeting assistant) is beside
@@ -183,7 +197,13 @@ the tabs, on every tab; see [The Live panel](#the-live-panel).
   on the button means guidance arrived, or an answer finished, while the panel
   was closed. On a Participant's page the button is **Assistant** and opens the
   meeting assistant alone, when the deployment has it enabled.
-- **Share**, **Download** and the **⋮** menu — **Download** is the one place a
+- **Share**, **Download** and the **⋮** menu — **Share** is offered to the
+  meeting's owner and Admins, who are the ones the server lets share it; a user
+  it is shared with gets **Download** and the **⋮** menu without **Delete
+  meeting**. The **⋮** menu has **Copy link to this meeting**, which copies the
+  address of the meeting's page (a Participant who opens it is taken to their
+  own page of the meeting), and, for the owner and Admins, **Delete meeting**.
+  **Download** is the one place a
   meeting is taken away from. Its groups open to the side:
   - **Summary** and, once the meeting has ended, **Transcript**, each as **Word
     (.docx)**, **PDF (.pdf)**, **Web page (.html)**, **Markdown (.md)** and
@@ -219,7 +239,8 @@ the tabs, on every tab; see [The Live panel](#the-live-panel).
   An entry with nothing behind it is disabled, and says why. See
   [Transcript Downloads](#transcript-downloads). **Delete
   meeting** is in the **⋮** menu. Share and Delete open the same dialogs as on the
-  meeting list.
+  meeting list; on the meeting's page the Share dialog closes once the meeting is
+  shared, and the header says what the share did for a few seconds.
 - **Diagnose** — runs the AI troubleshooting agent's diagnosis of this meeting:
   whether it was captured and transcribed from start to end, and if anything
   failed, why. Shown to Admins only; see
@@ -607,7 +628,8 @@ it afterwards. It sits on the right of the page on every tab, and holds, from
 the top:
 
 1. **The title and the status line.** A green dot beside **Live panel** while
-   the meeting is in progress. Under it, one line says what is running for the
+   the meeting is in progress (after the meeting the title stays **Live panel**,
+   without the dot). Under it, one line says what is running for the
    meeting, and each part opens its control in place, under the line, so a
    meeting can be run without leaving the panel:
    - the **playbook** the meeting runs, or **No playbook** for its owner and
@@ -650,6 +672,10 @@ the top:
 **Opening, closing and sizing it.** **Live panel** in the header opens and
 closes it, as do the panel's **✕** and **Escape** while the keyboard focus is in
 it (an open menu in the panel closes first). Opening it puts the focus in the box where you type a question.
+**/** (when you are not typing in a field) opens the panel if it is closed and
+puts the focus in that box, on any tab; on a Participant's page it does the
+same for the **Assistant** panel. It is not offered where the deployment has no
+meeting assistant chat.
 
 - **Open or closed is remembered** for you in this browser, for every meeting,
   once you have opened or closed it. Until then it is open where the page is
@@ -1006,7 +1032,9 @@ or the chapters, a whiteboard).
   downloads.
 - **Email participants** shows the recipients, the people on the meeting's
   participant list with an email address (each address once), any of whom can be
-  taken off; the files to attach; and the size of the email once encoded, about
+  taken off; under **Also send to the users it is shared with**, the users the
+  meeting is shared with who are not on that list (each address once, whatever
+  its case), none ticked until you tick them; the files to attach; and the size of the email once encoded, about
   a third more than the files. Above 20 MB it warns that many mail services
   refuse a message that large, and suggests unticking the slides.
   - **Create email draft (.eml)** saves an email draft: To: the recipients, the
@@ -1064,12 +1092,21 @@ Share meetings with other LMA users:
 
 1. Select one or more meetings from the meeting list
 2. Click the share icon
-3. Enter recipient email addresses
-4. Click Submit
+3. Enter one or more email addresses, separated by commas, and press **Enter**
+   or choose **Add**
+4. Click **Submit**; an address still typed in the field is shared with too. An
+   entry that is not an email address is named, and nothing is shared until it
+   is corrected or removed.
 
-On a meeting's own page, **Share** in its header opens the same dialog for that meeting.
+On a meeting's own page, **Share** in its header opens the same dialog for that
+meeting; it closes once the meeting is shared, and the header says what the
+share did.
 
-Only meeting owners can share meetings. Recipients receive read-only access to the shared meetings. For full details, see [User-Based Access Control](user-based-access-control.md).
+Only a meeting's owner and Admins can share or delete a meeting, so **Share**
+and **Delete meeting** are offered to them alone. The users a meeting is shared
+with can open it, follow it live with its Live panel, and change its summary,
+agenda, speaker names and preparation, as the dialog says. For full details,
+see [User-Based Access Control](user-based-access-control.md).
 
 ## Meeting Deletion
 

@@ -29,6 +29,7 @@ import { meetingFacts, saveBlob, summaryPdfBlob } from '../common/download-func'
 import { buildEml, encodedSize } from '../common/eml';
 import { zipFiles } from '../common/zip-store';
 import { IN_PROGRESS_STATUS } from '../common/get-recording-status';
+import { sharedWithEntries } from '../common/shared-with';
 
 export const PART_SUMMARY = 'summary';
 export const PART_SLIDES = 'slides';
@@ -125,6 +126,21 @@ export const emailRecipients = (participants) => {
       seen.add(key);
       return true;
     });
+};
+
+/**
+ * The users the meeting is shared with who are not already among the
+ * recipients, by email address in any case, each once: offered beside the
+ * participant list in Email participants, unticked.
+ */
+export const sharedUserRecipients = (sharedWith, recipients = []) => {
+  const seen = new Set(recipients.map(({ email }) => String(email || '').toLowerCase()));
+  return sharedWithEntries(sharedWith).filter((email) => {
+    const key = email.toLowerCase();
+    if (!PARTICIPANT_EMAIL.test(email) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 };
 
 /** The email's subject: the meeting's name and "summary". */

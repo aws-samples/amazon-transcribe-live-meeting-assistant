@@ -179,6 +179,8 @@ A Participant signs in to a home page with four pages beside it:
   the Participant's address is on the meeting's participant list.
 - **A meeting's page**, read-only: the meeting page every role sees, in a
   Participant mode (see [The shared meeting's page](#the-shared-meetings-page)),
+  at `#/shared-meetings/<Meeting ID>`; a link to the meeting's own page
+  (`#/calls/<Meeting ID>`, the one its owner copies) opens it too,
   with its transcript (live while the meeting is in progress), summary, meeting
   chat, recordings and consent record, and the meeting assistant panel for
   questions about that meeting.
@@ -343,7 +345,7 @@ The Authorized Account Email Domain setting controls who can self-register for a
 
 *Available since v0.2.5*
 
-Meeting sharing allows owners to grant read-only access to other users.
+Meeting sharing allows owners to give other users access to a meeting. A User a meeting is shared with can open it, follow it live with its Live panel, and change its summary, agenda, speaker names and preparation; sharing it further and deleting it stay with its owner and Admins, and the meeting page offers **Share** and **Delete meeting** to them alone. A Participant it is shared with reads it on their own page of it (see [Participant](#participant)).
 
 ### How to Share
 
@@ -353,7 +355,7 @@ Meeting sharing allows owners to grant read-only access to other users.
 
 2. Click the share icon in the toolbar
 
-3. Enter comma-separated email addresses and click **Add**
+3. Enter comma-separated email addresses and press **Enter** or click **Add** (an address still typed in the field when you submit is shared with too)
 
 4. Remove existing shared users if needed
 
@@ -367,7 +369,7 @@ Meeting sharing allows owners to grant read-only access to other users.
 
 ### Sharing Behavior
 
-- Shared meetings appear in recipients' meeting lists with **read-only access**
+- Shared meetings appear in recipients' meeting lists; a recipient cannot share them further or delete them
 - You can share **live meetings** that are still in progress (there is a small chance of missing transcript segments during the sharing operation)
 - You can share with users who have **not yet signed up** — they must create an account to view the shared meeting
 - Sharing does **not** validate recipient email addresses against the Authorized Email Domain setting

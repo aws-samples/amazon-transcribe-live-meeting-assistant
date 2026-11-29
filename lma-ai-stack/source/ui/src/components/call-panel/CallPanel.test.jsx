@@ -323,8 +323,26 @@ describe('the meeting header', () => {
 });
 
 describe('the tabs', () => {
-  it('opens on the transcript when the link names no tab', () => {
+  it('opens an ended meeting on the summary when the link names no tab', () => {
     renderPage();
+    expect(selectedTab().textContent).toBe('Summary');
+  });
+
+  it('stays on the transcript of a meeting that ends while it is open', () => {
+    const live = { ...ITEM, recordingStatusLabel: IN_PROGRESS_STATUS, recordingStatusIcon: 'in-progress' };
+    const { rerender } = renderPage({ item: live });
+    expect(selectedTab().textContent).toBe('Transcript');
+    rerender(
+      <MemoryRouter initialEntries={['/calls/m']}>
+        <CallPanel
+          item={ITEM}
+          callTranscriptPerCallId={TRANSCRIPT}
+          setToolsOpen={vi.fn()}
+          getCallDetailsFromCallIds={vi.fn()}
+          tabInUrl
+        />
+      </MemoryRouter>,
+    );
     expect(selectedTab().textContent).toBe('Transcript');
   });
 
@@ -338,14 +356,14 @@ describe('the tabs', () => {
     expect(selectedTab().textContent).toBe('Details');
     unmount();
     renderPage({ url: '/calls/m?tab=screen-share' });
-    expect(selectedTab().textContent).toBe('Transcript');
+    expect(selectedTab().textContent).toBe('Summary');
   });
 
   it('keeps the selected tab in the URL', () => {
     renderPage({ url: '/calls/m' });
-    fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
-    expect(selectedTab().textContent).toBe('Summary');
-    expect(screen.getByTestId('location').textContent).toBe('/calls/m?tab=summary');
+    fireEvent.click(screen.getByRole('tab', { name: 'Transcript' }));
+    expect(selectedTab().textContent).toBe('Transcript');
+    expect(screen.getByTestId('location').textContent).toBe('/calls/m?tab=transcript');
   });
 
   it("leaves the host page's URL alone where the panel is embedded", () => {
@@ -776,7 +794,7 @@ describe('the player kept in step with the transcript', () => {
   const media = () =>
     document.querySelector('[data-testid="meeting-player"] video, [data-testid="meeting-player"] audio');
   const openRecording = async ({ item = RECORDED, ...options } = {}) => {
-    const view = renderPage({ item, transcript: LINES, ...options });
+    const view = renderPage({ item, transcript: LINES, url: '/calls/m?tab=transcript', ...options });
     await waitFor(() => expect(media()?.getAttribute('src')).toBe('https://signed.example/x'));
     loadMedia(media(), 1200);
     return view;
@@ -1279,6 +1297,24 @@ describe('the meeting assistant panel', () => {
     fireEvent.click(assistantButton());
     expect(panel().hidden).toBe(false);
     expect(chatFrame()).toBe(chat);
+  });
+
+  it('opens the panel and puts the focus in the composer on "/", but not while typing', () => {
+    chooseClosed();
+    renderPage();
+    fireEvent.keyDown(document.body, { key: '/' });
+    expect(assistantButton().getAttribute('aria-pressed')).toBe('true');
+    const chat = chatFrame();
+    expect(document.activeElement).toBe(chat);
+    const post = vi.spyOn(chat.contentWindow, 'postMessage');
+    const search = screen.getByRole('searchbox', { name: 'Search the transcript' });
+    search.focus();
+    fireEvent.keyDown(search, { key: '/' });
+    expect(document.activeElement).toBe(search);
+    expect(post).not.toHaveBeenCalled();
+    search.blur();
+    fireEvent.keyDown(document.body, { key: '/' });
+    expect(post).toHaveBeenCalledWith({ type: 'STRANDS_FOCUS_INPUT' }, window.location.origin);
   });
 
   it('puts the focus in the composer when opened', () => {
@@ -2237,6 +2273,45 @@ describe('the Participant mode', () => {
     expect(screen.getByTestId('meeting-context-panel')).toBeTruthy();
     expect(screen.getAllByTestId('checklist-panel').length).toBeGreaterThan(0);
     await waitFor(() => expect(responses.requests.some((q) => q.includes('listVirtualParticipants'))).toBe(true));
+  });
+
+  it('offers a user the meeting is shared with Download and Copy link, but not Share or Delete meeting', () => {
+    render(
+      <MemoryRouter initialEntries={['/calls/m']}>
+        <CallPanel
+          item={{ ...OWNED, owner: 'someone-else', sharedWith: ['alice'] }}
+          callTranscriptPerCallId={TRANSCRIPT}
+          setToolsOpen={vi.fn()}
+          getCallDetailsFromCallIds={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('button', { name: 'Share' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Download' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    const items = screen.getAllByRole('menuitem').map((item) => item.textContent);
+    expect(items).toContain('Copy link to this meeting');
+    expect(items).not.toContain('Delete meeting');
+  });
+
+  it("offers the meeting's owner Copy link and Delete meeting under More actions, and copies the link", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    renderMode(false);
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Copy link to this meeting',
+      'Delete meeting',
+    ]);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy link to this meeting' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(writeText.mock.calls[0][0]).toMatch(new RegExp(`#/calls/${encodeURIComponent(OWNED.callId)}$`));
+    expect(await screen.findByText('Link copied')).toBeTruthy();
+  });
+
+  it('opens an ended meeting on its summary on a Participant page too', () => {
+    renderMode(true);
+    expect(selectedTab().textContent).toBe('Summary');
   });
 
   it("renders the meeting page without the owner's controls but with Translate, and makes no request", async () => {

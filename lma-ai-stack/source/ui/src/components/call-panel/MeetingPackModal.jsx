@@ -44,6 +44,7 @@ import {
   defaultSelection,
   emailRecipients,
   emailTooLarge,
+  sharedUserRecipients,
   emlFileName,
   formatBytes,
   isLive,
@@ -63,6 +64,12 @@ export const partStatus = (part, state) => {
   if (state.status === 'unavailable') return { type: 'stopped', text: state.message };
   return { type: 'error', text: state.message || 'This file could not be prepared.' };
 };
+
+const NO_PARTICIPANT_ADDRESS =
+  'No participant of this meeting has an email address, so the draft has no recipients. Add them in your mail app.';
+const NO_PARTICIPANT_ADDRESS_SHARED =
+  'No participant of this meeting has an email address. Choose users it is shared with below, or add ' +
+  'recipients in your mail app.';
 
 const MeetingPackModal = ({
   mode,
@@ -91,8 +98,15 @@ const MeetingPackModal = ({
   const [selected, setSelected] = useState(() => defaultSelection(states));
   const [asZip, setAsZip] = useState('zip');
   const [recipients, setRecipients] = useState(() => emailRecipients(item.participants));
+  // The users the meeting is shared with, offered beside the participants: none ticked until chosen.
+  const sharedUsers = useMemo(
+    () => sharedUserRecipients(item.sharedWith, emailRecipients(item.participants)),
+    [item.sharedWith, item.participants],
+  );
+  const [chosenShared, setChosenShared] = useState([]);
   const [outcome, setOutcome] = useState(null);
   const [working, setWorking] = useState(false);
+  const allRecipients = [...recipients, ...chosenShared.map((email) => ({ name: '', email }))];
 
   // Each time the dialog opens: every part the meeting has is ticked, the
   // recipients are the meeting's participants, and nothing has been saved yet.
@@ -100,6 +114,7 @@ const MeetingPackModal = ({
     if (!visible) return;
     setSelected(defaultSelection(meetingStates));
     setRecipients(emailRecipients(item.participants));
+    setChosenShared([]);
     setOutcome(null);
   }, [visible]);
 
@@ -137,7 +152,7 @@ const MeetingPackModal = ({
   const createDraft = async () => {
     setWorking(true);
     try {
-      const message = await buildEmailDraft({ item, recipients, participants, files });
+      const message = await buildEmailDraft({ item, recipients: allRecipients, participants, files });
       const name = emlFileName(item.callId);
       save(emlBlob(message), name);
       setOutcome({
@@ -152,7 +167,7 @@ const MeetingPackModal = ({
   };
 
   const openInMailApp = () => {
-    openMail(mailtoUrl(item, recipients));
+    openMail(mailtoUrl(item, allRecipients));
     setOutcome({ type: 'mailto', text: 'Your mail app was asked to open a message with the summary.' });
   };
 
@@ -264,13 +279,34 @@ const MeetingPackModal = ({
               />
             ) : (
               <Box color="text-status-inactive">
-                No participant of this meeting has an email address, so the draft has no recipients. Add them in your
-                mail app.
+                {sharedUsers.length ? NO_PARTICIPANT_ADDRESS_SHARED : NO_PARTICIPANT_ADDRESS}
               </Box>
             )}
           </FormField>
         ) : (
           <Box variant="p">The meeting&apos;s PDF files, built in your browser. Choose which to include.</Box>
+        )}
+        {mode === 'email' && sharedUsers.length > 0 && (
+          <FormField
+            label="Also send to the users it is shared with"
+            description="The users this meeting is shared with who are not participants."
+          >
+            <SpaceBetween size="xxs">
+              {sharedUsers.map((email) => (
+                <Checkbox
+                  key={email}
+                  checked={chosenShared.includes(email)}
+                  onChange={({ detail }) =>
+                    setChosenShared((previous) =>
+                      detail.checked ? [...previous, email] : previous.filter((ticked) => ticked !== email),
+                    )
+                  }
+                >
+                  {email}
+                </Checkbox>
+              ))}
+            </SpaceBetween>
+          </FormField>
         )}
         {isLive(item) && <Alert type="info">{LIVE_NOTE}</Alert>}
         {partList}

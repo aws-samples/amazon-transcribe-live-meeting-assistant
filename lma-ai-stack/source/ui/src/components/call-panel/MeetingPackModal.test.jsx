@@ -269,6 +269,29 @@ describe('Email participants', () => {
     expect(await saveFile.mock.calls[0][0].text()).toContain('To: "Bo" <bo@example.org>\r\n');
   });
 
+  it('offers the users it is shared with who are not participants, unticked, and adds those ticked', async () => {
+    const saveFile = vi.fn();
+    openEmail({
+      saveFile,
+      item: { ...ITEM, sharedWith: ['carl@example.com', 'ANA@example.com', 'not-an-address', 'carl@example.com'] },
+    });
+    const shared = within(dialog()).getByLabelText('carl@example.com');
+    expect(shared.checked).toBe(false);
+    // Ana is a participant already; the entry that is not an address is left out.
+    expect(within(dialog()).getAllByText(/^ana@example.com$/i)).toHaveLength(1);
+    expect(within(dialog()).queryByText('not-an-address')).toBeNull();
+    await waitFor(() => expect(within(part('whiteboards')).getByText('3 KB')).toBeTruthy());
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Create email draft (.eml)' }));
+    await waitFor(() => expect(saveFile).toHaveBeenCalledTimes(1));
+    expect(await saveFile.mock.calls[0][0].text()).toContain(
+      'To: "Ana Lima" <ana@example.com>, "Bo" <bo@example.org>\r\n',
+    );
+    fireEvent.click(shared);
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Create email draft (.eml)' }));
+    await waitFor(() => expect(saveFile).toHaveBeenCalledTimes(2));
+    expect(await saveFile.mock.calls[1][0].text()).toContain('<bo@example.org>, carl@example.com');
+  });
+
   it('says so when no participant has an address', () => {
     openEmail({ item: { ...ITEM, participants: [{ name: 'No address', email: '' }] } });
     expect(within(dialog()).getByText(/no recipients/)).toBeTruthy();

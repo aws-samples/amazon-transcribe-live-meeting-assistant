@@ -24,11 +24,13 @@ export const TAB_PARAM = 'tab';
 
 /**
  * The tab a meeting opens on when the link names none, or names one it does
- * not have. The transcript, for a meeting that is running and for one that has
- * ended: it is what most visits are for, and what a live meeting is watched on.
+ * not have: the transcript while the meeting is running, which is what a live
+ * meeting is followed on, and the summary once it has ended, which is what a
+ * visit after the meeting is mostly for. useMeetingTab decides it once, as the
+ * page opens on a meeting, so a meeting that ends while it is watched stays on
+ * the tab shown.
  */
-// eslint-disable-next-line no-unused-vars
-export const defaultTab = ({ isLive = false } = {}) => TAB_TRANSCRIPT;
+export const defaultTab = ({ isLive = false } = {}) => (isLive ? TAB_TRANSCRIPT : TAB_SUMMARY);
 
 /**
  * The tabs a meeting has, in order. Live for everyone but a Participant (a

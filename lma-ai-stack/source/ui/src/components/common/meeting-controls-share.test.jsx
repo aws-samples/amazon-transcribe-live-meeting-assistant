@@ -26,7 +26,12 @@ vi.mock('aws-amplify/api', () => ({
 }));
 
 // eslint-disable-next-line import/first
-import { shareModal, SHARING_LIST_CHANGED_MESSAGE, sharingListChangedMessage } from './meeting-controls';
+import {
+  shareModal,
+  SHARE_ACCESS_TEXT,
+  SHARING_LIST_CHANGED_MESSAGE,
+  sharingListChangedMessage,
+} from './meeting-controls';
 
 const CALL = {
   CallId: 'm1',
@@ -40,13 +45,15 @@ const Harness = (props) => shareModal(props);
 // What the Amplify client rejects with when the response carries GraphQL errors.
 const graphqlError = (error) => Object.assign(new Error(error.message), { errors: [error] });
 
-const renderDialog = (getCallDetailsFromCallIds) =>
+const renderDialog = (getCallDetailsFromCallIds, extra = {}) =>
   render(
     <MemoryRouter>
       <Harness
         calls={[CALL]}
         selectedItems={[{ callId: 'm1' }]}
         getCallDetailsFromCallIds={getCallDetailsFromCallIds}
+        // eslint-disable-next-line react/jsx-props-no-spreading
+        {...extra}
       />
     </MemoryRouter>,
   );
@@ -159,6 +166,63 @@ describe('the message for a changed sharing list', () => {
     expect(sharingListChangedMessage(changed(base))).toBe(SHARING_LIST_CHANGED_MESSAGE);
     expect(sharingListChangedMessage(changed(`${base} (50 of 60 meetings were shared before it)`))).toContain(
       '50 of the 60 meetings were shared and the rest were not',
+    );
+  });
+});
+
+describe('typing addresses in the share dialog', () => {
+  const field = () => screen.getByRole('textbox', { name: 'Email addresses to share with' });
+  const open = async (extra) => {
+    api.answer = () => Promise.resolve({ data: { shareMeetings: { Result: 'Meetings shared successfully' } } });
+    const details = vi.fn().mockResolvedValue([{ CallId: 'm1', SharedWith: '[ana@example.com]' }]);
+    renderDialog(details, extra);
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    await screen.findByText('ana@example.com');
+  };
+
+  it('says what the users it is shared with can do', async () => {
+    await open();
+    expect(screen.getByText(SHARE_ACCESS_TEXT)).toBeTruthy();
+  });
+
+  it('adds the addresses typed on Enter, once each', async () => {
+    await open();
+    fireEvent.change(field(), { target: { value: 'ben@example.com, carl@example.com ben@example.com' } });
+    fireEvent.keyDown(field(), { key: 'Enter', keyCode: 13 });
+    expect(await screen.findByText('ben@example.com')).toBeTruthy();
+    expect(screen.getAllByText('carl@example.com')).toHaveLength(1);
+    expect(field().value).toBe('');
+    expect(api.calls).toHaveLength(0);
+  });
+
+  it('shares with an address still typed in the field on Submit', async () => {
+    await open();
+    fireEvent.change(field(), { target: { value: 'ben@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(api.calls).toHaveLength(1));
+    expect(api.calls[0].variables.input.MeetingRecipients).toBe('ana@example.com,ben@example.com');
+  });
+
+  it('names an address that is not one and shares nothing, keeping it in the field to correct', async () => {
+    await open();
+    fireEvent.change(field(), { target: { value: 'ben@example.com, carl.example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(await screen.findByText(/^Not an email address: carl\.example\.com\./)).toBeTruthy();
+    expect(api.calls).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByText('ben@example.com')).toBeTruthy();
+    expect(field().value).toBe('carl.example.com');
+  });
+
+  it('closes on success and tells the page what the share did, where the page says it', async () => {
+    const onShared = vi.fn();
+    await open({ onShared });
+    fireEvent.change(field(), { target: { value: 'ben@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(onShared).toHaveBeenCalledWith('Meetings shared successfully'));
+    // Cloudscape keeps a closed modal in the page, marked hidden.
+    await waitFor(() =>
+      expect(screen.getByText(SHARE_ACCESS_TEXT).closest('[role="dialog"]').className).toMatch(/awsui_hidden/),
     );
   });
 });

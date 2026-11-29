@@ -15,6 +15,8 @@ import { meetingCallIdOf, meetingHref } from '../meeting-notifications/meeting-r
 import NotificationPreferencesModal from '../meeting-notifications/NotificationPreferencesModal';
 import { PARTICIPANT, effectiveRole } from '../common/roles';
 import { clearChatConversations } from '../common/chat-conversation';
+import { THEME_CHOICES } from '../../hooks/use-theme-mode';
+import SkipLink from './SkipLink';
 
 const logger = new ConsoleLogger('TopNavigation');
 
@@ -57,7 +59,7 @@ const SignOutModal = ({ visible, setVisible }) => {
 };
 
 const CallAnalyticsTopNavigation = () => {
-  const { user, authState, currentSession } = useAppContext();
+  const { user, authState, currentSession, themeMode, setThemeMode } = useAppContext();
   // The role from the session the app already holds, so it is known on the
   // first render. A Participant has no meetings, so no meeting notifications to
   // count or preferences to read; the notifications menu is not offered.
@@ -103,6 +105,7 @@ const CallAnalyticsTopNavigation = () => {
   const userId = `${displayEmail} (${roleLabel})`;
   return (
     <>
+      <SkipLink />
       <div id="top-navigation" style={{ position: 'sticky', top: 0, zIndex: 1002 }}>
         <TopNavigation
           identity={{ href: '#', title: 'Live Meeting Assistant' }}
@@ -151,6 +154,20 @@ const CallAnalyticsTopNavigation = () => {
                     </Button>
                   ),
                 },
+                ...(setThemeMode
+                  ? [
+                      {
+                        id: 'theme-group',
+                        text: 'Theme',
+                        items: THEME_CHOICES.map(({ id, text }) => ({
+                          id: `theme:${id}`,
+                          text,
+                          itemType: 'checkbox',
+                          checked: themeMode === id,
+                        })),
+                      },
+                    ]
+                  : []),
                 {
                   id: 'support-group',
                   text: 'Resources',
@@ -179,6 +196,9 @@ const CallAnalyticsTopNavigation = () => {
                   ],
                 },
               ],
+              onItemClick: ({ detail }) => {
+                if (detail.id.startsWith('theme:')) setThemeMode?.(detail.id.slice('theme:'.length));
+              },
             },
           ]}
         />

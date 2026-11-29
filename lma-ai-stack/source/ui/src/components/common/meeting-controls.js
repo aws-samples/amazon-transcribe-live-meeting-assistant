@@ -117,6 +117,20 @@ const invokeDeleteMeetings = async (props) => {
   return result;
 };
 
+const EMAIL_ADDRESS = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+
+/** What sharing a meeting gives the people it is shared with. */
+export const SHARE_ACCESS_TEXT =
+  'The users you share with can open the meeting, follow it live and use its Live panel, and change its summary, ' +
+  'agenda, speaker names and preparation. Only its owner and Admins can share it further or delete it.';
+
+const ADD_USERS_DESCRIPTION =
+  'Enter one or more email addresses, separated by commas, and press Enter or choose Add. Submit shares the ' +
+  'meeting with them, and with any address still in the field.';
+
+const notAnAddressMessage = (invalid) =>
+  `Not an email address: ${invalid.join(', ')}. Correct it, or remove it from the field.`;
+
 export const shareModal = (props) => {
   const [share, setShare] = useState(false);
   const [currentRecipients, setCurrentRecipients] = useState([]);
@@ -171,34 +185,59 @@ export const shareModal = (props) => {
     setShareError(null);
   };
 
+  // The addresses typed in the Add Users field: those to add, and any that are
+  // not an email address, which are kept in the field and named.
+  const typedRecipients = () => {
+    const typed = addRecipients
+      .split(/[,;\s]+/)
+      .map((email) => email.trim())
+      .filter(Boolean);
+    const valid = typed.filter((email) => EMAIL_ADDRESS.test(email));
+    const invalid = typed.filter((email) => !EMAIL_ADDRESS.test(email));
+    const added = valid.filter(
+      (email, index) =>
+        !currentRecipients.includes(email) && !newRecipients.includes(email) && valid.indexOf(email) === index,
+    );
+    return { added, invalid };
+  };
+
   // Called as the Add Users form is submitted (the Add button, or Enter in the
   // field): the submission is stopped, so the page is not reloaded.
   const handleAddRecipients = (event) => {
     event?.preventDefault?.();
-    if (addRecipients.trim()) {
-      const emailList = addRecipients.split(',').map((email) => email.trim());
-      const validEmails = emailList.filter((email) => {
-        // Basic email validation regex
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        return emailRegex.test(email) && !currentRecipients.includes(email) && !newRecipients.includes(email);
-      });
-      setNewRecipients([...newRecipients, ...validEmails]);
-      setAddRecipients('');
-    }
+    if (!addRecipients.trim()) return;
+    const { added, invalid } = typedRecipients();
+    setNewRecipients((previous) => [...new Set([...previous, ...added])]);
+    setAddRecipients(invalid.join(', '));
+    setShareError(invalid.length ? notAnAddressMessage(invalid) : null);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setShareResult(null);
     setShareError(null);
+    // What is still typed in the field is added too, rather than dropped.
+    const { added, invalid } = typedRecipients();
+    if (invalid.length) {
+      setShareError(notAnAddressMessage(invalid));
+      return;
+    }
+    const adding = [...newRecipients, ...added];
     setSubmit(true);
     // merge current and new recipients
-    const allRecipients = [...new Set([...currentRecipients, ...newRecipients])];
+    const allRecipients = [...new Set([...currentRecipients, ...adding])];
     try {
       const result = await invokeShareMeetings(props, allRecipients.join(','), readSharedWith);
       setCurrentRecipients([]);
       setNewRecipients([]);
+      setAddRecipients('');
       setSubmit(false);
+      if (props.onShared) {
+        // The page says what the share did: the dialog closes.
+        props.onShared(result);
+        closeShareSettings();
+        return;
+      }
       setShareResult(result);
       await openShareSettings();
     } catch (err) {
@@ -207,8 +246,9 @@ export const shareModal = (props) => {
         // Saved by someone else, or by Meeting Sharing, since the dialog opened:
         // show the list as it is now. The users being added are kept.
         setShareError(sharingListChangedMessage(err));
+        setNewRecipients(adding);
         await openShareSettings();
-        setChanged(newRecipients.length > 0);
+        setChanged(adding.length > 0);
       } else {
         console.error('Share meeting failed', err);
         setShareError(err?.errors?.[0]?.message || err?.message || 'The meeting could not be shared.');
@@ -309,11 +349,10 @@ export const shareModal = (props) => {
           <Container header={<Header description={currentRecipientsDescription}>Existing Users</Header>}>
             {showCurrentRecipients()}
           </Container>
-          <Container
-            header={
-              <Header description="Enter a comma-separated list of email addresses and choose Add.">Add Users</Header>
-            }
-          >
+          <Container header={<Header description={ADD_USERS_DESCRIPTION}>Add Users</Header>}>
+            <Box variant="p" color="text-body-secondary" margin={{ bottom: 's' }}>
+              {SHARE_ACCESS_TEXT}
+            </Box>
             <form onSubmit={handleAddRecipients}>
               <FormField>
                 <SpaceBetween direction="horizontal" size="xs">
@@ -325,6 +364,13 @@ export const shareModal = (props) => {
                       setShareResult(null);
                       setShareError(null);
                     }}
+                    onKeyDown={(event) => {
+                      if (event.detail.key !== 'Enter') return;
+                      // Handled here, so the form is not submitted a second time.
+                      event.preventDefault();
+                      handleAddRecipients();
+                    }}
+                    ariaLabel="Email addresses to share with"
                     placeholder="Enter email addresses"
                   />
                   <Button onClick={handleAddRecipients}>Add</Button>
