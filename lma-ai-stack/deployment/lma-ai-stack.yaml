@@ -13825,12 +13825,13 @@ Resources:
             #     resolver picks (path-style for a bucket name with a dot), so both
             #     forms are named, the path-style one as s3.<region>.<suffix>/<bucket>/.
             #     The bucket's name can be 63 characters long, which is why
-            #     AllowedEmbedOrigins is at most 560.
-            #   - img-src / media-src: pictures, recordings and video are read
-            #     from S3 presigned URLs on the deployment's regional endpoint,
-            #     virtual-hosted (<bucket>.s3.<region>.<suffix>) or path-style
-            #     (s3.<region>.<suffix>); data: and blob: cover locally built
-            #     images and object URLs. Recording links are signed by
+            #     AllowedEmbedOrigins is at most 560. data: and blob: cover
+            #     locally built images and object URLs.
+            #   - media-src: recordings and video are read from S3 presigned
+            #     URLs on the deployment's regional endpoint, virtual-hosted
+            #     (<bucket>.s3.<region>.<suffix>) or path-style
+            #     (s3.<region>.<suffix>); blob: covers object URLs. Recording
+            #     links are signed by
             #     participant_meeting_resolver (getMeetingRecordingLinks and
             #     getParticipantMeetingRecordings) on the regional endpoint,
             #     which media-src admits.
