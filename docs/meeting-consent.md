@@ -1706,7 +1706,9 @@ live).
 also removes the names the person's account goes by in meetings, with their
 search entries (only those kept for the deleted account, for a deletion), and
 their requests to be added to meetings' participant lists; the audit entry
-records `NamesRemoved` and `RequestsRemoved`. For an address with more than
+records `NamesRemoved` and `RequestsRemoved`. The meeting notification that
+showed the owner a request (`participant_list_request`, with the person's name
+and address) is meeting data: it stays with the meeting and is deleted with it. For an address with more than
 1,000 records they go with the deletion that removes the last of them (the last
 **Delete the next ones**). If the names or requests cannot all be removed once
 the consents are gone, the view says so and the failure is logged (the audit
