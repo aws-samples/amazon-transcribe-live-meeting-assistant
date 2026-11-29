@@ -118,6 +118,8 @@ def _sign_in(page, app_url: str, username: str, password: str, call_id: str) -> 
 
 def _open(page, app_url: str, call_id: str, rows: int) -> None:
     page.goto(_meeting_url(app_url, call_id))
+    # A goto that changes only the URL's fragment does not load the page again.
+    page.reload()
     page.get_by_text(call_id).first.wait_for(timeout=PAGE_WAIT_MS)
     page.wait_for_function(
         "(n) => document.querySelectorAll(\"[data-testid='transcript-scroll'] .transcript-row\").length >= n",
