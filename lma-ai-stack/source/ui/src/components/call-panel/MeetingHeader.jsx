@@ -137,6 +137,7 @@ const MeetingHeader = ({
   onSelectSpeaker = undefined,
   assistant = undefined,
   participantMode = false,
+  signRecording = undefined,
 }) => {
   // Not provided on a Participant's page.
   const { calls } = useCallsContext() || {};
@@ -191,6 +192,7 @@ const MeetingHeader = ({
                   chapters={chapters}
                   whiteboards={whiteboards}
                   whiteboardsWritable={whiteboardsWritable}
+                  sign={signRecording}
                 />,
                 <DiagnoseButton key="diagnose" callId={item.callId} resourceLabel={title} />,
                 <ButtonDropdown
@@ -338,6 +340,8 @@ MeetingHeader.propTypes = {
   whiteboards: PropTypes.array,
   /** False once the transcript, and the whiteboards with it, has been deleted. */
   whiteboardsWritable: PropTypes.bool,
+  /** Gives a playable link for a stored recording link (common/recording-links.js). */
+  signRecording: PropTypes.func,
   getCallDetailsFromCallIds: PropTypes.func,
   setToolsOpen: PropTypes.func,
   onShowSpeakers: PropTypes.func,

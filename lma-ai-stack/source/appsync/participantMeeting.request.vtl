@@ -1,8 +1,9 @@
 ## Forwards a Participant's read-only view queries (listParticipantMeetings,
 ## getParticipantMeeting, getParticipantMeetingTranscript and
-## getParticipantMeetingRecordings) to participant_meeting_resolver: the
-## arguments, the verified identity and the field name. The Lambda reads the
-## caller's username and groups from the identity, never from an argument.
+## getParticipantMeetingRecordings), and the Admin and User query
+## getMeetingRecordingLinks, to participant_meeting_resolver: the arguments,
+## the verified identity and the field name. The Lambda reads the caller's
+## username and groups from the identity, never from an argument.
 {
   "version": "2018-05-29",
   "operation": "Invoke",

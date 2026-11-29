@@ -271,7 +271,6 @@ def test_batch_transcription_output_names_the_key():
         ),
         (VP, "TaskRole", S3_VIA, {"kms:GenerateDataKey", "kms:Decrypt"}),
         (VP, "TaskRole", KINESIS_VIA, {"kms:GenerateDataKey"}),
-        (COGNITO, "CognitoAuthorizedRole", S3_VIA, {"kms:Decrypt"}),
         (BEDROCK_KB, "KnowledgeBaseServiceRole", S3_VIA, {"kms:Decrypt"}),
     ],
 )
@@ -289,12 +288,14 @@ def test_role_can_use_the_key_through_the_service(template, resource, via, actio
     assert actions <= set().union(*(_actions(s) for s in statements))
 
 
-def test_web_ui_key_grant_is_decrypt_only_for_this_bucket():
+def test_the_web_ui_identity_pool_role_grants_no_s3_or_kms_access():
+    """The web UI reads recordings through server-issued links (getMeetingRecordingLinks)."""
     role = _resources(COGNITO)["CognitoAuthorizedRole"]["Properties"]
-    (statement,) = _key_statements(role, NESTED_CMK, S3_VIA)
-    assert _actions(statement) == {"kms:Decrypt"}
-    context = statement["Condition"]["StringLike"]["kms:EncryptionContext:aws:s3:arn"]
-    assert len(context) == 2
+    assert "ManagedPolicyArns" not in role
+    actions = set().union(*(_actions(s) for s in _statements(role.get("Policies", []))))
+    assert actions, "the web UI role grants nothing"
+    granted = sorted(a for a in actions if a.lower().startswith(("s3:", "kms:")) or a == "*")
+    assert not granted, granted
 
 
 def test_only_the_upload_processor_uses_the_key_through_transcribe():

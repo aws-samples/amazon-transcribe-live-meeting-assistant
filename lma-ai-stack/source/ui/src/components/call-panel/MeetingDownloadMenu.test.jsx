@@ -180,7 +180,7 @@ describe('a recording', () => {
     expandGroup('Recordings');
     choose('Audio, session 2');
     // Session 2 is the current recording; session 1 the earlier one the meeting keeps.
-    await waitFor(() => expect(sign).toHaveBeenCalledWith(ITEM.recordingUrl, undefined));
+    await waitFor(() => expect(sign).toHaveBeenCalledWith(ITEM.recordingUrl));
   });
 });
 

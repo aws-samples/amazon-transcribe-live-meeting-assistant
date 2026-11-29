@@ -77,8 +77,11 @@ vi.mock('../../hooks/use-strands-chat-bridge', () => ({
 }));
 vi.mock('../virtual-participant-layout/VNCViewer', () => ({ default: () => <div data-testid="vnc" /> }));
 vi.mock('../mcp-servers', () => ({ default: () => null }));
-vi.mock('../common/generate-s3-presigned-url', () => ({
-  default: vi.fn().mockResolvedValue('https://signed.example/x'),
+// The meeting's recording links, which the server signs (getMeetingRecordingLinks).
+const sign = vi.hoisted(() => vi.fn().mockResolvedValue('https://signed.example/x'));
+vi.mock('../common/recording-links', async (importOriginal) => ({
+  ...(await importOriginal()),
+  meetingRecordingLinks: vi.fn(() => ({ load: vi.fn(async () => []), sign })),
 }));
 
 // eslint-disable-next-line import/first
@@ -88,7 +91,7 @@ import { DONE_STATUS, IN_PROGRESS_STATUS } from '../common/get-recording-status'
 // eslint-disable-next-line import/first
 import { installMediaElementStub, loadMedia } from '../meeting-player/media-element-stub';
 // eslint-disable-next-line import/first
-import sign from '../common/generate-s3-presigned-url';
+import { meetingRecordingLinks } from '../common/recording-links';
 // eslint-disable-next-line import/first
 import { MeetingNotificationsContext } from '../../contexts/meeting-notifications';
 // eslint-disable-next-line import/first
@@ -752,6 +755,24 @@ describe('the player kept in step with the transcript', () => {
     });
     expect(screen.queryByTestId('meeting-player')).toBeNull();
     expect(screen.queryByRole('button', { name: /^Play from/ })).toBeNull();
+  });
+
+  it('plays the recording through a link the server signs for this meeting', async () => {
+    meetingRecordingLinks.mockClear();
+    sign.mockClear();
+    await openRecording();
+    expect(meetingRecordingLinks).toHaveBeenCalledWith(ITEM.callId);
+    expect(new Set(meetingRecordingLinks.mock.calls.map(([callId]) => callId))).toEqual(new Set([ITEM.callId]));
+    expect(sign).toHaveBeenCalledWith(RECORDED.videoRecordingUrl);
+    // The Details tab's file link asks the same reader, by the stored link.
+    fireEvent.click(screen.getByRole('tab', { name: 'Details' }));
+    const open = vi.spyOn(window, 'open').mockReturnValue({ location: {}, close: vi.fn() });
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Open the audio recording file in a new tab' }));
+      await waitFor(() => expect(sign).toHaveBeenCalledWith(RECORDED.recordingUrl));
+    } finally {
+      open.mockRestore();
+    }
   });
 
   it('plays the video on the Transcript tab, and the Details tab has no player of its own', async () => {

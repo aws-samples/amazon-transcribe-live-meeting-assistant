@@ -9055,7 +9055,8 @@ Resources:
   ##########################################################################
   # A Participant's read-only view of the meetings shared with them. The
   # four queries are answered by participant_meeting_resolver (in
-  # lma-ai-lambda-resolvers.yaml); the live transcript is a subscription to
+  # lma-ai-lambda-resolvers.yaml), which also answers getMeetingRecordingLinks
+  # for Admins and Users; the live transcript is a subscription to
   # the transcript writes, read on the meeting table at subscribe time. See
   # docs/user-based-access-control.md#participant.
   ##########################################################################
@@ -9112,6 +9113,24 @@ Resources:
       DataSourceName: !GetAtt LambdaResolversStack.Outputs.ParticipantMeetingLambdaDataSourceName
       TypeName: Query
       FieldName: getParticipantMeetingRecordings
+      RequestMappingTemplateS3Location: ../source/appsync/participantMeeting.request.vtl
+      ResponseMappingTemplate: |
+        #if( $ctx.error )
+          $util.error($ctx.error.message, $ctx.error.type)
+        #end
+        $util.toJson($ctx.result)
+
+  # How the web UI plays and downloads a meeting's recordings for an Admin or a
+  # User: links participant_meeting_resolver signs after the getCall access
+  # check, through the same code path as getParticipantMeetingRecordings.
+  GetMeetingRecordingLinksAppSyncResolver:
+    Type: AWS::AppSync::Resolver
+    DependsOn: AppSyncSchema
+    Properties:
+      ApiId: !GetAtt AppSyncApiEncrypted.ApiId
+      DataSourceName: !GetAtt LambdaResolversStack.Outputs.ParticipantMeetingLambdaDataSourceName
+      TypeName: Query
+      FieldName: getMeetingRecordingLinks
       RequestMappingTemplateS3Location: ../source/appsync/participantMeeting.request.vtl
       ResponseMappingTemplate: |
         #if( $ctx.error )
@@ -13803,19 +13822,17 @@ Resources:
             #     from S3 presigned URLs on the deployment's regional endpoint,
             #     virtual-hosted (<bucket>.s3.<region>.<suffix>) or path-style
             #     (s3.<region>.<suffix>); data: and blob: cover locally built
-            #     images and object URLs. The UI builds playback URLs in
-            #     src/components/common/generate-s3-presigned-url.js with a
-            #     literal amazonaws.com, so playback in another partition needs
-            #     that file changed too.
+            #     images and object URLs. Recording links are signed by
+            #     participant_meeting_resolver (getMeetingRecordingLinks and
+            #     getParticipantMeetingRecordings) on the regional endpoint,
+            #     which media-src admits.
             #   - font-src 'self' data:: no external fonts; Cloudscape uses
             #     system font stacks.
             #   - worker-src 'self' blob:: the audio worklet and the workers
             #     some libraries create from object URLs.
             #   - frame-src 'self': the <iframe> elements in the UI (CallPanel,
             #     the embed view and a Participant's shared meeting page) load
-            #     /strands-chat.html from here. A Participant's recordings are
-            #     links participant_meeting_resolver signs on the regional
-            #     endpoint, which media-src admits as above.
+            #     /strands-chat.html from here.
             #   - connect-src: the services the browser calls, by name.
             #       AppSync: its own GraphQL and real-time hosts.
             #       cognito-idp / cognito-identity: Amplify sign-in and the

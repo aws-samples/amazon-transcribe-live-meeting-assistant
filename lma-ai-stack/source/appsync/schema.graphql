@@ -720,6 +720,13 @@ input OverallSentimentInput {
 
 type Query @aws_iam {
 	getCall(CallId: ID!): Call @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# Signed links to the meeting's audio and video recordings, one per stored
+	# link (every capture session), each valid for fifteen minutes; how the web UI
+	# plays and downloads them. Answered to the callers getCall answers (an Admin,
+	# the owner, a user the meeting is shared with) by
+	# participant_meeting_resolver, which reads the recordings from the meeting
+	# record. An Admin gets an empty list for a meeting that does not exist.
+	getMeetingRecordingLinks(CallId: ID!): [MeetingRecordingLink] @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 	# The summary profiles a meeting can name, default first, for the forms that
 	# choose one. Names, labels and descriptions only; no prompts.
 	listSummaryProfiles: [SummaryProfileOption] @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
@@ -3816,12 +3823,27 @@ type ParticipantTranscriptPage @aws_cognito_user_pools {
 	nextToken: String
 }
 
-# A link to one recording of the meeting, signed for an hour.
+# A link to one recording of the meeting, signed for fifteen minutes.
 type ParticipantMeetingRecording @aws_cognito_user_pools {
 	# "AUDIO" or "VIDEO".
 	Kind: String!
 	# The capture session it was recorded in, when the meeting record says.
 	SessionNumber: Int
+	Url: String!
+	ExpiresInSeconds: Int
+}
+
+# A link to one recording of a meeting (getMeetingRecordingLinks), signed for
+# fifteen minutes.
+type MeetingRecordingLink @aws_cognito_user_pools {
+	# "AUDIO" or "VIDEO".
+	Kind: String!
+	# The capture session it was recorded in, when the meeting record says.
+	SessionNumber: Int
+	# The stored link it plays, as Call.RecordingUrl(s) or
+	# Call.VideoRecordingUrl(s) holds it.
+	RecordingUrl: String!
+	# The signed link.
 	Url: String!
 	ExpiresInSeconds: Int
 }

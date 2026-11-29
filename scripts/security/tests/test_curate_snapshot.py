@@ -389,7 +389,6 @@ def test_the_scope_list_matches_the_docs_section_it_cites() -> None:
         "ASR MicroVM",
         "browser extension",
         "Token revocation",
-        "Recording links",
         "ZAP sends HTTP requests only",
     ):
         assert marker.lower() in section.lower(), marker

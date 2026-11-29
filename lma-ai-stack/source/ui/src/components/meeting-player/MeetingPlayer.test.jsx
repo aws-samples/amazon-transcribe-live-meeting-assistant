@@ -16,10 +16,10 @@ import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { installMediaElementStub, loadMedia } from './media-element-stub';
 import { createPlaybackStore } from './playback-store';
 
-vi.mock('../../contexts/app', () => ({ default: () => ({ currentCredentials: {} }) }));
-
 // eslint-disable-next-line import/first
 import MeetingPlayer from './MeetingPlayer';
+// eslint-disable-next-line import/first
+import { meetingRecordingLinks } from '../common/recording-links';
 
 const CHAPTERS = [
   { seconds: 0, label: '00:00', title: 'Welcome' },
@@ -197,8 +197,33 @@ describe('MeetingPlayer', () => {
     fireEvent(media, new Event('error'));
     await waitFor(() => expect(media.getAttribute('src')).toBe('https://signed.example/renewed'));
     expect(sign).toHaveBeenCalledTimes(2);
+    expect(sign).toHaveBeenLastCalledWith('https://bucket.s3.us-east-1.amazonaws.com/v.mp4', { fresh: true });
     loadMedia(media, 600);
     expect(media.currentTime).toBe(200);
+  });
+
+  it('asks the server for a fresh link when its link has lapsed, and plays on from the same place', async () => {
+    const stored = 'https://bucket.s3.us-east-1.amazonaws.com/lma-video-recordings/m.mp4';
+    const fetchLinks = vi
+      .fn()
+      .mockResolvedValueOnce([{ Kind: 'VIDEO', RecordingUrl: stored, Url: 'https://signed.example/first' }])
+      .mockResolvedValueOnce([{ Kind: 'VIDEO', RecordingUrl: stored, Url: 'https://signed.example/fresh' }]);
+    // The page's reader, as CallPanel makes it; a read is reused for half a minute.
+    const { sign } = meetingRecordingLinks('m', { fetchLinks });
+    const view = render(<MeetingPlayer kind="video" url={stored} sign={sign} />);
+    const media = view.container.querySelector('video');
+    await waitFor(() => expect(media.getAttribute('src')).toBe('https://signed.example/first'));
+    loadMedia(media, 3600);
+    // eslint-disable-next-line no-param-reassign
+    media.currentTime = 1800;
+    // A range request after the link lapsed fails (S3 answers 403), which the element reports as an error.
+    fireEvent(media, new Event('error'));
+    await waitFor(() => expect(media.getAttribute('src')).toBe('https://signed.example/fresh'));
+    expect(fetchLinks).toHaveBeenCalledTimes(2);
+    expect(fetchLinks).toHaveBeenCalledWith('m');
+    loadMedia(media, 3600);
+    expect(media.currentTime).toBe(1800);
+    expect(screen.queryByText('The recording could not be loaded.')).toBeNull();
   });
 
   it('says so when the recording cannot be loaded', async () => {

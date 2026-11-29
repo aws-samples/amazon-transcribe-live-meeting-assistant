@@ -2599,8 +2599,11 @@ Resources:
   ##########################################################################
   # A Participant's read-only view of the meetings shared with them
   # (listParticipantMeetings, getParticipantMeeting,
-  # getParticipantMeetingTranscript, getParticipantMeetingRecordings). Reads
-  # the meetings table and signs links to the recordings; it writes nothing.
+  # getParticipantMeetingTranscript, getParticipantMeetingRecordings), and the
+  # recording links of a meeting for the Admins and Users who can open it
+  # (getMeetingRecordingLinks). Reads the meetings table and signs links to
+  # the recordings; it writes nothing. The web UI plays and downloads every
+  # recording through these links.
   ##########################################################################
   ParticipantMeetingResolverFunction:
     Type: AWS::Serverless::Function
@@ -2611,7 +2614,7 @@ Resources:
       Architectures:
         - arm64
       CodeUri: ../source/lambda_functions/participant_meeting_resolver
-      Description: A Participant's read-only view of the meetings shared with them
+      Description: A Participant's read-only view of the meetings shared with them, and signed recording links for every role
       MemorySize: 256
       Timeout: 30
       Tracing: Active
@@ -2696,8 +2699,10 @@ Resources:
                 Condition:
                   StringEquals:
                     "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
-              # The links it signs are to the two recording prefixes only, as the
-              # web UI's identity pool role reads them for Admins and Users.
+              # The links it signs are to the two recording prefixes only. The
+              # key policy entry for these objects is the kms:Decrypt statement
+              # below: a role in this nested template carries it inline, since
+              # the parent's RecordingsBucketEncryptionKeyPolicy cannot name it.
               - Effect: Allow
                 Action:
                   - s3:GetObject

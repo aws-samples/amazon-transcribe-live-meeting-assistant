@@ -3,25 +3,34 @@
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
 
-"""The read-only view a Participant has of the meetings shared with them.
+"""The read-only view a Participant has of the meetings shared with them, and the
+recording links of a meeting for everyone who can open it.
 
-Four AppSync queries, each admitted to the Participant role only:
+Four AppSync queries admitted to the Participant role only:
 
 - ``listParticipantMeetings``: the meetings shared with the caller, newest first;
 - ``getParticipantMeeting``: one of them, as a ``ParticipantMeeting``;
 - ``getParticipantMeetingTranscript``: its transcript, a page at a time;
 - ``getParticipantMeetingRecordings``: signed links to its recordings.
 
-The answers are built from an allowlist (``participant_view.py``): a field the
-meeting record gains later reaches a Participant only when it is added there
-and to the ``ParticipantMeeting`` type. A meeting is answered only when its
-SharedWith names the caller, compared as whole entries as getCall compares
-them; being its owner is not enough, since a Participant sees shared meetings
-only.
+and one admitted to the Admin and User roles:
 
-Recordings are played through links this function signs, not through the
-identity pool: the pool's Participant role has no S3 permissions, because S3 has
-no grant that follows each meeting's sharing list.
+- ``getMeetingRecordingLinks``: signed links to the recordings of a meeting the
+  caller can open, by the rule ``getCall`` applies: an Admin, the meeting's
+  owner, or a user its SharedWith names.
+
+The Participant answers are built from an allowlist (``participant_view.py``):
+a field the meeting record gains later reaches a Participant only when it is
+added there and to the ``ParticipantMeeting`` type. A meeting is answered to a
+Participant only when its SharedWith names the caller, compared as whole
+entries as getCall compares them; being its owner is not enough, since a
+Participant sees shared meetings only.
+
+Every role plays and downloads recordings through links this function signs
+for a short time, after the meeting-access check (``signed_recordings``, one
+code path for both queries). The keys come from the meeting record alone, and
+each must name an object directly under the audio or video recordings prefix of
+this deployment's bucket. The identity pool's roles have no S3 permissions.
 """
 
 from __future__ import annotations
@@ -31,7 +40,7 @@ import json
 import logging
 import os
 from decimal import Decimal
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 from urllib.parse import unquote, urlparse
 
 import boto3
@@ -69,10 +78,13 @@ MAX_PAGE_SIZE = 100
 #: GSI pages read per request at most, so a caller with few shares cannot make
 #: one request read the whole index.
 MAX_LIST_PAGES = 10
-#: How long a recording link stays valid.
-RECORDING_LINK_SECONDS = 3600
+#: How long a recording link stays valid. The web UI asks for a new one when a
+#: link stops working, so a recording longer than this still plays to its end.
+RECORDING_LINK_SECONDS = 900
 
 PARTICIPANT = "Participant"
+ADMIN = "Admin"
+USER = "User"
 
 
 class Refused(Exception):
@@ -152,6 +164,35 @@ def caller_of(event: Mapping[str, Any]) -> str:
     return username
 
 
+def member_of(event: Mapping[str, Any]) -> Tuple[str, bool]:
+    """The signed-in Admin's or User's username, and whether they are an Admin.
+
+    AppSync admits only the Admin and User roles to getMeetingRecordingLinks;
+    this holds the function to the same rule. A Participant reads recordings
+    through getParticipantMeetingRecordings instead.
+    """
+    identity = event.get("identity") or {}
+    groups = identity.get("groups") or []
+    username = identity.get("username") or ""
+    if not isinstance(username, str) or not username or not isinstance(groups, list):
+        raise Refused("only an Admin or a User may read these recording links")
+    if ADMIN in groups:
+        return username, True
+    if PARTICIPANT in groups or USER not in groups:
+        raise Refused("only an Admin or a User may read these recording links")
+    return username, False
+
+
+def can_open(meeting: Optional[Mapping[str, Any]], username: str, is_admin: bool) -> bool:
+    """The getCall rule (getCall.response.vtl): an Admin, the owner, or a user SharedWith names."""
+    if not meeting:
+        return False
+    if is_admin:
+        return True
+    owner = meeting.get("Owner")
+    return (isinstance(owner, str) and owner == username) or shared_with_caller(meeting, username)
+
+
 def shared_with_caller(meeting: Optional[Mapping[str, Any]], username: str) -> bool:
     return bool(meeting) and username in shared_with_entries(meeting.get("SharedWith"))
 
@@ -175,6 +216,19 @@ def shared_meeting(event: Mapping[str, Any]) -> dict:
     if not shared_with_caller(meeting, username):
         # The same answer for a meeting that does not exist, so the refusal
         # says nothing about which meetings there are.
+        raise Refused(f"{username} is not authorized to read this meeting")
+    return meeting
+
+
+def openable_meeting(event: Mapping[str, Any]) -> Optional[dict]:
+    """The meeting the request names when the caller can open it; for an Admin, None when there is none."""
+    username, is_admin = member_of(event)
+    call_id = (event.get("arguments") or {}).get("CallId")
+    meeting = read_meeting(call_id)
+    if meeting is None and is_admin:
+        return None
+    if not can_open(meeting, username, is_admin):
+        # The same answer for a meeting that does not exist, as in shared_meeting.
         raise Refused(f"{username} is not authorized to read this meeting")
     return meeting
 
@@ -270,13 +324,19 @@ def _recording_key(url: Any, prefix: str) -> Optional[str]:
         return None
     key = unquote(parsed.path.lstrip("/"))
     name = key[len(prefix) :]
-    if not key.startswith(prefix) or not name or "/" in name:
+    if not key.startswith(prefix) or not name or "/" in name or name in (".", ".."):
         return None
     return key
 
 
-def get_participant_meeting_recordings(event: Mapping[str, Any]) -> List[dict]:
-    meeting = shared_meeting(event)
+def signed_recordings(meeting: Mapping[str, Any]) -> List[dict]:
+    """A signed link to each recording the meeting record names, for a meeting already checked.
+
+    Each one carries the stored link it was signed for (``RecordingUrl``), as
+    the record holds it, so that a caller who has the record can tell which
+    recording each plays. A stored link that does not name an object directly
+    under its kind's recordings prefix in this deployment's bucket is left out.
+    """
     if meeting.get("RecordingsDeletedAt"):
         return []
     recordings = []
@@ -295,6 +355,7 @@ def get_participant_meeting_recordings(event: Mapping[str, Any]) -> List[dict]:
             {
                 "Kind": kind,
                 "SessionNumber": link["session"],
+                "RecordingUrl": link["url"],
                 "Url": url,
                 "ExpiresInSeconds": RECORDING_LINK_SECONDS,
             }
@@ -302,11 +363,26 @@ def get_participant_meeting_recordings(event: Mapping[str, Any]) -> List[dict]:
     return recordings
 
 
+def get_participant_meeting_recordings(event: Mapping[str, Any]) -> List[dict]:
+    # Without the stored links, which a Participant's view leaves out
+    # (participant_view); their page names each recording by kind and session.
+    return [
+        {name: value for name, value in recording.items() if name != "RecordingUrl"}
+        for recording in signed_recordings(shared_meeting(event))
+    ]
+
+
+def get_meeting_recording_links(event: Mapping[str, Any]) -> List[dict]:
+    meeting = openable_meeting(event)
+    return signed_recordings(meeting) if meeting else []
+
+
 OPERATIONS = {
     "listParticipantMeetings": list_participant_meetings,
     "getParticipantMeeting": get_participant_meeting,
     "getParticipantMeetingTranscript": get_participant_meeting_transcript,
     "getParticipantMeetingRecordings": get_participant_meeting_recordings,
+    "getMeetingRecordingLinks": get_meeting_recording_links,
 }
 
 

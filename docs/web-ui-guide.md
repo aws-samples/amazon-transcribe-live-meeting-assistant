@@ -186,8 +186,8 @@ the tabs, on every tab; see [The Live panel](#the-live-panel).
     once the Retention settings have deleted it.
   - **Recordings** — the **Audio** and **Video** recordings, one entry per
     session for a meeting the Virtual Participant joined again
-    ([Join again](virtual-participant.md#join-again)). Each opens through a link signed when it is chosen, as **Open
-    file** on the **Details** tab does.
+    ([Join again](virtual-participant.md#join-again)). Each opens through a link the server issues when it is chosen, as
+    **Open file** on the **Details** tab does.
   - **Screen share** — **Slides (PDF)**, the deck **Export slides (PDF)** on the
     **Screen share** tab prints, and **Key frames (.zip)**, every key frame's
     picture.
@@ -315,6 +315,14 @@ meeting with both has a **Video** / **Audio only** switch, which keeps the
 place. During a live meeting there is no player, because neither recording
 exists until the meeting ends. The player stays at the top of the window when
 the page is scrolled.
+
+The player, **Open file** on the **Details** tab and the recording entries of
+the **Download** menu play and download each recording through a link the
+server issues after checking that you can open the meeting. A link lasts 15
+minutes; when it lapses during playback the player asks for a new one and
+carries on from the same place. A browser tab that had the web UI open before a
+stack update cannot play recordings until it is reloaded. See
+[Recording Playback](user-based-access-control.md#recording-playback).
 
 - **Controls** — play/pause, the time, the seek bar, the speed (0.75x to 2x),
   mute and, for video, full screen. Each has an accessible name, and the seek

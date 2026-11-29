@@ -47,14 +47,14 @@ below are tested against it, so the table and the deployed behaviour agree.
 |---|---|---|---|---|
 | Participant home page | No | No | Yes | Admins and Users open the meetings list instead. |
 | A Participant's read-only view of the meetings shared with them: the list, and each meeting's transcript (live while it is in progress), summary, meeting chat, recordings and consent record | No | No | Yes | Only meetings whose sharing list names them. Not the owner's own material: the meeting context, checklist, labels, guidance, whiteboards, the assistant's answers, the sharing list and the participant addresses. Recordings play through links the server signs for the meeting; the identity pool gives a Participant transcript translation only. |
-| Meetings list and meeting pages: transcripts, summaries, recordings, key frames, notifications, whiteboards, archives and cost | Yes | Yes | No | Admin: every meeting. User: their own meetings and those shared with them. |
+| Meetings list and meeting pages: transcripts, summaries, recordings, key frames, notifications, whiteboards, archives and cost | Yes | Yes | No | Admin: every meeting. User: their own meetings and those shared with them. Recordings play and download through links the server signs on request (getMeetingRecordingLinks), after the same check as getCall. |
 | Editing, sharing, deleting and reopening meetings: speakers, summaries, agendas, preparation, labels, guidance and whiteboards | Yes | Yes | No | Admin: every meeting. User: the meetings each operation's own rule allows (sharing and deleting: their own). |
 | Meeting consent records | Yes | Yes | No | Admin: every meeting. User: the meetings they own or that are shared with them. |
 | The meeting assistant chat on a meeting's page | Yes | Yes | Yes | Admin: every meeting. User: their own meetings and those shared with them. Participant: the meetings shared with them, answered with the tools approved for Participant use and from that meeting only, and not added to its transcript. |
 | The Meetings Query Tool, the knowledge base, the chat buttons, the meeting page's chat notifications, and reading the installed MCP servers and skills | Yes | Yes | No |  |
 | Meeting sources: Stream Audio/Video, Upload Audio, the browser extension and the Desktop Capture App | Yes | Yes | No |  |
 | Virtual Participant: launch, schedule, view, share, end and rejoin | Yes | Yes | No | Admin: every Virtual Participant. User: their own and those shared with them. |
-| AWS credentials the web UI signs its own requests with: recording playback and file links, the deployment settings, and Virtual Participant launch | Yes | Yes | No |  |
+| AWS credentials the web UI signs its own requests with: the deployment settings and Virtual Participant launch | Yes | Yes | No | No access to the recordings bucket: recordings are read through server-issued links. |
 | Translating a meeting's transcript (the Translate switch), with the web UI's identity pool credentials | Yes | Yes | Yes | Participant: on the meetings shared with them. Their identity pool role allows Amazon Translate's TranslateText and the Amazon Comprehend language detection it uses, and nothing else. Translation is billed per character to the deployment's AWS account, for every role alike. |
 | MCP API keys and the hosted MCP server (API key and OAuth endpoints) | Yes | Yes | No | Admin: every meeting through MCP. User: their own meetings and those shared with them. |
 | Enrolling your own voice | Yes | Yes | Yes | Each person their own voice only: enrolling it, and deleting it. |
@@ -90,13 +90,13 @@ Each entry point then admits only the roles the role matrix lists for it:
   The transcriber verifies the access token on every request and answers `403`
   to a role that may not stream meetings.
 - **Cognito identity pool credentials for the web UI.** The web UI signs some
-  requests itself: recording playback and file links, transcript translation,
-  the deployment settings and Virtual Participant launch. The identity pool
-  chooses the IAM role from the `lma_role` claim: Admins and Users receive the
-  web UI's role, Participants a role that allows transcript translation and
-  nothing else, and a token naming no role receives no credentials. A
-  Participant's recording playback uses links the server signs for a meeting
-  shared with them instead; see [Recording Playback](#recording-playback).
+  requests itself: transcript translation, the deployment settings and Virtual
+  Participant launch. The identity pool chooses the IAM role from the
+  `lma_role` claim: Admins and Users receive the web UI's role, Participants a
+  role that allows transcript translation and nothing else, and a token naming
+  no role receives no credentials. Neither role reads the recordings bucket:
+  every role plays recordings through links the server signs after checking
+  that the user can open the meeting; see [Recording Playback](#recording-playback).
 - **Amazon Translate from the web UI.** The **Translate** switch on a
   meeting's transcript calls Amazon Translate's `TranslateText` with the
   viewer's identity pool credentials, detecting each line's language
@@ -231,7 +231,7 @@ type. The member operations (`getCall`, `getTranscriptSegments`,
 | Transcript | What was said and what was typed in the meeting chat, line by line, with the speaker names the owner gave (`SpeakerIdentities`, without the attendee candidates, the rejected names or the naming pass's bookkeeping, and `OtherParticipantsName`) |
 | `ParticipantNames` | The names on the meeting's participant list; the people listed see each other's names. Never their email addresses |
 | `Consent` | The consent record's mode, rule, status, whether capture is allowed, the notice, and each reply: who replied, consent or objection, how and when |
-| Recordings | Whether the meeting has audio and video recordings (`HasAudioRecording`, `HasVideoRecording`), the capture sessions they are placed by (`Sessions`), and, from `getParticipantMeetingRecordings`, links to them signed for an hour |
+| Recordings | Whether the meeting has audio and video recordings (`HasAudioRecording`, `HasVideoRecording`), the capture sessions they are placed by (`Sessions`), and, from `getParticipantMeetingRecordings`, links to them signed for 15 minutes |
 | Deletions | When the transcript or the recordings were deleted under the Retention settings (`TranscriptDeletedAt`, `RecordingsDeletedAt`) |
 
 Not shown, as the owner's own material: the meeting context and its editor,
@@ -445,29 +445,41 @@ Meeting *metadata* — the meeting list, transcript segments, summaries and meet
 history — is served by the AppSync GraphQL API, and the owner / shared-with rules described
 above are applied there before any result is returned.
 
-The audio and video *recordings* travel on a separate path. The meeting record stores the
-recording's S3 location, and the web UI's players sign their own `GET` for that object using
-the browser's Amazon Cognito identity-pool credentials, reading the media directly from S3
-rather than through AppSync or CloudFront. A signed link is generated when playback starts
-and is short-lived.
+The audio and video *recordings* are private objects in the recordings bucket. The web UI
+plays and downloads them through links the server issues after checking that the user can
+open the meeting:
 
-Those identity-pool credentials come from the `CognitoAuthorizedRole` in
-`lma-cognito-stack`, whose S3 grant is limited to the two key prefixes the players read —
-the audio recordings prefix (`lma-audio-recordings/`) and the video recordings prefix
-(`lma-video-recordings/`). The other prefixes in the recordings bucket, such as
-`lma-transcripts/`, `lma-uploads-pending/` and `lma-video-chunks/`, are reachable only by
-the backend roles that own them. If a future release adds another prefix that the players
-read, that prefix has to be added to the same grant.
+- **Admin and User.** The meeting page asks `getMeetingRecordingLinks` for the meeting. Its
+  resolver (`participant_meeting_resolver`) applies the rule `getCall` applies — an Admin,
+  the meeting's owner, or a user the meeting is shared with — and refuses anyone else in
+  the same words whether or not the meeting exists.
+- **Participant.** A shared meeting's page asks `getParticipantMeetingRecordings`, which
+  answers only when the meeting's sharing list names the Participant (see
+  [Participant](#participant)).
 
-A Participant's identity-pool role has no S3 permissions (it allows transcript translation
-only), because a grant by key prefix cannot follow each meeting's sharing list. A Participant plays a recording through
-`getParticipantMeetingRecordings` instead: the server checks that the meeting is shared
-with them, and signs a link, valid for an hour, to each recording the meeting record names
-under the two playback prefixes of this deployment's recordings bucket.
+Both go through the same signing code. It reads the recording locations from the meeting
+record only (every capture session's audio and video), and signs an S3 `GET`, valid for
+15 minutes, for each location that names an object directly under the audio recordings
+prefix (`lma-audio-recordings/`) or the video recordings prefix (`lma-video-recordings/`)
+of this deployment's recordings bucket; any other location is left out. The query takes
+the meeting ID and nothing else, so a link is only ever issued for a recording the
+requested meeting's record names.
 
-If your organisation requires recording playback for Admins and Users to be governed by the
-same per-meeting decision as the metadata, plan for that decision to be applied where the
-playback link is produced, which for those roles today is the web UI.
+The player asks for a fresh link when the one it has stops working (Amazon S3 refuses a
+request once the link has expired, and the player keeps requesting ranges as it plays) and
+carries on from the same place, so a recording longer than a link lasts plays to its end.
+**Open file** on the Details tab and the recording entries of the **Download** menu ask
+for a link each time they are used.
+
+The web UI's Amazon Cognito identity-pool roles grant no access to the recordings bucket
+or to the key that encrypts it: `CognitoAuthorizedRole` (Admin and User) allows the
+deployment settings parameter, Amazon Translate and the Virtual Participant scheduler, and
+`CognitoParticipantRole` allows transcript translation only. The bucket's other prefixes,
+such as `lma-transcripts/`, `lma-uploads-pending/` and `lma-video-chunks/`, are read only
+by the backend functions that own them.
+
+After a stack update, reload any browser tab that had the web UI open before the update;
+a page loaded before the update cannot play recordings until it is reloaded.
 
 ## Meeting Deletion
 

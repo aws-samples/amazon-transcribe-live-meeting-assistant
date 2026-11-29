@@ -204,10 +204,10 @@ flowchart TD
 | **Likelihood** | Low (1) |
 | **Severity** | Medium (2) |
 | **Risk Score** | **2 (Low)** |
-| **Affected Components** | `getParticipantMeetingRecordings` (participant meeting resolver), recordings bucket |
-| **Existing Mitigations** | Only the Participant role may call the operation, and it answers only when the meeting's sharing list names the caller; it signs links only for the recordings the meeting record names, under the audio and video playback prefixes of this deployment's recordings bucket; each link is valid for one hour; the recordings' storage locations are not part of the Participant's view of the meeting; recordings deleted after the summary are no longer named on the meeting record, so no link is signed for them |
+| **Affected Components** | `getParticipantMeetingRecordings` and `getMeetingRecordingLinks` (participant meeting resolver), recordings bucket |
+| **Existing Mitigations** | Only the Participant role may call `getParticipantMeetingRecordings`, and it answers only when the meeting's sharing list names the caller; it signs links only for the recordings the meeting record names, under the audio and video playback prefixes of this deployment's recordings bucket; each link is valid for 15 minutes; Admins and Users get their links through `getMeetingRecordingLinks`, which applies the `getCall` rule (an Admin, the owner, or a user the meeting is shared with) and the same signing code, and the web UI's identity pool roles grant no access to the recordings bucket; the recordings' storage locations are not part of the Participant's view of the meeting; recordings deleted after the summary are no longer named on the meeting record, so no link is signed for them |
 | **Status** | Mitigated |
-| **Recommendations** | Unshare a meeting from a Participant as soon as access should end; remember that a link already issued remains valid until it expires, at most an hour |
+| **Recommendations** | Unshare a meeting from a Participant as soon as access should end; remember that a link already issued remains valid until it expires, at most 15 minutes |
 
 ## 4. Security Controls Summary
 
@@ -228,4 +228,4 @@ flowchart TD
 | **Consent given in advance rules** | Verified, listed address; text hash check; longest period; withdrawal; rate-limited Ask to be added | REC.T07 |
 | **Deletion after the summary** | Transcript and recordings deletion settings, with a record of each deletion | REC.T02 |
 | **Recovery window** | `MeetingDataPointInTimeRecoveryDays` (0-35) on the tables that hold meeting content | REC.T08 |
-| **Server-signed Participant links** | One-hour links, only for a meeting shared with the caller, only under the playback prefixes | REC.T09 |
+| **Server-signed recording links** | 15-minute links, only for a meeting the caller can open (the `getCall` rule, or shared with a Participant), only under the playback prefixes | REC.T09 |

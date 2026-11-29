@@ -262,7 +262,7 @@ sequenceDiagram
     Resolver->>DDB: Read meeting; check SharedWith names the caller
     Resolver-->>Browser: Allowlisted ParticipantMeeting fields
     Browser->>AppSync: getParticipantMeetingRecordings
-    Resolver->>Resolver: Check the share; sign a one-hour GET under the playback prefixes
+    Resolver->>Resolver: Check the share; sign a 15-minute GET under the playback prefixes
     Resolver-->>Browser: Signed links
     Browser->>AppSync: onAddParticipantTranscriptSegment
     AppSync->>DDB: Admit only while the meeting is shared with the caller

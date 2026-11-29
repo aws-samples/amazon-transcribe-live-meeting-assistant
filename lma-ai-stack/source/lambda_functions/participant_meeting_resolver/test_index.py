@@ -312,8 +312,10 @@ def test_recordings_are_signed_links_to_the_two_recording_prefixes_only(table) -
     assert audio.hostname == f"lma-recordings.s3.{index.S3_CLIENT.meta.region_name}.amazonaws.com"
     assert audio.path == "/lma-audio-recordings/m1.wav"
     query = parse_qs(audio.query)
-    assert query["X-Amz-Expires"] == ["3600"]
+    assert query["X-Amz-Expires"] == [str(index.RECORDING_LINK_SECONDS)]
     assert urlparse(links[1]["Url"]).path == "/lma-video-recordings/m1%20one.mp4"
+    # A Participant is not given the stored links (RecordingUrl is owner-only).
+    assert all("RecordingUrl" not in link for link in links)
 
 
 def test_a_link_to_another_bucket_is_not_signed(table) -> None:
@@ -332,6 +334,162 @@ def test_no_recording_is_offered_once_the_recordings_were_deleted(table) -> None
     assert index.handler(_event("getParticipantMeetingRecordings", CallId="m1"), None) == []
     meeting = index.handler(_event("getParticipantMeeting", CallId="m1"), None)
     assert meeting["HasAudioRecording"] is False
+
+
+# ── recording links for Admins and Users (getMeetingRecordingLinks) ─────────
+
+SHARED_USER = "sam@example.com"
+STRANGER = "stranger@example.com"
+BUCKET_HOST = "https://lma-recordings.s3.us-east-1.amazonaws.com"
+
+
+def _links_event(username, groups=("User",), call_id="m1"):
+    return _event("getMeetingRecordingLinks", username=username, groups=groups, CallId=call_id)
+
+
+def _signed_paths(links):
+    return sorted(urlparse(link["Url"]).path for link in links)
+
+
+@pytest.fixture
+def user_meeting(table):
+    """m1 owned by OWNER and shared with SHARED_USER, with audio for two sessions and video for both."""
+    table.meetings["c#m1"] = _meeting(
+        SharedWith=[SHARED_USER],
+        RecordingUrls=[AUDIO, f"{BUCKET_HOST}/lma-audio-recordings/m1_s2.wav"],
+        RecordingUrlSessions=[1, 2],
+        RecordingUrl=f"{BUCKET_HOST}/lma-audio-recordings/m1_s2.wav",
+        VideoRecordingUrls=[VIDEO, f"{BUCKET_HOST}/lma-video-recordings/m1_s2_2026.mp4"],
+        VideoRecordingUrlSessions=[1, 2],
+        VideoRecordingUrl=f"{BUCKET_HOST}/lma-video-recordings/m1_s2_2026.mp4",
+    )
+    return table
+
+
+@pytest.mark.parametrize(
+    "username, groups",
+    [(OWNER, ("User",)), (SHARED_USER, ("User",)), ("admin@example.com", ("Admin",))],
+)
+def test_recording_links_are_issued_to_the_owner_a_shared_user_and_an_admin(
+    user_meeting, username, groups
+) -> None:
+    links = index.handler(_links_event(username, groups), None)
+    assert [(link["Kind"], link["SessionNumber"]) for link in links] == [
+        ("AUDIO", 1),
+        ("AUDIO", 2),
+        ("VIDEO", 1),
+        ("VIDEO", 2),
+    ]
+    assert _signed_paths(links) == [
+        "/lma-audio-recordings/m1.wav",
+        "/lma-audio-recordings/m1_s2.wav",
+        "/lma-video-recordings/m1%20one.mp4",
+        "/lma-video-recordings/m1_s2_2026.mp4",
+    ]
+    for link in links:
+        query = parse_qs(urlparse(link["Url"]).query)
+        assert query["X-Amz-Expires"] == [str(index.RECORDING_LINK_SECONDS)]
+        assert link["ExpiresInSeconds"] == index.RECORDING_LINK_SECONDS
+    # Each link names the stored link it plays, as the meeting record holds it.
+    assert [link["RecordingUrl"] for link in links][:2] == [
+        AUDIO,
+        f"{BUCKET_HOST}/lma-audio-recordings/m1_s2.wav",
+    ]
+
+
+def test_recording_links_are_short_lived() -> None:
+    assert 0 < index.RECORDING_LINK_SECONDS <= 900
+
+
+@pytest.mark.parametrize(
+    "username, groups",
+    [
+        (STRANGER, ("User",)),
+        # A Participant the meeting is not shared with, and one it is: a
+        # Participant reads recordings through getParticipantMeetingRecordings.
+        (STRANGER, ("Participant",)),
+        (SHARED_USER, ("Participant",)),
+        # No role group, or no username, is nobody.
+        (OWNER, ()),
+        ("", ("User",)),
+    ],
+)
+def test_recording_links_are_refused_to_a_caller_who_cannot_open_the_meeting(
+    user_meeting, username, groups
+) -> None:
+    with pytest.raises(PermissionError, match="Unauthorized"):
+        index.handler(_links_event(username, groups), None)
+
+
+def test_a_missing_meeting_is_refused_to_a_user_in_the_same_words(user_meeting) -> None:
+    with pytest.raises(PermissionError, match="is not authorized to read this meeting"):
+        index.handler(_links_event(OWNER, call_id="no-such-meeting"), None)
+    with pytest.raises(PermissionError, match="is not authorized to read this meeting"):
+        index.handler(_links_event(STRANGER), None)
+    # An Admin can open every meeting; one that does not exist has no recordings.
+    assert (
+        index.handler(_links_event("admin@example.com", ("Admin",), "no-such-meeting"), None) == []
+    )
+
+
+def test_recording_links_name_only_the_keys_the_requested_meeting_record_holds(
+    user_meeting,
+) -> None:
+    """Another meeting's recordings are reached only through that meeting, by its own access check."""
+    user_meeting.meetings["c#m2"] = _meeting(
+        PK="c#m2",
+        SK="c#m2",
+        CallId="m2",
+        Owner=STRANGER,
+        SharedWith=[],
+        RecordingUrls=[f"{BUCKET_HOST}/lma-audio-recordings/m2.wav"],
+        RecordingUrlSessions=[1],
+        RecordingUrl=f"{BUCKET_HOST}/lma-audio-recordings/m2.wav",
+        VideoRecordingUrl=None,
+    )
+    # A key named in the arguments is not read: only CallId is.
+    event = _links_event(OWNER)
+    event["arguments"]["RecordingUrl"] = f"{BUCKET_HOST}/lma-audio-recordings/m2.wav"
+    paths = _signed_paths(index.handler(event, None))
+    assert "/lma-audio-recordings/m2.wav" not in paths
+    with pytest.raises(PermissionError):
+        index.handler(_links_event(OWNER, call_id="m2"), None)
+    assert _signed_paths(index.handler(_links_event(STRANGER, call_id="m2"), None)) == [
+        "/lma-audio-recordings/m2.wav"
+    ]
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        f"{BUCKET_HOST}/lma-transcripts/m1.txt",
+        f"{BUCKET_HOST}/lma-audio-recordings/",
+        f"{BUCKET_HOST}/lma-audio-recordings/nested/m1.wav",
+        f"{BUCKET_HOST}/lma-audio-recordings/nested%2Fm1.wav",
+        f"{BUCKET_HOST}/lma-audio-recordings/..",
+        f"{BUCKET_HOST}/lma-video-recordings/m1.mp4",
+        "https://someone-else.s3.us-east-1.amazonaws.com/lma-audio-recordings/m1.wav",
+        "https://lma-recordings-other.s3.us-east-1.amazonaws.com/lma-audio-recordings/m1.wav",
+        "lma-audio-recordings/m1.wav",
+        "",
+    ],
+)
+def test_a_stored_link_outside_its_recordings_prefix_is_not_signed(table, stored) -> None:
+    # Audio links must be under the audio prefix: a video key stored as audio is left out too.
+    table.meetings["c#m1"] = _meeting(
+        RecordingUrls=[stored], RecordingUrl=stored, VideoRecordingUrl=None
+    )
+    assert index.handler(_links_event(OWNER), None) == []
+
+
+def test_no_recording_link_is_issued_once_the_recordings_were_deleted(user_meeting) -> None:
+    user_meeting.meetings["c#m1"]["RecordingsDeletedAt"] = "2026-11-24T12:00:00Z"
+    assert index.handler(_links_event(OWNER), None) == []
+
+
+def test_the_recording_link_type_declares_the_fields_the_resolver_returns(user_meeting) -> None:
+    (link, *_rest) = index.handler(_links_event(OWNER), None)
+    assert _type_fields("MeetingRecordingLink") == set(link)
 
 
 # ── the list ────────────────────────────────────────────────────────────────

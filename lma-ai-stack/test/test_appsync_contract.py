@@ -328,6 +328,9 @@ OTHER_FIELDS = [
     ("Query", "getParticipantMeeting"),
     ("Query", "getParticipantMeetingTranscript"),
     ("Query", "getParticipantMeetingRecordings"),
+    # Recording links for Admins and Users, each meeting only for the callers
+    # getCall answers (participant_meeting_resolver's can_open).
+    ("Query", "getMeetingRecordingLinks"),
     # Consent given in advance: every signed-in role, each acting on the
     # caller's own records only, kept under the email address the user pool
     # holds for them (advance_consent_resolver).

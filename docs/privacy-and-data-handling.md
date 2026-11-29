@@ -345,9 +345,10 @@ participant list; not the key frames, chat attachment files,
 meeting context, checklist or the assistant's answers (see
 [What a Participant sees of a shared meeting](user-based-access-control.md#what-a-participant-sees-of-a-shared-meeting)).
 Key-frame and evidence images are reached through links signed for one hour
-after the same check. Recordings are reached through short-lived links the web
-UI signs when playback starts, and for a Participant through links the server
-signs for an hour after checking that the meeting is shared with them (see
+after the same check. Recordings are played and downloaded through links the
+server signs for 15 minutes after the same check (for a Participant, that the
+meeting is shared with them); the web UI's own AWS credentials give no access
+to the recordings bucket (see
 [Recording Playback](user-based-access-control.md#recording-playback)).
 
 ### Copies that follow their own lifetime

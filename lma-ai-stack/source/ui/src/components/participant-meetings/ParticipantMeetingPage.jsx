@@ -146,7 +146,7 @@ const ParticipantMeetingPage = ({
 
   // The recording links, read once the meeting has ended (nothing is played
   // while it is live). The player asks the same reader again for a fresh link
-  // when one stops working, so a long listen outlives the hour each lasts.
+  // when one stops working, so a long listen outlives the minutes each lasts.
   const recordings = useMemo(
     () =>
       recordingLinks(async () => {
