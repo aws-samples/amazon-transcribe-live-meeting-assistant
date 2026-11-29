@@ -82,42 +82,107 @@ const Source = ({ text, note }) => (
   </div>
 );
 
+/** The width, in pixels, a Gantt chart's 13px label takes per character (a generous average). */
+const GANTT_CHAR_PX = 7.2;
+const GANTT_KEYWORDS = new RegExp(
+  `^(${[
+    'title',
+    'dateFormat',
+    'axisFormat',
+    'tickInterval',
+    'excludes',
+    'includes',
+    'todayMarker',
+    'weekday',
+    'section',
+    'displayMode',
+    'inclusiveEndDates',
+    'topAxis',
+    'click',
+    'accTitle',
+    'accDescr',
+  ].join('|')})\\b|^%%`,
+);
+
+/** The longest section name and the longest task label of a Gantt chart's source, in characters. */
+export const ganttLabelLengths = (source) => {
+  let section = 0;
+  let task = 0;
+  String(source || '')
+    .split('\n')
+    .slice(1)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .forEach((line) => {
+      if (/^section\s/.test(line)) section = Math.max(section, line.slice(8).trim().length);
+      else if (!GANTT_KEYWORDS.test(line) && line.includes(':')) {
+        task = Math.max(task, line.slice(0, line.indexOf(':')).trim().length);
+      }
+    });
+  return { section, task };
+};
+
+/**
+ * Where a Gantt chart's labels go. Mermaid writes a task's label in its bar when
+ * it fits, else to the right of the bar while the label ends at least 1.5 times
+ * the left padding before the chart's right edge, and otherwise to the left of
+ * the bar, where it runs over the section names or off the chart. So the left
+ * padding is as wide as the longest section name, and the right padding leaves
+ * the longest label room to the right of a bar that ends at the last date; a
+ * chart that is then wider than its panel scrolls sideways (MermaidDiagram)
+ * rather than shrinking its 13px text.
+ */
+export const ganttLayout = (source, width) => {
+  const { section, task } = ganttLabelLengths(source);
+  const leftPadding = Math.round(Math.min(260, Math.max(120, section * GANTT_CHAR_PX + 24)));
+  const rightPadding = Math.round(Math.max(75, task * GANTT_CHAR_PX + 1.5 * leftPadding + 12));
+  const panel = Math.round(width || 0) || 960;
+  // At least 360 pixels of timeline between the two.
+  const useWidth = Math.max(480, panel, leftPadding + 360 + rightPadding);
+  return { leftPadding, rightPadding, useWidth };
+};
+
 /**
  * The source as it is drawn, with LMA's own directive added after the source was
  * checked (which may hold none): Mermaid's dark theme on a dark page, and a Gantt
  * chart drawn at the width it has on the page rather than scaled down from the
- * page's width.
+ * page's width, with room for its labels (ganttLayout).
  */
 export const sourceToDraw = (source, width, dark = false) => {
   const init = {};
   if (dark) init.theme = 'dark';
   if (/^\s*(%%[^\n]*\n\s*)*gantt\b/.test(source)) {
+    const layout = ganttLayout(source, width);
     init.gantt = {
-      useWidth: Math.max(480, Math.round(width || 0) || 960),
+      useWidth: layout.useWidth,
       useMaxWidth: false,
       barHeight: 24,
       fontSize: 13,
       sectionFontSize: 13,
-      // Room for the section names at the left, and short dates on the axis, so
-      // neither runs into the bars or into each other.
-      leftPadding: 160,
+      // Room for the section names at the left, and for the labels at the
+      // right; short dates on the axis, so they do not run together.
+      leftPadding: layout.leftPadding,
+      rightPadding: layout.rightPadding,
       axisFormat: '%d %b',
     };
   }
   return Object.keys(init).length ? `%%{init: ${JSON.stringify(init)}}%%\n${source}` : source;
 };
 
-/** The least scale a diagram is drawn at: a wider one scrolls in its panel rather than shrinking unreadably. */
-export const LEAST_DIAGRAM_SCALE = 0.6;
+/**
+ * The least scale a diagram is drawn at: a wider one scrolls in its panel rather
+ * than shrinking unreadably. Mermaid draws labels at 16px, so at least 13.6px.
+ */
+export const LEAST_DIAGRAM_SCALE = 0.85;
 
 /**
  * The least width, in pixels, to draw a diagram's SVG at: LEAST_DIAGRAM_SCALE of
  * its own width (its viewBox), or 0 when that cannot be read.
  */
-export const leastDrawnWidth = (svg) => {
+export const leastDrawnWidth = (svg, scale = LEAST_DIAGRAM_SCALE) => {
   const match = /viewBox="\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)/.exec(String(svg || ''));
   const width = match ? Number(match[1]) : 0;
-  return Number.isFinite(width) && width > 0 ? Math.round(width * LEAST_DIAGRAM_SCALE) : 0;
+  return Number.isFinite(width) && width > 0 ? Math.round(width * scale) : 0;
 };
 
 const isDarkPage = () => typeof document !== 'undefined' && document.body.classList.contains('awsui-dark-mode');
@@ -196,7 +261,8 @@ const MermaidDiagram = ({ text }) => {
   } else {
     // Mermaid's own output in strict mode, sanitized with DOMPurify (loadMermaid).
     const markup = { __html: svg };
-    const least = isGantt ? 0 : leastDrawnWidth(svg);
+    // A Gantt chart is drawn at the width it needs, and scrolls at that width.
+    const least = isGantt ? leastDrawnWidth(svg, 1) : leastDrawnWidth(svg);
     shown = (
       <div
         className="whiteboard-diagram"

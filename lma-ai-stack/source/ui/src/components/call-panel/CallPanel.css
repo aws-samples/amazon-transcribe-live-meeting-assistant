@@ -357,3 +357,21 @@ mark.transcript-search-match {
   margin-left: 8px;
   white-space: nowrap;
 }
+
+/*
+ * On a narrow page, where the Live panel lies over the tabs when it is open
+ * (meeting-body-assistant-overlay), the row of tabs sticks below the
+ * application's top navigation (--meeting-tabs-top, set by CallPanel), above
+ * the panel and the player, which stick below the row (--meeting-tabs-row); so
+ * a scrolled page never leaves the tabs under the top navigation.
+ */
+.meeting-tabs-sticky {
+  position: sticky;
+  top: var(--meeting-tabs-top, 0px);
+  z-index: 860;
+  background: #ffffff;
+}
+
+.awsui-dark-mode .meeting-tabs-sticky {
+  background: #0f141a;
+}

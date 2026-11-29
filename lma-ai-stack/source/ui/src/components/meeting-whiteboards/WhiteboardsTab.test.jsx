@@ -331,3 +331,21 @@ describe('WhiteboardsTab', () => {
     });
   });
 });
+
+describe('WhiteboardsTab tells the page which whiteboard is shown', () => {
+  const two = () => stateWith({ items: [BOARD, { ...BOARD, WhiteboardId: 'wb2', Title: 'Risks' }] });
+
+  it('reports the whiteboard it shows without a choice while it is the tab in view', () => {
+    const onSelect = vi.fn();
+    render(<WhiteboardsTab whiteboards={two()} onSelect={onSelect} visible />);
+    expect(onSelect).toHaveBeenCalledWith('wb1');
+  });
+
+  it('reports nothing while hidden until a whiteboard is chosen', () => {
+    const onSelect = vi.fn();
+    const { rerender } = render(<WhiteboardsTab whiteboards={two()} onSelect={onSelect} />);
+    expect(onSelect).not.toHaveBeenCalled();
+    rerender(<WhiteboardsTab whiteboards={two()} onSelect={onSelect} visible />);
+    expect(onSelect).toHaveBeenCalledWith('wb1');
+  });
+});

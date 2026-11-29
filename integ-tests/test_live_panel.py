@@ -9,7 +9,9 @@ to it, and drives its page in headless Chromium as the Cognito test user, at
 1500 and 1000 pixels: the status line, guidance in the panel and not in the
 Notifications drawer, a live arrival marked New, the quick actions, Ask the
 assistant, Dismiss, the Whiteboards tab's Live mark, the chat frame in dark
-mode, and the panel starting below the row of tabs on a narrow page.
+mode, and the panel starting below the row of tabs on a narrow page; at 800
+pixels, scrolled, the row of tabs stays below the top navigation and the panel
+below the row.
 
 Opt-in: runs only with ``LMA_TEST_LIVE_PANEL=1``, and needs a Cognito test user
 and Playwright's Chromium (``pip install -r integ-tests/requirements.txt
@@ -108,3 +110,12 @@ def test_on_a_narrow_page_the_panel_starts_below_the_tabs(observed) -> None:
     narrow = observed["narrow"]
     assert narrow["overlay"] is True, narrow
     assert narrow["panel_top"] >= narrow["tabs_bottom"], narrow
+
+
+def test_scrolled_at_800_pixels_the_tabs_stay_below_the_top_navigation(observed) -> None:
+    narrow = observed["narrow"]
+    assert narrow["scrolled"] is True, narrow
+    assert narrow["scrolled_tabs_top"] >= narrow["scrolled_nav_bottom"] - 1, narrow
+    assert narrow["scrolled_panel_top"] >= narrow["scrolled_tabs_bottom"], narrow
+    # The panel keeps its place in the page: scrolling does not make the page longer.
+    assert narrow["height_after_scroll"] <= narrow["height_before_scroll"] + 2, narrow

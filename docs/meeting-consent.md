@@ -1604,7 +1604,8 @@ their names are not confirmed) confirms the user's names as the list shows
 them, and asks to refresh the list if the user changed them since
 (`setUserAccountNames` with `confirmOnly`); the **Names in meetings** column
 lists the names not confirmed yet, and My consents shows the person which of
-theirs are waiting. A person changing their names keeps the confirmation of
+theirs are waiting, or, once none is, that their names are **Confirmed by an
+administrator**. A person changing their names keeps the confirmation of
 each name they kept unchanged; a name they add or change, or drop and add back,
 waits again. A Participant account created from a meeting's list (**Create
 accounts for participants without one**) goes by the name its list entry gives

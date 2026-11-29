@@ -85,7 +85,7 @@ vi.mock('../common/recording-links', async (importOriginal) => ({
 }));
 
 // eslint-disable-next-line import/first
-import { CallPanel } from './CallPanel';
+import { CallPanel, STICKY_TABS_CLASS, stickyTabRow, tabRowBottom } from './CallPanel';
 // eslint-disable-next-line import/first
 import { DONE_STATUS, IN_PROGRESS_STATUS } from '../common/get-recording-status';
 // eslint-disable-next-line import/first
@@ -2274,5 +2274,43 @@ describe('the Live panel', () => {
       </MeetingNotificationsContext.Provider>,
     );
     expect(screen.getByRole('button', { name: /^Live panel/ }).textContent).toContain('new guidance');
+  });
+});
+
+describe('the row of tabs while the Live panel lies over them', () => {
+  const rowWith = (className) => {
+    const container = document.createElement('div');
+    const row = document.createElement('div');
+    row.className = className;
+    const list = document.createElement('ul');
+    list.setAttribute('role', 'tablist');
+    row.appendChild(list);
+    container.appendChild(row);
+    return { container, row, list };
+  };
+
+  it('makes the tab header row sticky while overlaying, and plain again after', () => {
+    const { row, list } = rowWith('awsui_tabs-header_14rmt_1gg42_52');
+    expect(stickyTabRow(list, true)).toBe(row);
+    expect(row.classList.contains(STICKY_TABS_CLASS)).toBe(true);
+    expect(stickyTabRow(list, false)).toBeNull();
+    expect(row.classList.contains(STICKY_TABS_CLASS)).toBe(false);
+    expect(stickyTabRow(null, true)).toBeNull();
+  });
+
+  it('falls back to the tab list’s parent when the row’s class is not found', () => {
+    const { row, list } = rowWith('something-else');
+    expect(stickyTabRow(list, true)).toBe(row);
+  });
+
+  it('measures the row’s bottom from its scrolling container, not where it is stuck', () => {
+    const { container, row, list } = rowWith('awsui_tabs-header_x');
+    // Scrolled 400 px: the container is above the window, the stuck row is not.
+    container.getBoundingClientRect = () => ({ top: -330, bottom: 900 });
+    row.getBoundingClientRect = () => ({ top: 56, bottom: 104, height: 48 });
+    list.getBoundingClientRect = () => ({ top: 56, bottom: 104 });
+    expect(tabRowBottom(list, row, 48)).toBe(-282);
+    // Not sticky: the list's own bottom.
+    expect(tabRowBottom(list, null, 0)).toBe(104);
   });
 });

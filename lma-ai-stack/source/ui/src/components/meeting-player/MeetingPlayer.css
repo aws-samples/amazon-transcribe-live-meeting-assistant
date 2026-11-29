@@ -2,11 +2,14 @@
  * The meeting page's player (MeetingPlayer.jsx). Sticky, so it stays in view
  * when the page is scrolled to read further down the transcript; the
  * transcript also scrolls within its own box beneath it. `--meeting-player-top`
- * is the height of the application's top navigation, set by the page.
+ * is the height of the application's top navigation, set by the page, and
+ * `--meeting-tabs-row` the height of the meeting page's row of tabs while it
+ * sticks below the navigation on a narrow page (CallPanel), so the player sticks
+ * below the row.
  */
 .meeting-player {
   position: sticky;
-  top: var(--meeting-player-top, 0px);
+  top: calc(var(--meeting-player-top, 0px) + var(--meeting-tabs-row, 0px));
   z-index: 800;
   background: #ffffff;
   border: 1px solid #e9ebed;
