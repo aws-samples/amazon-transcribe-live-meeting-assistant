@@ -1630,9 +1630,9 @@ with another listed person's counted name matches nobody.
 
 On a stack deployed from `develop` before confirmations, names kept then are
 not confirmed: until an Admin confirms them, one user at a time (**Confirm
-names**, or **Edit names**
-and **Save**), an attendee is matched only by the names the meeting's list
-gives, and the others are asked in the meeting as usual.
+names**, or **Edit names** and **Save**), an attendee is matched only by the
+names the meeting's list gives, and the others are asked in the meeting as
+usual.
 
 **When the names cannot be read.** If the user pool or the names cannot be
 read while the Virtual Participant lists who is present, that listing counts

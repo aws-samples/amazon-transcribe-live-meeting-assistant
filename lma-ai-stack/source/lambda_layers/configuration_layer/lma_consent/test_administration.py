@@ -282,3 +282,15 @@ def test_names_or_requests_that_cannot_be_removed_leave_the_erasure_on_record_as
     audit = client.puts[-1]
     assert audit["Status"] == "complete" and audit["NamesAndRequestsIncomplete"] is True
     assert client.items == {}
+
+
+def test_an_erasure_in_rounds_removes_the_names_and_requests_with_its_last_round():
+    client = PagedClient(count=6, page=3)
+    _names_and_requests(client, subject="")
+    first = erase(client)
+    assert first["MoreRemain"] is True and first["NamesRemoved"] is False
+    assert "NamesRemoved" not in client.puts[-1]
+    assert (f"pmc#{EMAIL}", "account-names") in client.others
+    last = erase(client)
+    assert (last["MoreRemain"], last["NamesRemoved"], last["RequestsRemoved"]) == (False, True, 2)
+    assert client.puts[-1]["NamesRemoved"] is True and client.others == {}

@@ -1058,6 +1058,7 @@ def _keep_request_on_vp(meeting: Mapping[str, Any], email: str, name: str) -> bo
 
 
 def _forget_request_rows(key: str, email: str, pointer: Mapping[str, Any]) -> None:
+    """Remove a request to be added that was not passed on, and its pointer."""
     _table().delete_item(Key={"PK": key, "SK": email})
     _table().delete_item(Key={"PK": pointer["PK"], "SK": pointer["SK"]})
 

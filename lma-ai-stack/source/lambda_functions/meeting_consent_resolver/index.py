@@ -39,11 +39,11 @@ Who may do what:
 Consent given in advance (lma_consent.advance) reaches a meeting here. When a
 backend role -- the Virtual Participant -- lists who is present, each attendee
 with no reply on the record whose display name matches one person on the
-meeting's participant list -- the name the list gives them, or a name their
-LMA account goes by that an Admin set or confirmed (lma_consent.account_names)
--- is looked up among that person's consents given in advance, and one that covers the meeting is
-recorded as their consent, source ``pre_meeting``, with the match's basis
-(``display_name``) and which of their names matched. When such a consent
+meeting's participant list -- the name the list gives them, or a name their LMA
+account goes by that an Admin set or confirmed (lma_consent.account_names) -- is
+looked up among that person's consents given in advance, and one that covers the
+meeting is recorded as their consent, source ``pre_meeting``, with the match's
+basis (``display_name``) and which of their names matched. When such a consent
 is withdrawn, the advance consent resolver invokes this function directly
 (``advanceConsentWithdrawn``), and a meeting in progress that counted it records
 an objection from that attendee.

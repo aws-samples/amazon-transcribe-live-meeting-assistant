@@ -286,6 +286,11 @@ def test_a_user_pool_name_is_set_by_an_admin_and_confirmed_with_the_names(deploy
         )
     assert refused.value.response["Error"]["Code"] == "NotAuthorizedException", refused.value.response
     cy = users["cy"]
+    # Cy's own short name, set here too, so this test does not rely on the first one.
+    _data(
+        probe.call(deployment, cy, UPDATE_MY_NAMES, {"input": {"ShortNames": [names["shared"]]}}),
+        "updateMyAccountNames",
+    )
     cognito.admin_update_user_attributes(
         UserPoolId=deployment.pool_id,
         Username=cy.username,

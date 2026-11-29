@@ -797,23 +797,23 @@ the suggestions, which show each account's display name and address. The
 person is added at the end of the list as `Name <email>` (or the address alone
 when the account has no display name, or its display name is not confirmed by
 an Admin, since a name on the list counts in a match); **Save** saves the list
-as usual. A
-person already on the list is shown but cannot be chosen again.
+as usual. A person already on the list is shown but cannot be chosen again.
 
 The search is the server's (`searchAccounts`), for Admins and Users, never for
 a Participant; the editor that offers it is shown to the meeting's owner and
-Admins. It answers at most 10 accounts, each with its
-display name, whether that name is confirmed (`nameConfirmed`) and address only, matched at the start of a name or address and
-ignoring case and spacing; it offers no way to page through or list the users,
-only enabled accounts with a verified address are found, and a User can search
-at most 200 times a day (UTC). The names an account goes by in meetings, its
-display name and short names, count for matching attendees in every meeting
-that lists its address, alongside the name the list entry gives; see
-[The match is by display name](meeting-consent.md#the-match-is-by-display-name).
-The user pool compares its own `name` attribute case by case, so an account
-known only by that attribute is found when the text is typed as the name is
-written, all in lower case, or with each word capitalised ("McDonald" is not
-found by "mcd"); a display name set in LMA is found in any case.
+Admins. It answers at most 10 accounts, each with its display name, its address
+and whether that name is confirmed (`nameConfirmed`), nothing else, matched at
+the start of a name or address and ignoring case and spacing; it offers no way
+to page through or list the users, only enabled accounts with a verified
+address are found, and a User can search at most 200 times a day (UTC). The
+names an account goes by in meetings, its display name and short names, count
+for matching attendees in every meeting that lists its address, alongside the
+name the list entry gives; see [The match is by display
+name](meeting-consent.md#the-match-is-by-display-name). The user pool compares
+its own `name` attribute case by case, so an account known only by that
+attribute is found when the text is typed as the name is written, all in lower
+case, or with each word capitalised ("McDonald" is not found by "mcd"); a
+display name set in LMA is found in any case.
 
 ### Who has an LMA account
 

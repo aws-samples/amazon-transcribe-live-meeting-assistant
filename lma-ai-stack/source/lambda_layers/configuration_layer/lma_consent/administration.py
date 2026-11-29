@@ -375,7 +375,9 @@ def erase(  # pylint: disable=too-many-arguments,too-many-locals
         audit["MoreRemain"] = True
     client.put_item(TableName=table, Item={k: _SER.serialize(v) for k, v in audit.items()})
     names_removed, requests_removed, follow_up_failed = False, 0, False
-    if everything:
+    # Once, with the round that removes the last of the consents, so the entry
+    # that ends an erasure in several rounds is the one that records them.
+    if everything and not more_remain:
         try:
             names_removed = forget_names(client, table, email, subject)
             requests_removed = forget_requests(client, table, email, forget_request)
