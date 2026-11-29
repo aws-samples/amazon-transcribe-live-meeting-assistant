@@ -154,6 +154,15 @@ describe('the conversation kept for the browser session', () => {
     frame.dom.window.close();
   });
 
+  it('keeps a question in the saved history from the moment it is asked', () => {
+    const frame = loadFrame();
+    frame.fromPage({ type: 'STRANDS_HOST_FEATURES', conversationKey: KEY });
+    frame.window.addMessage('Who owns the launch?', 'user');
+    const saved = JSON.parse(frame.window.sessionStorage.getItem(KEY));
+    expect(saved.history.map((item) => item.content)).toEqual(['Who owns the launch?']);
+    frame.dom.window.close();
+  });
+
   it('is shown again when the frame loads with it, with its answer actions, and sent with the next question', () => {
     const stored = {
       [KEY]: JSON.stringify({

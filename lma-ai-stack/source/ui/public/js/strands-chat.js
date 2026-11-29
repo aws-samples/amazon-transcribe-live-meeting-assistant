@@ -675,7 +675,6 @@ function addMessage(text, type = 'assistant') {
         chatMessages.appendChild(messageDiv);
         scrollToEnd();
     }
-    remember({ role: type, text });
 
     // Store in conversation history (skip error messages)
     if (type !== 'error') {
@@ -690,6 +689,8 @@ function addMessage(text, type = 'assistant') {
             conversationHistory.shift(); // Remove oldest
         }
     }
+    // Saved last, so what is kept holds this message in the history too.
+    remember({ role: type, text });
 }
 
 /** A question asked about something on the page: the question, and what it is about. */
