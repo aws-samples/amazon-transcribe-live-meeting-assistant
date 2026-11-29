@@ -253,6 +253,20 @@ def test_research_is_not_counted_when_the_deployment_has_it_off():
     assert "Live guidance fact checks and lookups" not in lines
 
 
+@pytest.mark.parametrize(
+    "cap", ["researchRunsPerMeeting", "researchChecksPerMeeting", "researchRunsPerDay"]
+)
+def test_research_is_not_counted_when_a_cap_of_zero_turns_it_off(cap):
+    lines = {line["what"] for line in estimate(SPRINT, factChecksEnabled=True, **{cap: 0})["lines"]}
+    assert "Live guidance fact checks and lookups" not in lines
+
+
+def test_a_meeting_is_estimated_at_no_more_research_runs_than_the_deployments_day():
+    result = estimate(SPRINT, factChecksEnabled=True, researchRunsPerDay=5)
+    (line,) = [i for i in result["lines"] if i["what"] == "Live guidance fact checks and lookups"]
+    assert line["runsPerMeetingAtMost"] == 5
+
+
 def test_a_playbook_that_turns_nothing_on_costs_nothing():
     result = estimate({"whiteboards": [{"template": "blank", "assistantUpdates": False}]})
     assert result["lines"] == [] and result["perHourAtMost"] == 0.0

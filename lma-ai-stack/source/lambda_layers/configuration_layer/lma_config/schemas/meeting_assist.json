@@ -283,11 +283,18 @@
           "title": "Fact checks and lookups: document knowledge base",
           "description": "Search the deployment's document knowledge base, where there is one."
         },
-        "researchPastMeetings": {
+        "researchViewersPastMeetings": {
           "order": 12,
           "type": "boolean",
-          "title": "Fact checks and lookups: the owner's past meetings",
-          "description": "Search the past meetings the meeting's owner can see."
+          "title": "Fact checks and lookups: past meetings",
+          "description": "Search past meetings that the meeting's owner and everyone it is shared with can all read. Results are visible to everyone the meeting is shared with."
+        },
+        "researchPastMeetings": {
+          "type": "boolean",
+          "order": 21,
+          "title": "Fact checks and lookups: the owner's past meetings (not used)",
+          "description": "Not used; see Fact checks and lookups: past meetings.",
+          "hidden": true
         },
         "researchWebSearch": {
           "order": 13,
@@ -299,7 +306,7 @@
           "order": 14,
           "type": "array",
           "title": "Fact checks and lookups: MCP tools",
-          "description": "Read-only MCP tools to search, as server/tool or server/* (only tools annotated read-only). Empty: none.",
+          "description": "Each MCP tool research may call, named as server/tool; server/* names none. A tool annotated as changing anything is never called. Empty: none.",
           "itemLabel": "MCP tool",
           "maxItems": 50,
           "items": {
@@ -331,8 +338,16 @@
           "minimum": 0,
           "maximum": 200
         },
-        "researchToolCallsPerRun": {
+        "researchRunsPerDay": {
           "order": 18,
+          "type": "integer",
+          "title": "Fact checks and lookups: research runs per day at most",
+          "description": "Most research runs of all meetings in the deployment in one UTC day; later claims and terms that day are not researched. 0 turns them off.",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "researchToolCallsPerRun": {
+          "order": 19,
           "type": "integer",
           "title": "Fact checks and lookups: searches per run at most",
           "description": "Most tool calls (searches) one research run makes.",
@@ -340,7 +355,7 @@
           "maximum": 20
         },
         "researchSecondsPerRun": {
-          "order": 19,
+          "order": 20,
           "type": "integer",
           "title": "Fact checks and lookups: seconds per run at most",
           "description": "How long one research run may take; it reports what it found by then.",

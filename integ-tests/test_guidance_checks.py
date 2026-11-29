@@ -91,6 +91,20 @@ def _segments():
     return rows
 
 
+def _day_counter(deployment) -> dict:
+    """The deployment's research runs counter for today (UTC), as the analyzer keeps it."""
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    item = deployment.ddb.get_item(
+        TableName=deployment.table,
+        Key={"PK": {"S": "gdc#research-runs"}, "SK": {"S": f"day#{day}"}},
+        ConsistentRead=True,
+    ).get("Item") or {}
+    return {
+        "RunCount": int(item.get("RunCount", {}).get("N", "0")),
+        "ExpiresAfter": int(item.get("ExpiresAfter", {}).get("N", "0")),
+    }
+
+
 @pytest.fixture(scope="module")
 def observed(client):
     if not cognito_test_user.available(client.region):
@@ -197,6 +211,7 @@ def observed(client):
             drop_log=[json.loads(d) for d in research_row.get("DropLog") or []],
             items=[g for g in meeting.guidance() if g.get("Type") in ("fact_check", "lookup")],
         )
+        result["day_counter"] = _day_counter(deployment)
     finally:
         try:
             meeting.end()
@@ -231,6 +246,13 @@ def test_nothing_is_left_waiting_after_the_meeting_ends(observed) -> None:
 def test_every_candidate_not_researched_is_logged_with_a_reason(observed) -> None:
     for drop in observed["drop_log"]:
         assert drop.get("reason") and drop.get("kind") is not None, drop
+
+
+def test_each_research_run_is_counted_against_the_deployments_runs_per_day(observed) -> None:
+    counter = observed["day_counter"]
+    # Other meetings' runs today count too, so the day's count is at least this meeting's.
+    assert counter["RunCount"] >= observed["research_runs"] >= 1, observed
+    assert counter["ExpiresAfter"] > time.time(), counter
 
 
 def test_research_is_billed_as_its_own_line(observed) -> None:

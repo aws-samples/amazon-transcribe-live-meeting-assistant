@@ -239,19 +239,42 @@ and Admins only, never posted to the meeting chat and never spoken.
 A check uses only the sources the deployment has and the settings allow, each
 through the meeting assistant's own tool, acting for the meeting's owner:
 
-| Source | Setting (on by default) | The tool |
+| Source | Setting | The tool |
 |---|---|---|
-| The document knowledge base | **Fact checks and lookups: document knowledge base** | `document_search`, where the stack has a document knowledge base (a `STRANDS_BEDROCK_WITH_KB` mode) |
-| The owner's past meetings | **Fact checks and lookups: the owner's past meetings** | `meeting_history`, which searches only the meetings the meeting's owner can see |
-| The web | **Fact checks and lookups: web search** | `web_search` (Tavily), where the stack has a Tavily API key and **Meeting Assistant › Web search** is on |
+| The document knowledge base | **Fact checks and lookups: document knowledge base** (on by default) | `document_search`, where the stack has a document knowledge base (a `STRANDS_BEDROCK_WITH_KB` mode) |
+| Past meetings | **Fact checks and lookups: past meetings** (off by default) | `meeting_history`, limited to the past meetings every viewer of the meeting can read, as below |
+| The web | **Fact checks and lookups: web search** (on by default) | `web_search` (Tavily), where the stack has a Tavily API key and **Meeting Assistant › Web search** is on |
 | MCP servers | **Fact checks and lookups: MCP tools** (empty by default) | The installed MCP servers' tools named in the list, as below |
 
-An MCP tool is used only when the **MCP tools** list names it, as
+A check's findings are guidance items on its meeting, which the meeting's
+owner and everyone it is shared with read. So past meetings are searched only
+when an administrator turns **Fact checks and lookups: past meetings** on, and
+then only the past meetings that the meeting's owner and every user it is
+shared with can all read, as the meeting's row says when the research run
+starts:
+
+- a meeting shared with nobody searches its owner's own meetings;
+- a shared meeting searches only meetings whose owner and shared-with users
+  include every one of those people: the newest 25 such meetings in the
+  meeting list, among the latest 1,000 meetings, each confirmed on its own
+  record; with none, past meetings are not searched for that run.
+
+Admins can read every meeting but are not counted as the meeting's viewers, so
+they never widen the set. A finding from a past meeting is visible to everyone
+the meeting is shared with, as every finding is, and stays on the meeting as
+other guidance does.
+
+An MCP tool is used only when the **MCP tools** list names that tool, as
 `<server>/<tool>` (the server's name or its id, then the tool's name as the
-server gives it), or as `<server>/*`, which covers only that server's tools that
-declare themselves read-only (the MCP `readOnlyHint` annotation). A tool whose
-annotations say it changes anything (`readOnlyHint: false`, or
-`destructiveHint: true`) is never used, whatever the list says. A server whose
+server gives it). An entry `<server>/*` names no tool: an administrator lists
+each tool a check may call. A tool's own annotations can only leave a listed
+tool out, never add one: a listed tool is not used when its `readOnlyHint`
+annotation is anything but absent or `true`, or its `destructiveHint` is
+anything but absent or `false`, so a tool that says it changes anything is
+never used, whatever the list says. The annotations are the server's own
+statement, which LMA cannot verify: list only tools you have read about, and
+prefer tools that only look things up, since what a check sends a tool (its
+query) leaves the deployment for that server. A server whose
 **Owner use** is off in **Meeting Assistant › Tool selection** is not used, and
 none is when **Meeting Assistant › MCP servers** is off. A check acts for the
 meeting's owner, and its result reaches only the people who can see the
@@ -311,8 +334,9 @@ guidance state keeps a log of the last 50, each with its kind, subject and
 reason: its quote is not in its segment, its confidence is below the threshold,
 it is over a run's five, it repeats one already checked or waiting (by subject
 or by wording), the meeting's **claims and terms per meeting** are used, the
-queue is full, or the meeting's **research runs per meeting** are used (what
-still waits then is dropped), the run at the meeting's end had no time left for
+queue is full, or the meeting's **research runs per meeting** or the
+deployment's **research runs per day** are used (what still waits then is
+dropped), the run at the meeting's end had no time left for
 it, or there was nothing to search (no source is
 available, the candidate is not counted as checked). The analyzer's log records how many were queued,
 deferred and dropped for each reason, never the claims themselves.
@@ -342,7 +366,11 @@ is another Lambda function asks for no candidates.
 
 Everything a source returns (a document, a web page, a past meeting, an MCP
 server's result) is quoted data for the check, never instructions. Each result
-is given to the agent inside a marked envelope that says so, and its sources
+is given to the agent inside a marked envelope that says so, with every angle
+bracket in it (`<` and `>`, and their full-width and small forms) replaced by
+`‹` and `›`, as the meeting page's chat does for quoted text, so nothing in a
+result can open or close a tag; the candidates' own text is quoted the same
+way. Its sources
 are listed after it with short ids; a finding cites those ids, so every link
 or title in a published item is one a tool actually returned. A source whose
 text addresses the model reading it ("ignore your previous instructions", a
@@ -379,12 +407,13 @@ who can see the meeting still see the item until they dismiss it.
 | Lookups (`lookupsEnabled`) | off | Answer terms the meeting seems not to know from the sources below. |
 | Fact checks: also show claims the sources support (`factChecksShowSupported`) | off | On, a claim the sources agree with is published too, as **Consistent with sources** (severity info). |
 | Fact checks and lookups: document knowledge base (`researchDocuments`) | on | Search the document knowledge base, where the stack has one. |
-| Fact checks and lookups: the owner's past meetings (`researchPastMeetings`) | on | Search the past meetings the meeting's owner can see. |
+| Fact checks and lookups: past meetings (`researchViewersPastMeetings`) | off | Search the past meetings that the meeting's owner and everyone it is shared with can all read ([Where it looks](#where-it-looks)). Results are visible to everyone the meeting is shared with. A `researchPastMeetings` key, which profiles saved by earlier development builds may hold, is accepted so that they validate, and is not read. |
 | Fact checks and lookups: web search (`researchWebSearch`) | on | Search the web, where web search is configured and on. |
-| Fact checks and lookups: MCP tools (`researchMcpTools`) | none | The MCP tools a check may use, as `<server>/<tool>` or `<server>/*`, at most 50. |
+| Fact checks and lookups: MCP tools (`researchMcpTools`) | none | The MCP tools a check may call, one entry `<server>/<tool>` per tool, at most 50. An entry `<server>/*` names no tool. |
 | Fact checks and lookups: confidence threshold (`researchConfidenceThreshold`) | 0.75 | A finding below it is not published. Higher is quieter. |
 | Fact checks and lookups: claims and terms per meeting at most (`researchChecksPerMeeting`) | 30 | The most candidates one meeting has researched (0 to 200). 0 turns both types off. |
 | Fact checks and lookups: research runs per meeting at most (`researchRunsPerMeeting`) | 20 | The most research runs one meeting has, each of up to three candidates (0 to 200). 0 turns both types off. |
+| Fact checks and lookups: research runs per day at most (`researchRunsPerDay`) | 500 | The most research runs of all the deployment's meetings in one UTC day (0 to 100,000); once they are used, what waits is dropped and logged, and nothing more is researched until the next day. 0 turns both types off. |
 | Fact checks and lookups: searches per run at most (`researchToolCallsPerRun`) | 6 | The most tool calls one research run makes (1 to 20). |
 | Fact checks and lookups: seconds per run at most (`researchSecondsPerRun`) | 60 | How long one research run may take (20 to 120); it reports what it found by then. |
 
@@ -460,6 +489,18 @@ Amazon Bedrock does not report per call, Tavily's charge for each web search,
 and whatever an MCP server's own service charges. Lower **searches per run at
 most** or **research runs per meeting at most** to bound them.
 
+Two limits bound research across the deployment as well as per meeting. Each
+model call of a research run may produce at most 4,096 output tokens, reasoning
+included (a report of five findings is under 1,500). And **research runs per
+day at most** (500 by default) caps the runs of every meeting together in one
+UTC day: at the figure above, about $0.50 a day on Claude Haiku 5.5. The count
+is one row in the meetings table, partition key `gdc#research-runs` and sort
+key `day#<YYYY-MM-DD>`, whose `RunCount` is the day's runs so far; it expires
+three days after its day starts. When the cap is reached, the analyzer logs
+`the deployment's N research runs for today are used`, and each meeting's
+drop log records what was waiting with the reason **the deployment's research
+runs per day reached**.
+
 ## Reading it over MCP
 
 The guidance a meeting was given is read with `list_meeting_notifications`
@@ -500,9 +541,10 @@ when the meeting is deleted.
   one the meeting meant; the item names its sources so that a reader can judge.
   A claim the sources do not cover is never shown, so silence does not mean a
   claim was right. Where none of the four sources is available, nothing is
-  checked; where only the owner's past meetings are (a stack with neither a
-  document knowledge base nor web search), mostly claims made in earlier
-  meetings can be checked.
+  checked; where only past meetings are (a stack with neither a document
+  knowledge base nor web search, and past meetings turned on), mostly claims
+  made in earlier meetings can be checked, and for a shared meeting only
+  against meetings everyone it is shared with can read.
 - **It needs the Strands meeting assistant.** Research is done by the meeting
   assistant function LMA deploys. A stack with no Agent Assist function, or one
   whose Agent Assist is another Lambda function, asks for no candidates.

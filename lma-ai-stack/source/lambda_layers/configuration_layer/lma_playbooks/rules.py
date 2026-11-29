@@ -535,11 +535,15 @@ def estimate_cost(
             for c in checks
             if c in RESEARCH_CHECKS and guidance_settings.get(RESEARCH_CHECKS[c]) is True
         ]
-        if research:
-            research_cap = min(
-                _int_setting(guidance_settings, "researchRunsPerMeeting", 20),
-                _int_setting(guidance_settings, "researchChecksPerMeeting", 30),
-            )
+        # A meeting has no more research runs than the deployment has in a day,
+        # and any of the three caps at 0 turns both types off (the analyzer's
+        # Settings.check_kinds), so no line is added.
+        research_cap = min(
+            _int_setting(guidance_settings, "researchRunsPerMeeting", 20),
+            _int_setting(guidance_settings, "researchChecksPerMeeting", 30),
+            _int_setting(guidance_settings, "researchRunsPerDay", 500),
+        )
+        if research and research_cap > 0:
             lines.append(
                 _line(
                     "Live guidance fact checks and lookups",

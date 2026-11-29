@@ -845,6 +845,8 @@ class _ResearchContext:  # pylint: disable=too-many-instance-attributes
             and now - float(unavailable_at) < NO_SOURCES_PAUSE_SECONDS
         )
         self.research_runs = int(row.get("RunCount") or 0)
+        #: The deployment's research runs so far today (daily_research_runs).
+        self.day_runs = 0
         self.new: List[checks.Check] = []
         self.drops: List[checks.Drop] = []
 
@@ -854,6 +856,7 @@ class _ResearchContext:  # pylint: disable=too-many-instance-attributes
         if not settings.check_kinds:
             return cls(settings, {}, now)
         context = cls(settings, _research_lease().read(call_id), now)
+        context.day_runs = daily_research_runs(now)
         checks.mark_dismissed(context.checked, dismissed_ids(call_id))
         return context
 
@@ -867,11 +870,13 @@ class _ResearchContext:  # pylint: disable=too-many-instance-attributes
     def run_settings(self, settings: pure.Settings) -> pure.Settings:
         """The settings the run asks with: no candidates while research has nowhere to look.
 
-        Nor once the meeting has used its claims and terms, or its research runs:
-        a candidate then could only be dropped.
+        Nor once the meeting has used its claims and terms, or its research runs,
+        or the deployment its research runs for the day: a candidate then could
+        only be dropped.
         """
         runs_left = self.settings.research_runs_per_meeting - self.research_runs
-        if not self.can_research() or self.room() <= 0 or runs_left <= 0:
+        day_left = self.settings.research_runs_per_day - self.day_runs
+        if not self.can_research() or self.room() <= 0 or runs_left <= 0 or day_left <= 0:
             return dataclasses.replace(settings, fact_checks_enabled=False, lookups_enabled=False)
         return settings
 
@@ -1000,6 +1005,15 @@ def drain(  # pylint: disable=too-many-arguments
         if not queue:
             _research_lease().release(call_id, row["LeaseUntil"], ran=False, now=now)
             break
+        if not claim_daily_research_run(settings, now):
+            _research_lease().release(call_id, row["LeaseUntil"], ran=False, now=now)
+            LOGGER.warning(
+                "Guidance research for %s: the deployment's %d research runs for today are used",
+                call_id,
+                settings.research_runs_per_day,
+            )
+            sweep(call_id, checks.REASON_DAY_CAP)
+            break
         batch = queue[: checks.MAX_PER_RESEARCH]
         outcome = research_run(call_id, settings, row, batch, segments, at_end=at_end)
         totals["runs"] += 1
@@ -1023,6 +1037,59 @@ def drain(  # pylint: disable=too-many-arguments
         at_end,
     )
     return {**totals, "deferred": left}
+
+
+#: The deployment's count of research runs, one row per UTC day, under a gdc#
+#: prefix of its own, which no meeting's gd#<CallId> partition can be. Its
+#: RunCount is the day's runs so far.
+DAILY_RESEARCH_PK = "gdc#research-runs"
+#: How long a day's counter row is kept after the day starts.
+DAILY_RESEARCH_KEEP_SECONDS = 3 * 86400
+
+
+def daily_research_key(now: float) -> Dict[str, Any]:
+    """The counter row of the UTC day ``now`` falls in."""
+    day = time.strftime("%Y-%m-%d", time.gmtime(now))
+    return {"PK": {"S": DAILY_RESEARCH_PK}, "SK": {"S": f"day#{day}"}}
+
+
+def daily_research_runs(now: float) -> int:
+    """The deployment's research runs so far in the UTC day ``now`` falls in."""
+    item = (
+        dynamodb.get_item(TableName=EVENT_SOURCING_TABLE, Key=daily_research_key(now)).get("Item")
+        or {}
+    )
+    try:
+        return int(float((item.get("RunCount") or {}).get("N") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def claim_daily_research_run(settings: pure.Settings, now: float) -> bool:
+    """Count one research run against the deployment's runs per day; False once they are used.
+
+    One atomic, conditional ADD on the day's counter row, so concurrent runs of
+    every meeting share one count and it never passes the setting. A run is
+    counted when it starts, so one that then fails still counts: for a cost cap
+    that errs the safe way.
+    """
+    try:
+        dynamodb.update_item(
+            TableName=EVENT_SOURCING_TABLE,
+            Key=daily_research_key(now),
+            UpdateExpression="SET ExpiresAfter = if_not_exists(ExpiresAfter, :ttl) ADD RunCount :one",
+            ConditionExpression="attribute_not_exists(RunCount) OR RunCount < :cap",
+            ExpressionAttributeValues={
+                ":one": {"N": "1"},
+                ":cap": {"N": str(settings.research_runs_per_day)},
+                ":ttl": {"N": str(int(now) + DAILY_RESEARCH_KEEP_SECONDS)},
+            },
+        )
+    except ClientError as error:
+        if _conflict(error):
+            return False
+        raise
+    return True
 
 
 def _drop_when_out_of_runs(call_id: str, settings: pure.Settings) -> None:
@@ -1101,7 +1168,8 @@ def research_request(
     return {
         "action": "guidance_research",
         "callId": call_id,
-        # Past meetings are searched as the meeting's owner sees them.
+        # The meeting assistant reads who reads the meeting from its row, and
+        # searches only past meetings all of them can read.
         "ownerEmail": str(meeting.get("Owner") or ""),
         "modelId": model_for(settings),
         "candidates": checks.research_candidates(batch, segments),
