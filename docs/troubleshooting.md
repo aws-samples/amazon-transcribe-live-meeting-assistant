@@ -257,6 +257,15 @@ time and hold up every later meeting on its shard; those records are copied to t
 same queue individually, since skipping one does not fail the invocation and so
 never reaches the mapping's own destination.
 
+An event for a meeting that has been deleted is not retried either, and is not
+copied to the queue. A meeting's last events (its END, its recording links, a
+late transcript segment or a summary) can still be on the stream when its owner,
+or an integration test, deletes it. When one of them fails, the processor reads
+the meeting again a second later; if it is no longer stored, the event is logged
+at INFO (`... event for a meeting that is not stored; dropping the record ...`,
+with the `call_id`) and skipped. An event for a meeting whose START is in the
+same batch is always retried, because its meeting may simply not be written yet.
+
 An empty queue is the normal state. If there are messages on it, read them with
 **SQS console → the queue → Send and receive messages → Poll for messages**, or
 `aws sqs receive-message --queue-url <url> --max-number-of-messages 10`. Two

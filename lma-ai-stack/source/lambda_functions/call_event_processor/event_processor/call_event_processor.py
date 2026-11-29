@@ -17,6 +17,7 @@ from statistics import fmean
 from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
+    AbstractSet,
     Any,
     Callable,
     Coroutine,
@@ -85,6 +86,7 @@ from pure import (  # noqa: E402
     GUIDANCE_DEFAULT_MIN_SEGMENTS,
     QUEUE_FOLLOW_UP,
     QUEUE_RUN,
+    START_EVENT_TYPES,
     WHITEBOARD_DEFAULT_MIN_SEGMENTS,
     WHITEBOARD_PLAYBOOK_MIN_SEGMENTS,
     ChannelType,
@@ -97,14 +99,13 @@ from pure import (  # noqa: E402
     agenda_derivation_due,
     apply_meeting_access,
     capture_context_fields,
-    convert_keys_to_uppercamelcase,
     forget_language,
     get_sentiment_per_quarter,
     guidance_settings,
     language_to_record,
     live_run_gate,
-    merge_dicts,
     min_segments_setting,
+    normalize_event_keys,
     segment_analyses,
     session_number_of,
     shared_gate_step,
@@ -697,6 +698,84 @@ SESSION_NOT_STARTED: Mapping[str, Any] = MappingProxyType({"ok": True, "SessionN
 # summary as stored. Read-only for the same reason as CALL_ALREADY_CREATED.
 SUMMARY_NOT_STORED: Mapping[str, Any] = MappingProxyType({"ok": True, "SummaryNotStored": True})
 
+# Stands in for a meeting status or recording link write that its resolver's
+# condition rejected and that was not retried (see put_condition_handling).
+# Never returned to the dispatch: see execute_meeting_write.
+MEETING_NOT_UPDATED: Mapping[str, Any] = MappingProxyType({"ok": False, "MeetingNotUpdated": True})
+
+# The result of a record dropped because its meeting is not stored
+# (execute_process_event_api_mutation). Read-only for the same reason as
+# CALL_ALREADY_CREATED.
+MEETING_NOT_STORED: Mapping[str, Any] = MappingProxyType({"ok": True, "MeetingNotStored": True})
+
+# How long is_meeting_not_stored waits before reading the meeting: longer than
+# DynamoDB's usual window for an eventually consistent read to catch up.
+NOT_STORED_CONFIRMATION_DELAY_SECONDS = 1.0
+
+
+class MeetingNotUpdatedError(Exception):
+    """A meeting write that its resolver's condition rejected, raised without retrying.
+
+    ``updateCall.request.vtl`` writes only to a meeting record that exists and
+    has an older ``UpdatedAt``. The dispatch decides from a read of the meeting
+    whether the record is dropped (no meeting) or reported (anything else).
+    """
+
+
+def put_condition_handling(retry_put_condition: bool) -> Dict[str, Any]:
+    """The retry arguments for a meeting write, given whether a rejection is retried.
+
+    Retried (the default, and what these three writes did before) when the event's
+    meeting may still be being created by a START in the same batch. Otherwise a
+    rejection is answered at once with :data:`MEETING_NOT_UPDATED`: retrying a
+    write to a meeting record that is not there waits several seconds for a
+    result that cannot change, and holds up the batch's other records meanwhile.
+    :func:`execute_meeting_write` restores the retries for a meeting that is stored.
+    """
+    if retry_put_condition:
+        return {}
+    return {
+        "should_ignore_exception_fn": is_put_condition_failure,
+        "ignored_exception_response": MEETING_NOT_UPDATED,
+    }
+
+
+async def execute_meeting_write(
+    query: Any,
+    message: Dict[str, Any],
+    appsync_session: AppsyncAsyncClientSession,
+    retry_put_condition: bool,
+    mutation: str,
+) -> Any:
+    """Runs a meeting status or recording link write, as :func:`put_condition_handling` says.
+
+    The template's condition is also rejected for a meeting that is stored:
+    when the row's ``UpdatedAt`` is not older than the resolver's clock, which a
+    transcript segment's aggregation, written with the writer's clock, can
+    leave it at. So a rejection that was not retried is followed by an
+    immediate read of the meeting, and if the meeting is there the write is
+    run again with its retries, as it always was; only the write is repeated,
+    not the rest of the event. So is it when the read fails or answers in a
+    shape it cannot be sure of. Only a meeting that reads as absent raises
+    :class:`MeetingNotUpdatedError`, for ``execute_process_event_api_mutation``
+    to confirm and drop.
+    """
+    result = await execute_gql_query_with_retries(
+        query,
+        client_session=appsync_session,
+        logger=LOGGER,
+        **put_condition_handling(retry_put_condition),
+    )
+    if not (isinstance(result, Mapping) and result.get("MeetingNotUpdated")):
+        return result
+    if await read_meeting_presence(message.get("CallId"), appsync_session) is False:
+        raise MeetingNotUpdatedError(f"{mutation} was rejected by its resolver's condition")
+    return await execute_gql_query_with_retries(
+        query,
+        client_session=appsync_session,
+        logger=LOGGER,
+    )
+
 
 def is_put_condition_failure(error: Any) -> bool:
     """Whether a write was rejected by its resolver's own condition.
@@ -736,6 +815,13 @@ def is_put_condition_failure(error: Any) -> bool:
       arrived. ``execute_add_call_summary_text_mutation`` answers with
       :data:`SUMMARY_NOT_STORED`, and the ADD_SUMMARY branch logs which half of
       the condition failed and drops the event.
+    * ``updateCallStatus``, ``updateRecordingUrl`` and ``updateVideoRecordingUrl``
+      pass it only through :func:`put_condition_handling`, for an event whose
+      meeting the batch does not create. A rejection there is retried as before
+      when a read finds the meeting (:func:`execute_meeting_write`); otherwise it
+      raises :class:`MeetingNotUpdatedError`, and
+      ``execute_process_event_api_mutation`` drops the record once a second read
+      confirms the meeting is not stored.
 
     The messages are read off whatever the transport raised -- gql keeps them in
     an ``errors`` attribute on the exception, and a bare error mapping is
@@ -1254,7 +1340,9 @@ def was_already_created(create_call_result: Any) -> bool:
 async def execute_update_call_status_mutation(
     message: Dict[str, Any],
     appsync_session: AppsyncAsyncClientSession,
+    retry_put_condition: bool = True,
 ) -> Dict:
+    """Writes the meeting's Status for its END. See :func:`put_condition_handling`."""
     status = CALL_EVENT_TYPE_TO_STATUS.get(message.get("EventType"))
     if not status:
         error_message = "unrecognized status from event type in update call"
@@ -1275,10 +1363,8 @@ async def execute_update_call_status_mutation(
             )
         )
     )
-    result = await execute_gql_query_with_retries(
-        query,
-        client_session=appsync_session,
-        logger=LOGGER,
+    result = await execute_meeting_write(
+        query, message, appsync_session, retry_put_condition, "updateCallStatus"
     )
 
     query_string = print_ast(query)
@@ -1754,7 +1840,9 @@ def tell_deletion_a_recording_was_added(message: Dict[str, Any]) -> None:
 async def execute_add_s3_recording_mutation(
     message: Dict[str, Any],
     appsync_session: AppsyncAsyncClientSession,
+    retry_put_condition: bool = True,
 ) -> Dict:
+    """Adds the meeting's recording link. See :func:`put_condition_handling`."""
     recording_url = message.get("RecordingUrl")
     if not recording_url:
         error_message = "recording url doesn't exist in add s3 recording url event"
@@ -1773,10 +1861,8 @@ async def execute_add_s3_recording_mutation(
         )
     )
 
-    result = await execute_gql_query_with_retries(
-        query,
-        client_session=appsync_session,
-        logger=LOGGER,
+    result = await execute_meeting_write(
+        query, message, appsync_session, retry_put_condition, "updateRecordingUrl"
     )
 
     query_string = print_ast(query)
@@ -1873,7 +1959,9 @@ async def execute_update_transcription_pause_mutation(
 async def execute_add_s3_video_recording_mutation(
     message: Dict[str, Any],
     appsync_session: AppsyncAsyncClientSession,
+    retry_put_condition: bool = True,
 ) -> Dict:
+    """Adds the meeting's video recording link. See :func:`put_condition_handling`."""
     video_recording_url = message.get("VideoRecordingUrl")
     if not video_recording_url:
         error_message = "video recording url doesn't exist in add s3 video recording url event"
@@ -1892,10 +1980,8 @@ async def execute_add_s3_video_recording_mutation(
         )
     )
 
-    result = await execute_gql_query_with_retries(
-        query,
-        client_session=appsync_session,
-        logger=LOGGER,
+    result = await execute_meeting_write(
+        query, message, appsync_session, retry_put_condition, "updateVideoRecordingUrl"
     )
 
     query_string = print_ast(query)
@@ -2474,13 +2560,143 @@ def whiteboards_field(schema: DSLSchema) -> tuple:
 ##########################################################################
 
 
+def may_drop_for_a_meeting_not_stored(
+    message: Dict[str, Any],
+    calls_started_in_batch: Optional[AbstractSet[str]],
+) -> bool:
+    """Whether a failure of this record may be dropped once its meeting proves absent.
+
+    Only for an event that acts on an existing meeting (anything but START), and
+    only when the batch is known not to create that meeting: see
+    :func:`pure.call_ids_started_in`. With no batch context (``None``) the answer
+    is no, and a failure is reported as it always was.
+    """
+    if calls_started_in_batch is None:
+        return False
+    try:
+        event = normalize_event_keys(message)
+    except (TypeError, ValueError, AttributeError, IndexError):
+        return False
+    call_id = event.get("CallId")
+    if not isinstance(call_id, str) or not call_id:
+        return False
+    if event.get("EventType") in START_EVENT_TYPES:
+        return False
+    return call_id not in calls_started_in_batch
+
+
+async def is_meeting_not_stored(
+    call_id: str,
+    appsync_session: AppsyncAsyncClientSession,
+) -> bool:
+    """True only when a read of the meeting succeeds and finds no meeting record.
+
+    ``getCall`` is an eventually consistent DynamoDB read, which DynamoDB
+    documents as usually consistent within a second, so the read waits
+    :data:`NOT_STORED_CONFIRMATION_DELAY_SECONDS` first: a meeting created a
+    moment ago is not taken for one that is gone. A read that fails, or answers
+    in any shape other than a null ``getCall``, is not an answer, and the caller
+    reports the record's failure as before.
+    """
+    if not appsync_session.client.schema:
+        return False
+    await asyncio.sleep(NOT_STORED_CONFIRMATION_DELAY_SECONDS)
+    return await read_meeting_presence(call_id, appsync_session) is False
+
+
+async def read_meeting_presence(
+    call_id: Any,
+    appsync_session: AppsyncAsyncClientSession,
+) -> Optional[bool]:
+    """Whether the meeting record is stored: True, False, or None when unknown.
+
+    False only for a read that succeeded and answered with a null ``getCall``.
+    A read that fails, or a response in any other shape, is None, which every
+    caller treats as it would a stored meeting.
+    """
+    if not isinstance(call_id, str) or not call_id or not appsync_session.client.schema:
+        return None
+    schema = DSLSchema(appsync_session.client.schema)
+    query = dsl_gql(DSLQuery(schema.Query.getCall.args(CallId=call_id).select(schema.Call.CallId)))
+    try:
+        result = await execute_gql_query_with_retries(
+            query,
+            client_session=appsync_session,
+            logger=LOGGER,
+        )
+    except Exception as error:  # pylint: disable=broad-except
+        LOGGER.warning(
+            "could not read meeting %s to tell whether it is stored - error: [%s]",
+            call_id,
+            describe_exception(error),
+        )
+        return None
+    if not isinstance(result, dict) or "getCall" not in result:
+        return None
+    return result["getCall"] is not None
+
+
 async def execute_process_event_api_mutation(
     message: Dict[str, Any],
     appsync_session: AppsyncAsyncClientSession,
     agent_assist_args: Dict[str, Any],
     sentiment_analysis_args: Dict[str, Any],
+    calls_started_in_batch: Optional[AbstractSet[str]] = None,
 ) -> Dict[Literal["successes", "errors"], List]:
-    """Executes AppSync API Mutation"""
+    """Applies one Kinesis record, dropping it if its meeting is no longer stored.
+
+    A record that raises is reported to the event source mapping, which holds
+    the shard's checkpoint at it and redelivers it, and every later record of
+    the meetings sharing that shard, until it succeeds or its retries run out.
+    An event for a meeting that has been deleted (by its owner, or by an
+    integration test removing the meeting it checked) can never succeed, so
+    holding the shard for it only delays other meetings. When such a record
+    fails, the meeting is read once more; if it is not stored, the record is
+    logged and dropped instead of reported.
+
+    ``calls_started_in_batch`` is the set of meetings this batch creates
+    (:func:`pure.call_ids_started_in`). An event for one of them can run before
+    its meeting's START has stored the record, so its failures are reported as
+    before, and its writes keep their retries; so is every failure when the set
+    is not given. For any other meeting the meeting status and recording link
+    writes are not retried in the function when their resolver's condition
+    rejects them, because that condition is what a missing meeting record fails.
+    """
+    may_drop = may_drop_for_a_meeting_not_stored(message, calls_started_in_batch)
+    try:
+        return await _process_event_api_mutation(
+            message=message,
+            appsync_session=appsync_session,
+            agent_assist_args=agent_assist_args,
+            sentiment_analysis_args=sentiment_analysis_args,
+            retry_put_condition=not may_drop,
+        )
+    # Every path re-raises except the one that has confirmed the meeting is gone.
+    except Exception as error:  # pylint: disable=broad-exception-caught
+        if not may_drop:
+            raise
+        event = normalize_event_keys(message)
+        call_id = event["CallId"]
+        if not await is_meeting_not_stored(call_id, appsync_session):
+            raise
+        LOGGER.info(
+            "%s event for a meeting that is not stored; dropping the record rather than "
+            "failing it, since redelivery cannot succeed - error: [%s]",
+            event.get("EventType"),
+            describe_exception(error),
+            extra={"call_id": call_id},
+        )
+        return {"successes": [MEETING_NOT_STORED], "errors": []}
+
+
+async def _process_event_api_mutation(
+    message: Dict[str, Any],
+    appsync_session: AppsyncAsyncClientSession,
+    agent_assist_args: Dict[str, Any],
+    sentiment_analysis_args: Dict[str, Any],
+    retry_put_condition: bool = True,
+) -> Dict[Literal["successes", "errors"], List]:
+    """Executes AppSync API Mutation. See :func:`execute_process_event_api_mutation`."""
     # pylint: disable=global-statement
     global IS_LAMBDA_AGENT_ASSIST_ENABLED
     # pylint: enable=global-statement
@@ -2492,17 +2708,8 @@ async def execute_process_event_api_mutation(
         "errors": [],
     }
 
-    metadata = None
-
-    # normalize the casing
-    message = convert_keys_to_uppercamelcase(message)
-
-    metadata_str = message.get("Metadata", None)
-    if metadata_str is not None:
-        metadata = json.loads(metadata_str)
-        metadata = convert_keys_to_uppercamelcase(metadata)
-
-        message = merge_dicts(message, metadata)
+    # normalize the casing, and merge the Metadata in
+    message = normalize_event_keys(message)
 
     event_type_map = dict(
         STARTED="START",
@@ -2814,7 +3021,9 @@ async def execute_process_event_api_mutation(
             {**message, "CallSummaryState": summary_queued_state()} if summary_queued else message
         )
         response = await execute_update_call_status_mutation(
-            message=status_message, appsync_session=appsync_session
+            message=status_message,
+            appsync_session=appsync_session,
+            retry_put_condition=retry_put_condition,
         )
         if isinstance(response, Exception):
             return_value["errors"].append(response)
@@ -3119,7 +3328,9 @@ async def execute_process_event_api_mutation(
         # ADD S3 RECORDING URL
         LOGGER.debug("Add recording url")
         response = await execute_add_s3_recording_mutation(
-            message=message, appsync_session=appsync_session
+            message=message,
+            appsync_session=appsync_session,
+            retry_put_condition=retry_put_condition,
         )
         if isinstance(response, Exception):
             return_value["errors"].append(response)
@@ -3131,7 +3342,9 @@ async def execute_process_event_api_mutation(
         # ADD S3 VIDEO RECORDING URL
         LOGGER.debug("Add video recording url")
         response = await execute_add_s3_video_recording_mutation(
-            message=message, appsync_session=appsync_session
+            message=message,
+            appsync_session=appsync_session,
+            retry_put_condition=retry_put_condition,
         )
         if isinstance(response, Exception):
             return_value["errors"].append(response)

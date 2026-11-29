@@ -28,6 +28,7 @@ from graphql_helpers import describe_exception, traceback_frames
 # from the configuration layer
 from lma_metering import MeteringWriter, comprehend_units
 from metrics_utils.emf import METRICS
+from pure import call_ids_started_in
 
 # pylint: enable=import-error
 
@@ -112,6 +113,9 @@ async def process_event(event) -> SequenceTrackingBatchProcessor:
         ),
         # called for each record right before the context manager exits
         api_mutation_fn=execute_process_event_api_mutation,
+        # which meetings the batch creates, so an event for a meeting that is
+        # no longer stored can be dropped rather than redelivered
+        started_calls_fn=call_ids_started_in,
     ) as processor:
         await processor.handle_event(event=event)
 
