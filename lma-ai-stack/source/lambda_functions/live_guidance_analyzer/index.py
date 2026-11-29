@@ -26,6 +26,17 @@ Reached two ways:
   only one new segment, so what was said before a pause is read then rather
   than waiting for more speech or the meeting's end; its claim is the run's, so
   it stops at once when a run was recent or nothing is new.
+* **At a point of the planned length** -- for a meeting whose planned length
+  is known (its ``planned-minutes`` label, or an agenda whose every item gives
+  its minutes), a run that sees the meeting pass 60% or 90% of it since the
+  last run (pure.crossed_milestone) goes ahead with whatever is new, even
+  less than ``minNewSegments`` or nothing, so a topic gone late or time running
+  out is reported then rather than after more speech. Each run also makes a
+  one-time EventBridge Scheduler schedule for the next of those points
+  (``Trigger: milestone``, in the live passes' follow-up group, named for the
+  meeting and the point so it is made once), which reaches the meeting at that
+  point through a pause too. Its claim allows a run as little as
+  MILESTONE_INTERVAL_SECONDS after the last; the runs-per-meeting cap holds.
 * **A digest on request** -- the meeting page's "Digest so far" button and the
   MCP tool ``request_meeting_digest``, through the ``requestMeetingDigest``
   AppSync mutation. The caller's own identity is checked here, as the agenda
@@ -54,6 +65,7 @@ docs/live-guidance.md.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import logging
 import os
@@ -469,13 +481,23 @@ def _lease() -> LivePass:
 
 
 def claim(
-    call_id: str, settings: pure.Settings, now: float, expires: Optional[int]
+    call_id: str,
+    settings: pure.Settings,
+    now: float,
+    expires: Optional[int],
+    interval_seconds: Optional[float] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Take the meeting's run lease; the state row, or None when a run may not start now."""
+    """Take the meeting's run lease; the state row, or None when a run may not start now.
+
+    ``interval_seconds`` replaces the settings' interval, for a run at a point of
+    the planned length (MILESTONE_INTERVAL_SECONDS).
+    """
     return _lease().claim(
         call_id,
         now=now,
-        interval_seconds=settings.interval_seconds,
+        interval_seconds=(
+            settings.interval_seconds if interval_seconds is None else interval_seconds
+        ),
         max_runs=settings.max_runs_per_meeting,
         expires=expires,
     )
@@ -685,16 +707,203 @@ def why_not(
 
 #: A run on a follow-up after a pause: it reads whatever is new.
 PAUSE_TRIGGER = "pause"
+#: A run at a point of the meeting's planned length (pure.TIME_MILESTONES).
+MILESTONE_TRIGGER = "milestone"
+#: The least gap between the last run and one at a point of the planned length.
+MILESTONE_INTERVAL_SECONDS = 30
+#: How far a meeting's clock may run ahead of its last speech before it is not
+#: trusted: a meeting continued in a later session has a timeline with the gap
+#: left out, which its creation time does not know about.
+CLOCK_AHEAD_LIMIT_SECONDS = 900
+#: The one-time schedules for the points of the planned length (the live passes'
+#: follow-up group and role, as the call event processor's follow-ups).
+FOLLOW_UP_SCHEDULE_GROUP = os.environ.get("FOLLOW_UP_SCHEDULE_GROUP", "")
+FOLLOW_UP_SCHEDULER_ROLE_ARN = os.environ.get("FOLLOW_UP_SCHEDULER_ROLE_ARN", "")
+#: Seconds after a point that its schedule runs, so the run sees the point passed.
+MILESTONE_SLACK_SECONDS = 3
 
 
-def run(call_id: str, until: Optional[float] = None, trigger: str = "auto") -> Dict[str, Any]:
+def _created_epoch(meeting: Mapping[str, Any]) -> Optional[float]:
+    raw = str(meeting.get("CreatedAt") or "")
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp() if raw else None
+    except ValueError:
+        return None
+
+
+def meeting_clock(
+    meeting: Mapping[str, Any], segments: Sequence[Any], now: float
+) -> Tuple[float, Optional[float]]:
+    """The meeting time now, in seconds, and the epoch second the meeting time counts from.
+
+    The meeting time is its transcript's: the last speech's end, or, when the
+    meeting started at its CreatedAt, the time since then, whichever is later,
+    so a pause counts. A clock that runs more than CLOCK_AHEAD_LIMIT_SECONDS
+    ahead of the last speech is not used (a continued meeting's timeline leaves
+    its gap out), and the start is then unknown.
+    """
+    spoken = max((s.end for s in segments), default=0.0)
+    created = _created_epoch(meeting)
+    if created is None or not 0 <= now - created - spoken <= CLOCK_AHEAD_LIMIT_SECONDS:
+        return spoken, None
+    return max(spoken, now - created), created
+
+
+def milestone_schedule(  # pylint: disable=too-many-arguments
+    function_arn: str,
+    call_id: str,
+    created: float,
+    at_meeting_seconds: float,
+    share: float,
+    retry: bool = False,
+) -> Dict[str, Any]:
+    """The one-time schedule that runs the analyzer at a point of a meeting's planned length.
+
+    Named for the meeting and the point, so each is made once however many runs
+    ask for it (a second is a ConflictException, ignored). It deletes itself once
+    it has run, and the Scheduler does not retry it. ``retry`` is the one second
+    try a refused point gets (MILESTONE_INTERVAL_SECONDS later), named apart and
+    marked so it makes no third.
+    """
+    at = datetime.fromtimestamp(
+        int(created + at_meeting_seconds + MILESTONE_SLACK_SECONDS) + 1, tz=timezone.utc
+    )
+    meeting = hashlib.sha256(call_id.encode("utf-8")).hexdigest()[:20]
+    payload: Dict[str, Any] = {"CallId": call_id, "Trigger": MILESTONE_TRIGGER}
+    if retry:
+        payload["Retry"] = True
+    return {
+        "Name": f"gm-{meeting}-{round(share * 100)}{'-r' if retry else ''}-{int(created)}"[:64],
+        "GroupName": FOLLOW_UP_SCHEDULE_GROUP,
+        "ScheduleExpression": f"at({at:%Y-%m-%dT%H:%M:%S})",
+        "ScheduleExpressionTimezone": "UTC",
+        "FlexibleTimeWindow": {"Mode": "OFF"},
+        "ActionAfterCompletion": "DELETE",
+        "Target": {
+            "Arn": function_arn,
+            "RoleArn": FOLLOW_UP_SCHEDULER_ROLE_ARN,
+            "Input": json.dumps(payload),
+            "RetryPolicy": {"MaximumRetryAttempts": 0, "MaximumEventAgeInSeconds": 300},
+        },
+    }
+
+
+_SCHEDULER: List[Any] = []
+
+#: Why a run did not start: another holds the meeting, or one ran too recently.
+CLAIM_REFUSED = "another run holds the meeting, or one ran recently"
+
+
+def schedule_milestone_retry(
+    call_id: str, meeting: Mapping[str, Any], function_arn: str, now: float
+) -> bool:
+    """Make the second try of a point of the planned length whose run was refused."""
+    created = _created_epoch(meeting)
+    planned = pure.planned_length(meeting)
+    if not (function_arn and FOLLOW_UP_SCHEDULE_GROUP and FOLLOW_UP_SCHEDULER_ROLE_ARN):
+        return False
+    if created is None or not planned:
+        return False
+    elapsed = now - created
+    passed = [m for m in pure.TIME_MILESTONES if m * planned * 60 <= elapsed]
+    if not passed:
+        return False
+    try:
+        scheduler_client().create_schedule(
+            **milestone_schedule(
+                function_arn,
+                call_id,
+                created,
+                elapsed + MILESTONE_INTERVAL_SECONDS,
+                passed[-1],
+                retry=True,
+            )
+        )
+    except ClientError as error:
+        if error.response.get("Error", {}).get("Code") != "ConflictException":
+            LOGGER.warning("Live guidance milestone retry for %s not scheduled: %s", call_id, error)
+            return False
+    return True
+
+
+def scheduler_client() -> Any:
+    if not _SCHEDULER:
+        _SCHEDULER.append(
+            boto3.client(
+                "scheduler", config=Config(retries={"mode": "adaptive", "max_attempts": 3})
+            )
+        )
+    return _SCHEDULER[0]
+
+
+def schedule_next_milestone(
+    call_id: str, meeting: Mapping[str, Any], function_arn: str, now: float
+) -> Optional[float]:
+    """Make the schedule for the meeting's next point of its planned length; its share, or None.
+
+    Nothing is made for a meeting whose planned length or start is not known,
+    that has ended, or when the schedule group is not configured. A failure is
+    logged: the runs after speech still see the point when it has passed.
+    """
+    if not (function_arn and FOLLOW_UP_SCHEDULE_GROUP and FOLLOW_UP_SCHEDULER_ROLE_ARN):
+        return None
+    if meeting.get("Status") == "ENDED":
+        return None
+    planned = pure.planned_length(meeting)
+    created = _created_epoch(meeting)
+    if not planned or created is None:
+        return None
+    upcoming = pure.next_milestone(planned, now - created)
+    if upcoming is None:
+        return None
+    share, at = upcoming
+    try:
+        scheduler_client().create_schedule(
+            **milestone_schedule(function_arn, call_id, created, at, share)
+        )
+    except ClientError as error:
+        if error.response.get("Error", {}).get("Code") != "ConflictException":
+            LOGGER.warning("Live guidance milestone for %s not scheduled: %s", call_id, error)
+            return None
+    return share
+
+
+def run(
+    call_id: str,
+    until: Optional[float] = None,
+    trigger: str = "auto",
+    function_arn: str = "",
+    retry: bool = False,
+) -> Dict[str, Any]:
     """One automatic run. Returns a small result for the log and the tests.
 
     ``until`` is when the invocation must be done (``time.monotonic``), which
     bounds how many research runs follow it (drain). ``trigger`` is ``auto``,
-    or PAUSE_TRIGGER for a follow-up, which needs one new segment rather than
-    ``minNewSegments``.
+    PAUSE_TRIGGER for a follow-up, which needs one new segment rather than
+    ``minNewSegments``, or MILESTONE_TRIGGER for a point of the planned length.
+    ``function_arn`` is this function's, which the next point's schedule invokes.
+    A point's run whose claim is refused (a run less than
+    MILESTONE_INTERVAL_SECONDS ago, or one still running) is tried once more
+    that much later (``retry`` marks the second try), so a silence does not
+    leave the point to the next one.
     """
+    result = _run(call_id, until, trigger)
+    meeting = result.pop("meeting", None)
+    if meeting is not None and trigger == MILESTONE_TRIGGER and not retry:
+        if result.get("reason") == CLAIM_REFUSED and schedule_milestone_retry(
+            call_id, meeting, function_arn, time.time()
+        ):
+            result["retry"] = True
+    # Only after a claim that held: most invocations a busy stream makes are
+    # refused, and each would otherwise ask the Scheduler again.
+    if meeting is not None and result.get("reason") != CLAIM_REFUSED:
+        share = schedule_next_milestone(call_id, meeting, function_arn, time.time())
+        if share is not None:
+            result["next_milestone"] = share
+    return result
+
+
+def _run(call_id: str, until: Optional[float], trigger: str) -> Dict[str, Any]:
     until = until if until is not None else time.monotonic() + DEFAULT_BUDGET_SECONDS
     settings = load_settings()
     meeting = read_meeting(call_id)
@@ -703,17 +912,28 @@ def run(call_id: str, until: Optional[float] = None, trigger: str = "auto") -> D
     if reason or meeting is None:
         return {"ran": False, "reason": reason}
     now = time.time()
-    state = claim(call_id, settings, now, _expiry(meeting))
+    state = claim(
+        call_id,
+        settings,
+        now,
+        _expiry(meeting),
+        interval_seconds=MILESTONE_INTERVAL_SECONDS if trigger == MILESTONE_TRIGGER else None,
+    )
     if state is None:
-        return {"ran": False, "reason": "another run holds the meeting, or one ran recently"}
+        return {
+            "ran": False,
+            "reason": CLAIM_REFUSED,
+            "meeting": meeting,
+        }
     lease = state["LeaseUntil"]
     needed = 1 if trigger == PAUSE_TRIGGER else settings.min_new_segments
     try:
-        return _analyse(call_id, meeting, settings, state, now, until, needed, trigger)
+        result = _analyse(call_id, meeting, settings, state, now, until, needed, trigger)
     except Exception:  # pylint: disable=broad-except
         LOGGER.exception("Live guidance run failed for %s; the next one waits an interval", call_id)
         release(call_id, lease, ran=True, now=now)
-        return {"ran": False, "reason": "the run failed"}
+        result = {"ran": False, "reason": "the run failed"}
+    return {**result, "meeting": meeting}
 
 
 def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
@@ -733,6 +953,21 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
     # A state row from before ShownSegmentIds was recorded is read by its marker alone.
     shown = _json_field(state, "ShownSegmentIds", []) if "ShownSegmentIds" in state else None
     fresh = live_pass.new_segments(segments, state.get("LastSegmentEndTime"), shown)
+    elapsed, started = meeting_clock(meeting, segments, now)
+    last_run = state.get("LastRunAt")
+    milestone = pure.crossed_milestone(
+        pure.planned_length(meeting),
+        float(last_run) - started if started is not None and last_run is not None else None,
+        elapsed,
+    )
+    if milestone is not None and started is None:
+        # Without the meeting's start the last run's meeting time is not known,
+        # so a point is not taken as newly passed.
+        milestone = None
+    if milestone is not None:
+        # Whatever is new, however little or nothing: the point is what is new.
+        needed, trigger = 0, MILESTONE_TRIGGER
+
     if len(fresh) < (settings.min_new_segments if needed is None else needed):
         release(call_id, lease, ran=False, now=now, unread=len(fresh))
         return {"ran": False, "reason": f"{len(fresh)} new segments"}
@@ -740,6 +975,8 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
     published: Dict[str, Dict[str, Any]] = _json_field(state, "Published", {})
     checklist = pure.checklist_items(meeting.get("Checklist"))
     transcript, names = pure.transcript_block(fresh)
+    if not fresh:
+        transcript = "(nothing new has been said since the last run)"
     model_id = model_for(settings)
     research = _ResearchContext.read(call_id, settings, now)
     run_settings = research.run_settings(settings)
@@ -748,9 +985,10 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
         run_settings,
         str(state.get("RollingSummary") or ""),
         transcript,
-        max(s.end for s in segments),
+        elapsed,
         pure.render_shown(published, other_guidance(call_id)),
         research.done() if run_settings.check_kinds else None,
+        transcript_from=fresh[0].start if fresh else None,
     )
     tool = pure.report_tool(run_settings.check_kinds)
     answer = call_model(call_id, model_id, system, messages, tool, RUN_MAX_TOKENS)
@@ -1742,8 +1980,15 @@ def handler(event, context):
         result = end_run(call_id, until)
         LOGGER.info("Live guidance at the end of %s: %s", call_id, result.get("reason") or "ran")
         return result
-    if identity is None and event.get("Trigger") in ("auto", PAUSE_TRIGGER):
-        result = run(call_id, until, trigger=event["Trigger"])
+    if identity is None and event.get("Trigger") in ("auto", PAUSE_TRIGGER, MILESTONE_TRIGGER):
+        function_arn = str(getattr(context, "invoked_function_arn", "") or "")
+        result = run(
+            call_id,
+            until,
+            trigger=event["Trigger"],
+            function_arn=function_arn,
+            retry=event.get("Retry") is True,
+        )
         LOGGER.info("Live guidance for %s: %s", call_id, result.get("reason") or "ran")
         return result
     try:

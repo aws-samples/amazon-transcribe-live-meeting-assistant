@@ -188,6 +188,15 @@ meeting with live guidance on can start a run. A run happens:
   between runs**, makes no model call when nothing is new, and counts against
   **Runs per meeting at most**. The segments it read are not counted again
   when speech resumes, and the next run's interval counts from it;
+- at 60% and 90% of the meeting's [planned length](#the-planned-length-of-a-meeting):
+  a run that finds the meeting has passed one of those points since the last run
+  goes ahead with whatever is new, however few segments or none, so a topic gone
+  late or time running out is reported then. Each run also sets a one-time
+  schedule for the next of those points, which runs at that point even in a
+  silence; one that finds another run in progress, or one less than 30 seconds
+  before, is tried once more 30 seconds later. Such a run may start 30 seconds
+  after the last one rather than
+  **Seconds between runs**, and counts against **Runs per meeting at most**;
 - one at a time for each meeting: a run holds the meeting until it finishes,
   and any other run that would start meanwhile does not;
 - at most **Runs per meeting at most** (120 by default) times per meeting;
@@ -445,8 +454,18 @@ Time checks, and a topic counted late at about 60% of the meeting, need the
 meeting's planned length. LMA has no field for it, so live guidance reads it
 from a [label](meeting-context-and-checklist.md) named `planned-minutes`, whose
 value is the planned length in minutes (for example `planned-minutes: 45`).
-Without the label, the model uses any timings the agenda or meeting context
-gives, and otherwise reports no time checks and no topic as late.
+Without the label, an agenda whose every item gives its minutes ("1. Storage
+(10 minutes)", "Demo - 5 min") is its planned length: the items are laid end to
+end from the meeting's start, and each run is told the agenda's timing in
+meeting time and which items were due to be done by then. With neither, the
+model uses any timings the agenda or meeting context gives, and otherwise
+reports no time checks and no topic as late.
+
+Every time guidance mentions is meeting time, m:ss from the meeting's start, as
+the transcript shows it. A run reads only what was said since the last run,
+with the earlier part as a summary, and is told where its part of the
+transcript starts, so the first line it reads is not taken as when a topic
+started.
 
 ## Cost
 
@@ -550,13 +569,13 @@ when the meeting is deleted.
   shown to everyone who can see the meeting.
 - **It runs on speech.** What was said before a silence is read about one
   interval into it (the follow-up), and then nothing runs until speech resumes,
-  so a time check that falls due later in the silence arrives when speech
-  resumes.
+  except at 60% and 90% of a meeting's planned length, when it is known.
 - **It needs a few segments.** The first run starts once enough has been said,
   and a meeting that turned it on late is read from its most recent part,
   up to about 24,000 characters, with earlier parts known only from the summary.
-- **The planned length** is known only from the `planned-minutes` label or from
-  timings in the agenda or context.
+- **The planned length** is known only from the `planned-minutes` label, an
+  agenda whose every item gives its minutes, or timings the model reads in the
+  agenda or context; the runs at 60% and 90% need one of the first two.
 - **Muting does not stop it.** Only turning it off for the meeting does.
 - **A fact check is only as good as its sources.** It says what the sources
   say, which may be out of date or about a different version or plan than the

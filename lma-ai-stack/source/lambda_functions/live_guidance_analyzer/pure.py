@@ -136,6 +136,14 @@ segments the segments it is based on.
 no links and no images.
 - The subject of an item is a few words naming what it is about, such as "budget owner". \
 Use the same subject for the same thing on every run.
+- A time you mention is a meeting time, m:ss from the meeting's start, as the time line and \
+the transcript give it. The transcript shows only what is new since the last run, so its \
+first line is not when a topic started: take that from the summary so far, or the agenda \
+timing, or leave it out.
+- uncovered_topic and time_check rest on the time line. When it says the meeting is past a \
+point the agenda timing or the planned length sets, and neither the summary nor the \
+transcript has any discussion of a topic due by then, that is plainly so (0.9), whether or \
+not anything new was said.
 - Update the summary of the meeting so far: what was discussed, decided and agreed, in at \
 most 2000 characters. It replaces the previous summary, so keep every point the summary so \
 far makes, correcting only what the new transcript changes, and add what is new.
@@ -513,6 +521,96 @@ def planned_minutes(labels: Any) -> Optional[int]:
     return None
 
 
+#: A time an agenda line gives itself: "(10 minutes)", "- 5 min", "15 mins".
+_AGENDA_MINUTES = re.compile(r"(\d+(?:\.\d+)?)\s*(?:minutes?|mins?)\b", re.IGNORECASE)
+_AGENDA_ITEM = re.compile(r"^\s*(?:\d+[.)]|[-*\u2022])\s*")
+
+#: The points of the planned length at which a run is made even with little new speech:
+#: where the instructions call a topic not yet discussed late, and where time runs out.
+TIME_MILESTONES: Tuple[float, ...] = (0.6, 0.9)
+
+
+@dataclass(frozen=True)
+class AgendaSlot:
+    title: str
+    start: float  # seconds from the meeting's start
+    end: float
+
+
+def agenda_slots(agenda: Any) -> List[AgendaSlot]:
+    """The agenda's items with the minutes each gives itself, laid end to end.
+
+    Only when every item of the agenda gives a time, as "1. Storage (10 minutes)"
+    does: an agenda timed in part does not say when its other items start.
+    """
+    items = [line for line in str(agenda or "").splitlines() if line.strip()]
+    if not items:
+        return []
+    slots: List[AgendaSlot] = []
+    start = 0.0
+    for line in items:
+        match = _AGENDA_MINUTES.search(line)
+        if not match:
+            return []
+        minutes = float(match.group(1))
+        if not 0 < minutes <= 600:
+            return []
+        title = _AGENDA_MINUTES.sub("", _AGENDA_ITEM.sub("", line, count=1))
+        title = re.sub(r"[\s(\-–—,:]*\)?\s*$", "", re.sub(r"\(\s*\)", "", title)).strip()
+        slots.append(AgendaSlot(title=title[:80] or "item", start=start, end=start + minutes * 60))
+        start += minutes * 60
+    return slots
+
+
+def planned_length(meeting: Mapping[str, Any]) -> Optional[float]:
+    """The meeting's planned length in minutes: its label's, else its timed agenda's total."""
+    minutes = planned_minutes(meeting.get("Labels"))
+    if minutes:
+        return float(minutes)
+    slots = agenda_slots(meeting.get("Agenda"))
+    return slots[-1].end / 60 if slots else None
+
+
+def crossed_milestone(
+    planned: Optional[float], since: Optional[float], now: float
+) -> Optional[float]:
+    """The latest of TIME_MILESTONES the meeting passed after ``since`` and by ``now`` (seconds).
+
+    ``since`` is the meeting time of the last run, None before the first. None
+    when no milestone was passed in between, or the planned length is not known.
+    """
+    if not planned:
+        return None
+    passed = [
+        share
+        for share in TIME_MILESTONES
+        if (since is None or since < share * planned * 60) and share * planned * 60 <= now
+    ]
+    return passed[-1] if passed else None
+
+
+def next_milestone(planned: Optional[float], now: float) -> Optional[Tuple[float, float]]:
+    """The next of TIME_MILESTONES after ``now``: (its share, its meeting time in seconds)."""
+    if not planned:
+        return None
+    for share in TIME_MILESTONES:
+        if share * planned * 60 > now:
+            return share, share * planned * 60
+    return None
+
+
+def agenda_timing_line(slots: Sequence[AgendaSlot]) -> str:
+    """The agenda's items at their meeting times, as the time line gives them."""
+    return (
+        "Agenda timing (meeting time): "
+        + "; ".join(
+            f"{slot.title} {format_elapsed(slot.start)}-{format_elapsed(slot.end)}"
+            for slot in slots
+        )
+        + "."
+    )
+
+
 def checklist_items(checklist: Any) -> List[Dict[str, Any]]:
     return [dict(item) for item in checklist or [] if isinstance(item, Mapping)]
 
@@ -546,15 +644,39 @@ def render_shown(published: Mapping[str, Mapping[str, Any]], notes: Sequence[str
     return "\n".join(lines) or "(none yet)"
 
 
-def time_line(elapsed: float, planned: Optional[int]) -> str:
+def time_line(
+    elapsed: float,
+    planned: Optional[float],
+    slots: Sequence[AgendaSlot] = (),
+    transcript_from: Optional[float] = None,
+) -> str:
+    """The run's time facts: meeting time now, the planned length, the agenda's timing.
+
+    ``transcript_from`` is the meeting time of the first line in the transcript
+    shown, when what came before it is only in the summary so far.
+    """
     line = f"Time into the meeting: {format_elapsed(elapsed)}."
     if planned:
         share = min(999, round(100 * elapsed / (planned * 60)))
-        line += f" Planned length: {planned} minutes ({share}% elapsed)."
+        shown = f"{planned:g}" if isinstance(planned, float) else str(planned)
+        line += f" Planned length: {shown} minutes ({share}% elapsed)."
+        passed = [m for m in TIME_MILESTONES if elapsed >= m * planned * 60]
+        if passed:
+            line += f" The meeting is past {round(100 * passed[-1])}% of its planned length."
     else:
         line += (
             " The planned length is not known; use any timings the agenda or context "
             "gives, and otherwise do not report time_check or a topic as late."
+        )
+    if slots:
+        late = [slot.title for slot in slots if slot.end <= elapsed]
+        line += "\n" + agenda_timing_line(slots)
+        if late:
+            line += f" Due to be done by now: {', '.join(late)}."
+    if transcript_from is not None:
+        line += (
+            f"\nThe transcript below starts at {format_elapsed(transcript_from)}; what was "
+            "said before that is in the summary so far."
         )
     return line
 
@@ -587,6 +709,7 @@ def build_request(  # pylint: disable=too-many-arguments
     elapsed: float,
     shown: str,
     checks_done: Optional[str] = None,
+    transcript_from: Optional[float] = None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """The Converse ``system`` and ``messages`` for one run.
 
@@ -629,8 +752,14 @@ def build_request(  # pylint: disable=too-many-arguments
             "them now, one item per distinct subject, rather than holding back. Report "
             "checklist progress as usual.\n</playbook>"
         )
+    timing = time_line(
+        elapsed,
+        planned_length(meeting),
+        agenda_slots(meeting.get("Agenda")),
+        transcript_from if summary else None,
+    )
     current = (
-        f"{time_line(elapsed, planned_minutes(meeting.get('Labels')))}\n\n"
+        f"{timing}\n\n"
         f"<summary_so_far>\n{summary or '(this is the first run)'}\n</summary_so_far>\n\n"
         f"<guidance_shown>\n{shown}\n</guidance_shown>\n\n"
         + (f"<checks_done>\n{checks_done or '(none yet)'}\n</checks_done>\n\n" if kinds else "")
@@ -644,7 +773,7 @@ def build_digest_request(
     meeting: Mapping[str, Any], summary: str, transcript: str, elapsed: float
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     text = (
-        f"{time_line(elapsed, planned_minutes(meeting.get('Labels')))}\n\n"
+        f"{time_line(elapsed, planned_length(meeting), agenda_slots(meeting.get('Agenda')))}\n\n"
         f"<meeting_context>\n{_cut(meeting.get('MeetingContext'), MAX_CONTEXT_CHARS) or '(none)'}"
         f"\n</meeting_context>\n\n<agenda>\n"
         f"{_cut(meeting.get('Agenda'), MAX_AGENDA_CHARS) or '(none)'}\n</agenda>\n\n"

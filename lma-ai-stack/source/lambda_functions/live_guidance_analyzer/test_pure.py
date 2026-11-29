@@ -402,3 +402,60 @@ def test_each_dropped_entry_is_counted_with_its_reason():
         "unknown_type": 1,
     }
     assert analysis.below_threshold == [0.5]
+
+
+def test_an_agenda_whose_every_item_gives_its_minutes_has_slots_end_to_end():
+    slots = pure.agenda_slots("- Intro - 5 min\n- Demo: 10 mins\n* Q&A (15 minutes)\n")
+    assert [(s.title, s.start, s.end) for s in slots] == [
+        ("Intro", 0, 300),
+        ("Demo", 300, 900),
+        ("Q&A", 900, 1800),
+    ]
+    # An item without a time leaves the others' starts unknown.
+    assert pure.agenda_slots("1. Intro (5 minutes)\n2. Demo") == []
+    assert pure.agenda_slots("") == []
+    assert pure.agenda_slots("1. Forever (0 minutes)") == []
+
+
+def test_the_milestones_passed_between_two_runs():
+    # 60% and 90% of 10 minutes: 6:00 and 9:00.
+    assert pure.crossed_milestone(10, None, 359) is None
+    assert pure.crossed_milestone(10, None, 360) == 0.6
+    assert pure.crossed_milestone(10, 300, 400) == 0.6
+    assert pure.crossed_milestone(10, 360, 500) is None
+    assert pure.crossed_milestone(10, 300, 600) == 0.9
+    assert pure.crossed_milestone(None, 0, 9999) is None
+    assert pure.next_milestone(10, 100) == (0.6, 360)
+    assert pure.next_milestone(10, 360) == (0.9, 540)
+    assert pure.next_milestone(10, 540) is None
+
+
+def test_the_time_line_gives_the_agenda_timing_and_where_the_transcript_starts():
+    slots = pure.agenda_slots("1. Storage (1 minute)\n2. Pipeline (1 minute)")
+    line = pure.time_line(150, 4.0, slots, 229)
+    assert line.startswith("Time into the meeting: 2:30. Planned length: 4 minutes (62% elapsed).")
+    assert "The meeting is past 60% of its planned length." in line
+    assert "Agenda timing (meeting time): Storage 0:00-1:00; Pipeline 1:00-2:00." in line
+    assert "Due to be done by now: Storage, Pipeline." in line
+    assert (
+        "The transcript below starts at 3:49; what was said before that is in the summary" in line
+    )
+    assert "past 60%" not in pure.time_line(120, 4.0)
+
+
+def test_the_instructions_ask_for_meeting_times_and_not_the_transcripts_first_line():
+    assert "first line is not when a topic started" in pure.FIXED_INSTRUCTIONS
+    assert "uncovered_topic and time_check rest on the time line" in pure.FIXED_INSTRUCTIONS
+
+
+def test_a_later_run_says_where_its_transcript_starts_and_the_first_says_nothing():
+    meeting = {"Agenda": "1. Storage (1 minute)\n2. Pipeline (1 minute)", "Labels": []}
+    settings = pure.Settings()
+    _system, later = pure.build_request(
+        meeting, settings, "Storage discussed.", "S1 ...", 240, "", None, 229
+    )
+    text = "\n".join(b["text"] for b in later[0]["content"])
+    assert "The transcript below starts at 3:49" in text
+    assert "Planned length: 2 minutes" in text
+    _system, first = pure.build_request(meeting, settings, "", "S1 ...", 30, "", None, 0)
+    assert "The transcript below starts at" not in "\n".join(b["text"] for b in first[0]["content"])

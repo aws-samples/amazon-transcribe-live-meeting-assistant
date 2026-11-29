@@ -739,3 +739,220 @@ def test_a_follow_up_with_nothing_new_calls_no_model_and_does_not_count(world):
     _follow_up()
     assert len(state["bedrock"].calls) == 1
     assert state["dynamo"].state["RunCount"] == 1
+
+
+# ── points of the planned length ─────────────────────────────────────────────
+
+TIMED_AGENDA = (
+    "1. Storage (1 minute)\n2. Pipeline (1 minute)\n3. Budget (1 minute)\n4. Next steps (1 minute)"
+)
+
+
+def _started(state_or_now, seconds_ago):
+    now = state_or_now["clock"].now if isinstance(state_or_now, dict) else state_or_now
+    from datetime import datetime, timezone
+
+    return datetime.fromtimestamp(now - seconds_ago, tz=timezone.utc).isoformat()
+
+
+#: The recorded meeting's speech runs to 3:10, so its planned length is 6 minutes:
+#: 60% at 3:36, 90% at 5:24.
+PLANNED = [{"Key": "planned-minutes", "Value": "6"}]
+
+
+def _prompt(call):
+    return "\n".join(b.get("text", "") for b in call["messages"][0]["content"])
+
+
+def _timed_meeting(seconds_ago, **fields):
+    meeting = {**RECORDED["meeting"], "Agenda": TIMED_AGENDA, "Labels": PLANNED}
+    meeting["CreatedAt"] = _started(Clock().now, seconds_ago)
+    meeting.update(fields)
+    return meeting
+
+
+def _milestone():
+    return index.handler({"CallId": CALL_ID, "Trigger": "milestone"}, None)
+
+
+class FakeScheduler:
+    def __init__(self, error=None):
+        self.made = []
+        self.error = error
+
+    def create_schedule(self, **kwargs):
+        self.made.append(kwargs)
+        if self.error:
+            raise ClientError({"Error": {"Code": self.error, "Message": "x"}}, "CreateSchedule")
+        return {}
+
+
+@pytest.fixture
+def scheduler(monkeypatch):
+    fake = FakeScheduler()
+    monkeypatch.setattr(index, "FOLLOW_UP_SCHEDULE_GROUP", "lp-group")
+    monkeypatch.setattr(index, "FOLLOW_UP_SCHEDULER_ROLE_ARN", "arn:aws:iam::123456789012:role/s")
+    monkeypatch.setattr(index, "scheduler_client", lambda: fake)
+    return fake
+
+
+ARN = "arn:aws:lambda:us-east-1:123456789012:function:analyzer"
+
+
+def test_the_planned_length_comes_from_an_agenda_whose_items_give_their_minutes():
+    assert pure.planned_length({"Agenda": TIMED_AGENDA}) == 4.0
+    assert pure.planned_length({"Agenda": "1. Storage\n2. Pipeline (1 minute)"}) is None
+    assert (
+        pure.planned_length(
+            {"Agenda": TIMED_AGENDA, "Labels": [{"Key": "planned-minutes", "Value": "30"}]}
+        )
+        == 30
+    )
+
+
+def test_the_meeting_clock_counts_a_pause_from_the_meetings_start():
+    segments = pure.final_segments(RECORDED["segments"])
+    now = 1_800_000_000.0
+    meeting = {"CreatedAt": _started(now, 300)}
+    elapsed, started = index.meeting_clock(meeting, segments, now)
+    assert round(elapsed) == 300 and round(started) == round(now - 300)
+    # Spoken past its clock (a clock behind the transcript): the transcript's time.
+    assert index.meeting_clock({"CreatedAt": _started(now, 100)}, segments, now)[0] == 190.2
+    # A clock far ahead of the last speech, as a continued meeting's is: not used.
+    assert index.meeting_clock({"CreatedAt": _started(now, 5000)}, segments, now) == (190.2, None)
+    assert index.meeting_clock({}, segments, now) == (190.2, None)
+
+
+def test_a_run_goes_ahead_with_few_segments_once_the_meeting_passes_60_percent(world):
+    # The first run at 3:20 of a 6-minute meeting, before the 60% point (3:36).
+    state = world(meeting=_timed_meeting(200))
+    automatic()
+    assert len(state["bedrock"].calls) == 1
+    assert "past 60%" not in _prompt(state["bedrock"].calls[0])
+    later(state, seconds=95, segments=2)  # 4:55: past 60%, two new segments
+    result = automatic()
+    assert result["ran"] is True
+    assert len(state["bedrock"].calls) == 2
+    prompt = _prompt(state["bedrock"].calls[1])
+    assert "past 60% of its planned length" in prompt
+    assert "Agenda timing (meeting time): Storage 0:00-1:00; Pipeline 1:00-2:00;" in prompt
+    assert "Due to be done by now: Storage, Pipeline, Budget, Next steps." in prompt
+    # The transcript shown starts after the summary, and says where.
+    assert "The transcript below starts at" in prompt
+
+
+def test_once_past_a_point_the_next_run_waits_for_enough_segments_again(world):
+    state = world(meeting=_timed_meeting(200))
+    automatic()
+    later(state, seconds=95, segments=2)  # 4:55, past 60%
+    automatic()
+    later(state, seconds=95, segments=2)  # 6:30: past 90% (5:24), a second point
+    assert automatic()["ran"] is True
+    later(state, seconds=95, segments=2)  # nothing passed since
+    assert automatic() == {"ran": False, "reason": "2 new segments"}
+    assert len(state["bedrock"].calls) == 3
+
+
+def test_a_milestone_run_reads_the_meeting_in_a_pause_with_nothing_new(world):
+    state = world(meeting=_timed_meeting(200))
+    automatic()
+    state["clock"].now += 40  # 4:00, past 60%, 40 s after the last run, nothing said
+    assert _milestone()["ran"] is True
+    prompt = _prompt(state["bedrock"].calls[1])
+    assert "(nothing new has been said since the last run)" in prompt
+    assert "Time into the meeting: 4:00." in prompt
+
+
+def test_a_milestone_run_keeps_a_short_gap_after_the_last_run_and_the_run_cap(world):
+    state = world(meeting=_timed_meeting(210), settings={"maxRunsPerMeeting": 2})
+    automatic()
+    state["clock"].now += 10
+    assert _milestone()["ran"] is False  # 10 s after the last run
+    state["clock"].now += 25
+    assert _milestone()["ran"] is True
+    state["clock"].now += 200  # past 90%, but the cap of two runs is reached
+    assert _milestone()["ran"] is False
+    assert len(state["bedrock"].calls) == 2
+
+
+def test_without_a_planned_length_nothing_is_taken_as_late(world, scheduler):
+    meeting = _timed_meeting(200, Agenda="1. Storage\n2. Pipeline", Labels=[])
+    state = world(meeting=meeting)
+    automatic()
+    later(state, seconds=95, segments=2)
+    assert automatic()["ran"] is False
+    assert scheduler.made == []
+
+
+def test_each_run_schedules_the_next_point_of_the_planned_length_once(world, scheduler):
+    state = world(meeting=_timed_meeting(115))
+    result = index.run(CALL_ID, trigger="auto", function_arn=ARN)
+    assert result["next_milestone"] == 0.6
+    (made,) = scheduler.made
+    assert made["GroupName"] == "lp-group"
+    assert made["Target"]["Arn"] == ARN
+    assert json.loads(made["Target"]["Input"]) == {"CallId": CALL_ID, "Trigger": "milestone"}
+    assert made["ActionAfterCompletion"] == "DELETE"
+    # 60% of 6 minutes after the start, and a few seconds more.
+    from datetime import datetime
+
+    at = datetime.fromisoformat(made["ScheduleExpression"][3:-1] + "+00:00").timestamp()
+    started = state["clock"].now - 115
+    assert started + 216 < at <= started + 216 + index.MILESTONE_SLACK_SECONDS + 2
+    # A later run that holds the claim asks for the same one again, which the
+    # name makes a conflict.
+    scheduler.error = "ConflictException"
+    later(state, seconds=95, segments=2)
+    assert index.run(CALL_ID, trigger="auto", function_arn=ARN)["next_milestone"] == 0.6
+    assert scheduler.made[1]["Name"] == made["Name"]
+
+
+def test_no_point_is_scheduled_after_the_last_one_or_once_the_meeting_has_ended(world, scheduler):
+    world(meeting=_timed_meeting(330))  # 5:30, past 90% (5:24)
+    assert "next_milestone" not in index.run(CALL_ID, trigger="auto", function_arn=ARN)
+    world(meeting=_timed_meeting(30, Status="ENDED"))
+    index.run(CALL_ID, trigger="auto", function_arn=ARN)
+    assert scheduler.made == []
+
+
+def test_a_schedule_that_cannot_be_made_does_not_stop_the_run(world, scheduler):
+    scheduler.error = "AccessDeniedException"
+    world(meeting=_timed_meeting(115))
+    result = index.run(CALL_ID, trigger="auto", function_arn=ARN)
+    assert result["ran"] is True and "next_milestone" not in result
+
+
+def test_a_refused_point_is_tried_once_more_a_short_gap_later(world, scheduler):
+    state = world(meeting=_timed_meeting(210))
+    automatic()  # 3:30, before 60% (3:36)
+    state["clock"].now += 10  # 3:40: the point's run, 10 s after the last run
+    result = index.run(CALL_ID, trigger="milestone", function_arn=ARN)
+    assert result["ran"] is False and result["retry"] is True
+    retry = next(s for s in scheduler.made if "-r-" in s["Name"])
+    assert json.loads(retry["Target"]["Input"]) == {
+        "CallId": CALL_ID,
+        "Trigger": "milestone",
+        "Retry": True,
+    }
+    from datetime import datetime
+
+    at = datetime.fromisoformat(retry["ScheduleExpression"][3:-1] + "+00:00").timestamp()
+    assert state["clock"].now + index.MILESTONE_INTERVAL_SECONDS < at
+    # The second try, refused as well, makes no third.
+    made = len(scheduler.made)
+    result = index.handler({"CallId": CALL_ID, "Trigger": "milestone", "Retry": True}, None)
+    assert result["ran"] is False and "retry" not in result
+    assert not any("-r-" in s["Name"] for s in scheduler.made[made:])
+    # Thirty seconds after the last run it goes ahead.
+    state["clock"].now += 25
+    assert index.run(CALL_ID, trigger="milestone", function_arn=ARN, retry=True)["ran"] is True
+
+
+def test_a_refused_invocation_asks_the_scheduler_nothing(world, scheduler):
+    state = world(meeting=_timed_meeting(115))
+    index.run(CALL_ID, trigger="auto", function_arn=ARN)
+    made = len(scheduler.made)
+    state["clock"].now += 5  # within the interval: the claim is refused
+    result = index.run(CALL_ID, trigger="auto", function_arn=ARN)
+    assert result["reason"] == index.CLAIM_REFUSED
+    assert len(scheduler.made) == made
