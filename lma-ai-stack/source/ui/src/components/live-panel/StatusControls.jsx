@@ -10,7 +10,7 @@
  * and a link to the Live tab for the rest. `close` closes the popover; given
  * `{ returnFocus: true }` it puts the focus back on its part.
  */
-import React from 'react';
+import React, { useState } from 'react';
 import { Alert, Box, Button, SpaceBetween, Toggle } from '@cloudscape-design/components';
 import { PlaybookActions, PlaybookState } from '../meeting-playbooks/MeetingPlaybookPanel';
 import { GuidanceMute, toggleReason, useGuidanceToggle } from '../call-panel/LiveGuidancePanel';
@@ -85,6 +85,16 @@ export const WhiteboardsStatusControl = ({
   onShowOnTab,
   close,
 }) => {
+  // Held while a change is saved, so a second click does not send another.
+  const [saving, setSaving] = useState(false);
+  const toggle = async (checked) => {
+    setSaving(true);
+    try {
+      await onToggle(checked);
+    } finally {
+      setSaving(false);
+    }
+  };
   let state = 'No whiteboards yet.';
   if (count > 0) state = `${count} whiteboard${count === 1 ? '' : 's'}.`;
   return (
@@ -93,7 +103,8 @@ export const WhiteboardsStatusControl = ({
       {canChange && available ? (
         <Toggle
           checked={assistantOn}
-          onChange={({ detail }) => onToggle(detail.checked)}
+          disabled={saving}
+          onChange={({ detail }) => toggle(detail.checked)}
           description={
             isLive ? BOARDS_COST_NOTE : `The meeting has ended: Update now, on the Live tab, updates them once.`
           }
