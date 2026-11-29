@@ -1683,6 +1683,195 @@ def test_only_the_not_stored_marker_counts_as_a_summary_not_stored():
         assert cep.was_summary_not_stored(other) is False, other
 
 
+# ── events for a meeting that is not stored ─────────────────────────────────
+#
+# A meeting can be deleted while its last events are still on the stream. Those
+# events can never be applied, and a record that raises holds its shard for the
+# other meetings on it, so a failure is dropped once a read confirms the meeting
+# record is gone -- but only for a meeting this batch does not create, whose
+# record may simply not be written yet.
+
+
+def _rejected(mutation: str) -> TransportQueryError:
+    """What gql raises when updateCall.request.vtl's condition rejects ``mutation``."""
+    return TransportQueryError(
+        "item put condition failure",
+        errors=[{"message": "item put condition failure", "path": [mutation]}],
+    )
+
+
+def apply_in_batch(
+    session: Any,
+    message: Dict[str, Any],
+    monkeypatch,
+    started: Any = frozenset(),
+    **switches: Any,
+) -> RecordingLambda:
+    """``run_with``, as the handler calls it: with the meetings the batch starts."""
+    real_run = cep.execute_process_event_api_mutation
+
+    async def in_batch(**kwargs: Any) -> Any:
+        return await real_run(**kwargs, calls_started_in_batch=started)
+
+    monkeypatch.setattr(cep, "execute_process_event_api_mutation", in_batch)
+    return run_with(session, message, monkeypatch, **switches)
+
+
+def _not_stored_lines() -> List[str]:
+    return [m for m in cep.LOGGER.at_level("INFO") if "for a meeting that is not stored" in m]
+
+
+def test_the_end_of_a_meeting_that_is_not_stored_is_dropped_without_retrying(
+    schema, emitted, monkeypatch
+):
+    """The status write is tried once, the meeting read again, and the record kept from failing."""
+    session = QueuedSession(
+        schema, [{"getCall": None}, _rejected("updateCallStatus"), {"getCall": None}]
+    )
+
+    apply_in_batch(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+
+    assert len(mutation_inputs(session, "updateCallStatus")) == 1
+    assert metric_names.MEETINGS_ENDED not in emitted.counts
+    assert len(_not_stored_lines()) == 1, cep.LOGGER.records
+
+
+def test_the_end_of_a_meeting_the_batch_starts_keeps_its_retries_and_fails(
+    schema, emitted, monkeypatch
+):
+    """Its START runs alongside it, so the record may not be written yet."""
+    session = QueuedSession(schema, [{"getCall": None}, _rejected("updateCallStatus")])
+
+    with pytest.raises(TransportQueryError):
+        apply_in_batch(
+            session, {"EventType": "END", "CallId": "call-1"}, monkeypatch, started={"call-1"}
+        )
+
+    assert len(mutation_inputs(session, "updateCallStatus")) == 4, "retried, then raised"
+    assert not _not_stored_lines()
+
+
+def test_without_the_batch_context_a_rejected_status_write_fails_as_before(
+    schema, emitted, monkeypatch
+):
+    session = QueuedSession(schema, [{"getCall": None}, _rejected("updateCallStatus")])
+
+    with pytest.raises(TransportQueryError):
+        apply_in_batch(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch, started=None)
+
+    assert len(mutation_inputs(session, "updateCallStatus")) == 4
+
+
+def test_a_status_write_rejected_for_a_stored_meeting_fails_the_record(
+    schema, emitted, monkeypatch
+):
+    """The other half of the condition is not a missing meeting, so it is redelivered."""
+    session = QueuedSession(
+        schema,
+        [
+            {"getCall": {"CallId": "call-1", "Status": "STARTED"}},
+            _rejected("updateCallStatus"),
+            {"getCall": {"CallId": "call-1"}},
+        ],
+    )
+
+    with pytest.raises(cep.MeetingNotUpdatedError):
+        apply_in_batch(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+
+    assert not _not_stored_lines()
+
+
+def test_a_meeting_whose_absence_cannot_be_confirmed_is_not_dropped(schema, emitted, monkeypatch):
+    unavailable = TransportQueryError(
+        "service unavailable", errors=[{"errorType": "ServiceUnavailable"}]
+    )
+    session = QueuedSession(schema, [{"getCall": None}, _rejected("updateCallStatus"), unavailable])
+
+    with pytest.raises(cep.MeetingNotUpdatedError):
+        apply_in_batch(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+
+
+def test_the_absence_of_a_meeting_is_read_after_the_consistency_delay(schema, monkeypatch):
+    """getCall is an eventually consistent read; a just-created meeting must not read as gone."""
+    slept: List[float] = []
+
+    async def record_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr(asyncio, "sleep", record_sleep)
+    session = FakeSession(schema, {"getCall": None})
+
+    assert run(cep.is_meeting_not_stored("call-1", session)) is True
+    assert slept == [cep.NOT_STORED_CONFIRMATION_DELAY_SECONDS]
+    assert cep.NOT_STORED_CONFIRMATION_DELAY_SECONDS >= 1.0
+
+
+@pytest.mark.parametrize("answer", [{"getCall": {"CallId": "call-1"}}, {}, None, {"errors": []}])
+def test_only_a_null_meeting_reads_as_not_stored(schema, answer, monkeypatch):
+    async def instant(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(asyncio, "sleep", instant)
+    assert run(cep.is_meeting_not_stored("call-1", FakeSession(schema, answer))) is False
+
+
+@pytest.mark.parametrize(
+    "event_type, link_field, mutation",
+    [
+        ("ADD_S3_RECORDING_URL", "RecordingUrl", "updateRecordingUrl"),
+        ("ADD_S3_VIDEO_RECORDING_URL", "VideoRecordingUrl", "updateVideoRecordingUrl"),
+    ],
+)
+def test_a_recording_link_for_a_meeting_that_is_not_stored_is_dropped(
+    schema, emitted, event_type, link_field, mutation, monkeypatch
+):
+    """Tried once, and the transcript deletion is not told a recording was added."""
+    session = QueuedSession(schema, [{"getCall": None}, _rejected(mutation), {"getCall": None}])
+    message = {
+        "EventType": event_type,
+        "CallId": "call-1",
+        link_field: "https://bucket.s3.amazonaws.com/recording",
+    }
+
+    hook = apply_in_batch(
+        session, message, monkeypatch, TRANSCRIPT_DELETION_FUNCTION_ARN=DELETION_ARN
+    )
+
+    assert len(mutation_inputs(session, mutation)) == 1
+    assert hook.invocations == []
+    assert len(_not_stored_lines()) == 1, cep.LOGGER.records
+
+
+def test_a_segment_for_a_meeting_that_is_not_stored_is_dropped(schema, emitted, monkeypatch):
+    session = QueuedSession(schema, [{"getCall": None}])
+
+    apply_in_batch(session, dict(SEGMENT_EVENT), monkeypatch)
+
+    assert mutation_inputs(session, "addTranscriptSegment") == []
+    assert len(_not_stored_lines()) == 1, cep.LOGGER.records
+
+
+@pytest.mark.parametrize(
+    "message, started, expected",
+    [
+        ({"EventType": "END", "CallId": "call-1"}, frozenset(), True),
+        ({"eventType": "END", "callId": "call-1"}, frozenset(), True),
+        ({"EventType": "END", "CallId": "call-1"}, frozenset({"call-1"}), False),
+        ({"EventType": "END", "CallId": "call-1"}, None, False),
+        ({"EventType": "START", "CallId": "call-1"}, frozenset(), False),
+        ({"EventType": "STARTED", "CallId": "call-1"}, frozenset(), False),
+        ({"Metadata": json.dumps({"eventType": "START", "callId": "c"})}, frozenset(), False),
+        ({"EventType": "END"}, frozenset(), False),
+        ({"EventType": "END", "CallId": "c", "Metadata": "not json"}, frozenset(), False),
+    ],
+)
+def test_only_an_event_for_a_meeting_the_batch_does_not_start_may_be_dropped(
+    message, started, expected
+):
+    """A START, a meeting the batch creates, and an unreadable event are always reported."""
+    assert cep.may_drop_for_a_meeting_not_stored(message, started) is expected
+
+
 # ── the meeting's duration ───────────────────────────────────────────────────
 
 

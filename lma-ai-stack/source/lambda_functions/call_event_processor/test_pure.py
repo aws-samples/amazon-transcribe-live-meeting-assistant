@@ -28,6 +28,7 @@ No AWS, and no import of call_event_processor itself.
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -43,6 +44,7 @@ if str(HERE) not in sys.path:
 from pure import (  # noqa: E402
     QUARTER_COUNT,
     agenda_derivation_due,
+    call_ids_started_in,
     capture_context_fields,
     convert_keys_to_uppercamelcase,
     forget_language,
@@ -50,6 +52,7 @@ from pure import (  # noqa: E402
     language_to_record,
     matches_wake_phrase,
     merge_dicts,
+    normalize_event_keys,
     segment_analyses,
     session_number_of,
 )
@@ -300,6 +303,37 @@ def test_the_input_dict_is_not_modified():
     payload = {"callId": "c1", "nested": {"innerKey": 1}}
     convert_keys_to_uppercamelcase(payload)
     assert payload == {"callId": "c1", "nested": {"innerKey": 1}}
+
+
+# ── an event's keys, and the meetings a batch starts ────────────────────────
+
+
+def test_an_event_is_read_with_its_metadata_merged_in():
+    event = normalize_event_keys({"callId": "c1", "metadata": json.dumps({"eventType": "END"})})
+    assert event["CallId"] == "c1" and event["EventType"] == "END"
+
+
+def test_a_batch_starts_the_meetings_its_start_records_name():
+    payloads = [
+        {"EventType": "START", "CallId": "a"},
+        {"eventType": "STARTED", "callId": "b"},
+        {"Metadata": json.dumps({"eventType": "START", "callId": "c"})},
+        {"EventType": "END", "CallId": "d"},
+        {"EventType": "ADD_TRANSCRIPT_SEGMENT", "CallId": "a"},
+    ]
+    assert call_ids_started_in(payloads) == frozenset({"a", "b", "c"})
+
+
+def test_an_unreadable_payload_starts_no_meeting_and_does_not_raise():
+    payloads = [
+        "not a dict",
+        None,
+        {"EventType": "START", "CallId": "x", "Metadata": "not json"},
+        {"EventType": "START"},
+        {"EventType": "START", "CallId": ""},
+        {"EventType": "START", "CallId": "kept"},
+    ]
+    assert call_ids_started_in(payloads) == frozenset({"kept"})
 
 
 # ── dict merging ────────────────────────────────────────────────────────────

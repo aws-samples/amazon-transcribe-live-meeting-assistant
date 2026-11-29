@@ -212,6 +212,52 @@ def merge_dicts(d1: Dict[Any, Any], d2: Dict[Any, Any]) -> Dict[Any, Any]:
     return new_dict
 
 
+def normalize_event_keys(message: Dict[str, Any]) -> Dict[str, Any]:
+    """A decoded Kinesis payload with UpperCamelCase keys and its Metadata merged in.
+
+    What the call event processor's dispatch does first to every event, kept here
+    so that anything else reading an event's CallId or EventType reads them the
+    way the dispatch does. Raises ``ValueError`` (a ``json.JSONDecodeError``) when
+    ``Metadata`` is a string that is not JSON, as the dispatch always has.
+    """
+    message = convert_keys_to_uppercamelcase(message)
+    metadata_str = message.get("Metadata", None)
+    if metadata_str is not None:
+        metadata = convert_keys_to_uppercamelcase(json.loads(metadata_str))
+        message = merge_dicts(message, metadata)
+    return message
+
+
+# The event types that create a meeting record (the dispatch maps both to START).
+START_EVENT_TYPES = frozenset({"START", "STARTED"})
+
+
+def call_ids_started_in(payloads: List[Any]) -> frozenset:
+    """The CallIds of the meetings a START record in this Kinesis batch creates.
+
+    Every producer writes a meeting's records with its CallId as the partition
+    key, so they reach the processor in order. A meeting whose START is not in
+    the batch therefore had its START processed by an earlier invocation, and a
+    meeting record missing now is not one still being created. One whose START
+    is in the batch is: the batch's records are processed concurrently, so a
+    later event of that meeting can run before its record exists. A payload that
+    cannot be read as an event is skipped; at worst a meeting is left out of the
+    set, which only means its events are treated as they always have been.
+    """
+    started = set()
+    for payload in payloads:
+        if not isinstance(payload, dict):
+            continue
+        try:
+            event = normalize_event_keys(payload)
+        except (TypeError, ValueError, AttributeError, IndexError):
+            continue
+        call_id = event.get("CallId")
+        if event.get("EventType") in START_EVENT_TYPES and isinstance(call_id, str) and call_id:
+            started.add(call_id)
+    return frozenset(started)
+
+
 def agenda_derivation_due(
     call_id: Optional[str],
     end_time: Any,

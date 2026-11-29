@@ -300,5 +300,109 @@ def test_the_runs_a_batch_queued_are_invoked_when_the_batch_fails() -> None:
     assert queued == ["runs queued"]
 
 
+# ── events for a meeting that is not stored ──────────────────────────────────
+
+
+def invoke_real_dispatch(
+    event: Dict, failing_call_ids: set[str], not_stored: set[str]
+) -> tuple[Dict, List[Any]]:
+    """Runs the handler through the real per-record wrapper.
+
+    Only the event body and the read that confirms a meeting is gone are
+    replaced: the body fails for ``failing_call_ids``, and the read says the
+    meeting is not stored for ``not_stored``. The batch processor, the set of
+    meetings the batch starts and the drop decision are the deployed ones.
+    Returns the response and, per record, its CallId and whether its meeting
+    writes keep their retries.
+    """
+    cep = sys.modules["event_processor.call_event_processor"]
+    seen_started: List[Any] = []
+
+    async def body(*, message, retry_put_condition, **_kwargs):
+        seen_started.append((message.get("CallId"), retry_put_condition))
+        if message.get("CallId") in failing_call_ids:
+            raise RuntimeError(f"write failed for {message.get('CallId')}")
+        return {"successes": [{"ok": True}], "errors": []}
+
+    async def not_stored_read(call_id, _session):
+        return call_id in not_stored
+
+    context = mock.MagicMock()
+    context.function_name = "CallEventProcessor"
+    context.invoked_function_arn = (
+        "arn:aws:lambda:us-east-1:123456789012:function:CallEventProcessor"
+    )
+    with (
+        mock.patch.object(lambda_function, "APPSYNC_CLIENT", _FakeAppsyncClient()),
+        mock.patch.object(cep, "_process_event_api_mutation", body),
+        mock.patch.object(cep, "is_meeting_not_stored", not_stored_read),
+    ):
+        response = lambda_function.handler(event, context)
+    return response, seen_started
+
+
+def test_events_for_a_deleted_meeting_do_not_hold_up_the_rest_of_the_batch() -> None:
+    """The END of a meeting already deleted is dropped; nothing is reported."""
+    event = kinesis_event(
+        ["100", "200", "300"],
+        payloads=[
+            {"EventType": "END", "CallId": "deleted"},
+            {"EventType": "ADD_TRANSCRIPT_SEGMENT", "CallId": "live"},
+            {"EventType": "END", "CallId": "live"},
+        ],
+    )
+
+    response, _seen = invoke_real_dispatch(
+        event, failing_call_ids={"deleted"}, not_stored={"deleted"}
+    )
+
+    assert response == {"batchItemFailures": []}
+
+
+def test_a_failure_for_a_stored_meeting_is_still_reported() -> None:
+    """Only a meeting confirmed absent is dropped; a stored one is redelivered."""
+    event = kinesis_event(
+        ["100", "200"],
+        payloads=[
+            {"EventType": "END", "CallId": "deleted"},
+            {"EventType": "END", "CallId": "stored"},
+        ],
+    )
+
+    response, _seen = invoke_real_dispatch(
+        event, failing_call_ids={"deleted", "stored"}, not_stored={"deleted"}
+    )
+
+    assert response == {"batchItemFailures": [{"itemIdentifier": "200"}]}
+
+
+def test_an_event_for_a_meeting_the_batch_starts_is_reported_and_keeps_its_retries() -> None:
+    """Its record may simply not be written yet: START runs concurrently with it.
+
+    The START is written in camelCase, as some producers send it, and succeeds;
+    the END fails and is reported even though a read finds no meeting.
+    """
+    event = kinesis_event(
+        ["100", "200"],
+        payloads=[
+            {"eventType": "START", "callId": "new"},
+            {"EventType": "END", "CallId": "new"},
+        ],
+    )
+
+    response, seen = invoke_real_dispatch(event, failing_call_ids={"new"}, not_stored={"new"})
+
+    assert response == {"batchItemFailures": [{"itemIdentifier": "200"}]}
+    assert seen and all(keeps_retries for _call_id, keeps_retries in seen), seen
+
+
+def test_writes_for_a_meeting_started_earlier_are_not_retried_on_their_condition() -> None:
+    event = kinesis_event(["100"], payloads=[{"EventType": "END", "CallId": "earlier"}])
+
+    _response, seen = invoke_real_dispatch(event, failing_call_ids=set(), not_stored=set())
+
+    assert seen == [("earlier", False)]
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))
