@@ -162,7 +162,7 @@ describe('MeetingPlaybookPanel', () => {
   it('sends the version the page shows, and shows the refusal of a change made meanwhile', async () => {
     const message =
       'The meeting’s playbook was changed by admin@example.com at 2026-11-29 10:15 UTC — review and apply again.';
-    const onApply = vi.fn(async () => ({ ok: false, message, errorType: 'PlaybookChanged' }));
+    const onApply = vi.fn(async () => ({ ok: false, message }));
     const item = {
       ...ITEM,
       playbookUpdatedAt: '2026-11-29T10:00:00.000Z',

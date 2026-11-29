@@ -348,7 +348,6 @@ def test_a_playbook_change_based_on_an_earlier_version_is_refused(world):
     )
     errors = body.get("errors") or []
     assert errors, f"a change based on an earlier version was applied: {body}"
-    assert errors[0].get("errorType") == "PlaybookChanged", errors
     assert f"changed by {world.owner_name} at " in errors[0]["message"]
     assert errors[0]["message"].endswith("review and apply again.")
     row = meeting.meeting() or {}

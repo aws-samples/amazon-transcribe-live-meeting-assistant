@@ -824,8 +824,7 @@ const useCallsGraphQlApi = ({ initialDateRange } = {}) => {
       return { ok: true, message: '', stored: stored || null };
     } catch (error) {
       logger.error(`failed to save the meeting ${kind}`, error);
-      const errorType = (error?.errors || []).map((e) => e?.errorType).find(Boolean) || '';
-      return { ok: false, message: preparationErrorMessage(error), errorType };
+      return { ok: false, message: preparationErrorMessage(error) };
     }
   }, []);
 
