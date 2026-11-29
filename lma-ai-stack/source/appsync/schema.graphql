@@ -1370,6 +1370,9 @@ type Subscription @aws_iam {
 	# evidence links reads getMeetingConsent again on each message.
 	onUpdateMeetingConsent(CallId: ID): MeetingConsentUpdate
 		@aws_subscribe(mutations: ["startMeetingConsent", "recordMeetingConsentNotice", "setMeetingConsentParticipants", "recordMeetingConsentEvent", "attestMeetingConsent", "addMeetingConsentEvidence", "verifyMeetingConsentEvidence"]) @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	# A meeting assistant chat question and its answer reach the person who
+	# asked it only (the message's Requester), whoever else may open the
+	# meeting; see meetingAccess.js.
 	onSendChatMessage(CallId: ID): SendChatMessageOutput
 		@aws_subscribe(mutations: ["sendChatMessage"]) @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 	onAddChatToken(CallId: ID!, MessageId: ID!): ChatToken
@@ -2647,6 +2650,9 @@ type SendChatMessageOutput @aws_cognito_user_pools @aws_iam {
 	Status: String!
 	CallId: ID!
 	Response: String
+	# The signed-in user who asked (their Cognito username), set by the
+	# resolver. onSendChatMessage delivers the message to them only.
+	Requester: String
 }
 
 input AddChatTokenInput {
@@ -2656,6 +2662,10 @@ input AddChatTokenInput {
 	IsComplete: Boolean!
 	Sequence: Int!
 	ThinkingStep: ThinkingStepDataInput
+	# The user who asked the question being answered, as sendChatMessage
+	# returned it. onAddChatToken delivers the token to them only, so a token
+	# published without one reaches no subscriber.
+	Requester: String
 }
 
 input ThinkingStepDataInput {
@@ -2675,6 +2685,7 @@ type ChatToken @aws_cognito_user_pools @aws_iam {
 	Sequence: Int!
 	Timestamp: AWSDateTime!
 	ThinkingStep: ThinkingStepData
+	Requester: String
 }
 
 type ThinkingStepData @aws_cognito_user_pools @aws_iam {

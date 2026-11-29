@@ -56,7 +56,7 @@ def ask(monkeypatch):
             chat, "dynamodb", type("R", (), {"Table": lambda self, _n: Table(meeting)})()
         )
         sent.clear()
-        chat.lambda_handler(
+        run.returned = chat.lambda_handler(
             {
                 "arguments": {"input": {"CallId": "m1", "Message": "what was decided?"}},
                 "identity": {"username": username, "groups": groups},
@@ -102,3 +102,18 @@ def test_the_owner_a_shared_user_and_an_admin_ask_as_before(ask, username, group
 def test_a_caller_who_may_not_read_the_meeting_is_refused(ask, username, groups, meeting) -> None:
     with pytest.raises(PermissionError, match="Unauthorized"):
         ask(username, groups, meeting)
+
+
+@pytest.mark.parametrize(
+    "username,groups",
+    [
+        (OWNER, ["User"]),
+        (SHARED_USER, ["User"]),
+        (PAT, ["Participant"]),
+        ("admin@example.com", ["Admin"]),
+    ],
+)
+def test_the_question_and_its_answer_are_for_the_person_who_asked(ask, username, groups) -> None:
+    payload = ask(username, groups, MEETING)
+    assert payload["Requester"] == username
+    assert ask.returned["Requester"] == username

@@ -8944,7 +8944,8 @@ Resources:
 
   # The chat messages carry no Owner or SharedWith, so these two subscriptions
   # read the meeting when they are made and are answered to the people getCall
-  # answers; see meetingAccess.js.
+  # answers, and each message is delivered to the person who asked (its
+  # Requester) only; see meetingAccess.js.
   OnSendChatMessageAppSyncResolver:
     Type: AWS::AppSync::Resolver
     DependsOn: AppSyncSchema

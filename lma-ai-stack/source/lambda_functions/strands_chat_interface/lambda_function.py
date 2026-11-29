@@ -162,6 +162,9 @@ def lambda_handler(event, context):
             "CreatedAt": datetime.utcnow().isoformat() + "Z",
             "ExpiresAfter": int(datetime.now().timestamp()) + (90 * 24 * 60 * 60),  # 90 days
             "Owner": username,
+            # The answer's tokens are published for, and delivered to, the
+            # person who asked only (onAddChatToken filters on it).
+            "Requester": username,
         }
         if role == PARTICIPANT:
             # Answered under Participant use, for the meeting's owner as a
@@ -192,6 +195,8 @@ def lambda_handler(event, context):
             "Status": "PROCESSING",
             "CallId": call_id,
             "Response": None,  # Response will be streamed via tokens
+            # onSendChatMessage delivers the message to the person who asked only.
+            "Requester": username,
         }
 
     except Exception as e:

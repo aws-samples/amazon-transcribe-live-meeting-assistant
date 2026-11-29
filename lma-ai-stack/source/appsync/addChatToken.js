@@ -6,8 +6,11 @@
 
 /**
  * AppSync resolver for addChatToken mutation
- * This is a passthrough resolver that broadcasts tokens to subscribers
+ * This is a passthrough resolver that publishes tokens to subscribers
  * No DynamoDB storage needed - tokens are ephemeral
+ * Each token reaches only the subscriber named in its Requester (see
+ * meetingAccess.js), so the publisher selects Requester in its mutation:
+ * AppSync filters a published message on the fields the mutation selected.
  */
 
 export function request(ctx) {
@@ -27,6 +30,8 @@ export function response(ctx) {
     IsComplete: input.IsComplete,
     Sequence: input.Sequence,
     Timestamp: util.time.nowISO8601(),
-    ThinkingStep: input.ThinkingStep || null
+    ThinkingStep: input.ThinkingStep || null,
+    // The person the answer is for: onAddChatToken delivers to them only.
+    Requester: input.Requester || null
   };
 }

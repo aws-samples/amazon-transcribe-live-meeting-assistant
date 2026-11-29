@@ -333,6 +333,7 @@ export const sendChatMessage = /* GraphQL */ `
       Status
       CallId
       Response
+      Requester
     }
   }
 `;
@@ -346,6 +347,7 @@ export const addChatToken = /* GraphQL */ `
       IsComplete
       Sequence
       Timestamp
+      Requester
     }
   }
 `;

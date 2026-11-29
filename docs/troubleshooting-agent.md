@@ -140,7 +140,8 @@ Accepted fields, all optional except that a `query` is strongly advised:
 | `query` | The question. Defaults to "diagnose the most recent failure". |
 | `vpId` | A Virtual Participant id to scope the investigation to. |
 | `callId` | A meeting id to scope to. Also the channel thinking steps stream on. |
-| `messageId` | When present together with `callId`, each tool call is streamed to the UI's thinking-step panel over the existing `onAddChatToken` subscription. The web UI's jobs do not send one. |
+| `messageId` | When present together with `callId` and `requester`, each tool call is streamed to the UI's thinking-step panel over the existing `onAddChatToken` subscription. The web UI's jobs do not send one. |
+| `requester` | The Cognito username of the signed-in user the thinking steps are delivered to: `onAddChatToken` delivers a step only to the user it names. |
 
 Invoking the function directly needs an IAM principal that holds
 `lambda:InvokeFunction` on it. The stack grants that only to the AI stack's
