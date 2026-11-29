@@ -13,12 +13,18 @@
  * to LMA's hosted MCP server — without having to dig through CloudFormation
  * stack outputs.
  *
- * SECURITY NOTE: MCPServerClientSecret is intentionally NOT surfaced here.
- * It is a static secret that would ship to every browser. Administrators
- * should retrieve it from the CloudFormation stack outputs directly, e.g.:
- *   aws cloudformation describe-stacks --stack-name <stack> \
- *     --query "Stacks[0].Outputs[?OutputKey=='MCPServerClientSecret'].OutputValue"
+ * The MCP app client's secret is not surfaced here: it is a static secret that
+ * would ship to every browser, and it is not a stack output either.
+ * Administrators read it from Amazon Cognito (cognito-idp:DescribeUserPoolClient;
+ * the Hosted MCP access tab shows the command, as does the
+ * MCPServerClientSecretCommand stack output).
  */
+/** The AWS CLI command that prints the MCP app client's secret, read from Amazon Cognito. */
+export const clientSecretCommand = (region, userPoolId, clientId) =>
+  `aws cognito-idp describe-user-pool-client --region ${region || '<region>'} ` +
+  `--user-pool-id ${userPoolId || '<user-pool-id>'} --client-id ${clientId || '<client-id>'} ` +
+  '--query UserPoolClient.ClientSecret --output text';
+
 const useMcpConfig = () => {
   const env = import.meta.env || {};
 

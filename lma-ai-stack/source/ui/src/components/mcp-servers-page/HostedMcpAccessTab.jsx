@@ -16,7 +16,8 @@ import {
   SpaceBetween,
 } from '@cloudscape-design/components';
 import MCPApiKeySection from './MCPApiKeySection';
-import useMcpConfig from '../../hooks/use-mcp-config';
+import useMcpConfig, { clientSecretCommand } from '../../hooks/use-mcp-config';
+import awsExports from '../../aws-exports';
 
 /**
  * Renders a small labeled read-only value with an inline copy-to-clipboard.
@@ -160,11 +161,12 @@ const HostedMcpAccessTab = () => {
           />
 
           <Alert type="warning" header="Client Secret">
-            The <b>Client Secret</b> is intentionally not displayed in the browser. Retrieve it from CloudFormation
-            stack outputs:
+            The <b>Client Secret</b> is not displayed in the browser and is not a stack output. Read it from Amazon
+            Cognito with AWS credentials allowed to describe the user pool&apos;s app clients
+            (cognito-idp:DescribeUserPoolClient), or in the Amazon Cognito console under the user pool&apos;s{' '}
+            <b>App clients</b>:
             <Box variant="code" margin={{ top: 'xs' }}>
-              aws cloudformation describe-stacks --stack-name &lt;your-lma-stack&gt; --query
-              &quot;Stacks[0].Outputs[?OutputKey==&apos;MCPServerClientSecret&apos;].OutputValue&quot; --output text
+              {clientSecretCommand(awsExports.aws_project_region, mcp.userPoolId, mcp.clientId)}
             </Box>
           </Alert>
 

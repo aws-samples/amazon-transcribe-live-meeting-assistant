@@ -4784,15 +4784,15 @@ Outputs:
     Condition: ShouldEnableMCP
     Description: >-
       Cognito Client ID for external applications to authenticate with LMA's MCP Server.
-      Use with MCPServerClientSecret to obtain OAuth tokens.
+      Use with the app client's secret (see MCPServerClientSecretCommand) to obtain OAuth tokens.
     Value: !GetAtt AISTACK.Outputs.MCPServerClientId
 
-  MCPServerClientSecret:
+  MCPServerClientSecretCommand:
     Condition: ShouldEnableMCP
     Description: >-
-      Cognito Client Secret for external applications. STORE SECURELY!
-      Use with MCPServerClientId to obtain OAuth tokens for MCP Server access.
-    Value: !GetAtt AISTACK.Outputs.MCPServerClientSecret
+      AWS CLI command that prints the MCP Server app client's secret, read from
+      Amazon Cognito (needs cognito-idp:DescribeUserPoolClient). Store the secret securely.
+    Value: !GetAtt AISTACK.Outputs.MCPServerClientSecretCommand
 
   MCPServerUserPoolId:
     Condition: ShouldEnableMCP
