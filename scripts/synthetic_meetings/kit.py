@@ -144,8 +144,9 @@ NEURAL_ENGLISH_VOICES = frozenset(
 #: Every partition a meeting's rows live under in the EventSourcingTable, as
 #: meeting_controls_resolver's delete_meeting removes them: the meeting row (c#),
 #: transcript segments (trs#), notifications (nt#), live guidance state (gd#),
-#: metering (mtr#), whiteboards (wb#), key frames (kf#) and chat attachments (att#).
-MEETING_PARTITION_PREFIXES = ("c#", "trs#", "nt#", "gd#", "mtr#", "wb#", "kf#", "att#")
+#: metering (mtr#), the assistant's chat attachment read count (atr#), whiteboards
+#: (wb#), key frames (kf#) and chat attachments (att#).
+MEETING_PARTITION_PREFIXES = ("c#", "trs#", "nt#", "gd#", "mtr#", "atr#", "wb#", "kf#", "att#")
 
 
 class ScriptError(ValueError):
