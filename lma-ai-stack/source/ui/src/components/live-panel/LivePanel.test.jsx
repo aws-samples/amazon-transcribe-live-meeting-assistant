@@ -375,6 +375,24 @@ describe('GuidanceFeed', () => {
     expect(factCheckHeadline(card)).toEqual({ headline: 'It is 15 minutes.', verdict: '' });
   });
 
+  it('takes places only once every page of the meeting has been read', () => {
+    const newer = notification('n', { Title: 'Newer', CreatedAt: at(1), UpdatedAt: at(1) });
+    const older = notification('o', { Title: 'Older', CreatedAt: at(9), UpdatedAt: at(9) });
+    const { rerender } = renderFeed({ notifications: notificationsOf([newer], { loaded: false, loading: true }) });
+    const titles = () => cards().map((card) => within(card).getByRole('heading').textContent);
+    // The older page arrives second, then the read is done.
+    rerender(
+      <GuidanceFeed
+        notifications={notificationsOf([newer, older], { loaded: true })}
+        onFold={vi.fn()}
+        guidanceEnabled
+        isLive
+        nowForTests={NOW}
+      />,
+    );
+    expect(titles()).toEqual(['Newer', 'Older']);
+  });
+
   it('does not move a card the reader can see when a newer one arrives', () => {
     const a = notification('a', { Title: 'First', CreatedAt: at(3), UpdatedAt: at(3) });
     const b = notification('b', { Title: 'Second', CreatedAt: at(2), UpdatedAt: at(2) });

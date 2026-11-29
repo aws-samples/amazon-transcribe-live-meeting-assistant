@@ -228,21 +228,27 @@ const GuidanceFeed = ({
 
   // Every card that may be shown, dismissed ones included, so a card keeps its
   // place whether or not dismissed cards are being shown.
+  // Every card that may be shown, dismissed and muted ones included, so a card
+  // keeps its place whether or not they are being shown.
   const candidates = useMemo(
-    () => items.filter((item) => !isMuted(item.Category) && !(item.ExpiresAt && Date.parse(item.ExpiresAt) <= now)),
-    [items, isMuted, now],
+    () => items.filter((item) => !(item.ExpiresAt && Date.parse(item.ExpiresAt) <= now)),
+    [items, now],
   );
-  // Cards keep their places while the page is open; new ones arrive at the top.
+  // Cards keep their places while the page is open; new ones arrive at the
+  // top. Places are taken once the meeting's notifications have all been read
+  // (they arrive a page at a time, newest first); until then, orderFeed.
+  const ready = notifications.loaded ?? !notifications.loading;
   const placed = useRef(null);
   const ordered = useMemo(() => {
     const next = stableOrder(candidates, placed.current, now);
-    placed.current = next.map((item) => item.NotificationId);
+    if (ready) placed.current = next.map((item) => item.NotificationId);
     return next;
     // `now` only orders cards not yet placed; a tick of the clock moves none.
-  }, [candidates]);
+  }, [candidates, ready]);
   const shown = useMemo(
-    () => ordered.filter((item) => showDismissed || !dismissed.includes(item.NotificationId)),
-    [ordered, showDismissed, dismissed],
+    () =>
+      ordered.filter((item) => !isMuted(item.Category) && (showDismissed || !dismissed.includes(item.NotificationId))),
+    [ordered, isMuted, showDismissed, dismissed],
   );
   const hiddenCount = items.filter((item) => dismissed.includes(item.NotificationId)).length;
 
@@ -252,7 +258,6 @@ const GuidanceFeed = ({
     const revisions = new Map(items.map((item) => [item.NotificationId, item.Revision || 1]));
     if (known.current === null) {
       // What was there once the meeting's notifications were first read.
-      const ready = notifications.loaded ?? !notifications.loading;
       if (ready) known.current = revisions;
       return;
     }
