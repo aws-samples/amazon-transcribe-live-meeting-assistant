@@ -13819,6 +13819,13 @@ Resources:
             #     from this distribution; 'unsafe-inline' is for the style
             #     elements and attributes that libraries add at run time
             #     (mermaid, KaTeX, jsPDF, html2canvas, cytoscape, React).
+            #   - img-src names the recordings bucket (S3BucketName) and no other
+            #     bucket: every picture the app shows (key frames, chat attachment
+            #     previews, consent evidence) is in it, signed in the URL form its
+            #     resolver picks (path-style for a bucket name with a dot), so both
+            #     forms are named, the path-style one as s3.<region>.<suffix>/<bucket>/.
+            #     The bucket's name can be 63 characters long, which is why
+            #     AllowedEmbedOrigins is at most 560.
             #   - img-src / media-src: pictures, recordings and video are read
             #     from S3 presigned URLs on the deployment's regional endpoint,
             #     virtual-hosted (<bucket>.s3.<region>.<suffix>) or path-style
