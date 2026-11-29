@@ -119,8 +119,10 @@ export const MAX_HEADLINE_CHARS = 140;
 /** Markdown escapes (`\.`) and emphasis taken out, for a line shown as plain text. */
 const plainText = (text) =>
   String(text || '')
+    // Emphasis and code marks first, then the escapes, so an escaped mark stays as text.
+    .replace(/(?<!\\)(\*\*|__|`)/g, '')
+    .replace(/(?<![\\\w])[*_](?=\S)|(?<=\S)(?<!\\)[*_](?!\w)/g, '')
     .replace(/\\([\\`*_{}[\]()#+\-.!|>~])/g, '$1')
-    .replace(/[*_`]/g, '')
     .trim();
 
 /**

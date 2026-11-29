@@ -345,6 +345,15 @@ describe('GuidanceFeed', () => {
     expect(document.querySelector('.live-card-new')).toBeNull();
   });
 
+  it('keeps an escaped mark of the correction as text', () => {
+    const card = notification('f', {
+      Type: 'fact_check',
+      Title: 'Worth checking: retries',
+      Body: '**What the sources say:** `max\\_attempts` defaults to **50**\\.',
+    });
+    expect(factCheckHeadline(card).headline).toBe('max_attempts defaults to 50.');
+  });
+
   it('names only a known verdict beside a fact check', () => {
     const card = notification('f', {
       Type: 'fact_check',
