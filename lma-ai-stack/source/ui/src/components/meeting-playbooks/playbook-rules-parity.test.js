@@ -39,7 +39,7 @@ describe('the playbook rules on the page and on the server', () => {
 
   it('name the same default checks for a meeting without a playbook, in the same order', () => {
     const start = RULES.indexOf('DEFAULT_GUIDANCE_CHECKS: Tuple[str, ...] = (');
-    const body = RULES.slice(start, RULES.indexOf(')', start + 45));
+    const body = RULES.slice(start, RULES.indexOf('\n)', start));
     expect(DEFAULT_GUIDANCE_CHECKS).toEqual([...body.matchAll(/^\s+"([a-z_]+)",/gm)].map((m) => m[1]));
   });
 

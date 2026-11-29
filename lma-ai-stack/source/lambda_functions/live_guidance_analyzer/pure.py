@@ -278,6 +278,9 @@ class Settings:  # pylint: disable=too-many-instance-attributes
     #: empty for a meeting without one, which runs DEFAULT_RUN_TYPES. Set by the
     #: analyzer for the meeting it runs on, never read from the section.
     playbook_types: Tuple[str, ...] = ()
+    #: Whether the meeting runs a playbook at all, whether or not it names checks
+    #: this deployment runs. Set by the analyzer, never read from the section.
+    has_playbook: bool = False
 
     @property
     def run_types(self) -> Tuple[str, ...]:
@@ -287,8 +290,15 @@ class Settings:  # pylint: disable=too-many-instance-attributes
 
     @property
     def checks_from(self) -> str:
-        """Where the meeting's checks come from: ``playbook`` or ``default``."""
-        return "playbook" if self.playbook_types else "default"
+        """Where the meeting's checks come from.
+
+        ``playbook``: its playbook's; ``playbook_defaults``: the default checks, as
+        its playbook names none this deployment runs; ``default``: the default
+        checks of a meeting without a playbook.
+        """
+        if self.playbook_types:
+            return "playbook"
+        return "playbook_defaults" if self.has_playbook else "default"
 
     def allows(self, guidance_type: str) -> bool:
         """Whether the meeting may be given guidance of this type."""
@@ -781,6 +791,11 @@ def checks_block(settings: Settings) -> str:
     types = settings.run_types
     if settings.checks_from == "playbook":
         source = "This meeting runs a playbook that asks only for these guidance types"
+    elif settings.checks_from == "playbook_defaults":
+        source = (
+            "This meeting's playbook names no guidance checks, so it runs the default "
+            "checks, these guidance types"
+        )
     else:
         source = "This meeting has no playbook, so it runs the default checks, these guidance types"
     if not types:

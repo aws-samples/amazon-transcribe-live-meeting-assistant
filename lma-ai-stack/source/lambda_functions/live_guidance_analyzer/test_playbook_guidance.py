@@ -141,7 +141,11 @@ def test_research_only_checks_off_here_run_the_default_checks(world):  # noqa: F
         answers=[answer(guidance=[ask(), missing_owner()])],
     )
     assert automatic()["published"] == 2
-    assert "no playbook" in checks_block(prepared_text(state))
+    block = checks_block(prepared_text(state))
+    assert "playbook names no guidance checks, so it runs the default checks" in block
+    assert index.meeting_settings(playbook_meeting(["fact_check"])).checks_from == (
+        "playbook_defaults"
+    )
 
 
 def test_a_playbook_of_research_checks_only_asks_for_no_guidance_items():

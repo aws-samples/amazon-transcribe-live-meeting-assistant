@@ -63,13 +63,14 @@ export const playbookChecksText = (playbook) => {
  * playbook's or the default list.
  */
 export const guidanceChecksText = (playbook, status = null) => {
-  if (status?.ChecksFrom === 'default' && status.Checks?.length) {
-    return `No playbook, so the default checks run: ${status.Checks.map(checkLabel).join(', ')}.`;
-  }
   const fromPlaybook = playbookChecksText(playbook);
-  if (fromPlaybook) return fromPlaybook;
-  if (status?.ChecksFrom === 'playbook') return '';
-  return `No playbook, so the default checks run: ${DEFAULT_GUIDANCE_CHECKS.map(checkLabel).join(', ')}.`;
+  if (status?.ChecksFrom === 'playbook' || (!status && fromPlaybook)) return fromPlaybook;
+  const checks = (status?.Checks?.length ? status.Checks : DEFAULT_GUIDANCE_CHECKS).map(checkLabel).join(', ');
+  if (playbook?.SkillId) {
+    const name = playbook.DisplayName || playbook.Name;
+    return `The ${name} playbook names no live guidance checks, so the default checks run: ${checks}.`;
+  }
+  return `No playbook, so the default checks run: ${checks}.`;
 };
 
 /**

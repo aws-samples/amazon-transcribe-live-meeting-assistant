@@ -448,7 +448,12 @@ def meeting_settings(meeting: Mapping[str, Any]) -> pure.Settings:
         # The playbook's assertiveness is the meeting's: a fact check or lookup
         # is published at its research threshold (RESEARCH_ASSERTIVENESS).
         effective = {**effective, "researchConfidenceThreshold": threshold}
-    return dataclasses.replace(pure.Settings.from_raw(effective), playbook_types=tuple(types or ()))
+    playbook = meeting.get("Playbook") if isinstance(meeting, Mapping) else None
+    return dataclasses.replace(
+        pure.Settings.from_raw(effective),
+        playbook_types=tuple(types or ()),
+        has_playbook=isinstance(playbook, Mapping) and bool(playbook.get("SkillId")),
+    )
 
 
 # ── the state row ────────────────────────────────────────────────────────────

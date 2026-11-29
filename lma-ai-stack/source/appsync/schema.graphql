@@ -2184,8 +2184,9 @@ type MeetingGuidanceStatus @aws_cognito_user_pools {
 	Available: Boolean!
 	# The meeting's GuidanceEnabled.
 	Enabled: Boolean!
-	# Where Checks come from: "playbook" (the meeting's playbook) or "default"
-	# (the default checks of a meeting without one).
+	# Where Checks come from: "playbook" (the meeting's playbook), "default"
+	# (the default checks of a meeting without one) or "playbook_defaults" (the
+	# default checks, as the meeting's playbook names none this deployment runs).
 	ChecksFrom: String!
 	# The guidance types the meeting's runs look for, fact checks and lookups
 	# included when they are on for it.

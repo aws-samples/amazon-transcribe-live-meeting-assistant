@@ -203,6 +203,7 @@ describe('the guidance feed, as data', () => {
   it('gives how long ago as m:ss', () => {
     expect(sinceText(at(0.75), NOW)).toBe('0:45');
     expect(sinceText(at(12.5), NOW)).toBe('12:30');
+    expect(sinceText(at(65.5), NOW)).toBe('1:05:30');
     expect(sinceText('', NOW)).toBe('');
   });
 });
@@ -270,6 +271,9 @@ describe('GuidanceFeed', () => {
       const { unmount } = renderFeed({ status: { Available: true, ChecksFrom: 'playbook' } });
       expect(hint()).toBeNull();
       unmount();
+      const own = renderFeed({ status: { Available: true, ChecksFrom: 'playbook_defaults' } });
+      expect(hint()).toBeNull();
+      own.unmount();
       const second = renderFeed({ guidanceEnabled: false, status: { Available: true, ChecksFrom: 'default' } });
       expect(hint()).toBeNull();
       second.unmount();

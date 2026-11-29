@@ -194,7 +194,8 @@ time since a run last read the meeting. A meeting without a playbook also shows,
 while live guidance is on, **No playbook, so the default checks run** with
 **Choose a playbook**; **✕** dismisses that line for every meeting in the
 browser. The page reads this with the `meetingGuidanceStatus` query (whether
-live guidance is available and on, `ChecksFrom` `playbook` or `default`, the
+live guidance is available and on, `ChecksFrom` `playbook`, `default`, or
+`playbook_defaults` for a playbook that names no check the deployment runs, the
 `Checks`, `LastRunAt` and `RunCount`, and the run settings), answered by the
 live guidance function to an Admin, the meeting's owner and the users it is
 shared with. It reads it again every 45 seconds while the meeting is in

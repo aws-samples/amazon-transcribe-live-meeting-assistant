@@ -53,6 +53,10 @@ describe('LiveGuidancePanel', () => {
     expect(guidanceChecksText(playbook, { ChecksFrom: 'playbook', Checks: ['clarify'] })).toBe(
       'Checks from the Sprint planning playbook: Things to clarify.',
     );
+    const research = { SkillId: 'review', DisplayName: 'Review', Guidance: { Checks: ['fact_check'] } };
+    expect(guidanceChecksText(research, { ChecksFrom: 'playbook_defaults', Checks: ['risk_probe'] })).toBe(
+      'The Review playbook names no live guidance checks, so the default checks run: Risks to probe.',
+    );
   });
 
   it('turns guidance on through the guidance change, which is updateCallGuidance', async () => {
