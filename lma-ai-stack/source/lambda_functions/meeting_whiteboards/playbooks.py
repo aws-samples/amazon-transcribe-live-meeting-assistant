@@ -24,7 +24,9 @@ switches):
     Removing it puts that back; the whiteboards it made are kept unless
     ``DeleteWhiteboards`` is set, and then only those only the assistant has written on.
     A change based on the version of the playbook the page showed is held to it
-    before any whiteboard is deleted, so one that is refused deletes none.
+    before any whiteboard is deleted, so one refused because the playbook was
+    changed before it started deletes none; whiteboards it had deleted when a
+    later step fails or is refused stay deleted.
 
 A playbook applies what it can: a part a release does not know (a template or
 a check) is left out and noted on the meeting rather than refusing the rest.
