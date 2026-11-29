@@ -124,8 +124,7 @@ and **Details**. The selected tab is
 part of the page's address (`#/calls/<Meeting ID>?tab=summary`), so a link or
 a reload opens the same tab; a link without one opens the **Transcript** tab. A
 link saved when the **Summary** tab was called **Overview** (`?tab=overview`)
-still opens it, and one saved when the **Live** tab was the **Whiteboards** tab
-(`?tab=whiteboards`) opens the **Live** tab. A Participant's page has no **Live**
+still opens it, and `?tab=whiteboards` also opens the **Live** tab. A Participant's page has no **Live**
 tab; a link to it opens the **Transcript** tab there.
 Switching tabs keeps each tab as it was, including a summary or agenda being
 edited and the transcript's translation and scroll position. The **Live

@@ -2818,11 +2818,12 @@ export const CallPanel = ({
     return () => clearInterval(timer);
   }, [isLive, ownerCallId, assistant.open, refreshCost]);
 
-  // A control the Live panel's status line or feed points to: its tab is
-  // shown and the control is scrolled into view and marked for a moment.
   // Which part of the status line has its control open in place.
   const [statusOpen, setStatusOpen] = useState(null);
   useEffect(() => setStatusOpen(null), [item.callId]);
+
+  // A control the Live panel's status line or feed points to: its tab is
+  // shown and the control is scrolled into view and marked for a moment.
   const [controlRequest, setControlRequest] = useState(null);
   const showControl = useCallback(
     (tab, elementId) => {

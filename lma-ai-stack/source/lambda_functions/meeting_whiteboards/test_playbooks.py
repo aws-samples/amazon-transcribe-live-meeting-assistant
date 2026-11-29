@@ -1008,3 +1008,36 @@ def test_a_start_apply_that_fails_clears_the_pending_mark(world, monkeypatch) ->
     assert start(world, "sprint-planning")["applied"] is False
     row = world["table"].rows[(f"wb#{CALL}", index.STATE_SORT_KEY)]
     assert "PlaybookPendingUntil" not in row
+
+
+def test_the_options_count_the_default_whiteboard_an_apply_replaces(world) -> None:
+    world["whiteboards"] = {"maxWhiteboardsPerMeeting": 3}
+    default_board()
+    listed = {p["SkillId"]: p for p in options(CallId=CALL)["Playbooks"]}
+    # The default goes before the playbook's three are made, so all three fit.
+    assert listed["sprint-planning"]["WhiteboardsNotMade"] == []
+    assert listed["sprint-planning"]["WhiteboardsNotMadeOnSwitch"] == []
+    apply(SkillId="sprint-planning")
+    assert len(boards()) == 3
+
+
+def test_a_change_refused_at_its_claim_deletes_no_default_whiteboard(versioned) -> None:
+    """Changed by someone between the read and the first write: the default stays."""
+    board = default_board()
+
+    def someone_else_writes(row):
+        row["PlaybookUpdatedAt"] = "2026-11-29T10:15:00.000Z"
+        row["PlaybookUpdatedBy"] = "admin@example.com"
+
+    versioned["table"].before_write = someone_else_writes
+    with pytest.raises(index.ApiError) as refused:
+        apply(SkillId="retrospective", ExpectedPlaybookUpdatedAt="")
+    assert refused.value.error_type == "PlaybookChanged"
+    assert [b["WhiteboardId"] for b in boards()] == [board["WhiteboardId"]]
+
+
+def test_a_change_based_on_the_current_version_replaces_the_default_whiteboard(versioned) -> None:
+    default_board()
+    applied = apply(SkillId="retrospective", ExpectedPlaybookUpdatedAt="")
+    assert applied["Playbook"]["SkillId"] == "retrospective"
+    assert [b["Title"] for b in boards()] == ["Retrospective"]

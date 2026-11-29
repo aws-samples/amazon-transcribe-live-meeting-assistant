@@ -107,9 +107,8 @@ carries a green dot (a live mark), which pulses for a few seconds after the
 assistant changes one, and the [Live panel](web-ui-guide.md#the-live-panel)'s
 status line says how many it is updating. That part of the status line opens
 the assistant's switch in place, so it can be turned on or off without leaving
-the panel, with a link to the whiteboards on the Live tab. A link to the
-meeting's **Whiteboards** tab, as the tab was called before (`?tab=whiteboards`),
-opens the Live tab. A diagram that cannot be drawn shows its source on its panel
+the panel, with a link to the whiteboards on the Live tab. A `?tab=whiteboards`
+link also opens the Live tab. A diagram that cannot be drawn shows its source on its panel
 and leaves nothing else on the page. A diagram wider than its panel is drawn
 at no less than 85% of its own size (labels of at least about 13 pixels) and
 scrolls sideways, rather than shrinking until it cannot be read, and a panel
