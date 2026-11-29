@@ -175,8 +175,10 @@ meeting with live guidance on can start a run. A run happens:
 - at most once every **Seconds between runs** (90 by default) for each meeting;
 - only when at least **New transcript segments a run needs** (10 by default)
   have been said since the last run, so a quiet meeting costs nothing. The
-  first run of a meeting starts once that many segments have been said, and a
-  run that finds too few new segments makes no model call and does not count,
+  first run of a meeting starts once that many segments have been said
+  (counted for the whole meeting on one row, `gd#<CallId>` / `gate`, however
+  many copies of the call event processor handle its segments), and a run
+  that finds too few new segments makes no model call and does not count,
   so the next one need not wait an interval;
 - after a pause: until a run is started, the first segment it has not read also
   sets a follow-up, a one-time schedule about one interval ahead, which runs on

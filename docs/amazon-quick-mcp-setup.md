@@ -100,6 +100,7 @@ Desktop scheduled agents) classify them correctly; every tool also declares
 | `share_meeting` | — | Share the meeting with people, or stop sharing it |
 | `push_meeting_guidance` | — | Show a note on the meeting page |
 | `ask_meeting_assistant` | — | Ask the meeting assistant about one meeting |
+| `get_meeting_assistant_answer` | ✅ | The answer to a question `ask_meeting_assistant` returned as pending |
 | `regenerate_meeting_summary` | — | Generate the summary again |
 | `end_meeting` | — | End the meeting's Virtual Participant |
 | `end_virtual_participant` | — | End a Virtual Participant, or cancel a scheduled one |

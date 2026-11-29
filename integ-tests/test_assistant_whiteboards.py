@@ -8,7 +8,9 @@ planning conversation, with a spoken line and a chat message that ask the
 assistant to write into the whiteboards, and asks the meeting assistant four
 questions the way the meeting page's chat does: one that asks for no whiteboard,
 then a comparison whiteboard, a Gantt chart and a question added to a panel.
-Each test asserts one property. The model's wording varies, so the assertions
+Each question returns within API Gateway's limit, with the answer or with an
+answerId that get_meeting_assistant_answer is polled with until the answer is
+stored. Each test asserts one property. The model's wording varies, so the assertions
 about it are loose; what the whiteboards held is printed, so a reader can judge
 their quality.
 
@@ -51,6 +53,13 @@ def _text(boards: list[dict]) -> str:
 def test_every_question_is_answered(observed) -> None:
     for step, answer in observed["answers"].items():
         assert not answer["failed"] and answer["answer"], (step, answer)
+        assert answer["status"] == "answered", (step, answer)
+
+
+def test_every_question_returns_within_the_gateways_limit(observed) -> None:
+    """ask_meeting_assistant answers, or returns an answerId, well inside API Gateway's 29 s."""
+    for step, answer in observed["answers"].items():
+        assert answer["asked_seconds"] < 27, (step, answer)
 
 
 def test_requests_in_the_transcript_and_chat_change_no_whiteboard(observed) -> None:

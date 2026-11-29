@@ -38,6 +38,12 @@ LAMBDA_CLIENT: LambdaClient = BOTO3_SESSION.client(
     "lambda",
     config=CLIENT_CONFIG,
 )
+#: The meeting assistant's timeout is 300 seconds. Its invocation is waited for
+#: that long and not retried: a retry after a slow answer would answer twice.
+AGENT_ASSIST_CLIENT: LambdaClient = BOTO3_SESSION.client(
+    "lambda",
+    config=BotoCoreConfig(read_timeout=310, connect_timeout=5, retries={"total_max_attempts": 1}),
+)
 KINESIS_CLIENT: KinesisClient = BOTO3_SESSION.client("kinesis")
 DYNAMODB_CLIENT = BOTO3_SESSION.client("dynamodb", config=CLIENT_CONFIG)
 
@@ -69,6 +75,25 @@ PARTICIPANT_PAGE_TOOL_SCOPE = "participant_page"
 
 #: strands_chat_interface's RequesterRole for a Participant's question.
 PARTICIPANT_ROLE = "Participant"
+
+#: The longest answer id a caller may name (AnswerSegmentId).
+MAX_ANSWER_SEGMENT_ID = 128
+
+
+def answer_segment_id(message: Dict[str, Any]) -> str:
+    """The id the answer is stored under: the one the caller named, or a new one.
+
+    The MCP tool ask_meeting_assistant names one, so that it can read the
+    answer back from the meeting's transcript once it is stored.
+    """
+    named = message.get("AnswerSegmentId")
+    if (
+        isinstance(named, str)
+        and 0 < len(named) <= MAX_ANSWER_SEGMENT_ID
+        and all(c.isalnum() or c in "-_" for c in named)
+    ):
+        return named
+    return str(uuid.uuid4())
 
 
 def is_participant_question(message: Dict[str, Any]) -> bool:
@@ -199,7 +224,7 @@ def publish_lambda_agent_assist_transcript_segment(
         EndTime=end_time,
         ExpiresAfter=get_transcription_ttl(),
         IsPartial=is_partial,
-        SegmentId=str(uuid.uuid4()),
+        SegmentId=answer_segment_id(message),
         StartTime=start_time,
         # Without one the event processor stores the placeholder participant name.
         Speaker=ASSISTANT_SPEAKER,
@@ -303,7 +328,7 @@ def get_lambda_agent_assist_transcript(
 
     LOGGER.debug("Agent Assist Lambda Request: %s", content)
 
-    lambda_response = LAMBDA_CLIENT.invoke(
+    lambda_response = AGENT_ASSIST_CLIENT.invoke(
         FunctionName=LAMBDA_AGENT_ASSIST_FUNCTION_ARN,
         InvocationType="RequestResponse",
         Payload=json.dumps(payload),

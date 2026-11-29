@@ -656,10 +656,12 @@ MEETING_TOOLS: List[Dict[str, Any]] = [
         "name": "ask_meeting_assistant",
         "description": (
             "Ask the LMA meeting assistant a question about one meeting, the way the "
-            "meeting page's assistant chat does, and get its answer. The answer is also "
-            "added to the meeting's assistant conversation on the meeting page. Uses the "
-            "meeting assistant's model and tools, so it can take up to a minute. Requires "
-            "a read-write API key."
+            "meeting page's assistant chat does. The answer is also added to the meeting's "
+            "assistant conversation on the meeting page. Returns within about 20 seconds: "
+            "with `status` answered and the `answer`, or, while the assistant is still "
+            "working (it uses its model and tools, which can take a minute or more), with "
+            "`status` pending and an `answerId` to pass to get_meeting_assistant_answer. "
+            "Requires a read-write API key."
         ),
         "inputSchema": {
             "type": "object",
@@ -673,6 +675,27 @@ MEETING_TOOLS: List[Dict[str, Any]] = [
             "required": ["meetingId", "question"],
         },
         "annotations": WRITE,
+    },
+    {
+        "name": "get_meeting_assistant_answer",
+        "description": (
+            "Get the meeting assistant's answer to a question ask_meeting_assistant "
+            "returned as pending. Returns `status` answered with the `answer`, pending "
+            "while it is still being written (ask again in a few seconds), or failed when "
+            "no answer came; an answer takes at most about six minutes."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "meetingId": MEETING_ID,
+                "answerId": {
+                    "type": "string",
+                    "description": "The answerId ask_meeting_assistant returned",
+                },
+            },
+            "required": ["meetingId", "answerId"],
+        },
+        "annotations": READ_ONLY,
     },
     {
         "name": "get_meeting_record",

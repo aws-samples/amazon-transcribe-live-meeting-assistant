@@ -32,10 +32,10 @@ from tools._meeting_fakes import FakeTable, Recorder  # noqa: E402
 @pytest.fixture
 def calls_table(monkeypatch):
     """The EventSourcing table every tool reads."""
-    from tools import access, transcript_rows
+    from tools import access, ask_assistant, transcript_rows
 
     table = FakeTable()
-    for module in (access, transcript_rows):
+    for module in (access, ask_assistant, transcript_rows):
         monkeypatch.setattr(module, "calls_table", lambda: table)
     return table
 
@@ -87,8 +87,9 @@ def lambdas(monkeypatch):
     from tools import ask_assistant, meeting_actions, meeting_export
 
     recorder = Recorder()
-    for module in (ask_assistant, meeting_actions, meeting_export):
+    for module in (meeting_actions, meeting_export):
         monkeypatch.setattr(module, "invoke_function", recorder.invoke)
+    monkeypatch.setattr(ask_assistant, "invoke_function_async", recorder.invoke)
     monkeypatch.setenv("MEETING_ARCHIVE_FUNCTION", "archive-fn")
     monkeypatch.setenv("MEETING_CONTROLS_FUNCTION", "controls-fn")
     monkeypatch.setenv("SUMMARY_REGENERATOR_FUNCTION", "summary-fn")

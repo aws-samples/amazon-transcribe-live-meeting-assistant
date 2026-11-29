@@ -388,7 +388,7 @@ capabilities:
       - lma-meetingassist-setup-stack/src/strands_meeting_assist_function.py
     modes: [STRANDS_BEDROCK, STRANDS_BEDROCK_WITH_KB (Create), STRANDS_BEDROCK_WITH_KB (Use Existing)]
     configuration: [MeetingAssistService, meeting_assist]
-    tags: [assistant, mcp-tool:ask_meeting_assistant]
+    tags: [assistant, mcp-tool:ask_meeting_assistant, mcp-tool:get_meeting_assistant_answer]
     related:
       - capability:assistant-built-in-tools
       - capability:in-meeting-requests
@@ -964,6 +964,7 @@ capabilities:
       - mcp-tool:get_meeting_record
       - mcp-tool:get_meeting_export
       - mcp-tool:ask_meeting_assistant
+      - mcp-tool:get_meeting_assistant_answer
     related: [capability:mcp-server-oauth-gateway, extension:mcp-client-integration]
 
   - id: mcp-server-oauth-gateway

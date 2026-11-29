@@ -104,7 +104,7 @@ def written(monkeypatch):
             }
 
     monkeypatch.setattr(orchestrator.KINESIS_CLIENT, "put_record", put_record)
-    monkeypatch.setattr(orchestrator, "LAMBDA_CLIENT", _Lambda())
+    monkeypatch.setattr(orchestrator, "AGENT_ASSIST_CLIENT", _Lambda())
     monkeypatch.setattr(orchestrator, "CALL_DATA_STREAM_NAME", "CallDataStream")
     monkeypatch.setattr(orchestrator, "DYNAMODB_TABLE_NAME", "EventSourcingTable")
     monkeypatch.setattr(orchestrator, "get_transcription_ttl", lambda: 0)
@@ -273,3 +273,24 @@ def test_a_spoken_request_names_nobody_to_stream_its_answer_to(written):
     spoken = {"Channel": "AGENT_ASSISTANT", "StartTime": 1.0, "EndTime": 2.0}
     written({**spoken, "Requester": "sam@example.com"}, _meeting(0))
     assert "requester" not in REQUESTS[0]
+
+
+def test_an_answer_is_stored_under_the_id_its_caller_named(written):
+    """ask_meeting_assistant names the id, to read the answer back once it is stored."""
+    named = {**CHAT_QUESTION, "AnswerSegmentId": "mcp-1794240852-ab12"}
+    checking, answer = written(named, _meeting(1))
+    assert checking["SegmentId"] == answer["SegmentId"] == "mcp-1794240852-ab12"
+    assert checking["IsPartial"] is True and answer["IsPartial"] is False
+
+
+@pytest.mark.parametrize("named", [None, "", "x" * 129, "s#other", 7])
+def test_an_answer_without_a_usable_named_id_gets_a_new_one(written, named):
+    checking, answer = written({**CHAT_QUESTION, "AnswerSegmentId": named}, _meeting(1))
+    assert checking["SegmentId"] == answer["SegmentId"]
+    assert len(checking["SegmentId"]) == 36 and checking["SegmentId"] != "s#other"
+
+
+def test_the_meeting_assistant_is_waited_for_as_long_as_it_may_run_and_not_retried():
+    config = orchestrator.AGENT_ASSIST_CLIENT.meta.config
+    assert config.read_timeout >= 300
+    assert config.retries["total_max_attempts"] == 1

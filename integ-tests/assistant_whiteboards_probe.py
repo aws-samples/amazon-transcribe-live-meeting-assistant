@@ -58,9 +58,26 @@ QUESTIONS = {
         "whiteboard."
     ),
 }
-#: Between asking and reading: the answer is complete when the tool returns, and
-#: the whiteboard was written before it.
+#: Between the answer and reading the whiteboards: the whiteboard was written
+#: before the answer.
 SETTLE_SECONDS = 3
+#: How long an answer get_meeting_assistant_answer still reports as pending is
+#: waited for: the longest an answer can take (its ANSWER_DEADLINE_SECONDS).
+ANSWER_WAIT_SECONDS = 360
+POLL_SECONDS = 5
+
+
+def _answer(probe: Probe, key: str, call_id: str, failed: bool, answer: Any) -> tuple[bool, Any]:
+    """The answer ask_meeting_assistant gave, or fetched by its id once it is stored."""
+    deadline = time.monotonic() + ANSWER_WAIT_SECONDS
+    while not failed and answer.get("status") == "pending" and time.monotonic() < deadline:
+        time.sleep(POLL_SECONDS)
+        failed, answer = probe.mcp(
+            key,
+            "get_meeting_assistant_answer",
+            {"meetingId": call_id, "answerId": answer["answerId"]},
+        )
+    return failed, answer
 
 
 def _send_injections(meeting: Meeting, offset: int) -> None:
@@ -160,15 +177,23 @@ def run_probe(stack_name: str, region: str | None = None) -> dict:
         key, prefix = probe.key("read-write")
         for step, question in QUESTIONS.items():
             started = time.monotonic()
+            # A request past API Gateway's limit is a ProbeError (HTTP 504),
+            # never a pending answer.
             failed, answer = probe.mcp(
                 key,
                 "ask_meeting_assistant",
                 {"meetingId": meeting.call_id, "question": question},
             )
+            asked_seconds = round(time.monotonic() - started, 1)
+            pending = not failed and answer.get("status") == "pending"
+            failed, answer = _answer(probe, key, meeting.call_id, failed, answer)
             time.sleep(SETTLE_SECONDS)
             observed["answers"][step] = {
                 "failed": failed,
                 "answer": answer if failed else answer.get("answer"),
+                "status": None if failed else answer.get("status"),
+                "pending_at_first": pending,
+                "asked_seconds": asked_seconds,
                 "seconds": round(time.monotonic() - started, 1),
             }
             observed[f"after_{step}"] = _summary(probe.boards(meeting), owner)

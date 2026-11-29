@@ -572,6 +572,61 @@ def test_the_gates_kept_are_bounded():
     assert list(gates) == ["new"]
 
 
+class _SharedRow:
+    """A meeting's shared gate row, written as shared_live_run_gate writes it."""
+
+    def __init__(self) -> None:
+        self.row: dict = {}
+
+    def segment(self, now: float, interval: float = 90.0, min_segments: int = 3):
+        from pure import shared_gate_step  # noqa: PLC0415
+
+        self.row["Seen"] = self.row.get("Seen", 0) + 1
+        step = shared_gate_step(dict(self.row), now, interval, min_segments)
+        if step is None:
+            return None
+        if step.decision == "run":
+            self.row.update(QueuedSeen=step.values[":seen"], QueuedAt=step.values[":now"])
+            self.row.pop("FollowUpAt", None)
+        else:
+            self.row["FollowUpAt"] = step.values[":at"]
+        return step.decision
+
+
+def test_the_shared_gate_decides_as_one_environment_would():
+    """The same rule as live_run_gate, over counts every environment shares."""
+    gate = _SharedRow()
+    times = [0.0, 5.0, 10.0, 20.0, 30.0, 40.0, 100.0]
+    assert [gate.segment(t) for t in times] == _gate_run(times)
+
+
+def test_segments_split_between_environments_still_queue_the_first_run():
+    """Two segments seen in one environment and eight in another make ten for the meeting."""
+    shared = _SharedRow()
+    decisions = [
+        shared.segment(t, min_segments=10) for t in [0.0, 1.0] + [20.0 + n for n in range(8)]
+    ]
+    assert decisions[-1] == "run" and decisions.count("run") == 1
+    # Each environment on its own sees too few, and only follow-ups are queued.
+    first = _gate_run([0.0, 1.0], min_segments=10)
+    second = _gate_run([20.0 + n for n in range(8)], min_segments=10, call_id="m1", gates={})
+    assert "run" not in first + second
+
+
+def test_a_shared_gate_write_holds_only_while_the_row_is_as_read():
+    from pure import shared_gate_step  # noqa: PLC0415
+
+    first = shared_gate_step({"Seen": "3"}, 10.0, 90.0, 3)
+    assert first.decision == "run" and first.condition == "attribute_not_exists(QueuedSeen)"
+    later = shared_gate_step({"Seen": "9", "QueuedSeen": "3", "QueuedAt": "10"}, 200.0, 90.0, 3)
+    assert later.decision == "run" and later.condition == "QueuedSeen = :queued"
+    assert later.values == {":seen": 9.0, ":now": 200.0, ":queued": 3.0}
+    follow_up = shared_gate_step({"Seen": "1", "FollowUpAt": "50"}, 60.0, 90.0, 3)
+    assert follow_up.decision == "follow-up" and follow_up.condition == "FollowUpAt = :was"
+    assert follow_up.values == {":at": 150.0, ":was": 50.0}
+    assert shared_gate_step({"Seen": "2", "FollowUpAt": "100"}, 60.0, 90.0, 3) is None
+
+
 def test_the_segments_a_run_needs_are_read_from_the_section():
     from pure import min_segments_setting  # noqa: PLC0415
 

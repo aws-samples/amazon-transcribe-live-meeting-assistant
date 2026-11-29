@@ -7,9 +7,10 @@
 Reached two ways:
 
 * **A run** -- invoked asynchronously by the call event processor, at most once
-  every ``intervalSeconds`` per execution environment, once a meeting whose
-  ``GuidanceEnabled`` is true has ``minNewSegments`` finished speech segments
-  since the last one it queued. The run claims the
+  every ``intervalSeconds``, once a meeting whose ``GuidanceEnabled`` is true
+  has ``minNewSegments`` finished speech segments since the last one it queued,
+  counted on the meeting's gate row (``gd#<CallId>`` / ``gate``) by every
+  environment that processes its segments. The run claims the
   meeting's state row (``gd#<CallId>`` / ``analyzer``) with one conditional
   write, which holds only when no other run holds it, the last run was at least
   ``intervalSeconds`` ago and the meeting has not used ``maxRunsPerMeeting``

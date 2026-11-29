@@ -8,15 +8,16 @@ checklist and transcript), owned by a synthetic username, fed through the call
 data stream in three bursts, with no END until the observations are made:
 
 1. fewer segments than **New transcript segments a run needs**, then, about 20
-   seconds later, enough to make up the number: a run reads them promptly,
-   rather than waiting out **Seconds between runs** after a first segment that
-   had nothing to read;
+   seconds later, enough to make up the number: a run reads them before the
+   first segment's follow-up could have started (**Seconds between runs** and
+   five seconds after it), so the run was started by the count, wherever the
+   segments were processed, and not by the follow-up;
 2. a few more segments after that run, then silence: a follow-up about one
    interval later reads them, without more speech or the meeting's end.
 
-The stack's own Live guidance settings are read, not changed. Two model calls;
-about five minutes with the shipped interval. The meeting is removed by its
-CallId afterwards.
+The waits are derived from the stack's own Live guidance settings, which are
+read, not changed. Two model calls; about five minutes with the shipped
+interval. The meeting is removed by its CallId afterwards.
 """
 
 from __future__ import annotations
@@ -27,6 +28,11 @@ import pytest
 
 #: How long a queued run may take to read the meeting, beyond when it is due.
 RUN_SLACK_SECONDS = 75
+#: How much later than an interval a follow-up runs (call_event_processor's
+#: FOLLOW_UP_SLACK_SECONDS).
+FOLLOW_UP_SLACK_SECONDS = 5
+#: Between the first burst and the one that makes up the number.
+BURST_GAP_SECONDS = 20
 
 
 def _settings(client) -> dict:
@@ -73,15 +79,24 @@ def observed(client):
         if not meeting.wait_created():
             raise ProbeError(f"meeting {meeting.call_id} was not created")
         meeting.send_segments(first)
-        time.sleep(20)
+        first_sent = time.monotonic()
+        time.sleep(BURST_GAP_SECONDS)
         meeting.send_segments(second)
         sent = time.monotonic()
-        state = _wait(meeting, 1, max(float(s["EndTime"]) for s in second), RUN_SLACK_SECONDS)
+        # The first segment's follow-up starts no earlier than this; a run
+        # observed before it was started by the count.
+        follow_up_due = first_sent + settings["interval"] + FOLLOW_UP_SLACK_SECONDS
+        state = _wait(meeting, 1, max(float(s["EndTime"]) for s in second), follow_up_due - time.monotonic())
         result["first_run"] = {
             "after_seconds": round(time.monotonic() - sent, 1),
+            "before_follow_up_seconds": round(follow_up_due - sent, 1),
             "runs": int(state.get("RunCount") or 0),
             "read_to": float(state.get("LastSegmentEndTime") or 0),
         }
+        if result["first_run"]["runs"] < 1:
+            # Wait out the follow-up, so the next burst finds the interval
+            # counted from a run as the second observation expects.
+            _wait(meeting, 1, 0.0, RUN_SLACK_SECONDS)
         # After the first run, so the follow-up's interval is counted from it.
         meeting.send_segments(third)
         sent = time.monotonic()
@@ -107,8 +122,12 @@ def observed(client):
 
 def test_the_first_run_starts_once_enough_has_been_said(observed) -> None:
     first = observed["first_run"]
-    assert first["runs"] >= 1, f"no run read the first {observed['settings']['needed']} segments: {observed}"
-    assert first["after_seconds"] < RUN_SLACK_SECONDS, observed
+    assert first["runs"] >= 1, (
+        f"no run read the first {observed['settings']['needed']} segments before the first "
+        f"segment's follow-up was due ({first['before_follow_up_seconds']} s after they were sent): "
+        f"{observed}"
+    )
+    assert first["after_seconds"] < first["before_follow_up_seconds"], observed
 
 
 def test_what_was_said_before_a_pause_is_read_an_interval_later(observed) -> None:
