@@ -437,12 +437,15 @@ const WhiteboardView = ({ board, readOnly, whiteboards, onAskAboutPanel = undefi
 };
 
 /**
- * The meeting page's Whiteboards tab. `whiteboards` is use-meeting-whiteboards'
- * state, held by the page so the tab's label can count them; `readOnly` is the
+ * The meeting's whiteboards, on the meeting page's Live tab. `whiteboards` is use-meeting-whiteboards'
+ * state, held by the page so the Live panel's status line can count them; `readOnly` is the
  * page's own rule for who may change the meeting, which the server enforces.
  * `assistantEnabled` is the meeting's switch as the page last read it; a change
  * made here is shown from the moment it is stored, and the page's copy is
- * followed again once it moves. `meetingEnded` says the meeting has ended.
+ * followed again once it moves; given `onToggleAssistant` (the page's own
+ * switch, shared with the Live panel's status line, which resolves to an error
+ * message or null), `assistantEnabled` is shown as it is and the switch is
+ * changed through it. `meetingEnded` says the meeting has ended.
  * `onSelect` is told which whiteboard is shown, so the page can offer it first
  * when something is added to a whiteboard: the one chosen here, or, while the
  * tab is the one in view (`visible`), the one it shows without a choice.
@@ -451,6 +454,7 @@ const WhiteboardsTab = ({
   whiteboards,
   readOnly = false,
   assistantEnabled = undefined,
+  onToggleAssistant = undefined,
   meetingEnded = false,
   selectRequest = null,
   onAskAboutPanel = undefined,
@@ -481,7 +485,7 @@ const WhiteboardsTab = ({
   const [chosen, setChosen] = useState(undefined);
   useEffect(() => setChosen(undefined), [assistantEnabled]);
   const { items, writable, assistantAvailable, maxWhiteboards } = whiteboards;
-  const enabled = chosen ?? assistantEnabled ?? whiteboards.whiteboardsEnabled;
+  const enabled = (onToggleAssistant ? undefined : chosen) ?? assistantEnabled ?? whiteboards.whiteboardsEnabled;
   const canChange = !readOnly && writable;
   const selected = items.find((b) => b.WhiteboardId === selectedId) || items[0] || null;
   const shownId = selected?.WhiteboardId || null;
@@ -490,7 +494,7 @@ const WhiteboardsTab = ({
   }, [shownId, selectedId, visible]);
 
   const toggle = async (checked) => {
-    const message = await whiteboards.setAssistantEnabled(checked);
+    const message = await (onToggleAssistant || whiteboards.setAssistantEnabled)(checked);
     if (!message) setChosen(checked);
     setNotice(message ? { type: 'error', text: message } : null);
   };

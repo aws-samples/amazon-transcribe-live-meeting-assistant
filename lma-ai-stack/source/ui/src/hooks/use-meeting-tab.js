@@ -23,11 +23,11 @@ import { useSearchParams } from 'react-router-dom';
 
 import { TAB_PARAM, resolveTab } from '../components/call-panel/meeting-tabs';
 
-const useMeetingTab = ({ inUrl = false, isLive = false, hasKeyframes = false } = {}) => {
+const useMeetingTab = ({ inUrl = false, isLive = false, hasKeyframes = false, hasLive = true } = {}) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [localTab, setLocalTab] = useState(null);
   const requested = inUrl ? searchParams.get(TAB_PARAM) : localTab;
-  const activeTab = resolveTab(requested, { isLive, hasKeyframes });
+  const activeTab = resolveTab(requested, { isLive, hasKeyframes, hasLive });
 
   const setTab = useCallback(
     (tabId) => {

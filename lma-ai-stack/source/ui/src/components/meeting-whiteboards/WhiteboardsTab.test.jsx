@@ -5,9 +5,9 @@
  */
 
 /**
- * The Whiteboards tab shows each panel with who it belongs to, sends every
+ * The whiteboards (on the Live tab) show each panel with who it belongs to, send every
  * change from the version it shows with the whole panel list (Source only on
- * a panel handed to the assistant), and says plainly when the whiteboard has
+ * a panel handed to the assistant), and say plainly when the whiteboard has
  * moved on, with a way to reload it.
  */
 import React from 'react';

@@ -38,7 +38,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .live-panel-dot,
-  .whiteboards-tab-live-dot {
+  .live-tab-live-dot {
     animation: none;
   }
 }
@@ -121,6 +121,7 @@
 
 /* The status line: one line of links, under the title. */
 .live-status {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -168,6 +169,70 @@
   border-radius: 50%;
   background: #00802f;
   vertical-align: 1px;
+}
+
+/* A part whose popover is open. */
+.live-status-part-open {
+  text-decoration: underline;
+}
+
+/* A part's control, opened in place under the status line. */
+.live-status-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: -8px;
+  right: 0;
+  max-width: 400px;
+  z-index: 20;
+  box-sizing: border-box;
+  padding: 10px 14px 14px;
+  border: 1px solid #c6c6cd;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 4px 16px rgba(0, 7, 22, 0.18);
+  font-size: 14px;
+  line-height: 20px;
+  color: #0f141a;
+}
+
+.live-status-popover:focus {
+  outline: none;
+}
+
+.live-status-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.live-status-popover-title {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.live-status-popover-close {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  font-size: 20px;
+  line-height: 28px;
+  color: #424650;
+  cursor: pointer;
+}
+
+.live-status-popover-close:hover {
+  background: #f3f3f7;
+}
+
+.live-status-popover-close:focus-visible {
+  outline: 2px solid #006ce0;
+  outline-offset: 1px;
 }
 
 /* The guidance feed. */
@@ -428,26 +493,26 @@
   outline-offset: 1px;
 }
 
-/* The Whiteboards tab's label while the assistant keeps whiteboards up to date. */
-.whiteboards-tab-label {
+/* The Live tab's label, and its mark while the assistant keeps whiteboards up to date. */
+.live-tab-label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
 
-.whiteboards-tab-live {
+.live-tab-live {
   display: inline-flex;
   align-items: center;
 }
 
-.whiteboards-tab-live-dot {
+.live-tab-live-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: #00802f;
 }
 
-.whiteboards-tab-live-just .whiteboards-tab-live-dot {
+.live-tab-live-just .live-tab-live-dot {
   animation: live-panel-pulse 1.2s ease-out 4;
 }
 
@@ -470,6 +535,21 @@
 
 .awsui-dark-mode .live-status-part {
   color: #42b4ff;
+}
+
+.awsui-dark-mode .live-status-popover {
+  background: #1b232d;
+  border-color: #424650;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  color: #dedee3;
+}
+
+.awsui-dark-mode .live-status-popover-close {
+  color: #c6c6cd;
+}
+
+.awsui-dark-mode .live-status-popover-close:hover {
+  background: #333843;
 }
 
 .awsui-dark-mode .live-feed-count {
@@ -519,7 +599,7 @@
   color: #b8e7ff;
 }
 
-.awsui-dark-mode .whiteboards-tab-live-dot,
+.awsui-dark-mode .live-tab-live-dot,
 .awsui-dark-mode .live-status-part-live::before,
 .awsui-dark-mode .live-panel-dot {
   background: #2bb534;

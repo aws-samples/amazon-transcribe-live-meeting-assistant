@@ -21,9 +21,15 @@ Then, at 1500 pixels wide:
 4. the playbook's quick actions are buttons above the chat;
 5. Ask the assistant on a card attaches it to the chat's next question;
 6. Dismiss removes a card;
-7. the Whiteboards tab is marked Live;
+7. the Live tab is marked while the assistant keeps the whiteboards up to date;
 8. in dark mode (Cloudscape's class on the page's body) the chat frame is dark;
-9. at 1000 pixels, the panel opened over the tabs starts below the row of tabs.
+9. the status line's Guidance part opens its switch in place (the Transcript tab
+   stays shown), and Escape closes it with the focus back on the part; its
+   Playbook part offers the owner Change and Remove;
+10. the Live tab holds the Meeting playbook, Live guidance and the whiteboards,
+    in that order, and the Summary tab neither panel; a link to the Whiteboards
+    tab, as it was named, opens the Live tab;
+11. at 1000 pixels, the panel opened over the tabs starts below the row of tabs.
 
 No model is called by the page (the playbook's whiteboards may get one run of
 the whiteboards' assistant, billed to the meeting). Every call names the one
@@ -93,7 +99,7 @@ def _wide(pw, app_url, username, password, call_id, publish_live) -> dict[str, A
         seen["panel_text_has_meeting_notice"] = MEETING_TITLE in panel.inner_text()
         quick = page.get_by_test_id("live-quick-actions")
         seen["quick_actions"] = [b.inner_text() for b in quick.get_by_role("button").all()] if quick.count() else []
-        seen["whiteboards_tab_live"] = page.get_by_test_id("whiteboards-tab-live").count() > 0
+        seen["live_tab_live"] = page.get_by_test_id("live-tab-live").count() > 0
 
         # Time for the page's subscription to be acknowledged, then a live arrival.
         page.wait_for_timeout(5000)
@@ -134,9 +140,75 @@ def _wide(pw, app_url, username, password, call_id, publish_live) -> dict[str, A
         card.get_by_role("button", name=f"Dismiss {BEFORE_TITLE}").click()
         page.wait_for_timeout(2000)
         seen["cards_after_dismiss"] = _titles(page)
+
+        _status_controls(page, seen)
+        _live_tab(page, app_url, call_id, seen)
     finally:
         browser.close()
     return seen
+
+
+def _selected_tab(page) -> str:
+    return page.locator("[role='tab'][aria-selected='true']").first.inner_text().strip()
+
+
+def _status_controls(page, seen: dict[str, Any]) -> None:
+    """The status line's parts open their controls in place."""
+    status = page.get_by_test_id("live-status")
+    seen["tab_before_status"] = _selected_tab(page)
+    status.get_by_role("button", name=re.compile("^Guidance on")).click()
+    popover = page.get_by_test_id("live-status-popover-guidance")
+    popover.wait_for(state="visible", timeout=PAGE_WAIT_MS)
+    switch = popover.get_by_role("checkbox", name=re.compile("for this meeting"))
+    seen["guidance_popover_switch_on"] = switch.first.is_checked()
+    seen["guidance_popover_mute"] = (
+        popover.get_by_role("checkbox", name="Mute it for me on this meeting").count() == 1
+    )
+    seen["tab_with_popover"] = _selected_tab(page)
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(500)
+    seen["guidance_popover_closed"] = popover.count() == 0
+    seen["focus_on_part"] = page.evaluate("() => document.activeElement?.dataset?.part || ''")
+    seen["panel_open_after_escape"] = page.get_by_test_id("live-panel").is_visible()
+    status.get_by_role("button", name=re.compile("Retrospective")).click()
+    playbook = page.get_by_test_id("live-status-popover-playbook")
+    playbook.wait_for(state="visible", timeout=PAGE_WAIT_MS)
+    seen["playbook_popover_buttons"] = [b.inner_text().strip() for b in playbook.get_by_role("button").all()]
+    page.keyboard.press("Escape")
+
+
+def _live_tab(page, app_url: str, call_id: str, seen: dict[str, Any]) -> None:
+    """The Live tab's sections in order, the Summary tab without them, and the old link."""
+    page.get_by_role("tab", name=re.compile("^Live")).click()
+    page.get_by_test_id("meeting-playbook-panel").wait_for(state="visible", timeout=PAGE_WAIT_MS)
+    seen["live_tab_order"] = page.evaluate(
+        """() => {
+            const panel = document.querySelector("[role='tabpanel']:not([hidden]) [data-testid='meeting-playbook-panel']")
+                ?.closest("[role='tabpanel']");
+            if (!panel) return [];
+            const marks = [
+                ['playbook', panel.querySelector("[data-testid='meeting-playbook-panel']")],
+                ['guidance', panel.querySelector("[data-testid='live-guidance-panel']")],
+                ['whiteboards', panel.querySelector('#meeting-whiteboards-section')],
+            ].filter(([, el]) => el);
+            marks.sort((a, b) => (a[1].compareDocumentPosition(b[1]) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+            return marks.map(([name]) => name);
+        }"""
+    )
+    page.get_by_role("tab", name="Summary").click()
+    page.wait_for_timeout(1000)
+    seen["summary_has_live_panels"] = page.evaluate(
+        """() => {
+            const tab = [...document.querySelectorAll("[role='tab']")].find((t) => t.textContent.trim() === 'Summary');
+            const panel = tab && document.getElementById(tab.getAttribute('aria-controls'));
+            return Boolean(panel && panel.querySelector(
+                "[data-testid='meeting-playbook-panel'], [data-testid='live-guidance-panel']"));
+        }"""
+    )
+    page.goto(f"{app_url.rstrip('/')}/#/calls/{urllib.parse.quote(call_id, safe='')}?tab=whiteboards")
+    page.get_by_text(call_id).first.wait_for(timeout=PAGE_WAIT_MS)
+    page.wait_for_timeout(1500)
+    seen["old_link_tab"] = _selected_tab(page)
 
 
 def _narrow(pw, app_url, username, password, call_id) -> dict[str, Any]:

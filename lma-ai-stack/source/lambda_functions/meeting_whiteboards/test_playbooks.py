@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import copy
 import itertools
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
@@ -73,6 +74,24 @@ class Table(base.FakeTable):
             skill = self.skills.get(kwargs["Key"]["SkillId"]["S"])
             return {"Item": self._serialized(skill)} if skill else {}
         return super().get_item(**kwargs)
+
+    def update_item(self, **kwargs: Any) -> Dict[str, Any]:
+        # The run's state row: the pending-playbook marker apply_at_start sets and clears.
+        if kwargs["Key"]["SK"]["S"] == index.STATE_SORT_KEY:
+            key = self._k(kwargs["Key"])
+            expression = kwargs["UpdateExpression"]
+            if expression.startswith("REMOVE"):
+                if key not in self.rows:
+                    base._fail()
+                self.rows[key].pop("PlaybookPendingUntil", None)
+            else:
+                row = self.rows.setdefault(key, {"PK": key[0], "SK": key[1]})
+                values = kwargs["ExpressionAttributeValues"]
+                row["PlaybookPendingUntil"] = int(values[":until"]["N"])
+                if ":ttl" in values:
+                    row.setdefault("ExpiresAfter", int(values[":ttl"]["N"]))
+            return {}
+        return super().update_item(**kwargs)
 
     def _apply_update(self, key, expression, names, values):
         if "#pu" not in expression:
@@ -440,6 +459,18 @@ def test_the_apply_mutation_selects_every_field_the_meeting_page_subscribes_to()
     assert "PlaybookUpdatedAt" in selected
     assert "Playbook {" in selected
     assert sorted(f for f in selected if f not in index.SUBSCRIBED_CALL_FIELDS) == []
+
+
+def test_the_delete_mutation_selects_every_field_the_whiteboards_subscribe_to() -> None:
+    """So an open page sees a whiteboard a playbook deletes go (onMeetingWhiteboard)."""
+    subscription = (
+        base.HERE.parents[1] / "ui" / "src" / "graphql" / "queries" / "onMeetingWhiteboard.js"
+    ).read_text(encoding="utf-8")
+    body = subscription.split("onMeetingWhiteboard(CallId: $callId) {", 1)[1]
+    selected = set(re.findall(r"\b([A-Z]\w*)\b", body))
+    mutation = set(re.findall(r"\b([A-Z]\w*)\b", playbooks._DELETE_MUTATION.split("{", 2)[2]))
+    assert {"Title", "Version", "Deleted"} <= selected
+    assert sorted(selected - mutation) == []
 
 
 def test_a_stored_record_holds_no_empty_values(world) -> None:
@@ -892,3 +923,138 @@ def test_a_pool_name_the_name_rules_refuse_is_not_used(versioned) -> None:
     named = {"username": "admin@example.com", "claims": {**ADMIN["claims"], "name": "<b>Dana</b>"}}
     apply(identity=named, SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
     assert "PlaybookUpdatedByName" not in meeting(versioned)
+
+
+# ── the assistant's default whiteboard ───────────────────────────────────────
+
+
+def default_board() -> Dict[str, Any]:
+    """The default whiteboard as a run of the assistant makes it (ensure_default_board)."""
+    return base.call(
+        "createMeetingWhiteboard",
+        BACKEND,
+        input={
+            "CallId": CALL,
+            "Template": rules.DEFAULT_TEMPLATE,
+            "Source": rules.SOURCE_ASSISTANT,
+            "UpdatedBy": rules.ASSISTANT_LABEL,
+        },
+    )
+
+
+def test_applying_a_playbook_removes_the_untouched_default_whiteboard(world) -> None:
+    default_board()
+    apply(SkillId="sprint-planning")
+    assert [b["Title"] for b in boards()] == ["Risks", "Sprint backlog", "Sprint plan"]
+
+
+def test_a_playbook_applied_at_the_start_removes_the_untouched_default_whiteboard(world) -> None:
+    default_board()
+    assert start(world, "sprint-planning", origin="profile-default") == {"applied": True}
+    assert [b["Title"] for b in boards()] == ["Risks", "Sprint backlog", "Sprint plan"]
+
+
+def test_a_default_whiteboard_someone_wrote_on_is_kept(world) -> None:
+    board = default_board()
+    panels = base.panels_of(board)
+    panels[0]["Content"] = "- Ship on Friday"
+    base.update(board, panels)
+    apply(SkillId="retrospective")
+    assert [b["Title"] for b in boards()] == ["Decisions and open questions", "Retrospective"]
+
+
+def test_a_default_whiteboard_renamed_or_made_by_a_person_is_kept(world) -> None:
+    renamed = default_board()
+    base.update(renamed, base.panels_of(renamed), Title="Launch decisions")
+    base.create(Template=rules.DEFAULT_TEMPLATE)  # a person's own, of the same template
+    apply(SkillId="retrospective")
+    assert [b["Title"] for b in boards()] == [
+        "Decisions and open questions",
+        "Launch decisions",
+        "Retrospective",
+    ]
+
+
+def test_a_playbook_that_makes_no_whiteboards_keeps_the_default_whiteboard(world) -> None:
+    world["table"].skills["checks-only"] = skill(
+        "checks-only", {"guidance": {"checks": ["action_missing_owner"]}}
+    )
+    default_board()
+    apply(SkillId="checks-only")
+    assert [b["Title"] for b in boards()] == ["Decisions and open questions"]
+
+
+def test_a_playbook_that_reuses_the_default_whiteboard_keeps_it(world) -> None:
+    world["table"].skills["decisions"] = skill(
+        "decisions",
+        {"whiteboards": [{"template": "decisions", "title": "Decisions and open questions"}]},
+    )
+    board = default_board()
+    applied = apply(SkillId="decisions")
+    assert [b["WhiteboardId"] for b in boards()] == [board["WhiteboardId"]]
+    assert applied["Playbook"]["Whiteboards"][0]["Reused"] is True
+
+
+def test_a_start_apply_marks_the_playbook_pending_while_it_is_applied(world, monkeypatch) -> None:
+    seen: List[Any] = []
+    graphql = playbooks.appsync_graphql
+
+    def watching(document: str, variables: Dict[str, Any]) -> Dict[str, Any]:
+        if "applyMeetingPlaybook" in document:
+            row = world["table"].rows.get((f"wb#{CALL}", index.STATE_SORT_KEY)) or {}
+            seen.append(row.get("PlaybookPendingUntil"))
+        return graphql(document, variables)
+
+    monkeypatch.setattr(playbooks, "appsync_graphql", watching)
+    assert start(world, "sprint-planning")["applied"] is True
+    assert seen and seen[0] > 0
+    # Cleared afterwards, so a later run makes the default if the meeting has no whiteboard.
+    row = world["table"].rows[(f"wb#{CALL}", index.STATE_SORT_KEY)]
+    assert "PlaybookPendingUntil" not in row and row["ExpiresAfter"]
+
+
+def test_a_start_apply_that_fails_clears_the_pending_mark(world, monkeypatch) -> None:
+    def failing(document: str, variables: Dict[str, Any]) -> Dict[str, Any]:
+        raise playbooks.NotificationError("unavailable", "ServiceUnavailable")
+
+    monkeypatch.setattr(playbooks, "appsync_graphql", failing)
+    assert start(world, "sprint-planning")["applied"] is False
+    row = world["table"].rows[(f"wb#{CALL}", index.STATE_SORT_KEY)]
+    assert "PlaybookPendingUntil" not in row
+
+
+def test_the_options_count_the_default_whiteboard_an_apply_replaces(world) -> None:
+    world["whiteboards"] = {"maxWhiteboardsPerMeeting": 3}
+    default_board()
+    listed = {p["SkillId"]: p for p in options(CallId=CALL)["Playbooks"]}
+    # The default goes before the playbook's three are made, so all three fit.
+    assert listed["sprint-planning"]["WhiteboardsNotMade"] == []
+    assert listed["sprint-planning"]["WhiteboardsNotMadeOnSwitch"] == []
+    # The dialog names the whiteboard the apply deletes.
+    assert listed["sprint-planning"]["WhiteboardsReplaced"] == ["Decisions and open questions"]
+    apply(SkillId="sprint-planning")
+    assert len(boards()) == 3
+    listed = {p["SkillId"]: p for p in options(CallId=CALL)["Playbooks"]}
+    assert listed["retrospective"]["WhiteboardsReplaced"] == []
+
+
+def test_a_change_refused_at_its_claim_deletes_no_default_whiteboard(versioned) -> None:
+    """Changed by someone between the read and the first write: the default stays."""
+    board = default_board()
+
+    def someone_else_writes(row):
+        row["PlaybookUpdatedAt"] = "2026-11-29T10:15:00.000Z"
+        row["PlaybookUpdatedBy"] = "admin@example.com"
+
+    versioned["table"].before_write = someone_else_writes
+    with pytest.raises(index.ApiError) as refused:
+        apply(SkillId="retrospective", ExpectedPlaybookUpdatedAt="")
+    assert refused.value.error_type == "PlaybookChanged"
+    assert [b["WhiteboardId"] for b in boards()] == [board["WhiteboardId"]]
+
+
+def test_a_change_based_on_the_current_version_replaces_the_default_whiteboard(versioned) -> None:
+    default_board()
+    applied = apply(SkillId="retrospective", ExpectedPlaybookUpdatedAt="")
+    assert applied["Playbook"]["SkillId"] == "retrospective"
+    assert [b["Title"] for b in boards()] == ["Retrospective"]

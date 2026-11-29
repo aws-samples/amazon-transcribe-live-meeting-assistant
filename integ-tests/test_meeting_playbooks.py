@@ -18,6 +18,10 @@ afterwards:
   the Participant are refused, the Participant the options too;
 * switching to Retrospective with DeleteWhiteboards removes the Sprint planning
   whiteboards nobody wrote on; removing it puts back what was on before;
+* on a meeting with the whiteboards' assistant on, applying a playbook deletes
+  the assistant's default whiteboard nobody wrote on and keeps one the owner
+  wrote on (both made by invoking the whiteboards function as the assistant's
+  run makes them, without a model call);
 * a change based on an earlier PlaybookUpdatedAt is refused, naming who changed
   the playbook, and changes nothing; based on the current one it is made;
 * the options name the change's author by their display name, as a refused
@@ -330,6 +334,82 @@ def test_switching_deletes_the_whiteboards_nobody_wrote_on_and_removing_restores
     assert [b["Template"] for b in world.boards(meeting)] == ["retrospective"], (
         "kept unless asked"
     )
+
+
+def _whiteboards_function(world) -> str:
+    """The meeting whiteboards function, in the AI stack's resolvers stack."""
+    cfn = world.d.session.client("cloudformation")
+    ai = cfn.describe_stack_resource(StackName=world.d.stack_name, LogicalResourceId="AISTACK")
+    resolvers = cfn.describe_stack_resource(
+        StackName=ai["StackResourceDetail"]["PhysicalResourceId"],
+        LogicalResourceId="LambdaResolversStack",
+    )
+    function = cfn.describe_stack_resource(
+        StackName=resolvers["StackResourceDetail"]["PhysicalResourceId"],
+        LogicalResourceId="MeetingWhiteboardsFunction",
+    )
+    return function["StackResourceDetail"]["PhysicalResourceId"]
+
+
+def _make_default_board(world, function: str, call_id: str) -> dict:
+    """The default whiteboard as a run of the assistant makes it, without a model call.
+
+    The run makes it through createMeetingWhiteboard signed as LMA's backend
+    role; the same request is handed to the function as AppSync hands it one.
+    """
+    account = world.d.session.client("sts").get_caller_identity()["Account"]
+    event = {
+        "info": {"fieldName": "createMeetingWhiteboard"},
+        "identity": {
+            "userArn": f"arn:aws:sts::{account}:assumed-role/integ-test/default-whiteboard",
+            "username": "integ-test",
+        },
+        "arguments": {
+            "input": {
+                "CallId": call_id,
+                "Template": "decisions",
+                "Source": "assistant",
+                "UpdatedBy": "LMA assistant",
+            }
+        },
+    }
+    response = world.d.lam.invoke(FunctionName=function, Payload=json.dumps(event).encode())
+    answer = json.loads(response["Payload"].read())
+    assert answer.get("WhiteboardId") and answer.get("CreatedBy") == "LMA assistant", answer
+    return answer
+
+
+def test_applying_a_playbook_replaces_the_untouched_default_whiteboard(world):
+    """The assistant's default whiteboard gives way to the playbook's; one someone wrote on stays."""
+    from meeting_whiteboards_probe import UPDATE  # pylint: disable=import-outside-toplevel
+
+    meeting = world.meeting("default-whiteboard", WhiteboardsEnabled=True)
+    function = _whiteboards_function(world)
+    untouched = _make_default_board(world, function, meeting.call_id)
+    written = _make_default_board(world, function, meeting.call_id)
+    panels = [
+        {k: p[k] for k in ("PanelId", "Title", "Kind", "Content")} for p in written["Panels"]
+    ]
+    panels[0]["Content"] = "- Ship on Friday (integ test)"
+    world.data(
+        world.owner,
+        UPDATE,
+        {
+            "i": {
+                "CallId": meeting.call_id,
+                "WhiteboardId": written["WhiteboardId"],
+                "BaseVersion": written["Version"],
+                "Panels": panels,
+            }
+        },
+    )
+    world.data(
+        world.owner, APPLY, {"i": {"CallId": meeting.call_id, "SkillId": "retrospective"}}
+    )
+    left = {b["WhiteboardId"]: b["Template"] for b in world.boards(meeting)}
+    assert untouched["WhiteboardId"] not in left, "the untouched default whiteboard was kept"
+    assert left.get(written["WhiteboardId"]) == "decisions", "a whiteboard someone wrote on went"
+    assert sorted(left.values()) == ["decisions", "retrospective"]
 
 
 def test_a_playbook_change_based_on_an_earlier_version_is_refused(world):

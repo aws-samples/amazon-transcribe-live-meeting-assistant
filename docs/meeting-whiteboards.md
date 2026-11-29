@@ -98,13 +98,17 @@ or a **user**, once a person has written or changed it. See
 
 ## On the meeting page
 
-The **Whiteboards** tab of a meeting lists its whiteboards and shows one at a
-time, its panels side by side. Each panel shows whether the assistant keeps it
-or who last edited it, and when. While the meeting is in progress and the
-assistant keeps any of its whiteboards updated, the tab's label carries a green
-dot (a live mark), which pulses for a few seconds after the assistant changes one,
-and the [Live panel](web-ui-guide.md#the-live-panel)'s status line says how many
-it is updating. A diagram that cannot be drawn shows its source on its panel
+A meeting's whiteboards are on its **Live** tab, below the meeting's playbook
+and live guidance (see [The Live tab](web-ui-guide.md#live-tab)). It lists them
+and shows one at a time, its panels side by side. Each panel shows whether the
+assistant keeps it or who last edited it, and when. While the meeting is in
+progress and the assistant keeps any of its whiteboards updated, the tab's label
+carries a green dot (a live mark), which pulses for a few seconds after the
+assistant changes one, and the [Live panel](web-ui-guide.md#the-live-panel)'s
+status line says how many it is updating. That part of the status line opens
+the assistant's switch in place, so it can be turned on or off without leaving
+the panel, with a link to the whiteboards on the Live tab. A `?tab=whiteboards`
+link also opens the Live tab. A diagram that cannot be drawn shows its source on its panel
 and leaves nothing else on the page. A diagram wider than its panel is drawn
 at no less than 85% of its own size (labels of at least about 13 pixels) and
 scrolls sideways, rather than shrinking until it cannot be read, and a panel
@@ -157,8 +161,8 @@ Two buttons add a piece of text to a whiteboard without retyping it:
   [Live panel](web-ui-guide.md#guidance-in-the-live-panel).
 
 Each opens **Add to whiteboard**: choose one of the meeting's whiteboards (the
-one you last chose on the Whiteboards tab or added to in this meeting is
-chosen first, or the one the Whiteboards tab last showed while it was in view,
+one you last chose on the Live tab or added to in this meeting is
+chosen first, or the one the Live tab last showed while it was in view,
 otherwise the most recent) or **New whiteboard…**, then one of its Markdown
 panels (its **Pinned answers** panel for an answer, or **From guidance** for a
 guidance card, is chosen first, and a new panel takes that title) or **New
@@ -267,7 +271,20 @@ finished speech segment of the meeting can start one. A run happens:
 
 A meeting whose assistant updates are on and that has no whiteboard gets one
 from the default template on its first run, once: if its people delete every
-whiteboard afterwards, the assistant does not make another.
+whiteboard afterwards, the assistant does not make another. A meeting
+[playbook](meeting-playbooks.md) that makes whiteboards takes its place:
+
+- the first run does not make the default whiteboard while a playbook is being
+  applied to the meeting at its start (the profile's default playbook, or one
+  chosen for a Virtual Participant), or once one that makes whiteboards is
+  applied; that run makes no model call and does not count, and a later run
+  makes the default whiteboard only if the playbook could not be applied and
+  the meeting still has no whiteboard;
+- applying a playbook that makes whiteboards (on the meeting page, or at the
+  meeting's start) deletes the default whiteboard the assistant made before it,
+  as long as nobody has written on it, renamed it, given it instructions or
+  turned its updates off. A playbook that makes no whiteboards, or one that has
+  a whiteboard of the same title and template (which it then reuses), keeps it.
 
 One run makes **one model call for all of the meeting's whiteboards** the
 assistant updates, so a meeting with more whiteboards does not run more often.

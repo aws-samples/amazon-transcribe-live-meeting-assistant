@@ -90,14 +90,23 @@ chat and not to requests made in the meeting.
 
 ## Choosing a playbook
 
-- **On the meeting page.** The **Meeting playbook** panel, on the Summary tab and,
-  while the meeting is in progress, on the Transcript tab, says which playbook the
-  meeting runs and what it turned on. Its owner and Admins choose one with
-  **Choose a playbook** (or **Change**), which lists every playbook, marks the
-  suggested ones with the reason, and shows what the selected one makes, turns on
-  and may cost before **Apply**. **Remove** takes it off. A playbook can be applied
-  only while the meeting is in progress; it can be removed at any time until the
-  meeting's transcript is deleted.
+- **On the meeting page.** The **Meeting playbook** panel, at the top of the
+  [Live tab](web-ui-guide.md#live-tab), says which playbook the meeting runs and
+  what it turned on, with any note on what it could not apply. Its owner and
+  Admins choose one with **Choose a playbook** (or **Change**), which lists every
+  playbook, marks the suggested ones with the reason, and shows what the selected
+  one makes, turns on and may cost before **Apply**. **Remove** takes it off. A
+  playbook can be applied only while the meeting is in progress; it can be
+  removed at any time until the meeting's transcript is deleted.
+- **In the Live panel.** The playbook's name in the
+  [Live panel](web-ui-guide.md#the-live-panel)'s status line (or **No playbook**,
+  for its owner and Admins while the meeting is in progress) opens the same
+  choice in place: what the meeting runs and its notes, and **Change**,
+  **Choose a playbook** and **Remove**, which open the same dialogs, with the
+  same version check and cost estimate. After a change made there, it opens again
+  to say what the change did (**Playbook applied**, or **Applied partly —** and
+  what the meeting did not get). A user the meeting is shared with sees it
+  read-only.
 - **For a meeting a Virtual Participant records.** The Virtual Participant form
   (start, schedule, edit a scheduled one, and Join again) has a **Meeting
   playbook** choice: *The profile's default*, *No playbook*, or a playbook. It
@@ -137,6 +146,18 @@ panels are all still the assistant's, before the second makes its own; a
 whiteboard someone wrote on is always kept, and so is one the meeting already had
 that the playbook found and kept rather than made. Untick it to keep them all.
 Switching to a playbook that no longer exists is refused before anything changes.
+
+**The assistant's default whiteboard gives way.** On a meeting whose
+whiteboards' assistant was already on, its first run may have made the
+[default whiteboard](meeting-whiteboards.md#how-the-assistant-keeps-them-up-to-date)
+before the playbook was applied. Applying a playbook that makes whiteboards
+deletes that whiteboard while nobody has written on it, renamed it, given it
+instructions or turned its updates off, so the meeting has the playbook's
+whiteboards and not one more; this happens for a playbook chosen on the page and
+for one applied at the meeting's start. The choose dialog names that whiteboard
+before **Apply** (`WhiteboardsReplaced` in `meetingPlaybookOptions`). While a
+playbook is being applied at the start, the first run does not make the default
+whiteboard at all.
 
 **Removing** a playbook puts live guidance and the whiteboard updates back to what
 they were before the first playbook was applied to the meeting, takes its quick

@@ -289,9 +289,10 @@ def boards_not_made(
 
     The same count as :func:`_create_boards`: a whiteboard of the same title
     and template already on the meeting is reused and costs nothing, and each
-    one made counts against ``max_whiteboards``. ``removed`` are the ids a
-    switch deletes first (the current playbook's that only the assistant has
-    written on).
+    one made counts against ``max_whiteboards``. ``removed`` are the ids the
+    apply deletes first: the assistant's default whiteboard it replaces
+    (:func:`default_boards_replaced`) and, on a switch that deletes them, the
+    current playbook's that only the assistant has written on.
     """
     remaining = [b for b in existing if str(b.get("WhiteboardId")) not in removed]
     count = len(remaining)
@@ -367,9 +368,15 @@ def options(caller: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str
             planned = [
                 {"title": b["title"], "template": b["template"]} for b in entry["Whiteboards"]
             ]
-            entry["WhiteboardsNotMade"] = boards_not_made(planned, existing, boards.max_whiteboards)
+            replaced = default_boards_replaced(planned, existing)
+            entry["WhiteboardsReplaced"] = [
+                str(b.get("Title")) for b in existing if str(b.get("WhiteboardId")) in replaced
+            ]
+            entry["WhiteboardsNotMade"] = boards_not_made(
+                planned, existing, boards.max_whiteboards, replaced
+            )
             entry["WhiteboardsNotMadeOnSwitch"] = boards_not_made(
-                planned, existing, boards.max_whiteboards, removed
+                planned, existing, boards.max_whiteboards, removed | replaced
             )
         if meeting.get("PlaybookUpdatedAt"):
             last_change = {
@@ -392,9 +399,13 @@ def options(caller: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str
 
 # ── applying one ─────────────────────────────────────────────────────────────
 
+# Selects every field onMeetingWhiteboard does: AppSync publishes the mutation's
+# own response to the subscription, and a field the subscription selects that the
+# mutation did not is null on every open page, which a non-null field (Title,
+# Version) does not allow, so the page would not see the whiteboard go.
 _DELETE_MUTATION = (
     "mutation DeleteMeetingWhiteboard($input: DeleteMeetingWhiteboardInput!) {\n"
-    "  deleteMeetingWhiteboard(input: $input) { CallId WhiteboardId Deleted Owner SharedWith }\n}"
+    "  deleteMeetingWhiteboard(input: $input) {" + wb._BOARD_FIELDS + "}\n}"
 )
 
 
@@ -438,6 +449,54 @@ def _remove_boards(call_id: str, record: Mapping[str, Any], notes: List[str]) ->
             f"Kept {kept} whiteboard{'s' if kept != 1 else ''} the previous playbook made, "
             "because someone has written on it."
         )
+
+
+def _is_untouched_default(board: Mapping[str, Any]) -> bool:
+    """The default whiteboard a run of the assistant made, as it made it.
+
+    Nobody has written on it (``_untouched``, the rule a switch deletes by),
+    renamed it, given it instructions or turned its updates off.
+    """
+    label = board_rules.TEMPLATES[board_rules.DEFAULT_TEMPLATE]["label"]
+    return (
+        board.get("Template") == board_rules.DEFAULT_TEMPLATE
+        and board.get("CreatedBy") == board_rules.ASSISTANT_LABEL
+        and board.get("Title") == label
+        and not board.get("Instructions")
+        and board.get("AssistantUpdates") is not False
+        and _untouched(board)
+    )
+
+
+def default_boards_replaced(
+    planned: List[Mapping[str, Any]], existing: List[Mapping[str, Any]]
+) -> frozenset:
+    """The ids of the assistant's default whiteboards an apply of ``planned`` deletes first.
+
+    Only when the playbook makes whiteboards, and not one it would reuse (the
+    same title and template). ``planned`` is the playbook's whiteboards
+    (``title``, ``template``); ``existing`` the meeting's.
+    """
+    if not planned:
+        return frozenset()
+    reused = {(b.get("title"), b.get("template")) for b in planned}
+    return frozenset(
+        str(b.get("WhiteboardId"))
+        for b in existing
+        if _is_untouched_default(b) and (b.get("Title"), b.get("Template")) not in reused
+    )
+
+
+def _remove_default_boards(call_id: str, ids: frozenset) -> None:
+    """Delete the default whiteboards default_boards_replaced named."""
+    for board_id in sorted(ids):
+        try:
+            appsync_graphql(
+                _DELETE_MUTATION, {"input": {"CallId": call_id, "WhiteboardId": board_id}}
+            )
+            LOGGER.info("Default whiteboard %s removed for a playbook", board_id)
+        except NotificationError as error:
+            LOGGER.warning("Could not delete whiteboard %s: %s", board_id, error)
 
 
 def _create_boards(
@@ -857,33 +916,47 @@ def _apply(
     if target_missing and not caller["is_backend"]:
         # Refused before anything changes, the current playbook's whiteboards included.
         raise wb.refuse("BadRequest", f"There is no playbook {skill_id}")
-    if applied and data.get("DeleteWhiteboards") is True:
+
+    def claim(expected: Optional[str]) -> Optional[str]:
+        """Before a whiteboard is deleted: the version the change is then written against.
+
+        Claimed with the write's own conditions (the access read and the version
+        the page showed): the meeting's playbook record is written again as it
+        is, under a new PlaybookUpdatedAt, which the change below is then
+        written against. A change refused for a playbook changed meanwhile is
+        refused here, before any whiteboard is deleted, and a change based on
+        the earlier version cannot land between the deletion and the write. A
+        change that fails after the claim puts the earlier version back
+        (apply); one refused at its final write, for a change based on the
+        claimed version, has deleted the whiteboards by then. Once per change.
+        """
+        if claims:
+            return expected
         if expected is None:
             # The write's own condition, checked before anything is deleted.
             wb.load_for_write(caller, call_id)
-        else:
-            # Claimed first, with the write's own conditions (the access read and
-            # the version the page showed): the meeting's playbook record is
-            # written again as it is, under a new PlaybookUpdatedAt, which the
-            # change below is then written against. A change refused for a
-            # playbook changed meanwhile is refused here, before any whiteboard
-            # is deleted, and a change based on the earlier version cannot land
-            # between the deletion and the write. A change that fails after the
-            # claim puts the earlier version back (apply); one refused at its
-            # final write, for a change based on the claimed version, has
-            # deleted the whiteboards by then.
-            claimed = _write(
-                caller, call_id, meeting, dict(applied), {}, actor=actor, expected=expected
-            )
-            claims.append(
-                {
-                    "call_id": call_id,
-                    "claimed": str(claimed.get("PlaybookUpdatedAt") or ""),
-                    "expected": expected,
-                    "by": str(meeting.get("PlaybookUpdatedBy") or ""),
-                }
-            )
-            expected = claims[0]["claimed"]
+            return None
+        claimed = _write(
+            caller,
+            call_id,
+            meeting,
+            dict(current) if current else None,
+            {},
+            actor=actor,
+            expected=expected,
+        )
+        claims.append(
+            {
+                "call_id": call_id,
+                "claimed": str(claimed.get("PlaybookUpdatedAt") or ""),
+                "expected": expected,
+                "by": str(meeting.get("PlaybookUpdatedBy") or ""),
+            }
+        )
+        return claims[0]["claimed"]
+
+    if applied and data.get("DeleteWhiteboards") is True:
+        expected = claim(expected)
         _remove_boards(call_id, applied, notes)
 
     if not skill_id:
@@ -941,6 +1014,19 @@ def _apply(
         for b in ((applied or {}).get("Whiteboards") or [])
         if not b.get("Reused") and (applied or {}).get("SkillId") == skill_id
     }
+    # The assistant's default whiteboard, made before the playbook was applied,
+    # gives way to the playbook's own (and frees its place under the cap). Read
+    # consistently: the run may have made it a moment ago. Deleted before the
+    # final write on purpose: a start-of-meeting apply whose only_if_none write
+    # then finds a playbook a person chose meanwhile leaves it deleted, which
+    # that person's own apply does as well.
+    replaced = default_boards_replaced(
+        playbook.get("whiteboards") or [],
+        wb.query_partition(call_id, "b#", ConsistentRead=True),
+    )
+    if replaced:
+        expected = claim(expected)
+        _remove_default_boards(call_id, replaced)
     boards = _create_boards(call_id, playbook, display_name, board_settings, notes, own, shortfalls)
 
     switches: Dict[str, Optional[bool]] = {
@@ -1070,6 +1156,8 @@ def apply_at_start(event: Mapping[str, Any]) -> Dict[str, Any]:
     if isinstance(meeting.get("Playbook"), Mapping):
         # Chosen on the meeting page before this ran: the person's choice stands.
         return {"applied": False, "reason": "the meeting already has a playbook"}
+    # A whiteboards run meanwhile does not make the default whiteboard.
+    wb.note_playbook_pending(call_id, meeting)
     try:
         appsync_graphql(
             _APPLY_MUTATION_HEAD + wb.SUBSCRIBED_CALL_FIELDS + "}\n}",
@@ -1085,6 +1173,8 @@ def apply_at_start(event: Mapping[str, Any]) -> Dict[str, Any]:
     except NotificationError as error:
         LOGGER.warning("Playbook %s not applied to %s: %s", skill_id, call_id, error)
         return {"applied": False, "reason": str(error)}
+    finally:
+        wb.clear_playbook_pending(call_id)
     return {"applied": True}
 
 

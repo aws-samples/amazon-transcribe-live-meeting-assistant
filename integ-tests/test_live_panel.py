@@ -8,8 +8,10 @@ synthetic meeting in progress, publishes guidance and a `meeting` notification
 to it, and drives its page in headless Chromium as the Cognito test user, at
 1500 and 1000 pixels: the status line, guidance in the panel and not in the
 Notifications drawer, a live arrival marked New, the quick actions, Ask the
-assistant, Dismiss, the Whiteboards tab's Live mark, the chat frame in dark
-mode, and the panel starting below the row of tabs on a narrow page; at 800
+assistant, Dismiss, the Live tab's mark, the chat frame in dark mode, the
+status line's parts opening their controls in place, the Live tab's sections
+and the Summary tab without them, a link to the Whiteboards tab opening the
+Live tab, and the panel starting below the row of tabs on a narrow page; at 800
 pixels, scrolled, the row of tabs stays below the top navigation and the panel
 below the row.
 
@@ -98,8 +100,38 @@ def test_dismiss_removes_the_card(observed) -> None:
     assert BEFORE_TITLE not in observed["wide"]["cards_after_dismiss"], observed["wide"]
 
 
-def test_the_whiteboards_tab_is_marked_live(observed) -> None:
-    assert observed["wide"]["whiteboards_tab_live"] is True, observed["wide"]
+def test_the_live_tab_is_marked_while_the_assistant_keeps_the_whiteboards(observed) -> None:
+    assert observed["wide"]["live_tab_live"] is True, observed["wide"]
+
+
+def test_the_status_line_opens_live_guidance_in_place(observed) -> None:
+    wide = observed["wide"]
+    assert wide["guidance_popover_switch_on"] is True, wide
+    assert wide["guidance_popover_mute"] is True, wide
+    # The tab shown does not change: the control is in the panel.
+    assert wide["tab_with_popover"] == wide["tab_before_status"], wide
+
+
+def test_escape_closes_a_status_control_and_gives_the_focus_back(observed) -> None:
+    wide = observed["wide"]
+    assert wide["guidance_popover_closed"] is True, wide
+    assert wide["focus_on_part"] == "guidance", wide
+    assert wide["panel_open_after_escape"] is True, wide
+
+
+def test_the_owner_changes_or_removes_the_playbook_from_the_status_line(observed) -> None:
+    buttons = observed["wide"]["playbook_popover_buttons"]
+    assert "Change" in buttons and "Remove" in buttons, buttons
+
+
+def test_the_live_tab_holds_the_playbook_guidance_and_whiteboards_in_order(observed) -> None:
+    wide = observed["wide"]
+    assert wide["live_tab_order"] == ["playbook", "guidance", "whiteboards"], wide
+    assert wide["summary_has_live_panels"] is False, wide
+
+
+def test_a_link_to_the_whiteboards_tab_opens_the_live_tab(observed) -> None:
+    assert observed["wide"]["old_link_tab"].startswith("Live"), observed["wide"]
 
 
 def test_the_chat_follows_the_page_into_dark_mode(observed) -> None:

@@ -11,9 +11,13 @@
 
 export const TAB_SUMMARY = 'summary';
 export const TAB_TRANSCRIPT = 'transcript';
-export const TAB_WHITEBOARDS = 'whiteboards';
+/** Running the meeting: its playbook, live guidance and whiteboards. */
+export const TAB_LIVE = 'live';
 export const TAB_SCREEN_SHARE = 'screen-share';
 export const TAB_DETAILS = 'details';
+
+/** The Live tab's label. */
+export const LIVE_TAB_LABEL = 'Live';
 
 /** The query parameter that holds the tab: `#/calls/<Meeting ID>?tab=summary`. */
 export const TAB_PARAM = 'tab';
@@ -27,25 +31,23 @@ export const TAB_PARAM = 'tab';
 export const defaultTab = ({ isLive = false } = {}) => TAB_TRANSCRIPT;
 
 /**
- * The tabs a meeting has, in order. Whiteboards for every meeting (a whiteboard
- * can be made by hand on any of them); Screen share only for one with key frames.
+ * The tabs a meeting has, in order. Live for everyone but a Participant (a
+ * whiteboard can be made by hand on any meeting, and the playbook and live
+ * guidance are shown after it ends); Screen share only for one with key frames.
  */
-export const availableTabs = ({ hasKeyframes = false } = {}) => [
+export const availableTabs = ({ hasKeyframes = false, hasLive = true } = {}) => [
   TAB_SUMMARY,
   TAB_TRANSCRIPT,
-  TAB_WHITEBOARDS,
+  ...(hasLive ? [TAB_LIVE] : []),
   ...(hasKeyframes ? [TAB_SCREEN_SHARE] : []),
   TAB_DETAILS,
 ];
 
 // Tabs by the names they had before, so a link saved then opens the same tab.
-const RENAMED_TABS = { overview: TAB_SUMMARY };
+const RENAMED_TABS = { overview: TAB_SUMMARY, whiteboards: TAB_LIVE };
 
 /** The tab to show for a requested one: it, when the meeting has it, and otherwise the default. */
-export const resolveTab = (requested, { isLive = false, hasKeyframes = false } = {}) => {
+export const resolveTab = (requested, { isLive = false, hasKeyframes = false, hasLive = true } = {}) => {
   const tab = RENAMED_TABS[requested] || requested;
-  return availableTabs({ hasKeyframes }).includes(tab) ? tab : defaultTab({ isLive });
+  return availableTabs({ hasKeyframes, hasLive }).includes(tab) ? tab : defaultTab({ isLive });
 };
-
-/** The Whiteboards tab's label: with the number of whiteboards, once there is one. */
-export const whiteboardsTabLabel = (count) => (count > 0 ? `Whiteboards (${count})` : 'Whiteboards');

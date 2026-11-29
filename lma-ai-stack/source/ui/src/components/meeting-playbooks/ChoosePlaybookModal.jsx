@@ -15,7 +15,8 @@
  * when (``changed``), and Apply waits until the change has been reviewed
  * (``onReview``), so a change is never made over one its author has not seen.
  * Before Apply it also names any of the chosen playbook's whiteboards the
- * meeting would not get under the deployment's whiteboards-per-meeting limit.
+ * meeting would not get under the deployment's whiteboards-per-meeting limit,
+ * and the assistant's default whiteboard the apply deletes (WhiteboardsReplaced).
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -63,6 +64,19 @@ export const limitWarning = (titles, max) => {
   return (
     `This meeting can have ${limit}, so applying it would not make ${named}. ` +
     'Delete a whiteboard first to make room, or apply it without them.'
+  );
+};
+
+/**
+ * What an apply deletes first: the assistant's default whiteboard, which the
+ * playbook's whiteboards replace while nobody has written on it.
+ */
+export const replacedNote = (titles) => {
+  if (!titles?.length) return '';
+  const named = titles.map((t) => `“${t}”`).join(', ');
+  return (
+    `Applying it deletes ${named}, the assistant's own whiteboard, which nobody has written on: ` +
+    "the playbook's whiteboards take its place, and what the assistant wrote on it is lost."
   );
 };
 
@@ -219,6 +233,11 @@ const ChoosePlaybookModal = ({
           >
             {deleteLabel(current?.DisplayName)}
           </Checkbox>
+        )}
+        {chosen && selected !== currentSkillId && (chosen.WhiteboardsReplaced || []).length > 0 && (
+          <Alert type="info" data-testid="playbook-replaces-default">
+            {replacedNote(chosen.WhiteboardsReplaced)}
+          </Alert>
         )}
         {chosen && selected !== currentSkillId && missing.length > 0 && (
           <Alert type="warning" data-testid="playbook-whiteboard-limit">

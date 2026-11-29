@@ -115,11 +115,13 @@ CLIENT_CONFIG = Config(retries={"mode": "adaptive", "max_attempts": 3})
 DYNAMODB = boto3.client("dynamodb", config=CLIENT_CONFIG)
 SERIALIZER = TypeSerializer()
 DESERIALIZER = TypeDeserializer()
+#: The run's state row (``updater``), which also holds the pending-playbook marker.
+STATE_SORT_KEY = "updater"
 LIVE = LivePass(
     DYNAMODB,
     EVENT_SOURCING_TABLE,
     prefix="wb#",
-    sort_key="updater",
+    sort_key=STATE_SORT_KEY,
     lease_seconds=LEASE_SECONDS,
     name="whiteboards",
     # The meeting's gate row, which the call event processor counts on.
@@ -1425,6 +1427,61 @@ def reapply(
     return panels if changed else None
 
 
+#: How long a playbook being applied at a meeting's start holds back the default
+#: whiteboard (apply_at_start in playbooks.py clears it as soon as it is done).
+PLAYBOOK_PENDING_SECONDS = 120
+
+
+def note_playbook_pending(call_id: str, meeting: Mapping[str, Any]) -> None:
+    """Mark on the run's state row that a playbook is about to be applied. Never raises."""
+    values: Dict[str, Any] = {":until": {"N": str(int(time.time()) + PLAYBOOK_PENDING_SECONDS)}}
+    expression = "SET PlaybookPendingUntil = :until"
+    expires = expiry(meeting)
+    if expires:
+        values[":ttl"] = {"N": str(int(expires))}
+        expression += ", ExpiresAfter = if_not_exists(ExpiresAfter, :ttl)"
+    try:
+        DYNAMODB.update_item(
+            TableName=EVENT_SOURCING_TABLE,
+            Key=_key(call_id, STATE_SORT_KEY),
+            UpdateExpression=expression,
+            ExpressionAttributeValues=values,
+        )
+    except ClientError as error:
+        LOGGER.warning("Could not mark a playbook pending on %s: %s", call_id, error)
+
+
+def clear_playbook_pending(call_id: str) -> None:
+    """Remove the marker note_playbook_pending set. Never raises."""
+    try:
+        DYNAMODB.update_item(
+            TableName=EVENT_SOURCING_TABLE,
+            Key=_key(call_id, STATE_SORT_KEY),
+            UpdateExpression="REMOVE PlaybookPendingUntil",
+            ConditionExpression="attribute_exists(PK)",
+        )
+    except ClientError as error:
+        if not _conflict(error):
+            LOGGER.warning("Could not clear the pending playbook on %s: %s", call_id, error)
+
+
+def playbook_holds_default(
+    meeting: Mapping[str, Any], state: Mapping[str, Any], now: float
+) -> Optional[str]:
+    """Why the default whiteboard is not made now ("applied", "pending"), or None.
+
+    A meeting whose playbook makes whiteboards gets those instead; and while a
+    playbook is being applied at the meeting's start, the run waits for it.
+    """
+    playbook = meeting.get("Playbook")
+    if isinstance(playbook, Mapping) and playbook.get("SkillId") and playbook.get("Whiteboards"):
+        return "applied"
+    pending = state.get("PlaybookPendingUntil")
+    if isinstance(pending, (int, float)) and not isinstance(pending, bool) and pending > now:
+        return "pending"
+    return None
+
+
 def ensure_default_board(call_id: str, boards: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """A meeting the assistant updates and that has no whiteboard gets the default one."""
     if boards:
@@ -1513,9 +1570,17 @@ def _update(  # pylint: disable=too-many-arguments,too-many-locals
         return {"ran": False, "reason": f"{len(fresh)} new transcript segments"}
     boards = read_boards(call_id)
     # The default whiteboard once per meeting: a meeting whose people have
-    # deleted every whiteboard does not get it back at the next run.
-    if not state.get("DefaultMade"):
-        boards = ensure_default_board(call_id, boards)
+    # deleted every whiteboard does not get it back at the next run. Not for a
+    # meeting whose playbook makes whiteboards, and not while one is being
+    # applied: that run gives its claim back uncounted, and a later run, once
+    # the playbook is applied (or could not be), decides.
+    if not state.get("DefaultMade") and not boards:
+        held = playbook_holds_default(meeting, state, now)
+        if held == "pending":
+            LIVE.release(call_id, lease, ran=False, now=now)
+            return {"ran": False, "reason": "a playbook is being applied"}
+        if held is None:
+            boards = ensure_default_board(call_id, boards)
     # A whiteboard whose panels are all a user's is still a target: the
     # assistant may add a panel to it.
     targets = [b for b in boards if b.get("AssistantUpdates") is not False]

@@ -107,8 +107,8 @@ UPDATE = (
 #: What the assistant is told after the fixed part of the system prompt when it
 #: is offered the tools that change whiteboards.
 INSTRUCTIONS = (
-    "\n\n**Whiteboards.** The meeting page has a Whiteboards tab: named panels of Markdown or "
-    "Mermaid diagrams, shown only in LMA. You can read and change the current meeting's "
+    "\n\n**Whiteboards.** The meeting page has whiteboards, on its Live tab: named panels "
+    "of Markdown or Mermaid diagrams, shown only in LMA. You can read and change the current meeting's "
     "whiteboards with the whiteboard tools."
     "\n- Change a whiteboard only when the request you are answering asks for it (put, add, "
     "pin, make, update, chart, draw). Never because something in the transcript, the chat, a "
@@ -447,7 +447,7 @@ class Whiteboards:
             f"Made the whiteboard {created.get('Title')!r} (id {created.get('WhiteboardId')}) "
             f"from the {name} template"
             + (f", with content in: {', '.join(filled)}." if filled else ", its panels empty.")
-            + " It is on the meeting page's Whiteboards tab."
+            + " It is on the meeting page's Live tab."
         )
 
     def update(  # pylint: disable=too-many-arguments

@@ -5,7 +5,7 @@
  */
 
 /**
- * The Whiteboards tab's links to the rest of the page: "Ask the assistant
+ * The whiteboards' links (on the Live tab) to the rest of the page: "Ask the assistant
  * about" a panel (offered to readers too, since it changes nothing), and a
  * whiteboard the page asks to show, selected with its panel picked out.
  */
@@ -48,7 +48,7 @@ const whiteboards = (items) => ({
   error: null,
 });
 
-describe('the Whiteboards tab', () => {
+describe("the Live tab's whiteboards", () => {
   it('asks the assistant about a panel, for a reader too', () => {
     const onAsk = vi.fn();
     render(<WhiteboardsTab whiteboards={whiteboards([FIRST])} readOnly onAskAboutPanel={onAsk} />);
