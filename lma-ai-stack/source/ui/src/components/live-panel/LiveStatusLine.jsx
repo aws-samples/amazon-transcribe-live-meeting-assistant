@@ -140,15 +140,15 @@ const LiveStatusLine = ({
     if (focusRequest?.id) triggers.current[focusRequest.id]?.focus();
   }, [focusRequest]);
 
-  // Escape closes the popover wherever the focus is in it, and also when the
-  // control that had it was disabled while it saved (a switch being turned),
-  // which leaves the focus on the page's body rather than in the line.
+  // Escape closes the popover too when the control that had the focus was
+  // disabled while it saved (a switch being turned), which leaves the focus on
+  // the page's body rather than in the line, where onKeyDown below hears it.
   useEffect(() => {
     if (!open) return undefined;
     const onDocumentKeyDown = (event) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       const focused = document.activeElement;
-      if (focused && focused !== document.body && !lineRef.current?.contains(focused)) return;
+      if (focused && focused !== document.body) return;
       event.preventDefault();
       event.stopPropagation();
       const trigger = triggers.current[open.id];

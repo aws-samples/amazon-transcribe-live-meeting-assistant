@@ -203,13 +203,12 @@ const piiTypesSplitRegEx = new RegExp(`\\[(${COMPREHEND_PII_TYPES.join('|')})\\]
 const PAUSE_TO_MERGE_IN_SECONDS = 1;
 
 /**
- * The height of the transcript and of the assistant beside it: the viewport
- * less the page chrome above them (navigation, breadcrumbs, the meeting header,
- * the tabs and the transcript's own header), and never less than a readable
- * box. The transcript keeps its own scroll, rather than using the page's,
- * because following a live meeting means holding the newest line in view while
- * the reader can still scroll back, and that is a property of one scrolling
- * box; the assistant's frame needs a fixed height beside it in any case.
+ * The transcript's height before it has been measured (useFillWindowHeight):
+ * about the viewport less the page chrome above it, and never less than a
+ * readable box. The transcript keeps its own scroll, rather than using the
+ * page's, because following a live meeting means holding the newest line in
+ * view while the reader can still scroll back, and that is a property of one
+ * scrolling box.
  */
 const TRANSCRIPT_HEIGHT = 'max(360px, calc(100vh - 420px))';
 /**
@@ -2216,10 +2215,24 @@ export const CallPanel = ({
   // Which of the agenda and the checklist are open in full on the Transcript
   // tab while a meeting is live (LivePreparationStrip); folded until opened.
   const [preparationOpen, setPreparationOpen] = useRememberedChoice(LIVE_PREPARATION_OPEN_KEY, user?.username, {});
+  // Opening a part, or folding its section, replaces the control that had the
+  // focus, so the focus follows: to the section's header, or back to the part.
+  const [preparationFocus, setPreparationFocus] = useState(null);
   const setPreparationPart = useCallback(
-    (part, open) => setPreparationOpen((previous) => ({ ...(previous || {}), [part]: open })),
+    (part, open) => {
+      setPreparationOpen((previous) => ({ ...(previous || {}), [part]: open }));
+      setPreparationFocus({ part, open, at: Date.now() });
+    },
     [setPreparationOpen],
   );
+  useEffect(() => {
+    if (!preparationFocus) return;
+    const { part, open } = preparationFocus;
+    const target = open
+      ? document.querySelector(`[data-testid="${part}-collapsible"] [aria-expanded]`)
+      : document.querySelector(`[data-testid="live-preparation-strip"] [data-part="${part}"]`);
+    target?.focus();
+  }, [preparationFocus]);
 
   // The Live panel, beside the tabs on every tab (MeetingAssistantPanel with
   // the live-panel/ parts): for the people running the meeting (its owner,

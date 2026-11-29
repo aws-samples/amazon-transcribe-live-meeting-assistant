@@ -1927,6 +1927,14 @@ describe('the agenda on the Transcript tab', () => {
     expect(agendaToggle().getAttribute('aria-expanded')).toBe('true');
   });
 
+  it("moves the focus to the opened section's header, and back to its part when it is folded", () => {
+    renderPage({ item: { ...LIVE, ...AGENDA } });
+    fireEvent.click(stripPart('agenda'));
+    expect(document.activeElement).toBe(agendaToggle());
+    fireEvent.click(agendaToggle());
+    expect(document.activeElement).toBe(stripPart('agenda'));
+  });
+
   it('leaves another ended meeting shown in the same panel with its agenda closed', () => {
     const { rerender } = renderPage({ item: { ...LIVE, ...AGENDA } });
     fireEvent.click(stripPart('agenda'));
