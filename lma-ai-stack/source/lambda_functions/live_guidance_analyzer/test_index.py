@@ -495,11 +495,11 @@ def test_deduplication_updates_instead_of_adding(world):
 
 def test_the_cap_holds_across_runs(world):
     many = [
-        ask(type="clarify", itemId=None, subject=f"term {n}", title=f"Clarify term {n}")
+        ask(type="risk_probe", itemId=None, subject=f"term {n}", title=f"Probe term {n}")
         for n in range(12)
     ]
     more = [
-        ask(type="clarify", itemId=None, subject=f"other {n}", title=f"Clarify other {n}")
+        ask(type="risk_probe", itemId=None, subject=f"other {n}", title=f"Probe other {n}")
         for n in range(5)
     ]
     state = world(answers=[answer(guidance=many), answer(guidance=more)])

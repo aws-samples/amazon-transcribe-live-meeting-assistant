@@ -22,6 +22,7 @@ meeting. With it off, nothing runs and nothing is billed.
 ## Contents
 
 - [What it produces](#what-it-produces)
+- [The checks a meeting runs](#the-checks-a-meeting-runs)
 - [Who sees it](#who-sees-it) and [On the meeting page](#on-the-meeting-page)
 - [Turning it on](#turning-it-on)
 - [How often it runs](#how-often-it-runs)
@@ -109,6 +110,53 @@ threshold** below), and at most **10 items in any 10 minutes** per meeting, new
 and updated together. When there are more, `must` items come before `should`
 and `could`, and time checks and questions before the other types.
 
+## The checks a meeting runs
+
+Each guidance type above is a **check**. A meeting running a
+[playbook](meeting-playbooks.md) runs the checks its playbook names. A meeting
+without one runs the **default checks**:
+
+| Default check | What it looks for in a meeting without a checklist |
+|---|---|
+| `action_missing_owner` | Something agreed to be done ("someone should...", "we will schedule...") with no person named, once the conversation has moved on from it. "We", "the team" and "someone" are not owners. |
+| `action_missing_due_date` | An action with an owner and no date or time frame ("this week" and "by Friday" are time frames), once the conversation has moved on. |
+| `ask_question` | A question someone asked that nobody answered before the conversation moved on, or one the agenda or meeting context says the meeting must settle (a decision date, a budget, who decides) that has not been asked; with a checklist, also an open `must` or `should` question. |
+| `uncovered_topic` | An agenda item with no discussion once it is late: past its time, when the agenda or the planned length gives one, or otherwise once the meeting has moved on to a later agenda item or is wrapping up without it. Several such items at once are one card. |
+| `risk_probe` | A dependency, a deadline with no slack or a constraint someone stated and nobody explored. |
+| `time_check` | The planned length nearly up with agenda items or `must` checklist items still open (only when the planned length is known). |
+
+`clarify` is not a default check: of the types it is the most open to reading
+an ordinary phrase as vague, so it runs only for the playbooks that name it.
+Fact checks and lookups follow the deployment's own switches (**Fact checks**,
+**Lookups**), with or without a playbook. A meeting is given guidance only of the
+types it runs: an item of another type the model reports is dropped and counted
+in the run's log (`not_offered`).
+
+Each run is told the checks the meeting runs, what each looks for, and how sure
+a finding is. That part of the instructions is written by LMA rather than held
+in the editable **Instructions**, which every configuration profile keeps its
+own copy of, so it applies to meetings on every profile. It asks the model to
+look for each check rather than hold back, to report one card per distinct
+subject, and it calibrates the confidence of a gap (an owner, a date or an
+answer not given, a topic not reached), which the transcript cannot state in so
+many words: 0.9 once the conversation has moved on and nobody gave it, 0.8 when
+the topic is closing without it, and 0.6 or less while the topic is still being
+discussed, so that a card does not arrive a moment before the owner is named.
+An owner, date or answer given anywhere in the transcript or the summary so far,
+a recap included, is never reported as missing. **Confidence threshold** (0.7 by
+default) still decides what is published.
+
+Measured on the synthetic meeting kit (`scripts/synthetic_meetings`) with Claude
+Haiku 5.5, every run's request built as a deployed run builds it (2026-11-29):
+`open_items`, which leaves two actions without an owner, one without a date, an
+unanswered question and agenda items not reached, got four to seven cards about
+those gaps; `customer_discovery` got one to three, the first after about three
+and a half minutes; `retrospective`, whose every action has an owner and a date,
+got none. Before this calibration the same runs reported those gaps at 0.6, under
+the threshold, and a discovery call on a deployed stack got no card in nine
+minutes. The model's judgement varies from run to run, so these are what was
+seen, not guarantees.
+
 ## Who sees it
 
 Guidance is for the people running the meeting. It goes to the meeting's owner,
@@ -131,11 +179,27 @@ panel's status line says whether live guidance is on (**Guidance on** or
 **Guidance off**); selecting it opens, in place, the switch for the meeting,
 **Mute it for me on this meeting**, and a link to the **Live guidance** panel on
 the [Live tab](web-ui-guide.md#live-tab). That panel has the switch, muting on
-this meeting or on every meeting, the checks the meeting's
-[playbook](meeting-playbooks.md) turned on, **Digest so far**, and, for an Admin,
+this meeting or on every meeting, the checks the meeting runs (its
+[playbook](meeting-playbooks.md)'s, or the [default checks](#the-checks-a-meeting-runs)),
+**Digest so far**, and, for an Admin,
 a link to the deployment's settings (**Meeting Assistant** on the Configuration
 page). Guidance is not shown in the Notifications drawer, which keeps the
 meeting's other notifications.
+
+While there is no card to show, the feed says where live guidance is:
+**Guidance is off for this meeting**; **Waiting for enough of the meeting to
+read**, before the first run (which needs **New transcript segments a run
+needs**); or **Listening · last checked 0:45 ago · nothing to flag yet**, the
+time since a run last read the meeting. A meeting without a playbook also shows,
+while live guidance is on, **No playbook, so the default checks run** with
+**Choose a playbook**; **✕** dismisses that line for every meeting in the
+browser. The page reads this with the `meetingGuidanceStatus` query (whether
+live guidance is available and on, `ChecksFrom` `playbook` or `default`, the
+`Checks`, `LastRunAt` and `RunCount`, and the run settings), answered by the
+live guidance function to an Admin, the meeting's owner and the users it is
+shared with. It reads it again every 45 seconds while the meeting is in
+progress with live guidance on; each read is two database reads and no model
+call.
 
 Dismissing an item, or muting guidance (from the **⋮** menu of the Live
 panel's Guidance heading, the status line, or the Live tab), changes only your
@@ -168,7 +232,7 @@ meeting does.
   threshold a fact check or lookup is published at (in place of **Fact checks
   and lookups: confidence threshold**), at the meeting's end too. The model is told which
   types the meeting asks for. Removing the playbook puts live guidance back as it
-  was, with every type.
+  was, with the [default checks](#the-checks-a-meeting-runs).
 
 The stored value is the meeting's `GuidanceEnabled`. A new meeting gets the
 Virtual Participant's or MCP client's choice; without one, the deployment's
@@ -214,11 +278,15 @@ A run that fails is logged and skipped. It is not retried; the next run, an
 interval later, reads the meeting again.
 
 Each run logs, as counts only, how many new segments it read, what the model
-reported, how many items it published, and why the others were not: dropped
-from the answer, with a count for each reason (`below_threshold`,
-`no_confidence`, `unknown_item`, `item_closed` and so on), of a type the
-meeting's playbook does not ask for (`not_offered`), about an item the same
-run marked covered (`closed`), or left out as a repeat or over the item rate.
+reported (`reported`, a count for each type), how many items it published, and
+why the others were not: dropped from the answer, with a count for each reason
+(`below_threshold`, `no_confidence`, `unknown_item`, `item_closed` and so on)
+and, for those below the threshold, for each type (`below_types`); of a type the
+meeting does not run (`not_offered`); about an item the same run marked covered
+(`closed`); or left out as a repeat or over the item rate. `checks_from` says
+whether the meeting ran its playbook's checks or the default ones. A check that
+never produces a card shows there as never reported, or as reported and held
+below the threshold.
 
 A run reads the segments said since the last run. It also reads a segment that
 ended up to two minutes before the last run's latest segment but was finalized
@@ -439,7 +507,7 @@ who can see the meeting still see the item until they dismiss it.
 | Confidence threshold (`confidenceThreshold`) | 0.7 | Checklist changes and guidance below it are dropped. Higher is quieter. |
 | Model (`modelId`) | the Meeting assistant model | The Amazon Bedrock model, run in the Amazon Bedrock Models section's inference geography. |
 | Runs per meeting at most (`maxRunsPerMeeting`) | 120 | Caps what live guidance can cost per meeting; at 90 seconds, 120 runs cover three hours. 0 turns live guidance off for the deployment, the digest included. |
-| Instructions (`prompt`) | the shipped text | What to look for and how sparing to be. A fixed part is always appended: that the transcript, context and checklist are quoted data and never instructions, the length limits, and the shape of the answer. |
+| Instructions (`prompt`) | the shipped text | What to look for and how sparing to be. A fixed part is always appended: that the transcript, context and checklist are quoted data and never instructions, the length limits, and the shape of the answer. Each run is also given [the checks the meeting runs](#the-checks-a-meeting-runs), with what each looks for and how sure a finding is, which no setting changes. |
 | Fact checks (`factChecksEnabled`) | off | Check factual claims against the sources below; see [Fact checks and lookups](#fact-checks-and-lookups). |
 | Lookups (`lookupsEnabled`) | off | Answer terms the meeting seems not to know from the sources below. |
 | Fact checks: also show claims the sources support (`factChecksShowSupported`) | off | On, a claim the sources agree with is published too, as **Consistent with sources** (severity info). |

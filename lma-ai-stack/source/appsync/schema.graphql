@@ -819,6 +819,11 @@ type Query @aws_iam {
 	# the callers getCall answers -- an Admin, the owner, anyone the meeting is
 	# shared with, or a backend role with IAM -- and checked in the resolver.
 	getCallCost(CallId: ID!): CallCost @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# Live guidance for one meeting, as its page shows it: on or off, the checks it
+	# runs and where they come from, and when a run last read the meeting. Answered
+	# to an Admin, the owner and anyone the meeting is shared with, checked in the
+	# resolver. See docs/live-guidance.md.
+	meetingGuidanceStatus(CallId: ID!): MeetingGuidanceStatus @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 	# One diagnosis started with startTroubleshooting, for the Admin who started it.
 	getTroubleshootingJob(JobId: ID!): TroubleshootingJob @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	# The price table behind those estimates, for the Admin who edits it.
@@ -2171,6 +2176,26 @@ input UpdateCallChecklistItemInput {
 input UpdateCallGuidanceInput {
 	CallId: ID!
 	GuidanceEnabled: Boolean!
+}
+
+type MeetingGuidanceStatus @aws_cognito_user_pools {
+	CallId: ID!
+	# False when an administrator has turned live guidance off for the deployment.
+	Available: Boolean!
+	# The meeting's GuidanceEnabled.
+	Enabled: Boolean!
+	# Where Checks come from: "playbook" (the meeting's playbook) or "default"
+	# (the default checks of a meeting without one).
+	ChecksFrom: String!
+	# The guidance types the meeting's runs look for, fact checks and lookups
+	# included when they are on for it.
+	Checks: [String!]!
+	# When a run last read the meeting; null before the first.
+	LastRunAt: AWSDateTime
+	RunCount: Int!
+	# The deployment's New transcript segments a run needs and Seconds between runs.
+	MinNewSegments: Int!
+	IntervalSeconds: Int!
 }
 
 type MeetingDigestResult @aws_cognito_user_pools

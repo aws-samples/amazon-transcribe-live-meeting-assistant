@@ -1,0 +1,94 @@
+# Fictional team and people. See ../README.md for what to test with it.
+title: Harbourline launch sync - week 48
+purpose: >-
+  A weekly launch sync that leaves things open: two actions nobody takes, one with an
+  owner but no date, a question asked and never answered, and two agenda items the
+  meeting never reaches. One action is complete, with an owner and a date, as a control.
+agenda: |
+  1. Launch checklist status
+  2. Support rota for launch week
+  3. Vendor contract renewal
+  4. Marketing budget for January
+meeting_context: >-
+  Weekly sync for the launch of Harbourline, a fictional booking app for marinas, at
+  Saltmarsh Software, a fictional company. Launch is Tuesday 9 December. Elena runs the
+  meeting.
+speakers:
+  - {name: Elena Varga, channel: LOCAL, voice: Ruth}
+  - {name: Theo Lambert, channel: REMOTE, voice: Matthew}
+  - {name: Nia Okafor, channel: REMOTE, voice: Joanna}
+  - {name: Ravi Menon, channel: REMOTE, voice: Kevin}
+script:
+  - speaker: Elena Varga
+    text: >-
+      Morning everyone. Four things today: the launch checklist, the support rota, the
+      vendor contract and the January marketing budget. Let us start with the checklist.
+  - speaker: Theo Lambert
+    text: >-
+      The app store listing is approved, and the payment provider moved us to live keys on
+      Friday. The one thing left on my side is the load test against the booking service.
+  - speaker: Nia Okafor
+    text: >-
+      The status page still says beta everywhere. Someone should update it before launch,
+      otherwise the first thing customers see is the old wording.
+  - speaker: Ravi Menon
+    text: >-
+      Agreed, it looks unfinished. Also, the release notes for the marinas need writing. I
+      can write them.
+  - speaker: Elena Varga
+    text: >-
+      Thanks Ravi. And the load test, Theo, will that be done before the launch?
+  - speaker: Theo Lambert
+    text: >-
+      I will run the load test on Thursday the fourth and share the results that afternoon.
+  - speaker: Nia Okafor
+    text: >-
+      One question I have had for a week: has legal signed off on the data processing
+      agreement with the marinas? We cannot switch on payments for European marinas without
+      it.
+  - chat: Theo Lambert
+    text: "Load test plan is in the launch folder, booking-service-load-test.md"
+  - speaker: Ravi Menon
+    text: >-
+      Speaking of marinas, the Kingsport marina asked whether we can import their existing
+      bookings from a spreadsheet. I think we could do a one-off import for them.
+  - speaker: Theo Lambert
+    text: >-
+      A one-off import is fine, but it should not become a feature request we promise to
+      everyone. We should send the marinas a short note explaining what we support at
+      launch.
+  - speaker: Elena Varga
+    text: >-
+      Good point. Let us make sure that note goes out before launch.
+  - speaker: Nia Okafor
+    text: >-
+      The Kingsport import looks like about two hundred rows, so it is an afternoon of work.
+      The bigger worry is that the booking service has never had more than fifty marinas on
+      it, and we expect three hundred in the first week.
+  - speaker: Theo Lambert
+    text: >-
+      That is exactly what the load test on Thursday is for. If it fails we have two working
+      days before launch to fix it, which is tight.
+  - speaker: Ravi Menon
+    text: >-
+      The onboarding emails are also ready. They go out automatically when a marina signs up,
+      and I tested the welcome sequence yesterday.
+  - speaker: Nia Okafor
+    text: >-
+      I read through them last night. The second email still links to the beta help pages,
+      so that link needs changing before the first marinas sign up, but otherwise they read
+      well and the tone is right for harbour masters.
+  - speaker: Theo Lambert
+    text: >-
+      On the Kingsport import, they sent the spreadsheet this morning. It has a column per
+      berth and a row per week, which is not how we store bookings, so the import script will
+      need a small conversion step first.
+  - speaker: Ravi Menon
+    text: >-
+      That is fine for one marina. If others ask for the same thing after launch, we can look
+      at a proper import screen in January, once we know how many want it and what their
+      spreadsheets look like.
+  - speaker: Elena Varga
+    text: >-
+      Great. We are nearly out of time, so let us stop there. Thanks everyone, same time next
+      week.

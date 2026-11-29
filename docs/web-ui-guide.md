@@ -561,7 +561,8 @@ Running the meeting, from the top. Not on a Participant's page.
 - **Live guidance** — the switch that turns [live guidance](live-guidance.md) on
   or off for the meeting while it is in progress, **Mute it for me on this
   meeting** and **on every meeting** (your own view only; guidance and its cost
-  go on), the checks the meeting's playbook turned on, **Digest so far**, and,
+  go on), the checks it runs (the playbook's, or, without one, the
+  [default checks](live-guidance.md#the-checks-a-meeting-runs)), **Digest so far**, and,
   for an Admin, a link to the deployment's live guidance settings on the
   Configuration page.
 - **Whiteboards** — the meeting's [whiteboards](meeting-whiteboards.md#on-the-meeting-page),
@@ -672,9 +673,17 @@ it (an open menu in the panel closes first). Opening it puts the focus in the bo
   guidance for you on this meeting or on every meeting (and shows it again),
   and goes to the **Live guidance** panel on the **Live** tab. Muting changes only your own view;
   live guidance, and its cost, go on until it is turned off for the meeting.
-- **When there is nothing to show** it says why: you muted guidance, live
-  guidance is off for the meeting (with **Turn it on**, for someone who may change the meeting), or on
-  and nothing has been offered yet, or the meeting has ended without guidance.
+- **When there is nothing to show** it says why: you muted guidance; live
+  guidance is off for the meeting (**Guidance is off for this meeting**, with
+  **Turn it on** for someone who may change the meeting) or for the deployment;
+  it is on and no run has read the meeting yet (**Waiting for enough of the
+  meeting to read**); it is on and has nothing to flag (**Listening · last checked
+  0:45 ago · nothing to flag yet**, the time since a run last read the meeting,
+  read again every 45 seconds); or the meeting has ended without guidance.
+- **Without a playbook**, while live guidance is on, a line above the cards says
+  **No playbook, so the default checks run**, with **Choose a playbook** (which
+  opens the meeting's playbook on the **Live** tab) and **✕**, which dismisses
+  the line for every meeting in this browser.
 
 The meeting's other notifications (that its summary is ready, that someone
 asked to be added to the participant list, and any other category a feature or

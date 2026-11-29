@@ -945,7 +945,7 @@ def test_the_end_run_follows_the_meetings_playbook(world):
 def test_fact_checks_share_the_cap_on_guidance_per_ten_minutes(world):
     guidance = [
         {
-            "type": "clarify",
+            "type": "risk_probe",
             "subject": "support hours time zone",
             "segments": [name_of("seg-08")],
             "title": "Ask which time zone the hours are in",
@@ -955,7 +955,7 @@ def test_fact_checks_share_the_cap_on_guidance_per_ten_minutes(world):
     ]
     state = world(answers=[with_checks(PRICE, guidance=guidance)], settings={"maxItemsPer10Min": 1})
     automatic()
-    assert [p["type"] for p in state["published"]] == ["clarify"]
+    assert [p["type"] for p in state["published"]] == ["risk_probe"]
     assert checked(state)["fact_check:claim:renewal-price"]["notificationId"] is None
 
 

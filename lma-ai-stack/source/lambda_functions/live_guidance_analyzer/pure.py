@@ -31,6 +31,9 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 # own answers are left out: guidance is about what the meeting said.
 from lma_channels import is_speech_channel  # pylint: disable=import-error
 
+# The checks a meeting without a playbook runs (configuration layer).
+from lma_playbooks import rules as playbook_rules  # pylint: disable=import-error
+
 # Who spoke each line, named as the meeting page names them (configuration layer).
 from lma_speakers import speaker_namer  # pylint: disable=import-error
 
@@ -48,6 +51,9 @@ RUN_TYPES = (
     "time_check",
 )
 DIGEST_TYPE = "meeting_digest"
+#: The types a meeting without a playbook runs (lma_playbooks.rules, where the
+#: pages read them too).
+DEFAULT_RUN_TYPES: Tuple[str, ...] = tuple(playbook_rules.DEFAULT_GUIDANCE_CHECKS)
 SEVERITIES = ("info", "suggestion", "warning")
 
 #: Who the checklist changes and the notifications are attributed to.
@@ -269,13 +275,24 @@ class Settings:  # pylint: disable=too-many-instance-attributes
     """
 
     #: The guidance types a meeting's playbook turns on (docs/meeting-playbooks.md);
-    #: empty for a meeting without one, which may publish every type. Set by the
+    #: empty for a meeting without one, which runs DEFAULT_RUN_TYPES. Set by the
     #: analyzer for the meeting it runs on, never read from the section.
     playbook_types: Tuple[str, ...] = ()
 
+    @property
+    def run_types(self) -> Tuple[str, ...]:
+        """The run's guidance types in effect: the playbook's, else the default checks."""
+        named = tuple(t for t in RUN_TYPES if t in self.playbook_types)
+        return named if self.playbook_types else DEFAULT_RUN_TYPES
+
+    @property
+    def checks_from(self) -> str:
+        """Where the meeting's checks come from: ``playbook`` or ``default``."""
+        return "playbook" if self.playbook_types else "default"
+
     def allows(self, guidance_type: str) -> bool:
         """Whether the meeting may be given guidance of this type."""
-        return not self.playbook_types or guidance_type in self.playbook_types
+        return guidance_type in self.run_types or guidance_type == DIGEST_TYPE
 
     default_enabled: bool = False
     interval_seconds: int = 90
@@ -666,7 +683,9 @@ def time_line(
     else:
         line += (
             " The planned length is not known; use any timings the agenda or context "
-            "gives, and otherwise do not report time_check or a topic as late."
+            "gives. Otherwise do not report time_check, and report a topic as uncovered "
+            "only when the meeting has moved on to a later agenda item, or is wrapping up, "
+            "without it."
         )
     if slots:
         late = [slot.title for slot in slots if slot.end <= elapsed]
@@ -699,6 +718,81 @@ def report_tool(check_kinds: Sequence[str] = ()) -> Dict[str, Any]:
         "Report checklist progress, guidance items, checks to research and the updated summary."
     )
     return spec
+
+
+#: What each check looks for, as a run is told (checks_block). The editable
+#: instructions describe the types too; this is the part that holds on every profile.
+CHECK_DEFINITIONS: Dict[str, str] = {
+    "ask_question": (
+        "a question the meeting needs answered is still open: a must or should checklist "
+        "question whose topic the conversation has reached; a question someone in the meeting "
+        'asked ("has legal signed off?", "do we know who decides?") that nobody answered '
+        "before the conversation moved on; or one the agenda or "
+        "meeting context says this meeting must settle (such as a decision date, a budget or "
+        "who decides) that nobody has asked yet and whose topic has come up. Word the question "
+        "for this moment and put it in question."
+    ),
+    "uncovered_topic": (
+        "an agenda item or checklist topic has had no discussion and is now late: the meeting "
+        "is past the point the agenda timing or the planned length sets for it, or, when "
+        "neither is known, the meeting has moved on to a later agenda item, or is wrapping up, "
+        "without it. Several agenda items not reached at once are one item, naming each."
+    ),
+    "clarify": (
+        "something said that an open item, a decision or an action rests on is ambiguous: a "
+        "number without its unit, 'soon', 'we'll handle that', a term used two ways, or two "
+        "people saying different things about the same decision or figure."
+    ),
+    "risk_probe": (
+        "a risk item's subject came up without being explored, or a new risk was stated (a "
+        "dependency, a deadline with no slack, a constraint) that is not in the checklist."
+    ),
+    "action_missing_owner": (
+        "something was agreed to be done (an action, a follow-up, 'someone should ...', 'we "
+        "will schedule ...') and no person was named to do it, and the conversation has moved "
+        "on from it. 'We', 'the team' and 'someone' are not owners."
+    ),
+    "action_missing_due_date": (
+        "an action was agreed with an owner but with no date or time frame ('this week', 'by "
+        "Friday' and 'after the call' are time frames), and the conversation has moved on "
+        "from it."
+    ),
+    "time_check": "the planned time is nearly up and must items or agenda topics are still open.",
+}
+
+CHECKS_GUIDE = """Look for each of these in the new transcript, and report each instance \
+that would help the people running the meeting now, one item per distinct subject. Being \
+sparing means no repeats, nothing vague and nothing the meeting has already settled; it does \
+not mean leaving out a clear instance of one of these checks.
+A gap (an owner, a date or an answer not given, a topic not reached) is something the \
+meeting has not said, so your confidence is in the gap: 0.9 when the conversation has moved \
+on and nobody gave it; 0.8 when the topic is closing without it; 0.6 or less while the topic \
+is still being discussed in the last lines, when it may yet be given: wait for the next run \
+then. Never report an owner, a date or an answer as missing when the transcript or the \
+summary so far gives one, a recap later in the transcript included.
+A risk or an ambiguity is something said, so your confidence is in your reading of it: 0.9 \
+when someone says it in so many words ("that depends on", "that is a risk", two people giving \
+different figures); 0.8 when it follows plainly from what was said, such as dates that leave \
+no slack; 0.6 or less when you are inferring a risk nobody pointed to."""
+
+
+def checks_block(settings: Settings) -> str:
+    """The run's ``<guidance_checks>``: the types the meeting runs, what each looks for, how sure."""
+    types = settings.run_types
+    if settings.checks_from == "playbook":
+        source = "This meeting runs a playbook that asks only for these guidance types"
+    else:
+        source = "This meeting has no playbook, so it runs the default checks, these guidance types"
+    if not types:
+        return (
+            "<guidance_checks>\nThis meeting runs a playbook that asks for no guidance items: report "
+            "none. Report checklist progress as usual.\n</guidance_checks>"
+        )
+    lines = "\n".join(f"- {t}: {CHECK_DEFINITIONS[t]}" for t in types)
+    return (
+        f"<guidance_checks>\n{source}, and no other type of guidance:\n{lines}\n{CHECKS_GUIDE}\n"
+        "Report checklist progress as usual.\n</guidance_checks>"
+    )
 
 
 def build_request(  # pylint: disable=too-many-arguments
@@ -735,23 +829,16 @@ def build_request(  # pylint: disable=too-many-arguments
         f"{_cut(meeting.get('Agenda'), MAX_AGENDA_CHARS) or '(none)'}\n</agenda>\n\n"
         f"<checklist>\n{render_checklist(checklist_items(meeting.get('Checklist')))}\n</checklist>"
     )
-    if settings.playbook_types:
-        # The meeting's playbook: the same on every run, so it stays in the cached part.
-        # The people running the meeting chose these checks for it, so the run looks
-        # for each of them rather than holding back as for a meeting without one; the
-        # confidence threshold, the repeats filter and the item rate still apply. Measured
-        # before this wording, on a deployed stack (2026-11-29): sprint planning and
-        # architecture review meetings at real-time pace got no item from any run that
-        # read new segments, because the model reported almost nothing, not because
-        # what it reported was dropped.
-        prepared += (
-            "\n\n<playbook>\nThis meeting runs a playbook that asks only for these guidance "
-            f"types: {', '.join(settings.playbook_types)}. Report no other type of guidance. "
-            "The people running the meeting chose these checks for this kind of meeting: look "
-            "for each of them in the new transcript, and report each instance that would help "
-            "them now, one item per distinct subject, rather than holding back. Report "
-            "checklist progress as usual.\n</playbook>"
-        )
+    # The checks the meeting runs, the playbook's or the default ones, with what each
+    # looks for and how sure a finding is: the same on every run, so it stays in the
+    # cached part. It is written here rather than in the editable instructions, which
+    # every configuration profile holds its own copy of, so that it reaches meetings
+    # on every profile. The confidence threshold, the repeats filter and the item
+    # rate still apply. Measured before it, on a deployed stack (2026-11-29): a
+    # discovery call without a playbook got no item in nine minutes, as the model
+    # reported nothing, and a sprint planning meeting got risks only, the actions
+    # without owners being reported at 0.6 and dropped below the 0.7 threshold.
+    prepared += "\n\n" + checks_block(settings)
     timing = time_line(
         elapsed,
         planned_length(meeting),
@@ -889,6 +976,17 @@ class Analysis:
 
     #: The confidences of the entries dropped below the threshold, for the log.
     below_threshold: List[float] = field(default_factory=list)
+    #: How many guidance entries the model reported of each type, kept or not, and
+    #: of those dropped below the threshold, for the log: which checks the model
+    #: is finding, and which the threshold is holding back.
+    reported_types: Dict[str, int] = field(default_factory=dict)
+    below_types: Dict[str, int] = field(default_factory=dict)
+
+    def saw(self, entry: Any) -> None:
+        """Count a guidance entry's type (``other`` when it names none this release knows)."""
+        type_ = entry.get("type") if isinstance(entry, Mapping) else None
+        name = type_ if type_ in RUN_TYPES else "other"
+        self.reported_types[name] = self.reported_types.get(name, 0) + 1
 
     def drop(self, reason: str, confidence: Optional[float] = None) -> None:
         self.dropped += 1
@@ -990,9 +1088,13 @@ def parse_analysis(  # pylint: disable=too-many-locals
         analysis.changes.append(change)
 
     for entry in (answer.get("guidance") or [])[:MAX_CANDIDATES]:
+        analysis.saw(entry)
         candidate, reason = _checked_candidate(entry, items, names, threshold)
         if candidate is None:
             analysis.drop(reason, _entry_confidence(entry))
+            if reason == DROP_BELOW_THRESHOLD:
+                type_ = str(entry.get("type"))
+                analysis.below_types[type_] = analysis.below_types.get(type_, 0) + 1
             continue
         analysis.candidates.append(candidate)
     return analysis

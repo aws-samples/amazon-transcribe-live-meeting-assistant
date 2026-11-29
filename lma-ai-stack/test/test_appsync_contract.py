@@ -426,6 +426,9 @@ OTHER_FIELDS = [
     ("Query", "getCall"),
     # One meeting's cost estimate, authorized in the resolver by getCall's rule.
     ("Query", "getCallCost"),
+    # One meeting's live guidance status, authorized in the resolver by the
+    # digest's rule (owner, users it is shared with, Admins).
+    ("Query", "meetingGuidanceStatus"),
     ("Query", "voiceEnrollmentTerms"),
     ("Query", "getTranscriptSegments"),
     ("Query", "getTranscriptSegmentsWithSentiment"),

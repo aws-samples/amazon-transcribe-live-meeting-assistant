@@ -63,6 +63,7 @@
         "Query.getVideoKeyframes",
         "Query.getChatAttachments",
         "Query.getCallCost",
+        "Query.meetingGuidanceStatus",
         "Query.getMeetingArchive",
         "Query.listMeetingNotifications",
         "Query.getMyMeetingNotificationState",

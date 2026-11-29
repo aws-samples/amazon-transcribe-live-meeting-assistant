@@ -1058,7 +1058,8 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
     # published were repeats or over the item rate.
     LOGGER.info(
         "Live guidance run for %s (%s): segments=%d changes=%d/%d candidates=%d published=%d "
-        "dropped=%d reasons=%s below=%s not_offered=%d closed=%d threshold=%.2f "
+        "dropped=%d reasons=%s below=%s reported=%s below_types=%s checks_from=%s "
+        "not_offered=%d closed=%d threshold=%.2f "
         "checks queued=%d waiting=%d dropped=%s",
         call_id,
         trigger,
@@ -1070,6 +1071,9 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
         analysis.dropped,
         json.dumps(analysis.drop_reasons, sort_keys=True),
         json.dumps(sorted(analysis.below_threshold)),
+        json.dumps(analysis.reported_types, sort_keys=True),
+        json.dumps(analysis.below_types, sort_keys=True),
+        settings.checks_from,
         not_allowed,
         closed_by_run,
         settings.confidence_threshold,
@@ -1841,6 +1845,53 @@ def digest(call_id: str, identity: Optional[Mapping[str, Any]] = None) -> Dict[s
     return {"Text": text, "NotificationId": stored.get("NotificationId")}
 
 
+#: The AppSync field that reads a meeting's live guidance status (guidance_status).
+STATUS_FIELD = "meetingGuidanceStatus"
+
+
+class StatusError(Exception):
+    """The status of a meeting that does not exist or that the caller may not read."""
+
+
+def _iso(epoch: Any) -> Optional[str]:
+    try:
+        return datetime.fromtimestamp(float(epoch), tz=timezone.utc).isoformat()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def guidance_status(call_id: str, identity: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    """What the meeting page says about live guidance for one meeting.
+
+    Whether it is available for the deployment and on for the meeting, the
+    checks it runs and where they come from (the meeting's playbook, or the
+    default checks), when a run last read the meeting and how many have, and
+    how many new segments a run needs. Read only: two reads, no model call.
+    For the people who see the meeting's guidance, as the digest is.
+    """
+    caller = caller_of(identity)
+    meeting = read_meeting(call_id)
+    if meeting is None or not caller_may_edit(meeting, caller):
+        raise StatusError("No such meeting, or you may not read its live guidance.")
+    settings = meeting_settings(meeting)
+    state = read_state(call_id)
+    try:
+        runs = int(state.get("RunCount") or 0)
+    except (TypeError, ValueError):
+        runs = 0
+    return {
+        "CallId": call_id,
+        "Available": settings.available,
+        "Enabled": meeting.get("GuidanceEnabled") is True,
+        "ChecksFrom": settings.checks_from,
+        "Checks": list(settings.run_types) + list(settings.check_kinds),
+        "LastRunAt": _iso(state.get("LastRunAt")) if state.get("LastRunAt") is not None else None,
+        "RunCount": runs,
+        "MinNewSegments": settings.min_new_segments,
+        "IntervalSeconds": settings.interval_seconds,
+    }
+
+
 def end_run(call_id: str, until: float) -> Dict[str, Any]:
     """The research run at the meeting's end: what still waits is researched and may be published.
 
@@ -1991,6 +2042,9 @@ def handler(event, context):
         )
         LOGGER.info("Live guidance for %s: %s", call_id, result.get("reason") or "ran")
         return result
+    if event.get("field") == STATUS_FIELD:
+        # Raised to AppSync as the field's error.
+        return guidance_status(call_id, identity)
     try:
         result = digest(call_id, identity)
     except DigestError as error:

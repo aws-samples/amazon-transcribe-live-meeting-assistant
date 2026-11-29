@@ -14,7 +14,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 
-import { ASSERTIVENESS, GUIDANCE_CHECKS, LIMITS } from './playbook-model';
+import { ASSERTIVENESS, DEFAULT_GUIDANCE_CHECKS, GUIDANCE_CHECKS, LIMITS } from './playbook-model';
 
 const RULES = readFileSync(
   join(import.meta.dirname, '../../../../lambda_layers/configuration_layer/lma_playbooks/rules.py'),
@@ -35,6 +35,12 @@ const dictKeys = (name) => {
 describe('the playbook rules on the page and on the server', () => {
   it('name the same live guidance checks, in the same order', () => {
     expect(GUIDANCE_CHECKS.map((c) => c.value)).toEqual(dictKeys('GUIDANCE_CHECKS'));
+  });
+
+  it('name the same default checks for a meeting without a playbook, in the same order', () => {
+    const start = RULES.indexOf('DEFAULT_GUIDANCE_CHECKS: Tuple[str, ...] = (');
+    const body = RULES.slice(start, RULES.indexOf(')', start + 45));
+    expect(DEFAULT_GUIDANCE_CHECKS).toEqual([...body.matchAll(/^\s+"([a-z_]+)",/gm)].map((m) => m[1]));
   });
 
   it('name the same assertiveness levels', () => {

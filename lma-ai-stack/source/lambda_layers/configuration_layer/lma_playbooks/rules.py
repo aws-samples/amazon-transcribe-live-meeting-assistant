@@ -91,6 +91,21 @@ GUIDANCE_CHECKS: Dict[str, str] = {
     "fact_check": "Fact checks",
     "lookup": "Lookups",
 }
+#: The checks a meeting without a playbook runs (docs/live-guidance.md): the gaps a
+#: meeting of any kind leaves -- actions without an owner or a date, questions left
+#: open, agenda topics not reached, risks raised in passing -- and time running out.
+#: ``clarify`` is left to the playbooks that name it, being the most open to reading
+#: an ordinary phrase as vague. Fact checks and lookups follow the deployment's own
+#: switches, as they always have. The web UI keeps a copy (playbook-model.js), which
+#: playbook-rules-parity.test.js holds to this one.
+DEFAULT_GUIDANCE_CHECKS: Tuple[str, ...] = (
+    "action_missing_owner",
+    "action_missing_due_date",
+    "ask_question",
+    "uncovered_topic",
+    "risk_probe",
+    "time_check",
+)
 #: The checks that research the deployment's sources; each also needs the
 #: deployment's own switch (Fact checks, Lookups) on.
 RESEARCH_CHECKS: Dict[str, str] = {"fact_check": "factChecksEnabled", "lookup": "lookupsEnabled"}
