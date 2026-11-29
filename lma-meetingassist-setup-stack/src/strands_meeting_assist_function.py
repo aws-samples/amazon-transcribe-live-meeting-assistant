@@ -2382,9 +2382,9 @@ def create_read_chat_attachment_tool(call_id: str, model_id: str, message_id: st
 
     Reads are capped per answer (meeting_attachments.MAX_READS_PER_ANSWER) and
     per meeting, across every answer and requester (Meeting Assistant > Chat
-    attachment reads per meeting), counted on the meeting
-    record in the meeting table (METERING_TABLE_NAME, the table this function's
-    role may count reads in). Without that table only the per-answer cap applies.
+    attachment reads per meeting), counted in the meeting table
+    (METERING_TABLE_NAME) under the meeting's own atr# partition, the only one this
+    function's role may update. Without that table only the per-answer cap applies.
     """
     from strands import tool
 
@@ -2420,8 +2420,8 @@ def create_read_chat_attachment_tool(call_id: str, model_id: str, message_id: st
             return refused, 'not found' if attachment is None else 'not read'
         if read_count[0] >= meeting_attachments.MAX_READS_PER_ANSWER:
             return {'status': 'success', 'content': [{'text': meeting_attachments.TOO_MANY_READS}]}, 'read limit'
-        # The meeting's own cap, across every answer, counted on the meeting
-        # record before the content is fetched and given back if it is not given.
+        # The meeting's own cap, across every answer, counted before the content
+        # is fetched and given back if it is not given.
         # A deployment of this stack without the meeting table has the per-answer
         # cap only.
         counted = None
@@ -2430,8 +2430,10 @@ def create_read_chat_attachment_tool(call_id: str, model_id: str, message_id: st
                 'meeting_assist', 'chatAttachmentReadsPerMeeting',
                 default=meeting_attachments.DEFAULT_READS_PER_MEETING,
             ))
+            days = call_metering.retention_days()
             counted = meeting_attachments.reserve_meeting_read(
-                dynamodb.meta.client, counter_table, call_id, cap
+                dynamodb.meta.client, counter_table, call_id, cap,
+                expires_after=int(time.time() + days * 86400) if days and days > 0 else None,
             )
             if counted is None:
                 text = meeting_attachments.meeting_reads_used_up(cap)
@@ -2488,7 +2490,11 @@ def create_read_chat_attachment_tool(call_id: str, model_id: str, message_id: st
         try:
             result, outcome = read(attachment_id)
         except Exception as e:
-            logger.error(f"Error reading a chat attachment of {call_id}: {type(e).__name__}")
+            # The error's type and code only: never the attachment or its link.
+            logger.error(
+                f"Error reading a chat attachment of {call_id}: {type(e).__name__} "
+                f"({meeting_attachments.error_code(e)})"
+            )
             result = {'status': 'error', 'content': [{'text': "The chat attachment could not be read just now."}]}
             outcome = 'error'
             success = False

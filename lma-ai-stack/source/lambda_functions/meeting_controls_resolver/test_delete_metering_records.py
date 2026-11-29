@@ -60,14 +60,29 @@ class FakeTable:
         self.deleted.append(Key)
 
 
+class MeteringTable(FakeTable):
+    """Pages the metering records; answers the read count's partition with its one item."""
+
+    def __init__(self, keys, counter, page=2):
+        super().__init__(keys, page)
+        self.counter = counter
+
+    def query(self, **kwargs):
+        if kwargs["ExpressionAttributeValues"][":pk"].startswith("atr#"):
+            self.queries.append(kwargs)
+            return {"Items": list(self.counter)}
+        return super().query(**kwargs)
+
+
 def test_every_metering_record_of_the_meeting_is_deleted(monkeypatch) -> None:
     keys = [{"PK": "mtr#m-1", "SK": f"Summary#t#{i}"} for i in range(5)]
-    table = FakeTable(keys)
+    counter = [{"PK": "atr#m-1", "SK": "chat-attachment-reads"}]
+    table = MeteringTable(keys, counter)
     monkeypatch.setattr(index, "ddbTable", table)
-    assert index.delete_metering_records("m-1") == 5
-    assert table.deleted == keys
-    assert {q["ExpressionAttributeValues"][":pk"] for q in table.queries} == {"mtr#m-1"}
-    assert len(table.queries) == 3
+    assert index.delete_metering_records("m-1") == 6
+    assert table.deleted == keys + counter
+    assert {q["ExpressionAttributeValues"][":pk"] for q in table.queries} == {"mtr#m-1", "atr#m-1"}
+    assert len(table.queries) == 4
 
 
 class PartitionTable(FakeTable):

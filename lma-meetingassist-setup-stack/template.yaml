@@ -528,7 +528,8 @@ Resources:
                         - "mtr#*"
           - !Ref AWS::NoValue
         # The per-meeting count of chat attachment reads (read_chat_attachment):
-        # UpdateItem of the meeting record's AttachmentReads attribute only.
+        # UpdateItem only, and only under the atr# partitions of the meeting
+        # table, which hold that count and nothing else.
         - !If
           - HasEventSourcingTable
           - PolicyName: ChatAttachmentReadsPolicy
@@ -541,12 +542,7 @@ Resources:
                   Condition:
                     ForAllValues:StringLike:
                       "dynamodb:LeadingKeys":
-                        - "c#*"
-                    ForAllValues:StringEquals:
-                      "dynamodb:Attributes":
-                        - "PK"
-                        - "SK"
-                        - "AttachmentReads"
+                        - "atr#*"
                     StringEqualsIfExists:
                       "dynamodb:ReturnValues":
                         - "NONE"

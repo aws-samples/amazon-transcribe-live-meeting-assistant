@@ -355,7 +355,7 @@ def test_the_assistant_reads_chat_attachments_up_to_the_meetings_cap(client: LMA
     """The meeting's count of chat attachment reads caps what the assistant reads.
 
     Stores a Markdown file with a codeword as a Virtual Participant does (no AI
-    title or summary), sets the meeting record's AttachmentReads to 200, the most
+    title or summary), sets the meeting's read count (atr#<CallId>) to 200, the most
     **Meeting Assistant › Chat attachment reads per meeting** can be, and asks
     the assistant for the codeword: the answer does not hold it and the count is
     unchanged. Then sets the count to 0 and asks again: the answer holds the
@@ -374,19 +374,19 @@ def test_the_assistant_reads_chat_attachments_up_to_the_meetings_cap(client: LMA
     )
     probe = ChatProbe.for_stack(client.stack_name, region=client.region)
     ddb = probe.session.client("dynamodb")
-    key = {"PK": {"S": f"c#{probe.call_id}"}, "SK": {"S": f"c#{probe.call_id}"}}
+    key = {"PK": {"S": f"atr#{probe.call_id}"}, "SK": {"S": "chat-attachment-reads"}}
 
     def set_reads(count: int) -> None:
         ddb.update_item(
             TableName=probe.table,
             Key=key,
-            UpdateExpression="SET AttachmentReads = :n",
+            UpdateExpression="SET Reads = :n",
             ExpressionAttributeValues={":n": {"N": str(count)}},
         )
 
     def reads() -> int:
         item = ddb.get_item(TableName=probe.table, Key=key, ConsistentRead=True).get("Item") or {}
-        return int(item.get("AttachmentReads", {}).get("N", "0"))
+        return int(item.get("Reads", {}).get("N", "0"))
 
     try:
         probe.send_start()
@@ -414,10 +414,11 @@ def test_the_assistant_reads_chat_attachments_up_to_the_meetings_cap(client: LMA
             "and the assistant's log for 'Read chat attachment tool'"
         )
         assert reads() >= 1, (
-            "the read was not counted on the meeting record; check the meeting assistant role's "
+            "the read was not counted in the meeting's read count; check the meeting assistant role's "
             "ChatAttachmentReadsPolicy and its log for 'Read chat attachment tool'"
         )
     finally:
+        ddb.delete_item(TableName=probe.table, Key=key)
         probe.cleanup()
 
 

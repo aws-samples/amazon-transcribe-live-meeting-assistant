@@ -25,6 +25,7 @@ import importlib.util
 import io
 import os
 import sys
+import time
 import types
 import urllib.error
 from pathlib import Path
@@ -417,27 +418,30 @@ class ConditionalCheckFailed(Exception):
     pass
 
 
-class FakeMeetingTable:
-    """The meeting record's AttachmentReads, updated as DynamoDB would update it."""
+class FakeCounterTable:
+    """The meeting's read count, updated as DynamoDB would update it."""
 
-    def __init__(self, meetings=("m-1",)):
-        self.reads: Dict[str, int] = {f"c#{m}": 0 for m in meetings}
-        self.present = set(self.reads)
+    def __init__(self):
+        self.reads: Dict[str, int] = {}
+        self.items: Dict[str, Dict[str, Any]] = {}
         self.calls: List[Dict[str, Any]] = []
         self.exceptions = types.SimpleNamespace(ConditionalCheckFailedException=ConditionalCheckFailed)
 
     def update_item(self, **kwargs):
         self.calls.append(kwargs)
         pk = kwargs["Key"]["PK"]["S"]
-        assert kwargs["Key"]["SK"]["S"] == pk
-        assert kwargs["ExpressionAttributeNames"]["#reads"] == "AttachmentReads"
+        assert kwargs["Key"]["SK"]["S"] == "chat-attachment-reads"
+        assert kwargs["ExpressionAttributeNames"]["#reads"] == "Reads"
         values = kwargs["ExpressionAttributeValues"]
         if ":one" in values:
-            cap = int(values[":cap"]["N"])
-            if pk not in self.present or self.reads[pk] >= cap:
+            if self.reads.get(pk, 0) >= int(values[":cap"]["N"]):
                 raise ConditionalCheckFailed()
-            self.reads[pk] += 1
-            return {"Attributes": {"AttachmentReads": {"N": str(self.reads[pk])}}}
+            self.reads[pk] = self.reads.get(pk, 0) + 1
+            item = self.items.setdefault(pk, {})
+            item["CallId"] = values[":call"]["S"]
+            if ":ttl" in values:
+                item.setdefault("ExpiresAfter", int(values[":ttl"]["N"]))
+            return {"Attributes": {"Reads": {"N": str(self.reads[pk])}}}
         if self.reads.get(pk, 0) <= 0:
             raise ConditionalCheckFailed()
         self.reads[pk] -= 1
@@ -446,10 +450,11 @@ class FakeMeetingTable:
 
 @pytest.fixture
 def capped(tool, monkeypatch):
-    table = FakeMeetingTable()
+    table = FakeCounterTable()
     cap = {"value": 3}
     monkeypatch.setenv("METERING_TABLE_NAME", "meetings")
     monkeypatch.setattr(handler_module.dynamodb.meta, "client", table, raising=False)
+    monkeypatch.setattr(handler_module.call_metering, "retention_days", lambda: 90.0)
     original = handler_module.read_setting
 
     def read_setting(section, name, default=None, **kwargs):
@@ -471,9 +476,16 @@ def test_reads_are_capped_per_meeting_across_answers(capped):
         given += [texts(read("0000065000-ab")) for _ in range(2)]
     used_up = meeting_attachments.meeting_reads_used_up(3)
     assert given.count(used_up) == 3
-    assert capped.table.reads["c#m-1"] == 3
+    assert capped.table.reads["atr#m-1"] == 3
     assert len(capped.downloads) == 3
     assert "the most the configuration allows" in used_up
+
+
+def test_each_meeting_has_a_count_of_its_own(capped):
+    for call_id in ("m-1", "m-2"):
+        read, _ = capped([attachment(call_id=call_id)], call_id=call_id)
+        read("0000065000-ab")
+    assert capped.table.reads == {"atr#m-1": 1, "atr#m-2": 1}
 
 
 def test_a_read_that_gives_no_content_is_given_back_to_the_meeting(capped):
@@ -481,7 +493,7 @@ def test_a_read_that_gives_no_content_is_given_back_to_the_meeting(capped):
     read, _ = capped([attachment()])
     for _ in range(4):
         read("0000065000-ab")
-    assert capped.table.reads["c#m-1"] == 0
+    assert capped.table.reads["atr#m-1"] == 0
 
 
 def test_a_cap_of_zero_reads_nothing(capped):
@@ -491,22 +503,66 @@ def test_a_cap_of_zero_reads_nothing(capped):
     assert capped.downloads == [] and capped.table.calls == []
 
 
-def test_a_meeting_without_a_record_reads_nothing(capped):
-    read, _ = capped([attachment(call_id="m-9")], call_id="m-9")
-    assert texts(read("0000065000-ab")) == meeting_attachments.meeting_reads_used_up(3)
-    assert capped.downloads == []
+def test_the_count_expires_with_the_meeting_record(capped):
+    before = int(time.time())
+    read, _ = capped([attachment()])
+    read("0000065000-ab")
+    expires = capped.table.items["atr#m-1"]["ExpiresAfter"]
+    assert before + 90 * 86400 <= expires <= int(time.time()) + 90 * 86400
+    assert capped.table.items["atr#m-1"]["CallId"] == "m-1"
 
 
-def test_the_count_is_one_conditional_add_on_the_meeting_record(capped):
+#: The partition the role's ChatAttachmentReadsPolicy allows (LeadingKeys), and
+#: the ReturnValues it allows.
+POLICY_PARTITION_PREFIX = "atr#"
+POLICY_RETURN_VALUES = {"NONE", "UPDATED_NEW"}
+
+
+def test_every_count_update_is_one_the_role_may_make(capped):
+    capped.bodies["body"] = meeting_attachments.ContentGone(404)  # a reserve and a release
+    read, _ = capped([attachment()])
+    read("0000065000-ab")
+    assert len(capped.table.calls) == 2
+    for call in capped.table.calls:
+        assert call["TableName"] == "meetings"
+        assert call["Key"]["PK"]["S"].startswith(POLICY_PARTITION_PREFIX)
+        assert call["ReturnValues"] in POLICY_RETURN_VALUES
+        assert set(call) <= {
+            "TableName",
+            "Key",
+            "UpdateExpression",
+            "ConditionExpression",
+            "ExpressionAttributeNames",
+            "ExpressionAttributeValues",
+            "ReturnValues",
+        }
+
+
+def test_the_count_is_one_conditional_add(capped):
     read, _ = capped([attachment()])
     read("0000065000-ab")
     [call] = capped.table.calls
-    assert call["TableName"] == "meetings"
-    assert call["Key"] == {"PK": {"S": "c#m-1"}, "SK": {"S": "c#m-1"}}
-    assert call["UpdateExpression"] == "ADD #reads :one"
-    assert "#reads < :cap" in call["ConditionExpression"]
-    assert "attribute_exists(#pk)" in call["ConditionExpression"]
+    assert call["Key"] == {"PK": {"S": "atr#m-1"}, "SK": {"S": "chat-attachment-reads"}}
+    assert call["UpdateExpression"].startswith("ADD #reads :one")
+    assert call["ConditionExpression"] == "attribute_not_exists(#reads) OR #reads < :cap"
     assert call["ReturnValues"] == "UPDATED_NEW"
+
+
+def test_a_count_that_cannot_be_written_is_logged_by_its_code(capped, caplog):
+    class Denied(Exception):
+        response = {"Error": {"Code": "AccessDeniedException", "Message": "not shown"}}
+
+    def refuse(**_kwargs):
+        raise Denied()
+
+    capped.table.update_item = refuse
+    read, _ = capped([attachment()])
+    with caplog.at_level("ERROR"):
+        result = read("0000065000-ab")
+    assert result["status"] == "error"
+    assert "AccessDeniedException" in caplog.text
+    assert "not shown" not in caplog.text
+    assert capped.downloads == []
 
 
 @pytest.mark.parametrize(
@@ -566,12 +622,13 @@ def _template_policies() -> Dict[str, Any]:
     return policies
 
 
-def test_the_role_may_count_reads_on_the_meeting_record_only():
+def test_the_role_may_update_the_read_counts_only():
     [statement] = _template_policies()["ChatAttachmentReadsPolicy"]["Statement"]
     assert statement["Action"] == "dynamodb:UpdateItem"
     assert "${EventSourcingTableName}" in statement["Resource"]["Sub"]
     condition = statement["Condition"]
-    assert condition["ForAllValues:StringLike"] == {"dynamodb:LeadingKeys": ["c#*"]}
-    assert condition["ForAllValues:StringEquals"] == {"dynamodb:Attributes": ["PK", "SK", "AttachmentReads"]}
-    assert condition["StringEqualsIfExists"] == {"dynamodb:ReturnValues": ["NONE", "UPDATED_NEW"]}
-    assert meeting_attachments.READS_ATTRIBUTE == "AttachmentReads"
+    assert condition == {
+        "ForAllValues:StringLike": {"dynamodb:LeadingKeys": [POLICY_PARTITION_PREFIX + "*"]},
+        "StringEqualsIfExists": {"dynamodb:ReturnValues": sorted(POLICY_RETURN_VALUES)},
+    }
+    assert meeting_attachments.COUNTER_PK_PREFIX == POLICY_PARTITION_PREFIX
