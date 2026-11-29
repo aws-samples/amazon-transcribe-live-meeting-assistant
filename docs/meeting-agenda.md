@@ -79,8 +79,13 @@ closes, headed **Agenda** with the number of items, and holds the same numbered
 list with the same **Edit** and **Derive agenda** controls as the Summary tab's
 panel; a change made in either place shows in both.
 
-- **While the meeting is live** the section is open, so the items are in view
-  beside the transcript as it arrives.
+- **While the meeting is live** the agenda is folded, with the checklist, into
+  one line above the transcript, so the newest transcript lines stay in view on
+  a laptop: *Agenda · 4 items · 1. Sprint goal*, or *2 of 4 covered · Next:
+  Risks* when the summary's coverage (below) pairs a line with each item.
+  Clicking it opens the section in full in its place; folding the section puts
+  the line back. Whether you keep it open is remembered for you in this
+  browser.
 - **After the meeting** it is closed, and opens with a click. Opening or
   closing it yourself holds for as long as the page stays on that meeting,
   including when the meeting ends; choosing **Edit** opens it.
@@ -101,8 +106,8 @@ panel; a change made in either place shows in both.
   Assist panel asks the assistant how the meeting is going against the agenda
   while it runs; see [Asking the assistant about the agenda](#asking-the-assistant-about-the-agenda).
 - **A meeting without an agenda** shows, while it is live and to those who can
-  change it, the one line **Agenda: None** with **Derive agenda** and **Add
-  agenda**. After the meeting, or for a viewer who cannot change it, the
+  change it, **Agenda · None · Add an agenda** in that line, which opens the
+  section with **Derive agenda** and **Add agenda**. After the meeting, or for a viewer who cannot change it, the
   Transcript tab shows nothing for it; the Summary tab still has the line.
 
 ## Deriving an agenda from the transcript

@@ -14,8 +14,10 @@
  * panel: Escape, a click elsewhere or moving the focus away closes it, and
  * Escape and the popover's own actions put the focus back on its part. The
  * cost leads to its estimate on the Details tab (`onSelect`). Which part is
- * open is the page's (`openId`, `onOpenChange`), so the page can open one
- * again, for example to show what a change made from it did.
+ * open is the page's (`openId`, `onOpenChange`). What a change made from a
+ * popover did (a playbook applied) is said in a line under the parts
+ * (`notice`), which fades, rather than in a popover over the guidance; the
+ * page clears it and puts the focus back on the part (`focusRequest`).
  */
 import React, { useEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
@@ -120,10 +122,42 @@ StatusPopover.propTypes = {
   children: PropTypes.node,
 };
 
-const LiveStatusLine = ({ parts, onSelect, openId = null, onOpenChange = () => undefined, renderControl = null }) => {
+const LiveStatusLine = ({
+  parts,
+  onSelect,
+  openId = null,
+  onOpenChange = () => undefined,
+  renderControl = null,
+  notice = null,
+  focusRequest = null,
+}) => {
   const lineRef = useRef(null);
   const triggers = useRef({});
   const open = parts.find((part) => part.id === openId && part.control && renderControl) || null;
+
+  // The page puts the focus back on a part, after a dialog opened from its popover closes.
+  useEffect(() => {
+    if (focusRequest?.id) triggers.current[focusRequest.id]?.focus();
+  }, [focusRequest]);
+
+  // Escape closes the popover wherever the focus is in it, and also when the
+  // control that had it was disabled while it saved (a switch being turned),
+  // which leaves the focus on the page's body rather than in the line.
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDocumentKeyDown = (event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const focused = document.activeElement;
+      if (focused && focused !== document.body && !lineRef.current?.contains(focused)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const trigger = triggers.current[open.id];
+      onOpenChange(null);
+      trigger?.focus();
+    };
+    document.addEventListener('keydown', onDocumentKeyDown, true);
+    return () => document.removeEventListener('keydown', onDocumentKeyDown, true);
+  }, [open, onOpenChange]);
 
   const close = ({ returnFocus = false } = {}) => {
     const trigger = open ? triggers.current[open.id] : null;
@@ -202,6 +236,15 @@ const LiveStatusLine = ({ parts, onSelect, openId = null, onOpenChange = () => u
           {renderControl(open.id, { close })}
         </StatusPopover>
       )}
+      {notice?.text && (
+        <div
+          className={`live-status-notice live-status-notice-${notice.type || 'success'}`}
+          role="status"
+          data-testid="live-status-notice"
+        >
+          {notice.text}
+        </div>
+      )}
     </div>
   );
 };
@@ -221,6 +264,10 @@ LiveStatusLine.propTypes = {
   openId: PropTypes.string,
   onOpenChange: PropTypes.func,
   renderControl: PropTypes.func,
+  /** A line under the parts saying what a change made from a popover did: `{ type, text }`. */
+  notice: PropTypes.shape({ type: PropTypes.string, text: PropTypes.string }),
+  /** `{ id, at }`: puts the focus on that part, each time it changes. */
+  focusRequest: PropTypes.shape({ id: PropTypes.string, at: PropTypes.number }),
 };
 
 export default LiveStatusLine;

@@ -256,12 +256,20 @@ const ChecklistPanel = ({
   readOnly,
   collapsible = false,
   defaultExpanded = false,
+  // Open or closed as the page says, as AgendaPanel's.
+  expanded: expandedProp = undefined,
+  onExpandedChange = undefined,
 }) => {
   const items = Array.isArray(item.checklist) ? item.checklist.filter(Boolean) : [];
   const canEdit = Boolean(onSaveList && onUpdateItem) && !readOnly;
   const [expandedChoice, setExpandedChoice] = useState(null);
   useEffect(() => setExpandedChoice(null), [item.callId]);
-  const expanded = expandedChoice ?? defaultExpanded;
+  const controlled = typeof expandedProp === 'boolean';
+  const expanded = controlled ? expandedProp : expandedChoice ?? defaultExpanded;
+  const setExpanded = (open) => {
+    if (controlled) onExpandedChange?.(open);
+    else setExpandedChoice(open);
+  };
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState([]);
   const [reset, setReset] = useState(false);
@@ -287,7 +295,7 @@ const ChecklistPanel = ({
     setReset(false);
     setError('');
     setEditing(true);
-    setExpandedChoice(true);
+    setExpanded(true);
   };
 
   const problem = editing ? checklistProblem(draft) : null;
@@ -347,7 +355,7 @@ const ChecklistPanel = ({
           headerDescription={summary || undefined}
           headerActions={actions}
           expanded={expanded}
-          onChange={({ detail }) => setExpandedChoice(detail.expanded)}
+          onChange={({ detail }) => setExpanded(detail.expanded)}
         >
           {body}
         </ExpandableSection>

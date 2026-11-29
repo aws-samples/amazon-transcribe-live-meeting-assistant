@@ -88,29 +88,33 @@ const COST_SHAPE = PropTypes.shape({
 export const CostChip = ({ cost }) => {
   const text = costSummaryText(cost, { short: true });
   return (
-    <Box variant="span" fontSize="body-s">
-      <Box variant="span" color="text-body-secondary" fontSize="body-s">
-        {'Est. cost '}
+    // Its room is kept from the first render (meeting-header-slot-cost), so the
+    // first figure does not move the line or wrap it onto another.
+    <span className="meeting-header-slot meeting-header-slot-cost">
+      <Box variant="span" fontSize="body-s">
+        <Box variant="span" color="text-body-secondary" fontSize="body-s">
+          {'Est. cost '}
+        </Box>
+        <Popover
+          header="Estimated cost"
+          size="large"
+          position="bottom"
+          triggerType="text"
+          content={
+            <SpaceBetween size="s">
+              <Box float="right">
+                <Button iconName="refresh" variant="inline-link" loading={cost.loading} onClick={cost.refresh}>
+                  Refresh
+                </Button>
+              </Box>
+              <CallCostBreakdown estimate={cost.estimate} error={cost.error} compact />
+            </SpaceBetween>
+          }
+        >
+          <span data-testid="meeting-cost-chip">{text}</span>
+        </Popover>
       </Box>
-      <Popover
-        header="Estimated cost"
-        size="large"
-        position="bottom"
-        triggerType="text"
-        content={
-          <SpaceBetween size="s">
-            <Box float="right">
-              <Button iconName="refresh" variant="inline-link" loading={cost.loading} onClick={cost.refresh}>
-                Refresh
-              </Button>
-            </Box>
-            <CallCostBreakdown estimate={cost.estimate} error={cost.error} compact />
-          </SpaceBetween>
-        }
-      >
-        <span data-testid="meeting-cost-chip">{text}</span>
-      </Popover>
-    </Box>
+    </span>
   );
 };
 
@@ -245,31 +249,38 @@ const MeetingHeader = ({
               <span>{item.owner}</span>
             </Meta>
           )}
+          {!consentInfo.known && consentState?.loading && (
+            // The consent setting's room while it is read, so its arrival does
+            // not push the cost onto a line of its own.
+            <span className="meeting-header-slot meeting-header-slot-consent" aria-hidden="true" />
+          )}
           {consentInfo.known && (
             // The consent setting that applied, and where the meeting stands
             // with it; it opens the consent record on the Details tab.
-            <Box variant="span" fontSize="body-s" data-testid="meeting-consent-indicator">
-              {consentInfo.enforced && (
-                <Box variant="span" color="text-body-secondary" fontSize="body-s">
-                  {'Consent '}
-                </Box>
-              )}
-              {onShowConsent ? (
-                <Button
-                  variant="inline-link"
-                  onClick={onShowConsent}
-                  ariaLabel={
-                    consentInfo.enforced
-                      ? `Consent: ${consentInfo.text}. Show the consent record`
-                      : 'Consent enforcement off. Show the consent setting'
-                  }
-                >
-                  {consentInfo.text}
-                </Button>
-              ) : (
-                consentInfo.text
-              )}
-            </Box>
+            <span className="meeting-header-slot meeting-header-slot-consent">
+              <Box variant="span" fontSize="body-s" data-testid="meeting-consent-indicator">
+                {consentInfo.enforced && (
+                  <Box variant="span" color="text-body-secondary" fontSize="body-s">
+                    {'Consent '}
+                  </Box>
+                )}
+                {onShowConsent ? (
+                  <Button
+                    variant="inline-link"
+                    onClick={onShowConsent}
+                    ariaLabel={
+                      consentInfo.enforced
+                        ? `Consent: ${consentInfo.text}. Show the consent record`
+                        : 'Consent enforcement off. Show the consent setting'
+                    }
+                  >
+                    {consentInfo.text}
+                  </Button>
+                ) : (
+                  consentInfo.text
+                )}
+              </Box>
+            </span>
           )}
           {!participantMode && <CostChip cost={cost} />}
         </SpaceBetween>

@@ -15,7 +15,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from 'vitest';
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import createWrapper from '@cloudscape-design/components/test-utils/dom';
 
@@ -95,7 +95,14 @@ vi.mock('../common/recording-links', async (importOriginal) => ({
 }));
 
 // eslint-disable-next-line import/first
-import { CallPanel, STICKY_TABS_CLASS, stickyTabRow, tabRowBottom } from './CallPanel';
+import {
+  CallPanel,
+  fillWindowHeight,
+  MIN_TRANSCRIPT_HEIGHT_PX,
+  STICKY_TABS_CLASS,
+  stickyTabRow,
+  tabRowBottom,
+} from './CallPanel';
 // eslint-disable-next-line import/first
 import { DONE_STATUS, IN_PROGRESS_STATUS } from '../common/get-recording-status';
 // eslint-disable-next-line import/first
@@ -239,7 +246,35 @@ beforeEach(() => {
   consentState.value = { consent: null };
   // Which summary sections a viewer opened is remembered between visits.
   window.localStorage.removeItem('lma-summary-sections');
+  // Which of the agenda and the checklist are open in full on a live meeting's Transcript tab.
+  Object.keys(window.localStorage)
+    .filter((key) => key.startsWith('lma-live-preparation-open'))
+    .forEach((key) => window.localStorage.removeItem(key));
 });
+
+// The transcript's speaker filter, one multiselect beside the search.
+const speakerSelect = () => createWrapper(screen.getByTestId('transcript-toolbar')).findMultiselect();
+const chooseSpeaker = (name) => {
+  const select = speakerSelect();
+  select.openDropdown();
+  select.selectOptionByValue(name, { expandToViewport: true });
+};
+const speakerOptionLabels = () => {
+  const select = speakerSelect();
+  select.openDropdown();
+  const labels = select
+    .findDropdown({ expandToViewport: true })
+    .findOptions()
+    .map((option) => option.findLabel().getElement().textContent);
+  select.closeDropdown();
+  return labels;
+};
+// The names row under the toolbar, where the speakers are named in place: opened with Names.
+const openSpeakerNames = () => {
+  const button = screen.queryByRole('button', { name: 'Speaker names' });
+  if (button && button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button);
+  return screen.queryByRole('group', { name: 'Speaker names' });
+};
 
 describe('the meeting header', () => {
   it('titles the meeting by its name, keeping the full Meeting ID in reach', () => {
@@ -504,18 +539,14 @@ describe('a message typed in the meeting chat', () => {
       .filter((b) => b.getAttribute('aria-pressed') === 'true')
       .map((b) => b.textContent);
 
-  it('offers no chat sender as a speaker, and a view control beside the chips that starts on speech and chat', () => {
+  it('offers no chat sender as a speaker, and a view control after the speaker filter, on speech and chat', () => {
     renderPage({ transcript: WITH_CHAT });
     const filter = screen.getByRole('group', { name: 'Show speakers' });
-    expect(within(filter).queryByRole('button', { name: 'Bo Chen' })).toBeNull();
+    // One multiselect for the speakers, with every speaker shown until some are chosen.
+    expect(speakerSelect().findTrigger().getElement().textContent).toBe('All speakers');
+    expect(speakerOptionLabels()).toEqual(['Sarah Lee', 'Bob Chen']);
     // The view control is the filter's last part. (Cloudscape also renders a
     // Select for narrow screens beside it, which CSS hides at other widths.)
-    expect(
-      within(filter)
-        .getAllByRole('button')
-        .filter((b) => !b.closest('.transcript-chat-filter'))
-        .map((b) => b.textContent),
-    ).toEqual(['All', 'Sarah Lee', 'Bob Chen']);
     expect(filter.querySelector('.transcript-chat-filter').contains(viewControl())).toBe(true);
     expect(
       within(viewControl())
@@ -574,15 +605,12 @@ describe('a message typed in the meeting chat', () => {
 
   it('shows the chat in chat only whichever speakers were chosen, and keeps the choice for speech and chat', () => {
     renderPage({ transcript: WITH_CHAT });
-    const filter = screen.getByRole('group', { name: 'Show speakers' });
-    fireEvent.click(within(filter).getByRole('button', { name: 'Bob Chen' }));
+    chooseSpeaker('Bob Chen');
     chooseView('Chat only');
     expect(labels()).toHaveLength(3);
     expect(rows()).toHaveLength(3);
-    // The chips name the speakers but do not filter while no spoken line is shown.
-    expect(within(filter).queryByRole('button', { name: 'All speakers' })).toBeNull();
-    expect(within(filter).queryByRole('button', { name: 'Bob Chen' })).toBeNull();
-    expect(within(filter).getByText('Bob Chen')).toBeTruthy();
+    // Nothing to filter while no spoken line is shown.
+    expect(createWrapper(screen.getByTestId('transcript-toolbar')).findMultiselect()).toBeNull();
     chooseView('Speech and chat');
     expect(screen.queryByText('Welcome to the budget review.')).toBeNull();
     expect(screen.getByText('Thanks, Sarah.')).toBeTruthy();
@@ -591,8 +619,7 @@ describe('a message typed in the meeting chat', () => {
 
   it("keeps the chat beside a chosen speaker's lines, not the speaker's chat alone", () => {
     renderPage({ transcript: WITH_CHAT });
-    const filter = screen.getByRole('group', { name: 'Show speakers' });
-    fireEvent.click(within(filter).getByRole('button', { name: 'Bob Chen' }));
+    chooseSpeaker('Bob Chen');
     expect(screen.queryByText('Welcome to the budget review.')).toBeNull();
     expect(screen.getByText('Thanks, Sarah.')).toBeTruthy();
     expect(labels()).toHaveLength(3);
@@ -609,8 +636,7 @@ describe('a message typed in the meeting chat', () => {
         },
       },
     });
-    const filter = screen.getByRole('group', { name: 'Show speakers' });
-    expect(within(filter).queryByRole('button', { name: 'All speakers' })).toBeNull();
+    expect(createWrapper(screen.getByTestId('transcript-toolbar')).findMultiselect()).toBeNull();
     chooseView('Speech only');
     expect(screen.getByText('No lines to show with the chat hidden.')).toBeTruthy();
   });
@@ -995,11 +1021,10 @@ describe('the player kept in step with the transcript', () => {
 
   it('shows only the speakers chosen', async () => {
     await openRecording();
-    const filter = screen.getByRole('group', { name: 'Show speakers' });
-    fireEvent.click(within(filter).getByRole('button', { name: 'Bob Chen' }));
+    chooseSpeaker('Bob Chen');
     expect(screen.queryByText('Welcome to the budget review.')).toBeNull();
     expect(screen.getByText('Thanks, Sarah.')).toBeTruthy();
-    fireEvent.click(within(filter).getByRole('button', { name: 'All speakers' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All speakers' }));
     expect(screen.getByText('Welcome to the budget review.')).toBeTruthy();
   });
 
@@ -1501,8 +1526,8 @@ describe('naming a speaker from the Transcript tab', () => {
     const sendUpdateSpeakerIdentities = vi.fn().mockResolvedValue(true);
     callsContext.value = { calls: [], sendUpdateSpeakerIdentities };
     renderPage({ transcript: LINES });
-    const filter = screen.getByRole('group', { name: 'Show speakers' });
-    fireEvent.click(within(filter).getByRole('button', { name: 'Name or combine Bob Chen' }));
+    const names = openSpeakerNames();
+    fireEvent.click(within(names).getByRole('button', { name: 'Name or combine Bob Chen' }));
     const dialog = screen.getByRole('dialog', { name: 'Speaker: Bob Chen' });
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Robert Chen' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
@@ -1513,6 +1538,20 @@ describe('naming a speaker from the Transcript tab', () => {
       name: 'Robert Chen',
       source: 'manual',
     });
+  });
+
+  it('names the speakers in place on request, from Names beside the speaker filter', () => {
+    callsContext.value = { calls: [], sendUpdateSpeakerIdentities: vi.fn() };
+    renderPage({ transcript: LINES });
+    const names = screen.getByRole('button', { name: 'Speaker names' });
+    expect(names.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('group', { name: 'Speaker names' })).toBeNull();
+    fireEvent.click(names);
+    expect(names.getAttribute('aria-expanded')).toBe('true');
+    const row = screen.getByRole('group', { name: 'Speaker names' });
+    expect(within(row).getByRole('button', { name: 'Name or combine Bob Chen' })).toBeTruthy();
+    fireEvent.click(names);
+    expect(screen.queryByRole('group', { name: 'Speaker names' })).toBeNull();
   });
 
   it('offers no speaker modal to a user who may not name speakers', () => {
@@ -1547,7 +1586,10 @@ describe('naming a speaker from the Transcript tab', () => {
         />
       </MemoryRouter>
     );
-    const groupOf = (base) => screen.getByRole('group', { name: `Voices under ${base}` });
+    const groupOf = (base) => {
+      openSpeakerNames();
+      return screen.getByRole('group', { name: `Voices under ${base}` });
+    };
     const transcriptText = () => screen.getByTestId('transcript-scroll').textContent;
     const modeToggle = (base) => within(groupOf(base)).getByRole('button', { name: `Show ${base} as several people` });
     // The speakers named in the page header, each a button opening the Speakers panel.
@@ -1721,7 +1763,10 @@ describe('naming a speaker from the Transcript tab', () => {
         },
       },
     };
-    const groupOf = (base) => screen.getByRole('group', { name: `Voices under ${base}` });
+    const groupOf = (base) => {
+      openSpeakerNames();
+      return screen.getByRole('group', { name: `Voices under ${base}` });
+    };
     const modeToggle = (base) => within(groupOf(base)).getByRole('button', { name: `Show ${base} as several people` });
 
     it("offers the meeting's owner the one-person / several-people toggle for each attendee", () => {
@@ -1732,7 +1777,7 @@ describe('naming a speaker from the Transcript tab', () => {
         expect(modeToggle(name).getAttribute('aria-pressed')).toBe('false');
       });
       // Bob's labelled and unlabelled lines are one chip, and no line shows a label.
-      expect(within(groupOf('Bob Strahan')).getAllByRole('button', { name: 'Bob Strahan' })).toHaveLength(1);
+      expect(within(groupOf('Bob Strahan')).getAllByText('Bob Strahan')).toHaveLength(1);
       expect(screen.getByTestId('transcript-scroll').textContent).not.toContain('spk_');
     });
 
@@ -1837,23 +1882,52 @@ describe('the agenda on the Transcript tab', () => {
   const agendaToggle = () =>
     within(transcriptPanel()).getByTestId('agenda-collapsible').querySelector('[aria-expanded]');
 
-  it('is open, with its items, beside the transcript of a live meeting', () => {
+  const stripPart = (id) =>
+    within(transcriptPanel()).getByTestId('live-preparation-strip').querySelector(`[data-part="${id}"]`);
+
+  it('is one part of a one-line strip beside the transcript of a live meeting, with its first item', () => {
     renderPage({ item: { ...LIVE, ...AGENDA } });
     expect(selectedTab().textContent).toBe('Transcript');
+    expect(within(transcriptPanel()).queryByTestId('agenda-collapsible')).toBeNull();
+    const part = stripPart('agenda');
+    expect(part.textContent).toBe('▶Agenda3 items· 1. Introductions');
+    expect(part.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('opens in full from the strip, folds back into it, and is remembered open for the user', () => {
+    renderPage({ item: { ...LIVE, ...AGENDA } });
+    fireEvent.click(stripPart('agenda'));
     expect(agendaToggle().getAttribute('aria-expanded')).toBe('true');
     const items = [...within(transcriptPanel()).getByTestId('agenda-collapsible').querySelectorAll('ol li')];
     expect(items.map((li) => li.textContent)).toEqual(['Introductions', 'Budget', 'Hiring']);
+    expect(JSON.parse(window.localStorage.getItem('lma-live-preparation-open:alice'))).toEqual({ agenda: true });
+    cleanup();
+    renderPage({ item: { ...LIVE, ...AGENDA } });
+    expect(agendaToggle().getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(agendaToggle());
+    expect(within(transcriptPanel()).queryByTestId('agenda-collapsible')).toBeNull();
+    expect(stripPart('agenda')).toBeTruthy();
+  });
+
+  it('says how far the meeting got and what is next, when the coverage pairs a line with each item', () => {
+    const coverage = '- Introductions: Covered\n- Budget: Partly covered\n- Hiring: Not covered';
+    renderPage({ item: { ...LIVE, ...AGENDA, callSummaryText: JSON.stringify({ 'AGENDA COVERAGE': coverage }) } });
+    const part = stripPart('agenda');
+    expect(part.querySelector('.live-prep-progress').textContent).toBe('1 of 3 covered');
+    expect(part.querySelector('.live-prep-next').textContent).toBe('· Next: Budget');
   });
 
   it('is still there, closed, once the meeting has ended', () => {
     renderPage({ item: { ...ITEM, ...AGENDA } });
     expect(agendaToggle().getAttribute('aria-expanded')).toBe('false');
+    expect(within(transcriptPanel()).queryByTestId('live-preparation-strip')).toBeNull();
   });
 
   it('offers Add agenda during a live meeting that has none, to a viewer who can change it', () => {
     callsContext.value = { calls: [], sendUpdateCallAgenda: vi.fn() };
     renderPage({ item: LIVE });
-    expect(within(transcriptPanel()).getByTestId('agenda-compact')).toBeTruthy();
+    expect(stripPart('agenda').textContent).toBe('▶AgendaNone· Add an agenda');
+    fireEvent.click(stripPart('agenda'));
     expect(within(transcriptPanel()).getByRole('button', { name: /Add agenda/ })).toBeTruthy();
   });
 
@@ -1955,6 +2029,18 @@ describe('the meeting preparation', () => {
     renderPage({ item: ITEM, url: '/calls/m?tab=live' });
     fireEvent.click(within(screen.getByTestId('live-guidance-panel')).getByRole('button', { name: 'Digest so far' }));
     await waitFor(() => expect(digest).toHaveBeenCalledWith(ITEM.callId));
+  });
+
+  it("folds a live meeting's checklist into the strip with its progress and next item, opened from there", () => {
+    callsContext.value = { calls: [], sendUpdateMeetingPreparation: vi.fn() };
+    renderPage({ item: { ...ITEM, ...PREPARED, recordingStatusLabel: IN_PROGRESS_STATUS } });
+    expect(screen.queryByTestId('checklist-collapsible')).toBeNull();
+    const part = screen.getByTestId('live-preparation-strip').querySelector('[data-part="checklist"]');
+    expect(part.querySelector('.live-prep-progress').textContent).toMatch(/^\d+ of \d+ covered$/);
+    fireEvent.click(part);
+    const toggle = screen.getByTestId('checklist-collapsible').querySelector('[aria-expanded]');
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.queryByTestId('live-preparation-strip')?.querySelector('[data-part="checklist"]') ?? null).toBeNull();
   });
 
   it('shows the checklist on the Transcript tab, with evidence that opens the transcript there', () => {
@@ -2438,6 +2524,23 @@ describe('the Live tab', () => {
     expect(selectedTab().textContent).toBe('Transcript');
   });
 
+  it("names a Participant's panel Assistant, as its header button is", () => {
+    render(
+      <MemoryRouter initialEntries={['/calls/m']}>
+        <CallPanel
+          item={LIVE}
+          callTranscriptPerCallId={TRANSCRIPT}
+          setToolsOpen={vi.fn()}
+          getCallDetailsFromCallIds={vi.fn()}
+          participantMode
+          participantMeeting={{ consent: null, participantNames: [], signRecording: vi.fn() }}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('button', { name: 'Assistant' })).toBeTruthy();
+    expect(screen.getByTestId('live-panel').getAttribute('aria-label')).toBe('Assistant');
+  });
+
   it("turns the whiteboards' assistant on from the status line, and the Live tab's switch follows", async () => {
     responses.whiteboards = [];
     responses.whiteboardsEnabled = false;
@@ -2490,5 +2593,26 @@ describe('the row of tabs while the Live panel lies over them', () => {
     expect(tabRowBottom(list, row, 48)).toBe(-282);
     // Not sticky: the list's own bottom.
     expect(tabRowBottom(list, null, 0)).toBe(104);
+  });
+});
+
+describe("the transcript's height", () => {
+  it('reaches from where the transcript starts on the page to the foot of the window', () => {
+    expect(fillWindowHeight(400, 800)).toBe(384);
+    expect(fillWindowHeight(500.4, 1080)).toBe(564);
+  });
+
+  it('is never less than its least height, however low the transcript starts', () => {
+    expect(fillWindowHeight(700, 768)).toBe(MIN_TRANSCRIPT_HEIGHT_PX);
+  });
+});
+
+describe("the header's line of attributes", () => {
+  it('keeps room for the consent setting while it is read, and for the cost from the first render', () => {
+    consentState.value = { consent: null, loading: true };
+    renderPage();
+    expect(document.querySelector('.meeting-header-slot-consent')).toBeTruthy();
+    expect(screen.queryByTestId('meeting-consent-indicator')).toBeNull();
+    expect(screen.getByTestId('meeting-cost-chip').closest('.meeting-header-slot-cost')).toBeTruthy();
   });
 });

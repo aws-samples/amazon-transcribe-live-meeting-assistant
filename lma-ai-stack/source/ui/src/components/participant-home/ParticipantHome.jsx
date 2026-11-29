@@ -23,7 +23,7 @@ import CallAnalyticsTopNavigation from '../call-analytics-top-navigation';
 import { appLayoutLabels } from '../common/labels';
 import { NAV_HEADER } from '../common/navigation-items';
 import { meetingTitle } from '../common/meeting-header';
-import useAppContext from '../../contexts/app';
+import usePageNavigation from '../../hooks/use-page-navigation';
 import useNotifications, { useStickyNotifications } from '../../hooks/use-notifications';
 import { HOME_PATH, MY_CONSENTS_PATH, SHARED_MEETINGS_PATH, VOICE_ENROLLMENT_PATH } from '../../routes/constants';
 import ParticipantToolsPanel from './tools-panel';
@@ -100,8 +100,9 @@ export const ParticipantLayout = ({
   toolsOpen = undefined,
   setToolsOpen = undefined,
 }) => {
-  const { navigationOpen, setNavigationOpen } = useAppContext();
   const { pathname } = useLocation();
+  // Closed by default on a meeting's page (use-page-navigation.js).
+  const navigation = usePageNavigation(pathname);
   const notifications = useNotifications();
   const stickyNotifications = useStickyNotifications();
   const [ownToolsOpen, setOwnToolsOpen] = useState(false);
@@ -119,8 +120,8 @@ export const ParticipantLayout = ({
             activeHref={activeHref(pathname)}
           />
         }
-        navigationOpen={navigationOpen}
-        onNavigationChange={({ detail }) => setNavigationOpen(detail.open)}
+        navigationOpen={navigation.navigationOpen}
+        onNavigationChange={navigation.onNavigationChange}
         breadcrumbs={
           breadcrumbs || <BreadcrumbGroup ariaLabel="Breadcrumbs" items={participantBreadcrumbs(pathname)} />
         }

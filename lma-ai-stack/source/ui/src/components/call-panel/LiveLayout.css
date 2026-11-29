@@ -1,0 +1,172 @@
+/*
+ * The meeting page's layout for following a live meeting on a laptop: the
+ * header's reserved slots, the agenda and checklist strip, the speaker filter
+ * and the Live panel's status notice.
+ */
+
+/* The header's consent setting and cost estimate keep their room from the
+   first render, so neither arriving moves the line or wraps it onto another. */
+.meeting-header-slot {
+  display: inline-block;
+}
+
+.meeting-header-slot-consent,
+.meeting-header-slot-cost {
+  min-width: 11.5rem;
+}
+
+/*
+ * The agenda and the checklist on the Transcript tab while the meeting is live
+ * (LivePreparationStrip): one line with each one's progress and next item,
+ * which opens it in full.
+ */
+.live-prep-strip {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  border: 1px solid #c6c6cd;
+  border-radius: 12px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.live-prep-part {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 12px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.live-prep-part + .live-prep-part {
+  border-left: 1px solid #e9ebed;
+}
+
+.live-prep-part:hover {
+  background: #f4f4f4;
+}
+
+.live-prep-part:focus-visible {
+  outline: 2px solid #0972d3;
+  outline-offset: -2px;
+}
+
+.live-prep-caret {
+  flex: none;
+  font-size: 10px;
+  color: #5f6b7a;
+}
+
+.live-prep-name {
+  flex: none;
+  font-weight: 700;
+}
+
+.live-prep-progress {
+  flex: none;
+  color: #5f6b7a;
+  white-space: nowrap;
+}
+
+.live-prep-next {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.awsui-dark-mode .live-prep-strip {
+  background: #161d26;
+  border-color: #424650;
+}
+
+.awsui-dark-mode .live-prep-part + .live-prep-part {
+  border-left-color: #333843;
+}
+
+.awsui-dark-mode .live-prep-part:hover {
+  background: #1b232d;
+}
+
+.awsui-dark-mode .live-prep-caret,
+.awsui-dark-mode .live-prep-progress {
+  color: #a4abb5;
+}
+
+/* The speaker filter above the transcript: one multiselect, and the names row it opens. */
+.transcript-speaker-select {
+  min-width: 12rem;
+  max-width: 20rem;
+  flex: 1 1 12rem;
+}
+
+.transcript-speaker-names {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid #e9ebed;
+}
+
+.awsui-dark-mode .transcript-speaker-names {
+  border-bottom-color: #333843;
+}
+
+/* Under the Live panel's status line: what a change made from a popover did, fading after a few seconds. */
+.live-status-notice {
+  flex-basis: 100%;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  animation: live-status-notice-fade 4s ease-in forwards;
+}
+
+.live-status-notice-success {
+  color: #00802f;
+  background: #effff1;
+}
+
+.live-status-notice-warning,
+.live-status-notice-error {
+  color: #8d4f00;
+  background: #fffce9;
+  animation-duration: 10s;
+}
+
+.awsui-dark-mode .live-status-notice-success {
+  color: #2bb534;
+  background: #001a02;
+}
+
+.awsui-dark-mode .live-status-notice-warning,
+.awsui-dark-mode .live-status-notice-error {
+  color: #fbd332;
+  background: #191100;
+}
+
+@keyframes live-status-notice-fade {
+  0%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-status-notice {
+    animation: none;
+  }
+}

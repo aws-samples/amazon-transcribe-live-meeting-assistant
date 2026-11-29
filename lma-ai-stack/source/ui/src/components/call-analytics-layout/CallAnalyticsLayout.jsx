@@ -32,11 +32,12 @@ import SplitPanel from './calls-split-panel';
 
 import { loadCachedDateRange } from '../call-list/calls-table-config';
 
-import useAppContext from '../../contexts/app';
+import usePageNavigation from '../../hooks/use-page-navigation';
 
 const CallAnalyticsLayout = () => {
-  const { navigationOpen, setNavigationOpen } = useAppContext();
   const location = useLocation();
+  // Closed by default on a meeting's page (use-page-navigation.js).
+  const navigation = usePageNavigation(location.pathname);
 
   const notifications = useNotifications();
   const stickyNotifications = useStickyNotifications();
@@ -130,8 +131,8 @@ const CallAnalyticsLayout = () => {
         <AppLayout
           headerSelector="#top-navigation"
           navigation={<Navigation />}
-          navigationOpen={navigationOpen}
-          onNavigationChange={({ detail }) => setNavigationOpen(detail.open)}
+          navigationOpen={navigation.navigationOpen}
+          onNavigationChange={navigation.onNavigationChange}
           breadcrumbs={<Breadcrumbs />}
           notifications={<Flashbar items={notifications} />}
           stickyNotifications={stickyNotifications}
