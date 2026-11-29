@@ -16,7 +16,9 @@ tests' fake; AppSync calls are routed back into the same function.
 from __future__ import annotations
 
 import copy
+import itertools
 import sys
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
 
 import pytest
@@ -562,6 +564,19 @@ def versioned(world, monkeypatch):
     fake.rows = world["table"].rows
     fake.skills = world["table"].skills
     monkeypatch.setattr(index, "DYNAMODB", fake)
+    # A version is a millisecond time: one clock tick per call, so two applies in
+    # one test never share a version, however fast the machine.
+    start = datetime.now(timezone.utc)
+    ticks = itertools.count(1)
+    monkeypatch.setattr(
+        index,
+        "now_iso",
+        lambda: (
+            (start + timedelta(milliseconds=next(ticks)))
+            .isoformat(timespec="milliseconds")
+            .replace("+00:00", "Z")
+        ),
+    )
     world["table"] = fake
     return world
 
