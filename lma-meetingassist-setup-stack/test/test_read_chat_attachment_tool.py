@@ -24,6 +24,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import os
+import re
 import sys
 import time
 import types
@@ -431,7 +432,7 @@ class FakeCounterTable:
         self.calls.append(kwargs)
         pk = kwargs["Key"]["PK"]["S"]
         assert kwargs["Key"]["SK"]["S"] == "chat-attachment-reads"
-        assert kwargs["ExpressionAttributeNames"]["#reads"] == "Reads"
+        assert kwargs["ExpressionAttributeNames"]["#reads"] == "ReadCount"
         values = kwargs["ExpressionAttributeValues"]
         if ":one" in values:
             if self.reads.get(pk, 0) >= int(values[":cap"]["N"]):
@@ -441,7 +442,7 @@ class FakeCounterTable:
             item["CallId"] = values[":call"]["S"]
             if ":ttl" in values:
                 item.setdefault("ExpiresAfter", int(values[":ttl"]["N"]))
-            return {"Attributes": {"Reads": {"N": str(self.reads[pk])}}}
+            return {"Attributes": {"ReadCount": {"N": str(self.reads[pk])}}}
         if self.reads.get(pk, 0) <= 0:
             raise ConditionalCheckFailed()
         self.reads[pk] -= 1
@@ -453,7 +454,7 @@ def capped(tool, monkeypatch):
     table = FakeCounterTable()
     cap = {"value": 3}
     monkeypatch.setenv("METERING_TABLE_NAME", "meetings")
-    monkeypatch.setattr(handler_module.dynamodb.meta, "client", table, raising=False)
+    monkeypatch.setattr(handler_module, "counter_client", lambda: table)
     monkeypatch.setattr(handler_module.call_metering, "retention_days", lambda: 90.0)
     original = handler_module.read_setting
 
@@ -632,3 +633,61 @@ def test_the_role_may_update_the_read_counts_only():
         "StringEqualsIfExists": {"dynamodb:ReturnValues": sorted(POLICY_RETURN_VALUES)},
     }
     assert meeting_attachments.COUNTER_PK_PREFIX == POLICY_PARTITION_PREFIX
+
+
+#: The words an expression may hold that are not placeholders: DynamoDB's
+#: operators and functions. Every attribute name goes through a #placeholder, so
+#: none can be one of DynamoDB's reserved words.
+EXPRESSION_KEYWORDS = {"ADD", "SET", "REMOVE", "AND", "OR", "NOT"}
+EXPRESSION_FUNCTIONS = {"attribute_exists", "attribute_not_exists", "if_not_exists"}
+
+
+def _expression_calls() -> List[Dict[str, Any]]:
+    table = FakeCounterTable()
+    meeting_attachments.reserve_meeting_read(table, "t", "m-1", 2, expires_after=1)
+    meeting_attachments.reserve_meeting_read(table, "t", "m-1", 2)
+    meeting_attachments.release_meeting_read(table, "t", "m-1")
+    return table.calls
+
+
+def test_every_attribute_in_an_expression_is_a_placeholder():
+    calls = _expression_calls()
+    assert len(calls) == 3
+    for call in calls:
+        for name in ("UpdateExpression", "ConditionExpression"):
+            for word in re.findall(r"[#:]?[A-Za-z_][A-Za-z0-9_]*", call[name]):
+                if word.startswith("#"):
+                    assert word in call["ExpressionAttributeNames"], (name, word)
+                elif word.startswith(":"):
+                    assert word in call["ExpressionAttributeValues"], (name, word)
+                else:
+                    assert word in EXPRESSION_KEYWORDS | EXPRESSION_FUNCTIONS, (name, word)
+
+
+def test_the_count_calls_are_valid_requests_for_a_low_level_client():
+    # botocore validates each call against the DynamoDB model: typed Key and
+    # values, as a low-level client takes them.
+    import boto3
+    from botocore.stub import ANY, Stubber
+
+    client = boto3.client("dynamodb", region_name="us-east-1", aws_access_key_id="x", aws_secret_access_key="x")
+    with Stubber(client) as stub:
+        for call in _expression_calls():
+            expected = {key: ANY for key in call}
+            response = {"Attributes": {"ReadCount": {"N": "1"}}} if call["ReturnValues"] == "UPDATED_NEW" else {}
+            stub.add_response("update_item", response, expected)
+        meeting_attachments.reserve_meeting_read(client, "t", "m-1", 2, expires_after=1)
+        meeting_attachments.reserve_meeting_read(client, "t", "m-1", 2)
+        meeting_attachments.release_meeting_read(client, "t", "m-1")
+        stub.assert_no_pending_responses()
+
+
+def test_the_count_is_written_with_a_low_level_client(monkeypatch):
+    # The resource's client would serialize the typed values again, as maps.
+    monkeypatch.setattr(handler_module, "_counter_client", None)
+    client = handler_module.counter_client()
+    assert client is handler_module.counter_client()
+    assert client is not handler_module.dynamodb.meta.client
+    source = Path(handler_module.__file__).read_text()
+    assert "meeting_attachments.reserve_meeting_read(\n                dynamodb.meta.client" not in source
+    assert "release_meeting_read(dynamodb.meta.client" not in source

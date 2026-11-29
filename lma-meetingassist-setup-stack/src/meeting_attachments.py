@@ -272,7 +272,7 @@ MAX_READS_PER_MEETING = 200
 #: and is deleted with the meeting (meeting_controls_resolver).
 COUNTER_PK_PREFIX = "atr#"
 COUNTER_SK = "chat-attachment-reads"
-READS_ATTRIBUTE = "Reads"
+READS_ATTRIBUTE = "ReadCount"
 
 #: Where an Admin sets the cap, as the tool's answers name it.
 _READS_SETTING = "Meeting Assistant > Chat attachment reads per meeting"

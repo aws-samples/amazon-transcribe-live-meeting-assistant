@@ -380,13 +380,14 @@ def test_the_assistant_reads_chat_attachments_up_to_the_meetings_cap(client: LMA
         ddb.update_item(
             TableName=probe.table,
             Key=key,
-            UpdateExpression="SET Reads = :n",
+            UpdateExpression="SET #count = :n",
+            ExpressionAttributeNames={"#count": "ReadCount"},
             ExpressionAttributeValues={":n": {"N": str(count)}},
         )
 
     def reads() -> int:
         item = ddb.get_item(TableName=probe.table, Key=key, ConsistentRead=True).get("Item") or {}
-        return int(item.get("Reads", {}).get("N", "0"))
+        return int(item.get("ReadCount", {}).get("N", "0"))
 
     try:
         probe.send_start()

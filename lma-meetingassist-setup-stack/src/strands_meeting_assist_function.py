@@ -2367,6 +2367,22 @@ def create_chat_attachments_tool(call_id: str, message_id: str = None):
     return get_chat_attachments
 
 
+_counter_client = None
+
+
+def counter_client():
+    """A low-level DynamoDB client for the read count, made once.
+
+    Not ``dynamodb.meta.client``: the resource's client serializes plain Python
+    values in Key and ExpressionAttributeValues itself, so the typed values
+    meeting_attachments passes would be sent as maps.
+    """
+    global _counter_client  # pylint: disable=global-statement
+    if _counter_client is None:
+        _counter_client = boto3.client('dynamodb')
+    return _counter_client
+
+
 def create_read_chat_attachment_tool(call_id: str, model_id: str, message_id: str = None):
     """Factory for the tool that gives the agent one chat attachment's content.
 
@@ -2432,7 +2448,7 @@ def create_read_chat_attachment_tool(call_id: str, model_id: str, message_id: st
             ))
             days = call_metering.retention_days()
             counted = meeting_attachments.reserve_meeting_read(
-                dynamodb.meta.client, counter_table, call_id, cap,
+                counter_client(), counter_table, call_id, cap,
                 expires_after=int(time.time() + days * 86400) if days and days > 0 else None,
             )
             if counted is None:
@@ -2458,7 +2474,7 @@ def create_read_chat_attachment_tool(call_id: str, model_id: str, message_id: st
             given = True
         finally:
             if counted is not None and not given:
-                meeting_attachments.release_meeting_read(dynamodb.meta.client, counter_table, call_id)
+                meeting_attachments.release_meeting_read(counter_client(), counter_table, call_id)
         read_count[0] += 1  # only content actually given counts
         meeting_reads = f', meeting read {counted}' if counted is not None else ''
         return result, f'{len(body)} bytes{meeting_reads}'
