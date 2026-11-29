@@ -300,6 +300,7 @@
 
 .live-feed-hint {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 8px;
   padding: 0 6px 4px;
