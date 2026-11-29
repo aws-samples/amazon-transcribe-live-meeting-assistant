@@ -314,3 +314,44 @@ def test_a_confirmed_user_pool_name_is_kept_with_no_other_name():
     # The owner saving no names of their own keeps the Admin's confirmation.
     save(client, display="", shorts=())
     assert _confirmed(client, pool="Robert Chen") == ("Robert Chen", [])
+
+
+def _confirm_as_seen(client, display, shorts, sub="sub-1"):
+    return names.save_profile(
+        client,
+        TABLE,
+        email="bo@example.com",
+        display_name=display,
+        short_names=list(shorts),
+        subject=sub,
+        updated_by="admin@example.com",
+        now="2026-11-26T11:00:00Z",
+        confirmed=True,
+        unchanged=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "seen",
+    [("Robert Chen", ["Bob"]), ("Robert Chen", []), ("", ["Bob"]), ("Rob", ["Bob"])],
+)
+def test_confirming_names_someone_saw_refuses_names_changed_since(seen):
+    client = FakeClient()
+    save(client, display="Robert Chen", shorts=("Bob", "Bobby"))
+    with pytest.raises(names.NamesChanged, match="read them again"):
+        _confirm_as_seen(client, *seen)
+    # Nothing was written: the person's names stand, unconfirmed.
+    profile = names.read_profile(client, TABLE, "bo@example.com")
+    assert profile["ShortNames"] == ["Bob", "Bobby"] and profile["ConfirmedNames"] == []
+
+
+def test_confirming_the_names_kept_now_confirms_them():
+    client = FakeClient()
+    save(client, display="Robert Chen", shorts=("Bob",))
+    _confirm_as_seen(client, "Robert Chen", ["Bob"])
+    assert _confirmed(client) == ("Robert Chen", ["Bob"])
+    # Names kept for an earlier account with the address are not the account's own.
+    other = FakeClient()
+    save(other, sub="sub-0")
+    with pytest.raises(names.NamesChanged):
+        _confirm_as_seen(other, "Robert Chen", ["Bob"])

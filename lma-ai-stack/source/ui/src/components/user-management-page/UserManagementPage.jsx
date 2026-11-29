@@ -476,7 +476,7 @@ const UserManagementPage = () => {
     }
   };
 
-  // Sends the user's names as they are: names an Admin saves are confirmed.
+  // Confirms the names the list shows; the server refuses if they changed since.
   const handleConfirmNames = async () => {
     if (!namesTarget) return;
     setNamesBusy(true);
@@ -489,6 +489,7 @@ const UserManagementPage = () => {
             username: namesTarget.username,
             displayName: namesTarget.displayName || '',
             shortNames: namesTarget.shortNames || [],
+            confirmOnly: true,
           },
         },
       });

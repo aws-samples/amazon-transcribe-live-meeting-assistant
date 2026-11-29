@@ -320,6 +320,7 @@ def save_profile(
     now: str,
     confirmed: bool = False,
     account_name: Any = None,
+    unchanged: bool = False,
 ) -> Dict[str, Any]:
     """Keep an account's names, replacing the ones kept before, with their search entries.
 
@@ -331,7 +332,9 @@ def save_profile(
     confirmed. With no name and no confirmation left, the names and their
     search entries are removed. One transaction, conditional on the names
     being as read (their ``Version``, which every write increases), retried a
-    few times.
+    few times. With ``unchanged``, the names given must be the ones kept for
+    the account now, or :class:`NamesChanged` is raised and nothing is
+    written: confirming names someone saw never replaces newer ones.
     """
     display, shorts = clean_names(display_name, short_names)
     address = email.strip().casefold()
@@ -340,6 +343,13 @@ def save_profile(
     for _attempt in range(WRITE_ATTEMPTS):
         before = client.get_item(TableName=table, Key=key, ConsistentRead=True).get("Item")
         old = _profile_out(before) if before else None
+        if unchanged:
+            kept = old if old and old.get("Subject") == subject else {}
+            if (str(kept.get("DisplayName") or ""), list(kept.get("ShortNames") or [])) != (
+                display,
+                shorts,
+            ):
+                raise NamesChanged("the names were changed since they were read; read them again")
         if before and "Version" in before:
             condition = {
                 "ConditionExpression": "Version = :prev",

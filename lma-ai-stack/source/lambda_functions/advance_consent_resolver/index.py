@@ -1137,7 +1137,7 @@ def ask_to_be_added_to_meeting(caller: Mapping[str, Any], data: Mapping[str, Any
     try:
         # Kept under the person's address too, so erasing what is kept for them finds it.
         _table().put_item(Item=pointer)
-    except ClientError:
+    except (ClientError, BotoCoreError):
         _table().delete_item(Key={"PK": key, "SK": email})
         raise
     if not _reserve_ask(caller["username"], now):

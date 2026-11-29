@@ -234,7 +234,9 @@ def _clean_names(payload):
         raise ValidationError(str(exc)) from exc
 
 
-def _save_names(email, sub, names, updated_by, confirmed=False, account_name=None):
+def _save_names(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    email, sub, names, updated_by, confirmed=False, account_name=None, unchanged=False
+):
     """Keep an account's names (a _clean_names answer) under its address.
 
     ``confirmed`` when an Admin keeps them: the names, and the user pool's
@@ -256,6 +258,7 @@ def _save_names(email, sub, names, updated_by, confirmed=False, account_name=Non
             now=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             confirmed=confirmed,
             account_name=account_name,
+            unchanged=unchanged,
         )
     except (module.InvalidNames, module.NamesChanged) as exc:
         raise ValidationError(str(exc)) from exc
@@ -511,8 +514,10 @@ def set_user_account_names(event, args):
     """An Admin sets the display name and short names of any account.
 
     The names, and the account's user pool ``name``, are then confirmed: they
-    count when attendees are matched to consent given in advance. The User
-    Management page's Confirm names sends the account's names as they are.
+    count when attendees are matched to consent given in advance. With
+    ``confirmOnly`` (the User Management page's Confirm names), the names sent
+    are the ones the Admin saw, and are confirmed only while they are still the
+    ones kept; otherwise the Admin is asked to read them again.
     """
     caller = _get_caller_identity(event)
     payload = args.get("input") or {}
@@ -529,7 +534,13 @@ def set_user_account_names(event, args):
         raise ValidationError("This user has no email address, which the names are kept with")
     sub = _attr(resp, "sub") or ""
     profile = _save_names(
-        email, sub, names, caller["username"], confirmed=True, account_name=_attr(resp, "name")
+        email,
+        sub,
+        names,
+        caller["username"],
+        confirmed=True,
+        account_name=_attr(resp, "name"),
+        unchanged=payload.get("confirmOnly") is True,
     )
     logger.info("An Admin set and confirmed the names of %s", username)
     return _with_names(_format_cognito_user(resp), profile, sub)

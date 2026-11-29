@@ -293,12 +293,27 @@ def test_a_user_pool_name_is_set_by_an_admin_and_confirmed_with_the_names(deploy
     read = _data(probe.call(deployment, cy, LIST_MINE, {}), "listMyAdvanceConsents")["Names"]
     assert read["AccountName"] == names["cy_pool"]
     assert read["UnconfirmedNames"] == [names["cy_pool"], names["shared"]]
+    # Confirm names refuses names that are not the ones kept now.
+    stale = probe.call(
+        deployment,
+        users["admin"],
+        SET_USER_NAMES,
+        {"input": {"username": cy.username, "displayName": "", "shortNames": [], "confirmOnly": True}},
+    )
+    assert "read them again" in _errors(stale), stale
     confirmed = _data(
         probe.call(
             deployment,
             users["admin"],
             SET_USER_NAMES,
-            {"input": {"username": cy.username, "displayName": "", "shortNames": [names["shared"]]}},
+            {
+                "input": {
+                    "username": cy.username,
+                    "displayName": "",
+                    "shortNames": [names["shared"]],
+                    "confirmOnly": True,
+                }
+            },
         ),
         "setUserAccountNames",
     )
@@ -374,6 +389,17 @@ def test_attendees_are_matched_by_their_accounts_names(deployment, users, names,
                     "shortNames": [names["ana_short"]],
                 }
             },
+        ),
+        "setUserAccountNames",
+    )
+
+    # Cy's names confirmed here too, so this test does not rely on the one before it.
+    _data(
+        probe.call(
+            deployment,
+            users["admin"],
+            SET_USER_NAMES,
+            {"input": {"username": users["cy"].username, "displayName": "", "shortNames": [names["shared"]]}},
         ),
         "setUserAccountNames",
     )

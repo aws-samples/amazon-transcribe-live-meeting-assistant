@@ -1600,7 +1600,9 @@ them before they count in a match. An Admin sets names for any user in User
 Management, when creating the user or later with **Edit names**, and names an
 Admin saves are confirmed at once, as is the account's user pool `name` at that
 moment. **Confirm names** (one user selected, shown when some of their names
-are not confirmed) confirms the user's names as they are; the **Names in
+are not confirmed) confirms the user's names as the list shows them, and asks
+to refresh the list if the user changed them since (`setUserAccountNames` with
+`confirmOnly`); the **Names in
 meetings** column lists the names not confirmed yet, and My consents shows the
 person which of theirs are waiting. A person changing their names keeps the
 confirmation of each name they kept unchanged; a name they add or change, or
@@ -1626,8 +1628,8 @@ is the value an Admin confirmed. Every name that counts is then one set by
 someone responsible for the meeting's list or for the deployment. A name that collides with another listed person's
 counted name matches nobody.
 
-After an update that brings confirmations in, names kept earlier are not
-confirmed: until an Admin confirms them (**Confirm names**, or **Edit names**
+On a stack deployed from `develop` before confirmations, names kept then are
+not confirmed: until an Admin confirms them (**Confirm names**, or **Edit names**
 and **Save**), an attendee is matched only by the names the meeting's list
 gives, and the others are asked in the meeting as usual.
 
@@ -1705,8 +1707,10 @@ search entries (only those kept for the deleted account, for a deletion), and
 their requests to be added to meetings' participant lists; the audit entry
 records `NamesRemoved` and `RequestsRemoved`. **Delete all for this person**
 also removes a request kept on a Virtual Participant's row; after a user
-deletion, one kept there goes with the row when it expires. A request made before an update that brings this in has no
-pointer under the address and expires after its 30 days. Deleting a user in User Management with **Also
+deletion, one kept there goes with the row when it expires. On a stack deployed from `develop` before this, a request made then has no
+pointer under the address and expires after its 30 days, and an audit entry
+written then keeps the fields it was written with (the address and consent ids,
+with no expiry); delete those entries by hand if they must not be kept. Deleting a user in User Management with **Also
 permanently delete their consent records** ticked does the same for the
 consents that account gave, after the account is deleted, with the audit
 entry's reason `account_deleted`. When the account's sub and address cannot be

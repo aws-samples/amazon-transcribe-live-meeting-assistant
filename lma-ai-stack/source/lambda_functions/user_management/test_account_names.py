@@ -363,20 +363,30 @@ def test_user_management_lists_the_names_no_admin_confirmed(aws) -> None:
     )
     listed = {u["email"]: u for u in index.handler(event("listUsers"), None)["users"]}
     assert listed["pat@example.com"]["unconfirmedNames"] == ["Patricia Lee", "Pat"]
-    # Confirm names sends the names as they are.
-    index.handler(
-        event(
-            "setUserAccountNames",
-            {
-                "input": {
-                    "username": "pat@example.com",
-                    "displayName": "Patricia Lee",
-                    "shortNames": ["Pat"],
-                }
-            },
-        ),
-        None,
-    )
+
+    def confirm(display, shorts):
+        return index.handler(
+            event(
+                "setUserAccountNames",
+                {
+                    "input": {
+                        "username": "pat@example.com",
+                        "displayName": display,
+                        "shortNames": shorts,
+                        "confirmOnly": True,
+                    }
+                },
+            ),
+            None,
+        )
+
+    # Confirm names with names that are no longer the ones kept changes nothing.
+    with pytest.raises(Exception, match="read them again"):
+        confirm("Patricia Lee", [])
+    listed = {u["email"]: u for u in index.handler(event("listUsers"), None)["users"]}
+    assert listed["pat@example.com"]["unconfirmedNames"] == ["Patricia Lee", "Pat"]
+    # Confirm names with the names kept confirms them.
+    confirm("Patricia Lee", ["Pat"])
     listed = {u["email"]: u for u in index.handler(event("listUsers"), None)["users"]}
     assert listed["pat@example.com"]["unconfirmedNames"] == []
 

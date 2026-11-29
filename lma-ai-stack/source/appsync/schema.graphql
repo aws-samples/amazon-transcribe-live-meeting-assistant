@@ -3497,6 +3497,10 @@ input SetUserAccountNamesInput {
 	# Both replace the names kept before; with neither, they are removed.
 	displayName: String
 	shortNames: [String!]
+	# Confirm names: displayName and shortNames are the names the Admin saw, and
+	# are confirmed only if they are still the ones kept (otherwise an error asks
+	# to read them again); nothing is changed.
+	confirmOnly: Boolean
 }
 
 # An account the participant list's search found: its display name (null when
