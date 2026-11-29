@@ -387,6 +387,9 @@ OTHER_FIELDS = [
     ("Mutation", "updateVirtualParticipant"),
     ("Mutation", "updateScheduledVirtualParticipant"),
     ("Mutation", "endVirtualParticipant"),
+    # Lambda resolver: the Virtual Participant's owner or an Admin; the launch is
+    # built from the row and the caller (start.py).
+    ("Mutation", "startVirtualParticipant"),
     # Lambda resolver: the Virtual Participant's owner or an Admin, who must also
     # be the meeting's owner or an Admin (rejoin.py).
     ("Mutation", "rejoinVirtualParticipant"),

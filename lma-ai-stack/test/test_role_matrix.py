@@ -221,6 +221,24 @@ def test_the_identity_pool_gives_each_role_its_iam_role_and_refuses_any_other() 
     }
 
 
+def test_the_web_ui_identity_pool_role_grants_the_settings_and_translation_only() -> None:
+    # A Virtual Participant is launched through startVirtualParticipant, so the
+    # role grants no Step Functions action, and recordings are read through
+    # links the server signs, so it grants no S3 or KMS action.
+    role = COGNITO_RESOURCES["CognitoAuthorizedRole"]["Properties"]
+    assert "ManagedPolicyArns" not in role
+    statements = [
+        statement for policy in role["Policies"] for statement in policy["PolicyDocument"]["Statement"]
+    ]
+    actions = sorted(
+        action
+        for statement in statements
+        for action in ([statement["Action"]] if isinstance(statement["Action"], str) else statement["Action"])
+    )
+    assert actions == ["comprehend:DetectDominantLanguage", "ssm:GetParameter", "translate:TranslateText"]
+    assert all(statement["Effect"] == "Allow" for statement in statements)
+
+
 def test_the_participant_identity_pool_role_grants_transcript_translation_only() -> None:
     role = COGNITO_RESOURCES["CognitoParticipantRole"]["Properties"]
     assert "ManagedPolicyArns" not in role

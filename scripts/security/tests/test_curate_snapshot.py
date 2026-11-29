@@ -387,6 +387,7 @@ def test_the_scope_list_matches_the_docs_section_it_cites() -> None:
     for marker in (
         "Subscriptions",
         "ASR MicroVM",
+        "startVirtualParticipant",
         "browser extension",
         "Token revocation",
         "ZAP sends HTTP requests only",

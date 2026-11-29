@@ -156,6 +156,9 @@ def new_row(
     }
     if password:
         row["meetingPassword"] = password
+    if not meeting_time:
+        # Launched below, so Start now (start.py) does not launch it again.
+        row["launchRequestedAt"] = stamp
 
     use_zoom_account = platform == "ZOOM" and request.get("useStoredZoomAccount") is True
     if platform == "ZOOM" and isinstance(request.get("useStoredZoomAccount"), bool):
@@ -248,7 +251,11 @@ def new_row(
     return row
 
 
-def _mark_failed(table: Any, vp_id: str) -> None:
+def mark_launch_failed(table: Any, vp_id: str) -> None:
+    """Mark a row still at INITIALIZING as FAILED: its launch did not start.
+
+    Shared with Start now (start.py).
+    """
     try:
         table.update_item(
             Key={"id": vp_id},
@@ -298,6 +305,6 @@ def join_again_virtual_participant(
             start_launch(row, identity, row["id"])
         except Exception as error:  # noqa: BLE001 - recorded on the row, then raised
             logger.exception(f"VP {row['id']}: launch did not start")
-            _mark_failed(manager.table, row["id"])
+            mark_launch_failed(manager.table, row["id"])
             raise RuntimeError("The Virtual Participant could not be launched.") from error
     return without_password(row)

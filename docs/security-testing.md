@@ -312,9 +312,12 @@ So that a green run is not read as more than it is:
 
 - **Subscriptions** are held to the role matrix by the schema contract test
   only; no live test opens one.
-- **The ASR MicroVM sessions** the transcriber opens, the **Virtual Participant
-  launch** state machine, and the **MicroVM viewer tokens** are not called
-  directly; they are reached only through the operations above.
+- **The ASR MicroVM sessions** the transcriber opens and the **MicroVM viewer
+  tokens** are not called directly; they are reached only through the
+  operations above. The **Virtual Participant launch** state machine is reached
+  through `startVirtualParticipant`; `test_vp_launch_access.py` checks that the
+  web UI's identity pool credentials are refused it, and who may start, list
+  and cancel a Virtual Participant.
 - **The browser extension and the Desktop Capture App** are clients of the
   entry points tested here; their own code is covered by their unit tests.
 - **Token revocation after sign-out**, **TLS protocol versions** and **rate

@@ -52,7 +52,6 @@ EXPECTED_CSP = {
             "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}",
             "https://cognito-identity.${AWS::Region}.${AWS::URLSuffix}",
             "https://ssm.${AWS::Region}.${AWS::URLSuffix}",
-            "https://sync-states.${AWS::Region}.${AWS::URLSuffix}",
             "https://translate.${AWS::Region}.${AWS::URLSuffix}",
             S3,
             "https://registry.modelcontextprotocol.io",
@@ -69,9 +68,6 @@ EXPECTED_CSP = {
 # The AWS SDK clients the UI constructs, and the service host each one calls.
 SDK_CLIENT_HOSTS = {
     "SSMClient": "https://ssm.${AWS::Region}.${AWS::URLSuffix}",
-    # StartSyncExecution, the only Step Functions operation the UI sends, has the
-    # endpoint host prefix "sync-" (test_the_ui_sends_step_functions_only_sync_executions).
-    "SFNClient": "https://sync-states.${AWS::Region}.${AWS::URLSuffix}",
     "TranslateClient": "https://translate.${AWS::Region}.${AWS::URLSuffix}",
 }
 
@@ -269,18 +265,15 @@ def test_connect_src_names_every_sdk_client_the_ui_constructs(csp) -> None:
         assert host in sources, f"{client} calls {host}, which connect-src does not allow"
 
 
-def test_the_ui_sends_step_functions_only_sync_executions() -> None:
-    # The SDK sends StartSyncExecution to sync-states.<region>, the host the
-    # policy names. Any other Step Functions command goes to states.<region>,
-    # which would need adding to connect-src.
-    commands = set()
+def test_the_ui_calls_no_step_functions_host() -> None:
+    # A Virtual Participant is launched through AppSync (startVirtualParticipant),
+    # so connect-src names no Step Functions host and the UI has no client for one.
     for path in (UI / "src").rglob("*.js*"):
         if ".test." in path.name:
             continue
-        text = path.read_text(encoding="utf-8")
-        if "@aws-sdk/client-sfn" in text:
-            commands.update(re.findall(r"new\s+([A-Z][A-Za-z0-9]*Command)\s*\(", text))
-    assert commands == {"StartSyncExecutionCommand"}
+        assert "@aws-sdk/client-sfn" not in path.read_text(encoding="utf-8"), path
+    package = (UI / "package.json").read_text(encoding="utf-8")
+    assert "@aws-sdk/client-sfn" not in package
 
 
 def test_content_security_policy_fits_cloudfront_limit(csp_template) -> None:

@@ -87,8 +87,10 @@ REASON_MAX = 200
 NOT_EXERCISED = (
     "GraphQL subscriptions are held to the role matrix by the schema contract test only; "
     "no live test opens one.",
-    "The ASR MicroVM sessions, the Virtual Participant launch state machine and the MicroVM "
-    "viewer tokens are reached only through the operations the live tests call.",
+    "The ASR MicroVM sessions and the MicroVM viewer tokens are reached only through the "
+    "operations the live tests call. The Virtual Participant launch state machine is reached "
+    "through startVirtualParticipant; test_vp_launch_access.py checks that the web UI's identity "
+    "pool credentials are refused it, and who may start, list and cancel a Virtual Participant.",
     "The browser extension and the Desktop Capture App are covered by their own unit tests, "
     "not by these tests.",
     "Token revocation after sign-out, TLS protocol versions and rate limits are not tested.",

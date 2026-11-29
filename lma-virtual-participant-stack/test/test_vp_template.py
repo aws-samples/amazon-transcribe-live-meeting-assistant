@@ -558,6 +558,16 @@ def test_scheduled_microvm_target_invokes_the_launcher(template: dict) -> None:
         assert f"{key}.$" in data, f"scheduled MICROVM target must pass {key}"
 
 
+@pytest.mark.parametrize("is_microvm", [True, False])
+def test_a_schedule_stores_no_cognito_token(template: dict, is_microvm: bool) -> None:
+    # A schedule's target input is kept by EventBridge Scheduler until it fires;
+    # the launch needs no user token, so none is kept there.
+    _body, variables = _state_machine_definition(template)
+    target = _render_target(variables["ScheduledMeetingTarget"], is_microvm=is_microvm)
+    for name in ("accessToken", "idToken", "rereshToken", "refreshToken", "USER_ACCESS_TOKEN", "USER_ID_TOKEN"):
+        assert name not in target, f"the scheduled target carries {name}"
+
+
 def test_launcher_field_map_matches_container_per_meeting_keys(launcher: str) -> None:
     """The launcher's FIELD_MAP must cover the container's PER_MEETING_KEYS.
 

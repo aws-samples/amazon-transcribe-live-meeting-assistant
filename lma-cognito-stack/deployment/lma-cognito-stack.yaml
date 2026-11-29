@@ -468,6 +468,9 @@ Resources:
       # signs after checking that the user can open the meeting
       # (getMeetingRecordingLinks, answered by participant_meeting_resolver in
       # the AI stack), so this role grants no Amazon S3 or AWS KMS access.
+      # It grants no AWS Step Functions access either: the web UI launches a
+      # Virtual Participant through startVirtualParticipant, which builds the
+      # launch on the server from the row and the signed-in caller.
       Policies:
         - PolicyName: accessParameterStore
           PolicyDocument:
@@ -487,16 +490,6 @@ Resources:
                   - translate:TranslateText
                   - comprehend:DetectDominantLanguage
                 Resource: "*"
-        - PolicyName: executeStepfunctions
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action:
-                  - states:StartSyncExecution
-                  - states:StartExecution
-                Resource:
-                  - !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${LMAStackName}-LMAVirtualParticipantScheduler"
     Metadata:
       cfn_nag:
         rules_to_suppress:
