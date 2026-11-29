@@ -599,8 +599,9 @@ it (an open menu in the panel closes first). Opening it puts the focus in the bo
 - **Where the page is narrow** (a small window, the meeting list's split panel
   at the side, a narrow embed, or the Notifications drawer open beside it), the
   panel lies over the right of the tab's content instead of beside it, starting
-  below the row of tabs, so the tabs stay in view. Choosing a tab, or a link
-  that shows something on the page, closes it there.
+  below the row of tabs, so the tabs stay in view; as the page scrolls, the row
+  of tabs sticks below the top navigation and the panel below the row. Choosing
+  a tab, or a link that shows something on the page, closes it there.
 - It stays in view while the page scrolls, and fills the window below the top
   navigation once it sticks there.
 

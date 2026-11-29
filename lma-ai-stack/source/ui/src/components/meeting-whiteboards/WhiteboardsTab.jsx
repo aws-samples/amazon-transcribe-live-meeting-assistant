@@ -444,7 +444,8 @@ const WhiteboardView = ({ board, readOnly, whiteboards, onAskAboutPanel = undefi
  * made here is shown from the moment it is stored, and the page's copy is
  * followed again once it moves. `meetingEnded` says the meeting has ended.
  * `onSelect` is told which whiteboard is shown, so the page can offer it first
- * when something is added to a whiteboard.
+ * when something is added to a whiteboard: the one chosen here, or, while the
+ * tab is the one in view (`visible`), the one it shows without a choice.
  */
 const WhiteboardsTab = ({
   whiteboards,
@@ -454,6 +455,7 @@ const WhiteboardsTab = ({
   selectRequest = null,
   onAskAboutPanel = undefined,
   onSelect = undefined,
+  visible = false,
 }) => {
   const [selectedId, setSelectedId] = useState(null);
   // A whiteboard the page asked to show (a pinned answer, the assistant's
@@ -484,8 +486,8 @@ const WhiteboardsTab = ({
   const selected = items.find((b) => b.WhiteboardId === selectedId) || items[0] || null;
   const shownId = selected?.WhiteboardId || null;
   useEffect(() => {
-    if (shownId && selectedId) onSelect?.(shownId);
-  }, [shownId, selectedId]);
+    if (shownId && (selectedId || visible)) onSelect?.(shownId);
+  }, [shownId, selectedId, visible]);
 
   const toggle = async (checked) => {
     const message = await whiteboards.setAssistantEnabled(checked);

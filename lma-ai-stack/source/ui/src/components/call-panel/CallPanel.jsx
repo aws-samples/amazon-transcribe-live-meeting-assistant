@@ -204,6 +204,34 @@ export const ASSISTANT_OVERLAY_BELOW_PX = 900;
 /** The assistant panel's least height, and its distance from the top navigation and the window's foot. */
 const ASSISTANT_MIN_HEIGHT_PX = 420;
 const ASSISTANT_GAP_PX = 12;
+/** The class that keeps the row of tabs below the top navigation while the panel lies over the tabs. */
+export const STICKY_TABS_CLASS = 'meeting-tabs-sticky';
+
+/**
+ * The row of tabs (Cloudscape's tab header, which holds the tab list and its
+ * scroll buttons) made sticky while the panel lies over the tabs, and plain
+ * otherwise. Returns the row while it is sticky, else null.
+ */
+export const stickyTabRow = (tabList, overlays) => {
+  if (!tabList) return null;
+  // Cloudscape's own class for the row; should it change, the tab list's parent
+  // (the list alone, without its scroll buttons) is made sticky instead.
+  const row = tabList.closest('[class*="awsui_tabs-header_"]') || tabList.parentElement || tabList;
+  row.classList.toggle(STICKY_TABS_CLASS, Boolean(overlays));
+  return overlays ? row : null;
+};
+
+/**
+ * The bottom of the row of tabs where the page lays it out, in window
+ * coordinates: while the row is sticky (`tabRow`), the top of its container,
+ * which scrolls with the page, plus the row's height, rather than where the row
+ * is stuck; otherwise the tab list's own bottom.
+ */
+export const tabRowBottom = (tabList, tabRow, rowHeight) => {
+  const container = tabRow?.parentElement;
+  if (container) return container.getBoundingClientRect().top + rowHeight;
+  return tabList.getBoundingClientRect().bottom;
+};
 /** How often the cost estimate is read again while the Live panel shows a meeting in progress. */
 const COST_REFRESH_MS = 120000;
 /** The controls the Live panel's status line leads to, on the Summary and Details tabs. */
@@ -3142,6 +3170,7 @@ export const CallPanel = ({
               assistantEnabled={typeof item.whiteboardsEnabled === 'boolean' ? item.whiteboardsEnabled : undefined}
               meetingEnded={item.recordingStatusLabel === DONE_STATUS}
               onSelect={setLastWhiteboardId}
+              visible={activeTab === TAB_WHITEBOARDS}
             />
           ),
           contentRenderStrategy: 'eager',
@@ -3186,19 +3215,36 @@ export const CallPanel = ({
       const navHeight = nav ? nav.offsetHeight : 0;
       const bodyBox = body.getBoundingClientRect();
       const overlays = body.clientWidth > 0 && body.clientWidth < ASSISTANT_OVERLAY_BELOW_PX;
-      // Lying over the tabs, the panel starts below their row, so the tabs stay in view.
       const tabList = body.querySelector('[role="tablist"]');
-      const offset = overlays && tabList ? Math.max(0, tabList.getBoundingClientRect().bottom - bodyBox.top + 8) : 0;
+      // Lying over the tabs, the row of tabs sticks below the top navigation as
+      // the page scrolls, and the panel below the row, so the tabs are never
+      // under the top navigation or the panel.
+      const tabRow = stickyTabRow(tabList, overlays);
+      const rowHeight = tabRow ? tabRow.getBoundingClientRect().height : 0;
+      const stuckAt = navHeight + rowHeight;
+      // And the panel starts below the row where the row is in the page, not
+      // where it is stuck: measured from the row's container, which scrolls.
+      const offset = overlays && tabList ? Math.max(0, tabRowBottom(tabList, tabRow, rowHeight) - bodyBox.top + 8) : 0;
       // Where the panel's top is in the window now: where it starts on the page,
-      // or, once the page is scrolled past that, just below the top navigation,
-      // where it sticks. So the panel fills the window below it either way.
-      const top = Math.max(bodyBox.top + offset, navHeight + ASSISTANT_GAP_PX);
+      // or, once the page is scrolled past that, just below the top navigation
+      // (and the row of tabs), where it sticks. So the panel fills the window
+      // below it either way.
+      const top = Math.max(bodyBox.top + offset, stuckAt + ASSISTANT_GAP_PX);
       setAssistantOverlays(overlays);
-      body.style.setProperty('--meeting-assistant-top', `${navHeight}px`);
+      body.style.setProperty('--meeting-tabs-top', `${navHeight}px`);
+      // What sticks below the navigation inside the page (the player) sticks below the row.
+      body.style.setProperty('--meeting-tabs-row', `${Math.round(rowHeight)}px`);
+      body.style.setProperty('--meeting-assistant-top', `${stuckAt}px`);
       body.style.setProperty('--live-panel-offset', `${Math.round(offset)}px`);
+      // Lying over the tabs, it also ends where the tab's content ends: a sticky
+      // panel cannot pass the end of the page's content, so a taller one would
+      // be pushed up over the row of tabs at the foot of the page. A tab shorter
+      // than the panel's least height still gets that height, and the page grows.
+      const main = overlays ? body.querySelector('.meeting-main') : null;
+      const room = main ? main.getBoundingClientRect().bottom - top : Infinity;
       body.style.setProperty(
         '--meeting-assistant-height',
-        `${Math.max(ASSISTANT_MIN_HEIGHT_PX, window.innerHeight - top - ASSISTANT_GAP_PX)}px`,
+        `${Math.max(ASSISTANT_MIN_HEIGHT_PX, Math.min(window.innerHeight - top - ASSISTANT_GAP_PX, room))}px`,
       );
     };
     measure();
@@ -3221,6 +3267,8 @@ export const CallPanel = ({
       window.removeEventListener('scroll', onScroll);
       if (frame !== null) window.cancelAnimationFrame(frame);
       observer?.disconnect();
+      // No panel, no sticky row of tabs.
+      stickyTabRow(body.querySelector('[role="tablist"]'), false);
     };
   }, [panelEnabled]);
 
@@ -3316,9 +3364,9 @@ export const CallPanel = ({
                 whiteboardId: board?.WhiteboardId,
                 panelId: panel?.PanelId,
               });
-              if (activeTab === TAB_WHITEBOARDS) {
-                setWhiteboardSelect({ whiteboardId: board?.WhiteboardId, panelId: panel?.PanelId, at: Date.now() });
-              }
+              // Shown on the Whiteboards tab now, or when it is next opened, so the
+              // tab and the next addition offer the whiteboard just added to.
+              setWhiteboardSelect({ whiteboardId: board?.WhiteboardId, panelId: panel?.PanelId, at: Date.now() });
             }}
           />
         )}

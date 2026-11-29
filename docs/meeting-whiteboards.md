@@ -106,8 +106,13 @@ dot (a live mark), which pulses for a few seconds after the assistant changes on
 and the [Live panel](web-ui-guide.md#the-live-panel)'s status line says how many
 it is updating. A diagram that cannot be drawn shows its source on its panel
 and leaves nothing else on the page. A diagram wider than its panel is drawn
-at no less than 60% of its own size and scrolls sideways, rather than shrinking
-until it cannot be read, and a panel that holds a table takes the whole row.
+at no less than 85% of its own size (labels of at least about 13 pixels) and
+scrolls sideways, rather than shrinking until it cannot be read, and a panel
+that holds a table takes the whole row. A Gantt chart's column of section names
+is as wide as its longest name (up to 260 pixels), and the chart leaves room
+at its right for its longest task label, so a label that does not fit in its
+bar is written to the right of it rather than over the section names; a chart
+that is then wider than its panel scrolls sideways at full size.
 
 - **New whiteboard** asks for a title, a template, optional instructions and
   whether the assistant keeps it updated. A [meeting playbook](meeting-playbooks.md)
@@ -153,7 +158,8 @@ Two buttons add a piece of text to a whiteboard without retyping it:
 
 Each opens **Add to whiteboard**: choose one of the meeting's whiteboards (the
 one you last chose on the Whiteboards tab or added to in this meeting is
-chosen first, otherwise the most recent) or **New whiteboard…**, then one of its Markdown
+chosen first, or the one the Whiteboards tab last showed while it was in view,
+otherwise the most recent) or **New whiteboard…**, then one of its Markdown
 panels (its **Pinned answers** panel for an answer, or **From guidance** for a
 guidance card, is chosen first, and a new panel takes that title) or **New
 panel…**, and edit the text before it is added. The text goes at the end of the

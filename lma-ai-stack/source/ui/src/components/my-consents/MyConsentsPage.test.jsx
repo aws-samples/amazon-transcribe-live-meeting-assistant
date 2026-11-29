@@ -465,6 +465,19 @@ describe('Your names in meetings', () => {
     renderAt('/consents');
     await screen.findByText('Your names in meetings');
     expect(screen.queryByText(/Waiting for an administrator to confirm/)).toBeNull();
+    expect(await screen.findByText(/Confirmed by an administrator: Ana Silva\./)).toBeTruthy();
+  });
+
+  it('shows no confirmed state while a name waits, or when there is no name', async () => {
+    answer(withNames({ DisplayName: 'Ana Silva', ShortNames: ['Ana'], AccountName: null, UnconfirmedNames: ['Ana'] }));
+    renderAt('/consents');
+    await screen.findByText('Waiting for an administrator to confirm: Ana');
+    expect(screen.queryByText(/Confirmed by an administrator/)).toBeNull();
+    cleanup();
+    answer(withNames({ DisplayName: null, ShortNames: [], AccountName: null, UnconfirmedNames: [] }));
+    renderAt('/consents');
+    await screen.findByText('Your names in meetings');
+    expect(screen.queryByText(/Confirmed by an administrator/)).toBeNull();
   });
 
   it('says the account’s own name applies when no display name is kept', async () => {

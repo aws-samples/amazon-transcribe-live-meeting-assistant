@@ -152,6 +152,22 @@ def _narrow(pw, app_url, username, password, call_id) -> dict[str, Any]:
         seen["overlay"] = page.locator(".meeting-body-assistant-overlay").count() == 1
         seen["panel_top"] = panel_box["y"] if panel_box else None
         seen["tabs_bottom"] = tabs_box["y"] + tabs_box["height"] if tabs_box else None
+        # Scrolled down at 800 pixels: the row of tabs sticks below the top
+        # navigation, and the panel below the row.
+        page.set_viewport_size({"width": 800, "height": 900})
+        page.wait_for_timeout(1000)
+        seen["height_before_scroll"] = page.evaluate("() => document.documentElement.scrollHeight")
+        page.mouse.wheel(0, 1500)
+        page.wait_for_timeout(1500)
+        seen["height_after_scroll"] = page.evaluate("() => document.documentElement.scrollHeight")
+        nav_box = page.locator("#top-navigation").bounding_box()
+        tabs_box = page.locator("[role='tablist']").first.bounding_box()
+        panel_box = page.get_by_test_id("live-panel").bounding_box()
+        seen["scrolled"] = page.evaluate("() => window.scrollY") > 0
+        seen["scrolled_nav_bottom"] = nav_box["y"] + nav_box["height"] if nav_box else None
+        seen["scrolled_tabs_top"] = tabs_box["y"] if tabs_box else None
+        seen["scrolled_tabs_bottom"] = tabs_box["y"] + tabs_box["height"] if tabs_box else None
+        seen["scrolled_panel_top"] = panel_box["y"] if panel_box else None
     finally:
         browser.close()
     return seen

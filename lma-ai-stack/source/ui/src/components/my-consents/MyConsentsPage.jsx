@@ -644,6 +644,12 @@ MyConsentsList.propTypes = {
   onWithdrawn: PropTypes.func.isRequired,
 };
 
+/** The names the account goes by (display name, else the account's, and short names), once all are confirmed. */
+export const confirmedNames = (names) => {
+  if (!names || (names.UnconfirmedNames || []).length) return [];
+  return [names.DisplayName || names.AccountName, ...(names.ShortNames || [])].filter(Boolean);
+};
+
 /**
  * The names the signed-in person goes by in meetings: a display name and short
  * names, by which LMA matches them among a meeting's attendees to their entry
@@ -653,6 +659,7 @@ MyConsentsList.propTypes = {
  */
 export const MyNamesInMeetings = ({ answer = null, onSaved }) => {
   const names = answer?.Names || null;
+  const confirmed = confirmedNames(names);
   const [displayName, setDisplayName] = useState('');
   const [shortNames, setShortNames] = useState('');
   const [saving, setSaving] = useState(false);
@@ -713,6 +720,11 @@ export const MyNamesInMeetings = ({ answer = null, onSaved }) => {
         {(names?.UnconfirmedNames || []).length > 0 && (
           <StatusIndicator type="pending">
             Waiting for an administrator to confirm: {names.UnconfirmedNames.join(', ')}
+          </StatusIndicator>
+        )}
+        {confirmed.length > 0 && (
+          <StatusIndicator type="success">
+            Confirmed by an administrator: {confirmed.join(', ')}. They count when LMA recognises you in meetings.
           </StatusIndicator>
         )}
         <FormField
