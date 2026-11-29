@@ -15,7 +15,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import PinToWhiteboardModal from './PinToWhiteboardModal';
-import { NEW_PANEL, markdownPanels, newWhiteboardInput, panelsWithText, titleFrom } from './pin-to-whiteboard';
+import {
+  NEW_PANEL,
+  appendChange,
+  isGatheringTitle,
+  markdownPanels,
+  newWhiteboardInput,
+  panelsWithText,
+  titleFrom,
+} from './pin-to-whiteboard';
 
 const board = (overrides = {}) => ({
   WhiteboardId: 'wb1',
@@ -208,5 +216,70 @@ describe('the Add to whiteboard dialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     expect(await screen.findByText('Too many changes to this meeting in the last minute.')).toBeTruthy();
     expect(onDone).not.toHaveBeenCalled();
+  });
+});
+
+describe('adding to a gathering panel (Pinned answers, From guidance)', () => {
+  it('sends the addition by title, so the server adds it to the panel as it is then', async () => {
+    const whiteboards = fakeWhiteboards([board()], {
+      update: vi.fn(async (current) => ({
+        error: null,
+        board: { ...current, Panels: [...current.Panels, { PanelId: 'p', Title: 'Pinned answers' }] },
+      })),
+    });
+    const onDone = vi.fn();
+    render(
+      <PinToWhiteboardModal
+        whiteboards={whiteboards}
+        text="The contract is signed."
+        title="Pinned answers"
+        onDismiss={() => {}}
+        onDone={onDone}
+      />,
+    );
+    // No such panel yet: "New panel…", titled Pinned answers, is offered first.
+    expect(screen.getByLabelText('Panel title')).toHaveValue('Pinned answers');
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(whiteboards.update).toHaveBeenCalledTimes(1);
+    const [, change] = whiteboards.update.mock.calls[0];
+    expect(change).toEqual({
+      AppendToPanel: { Title: 'Pinned answers', Content: 'The contract is signed.', KeepWithAssistant: false },
+    });
+    expect(whiteboards.readVersion).not.toHaveBeenCalled();
+    expect(onDone.mock.calls[0][1]).toBe('Pinned answers');
+  });
+
+  it('sends an addition to an existing From guidance panel by title too, keeping it the assistant’s', async () => {
+    const withGuidance = board({
+      Panels: [
+        ...board().Panels,
+        { PanelId: 'g', Title: 'From guidance', Kind: 'markdown', Content: 'Earlier', Source: 'assistant' },
+      ],
+    });
+    const whiteboards = fakeWhiteboards([withGuidance]);
+    render(
+      <PinToWhiteboardModal
+        whiteboards={whiteboards}
+        text="Nobody owns the quote."
+        title="From guidance"
+        onDismiss={() => {}}
+        onDone={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(whiteboards.update).toHaveBeenCalled());
+    expect(whiteboards.update.mock.calls[0][1]).toEqual({
+      AppendToPanel: { Title: 'From guidance', Content: 'Nobody owns the quote.', KeepWithAssistant: true },
+    });
+  });
+
+  it('keeps the whole-panel change for any other panel', () => {
+    expect(appendChange(board(), { panelId: 'q', text: 'x' })).toBeNull();
+    expect(appendChange(board(), { panelId: NEW_PANEL, newTitle: 'Budget', text: 'x' })).toBeNull();
+    expect(appendChange(board(), { panelId: NEW_PANEL, newTitle: ' pinned  answers ', text: 'x' })).toEqual({
+      AppendToPanel: { Title: 'pinned  answers', Content: 'x', KeepWithAssistant: false },
+    });
+    expect(isGatheringTitle('From Guidance')).toBe(true);
   });
 });

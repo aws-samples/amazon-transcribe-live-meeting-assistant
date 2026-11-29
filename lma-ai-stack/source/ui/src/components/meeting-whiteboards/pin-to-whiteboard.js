@@ -18,6 +18,37 @@ export const PINNED_ANSWERS = 'Pinned answers';
 export const FROM_GUIDANCE = 'From guidance';
 export const NEW_PANEL = '__new_panel__';
 
+const sameTitle = (a, b) =>
+  String(a || '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase() ===
+  String(b || '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+/** Whether a panel title is one the pages gather additions in (Pinned answers, From guidance). */
+export const isGatheringTitle = (title) => [PINNED_ANSWERS, FROM_GUIDANCE].some((t) => sameTitle(t, title));
+
+/**
+ * The AppendToPanel change for an addition to a gathering panel -- a new one of
+ * that title, or the existing one -- or null for any other panel. The server
+ * adds it to the whiteboard as it is when the change arrives, to the panel of
+ * that title if there is one by then, so two people adding at once fill one
+ * panel rather than making two.
+ */
+export const appendChange = (board, { panelId, newTitle, text, keepWithAssistant }) => {
+  const content = String(text || '').trim();
+  const target = (board?.Panels || []).find((panel) => panel.PanelId === panelId);
+  const title = panelId === NEW_PANEL || !panelId ? (newTitle || '').trim() : target?.Title;
+  if (!content || !title || !isGatheringTitle(title)) return null;
+  if (target && target.Kind === 'mermaid') return null;
+  return { AppendToPanel: { Title: title, Content: content, KeepWithAssistant: Boolean(keepWithAssistant) } };
+};
+
 /** A short title from the first line of a text: no Markdown marks, at most `limit` characters. */
 export const titleFrom = (text, limit = LIMITS.panelTitle) => {
   const first =

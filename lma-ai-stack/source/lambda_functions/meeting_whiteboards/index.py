@@ -754,6 +754,67 @@ def create_whiteboard(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dic
     return _answer(call_id, board, meeting)
 
 
+#: Attempts at an AppendToPanel change before a whiteboard that keeps changing is reported.
+APPEND_ATTEMPTS = 8
+#: The pause before attempt n reads the whiteboard again: n times this, in seconds.
+APPEND_BACKOFF_SECONDS = 0.05
+
+
+def _same_title(a: Any, b: Any) -> bool:
+    return " ".join(str(a or "").split()).casefold() == " ".join(str(b or "").split()).casefold()
+
+
+def append_panels(
+    board: Mapping[str, Any], title: str, content: str, keep_with_assistant: bool
+) -> List[Dict[str, Any]]:
+    """The whole panel list of ``board`` with ``content`` added to the panel titled ``title``.
+
+    The first Markdown panel of that title (compared ignoring case and
+    spacing) gets the text at its end, after a blank line; without one, a new
+    panel of that title is added after the others. A panel kept by the
+    assistant stays the assistant's when ``keep_with_assistant``; otherwise
+    the changed panel becomes the sender's (rules.apply_change). The rules
+    check the result as for any change: the panel count and the text limits.
+    """
+    panels = [
+        {
+            "PanelId": p.get("PanelId"),
+            "Title": p.get("Title"),
+            "Kind": p.get("Kind") or rules.KIND_MARKDOWN,
+            "Content": p.get("Content") or "",
+        }
+        for p in board.get("Panels") or []
+    ]
+    stored = {p.get("PanelId"): p for p in board.get("Panels") or []}
+    for panel in panels:
+        if panel["Kind"] == rules.KIND_MARKDOWN and _same_title(panel["Title"], title):
+            existing = str(panel["Content"]).rstrip()
+            panel["Content"] = f"{existing}\n\n{content}" if existing else content
+            source = stored.get(panel["PanelId"], {}).get("Source")
+            if keep_with_assistant and source == rules.SOURCE_ASSISTANT:
+                panel["Source"] = rules.SOURCE_ASSISTANT
+            return panels
+    return panels + [{"Title": title, "Kind": rules.KIND_MARKDOWN, "Content": content}]
+
+
+def _append_input(data: Mapping[str, Any]) -> Optional[Tuple[str, str, bool]]:
+    """An AppendToPanel change's panel title, text and choice; None when the change has none."""
+    raw = data.get("AppendToPanel")
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping):
+        raise refuse("BadRequest", "AppendToPanel must be an object")
+    if any(
+        data.get(k) is not None for k in ("Panels", "Title", "Instructions", "RestoreVersion")
+    ) or (data.get("AssistantUpdates") is not None):
+        raise refuse("BadRequest", "AppendToPanel is sent without other changes")
+    title = " ".join(str(raw.get("Title") or "").split())
+    content = str(raw.get("Content") or "").strip()
+    if not title or not content:
+        raise refuse("BadRequest", "AppendToPanel needs a Title and some Content")
+    return title, content, raw.get("KeepWithAssistant") is True
+
+
 def update_whiteboard(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
     call_id = required_call_id(data)
     meeting, check = load_for_write(caller, call_id)
@@ -762,6 +823,32 @@ def update_whiteboard(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dic
     board = read_board(call_id, whiteboard_id)
     if board is None:
         raise refuse("WhiteboardNotFound", "There is no such whiteboard on this meeting")
+    append = _append_input(data)
+    if append is not None:
+        # Made on the whiteboard as it is when the change arrives, not on the
+        # sender's version: two people adding to "Pinned answers" at once both
+        # land in one panel. A change made meanwhile is read again and the text
+        # added to it, so nothing is added twice and nothing is lost.
+        for attempt in range(APPEND_ATTEMPTS):
+            try:
+                return _write_update(
+                    caller,
+                    call_id,
+                    meeting,
+                    check,
+                    board,
+                    source,
+                    actor,
+                    {"Panels": append_panels(board, *append)},
+                )
+            except ApiError as error:
+                if error.error_type != "WhiteboardConflict":
+                    raise
+            time.sleep(APPEND_BACKOFF_SECONDS * (attempt + 1))
+            board = read_board(call_id, whiteboard_id)
+            if board is None:
+                raise refuse("WhiteboardNotFound", "The whiteboard was deleted")
+        raise refuse("WhiteboardConflict", "The whiteboard kept changing; try again in a moment")
     try:
         base = int(data.get("BaseVersion"))  # type: ignore[arg-type]  # None: TypeError, refused
     except (TypeError, ValueError) as error:
@@ -771,6 +858,22 @@ def update_whiteboard(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dic
             "WhiteboardConflict",
             f"The whiteboard has changed since version {base}; it is at version {board.get('Version')}",
         )
+    return _write_update(caller, call_id, meeting, check, board, source, actor, data)
+
+
+def _write_update(  # pylint: disable=too-many-arguments
+    caller: Mapping[str, Any],
+    call_id: str,
+    meeting: Mapping[str, Any],
+    check: Mapping[str, Any],
+    board: Mapping[str, Any],
+    source: str,
+    actor: str,
+    data: Mapping[str, Any],
+) -> Dict[str, Any]:
+    """Apply ``data`` to ``board`` and write it, conditional on the version ``board`` is at."""
+    whiteboard_id = str(board.get("WhiteboardId"))
+    base = int(board.get("Version") or 0)
     now = now_iso()
     try:
         if data.get("RestoreVersion") is not None:

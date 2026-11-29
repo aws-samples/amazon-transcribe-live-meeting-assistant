@@ -23,6 +23,7 @@ import { LIMITS, SOURCE_ASSISTANT } from './whiteboard-model';
 import {
   NEW_PANEL,
   NEW_WHITEBOARD,
+  appendChange,
   markdownPanels,
   newWhiteboardInput,
   panelsWithText,
@@ -109,6 +110,20 @@ const PinToWhiteboardModal = ({
         );
         if (result.error) setError(result.error);
         else onDone(result.board, newTitle.trim() || 'Notes');
+        return;
+      }
+      // A gathering panel (Pinned answers, From guidance) is added to on the server,
+      // on the whiteboard as it is then: two people adding at once fill one panel.
+      const appended = appendChange(board, {
+        panelId,
+        newTitle,
+        text: content,
+        keepWithAssistant: keepWithAssistant && toAssistantPanel,
+      });
+      if (appended) {
+        const result = await whiteboards.update(board, appended);
+        if (result.error) setError(result.error);
+        else onDone(result.board || board, appended.AppendToPanel.Title);
         return;
       }
       let current = board;

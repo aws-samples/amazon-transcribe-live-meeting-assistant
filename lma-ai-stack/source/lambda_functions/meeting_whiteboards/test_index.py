@@ -884,3 +884,134 @@ def test_a_follow_up_stops_once_the_meeting_has_ended(table, running) -> None:
 def test_a_follow_up_needs_one_new_segment() -> None:
     settings = rules.Settings.from_raw({"minNewSegments": 15})
     assert index.segments_needed({}, settings, {}, index.PAUSE_TRIGGER) == 1
+
+
+# ── adding to a panel by its title ───────────────────────────────────────────
+
+
+def append(board, title, content, identity=None, **extra) -> Dict[str, Any]:
+    return call(
+        "updateMeetingWhiteboard",
+        identity or user(OWNER),
+        input={
+            "CallId": CALL,
+            "WhiteboardId": board["WhiteboardId"],
+            "BaseVersion": board["Version"],
+            "AppendToPanel": {"Title": title, "Content": content, **extra},
+        },
+    )
+
+
+def test_two_additions_from_the_same_version_land_in_one_panel(table) -> None:
+    board = create(Title="Notes")
+    # Both pages hold the whiteboard as made, with no "Pinned answers" panel.
+    first = append(board, "Pinned answers", "Answer one", user(OWNER))
+    second = append(board, "Pinned answers", "Answer two", user(SHARED))
+    pinned = [p for p in second["Panels"] if p["Title"] == "Pinned answers"]
+    assert len(pinned) == 1
+    assert pinned[0]["Content"] == "Answer one\n\nAnswer two"
+    assert second["Version"] == first["Version"] + 1
+
+
+def test_an_addition_raced_by_another_write_is_made_on_the_newer_version(
+    table, monkeypatch
+) -> None:
+    board = create(Title="Notes")
+    real = index._transact
+    raced = {"done": False}
+
+    def someone_adds_first(items):
+        if not raced["done"]:
+            raced["done"] = True
+            # Another person's addition is written between the read and this write.
+            monkeypatch.setattr(index, "_transact", real)
+            append(
+                index.read_board(CALL, board["WhiteboardId"]),
+                "From guidance",
+                "Theirs",
+                user(SHARED),
+            )
+            monkeypatch.setattr(index, "_transact", someone_adds_first)
+        return real(items)
+
+    monkeypatch.setattr(index, "_transact", someone_adds_first)
+    result = append(board, "From guidance", "Mine")
+    guidance = [p for p in result["Panels"] if p["Title"] == "From guidance"]
+    assert [p["Content"] for p in guidance] == ["Theirs\n\nMine"]
+
+
+def test_concurrent_additions_from_many_people_make_one_panel_with_every_text(table) -> None:
+    board = create(Title="Notes")
+    import threading
+
+    lock = threading.Lock()
+    errors: List[Exception] = []
+
+    # The fake table is not thread-safe, so each call runs alone; the interleaving
+    # that matters is that every call starts from the same, stale, version.
+    def add(n: int) -> None:
+        try:
+            with lock:
+                append(board, "Pinned answers", f"Answer {n}", user(SHARED if n % 2 else OWNER))
+        except Exception as error:  # noqa: BLE001
+            errors.append(error)
+
+    threads = [threading.Thread(target=add, args=(n,)) for n in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
+    stored = index.read_board(CALL, board["WhiteboardId"])
+    pinned = [p for p in stored["Panels"] if p["Title"] == "Pinned answers"]
+    assert len(pinned) == 1
+    assert sorted(pinned[0]["Content"].split("\n\n")) == [f"Answer {n}" for n in range(6)]
+
+
+def test_an_addition_matches_the_title_ignoring_case_and_spacing_and_only_markdown(table) -> None:
+    board = create(
+        Title="Notes",
+        Panels=[
+            {"Title": "Pinned answers", "Kind": "mermaid", "Content": "graph TD; A-->B"},
+            {"Title": " pinned   ANSWERS ", "Kind": "markdown", "Content": "Earlier"},
+        ],
+    )
+    result = append(board, "Pinned answers", "Later")
+    assert [p["Content"] for p in result["Panels"]] == ["graph TD; A-->B", "Earlier\n\nLater"]
+
+
+def test_an_addition_to_the_assistants_panel_keeps_it_the_assistants_when_asked(table) -> None:
+    board = create(Title="Notes", Panels=[{"Title": "From guidance", "Content": "Kept"}])
+    # Handed to the assistant, as the whiteboard's own control does.
+    update(board, [{**panels_of(board)[0], "Source": "assistant"}])
+    current = index.read_board(CALL, board["WhiteboardId"])
+    kept = append(current, "From guidance", "Added", KeepWithAssistant=True)
+    assert kept["Panels"][0]["Source"] == "assistant"
+    taken = append(index.read_board(CALL, board["WhiteboardId"]), "From guidance", "Mine")
+    assert taken["Panels"][0]["Source"] == "user"
+
+
+def test_an_addition_is_sent_alone_and_needs_a_title_and_text(table) -> None:
+    board = create(Title="Notes")
+    with refused("BadRequest"):
+        call(
+            "updateMeetingWhiteboard",
+            user(OWNER),
+            input={
+                "CallId": CALL,
+                "WhiteboardId": board["WhiteboardId"],
+                "BaseVersion": board["Version"],
+                "Title": "Renamed",
+                "AppendToPanel": {"Title": "Pinned answers", "Content": "x"},
+            },
+        )
+    with refused("BadRequest"):
+        append(board, "  ", "x")
+    with refused("BadRequest"):
+        append(board, "Pinned answers", "  ")
+
+
+def test_an_addition_by_someone_without_access_is_refused(table) -> None:
+    board = create(Title="Notes")
+    with refused("Unauthorized"):
+        append(board, "Pinned answers", "x", user(OTHER))
