@@ -1010,15 +1010,17 @@ Outputs:
     Condition: ShouldEnableMCPServer
     Description: >-
       Cognito Client ID for external applications to authenticate with LMA's MCP Server.
-      Use with MCPServerClientSecret to obtain OAuth tokens.
+      Use with the app client's secret (see MCPServerClientSecretCommand) to obtain OAuth tokens.
     Value: !Ref MCPServerExternalAppClient
   
-  MCPServerClientSecret:
+  # The secret itself is not an output: it is read from Amazon Cognito by whoever
+  # may describe the user pool's app clients.
+  MCPServerClientSecretCommand:
     Condition: ShouldEnableMCPServer
     Description: >-
-      Cognito Client Secret for external applications. STORE SECURELY!
-      Use with MCPServerClientId to obtain OAuth tokens for MCP Server access.
-    Value: !GetAtt MCPServerExternalAppClient.ClientSecret
+      AWS CLI command that prints the MCP Server app client's secret, read from
+      Amazon Cognito (needs cognito-idp:DescribeUserPoolClient). Store the secret securely.
+    Value: !Sub "aws cognito-idp describe-user-pool-client --region ${AWS::Region} --user-pool-id ${UserPoolId} --client-id ${MCPServerExternalAppClient} --query UserPoolClient.ClientSecret --output text"
   
   MCPServerUserPoolId:
     Condition: ShouldEnableMCPServer
@@ -1029,7 +1031,7 @@ Outputs:
     Condition: ShouldEnableMCPServer
     Description: >-
       OAuth token endpoint for obtaining access tokens to LMA's MCP Server.
-      Example: curl -X POST <this-url> -d "grant_type=authorization_code&client_id=<MCPServerClientId>&client_secret=<MCPServerClientSecret>&code=<auth_code>&redirect_uri=<callback_url>"
+      Example: curl -X POST <this-url> -d "grant_type=authorization_code&client_id=<MCPServerClientId>&client_secret=<the secret MCPServerClientSecretCommand prints>&code=<auth_code>&redirect_uri=<callback_url>"
     Value: !Sub "https://${CognitoUserPoolDomain}.auth.${AWS::Region}.amazoncognito.com/oauth2/token"
   
   MCPServerAuthorizationURL:
