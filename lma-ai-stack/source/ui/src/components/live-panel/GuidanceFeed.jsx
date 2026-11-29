@@ -226,24 +226,24 @@ const GuidanceFeed = ({
   }, [nowForTests]);
   const now = nowForTests ?? tick;
 
-  const active = useMemo(
-    () =>
-      items.filter(
-        (item) =>
-          !isMuted(item.Category) &&
-          !(item.ExpiresAt && Date.parse(item.ExpiresAt) <= now) &&
-          (showDismissed || !dismissed.includes(item.NotificationId)),
-      ),
-    [items, isMuted, now, showDismissed, dismissed],
+  // Every card that may be shown, dismissed ones included, so a card keeps its
+  // place whether or not dismissed cards are being shown.
+  const candidates = useMemo(
+    () => items.filter((item) => !isMuted(item.Category) && !(item.ExpiresAt && Date.parse(item.ExpiresAt) <= now)),
+    [items, isMuted, now],
   );
   // Cards keep their places while the page is open; new ones arrive at the top.
   const placed = useRef(null);
-  const shown = useMemo(() => {
-    const ordered = stableOrder(active, placed.current, now);
-    placed.current = ordered.map((item) => item.NotificationId);
-    return ordered;
+  const ordered = useMemo(() => {
+    const next = stableOrder(candidates, placed.current, now);
+    placed.current = next.map((item) => item.NotificationId);
+    return next;
     // `now` only orders cards not yet placed; a tick of the clock moves none.
-  }, [active]);
+  }, [candidates]);
+  const shown = useMemo(
+    () => ordered.filter((item) => showDismissed || !dismissed.includes(item.NotificationId)),
+    [ordered, showDismissed, dismissed],
+  );
   const hiddenCount = items.filter((item) => dismissed.includes(item.NotificationId)).length;
 
   // The first set of cards is what was there when the page opened; anything

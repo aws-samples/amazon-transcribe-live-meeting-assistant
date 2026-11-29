@@ -323,6 +323,37 @@ describe('GuidanceFeed', () => {
     expect(shown.textContent).toContain('Lambda stops after 5 minutes');
   });
 
+  it('shows dismissed cards again in their places, not as new arrivals on top', () => {
+    const older = notification('old', { Title: 'Older', CreatedAt: at(4), UpdatedAt: at(4) });
+    const newer = notification('new', { Title: 'Newer', CreatedAt: at(1), UpdatedAt: at(1) });
+    const { rerender } = renderFeed({ notifications: notificationsOf([older, newer], { dismissed: ['old'] }) });
+    const titles = () => cards().map((card) => within(card).getByRole('heading').textContent);
+    expect(titles()).toEqual(['Newer']);
+    const wrapper = createWrapper(document.body);
+    wrapper.findButtonDropdown().openDropdown();
+    wrapper.findButtonDropdown().findItemById('dismissed').click();
+    rerender(
+      <GuidanceFeed
+        notifications={notificationsOf([older, newer], { dismissed: ['old'] })}
+        onFold={vi.fn()}
+        guidanceEnabled
+        isLive
+        nowForTests={NOW}
+      />,
+    );
+    expect(titles()).toEqual(['Newer', 'Older']);
+    expect(document.querySelector('.live-card-new')).toBeNull();
+  });
+
+  it('names only a known verdict beside a fact check', () => {
+    const card = notification('f', {
+      Type: 'fact_check',
+      Title: 'Something else entirely',
+      Body: '**What the sources say:** It is 15 minutes.',
+    });
+    expect(factCheckHeadline(card)).toEqual({ headline: 'It is 15 minutes.', verdict: '' });
+  });
+
   it('does not move a card the reader can see when a newer one arrives', () => {
     const a = notification('a', { Title: 'First', CreatedAt: at(3), UpdatedAt: at(3) });
     const b = notification('b', { Title: 'Second', CreatedAt: at(2), UpdatedAt: at(2) });

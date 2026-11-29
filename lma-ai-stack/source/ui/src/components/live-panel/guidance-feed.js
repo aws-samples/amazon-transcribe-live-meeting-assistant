@@ -111,6 +111,8 @@ export const stableOrder = (items, placed, now) => {
 
 /** A fact check's verdict words in its title ("Possibly inaccurate: …"), and the correction its sources give. */
 const SOURCES_SAY = /\*\*What the sources say:\*\*\s*([^\n]+)/;
+/** The verdicts a fact check's title starts with (live_guidance_analyzer checks.TITLE_PREFIX). */
+export const FACT_CHECK_VERDICTS = ['Possibly inaccurate', 'Worth checking', 'Consistent with sources'];
 /** The longest headline a card shows; the rest of the correction is in its details. */
 export const MAX_HEADLINE_CHARS = 140;
 
@@ -135,8 +137,9 @@ export const factCheckHeadline = (notification) => {
   const sentence = (said.match(/^.*?[.!?](?=\s|$)/) || [said])[0];
   const headline =
     sentence.length > MAX_HEADLINE_CHARS ? `${sentence.slice(0, MAX_HEADLINE_CHARS - 1).trimEnd()}…` : sentence;
-  const verdict = String(notification.Title || '')
+  const titleVerdict = String(notification.Title || '')
     .split(':')[0]
     .trim();
+  const verdict = FACT_CHECK_VERDICTS.includes(titleVerdict) ? titleVerdict : '';
   return headline ? { headline, verdict } : null;
 };
