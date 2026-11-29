@@ -6921,6 +6921,7 @@ Resources:
         TranscriptionExpirationInDays: !Ref TranscriptionExpirationInDays
         UserManagementDataSourceName: !GetAtt UserManagementDataSource.Name
         UserPoolId: !Ref UserPoolId
+        VirtualParticipantManagerDataSourceName: !GetAtt VirtualParticipantLambdaDataSource.Name
         VirtualParticipantTable: !Ref VirtualParticipantTable
         VirtualParticipantTableArn: !GetAtt VirtualParticipantTable.Arn
         VncEdgeTokenSigningSecret: !Ref VncEdgeTokenSigningSecret
@@ -9990,11 +9991,21 @@ Resources:
         ## userSub / userZoomSub are persisted on the row for SCHEDULED
         ## meetings so the VPScheduler Lambda can plumb LMA_USER_SUB and
         ## ZOOM_CREDENTIALS_SECRET_NAME to the eventually-launched ECS task.
-        #if(!$util.isNullOrBlank($ctx.args.input.userSub))
-          $util.qr($input.put("userSub", $ctx.args.input.userSub))
+        ## A signed-in caller's are their own sub, whatever the input names:
+        ## the input says only whether to record them. An IAM caller (the MCP
+        ## server) names the sub of the owner it acts for, as it names the owner.
+        #if($ctx.identity.userArn)
+          #set($rowUserSub = $ctx.args.input.userSub)
+          #set($rowUserZoomSub = $ctx.args.input.userZoomSub)
+        #else
+          #set($rowUserSub = $ctx.identity.sub)
+          #set($rowUserZoomSub = $ctx.identity.sub)
         #end
-        #if(!$util.isNullOrBlank($ctx.args.input.userZoomSub))
-          $util.qr($input.put("userZoomSub", $ctx.args.input.userZoomSub))
+        #if(!$util.isNullOrBlank($ctx.args.input.userSub) && !$util.isNullOrBlank($rowUserSub))
+          $util.qr($input.put("userSub", $rowUserSub))
+        #end
+        #if(!$util.isNullOrBlank($ctx.args.input.userZoomSub) && !$util.isNullOrBlank($rowUserZoomSub))
+          $util.qr($input.put("userZoomSub", $rowUserZoomSub))
         #end
 
         ## Per-VP video-recording toggle (Boolean, default true). Persisted so
@@ -13887,14 +13898,12 @@ Resources:
             #       AppSync: its own GraphQL and real-time hosts.
             #       cognito-idp / cognito-identity: Amplify sign-in and the
             #         identity pool's credentials.
-            #       ssm (settings), sync-states (Virtual Participant launches)
-            #         and translate (transcript translation): the SDK clients
-            #         the UI constructs. The UI sends Step Functions only
-            #         StartSyncExecution, whose endpoint carries the "sync-"
-            #         host prefix; another Step Functions operation would call
-            #         states.<region>. test_web_ui_response_headers.py fails
-            #         when the UI constructs a client, or sends a Step
-            #         Functions command, this list does not name.
+            #       ssm (settings) and translate (transcript translation): the
+            #         SDK clients the UI constructs. A Virtual Participant is
+            #         launched through AppSync (startVirtualParticipant), so no
+            #         Step Functions host is named.
+            #         test_web_ui_response_headers.py fails when the UI
+            #         constructs a client this list does not name.
             #       S3 (both URL forms above): uploads, keyframe fetches and
             #         downloads through presigned URLs.
             #       registry.modelcontextprotocol.io: the MCP Servers page
@@ -13915,7 +13924,7 @@ Resources:
             #     parameter's MaxLength keeps the whole value within
             #     CloudFront's limit on this header.
             ContentSecurityPolicy: !Sub
-              - "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://${S3BucketName}.s3.${AWS::Region}.${AWS::URLSuffix} https://s3.${AWS::Region}.${AWS::URLSuffix}/${S3BucketName}/; media-src 'self' blob: https://*.s3.${AWS::Region}.${AWS::URLSuffix} https://s3.${AWS::Region}.${AWS::URLSuffix}; font-src 'self' data:; worker-src 'self' blob:; frame-src 'self'; connect-src 'self' https://${AppSyncApiEncrypted.GraphQLDns} wss://${AppSyncApiEncrypted.RealtimeDns} https://cognito-idp.${AWS::Region}.${AWS::URLSuffix} https://cognito-identity.${AWS::Region}.${AWS::URLSuffix} https://ssm.${AWS::Region}.${AWS::URLSuffix} https://sync-states.${AWS::Region}.${AWS::URLSuffix} https://translate.${AWS::Region}.${AWS::URLSuffix} https://*.s3.${AWS::Region}.${AWS::URLSuffix} https://s3.${AWS::Region}.${AWS::URLSuffix} https://registry.modelcontextprotocol.io wss://*.cloudfront.net wss://*.lambda-microvm.${AWS::Region}.on.aws; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'${EmbedAncestors}"
+              - "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://${S3BucketName}.s3.${AWS::Region}.${AWS::URLSuffix} https://s3.${AWS::Region}.${AWS::URLSuffix}/${S3BucketName}/; media-src 'self' blob: https://*.s3.${AWS::Region}.${AWS::URLSuffix} https://s3.${AWS::Region}.${AWS::URLSuffix}; font-src 'self' data:; worker-src 'self' blob:; frame-src 'self'; connect-src 'self' https://${AppSyncApiEncrypted.GraphQLDns} wss://${AppSyncApiEncrypted.RealtimeDns} https://cognito-idp.${AWS::Region}.${AWS::URLSuffix} https://cognito-identity.${AWS::Region}.${AWS::URLSuffix} https://ssm.${AWS::Region}.${AWS::URLSuffix} https://translate.${AWS::Region}.${AWS::URLSuffix} https://*.s3.${AWS::Region}.${AWS::URLSuffix} https://s3.${AWS::Region}.${AWS::URLSuffix} https://registry.modelcontextprotocol.io wss://*.cloudfront.net wss://*.lambda-microvm.${AWS::Region}.on.aws; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'${EmbedAncestors}"
               - EmbedAncestors: !If
                   - ShouldAllowEmbedOrigins
                   - !Join ["", [" ", !Join [" ", !Split [",", !Ref AllowedEmbedOrigins]]]]

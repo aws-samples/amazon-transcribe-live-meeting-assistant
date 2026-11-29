@@ -150,10 +150,17 @@ def test_connect_src_admits_appsync(csp, ui_env) -> None:
     assert _allows(csp["connect-src"], realtime), f"connect-src does not admit {realtime}"
 
 
-@pytest.mark.parametrize("service", ["cognito-idp", "cognito-identity", "ssm", "sync-states", "translate"])
+@pytest.mark.parametrize("service", ["cognito-idp", "cognito-identity", "ssm", "translate"])
 def test_connect_src_admits_the_regional_services_the_ui_calls(csp, ui_env, service) -> None:
     url = f"https://{service}.{ui_env['VITE_AWS_REGION']}.amazonaws.com/"
     assert _allows(csp["connect-src"], url), f"connect-src does not admit {url}"
+
+
+@pytest.mark.parametrize("service", ["states", "sync-states"])
+def test_connect_src_names_no_step_functions_host(csp, ui_env, service) -> None:
+    # A Virtual Participant is launched through AppSync (startVirtualParticipant).
+    url = f"https://{service}.{ui_env['VITE_AWS_REGION']}.amazonaws.com/"
+    assert not _allows(csp["connect-src"], url), f"connect-src admits {url}"
 
 
 def _allows_path(sources: list[str], url: str) -> bool:

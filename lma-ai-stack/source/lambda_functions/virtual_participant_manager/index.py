@@ -21,6 +21,7 @@ from join_again import JoinAgainRefused, join_again_virtual_participant
 from microvm_client import MicrovmError
 from microvm_manager import MicrovmManager
 from rejoin import RejoinRefused, rejoin_virtual_participant
+from start import StartRefused, start_virtual_participant
 
 # Configure logging
 logger = logging.getLogger()
@@ -440,6 +441,13 @@ def lambda_handler(event, context):
 
             logger.info("VP termination completed successfully")
 
+        elif operation == "startVirtualParticipant":
+            input_data = arguments.get("input", {})
+            result = start_virtual_participant(
+                vp_manager, input_data.get("id") or "", identity=event.get("identity") or {}
+            )
+            logger.info("VP launch started")
+
         elif operation == "rejoinVirtualParticipant":
             input_data = arguments.get("input", {})
             result = rejoin_virtual_participant(
@@ -481,7 +489,7 @@ def lambda_handler(event, context):
         logger.warning(str(e))
         return {"statusCode": 403, "body": {"error": str(e), "errorType": "AuthorizationError"}}
 
-    except (RejoinRefused, JoinAgainRefused) as e:
+    except (RejoinRefused, JoinAgainRefused, StartRefused) as e:
         logger.warning(str(e))
         return {"statusCode": 400, "body": {"error": str(e), "errorType": "BadRequest"}}
 

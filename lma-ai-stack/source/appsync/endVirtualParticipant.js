@@ -4,11 +4,12 @@
  * See the LICENSE file in the project root for full license information.
  */
 /**
- * AppSync JavaScript Resolver for endVirtualParticipant, rejoinVirtualParticipant
- * and joinAgainVirtualParticipant.
+ * AppSync JavaScript Resolver for endVirtualParticipant, startVirtualParticipant,
+ * rejoinVirtualParticipant and joinAgainVirtualParticipant.
  * Hands the mutation to the Virtual Participant manager Lambda, which ends a
- * Virtual Participant, relaunches one into its meeting, or starts a new one from
- * an existing one's meeting details, and answers with the row.
+ * Virtual Participant, launches a new one, relaunches one into its meeting, or
+ * starts a new one from an existing one's meeting details, and answers with the
+ * row.
  */
 
 import { util } from '@aws-appsync/utils';
@@ -16,7 +17,8 @@ import { util } from '@aws-appsync/utils';
 export function request(ctx) {
   const { input } = ctx.arguments;
   // The Lambda's operation is the field resolved: endVirtualParticipant,
-  // rejoinVirtualParticipant or joinAgainVirtualParticipant.
+  // startVirtualParticipant, rejoinVirtualParticipant or
+  // joinAgainVirtualParticipant.
   const { fieldName } = ctx.info;
 
   // The Virtual Participant id only: the identity and input (which can hold a

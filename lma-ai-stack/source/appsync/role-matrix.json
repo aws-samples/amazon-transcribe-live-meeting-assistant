@@ -193,6 +193,7 @@
         "Mutation.updateVirtualParticipant",
         "Mutation.updateScheduledVirtualParticipant",
         "Mutation.endVirtualParticipant",
+        "Mutation.startVirtualParticipant",
         "Mutation.rejoinVirtualParticipant",
         "Mutation.joinAgainVirtualParticipant",
         "Mutation.deleteVirtualParticipants",
@@ -214,9 +215,9 @@
     },
     {
       "id": "web-credentials",
-      "title": "AWS credentials the web UI signs its own requests with: the deployment settings and Virtual Participant launch",
+      "title": "AWS credentials the web UI signs its own requests with: the deployment settings and transcript translation",
       "roles": ["Admin", "User"],
-      "notes": "No access to the recordings bucket: recordings are read through server-issued links.",
+      "notes": "No access to the recordings bucket: recordings are read through server-issued links. No access to AWS Step Functions: a Virtual Participant is launched through startVirtualParticipant, which builds the launch on the server.",
       "appsync": [],
       "surfaces": ["identity-pool-credentials"],
       "uiRoutes": []
@@ -501,9 +502,9 @@
     },
     "identity-pool-credentials": {
       "title": "Cognito identity pool credentials for the web UI",
-      "control": "The identity pool chooses the IAM role from the ID token's lma_role claim: Admin and User receive the web UI's authenticated role; Participant receives a role that grants transcript translation only; a token without a recognised role receives no credentials.",
+      "control": "The identity pool chooses the IAM role from the ID token's lma_role claim: Admin and User receive the web UI's authenticated role, which reads the deployment settings and translates transcripts; Participant receives a role that grants transcript translation only; a token without a recognised role receives no credentials.",
       "enforcedIn": "lma-cognito-stack/deployment/lma-cognito-stack.yaml",
-      "tests": ["lma-ai-stack/test/test_role_matrix.py", "integ-tests/test_role_access.py"]
+      "tests": ["lma-ai-stack/test/test_role_matrix.py", "integ-tests/test_role_access.py", "integ-tests/test_vp_launch_access.py"]
     },
     "identity-pool-translation": {
       "title": "Amazon Translate from the web UI",

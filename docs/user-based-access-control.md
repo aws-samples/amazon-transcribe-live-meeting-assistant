@@ -54,7 +54,7 @@ below are tested against it, so the table and the deployed behaviour agree.
 | The Meetings Query Tool, the knowledge base, the chat buttons, the meeting page's chat notifications, and reading the installed MCP servers and skills | Yes | Yes | No |  |
 | Meeting sources: Stream Audio/Video, Upload Audio, the browser extension and the Desktop Capture App | Yes | Yes | No |  |
 | Virtual Participant: launch, schedule, view, share, end and rejoin | Yes | Yes | No | Admin: every Virtual Participant. User: their own and those shared with them. |
-| AWS credentials the web UI signs its own requests with: the deployment settings and Virtual Participant launch | Yes | Yes | No | No access to the recordings bucket: recordings are read through server-issued links. |
+| AWS credentials the web UI signs its own requests with: the deployment settings and transcript translation | Yes | Yes | No | No access to the recordings bucket: recordings are read through server-issued links. No access to AWS Step Functions: a Virtual Participant is launched through startVirtualParticipant, which builds the launch on the server. |
 | Translating a meeting's transcript (the Translate switch), with the web UI's identity pool credentials | Yes | Yes | Yes | Participant: on the meetings shared with them. Their identity pool role allows Amazon Translate's TranslateText and the Amazon Comprehend language detection it uses, and nothing else. Translation is billed per character to the deployment's AWS account, for every role alike. |
 | MCP API keys and the hosted MCP server (API key and OAuth endpoints) | Yes | Yes | No | Admin: every meeting through MCP. User: their own meetings and those shared with them. |
 | Enrolling your own voice | Yes | Yes | Yes | Each person their own voice only: enrolling it, and deleting it. |
@@ -90,8 +90,11 @@ Each entry point then admits only the roles the role matrix lists for it:
   The transcriber verifies the access token on every request and answers `403`
   to a role that may not stream meetings.
 - **Cognito identity pool credentials for the web UI.** The web UI signs some
-  requests itself: transcript translation, the deployment settings and Virtual
-  Participant launch. The identity pool chooses the IAM role from the
+  requests itself: transcript translation and the deployment settings. It
+  launches a Virtual Participant through AppSync instead
+  (`startVirtualParticipant`), which builds the launch on the server from the
+  Virtual Participant's record and the signed-in user, for the Virtual
+  Participant's owner or an Admin. The identity pool chooses the IAM role from the
   `lma_role` claim: Admins and Users receive the web UI's role, Participants a
   role that allows transcript translation and nothing else, and a token naming
   no role receives no credentials. Neither role reads the recordings bucket:

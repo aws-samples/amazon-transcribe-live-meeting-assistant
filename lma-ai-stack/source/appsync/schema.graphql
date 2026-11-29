@@ -610,6 +610,12 @@ type Mutation @aws_iam {
 	# Admins and backend roles may; the launch schedule follows the change.
 	updateScheduledVirtualParticipant(input: UpdateScheduledVirtualParticipantInput!): VirtualParticipant @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
 	endVirtualParticipant(input: EndVirtualParticipantInput!): VirtualParticipant @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# Start now: launch a Virtual Participant createVirtualParticipant wrote with
+	# status INITIALIZING, once. For its owner and Admins. The launch is built on
+	# the server from the row and the signed-in caller: the meeting is the row's
+	# owner's, and the browser profile and stored Zoom account are the owner's.
+	# A scheduled Virtual Participant is launched at its meeting time instead.
+	startVirtualParticipant(input: StartVirtualParticipantInput!): VirtualParticipant @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 	# Relaunch a Virtual Participant that has left its meeting into the same
 	# online meeting, appending to the same LMA meeting (the CallId on its row),
 	# which is reopened if it has ended. For the meeting's owner and Admins, and
@@ -913,9 +919,10 @@ type VirtualParticipant @aws_cognito_user_pools @aws_iam {
 	# Persisted on the VP row only for SCHEDULED meetings: the launching
 	# user's Cognito sub (so the VPScheduler Lambda can pass LMA_USER_SUB to
 	# the eventually-launched ECS task) and a flag/duplicate sub indicating
-	# whether to fetch the user's Zoom credentials at launch time. Immediate
-	# meetings carry these via the Step Functions state-machine input rather
-	# than persisting them.
+	# whether to fetch the user's Zoom credentials at launch time. For a
+	# signed-in caller both are the caller's own sub; a backend role names the
+	# sub of the owner it acts for. An immediate meeting's launch
+	# (startVirtualParticipant) takes the owner's sub from the signed-in caller.
 	userSub: String
 	userZoomSub: String
 	# Whether the VP should capture meeting video (screen recording) in addition
@@ -1056,16 +1063,15 @@ input CreateVirtualParticipantInput {
 	# When the caller is a Cognito user the resolver ignores this field and
 	# trusts $ctx.identity.username as before.
 	owner: String
-	# Persisted on the VP row for SCHEDULED meetings only, so the
-	# VPScheduler Lambda can pass LMA_USER_SUB / ZOOM_CREDENTIALS_SECRET_NAME
-	# to the launched ECS task at meeting time. Immediate (non-scheduled)
-	# meetings plumb these through the Step Functions input directly and
-	# don't need to persist them on the row.
+	# Persisted on the VP row for SCHEDULED meetings, so the VPScheduler
+	# Lambda can pass LMA_USER_SUB / ZOOM_CREDENTIALS_SECRET_NAME to the
+	# launched Virtual Participant at meeting time. Non-empty asks for them to
+	# be recorded: a signed-in caller's row records the caller's own sub,
+	# whatever value is given; a backend role's records the value it names.
 	userSub: String
 	userZoomSub: String
-	# Per-VP screen-recording toggle (default true). Persisted on the row so
-	# scheduled launches can read it; immediate launches also pass it via the
-	# Step Functions input.
+	# Per-VP screen-recording toggle (default true). Persisted on the row, from
+	# which both the scheduled launch and startVirtualParticipant read it.
 	enableVideoRecording: Boolean
 	# Optional meeting agenda, one item per line (at most 10,000 characters).
 	# Persisted on the row for both immediate and scheduled meetings; the
@@ -1188,6 +1194,10 @@ input UpdateScheduledVirtualParticipantInput {
 	# Join a Zoom meeting with the stored Zoom account of the user who
 	# scheduled it, or as a guest.
 	useStoredZoomAccount: Boolean
+}
+
+input StartVirtualParticipantInput {
+	id: ID!
 }
 
 input RejoinVirtualParticipantInput {

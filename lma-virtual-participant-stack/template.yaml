@@ -3748,6 +3748,10 @@ Resources:
           # instead. Both variants are single-line JSON fragments spliced into
           # the CreateSchedule state; keeping them here (rather than two copies
           # of the state) means the scheduled and immediate paths stay in step.
+          # Neither stores a Cognito token in the schedule: the Virtual
+          # Participant signs its writes with its own role, and the meeting's
+          # owner is the userName given, as on the ECS target and the
+          # VPScheduler function's schedules.
           ScheduledMeetingTarget: !If
             - UseMicrovmLaunchType
             - !Sub >-
@@ -3758,10 +3762,7 @@ Resources:
               "meetingName.$": "$.data.meetingName",
               "meetingTime.$": "$.data.meetingTime",
               "userName.$": "$.data.userName",
-              "virtualParticipantId.$": "$.data.virtualParticipantId",
-              "accessToken.$": "$.data.accessToken",
-              "idToken.$": "$.data.idToken",
-              "rereshToken.$": "$.data.rereshToken"}}}
+              "virtualParticipantId.$": "$.data.virtualParticipantId"}}}
             - !Sub >-
               "Target": {"Arn": "${Cluster.Arn}",
               "RoleArn": "${TargetECSRole.Arn}",

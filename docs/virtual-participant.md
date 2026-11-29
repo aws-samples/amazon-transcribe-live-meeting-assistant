@@ -497,6 +497,12 @@ The Zoom Meeting SDK join (used when Zoom Meeting SDK credentials are configured
 5. Once joined, the VP posts an introduction message in the meeting chat.
 6. View VP status in the UI as it progresses through its lifecycle (see [Status Lifecycle](#status-lifecycle)).
 
+### How a Virtual Participant is launched
+
+**Create** (and the embeddable VP loader) writes the Virtual Participant's record with `createVirtualParticipant` and then asks the server to launch it with `startVirtualParticipant`, which names the record only. The server launches it for the Virtual Participant's owner or an Admin, once: a record that has been started, is scheduled, or has a meeting is refused. The launch is built from the record and the signed-in user: the meeting is created for the record's owner, and the owner's browser profile and, when the record asks for it, stored Zoom account are used. An Admin starting someone else's Virtual Participant launches it as a guest, without either. A launch that cannot be started marks the Virtual Participant `FAILED`.
+
+A scheduled Virtual Participant is launched from its record at the meeting time by the scheduler, with the owner, browser profile and Zoom account its record holds; for a record created by a signed-in user, those are the user's own. The web UI's AWS credentials do not start the launch state machine themselves; the backend functions, the SDK and CLI (with the operator's AWS credentials), and the meeting assistant's tools do.
+
 ### How the VP gets the meeting password
 
 The meeting password is saved on the Virtual Participant's record when it is created (or changed on a scheduled one), and the launch request does not carry it. When the Virtual Participant starts, before it opens the meeting, it reads the password from its own record in the VirtualParticipant DynamoDB table, using its ECS task role or, under `MICROVM`, its MicroVM execution role (the same role). The read asks for the record's id and password only, and the role may read nothing else from that table. This is the same on every launch type and for every way a Virtual Participant is launched: the **Create** button, a scheduled meeting, [Rejoin](#rejoin), [Join again](#join-again), the embeddable VP loader, the SDK and CLI, and the meeting assistant's tools. A record without a password means the meeting takes none.
@@ -653,7 +659,7 @@ The meeting password follows these rules, which the server applies:
 - A password typed into the field is always used instead.
 - When the platform or the meeting ID changed, nothing is copied, and the password field works as on any new Virtual Participant.
 
-The server launches the new Virtual Participant (or, when it is scheduled, the scheduler does at its time, as for any scheduled one), rather than the browser launching it as the plain **Create** button does. The launch does not carry the copied password: the new Virtual Participant reads it from its own record when it starts, as every launch does (see [How the VP gets the meeting password](#how-the-vp-gets-the-meeting-password)). A launch that cannot be started marks the new Virtual Participant `FAILED`. The operation is available to API clients as the `joinAgainVirtualParticipant` mutation, for the earlier Virtual Participant's owner and Admins; its answer, like every read, carries no meeting password.
+The server launches the new Virtual Participant (or, when it is scheduled, the scheduler does at its time, as for any scheduled one), as it does for the plain **Create** button (see [How a Virtual Participant is launched](#how-a-virtual-participant-is-launched)). The launch does not carry the copied password: the new Virtual Participant reads it from its own record when it starts, as every launch does (see [How the VP gets the meeting password](#how-the-vp-gets-the-meeting-password)). A launch that cannot be started marks the new Virtual Participant `FAILED`. The operation is available to API clients as the `joinAgainVirtualParticipant` mutation, for the earlier Virtual Participant's owner and Admins; its answer, like every read, carries no meeting password.
 
 ### Rejoin
 

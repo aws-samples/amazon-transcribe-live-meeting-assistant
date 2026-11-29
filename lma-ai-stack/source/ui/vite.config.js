@@ -22,7 +22,6 @@ const manualChunkGroups = {
   'aws-sdk': [
     '@aws-sdk/client-cognito-identity',
     '@aws-sdk/client-lambda',
-    '@aws-sdk/client-sfn',
     '@aws-sdk/client-ssm',
     '@aws-sdk/client-translate',
   ],

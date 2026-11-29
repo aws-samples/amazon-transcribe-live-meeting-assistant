@@ -12,7 +12,6 @@
     "@aws-crypto/sha256-js": "^5.2.0",
     "@aws-sdk/client-cognito-identity": "^3.1175.0",
     "@aws-sdk/client-lambda": "^3.1175.0",
-    "@aws-sdk/client-sfn": "^3.1175.0",
     "@aws-sdk/client-ssm": "^3.1175.0",
     "@aws-sdk/client-translate": "^3.1175.0",
     "@aws-sdk/hash-node": "^3.374.0",

@@ -47,7 +47,7 @@ started or scheduled. When the Virtual Participant starts, it reads the agenda
 back from its own record and sends it in the event that creates the meeting, so
 the meeting has its agenda from the moment it exists. Because the VP reads the
 agenda itself, it does not depend on how the VP was launched: a meeting started
-now (through the Step Functions state machine) and a scheduled one (through the
+now (through `startVirtualParticipant` and the launch state machine) and a scheduled one (through the
 scheduler Lambda that the Virtual Participant table's stream drives) both get it.
 
 A Virtual Participant that cannot read its agenda still joins and records the

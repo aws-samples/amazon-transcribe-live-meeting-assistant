@@ -119,6 +119,11 @@ Parameters:
     Type: String
   VirtualParticipantTableArn:
     Type: String
+  VirtualParticipantManagerDataSourceName:
+    Type: String
+    Description: >-
+      The parent's Virtual Participant manager data source, which the Start now
+      resolver declared in this stack resolves through.
   VncEdgeTokenSigningSecret:
     Type: String
     Description: ARN of the secret the /vnc/* edge tokens are signed with.
@@ -3094,6 +3099,21 @@ Resources:
           $util.error($ctx.error.message, $ctx.error.type)
         #end
         $util.toJson($ctx.result)
+
+  # Start now: the Virtual Participant manager in the parent launches a new
+  # Virtual Participant for its owner or an Admin, through the resolver code it
+  # shares with end, rejoin and Join again (the operation is the field name).
+  StartVirtualParticipantResolver:
+    Type: AWS::AppSync::Resolver
+    Properties:
+      ApiId: !Ref AppSyncApiId
+      TypeName: Mutation
+      FieldName: startVirtualParticipant
+      DataSourceName: !Ref VirtualParticipantManagerDataSourceName
+      Runtime:
+        Name: APPSYNC_JS
+        RuntimeVersion: 1.0.0
+      CodeS3Location: ../source/appsync/endVirtualParticipant.js
 
 Outputs:
   # Read by the meeting assist setup stack, which sets the function's KB_ID to

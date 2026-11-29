@@ -5,7 +5,7 @@
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
 import { generateClient } from 'aws-amplify/api';
-import { fetchAuthSession, fetchUserAttributes } from 'aws-amplify/auth';
+import { fetchUserAttributes } from 'aws-amplify/auth';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -24,7 +24,6 @@ import {
   Pagination,
   TextFilter,
 } from '@cloudscape-design/components';
-import { SFNClient, StartSyncExecutionCommand } from '@aws-sdk/client-sfn';
 import { useCollection } from '@cloudscape-design/collection-hooks';
 
 import useAppContext from '../../contexts/app';
@@ -32,7 +31,6 @@ import useUserGroups from '../../hooks/use-user-groups';
 import useMeetingConsentDefaults from '../../hooks/use-meeting-consent-defaults';
 import useVpVideoRecordingSetting from '../../hooks/use-vp-video-recording-setting';
 import useSummaryProfiles from '../../hooks/use-summary-profiles';
-import awsExports from '../../aws-exports';
 import useSettingsContext from '../../contexts/settings';
 import useLocalStorage from '../common/local-storage';
 import { paginationLabels } from '../common/labels';
@@ -55,7 +53,7 @@ import { meetingConsentChoiceAvailable, meetingConsentInput } from './meeting-co
 import { guidanceCreateInput } from './guidance-options';
 import { playbookCreateInput } from '../meeting-playbooks/playbook-choice';
 import VirtualParticipantFormFields from './VirtualParticipantFormFields';
-import { launchStateMachineInput } from './launch-request';
+import { startErrorText, startVirtualParticipantMutation, startVirtualParticipantVariables } from './launch-request';
 import {
   CONTINUE_SETTINGS_NOTE,
   JOIN_MODE_CONTINUE,
@@ -129,7 +127,7 @@ const parseMeetingInvitation = /* GraphQL */ `
 `;
 
 const VirtualParticipantList = () => {
-  const { user, currentCredentials } = useAppContext();
+  const { user } = useAppContext();
   const { isAdmin } = useUserGroups();
   const { settings } = useSettingsContext();
   const zoomSdkEnabled = String(settings?.ZoomSdkEnabled ?? '').toLowerCase() === 'true';
@@ -560,67 +558,18 @@ const VirtualParticipantList = () => {
     }
   };
 
-  const parseStepFunctionError = (executionResult) => {
-    const { output } = executionResult;
-    const parsedOutput = output ? JSON.parse(output) : {};
-    const errorMessage = parsedOutput.errorMessage || parsedOutput.error || '';
-
-    // Check for specific error patterns
-    if (
-      errorMessage.toLowerCase().includes('meeting not found') ||
-      errorMessage.toLowerCase().includes('invalid meeting id')
-    ) {
-      return 'Meeting ID not found. Please check the meeting ID and try again.';
-    }
-
-    if (
-      errorMessage.toLowerCase().includes('incorrect password') ||
-      errorMessage.toLowerCase().includes('authentication failed')
-    ) {
-      return 'Incorrect meeting password. Please check the password and try again.';
-    }
-
-    if (
-      errorMessage.toLowerCase().includes('meeting not started') ||
-      errorMessage.toLowerCase().includes('meeting has not begun')
-    ) {
-      return 'Meeting has not started yet. Please wait for the host to start the meeting.';
-    }
-
-    if (
-      errorMessage.toLowerCase().includes('meeting ended') ||
-      errorMessage.toLowerCase().includes('meeting has ended')
-    ) {
-      return 'This meeting has already ended. Please check the meeting details.';
-    }
-
-    if (
-      errorMessage.toLowerCase().includes('permission denied') ||
-      errorMessage.toLowerCase().includes('not authorized')
-    ) {
-      return 'Permission denied. You may not have access to join this meeting.';
-    }
-
-    // Generic error
-    return errorMessage || 'Failed to join meeting. Please check your meeting details and try again.';
-  };
-
   const handleCreateParticipant = async (isScheduled = false) => {
     setIsCreating(true);
     setCreatingType(isScheduled ? 'scheduled' : 'immediate');
 
     try {
-      let email;
       let cognitoSub;
       try {
         const attrs = await fetchUserAttributes();
-        email = attrs?.email;
         cognitoSub = attrs?.sub;
       } catch (attrErr) {
-        logger.debug('fetchUserAttributes failed, falling back to user identifier', attrErr);
+        logger.debug('fetchUserAttributes failed; no browser profile or Zoom account is asked for', attrErr);
       }
-      const userName =
-        email || user?.attributes?.email || user?.signInDetails?.loginId || user?.username || 'test-user@example.com';
       // userSub is the Cognito sub of the launching user. The VP backend
       // uses it for two things:
       //   1. Persistent Chromium profile path (profiles/{sub}/{platform}/)
@@ -654,9 +603,8 @@ const VirtualParticipantList = () => {
         meetingId: effectiveMeetingId,
         meetingPassword: effectivePassword,
         status: isScheduled ? 'SCHEDULED' : 'INITIALIZING',
-        // Persisted on the row so the VPScheduler Lambda can plumb
-        // ENABLE_VIDEO_RECORDING to scheduled launches. Immediate launches
-        // carry it via the Step Functions input below.
+        // Persisted on the row, from which the VPScheduler Lambda (scheduled
+        // launches) and startVirtualParticipant (Start now) read it.
         enableVideoRecording,
       };
 
@@ -689,10 +637,11 @@ const VirtualParticipantList = () => {
         // recorded so the Virtual Participant page can show the time as entered.
         const timeZone = browserTimeZone();
         if (timeZone) vpInput.scheduledTimeZone = timeZone;
-        // Persist userSub / userZoomSub on the row so the VPScheduler
+        // Ask for userSub / userZoomSub on the row so the VPScheduler
         // Lambda can plumb LMA_USER_SUB and ZOOM_CREDENTIALS_SECRET_NAME
-        // to the launched ECS task at meeting time. Immediate (non-scheduled)
-        // meetings carry these via the Step Functions input below.
+        // to the launched Virtual Participant at meeting time. The server
+        // records the signed-in user's own sub. A Start now launch takes the
+        // same from the signed-in user on the server.
         if (userSub) vpInput.userSub = userSub;
         if (userZoomSub) vpInput.userZoomSub = userZoomSub;
       }
@@ -724,59 +673,21 @@ const VirtualParticipantList = () => {
 
         const virtualParticipantId = vpResult.data.createVirtualParticipant.id;
 
-        // For immediate execution, still use Step Functions (backward compatibility)
+        // Start now: the server launches the row just written, as its owner.
         if (!isScheduled) {
-          const sfnClient = new SFNClient({
-            region: awsExports.aws_project_region,
-            credentials: currentCredentials,
-          });
-
-          const sfnParams = {
-            stateMachineArn: settings.LMAVirtualParticipantSchedulerStateMachine,
-            // No meeting password: it is saved on the record above, and the
-            // Virtual Participant reads it from there when it starts.
-            input: JSON.stringify(
-              launchStateMachineInput({
-                meetingPlatform: createForm.meetingPlatform,
-                meetingID: effectiveMeetingId,
-                meetingName: createForm.meetingName,
-                meetingTime: '',
-                userName,
-                virtualParticipantId,
-                userSub,
-                userZoomSub,
-                // ECS container Environment values must be strings, not booleans.
-                enableVideoRecording: enableVideoRecording ? 'true' : 'false',
-                accessToken: (await fetchAuthSession()).tokens?.accessToken?.toString() || '',
-                idToken: (await fetchAuthSession()).tokens?.idToken?.toString() || '',
-                rereshToken: '', // Amplify v6 does not expose refresh tokens directly
-              }),
-            ),
-          };
-
-          const data = await sfnClient.send(new StartSyncExecutionCommand(sfnParams));
-
-          if (data.status === 'FAILED') {
-            const errorMessage = parseStepFunctionError(data);
+          try {
+            await client.graphql({
+              query: startVirtualParticipantMutation,
+              variables: startVirtualParticipantVariables(virtualParticipantId),
+            });
+          } catch (startErr) {
+            logger.error('Start now failed', startErr);
             setNotification({
               type: 'error',
-              content: errorMessage,
+              content: startErrorText(startErr, 'The Virtual Participant could not be started.'),
             });
+            loadParticipants();
             return;
-          }
-
-          if (data.status === 'SUCCEEDED') {
-            const { output } = data;
-            const parsedOutput = output ? JSON.parse(output) : {};
-
-            if (parsedOutput.success === false || parsedOutput.error) {
-              const errorMessage = parseStepFunctionError(data);
-              setNotification({
-                type: 'error',
-                content: errorMessage,
-              });
-              return;
-            }
           }
         }
       }
@@ -805,33 +716,11 @@ const VirtualParticipantList = () => {
         content: successMessage,
       });
     } catch (err) {
-      const { message: errorMessage } = err;
-      if (errorMessage.includes('StateMachineDoesNotExist')) {
-        setNotification({
-          type: 'error',
-          content: 'Virtual Participant service is not configured. Please contact your administrator.',
-        });
-      } else if (errorMessage.includes('AccessDenied')) {
-        setNotification({
-          type: 'error',
-          content: 'You do not have permission to start a virtual participant. Please contact your administrator.',
-        });
-      } else if (errorMessage.includes('InvalidParameterValue')) {
-        setNotification({
-          type: 'error',
-          content: 'Invalid meeting information provided. Please check your inputs and try again.',
-        });
-      } else if (errorMessage.includes('GraphQL')) {
-        setNotification({
-          type: 'error',
-          content: 'Failed to create virtual participant record. Please try again.',
-        });
-      } else {
-        setNotification({
-          type: 'error',
-          content: 'Failed to start virtual participant. Please check your meeting details and try again.',
-        });
-      }
+      logger.error('Create Virtual Participant failed', err);
+      setNotification({
+        type: 'error',
+        content: startErrorText(err, 'Failed to create virtual participant record. Please try again.'),
+      });
     } finally {
       setIsCreating(false);
       setCreatingType(null);
