@@ -646,11 +646,12 @@ def delete_user(event, args):
 
     _delete_notification_preferences(username)
     _delete_last_sign_in(sub)
-    _delete_account_names(email, sub)
     if not erase_consents:
+        _delete_account_names(email, sub)
         if not _withdraw_advance_consents(email, sub):
             raise ValidationError(f"{CONSENTS_NOT_PROCESSED}; {CONSENTS_RETRY}")
         return {"username": username, "success": True}
+    # The erasure removes the account's names too, and its audit entry says so.
     erased = _erase_advance_consents(email, sub, caller["username"])
     return {"username": username, "success": True, "consentRecordsDeleted": erased}
 

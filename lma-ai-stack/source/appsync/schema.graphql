@@ -3468,7 +3468,7 @@ type User @aws_cognito_user_pools {
 	shortNames: [String]
 	# The account's names no Admin has set or confirmed. They help others find
 	# the account, and do not count when attendees are matched to consent given
-	# in advance. Answered by listUsers and setUserAccountNames.
+	# in advance. Answered by listUsers, createUser and setUserAccountNames.
 	unconfirmedNames: [String]
 }
 

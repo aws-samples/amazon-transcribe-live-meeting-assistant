@@ -180,3 +180,16 @@ def test_a_withdrawal_that_fails_is_not_reported_as_a_plain_success(calls, monke
     monkeypatch.setattr(index, "_withdraw_advance_consents", lambda *a: False)
     with pytest.raises(Exception, match="My consents › All consents"):
         delete()
+
+
+@pytest.mark.parametrize("erase,removed_first", [(False, True), (True, False)])
+def test_the_erasure_removes_a_deleted_users_names_so_its_audit_entry_counts_them(
+    calls, monkeypatch, erase, removed_first
+) -> None:
+    removed = []
+    monkeypatch.setattr(index, "_delete_account_names", lambda *a: removed.append(a))
+    delete(**({"deleteConsentRecords": True} if erase else {}))
+    assert bool(removed) is removed_first
+    if erase:
+        [erased] = calls["erase"]
+        assert erased["subject"] == f"sub-{USER}"

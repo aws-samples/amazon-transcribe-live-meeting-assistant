@@ -385,7 +385,12 @@ def erase(  # pylint: disable=too-many-arguments,too-many-locals
         audit.update(NamesRemoved=names_removed, RequestsRemoved=requests_removed)
         if follow_up_failed:
             audit["NamesAndRequestsIncomplete"] = True
-        client.put_item(TableName=table, Item={k: _SER.serialize(v) for k, v in audit.items()})
+        try:
+            client.put_item(TableName=table, Item={k: _SER.serialize(v) for k, v in audit.items()})
+        except (ClientError, BotoCoreError):
+            # The entry already records the consents as removed.
+            LOGGER.exception("could not record the names and requests removed on the audit entry")
+            follow_up_failed = True
     return {
         "Deleted": len(removed),
         "Withdrawn": withdrawn,
