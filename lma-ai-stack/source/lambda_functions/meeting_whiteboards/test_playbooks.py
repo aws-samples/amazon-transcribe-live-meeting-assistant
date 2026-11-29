@@ -785,3 +785,110 @@ def test_research_checks_off_in_the_deployment_are_shortfalls(world) -> None:
     )
     result = apply(SkillId="arch")
     assert result["Playbook"]["Shortfalls"] == ["fact checks do not run"]
+
+
+# ── who changed it, and what an apply would not make ─────────────────────────
+
+
+def _names(world, address: str, display: str, subject: str) -> None:
+    world["table"].rows[(f"pmc#{address}", "account-names")] = {
+        "PK": f"pmc#{address}",
+        "SK": "account-names",
+        "DisplayName": display,
+        "Subject": subject,
+    }
+
+
+def test_a_change_records_the_display_name_of_the_account_that_made_it(versioned) -> None:
+    _names(versioned, "admin@example.com", "Dana Admin", "admin@example.com")
+    apply(identity=ADMIN, SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    assert meeting(versioned)["PlaybookUpdatedBy"] == "admin@example.com"
+    assert meeting(versioned)["PlaybookUpdatedByName"] == "Dana Admin"
+    with pytest.raises(index.ApiError) as refused:
+        apply(SkillId="retrospective", ExpectedPlaybookUpdatedAt="")
+    assert "changed by Dana Admin at " in str(refused.value)
+    assert "admin@example.com" not in str(refused.value)
+
+
+def test_names_kept_for_another_account_at_the_address_are_not_used(versioned) -> None:
+    _names(versioned, "admin@example.com", "Someone Else", "an-older-account")
+    apply(identity=ADMIN, SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    assert "PlaybookUpdatedByName" not in meeting(versioned)
+    with pytest.raises(index.ApiError) as refused:
+        apply(SkillId="retrospective", ExpectedPlaybookUpdatedAt="")
+    assert "changed by admin@example.com at " in str(refused.value)
+
+
+def test_a_later_change_by_someone_without_a_name_removes_the_earlier_name(versioned) -> None:
+    _names(versioned, "admin@example.com", "Dana Admin", "admin@example.com")
+    first = apply(identity=ADMIN, SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    apply(SkillId="retrospective", ExpectedPlaybookUpdatedAt=first["PlaybookUpdatedAt"])
+    assert meeting(versioned)["PlaybookUpdatedBy"] == OWNER
+    assert "PlaybookUpdatedByName" not in meeting(versioned)
+
+
+def test_the_account_names_read_asks_for_two_attributes_only(versioned, monkeypatch) -> None:
+    seen: List[Dict[str, Any]] = []
+    original = versioned["table"].get_item
+
+    def get_item(**kwargs):
+        if kwargs["Key"].get("PK", {}).get("S", "").startswith("pmc#"):
+            seen.append(kwargs)
+        return original(**kwargs)
+
+    monkeypatch.setattr(versioned["table"], "get_item", get_item)
+    apply(identity=ADMIN, SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    assert len(seen) == 1
+    assert seen[0]["Key"]["SK"]["S"] == "account-names"
+    assert set(seen[0]["ExpressionAttributeNames"].values()) == {"DisplayName", "Subject"}
+
+
+def test_the_options_name_the_last_change(versioned) -> None:
+    assert options(CallId=CALL)["LastChange"] is None
+    _names(versioned, "admin@example.com", "Dana Admin", "admin@example.com")
+    applied = apply(identity=ADMIN, SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    assert options(CallId=CALL)["LastChange"] == {
+        "At": applied["PlaybookUpdatedAt"],
+        "By": "Dana Admin",
+    }
+
+
+def test_the_options_list_the_whiteboards_an_apply_would_not_make(world) -> None:
+    world["whiteboards"] = {"maxWhiteboardsPerMeeting": 4}
+    apply(SkillId="sprint-planning")
+    listed = {p["SkillId"]: p for p in options(CallId=CALL)["Playbooks"]}
+    # Three made; the retrospective's one board fits as the fourth.
+    assert listed["retrospective"]["WhiteboardsNotMade"] == []
+    world["whiteboards"] = {"maxWhiteboardsPerMeeting": 3}
+    listed = {p["SkillId"]: p for p in options(CallId=CALL)["Playbooks"]}
+    assert listed["retrospective"]["WhiteboardsNotMade"] == ["Retrospective"]
+    # Switching with deletion removes the three untouched boards first.
+    assert listed["retrospective"]["WhiteboardsNotMadeOnSwitch"] == []
+    # Reapplying the current one reuses its boards.
+    assert listed["sprint-planning"]["WhiteboardsNotMade"] == []
+
+
+def test_boards_not_made_counts_as_an_apply_does() -> None:
+    planned = [
+        {"title": "A", "template": "risks"},
+        {"title": "B", "template": "risks"},
+        {"title": "C", "template": "gantt"},
+    ]
+    existing = [{"WhiteboardId": "1", "Title": "A", "Template": "risks"}, {"WhiteboardId": "2"}]
+    assert playbooks.boards_not_made(planned, existing, 3) == ["C"]
+    assert playbooks.boards_not_made(planned, existing, 5) == []
+    # The reused one is gone when it is removed first, and then has to be made.
+    assert playbooks.boards_not_made(planned, existing, 3, frozenset({"1"})) == ["C"]
+    assert playbooks.boards_not_made(planned, existing, 2, frozenset({"1", "2"})) == ["C"]
+
+
+def test_without_kept_names_the_tokens_pool_name_is_used(versioned) -> None:
+    named = {"username": "admin@example.com", "claims": {**ADMIN["claims"], "name": "Dana A."}}
+    apply(identity=named, SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    assert meeting(versioned)["PlaybookUpdatedByName"] == "Dana A."
+
+
+def test_a_pool_name_the_name_rules_refuse_is_not_used(versioned) -> None:
+    named = {"username": "admin@example.com", "claims": {**ADMIN["claims"], "name": "<b>Dana</b>"}}
+    apply(identity=named, SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    assert "PlaybookUpdatedByName" not in meeting(versioned)

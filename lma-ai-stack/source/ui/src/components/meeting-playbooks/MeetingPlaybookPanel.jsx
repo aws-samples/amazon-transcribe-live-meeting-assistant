@@ -12,11 +12,14 @@
  *
  * Each change names the PlaybookUpdatedAt the page last read, so a change made
  * on a view another person has since changed is refused rather than applied
- * over theirs; the refusal says who changed it and when.
+ * over theirs; the refusal says who changed it and when. The choose and remove
+ * dialogs keep the version they were opened on: when the meeting's playbook
+ * changes while one is open, it says so and waits for the change to be reviewed
+ * before it can apply.
  */
 import React, { useState } from 'react';
 import { Alert, Box, Button, Checkbox, Container, Header, Modal, SpaceBetween } from '@cloudscape-design/components';
-import ChoosePlaybookModal from './ChoosePlaybookModal';
+import ChoosePlaybookModal, { changedNotice } from './ChoosePlaybookModal';
 import { usePlaybookOptions } from './playbook-api';
 import { checkLabel, meetingPlaybook } from './playbook-model';
 
@@ -77,21 +80,35 @@ const MeetingPlaybookPanel = ({ item, canChoose = false, isLive = false, onApply
   const [deleteBoards, setDeleteBoards] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
+  // What the meeting ran when a dialog was opened: the dialog shows and changes that.
+  const [openedOn, setOpenedOn] = useState(null);
+  const [applying, setApplying] = useState(false);
+  // Counts the dialogs opened, so each reads the options (and the whiteboards they count) again.
+  const [opened, setOpened] = useState(0);
   const ended = !isLive;
+  const version = item?.playbookUpdatedAt || '';
   const { loading, error, options } = usePlaybookOptions({
     callId: item?.callId,
     enabled: Boolean(item?.callId) && canChoose,
-    refreshKey: item?.playbookUpdatedAt,
+    refreshKey: `${item?.playbookUpdatedAt || ''}|${opened}`,
     client,
   });
 
   const apply = async (skillId, { deleteWhiteboards = false } = {}) => {
-    const result = await onApply({
-      SkillId: skillId || null,
-      DeleteWhiteboards: deleteWhiteboards,
-      // The version this page shows; "" when the meeting has had no playbook change.
-      ExpectedPlaybookUpdatedAt: item?.playbookUpdatedAt || '',
-    });
+    // While this page's own change is being made, the new version it brings is
+    // not someone else's change.
+    setApplying(true);
+    let result;
+    try {
+      result = await onApply({
+        SkillId: skillId || null,
+        DeleteWhiteboards: deleteWhiteboards,
+        // The version the dialog was opened on; "" when the meeting had no playbook change.
+        ExpectedPlaybookUpdatedAt: openedOn ? openedOn.version : version,
+      });
+    } finally {
+      setApplying(false);
+    }
     if (result?.ok) {
       setNotice(
         skillId
@@ -102,22 +119,50 @@ const MeetingPlaybookPanel = ({ item, canChoose = false, isLive = false, onApply
     return result;
   };
 
+  const close = () => {
+    setChoosing(false);
+    setRemoving(false);
+    setOpenedOn(null);
+  };
+
   const remove = async () => {
     setBusy(true);
     try {
       const result = await apply(null, { deleteWhiteboards: deleteBoards });
       if (!result?.ok) setNotice({ type: 'error', text: result?.message || 'The playbook could not be removed.' });
-      setRemoving(false);
+      close();
     } finally {
       setBusy(false);
     }
   };
 
   const suggestion = !applied && canChoose ? (options.Suggestions || [])[0] : null;
+  const snapshot = () => ({
+    version,
+    skillId: applied?.SkillId || '',
+    name: applied ? applied.DisplayName || applied.Name : '',
+  });
   const open = (skillId = '') => {
+    setOpened((n) => n + 1);
+    setOpenedOn(snapshot());
     setInitial(skillId);
     setChoosing(true);
   };
+  const openRemove = () => {
+    setOpened((n) => n + 1);
+    setOpenedOn(snapshot());
+    setRemoving(true);
+  };
+  // Changed by someone (or another tab) while a dialog was open.
+  const lastChange = options.LastChange;
+  const changed =
+    openedOn && !applying && openedOn.version !== version
+      ? {
+          by: lastChange && lastChange.At === version ? lastChange.By : '',
+          at: timeOf(version),
+          nowName: applied ? applied.DisplayName || applied.Name : '',
+        }
+      : null;
 
   return (
     <Container
@@ -130,7 +175,7 @@ const MeetingPlaybookPanel = ({ item, canChoose = false, isLive = false, onApply
             canChoose ? (
               <SpaceBetween direction="horizontal" size="xs">
                 {applied && (
-                  <Button onClick={() => setRemoving(true)} data-testid="remove-playbook">
+                  <Button onClick={openRemove} data-testid="remove-playbook">
                     Remove
                   </Button>
                 )}
@@ -193,23 +238,31 @@ const MeetingPlaybookPanel = ({ item, canChoose = false, isLive = false, onApply
           options={options}
           loading={loading}
           error={error}
-          currentSkillId={applied?.SkillId || ''}
+          currentSkillId={openedOn ? openedOn.skillId : applied?.SkillId || ''}
           initialSkillId={initial}
+          changed={choosing ? changed : null}
+          onReview={() => setOpenedOn(snapshot())}
           onApply={apply}
-          onDismiss={() => setChoosing(false)}
+          onDismiss={close}
         />
       )}
       <Modal
         visible={removing}
-        onDismiss={() => setRemoving(false)}
+        onDismiss={close}
         header="Remove the meeting playbook"
         footer={
           <Box float="right">
             <SpaceBetween direction="horizontal" size="xs">
-              <Button variant="link" onClick={() => setRemoving(false)}>
+              <Button variant="link" onClick={close}>
                 Cancel
               </Button>
-              <Button variant="primary" onClick={remove} loading={busy} data-testid="confirm-remove-playbook">
+              <Button
+                variant="primary"
+                onClick={remove}
+                loading={busy}
+                disabled={Boolean(changed) || !applied}
+                data-testid="confirm-remove-playbook"
+              >
                 Remove
               </Button>
             </SpaceBetween>
@@ -217,6 +270,19 @@ const MeetingPlaybookPanel = ({ item, canChoose = false, isLive = false, onApply
         }
       >
         <SpaceBetween size="s">
+          {removing && changed && (
+            <Alert
+              type="warning"
+              data-testid="playbook-changed-while-open"
+              action={
+                <Button onClick={() => setOpenedOn(snapshot())} data-testid="review-playbook-change">
+                  Review the change
+                </Button>
+              }
+            >
+              {changedNotice(changed)} Remove is available again once you have reviewed it.
+            </Alert>
+          )}
           <Box>
             Live guidance and the whiteboard updates go back to how they were before the playbook, and its quick actions
             leave the assistant chat. Its whiteboards are kept unless you choose otherwise.

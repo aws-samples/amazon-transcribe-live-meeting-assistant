@@ -200,3 +200,157 @@ describe('MeetingPlaybookPanel', () => {
     await waitFor(() => expect(onApply.mock.calls[0][0].DeleteWhiteboards).toBe(false));
   });
 });
+
+describe('MeetingPlaybookPanel while someone else changes the playbook', () => {
+  const RUNNING = {
+    ...ITEM,
+    playbookUpdatedAt: '2026-11-29T04:26:00.000Z',
+    playbook: { SkillId: 'sprint-planning', DisplayName: 'Sprint planning', Origin: 'chosen' },
+  };
+  const SWITCHED = {
+    ...RUNNING,
+    playbookUpdatedAt: '2026-11-29T04:27:00.000Z',
+    playbook: { SkillId: 'retrospective', DisplayName: 'Retrospective', Origin: 'chosen' },
+  };
+  const CHANGED_OPTIONS = { ...OPTIONS, LastChange: { At: SWITCHED.playbookUpdatedAt, By: 'Dana Admin' } };
+
+  it('keeps the version it was opened on, names who changed it, and applies only after a review', async () => {
+    const onApply = vi.fn(async () => ({ ok: true }));
+    const client = clientWith(CHANGED_OPTIONS);
+    const { rerender } = render(
+      <MeetingPlaybookPanel item={RUNNING} canChoose isLive onApply={onApply} client={client} />,
+    );
+    fireEvent.click(screen.getByTestId('choose-playbook'));
+    const dialog = await screen.findByRole('dialog', { name: 'Change the meeting playbook' });
+    await within(dialog).findByText('Retrospective');
+    fireEvent.click(within(dialog).getByText('Retrospective'));
+
+    rerender(<MeetingPlaybookPanel item={SWITCHED} canChoose isLive onApply={onApply} client={client} />);
+    const changed = await within(dialog).findByTestId('playbook-changed-while-open');
+    await waitFor(() => expect(changed).toHaveTextContent('Changed by Dana Admin at'));
+    expect(changed).toHaveTextContent('It now runs Retrospective.');
+    // Still the dialog it was opened as: Sprint planning is the current one.
+    expect(within(dialog).getByText(/Delete the whiteboards Sprint planning made/)).toBeInTheDocument();
+    expect(within(dialog).getByTestId('apply-playbook')).toBeDisabled();
+    expect(onApply).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByTestId('review-playbook-change'));
+    expect(within(dialog).queryByTestId('playbook-changed-while-open')).toBeNull();
+    // Retrospective is now the current one, so another must be chosen deliberately.
+    expect(within(dialog).getByTestId('apply-playbook')).toBeDisabled();
+    fireEvent.click(within(dialog).getByText('Sprint planning'));
+    fireEvent.click(within(dialog).getByTestId('apply-playbook'));
+    await waitFor(() =>
+      expect(onApply).toHaveBeenCalledWith({
+        SkillId: 'sprint-planning',
+        DeleteWhiteboards: true,
+        ExpectedPlaybookUpdatedAt: SWITCHED.playbookUpdatedAt,
+      }),
+    );
+  });
+
+  it('sends the version it was opened on when the change reaches the server first', async () => {
+    const onApply = vi.fn(async () => ({ ok: false, message: 'changed by Dana Admin' }));
+    render(<MeetingPlaybookPanel item={RUNNING} canChoose isLive onApply={onApply} client={clientWith(OPTIONS)} />);
+    fireEvent.click(screen.getByTestId('choose-playbook'));
+    const dialog = await screen.findByRole('dialog', { name: 'Change the meeting playbook' });
+    await within(dialog).findByText('Retrospective');
+    fireEvent.click(within(dialog).getByText('Retrospective'));
+    fireEvent.click(within(dialog).getByTestId('apply-playbook'));
+    await waitFor(() =>
+      expect(onApply).toHaveBeenCalledWith(
+        expect.objectContaining({ ExpectedPlaybookUpdatedAt: RUNNING.playbookUpdatedAt }),
+      ),
+    );
+    expect(await within(dialog).findByText('changed by Dana Admin')).toBeInTheDocument();
+  });
+
+  it('holds a removal until a change made while its dialog was open is reviewed', async () => {
+    const onApply = vi.fn(async () => ({ ok: true }));
+    const client = clientWith(CHANGED_OPTIONS);
+    const { rerender } = render(
+      <MeetingPlaybookPanel item={RUNNING} canChoose isLive onApply={onApply} client={client} />,
+    );
+    fireEvent.click(screen.getByTestId('remove-playbook'));
+    rerender(<MeetingPlaybookPanel item={SWITCHED} canChoose isLive onApply={onApply} client={client} />);
+    expect(await screen.findByTestId('playbook-changed-while-open')).toHaveTextContent('It now runs Retrospective.');
+    expect(screen.getByTestId('confirm-remove-playbook')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('review-playbook-change'));
+    fireEvent.click(screen.getByTestId('confirm-remove-playbook'));
+    await waitFor(() =>
+      expect(onApply).toHaveBeenCalledWith({
+        SkillId: null,
+        DeleteWhiteboards: false,
+        ExpectedPlaybookUpdatedAt: SWITCHED.playbookUpdatedAt,
+      }),
+    );
+  });
+
+  it('names the whiteboards an apply would not make for the limit, before Apply', async () => {
+    const options = {
+      ...OPTIONS,
+      Deployment: { maxWhiteboards: 5 },
+      Playbooks: [
+        SPRINT,
+        { ...RETRO, WhiteboardsNotMade: ['Retrospective', 'Themes'], WhiteboardsNotMadeOnSwitch: ['Themes'] },
+      ],
+    };
+    render(<MeetingPlaybookPanel item={RUNNING} canChoose isLive onApply={vi.fn()} client={clientWith(options)} />);
+    fireEvent.click(screen.getByTestId('choose-playbook'));
+    const dialog = await screen.findByRole('dialog', { name: 'Change the meeting playbook' });
+    await within(dialog).findByText('Retrospective');
+    fireEvent.click(within(dialog).getByText('Retrospective'));
+    // Switching deletes Sprint planning's untouched boards by default: one still does not fit.
+    expect(within(dialog).getByTestId('playbook-whiteboard-limit')).toHaveTextContent(
+      'This meeting can have at most 5 whiteboards, so applying it would not make “Themes”.',
+    );
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Delete the whiteboards Sprint planning made/ }));
+    expect(within(dialog).getByTestId('playbook-whiteboard-limit')).toHaveTextContent(
+      'would not make “Retrospective”, “Themes”.',
+    );
+    fireEvent.click(within(dialog).getByText('Sprint planning'));
+    expect(within(dialog).queryByTestId('playbook-whiteboard-limit')).toBeNull();
+  });
+});
+
+describe('MeetingPlaybookPanel reads the options again', () => {
+  it('each time a dialog opens, so the whiteboard limit warning is current', async () => {
+    const client = clientWith(OPTIONS);
+    render(<MeetingPlaybookPanel item={ITEM} canChoose isLive onApply={vi.fn()} client={client} />);
+    await waitFor(() => expect(client.graphql).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId('choose-playbook'));
+    await waitFor(() => expect(client.graphql).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('MeetingPlaybookPanel during its own apply', () => {
+  it('does not take the version its own apply brings for someone else’s change', async () => {
+    let finish;
+    const onApply = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const before = { ...ITEM, playbookUpdatedAt: '2026-11-29T04:26:00.000Z', playbook: null };
+    const after = {
+      ...before,
+      playbookUpdatedAt: '2026-11-29T04:27:00.000Z',
+      playbook: { SkillId: 'retrospective', DisplayName: 'Retrospective', Origin: 'chosen' },
+    };
+    const client = clientWith(OPTIONS);
+    const { rerender } = render(
+      <MeetingPlaybookPanel item={before} canChoose isLive onApply={onApply} client={client} />,
+    );
+    fireEvent.click(screen.getByTestId('choose-playbook'));
+    const dialog = await screen.findByRole('dialog', { name: 'Choose a meeting playbook' });
+    await within(dialog).findByText('Retrospective');
+    fireEvent.click(within(dialog).getByText('Retrospective'));
+    fireEvent.click(within(dialog).getByTestId('apply-playbook'));
+    // The meeting's update arrives before the apply's answer.
+    rerender(<MeetingPlaybookPanel item={after} canChoose isLive onApply={onApply} client={client} />);
+    expect(within(dialog).queryByTestId('playbook-changed-while-open')).toBeNull();
+    finish({ ok: true, stored: {} });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Choose a meeting playbook' })).toBeNull());
+  });
+});
