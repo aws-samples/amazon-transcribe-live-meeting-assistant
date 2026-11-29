@@ -138,6 +138,8 @@ const EmbedMeetingLoader = ({ params, sendToParent }) => {
         callId,
         localSpeakerName: owner || DEFAULT_LOCAL_SPEAKER_NAME,
         remoteSpeakerName: participants || DEFAULT_OTHER_SPEAKER_NAME,
+        // The rate the START declared, as the other clients' END frames say it.
+        samplingRate: SOURCE_SAMPLING_RATE,
         callEvent: 'END',
       };
       // Nothing is sent if the transcriber already ended the meeting.
