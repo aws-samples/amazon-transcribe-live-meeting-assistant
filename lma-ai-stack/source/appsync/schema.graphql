@@ -3683,9 +3683,23 @@ input UpdateMeetingWhiteboardInput {
 	Panels: [WhiteboardPanelInput]
 	# Brings back this earlier version's title and panels, instead of the above.
 	RestoreVersion: Int
+	# Adds text to the panel of this title, instead of the above: at the end of
+	# the whiteboard's Markdown panel with that title, or as a new panel when it
+	# has none. Made on the whiteboard as it is when the change arrives, so
+	# BaseVersion is not checked; concurrent additions land in one panel.
+	AppendToPanel: WhiteboardAppendInput
 	# Backend roles only, as on CreateMeetingWhiteboardInput.
 	Source: String
 	UpdatedBy: String
+}
+
+input WhiteboardAppendInput {
+	Title: String!
+	Content: String!
+	# The panel the sender chose, preferred while the whiteboard has it.
+	PanelId: ID
+	# Keeps a panel the assistant keeps the assistant's (it may reword it).
+	KeepWithAssistant: Boolean
 }
 
 input DeleteMeetingWhiteboardInput {

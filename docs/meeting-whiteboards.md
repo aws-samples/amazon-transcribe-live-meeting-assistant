@@ -167,6 +167,11 @@ where the choice is not offered, adding to a panel makes it yours.
 The change is yours and is held to every rule on this page. If somebody changed
 the whiteboard after the page last read it, the dialog reads it again and adds
 the text to the newer version, rather than refusing or overwriting their change.
+An addition to **Pinned answers** or **From guidance** (the existing panel, or a
+new one of that title) is sent by the panel's title and made on the whiteboard
+as it is when it arrives: when two people add at once, or one adds while the
+other's addition has just made the panel, both texts go into the one panel of
+that title rather than into two.
 Once it is stored, the page says where it went, with **Open whiteboard**.
 
 The buttons are offered to the people who can change the meeting, while its
@@ -480,7 +485,7 @@ lines; see [Text in PDF files](web-ui-guide.md#text-in-pdf-files).
 | `getMeetingWhiteboard(CallId, WhiteboardId, Version)` | One whiteboard, or one earlier version of it. |
 | `listMeetingWhiteboardVersions(CallId, WhiteboardId, Limit, NextToken)` | Its versions, newest first, without their panels: `Version`, `Source`, `UpdatedBy`, `UpdatedAt`, `ChangedPanels`. |
 | `createMeetingWhiteboard(input)` | `CallId`, and any of `Title`, `Template`, `Instructions`, `AssistantUpdates`, `Panels` (the template's when absent). |
-| `updateMeetingWhiteboard(input)` | `CallId`, `WhiteboardId`, `BaseVersion`, and any of `Title`, `Instructions`, `AssistantUpdates`, `Panels` (the whole new list; a panel with no `PanelId` is new), or `RestoreVersion`. |
+| `updateMeetingWhiteboard(input)` | `CallId`, `WhiteboardId`, `BaseVersion`, and any of `Title`, `Instructions`, `AssistantUpdates`, `Panels` (the whole new list; a panel with no `PanelId` is new), or `RestoreVersion`. Or, sent alone, `AppendToPanel` (`Title`, `Content`, `KeepWithAssistant`, `PanelId`): the text is added at the end of the Markdown panel `PanelId` while the whiteboard has it, else of the whiteboard's first Markdown panel with that title (compared ignoring case and spacing), or as a new panel of that title after the others, on the whiteboard as it is when the change arrives; `BaseVersion` is required but not checked, and a change written meanwhile is read again and the text added to it. |
 | `deleteMeetingWhiteboard(input)` | `CallId`, `WhiteboardId`. Deletes the whiteboard and its versions. |
 | `updateCallWhiteboards(input)` | `CallId`, `WhiteboardsEnabled`. Published to `onUpdateCall`. |
 | `requestWhiteboardUpdate(CallId)` | Update now: one run, without waiting for the interval, at least 30 seconds after the previous run. A run that outlasts AppSync's 30-second limit still finishes, and its changes arrive through `onMeetingWhiteboard`. |
