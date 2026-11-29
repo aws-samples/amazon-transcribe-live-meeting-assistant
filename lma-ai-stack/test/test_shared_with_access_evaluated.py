@@ -613,6 +613,78 @@ def test_the_vnc_preview_pipeline_answers_with_the_recorded_event(client) -> Non
     assert json.loads(response["evaluationResult"]) == event
 
 
+def _chat_context(field: str, identity: dict, arguments: dict, result=None) -> dict:
+    context = {
+        "arguments": arguments,
+        "identity": identity,
+        "info": {
+            "fieldName": field,
+            "parentTypeName": "Subscription",
+            "selectionSetGraphQL": "",
+            "selectionSetList": ["MessageId"],
+            "variables": {},
+        },
+    }
+    if result is not None:
+        context["result"] = result
+    return context
+
+
+def _chat_filter(response: dict):
+    """The filter meetingAccess.js sets, which it also keeps in the stash; None
+    when it sets none."""
+    assert not response.get("error"), response
+    return json.loads(response.get("stash") or "{}").get("subscriptionFilter")
+
+
+CHAT_SUBSCRIPTION_ARGUMENTS = {
+    "onAddChatToken": {"CallId": "c1", "MessageId": "m1"},
+    "onSendChatMessage": {"CallId": "c1"},
+}
+
+
+@pytest.mark.parametrize("field", list(CHAT_SUBSCRIPTION_ARGUMENTS))
+@pytest.mark.parametrize("caller", ["owner", "listed", "admin"])
+def test_a_chat_subscription_delivers_only_the_callers_own_messages(
+    client, field: str, caller: str
+) -> None:
+    """Whoever may open the meeting, Admins included, receives only the chat
+    messages whose Requester is themselves, of the meeting (and message) named."""
+    identity = COGNITO[caller][0]
+    arguments = CHAT_SUBSCRIPTION_ARGUMENTS[field]
+    request = _evaluate_chat(client, "request", _chat_context(field, identity, arguments))
+    if caller == "admin":
+        rules = _chat_filter(request)
+    else:
+        assert _chat_filter(request) is None
+        meeting = {"PK": "c#c1", "SK": "c#c1", "Owner": OWNER, "SharedWith": SHAPES["bracketed"]}
+        response = _evaluate_chat(
+            client, "response", _chat_context(field, identity, arguments, meeting)
+        )
+        rules = _chat_filter(response)
+    expected = {"Requester": {"eq": identity["username"]}, "CallId": {"eq": "c1"}}
+    if "MessageId" in arguments:
+        expected["MessageId"] = {"eq": "m1"}
+    assert rules == expected
+
+
+def test_an_admin_chat_subscription_without_a_meeting_is_still_their_own(client) -> None:
+    identity = COGNITO["admin"][0]
+    request = _evaluate_chat(client, "request", _chat_context("onSendChatMessage", identity, {}))
+    assert _chat_filter(request) == {"Requester": {"eq": identity["username"]}}
+
+
+def test_a_vnc_preview_subscription_is_not_filtered_on_a_requester(client) -> None:
+    identity = COGNITO["owner"][0]
+    meeting = {"PK": "c#c1", "SK": "c#c1", "Owner": OWNER, "SharedWith": SHAPES["bracketed"]}
+    response = _evaluate_chat(
+        client,
+        "response",
+        _chat_context("onVNCPreviewToggle", identity, {"CallId": "c1"}, meeting),
+    )
+    assert _chat_filter(response) is None
+
+
 def test_a_chat_subscription_to_a_missing_meeting_is_refused(client) -> None:
     response = _evaluate_chat(
         client,

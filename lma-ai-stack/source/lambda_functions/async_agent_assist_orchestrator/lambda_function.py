@@ -233,6 +233,12 @@ def publish_lambda_agent_assist_transcript_segment(
         }
         write_agent_assist_to_kds(checking_segment)
 
+    # The person a chat question's answer is streamed to (strands_chat_interface
+    # sets it). A wake phrase and an MCP question have none: nothing streams.
+    requester = message.get("Requester") if channel == CHAT_ASSISTANT_CHANNEL else None
+    if requester:
+        lambda_agent_assist_input["requester"] = requester
+
     transcript_segment = get_lambda_agent_assist_transcript(
         **lambda_agent_assist_input,
         request_channel=channel,
@@ -250,6 +256,7 @@ def get_lambda_agent_assist_transcript(
     content: str,
     request_channel: str = "",
     participant_for_owner: Any = None,
+    requester: str = "",
 ):
     """Sends Lambda Agent Assist Requests.
 
@@ -257,6 +264,9 @@ def get_lambda_agent_assist_transcript(
     Participant's question: it is sent with the Participant page tool scope,
     and the tools that act for a user act for the owner, as for a request made
     in the meeting.
+
+    ``requester`` is the signed-in user who asked a chat question: the meeting
+    assistant streams the answer's tokens to them only.
     """
     call_id = transcript_segment_args["CallId"]
 
@@ -274,6 +284,8 @@ def get_lambda_agent_assist_transcript(
         "dynamodb_pk": f"c#{call_id}",
         "userEmail": owner,  # Add userEmail for tools that require UBAC
     }
+    if requester:
+        payload["requester"] = requester
     # A wake phrase is spoken in the meeting by whoever is in it, so it is an
     # in-meeting request: the meeting assistant answers it as the Meeting
     # Assistant section's In-meeting requests setting allows. A question from

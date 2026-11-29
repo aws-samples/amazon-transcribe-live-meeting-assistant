@@ -13,12 +13,14 @@ that was 0.107s of overhead per streamed chunk. The tokens of one answer now go
 out on one `AppsyncPublisher`, and a failed publish discards the session so the
 next token reconnects instead of reusing one whose state is unknown.
 
-**No publish where nothing is listening.** `onAddChatToken` requires both a
-CallId and a MessageId, so only a caller that supplied the MessageId can be
-subscribed. The Virtual Participant's voice assistant supplies none: it invokes
-this function directly, waits for the whole response payload and speaks the
-string it returns. Those invocations take the non-streaming path, and the answer
-they get back is unchanged.
+**No publish where nothing is listening.** `onAddChatToken` delivers a token
+only to the signed-in user named as its Requester, on the CallId and MessageId
+they subscribed with, so only a caller that names the person who asked and
+supplies the MessageId can have a subscriber. A wake phrase names nobody, and
+the Virtual Participant's voice assistant supplies neither: it invokes this
+function directly, waits for the whole response payload and speaks the string
+it returns. Those invocations take the non-streaming path, and the answer they
+get back is unchanged.
 
 ## What is stood in for, and why
 
@@ -69,7 +71,9 @@ CONFIGURATION_LAYER = REPO / "lma-ai-stack" / "source" / "lambda_layers" / "conf
 APPSYNC_URL = "https://example.test/graphql"
 
 # The three payload shapes that reach this function, by caller. Only the first
-# two carry an id a subscriber could be listening on.
+# two carry an id a subscriber could be listening on, and only the chat path
+# names the person who asked (REQUESTER), who is the one subscriber.
+REQUESTER = "asker@example.com"
 CHAT_SEGMENT_ARGS = {"MessageId": "chat-0b7f", "SegmentId": "6d2a", "CallId": "call-1"}
 WAKE_PHRASE_SEGMENT_ARGS = {"SegmentId": "6d2a", "CallId": "call-1"}
 VOICE_ASSISTANT_SEGMENT_ARGS: dict = {}
@@ -239,6 +243,8 @@ def clients(strands_module, monkeypatch) -> FakeClientFactory:
     factory = FakeClientFactory()
     monkeypatch.setattr(strands_module, "new_appsync_client", factory)
     monkeypatch.setattr(strands_module, "APPSYNC_GRAPHQL_URL", APPSYNC_URL)
+    # The answer the tests below publish directly is for REQUESTER.
+    strands_module.register_answer_requester("chat-0b7f", REQUESTER)
     return factory
 
 
@@ -246,17 +252,44 @@ def clients(strands_module, monkeypatch) -> FakeClientFactory:
 
 
 def test_the_chat_path_supplies_the_message_id_it_subscribed_with(strands_module):
-    assert strands_module.subscriber_message_id(CHAT_SEGMENT_ARGS) == "chat-0b7f"
+    assert strands_module.subscriber_message_id(CHAT_SEGMENT_ARGS, REQUESTER) == "chat-0b7f"
 
 
-def test_the_wake_phrase_path_falls_back_to_the_segment_id(strands_module):
-    """It writes that segment itself, so the id is one a client can know."""
-    assert strands_module.subscriber_message_id(WAKE_PHRASE_SEGMENT_ARGS) == "6d2a"
+def test_an_answer_for_nobody_has_no_subscriber(strands_module):
+    """A wake phrase names no requester, so its tokens could reach nobody."""
+    assert strands_module.subscriber_message_id(WAKE_PHRASE_SEGMENT_ARGS) is None
+    assert strands_module.subscriber_message_id(CHAT_SEGMENT_ARGS, "") is None
 
 
 def test_an_invocation_carrying_no_ids_has_no_subscriber(strands_module):
     """The Virtual Participant's voice path, which reads the returned payload."""
-    assert strands_module.subscriber_message_id(VOICE_ASSISTANT_SEGMENT_ARGS) is None
+    assert strands_module.subscriber_message_id(VOICE_ASSISTANT_SEGMENT_ARGS, REQUESTER) is None
+
+
+def test_every_token_is_published_for_the_person_who_asked(strands_module, clients):
+    strands_module.send_chat_token_to_appsync("call-1", "chat-0b7f", "a token", False, 0)
+    strands_module.send_thinking_step_to_appsync(
+        "call-1", "chat-0b7f", {"type": "tool_use", "tool_name": "x"}, 1
+    )
+    assert [call[2]["Requester"] for call in clients.calls] == [REQUESTER, REQUESTER]
+
+
+def test_a_token_of_an_answer_for_nobody_is_not_published(strands_module, clients):
+    strands_module.send_chat_token_to_appsync("call-1", "msg-call-1", "a token", False, 0)
+    strands_module.send_thinking_step_to_appsync("call-1", "msg-call-1", {"type": "status"}, 0)
+    assert clients.calls == []
+
+
+def test_a_later_answer_is_not_published_for_an_earlier_asker(strands_module, clients):
+    strands_module.register_answer_requester("chat-next", "other@example.com")
+    strands_module.send_chat_token_to_appsync("call-1", "chat-0b7f", "late", False, 0)
+    assert clients.token_calls == []
+
+
+def test_the_mutation_selects_the_requester(strands_module):
+    """AppSync filters a published token on the fields its mutation selected."""
+    field = strands_module.get_chat_token_mutation().definitions[0].selection_set.selections[0]
+    assert "Requester" in [selection.name.value for selection in field.selection_set.selections]
 
 
 # ── one connection per answer ───────────────────────────────────────────────
@@ -392,7 +425,7 @@ def _stub_agent(strands_stub, monkeypatch, chunks: tuple[str, ...]) -> list[str]
     return entry_points
 
 
-def _invoke(strands_module, strands_stub, monkeypatch, segment_args: dict, chunks):
+def _invoke(strands_module, strands_stub, monkeypatch, segment_args: dict, chunks, requester=""):
     """Drive the real handler, and refuse to let it fail quietly.
 
     The handler wraps everything in a broad `except`, so an exception on the way
@@ -420,6 +453,8 @@ def _invoke(strands_module, strands_stub, monkeypatch, segment_args: dict, chunk
     }
     if segment_args:
         event["transcript_segment_args"] = segment_args
+    if requester:
+        event["requester"] = requester
     result = strands_module.handler(event, None)
 
     assert "message" in result, (
@@ -440,13 +475,19 @@ def test_an_answer_with_a_subscriber_is_streamed_over_a_single_connection(
     the skip rather than of something broken.
     """
     result, entry_points = _invoke(
-        strands_module, strands_stub, monkeypatch, CHAT_SEGMENT_ARGS, ("Hello ", "world")
+        strands_module,
+        strands_stub,
+        monkeypatch,
+        CHAT_SEGMENT_ARGS,
+        ("Hello ", "world"),
+        requester=REQUESTER,
     )
 
     assert result["message"] == "Hello world"
     assert entry_points == ["stream"]
     tokens = [call[2] for call in clients.token_calls]
     assert [token["Token"] for token in tokens] == ["Hello ", "world", "Hello world"]
+    assert {token["Requester"] for token in tokens} == {REQUESTER}
     assert [token["Sequence"] for token in tokens] == [0, 1, 2]
     assert tokens[-1]["IsComplete"] is True
     assert len(clients.token_clients) == 1
@@ -480,24 +521,32 @@ def test_an_answer_with_no_subscriber_publishes_no_tokens(
     assert clients.token_calls == []
 
 
-def test_the_wake_phrase_path_is_still_streamed(
+def test_the_wake_phrase_path_publishes_no_tokens(
     strands_module,
     strands_stub,
     clients,
     monkeypatch,
 ):
-    """It supplies a SegmentId, so a subscriber could be listening; keep publishing.
-
-    The skip has to be decided by what the payload carries, not by guessing which
-    caller sent it, and it has to fail in this direction -- which is why this test
-    asserts the branch taken as well as the tokens published, and why `_invoke`
-    refuses an invocation that did not answer.
-    """
+    """It supplies a SegmentId but names nobody who asked, so nobody could receive
+    its tokens: it is answered on the non-streaming path."""
     _result, entry_points = _invoke(
         strands_module, strands_stub, monkeypatch, WAKE_PHRASE_SEGMENT_ARGS, ("Hello ", "world")
     )
-    assert entry_points == ["stream"]
-    assert [call[2]["MessageId"] for call in clients.token_calls] == ["6d2a"] * 3
+    assert entry_points == ["call"]
+    assert clients.token_calls == []
+
+
+def test_a_chat_answer_without_a_requester_publishes_no_tokens(
+    strands_module,
+    strands_stub,
+    clients,
+    monkeypatch,
+):
+    _result, entry_points = _invoke(
+        strands_module, strands_stub, monkeypatch, CHAT_SEGMENT_ARGS, ("Hello ", "world")
+    )
+    assert entry_points == ["call"]
+    assert clients.token_calls == []
 
 
 # ── the completion marker ───────────────────────────────────────────────────

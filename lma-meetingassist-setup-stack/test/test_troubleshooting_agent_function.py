@@ -731,7 +731,7 @@ def published_steps(event: Any, after: bool = True) -> List[Dict[str, Any]]:
     with mock.patch.object(
         agent_function,
         "send_thinking_step",
-        lambda call_id, message_id, step, sequence: captured.append(step),
+        lambda call_id, message_id, step, sequence, **_kw: captured.append(step),
     ):
         if after:
             provider.on_after_tool_call(event)
@@ -1004,7 +1004,11 @@ def send_steps(count: int, **env: str) -> Any:
     ):
         for sequence in range(count):
             agent_function.send_thinking_step(
-                "call-1", "message-1", {"type": "tool_use", "tool_name": "x"}, sequence
+                "call-1",
+                "message-1",
+                {"type": "tool_use", "tool_name": "x"},
+                sequence,
+                requester="asker@example.com",
             )
     return client
 
@@ -1016,6 +1020,7 @@ def test_a_thinking_step_is_published_on_the_meeting_s_channel() -> None:
     assert variables["CallId"] == "call-1"
     assert variables["MessageId"] == "message-1"
     assert variables["ThinkingStep"]["ToolName"] == "x"
+    assert variables["Requester"] == "asker@example.com"
 
 
 def test_a_thinking_step_carries_an_empty_token() -> None:
@@ -1050,23 +1055,25 @@ def test_the_cached_client_is_not_rebuilt_once_set() -> None:
 
 
 @pytest.mark.parametrize(
-    ("url", "call_id", "message_id"),
+    ("url", "call_id", "message_id", "requester"),
     [
-        ("", "call-1", "message-1"),
-        ("https://example.invalid/graphql", "", "message-1"),
-        ("https://example.invalid/graphql", "call-1", ""),
+        ("", "call-1", "message-1", "asker@example.com"),
+        ("https://example.invalid/graphql", "", "message-1", "asker@example.com"),
+        ("https://example.invalid/graphql", "call-1", "", "asker@example.com"),
+        ("https://example.invalid/graphql", "call-1", "message-1", ""),
     ],
 )
 def test_nothing_is_published_without_somewhere_to_publish_it(
-    url: str, call_id: str, message_id: str
+    url: str, call_id: str, message_id: str, requester: str
 ) -> None:
-    """onAddChatToken needs the message id, so a caller that supplied none
-    cannot be subscribed and the mutation would persist nothing."""
+    """onAddChatToken needs the message id and delivers a step only to the
+    user it names, so a caller that leaves out either cannot be subscribed
+    and the mutation would persist nothing."""
     client = mock.MagicMock()
     with mock.patch.multiple(agent_function, APPSYNC_GRAPHQL_URL=url), mock.patch.object(
         agent_function, "_appsync_publisher", return_value=(client, "mutation")
     ):
-        agent_function.send_thinking_step(call_id, message_id, {"type": "tool_use"}, 0)
+        agent_function.send_thinking_step(call_id, message_id, {"type": "tool_use"}, 0, requester)
 
     client.execute.assert_not_called()
 
@@ -1081,7 +1088,7 @@ def test_a_publishing_failure_does_not_end_the_diagnosis() -> None:
     ), mock.patch.object(
         agent_function, "_appsync_publisher", return_value=(client, "mutation")
     ):
-        agent_function.send_thinking_step("c", "m", {"type": "tool_use"}, 0)
+        agent_function.send_thinking_step("c", "m", {"type": "tool_use"}, 0, "asker@example.com")
 
 
 # ── the tool wrapper ────────────────────────────────────────────────────────

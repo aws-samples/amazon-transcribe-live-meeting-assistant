@@ -145,7 +145,7 @@
       "id": "meeting-detail-agent",
       "title": "The meeting assistant chat on a meeting's page",
       "roles": ["Admin", "User", "Participant"],
-      "notes": "Admin: every meeting. User: their own meetings and those shared with them. Participant: the meetings shared with them, answered with the tools approved for Participant use and from that meeting only, and not added to its transcript.",
+      "notes": "Admin: every meeting. User: their own meetings and those shared with them. Participant: the meetings shared with them, answered with the tools approved for Participant use and from that meeting only, and not added to its transcript. For every role, a question and its streamed answer are delivered to the person who asked only.",
       "appsync": ["Mutation.sendChatMessage", "Subscription.onAddChatToken"],
       "surfaces": [],
       "uiRoutes": []

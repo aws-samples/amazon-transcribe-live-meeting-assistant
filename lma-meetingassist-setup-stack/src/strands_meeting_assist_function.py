@@ -485,6 +485,7 @@ def get_chat_token_mutation():
                 IsComplete
                 Sequence
                 Timestamp
+                Requester
                 ThinkingStep {
                     Type
                     Content
@@ -499,30 +500,57 @@ def get_chat_token_mutation():
     return _CHAT_TOKEN_MUTATION
 
 
-def subscriber_message_id(transcript_segment_args: Dict[str, Any]) -> Optional[str]:
-    """The MessageId a UI subscriber could be listening on, or None if there is none.
+def subscriber_message_id(
+    transcript_segment_args: Dict[str, Any], requester: Optional[str] = None
+) -> Optional[str]:
+    """The MessageId the person who asked is subscribed on, or None if nobody can be.
 
-    ``onAddChatToken`` takes both a CallId and a MessageId and both are required,
-    so a published token only ever reaches a subscriber that knows the MessageId
-    in advance. Every caller that has one supplies it in ``transcript_segment_args``:
-    the chat path generates it (``chat-<uuid>``) and returns it to the browser to
-    subscribe with, and the wake-phrase path supplies the SegmentId it is about to
-    write. The Virtual Participant's voice assistant invokes this function
-    directly with no ``transcript_segment_args`` at all, waits for the whole
-    RequestResponse payload and hands the single returned string to its speech
-    model, so nothing is listening and nothing persists the tokens -- addChatToken
-    resolves against a NONE data source that only broadcasts.
+    ``onAddChatToken`` delivers a token only to the signed-in user named in its
+    Requester, on the CallId and MessageId they subscribed with. So an answer
+    has a subscriber only when the caller says who asked (``requester``, which
+    the orchestrator passes for a question from a meeting page's chat) and
+    supplies the id they subscribed with: the chat path generates it
+    (``chat-<uuid>``) and returns it to the browser to subscribe with. A wake
+    phrase spoken in the meeting, a question from an MCP client and the Virtual
+    Participant's voice assistant name nobody, and the last invokes this
+    function directly with no ``transcript_segment_args`` at all, waits for the
+    whole RequestResponse payload and hands the single returned string to its
+    speech model. Nothing could receive their tokens and nothing persists them
+    -- addChatToken resolves against a NONE data source that only publishes.
 
-    Returning None for that caller is what lets the streaming publish be skipped
-    where it has no audience. It is decided from the payload rather than from a
-    guess about who sent it, and in the direction that fails safe: an unrecognised
-    caller that does supply an id keeps its tokens published.
+    Returning None for those callers is what lets the streaming publish be
+    skipped where it has no audience. It is decided from the payload rather
+    than from a guess about who sent it.
     """
+    if not requester:
+        return None
     return (
         transcript_segment_args.get('MessageId')
         or transcript_segment_args.get('SegmentId')
         or None
     )
+
+
+# The person each streamed answer is for, by MessageId: every token and
+# thinking step of the answer is published with them as its Requester, which is
+# the only subscriber onAddChatToken delivers it to. Set by the handler for the
+# answer it is giving; a message id with no entry has no subscriber, and its
+# thinking steps are not published.
+_ANSWER_REQUESTERS: Dict[str, str] = {}
+
+
+def register_answer_requester(message_id: str, requester: str) -> None:
+    """Record who the answer streamed on ``message_id`` is for (see _ANSWER_REQUESTERS)."""
+    # One answer per invocation: an entry left by an earlier invocation of this
+    # execution environment is not for this one.
+    _ANSWER_REQUESTERS.clear()
+    if message_id and requester:
+        _ANSWER_REQUESTERS[message_id] = requester
+
+
+def answer_requester(message_id: str) -> Optional[str]:
+    """The person the answer streamed on ``message_id`` is for, or None."""
+    return _ANSWER_REQUESTERS.get(message_id)
 
 
 def send_thinking_step_async(call_id: str, message_id: str, thinking_step: Dict[str, Any], sequence: int):
@@ -1880,10 +1908,18 @@ def send_chat_token_to_appsync(call_id: str, message_id: str, token: str, is_com
     tokens go out on; the streaming loop creates one and passes it for every
     token. Without one a connection is opened and closed for this single token,
     which is what a caller publishing a single token on its own wants.
+
+    The token is published for the person the answer is for
+    (answer_requester), the one subscriber it is delivered to; an answer that
+    is for nobody publishes nothing.
     """
     try:
         if not APPSYNC_GRAPHQL_URL:
             logger.warning("APPSYNC_GRAPHQL_URL not configured, skipping token streaming")
+            return
+        requester = answer_requester(message_id)
+        if not requester:
+            logger.debug("No subscriber for message %s; token not published", message_id)
             return
 
         variables = {
@@ -1892,7 +1928,8 @@ def send_chat_token_to_appsync(call_id: str, message_id: str, token: str, is_com
                 'MessageId': message_id,
                 'Token': token,
                 'IsComplete': is_complete,
-                'Sequence': sequence
+                'Sequence': sequence,
+                'Requester': requester,
             }
         }
 
@@ -1924,6 +1961,12 @@ def send_thinking_step_to_appsync(call_id: str, message_id: str, thinking_step: 
         if not APPSYNC_GRAPHQL_URL:
             logger.warning("APPSYNC_GRAPHQL_URL not configured, skipping thinking step streaming")
             return
+        # Published for the person the answer is for, as its tokens are; see
+        # send_chat_token_to_appsync.
+        requester = answer_requester(message_id)
+        if not requester:
+            logger.debug("No subscriber for message %s; thinking step not published", message_id)
+            return
         
         # A connection of its own, not the streaming publisher's: these are sent
         # from tool bodies and from background threads (send_thinking_step_async),
@@ -1953,7 +1996,8 @@ def send_thinking_step_to_appsync(call_id: str, message_id: str, thinking_step: 
                 'Token': '',  # Empty token for thinking steps
                 'IsComplete': False,
                 'Sequence': sequence,
-                'ThinkingStep': thinking_step_data
+                'ThinkingStep': thinking_step_data,
+                'Requester': requester,
             }
         }
         
@@ -3657,8 +3701,10 @@ def handler(event, context):
         # subscriber_message_id(). The synthetic id is still used for logging and
         # for the thinking-step sequence counters.
         transcript_segment_args = event.get('transcript_segment_args', {})
-        subscriber_id = subscriber_message_id(transcript_segment_args)
+        requester = str(event.get('requester') or '')
+        subscriber_id = subscriber_message_id(transcript_segment_args, requester)
         message_id = subscriber_id or f"msg-{call_id}"
+        register_answer_requester(subscriber_id or '', requester)
 
         # Initialize tools list (includes both regular tools and MCP clients)
         tools = []
@@ -4072,12 +4118,14 @@ def handler(event, context):
                 context_message = f"User Request: {user_input}"
             
             # Handle streaming vs non-streaming. Tokens are only streamed when
-            # some caller is listening for them: onAddChatToken requires the
-            # MessageId, so a caller that supplied none cannot be subscribed, and
-            # the mutation persists nothing. The Virtual Participant's voice
-            # assistant is that caller -- it waits for the whole response payload
-            # and speaks the single string this returns -- so it takes the
-            # non-streaming path and the answer reaches it unchanged.
+            # someone can receive them: onAddChatToken delivers a token only to
+            # the person who asked, on the MessageId they subscribed with, so a
+            # caller that names no requester or supplies no MessageId has no
+            # subscriber (see subscriber_message_id), and the mutation persists
+            # nothing. The Virtual Participant's voice assistant is such a caller
+            # -- it waits for the whole response payload and speaks the single
+            # string this returns -- so it takes the non-streaming path and the
+            # answer reaches it unchanged.
             if ENABLE_STREAMING and APPSYNC_GRAPHQL_URL and subscriber_id:
                 logger.info("Streaming mode enabled - sending tokens to AppSync")
 
@@ -4211,12 +4259,12 @@ def handler(event, context):
                 
             else:
                 # Non-streaming mode (current behavior). Also the path taken when
-                # streaming is configured but the caller supplied no MessageId, so
-                # no subscription for these tokens can exist.
+                # streaming is configured but the caller named no requester or
+                # supplied no MessageId, so no subscription for these tokens can exist.
                 if ENABLE_STREAMING and APPSYNC_GRAPHQL_URL and not subscriber_id:
                     logger.info(
-                        "The caller supplied no MessageId, so no subscriber can be listening "
-                        "for this answer's tokens; answering without publishing a token stream"
+                        "The caller named no requester and MessageId, so no subscriber can be "
+                        "listening for this answer's tokens; answering without publishing a token stream"
                     )
                 response = agent(context_message)
                 

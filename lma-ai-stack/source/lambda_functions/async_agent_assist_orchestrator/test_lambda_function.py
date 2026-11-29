@@ -259,3 +259,17 @@ def test_a_participants_question_and_answer_are_not_added_to_the_transcript(writ
     }
     assert len(written(spoken, _meeting(1_000))) == 2
     assert REQUESTS[-1]["toolScope"] == "wake_phrase"
+
+
+def test_a_chat_question_names_the_person_its_answer_is_streamed_to(written):
+    written({**CHAT_QUESTION, "Requester": "sam@example.com"}, _meeting(0))
+    (request,) = REQUESTS
+    assert request["requester"] == "sam@example.com"
+    # Not written into the transcript segment the answer is stored as.
+    assert "Requester" not in request["transcript_segment_args"]
+
+
+def test_a_spoken_request_names_nobody_to_stream_its_answer_to(written):
+    spoken = {"Channel": "AGENT_ASSISTANT", "StartTime": 1.0, "EndTime": 2.0}
+    written({**spoken, "Requester": "sam@example.com"}, _meeting(0))
+    assert "requester" not in REQUESTS[0]

@@ -48,6 +48,9 @@ const UPDATE_CHAT_BUTTON_CONFIG = `
   }
 `;
 
+// Requester is selected so that the message reaches onSendChatMessage, which
+// delivers it to the person who asked only: AppSync filters a published
+// message on the fields the mutation selected.
 export const SEND_CHAT_MESSAGE = `
   mutation SendChatMessage($input: SendChatMessageInput!) {
     sendChatMessage(input: $input) {
@@ -55,6 +58,7 @@ export const SEND_CHAT_MESSAGE = `
       Status
       CallId
       Response
+      Requester
     }
   }
 `;

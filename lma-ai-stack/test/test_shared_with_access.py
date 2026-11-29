@@ -510,6 +510,48 @@ def test_a_subscription_without_shared_with_reads_the_meeting_it_names(
     )
 
 
+def _type_fields(schema: str, kind: str, name: str) -> list:
+    body = re.search(rf"^{kind} {name}\b[^{{]*{{(.*?)^}}", schema, re.M | re.S).group(1)
+    return re.findall(r"^\s*(\w+)\s*[:(]", body, re.M)
+
+
+def test_chat_messages_carry_the_person_who_asked() -> None:
+    schema = SCHEMA.read_text(encoding="utf-8")
+    for kind, name in (
+        ("type", "SendChatMessageOutput"),
+        ("input", "AddChatTokenInput"),
+        ("type", "ChatToken"),
+    ):
+        assert "Requester" in _type_fields(schema, kind, name), name
+    assert "Requester: input.Requester || null" in _read("addChatToken.js")
+
+
+def test_chat_subscriptions_are_filtered_on_the_callers_own_username() -> None:
+    code = _read("meetingAccess.js")
+    assert "const CHAT_SUBSCRIPTIONS = ['onSendChatMessage', 'onAddChatToken'];" in code
+    assert "const filter = { Requester: { eq: username } };" in code
+    # Set for an Admin as well, before the early return that skips the meeting read.
+    admin = code.index("if (isAdmin(ctx.identity)) {")
+    assert code.index("setChatFilter(ctx);", admin) < code.index("runtime.earlyReturn(null);", admin)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "lma-meetingassist-setup-stack/src/strands_meeting_assist_function.py",
+        "lma-meetingassist-setup-stack/src/troubleshooting_agent_function.py",
+        "lma-ai-stack/source/ui/src/hooks/use-strands-chat-bridge.js",
+    ],
+)
+def test_every_chat_publisher_selects_the_requester(path: str) -> None:
+    """AppSync filters a published message on the fields its mutation selected
+    (measured), so a publisher that does not select Requester reaches nobody."""
+    text = (REPO / path).read_text(encoding="utf-8")
+    field = "addChatToken(input: $input)" if "addChatToken(input" in text else "sendChatMessage(input: $input)"
+    selection = text[text.index(field) : text.index("}", text.index(field))]
+    assert "Requester" in selection.split(), path
+
+
 def test_a_vnc_preview_toggle_is_written_after_the_meeting_access_check(resources: dict) -> None:
     resolver = _resolver_for(resources, "Mutation", "toggleVNCPreview")
     assert resolver["Kind"] == "PIPELINE"

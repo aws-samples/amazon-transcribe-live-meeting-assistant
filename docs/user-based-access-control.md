@@ -50,7 +50,7 @@ below are tested against it, so the table and the deployed behaviour agree.
 | Meetings list and meeting pages: transcripts, summaries, recordings, key frames, notifications, whiteboards, archives and cost | Yes | Yes | No | Admin: every meeting. User: their own meetings and those shared with them. Recordings play and download through links the server signs on request (getMeetingRecordingLinks), after the same check as getCall. |
 | Editing, sharing, deleting and reopening meetings: speakers, summaries, agendas, preparation, labels, guidance and whiteboards | Yes | Yes | No | Admin: every meeting. User: the meetings each operation's own rule allows (sharing and deleting: their own). |
 | Meeting consent records | Yes | Yes | No | Admin: every meeting. User: the meetings they own or that are shared with them. |
-| The meeting assistant chat on a meeting's page | Yes | Yes | Yes | Admin: every meeting. User: their own meetings and those shared with them. Participant: the meetings shared with them, answered with the tools approved for Participant use and from that meeting only, and not added to its transcript. |
+| The meeting assistant chat on a meeting's page | Yes | Yes | Yes | Admin: every meeting. User: their own meetings and those shared with them. Participant: the meetings shared with them, answered with the tools approved for Participant use and from that meeting only, and not added to its transcript. For every role, a question and its streamed answer are delivered to the person who asked only. |
 | The Meetings Query Tool, the knowledge base, the chat buttons, the meeting page's chat notifications, and reading the installed MCP servers and skills | Yes | Yes | No |  |
 | Meeting sources: Stream Audio/Video, Upload Audio, the browser extension and the Desktop Capture App | Yes | Yes | No |  |
 | Virtual Participant: launch, schedule, view, share, end and rejoin | Yes | Yes | No | Admin: every Virtual Participant. User: their own and those shared with them. |
@@ -317,6 +317,15 @@ transcript it is given leaves out the meeting assistant's earlier answers. The
 question and its answer are shown to the Participant only: they are not added
 to the meeting's transcript. The panel's chat buttons are the six listed under
 [The shared meeting's page](#the-shared-meetings-page).
+
+### Each person's meeting assistant chat
+
+For every role, a question asked in the meeting assistant panel and its
+streamed answer are delivered to the person who asked only. The question is
+recorded with the signed-in user who asked it, and the `onSendChatMessage` and
+`onAddChatToken` subscriptions deliver its messages to that user alone, not to
+the meeting's owner, the users it is shared with or Admins. Each panel shows
+its own user's conversation.
 
 ## Authorized Account Email Domain
 
