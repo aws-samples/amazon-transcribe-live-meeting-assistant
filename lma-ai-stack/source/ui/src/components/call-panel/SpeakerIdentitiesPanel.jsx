@@ -452,9 +452,10 @@ const SpeakerIdentitiesPanel = ({
   const [expandedOverride, setExpandedOverride] = useState(undefined);
   const expanded = expandedOverride ?? hasMultipleVoicesOnAChannel(roster, { captureSource, groups });
 
-  // A speaker chosen in the meeting header: the panel opens, and that voice's
-  // row is scrolled to, outlined for a moment and its name field focused.
-  // Carried out once the Details tab is shown, since a hidden tab has no
+  // A speaker chosen in the meeting header (or Name speakers, for the first
+  // voice): the panel opens, and that voice's row is scrolled to, outlined for
+  // a moment and its name field focused. Carried out once the Details tab is
+  // shown, since a hidden tab has no
   // layout to scroll; the request's time stamp tells one choice from the next.
   const rowsRef = useRef(null);
   const appliedFocusRef = useRef(null);
@@ -470,11 +471,16 @@ const SpeakerIdentitiesPanel = ({
     if (!active) return;
     appliedFocusRef.current = focusRequest.at;
     // A name's unlabelled lines are shown in the row of its first voice.
-    const rowElement = [...(rowsRef.current?.querySelectorAll('[data-speaker-key]') ?? [])].find(
-      (element) =>
-        element.dataset.speakerKey === focusRequest.key ||
-        (element.dataset.foldedKeys ?? '').split('\n').includes(focusRequest.key),
-    );
+    // Without a key (the header's Name speakers), the first voice's row.
+    const rows = [...(rowsRef.current?.querySelectorAll('[data-speaker-key]') ?? [])];
+    const rowElement =
+      focusRequest.key == null
+        ? rows[0]
+        : rows.find(
+            (element) =>
+              element.dataset.speakerKey === focusRequest.key ||
+              (element.dataset.foldedKeys ?? '').split('\n').includes(focusRequest.key),
+          );
     if (!rowElement) return;
     rowElement.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
     rowElement.querySelector('input:not([disabled])')?.focus({ preventScroll: true });

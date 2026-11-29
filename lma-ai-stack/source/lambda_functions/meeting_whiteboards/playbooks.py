@@ -827,18 +827,19 @@ def apply(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def _release_claim(claim: Mapping[str, str]) -> None:
-    """Put back the version a claim replaced, while the claim is still the meeting's.
+    """Put back the version a claim replaced, and who made it, while the claim is still the meeting's.
 
     Best effort: a failure is logged, and the error that ended the change is
     the one the caller gets.
     """
-    names = {"#pu": "PlaybookUpdatedAt", "#pb": "PlaybookUpdatedBy"}
+    names = {"#pu": "PlaybookUpdatedAt", "#pb": "PlaybookUpdatedBy", "#pn": "PlaybookUpdatedByName"}
     values: Dict[str, Any] = {":claimed": {"S": claim["claimed"]}}
     sets: List[str] = []
     removes: List[str] = []
     for name, placeholder, prior in (
         ("#pu", ":pu", claim["expected"]),
         ("#pb", ":pb", claim["by"]),
+        ("#pn", ":pn", claim.get("name", "")),
     ):
         if prior:
             sets.append(f"{name} = {placeholder}")
@@ -951,6 +952,7 @@ def _apply(
                 "claimed": str(claimed.get("PlaybookUpdatedAt") or ""),
                 "expected": expected,
                 "by": str(meeting.get("PlaybookUpdatedBy") or ""),
+                "name": str(meeting.get("PlaybookUpdatedByName") or ""),
             }
         )
         return claims[0]["claimed"]
@@ -1018,8 +1020,8 @@ def _apply(
     # gives way to the playbook's own (and frees its place under the cap). Read
     # consistently: the run may have made it a moment ago. Deleted before the
     # final write on purpose: a start-of-meeting apply whose only_if_none write
-    # then finds a playbook a person chose meanwhile leaves it deleted, which
-    # that person's own apply does as well.
+    # then finds a playbook a person chose meanwhile leaves it deleted, as that
+    # person's own apply would have if their playbook makes whiteboards.
     replaced = default_boards_replaced(
         playbook.get("whiteboards") or [],
         wb.query_partition(call_id, "b#", ConsistentRead=True),

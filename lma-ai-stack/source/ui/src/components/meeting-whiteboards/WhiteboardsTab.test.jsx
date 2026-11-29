@@ -14,7 +14,7 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import WhiteboardsTab from './WhiteboardsTab';
+import WhiteboardsTab, { emptyText, endedHint } from './WhiteboardsTab';
 
 vi.mock('./MermaidDiagram', () => ({
   // eslint-disable-next-line react/prop-types
@@ -329,6 +329,27 @@ describe('WhiteboardsTab', () => {
       Instructions: '',
       AssistantUpdates: true,
     });
+  });
+});
+
+describe('what the whiteboards say when there is nothing to show', () => {
+  it('says what to do, for the switch as it is', () => {
+    const base = { canChange: true, assistantAvailable: true, meetingEnded: false };
+    expect(emptyText({ ...base, enabled: true })).toMatch(/The assistant makes one once enough has been said/);
+    expect(emptyText({ ...base, enabled: false })).toMatch(/turn on the switch above/);
+    expect(emptyText({ ...base, enabled: true, meetingEnded: true })).toMatch(/or use Update now/);
+    expect(emptyText({ ...base, enabled: false, meetingEnded: true })).toMatch(
+      /turn on the switch above and use Update now/,
+    );
+    expect(emptyText({ ...base, assistantAvailable: false, enabled: false })).toBe(
+      'No whiteboards yet. Make one with New whiteboard.',
+    );
+    expect(emptyText({ ...base, canChange: false, enabled: true })).toBe('No whiteboards yet.');
+  });
+
+  it('names Update now after the meeting only while the switch is on', () => {
+    expect(endedHint(true)).toMatch(/Update now updates them/);
+    expect(endedHint(false)).toMatch(/Turn the switch on/);
   });
 });
 

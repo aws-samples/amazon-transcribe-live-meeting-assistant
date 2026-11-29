@@ -282,6 +282,17 @@ describe('the account picker in the list editor', () => {
     await waitFor(() => expect(field.value).toBe('Ana Lima <ana@example.com>\nbo@example.org\nrobert@example.com'));
   });
 
+  it('offers only the accounts found, not the typed text, as choices', async () => {
+    answerSearch([{ name: 'Robert Chen', email: 'robert@example.com', nameConfirmed: true }]);
+    openEditor();
+    const picker = createWrapper(screen.getByTestId('meeting-participants')).findAutosuggest();
+    picker.focus();
+    picker.setInputValue('rob');
+    await waitFor(() => expect(picker.findDropdown().findOptionByValue('robert@example.com')).toBeTruthy());
+    // The typed text itself is not a choice: choosing it would add nobody.
+    expect(picker.findDropdown().getElement().textContent).not.toMatch(/Search for|Use: "rob"/);
+  });
+
   it('is not offered to someone who can only view the list', () => {
     render(<MeetingParticipants participants={PEOPLE} callId="c1" />);
     expect(screen.queryByLabelText('Find an LMA account to add')).toBeNull();

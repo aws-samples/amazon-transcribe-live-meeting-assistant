@@ -3399,7 +3399,7 @@ export const CallPanel = ({
             whiteboardsWritable={whiteboards.writable}
             getCallDetailsFromCallIds={getCallDetailsFromCallIds}
             setToolsOpen={setToolsOpen}
-            onShowSpeakers={speakerNamesReadOnly ? undefined : () => setActiveTab(TAB_DETAILS)}
+            onShowSpeakers={speakerNamesReadOnly ? undefined : () => showSpeaker(null)}
             // The Speakers panel is not on a Participant's page.
             onSelectSpeaker={participantMode ? undefined : showSpeaker}
             participantMode={participantMode}
