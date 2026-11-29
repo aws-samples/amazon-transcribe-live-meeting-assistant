@@ -298,6 +298,16 @@
   padding: 0 10px 8px;
 }
 
+.live-feed-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 0 6px 4px;
+  font-size: 12px;
+  color: #656871;
+}
+
 .live-feed-empty {
   display: flex;
   flex-wrap: wrap;
@@ -528,6 +538,7 @@
 .awsui-dark-mode .live-status,
 .awsui-dark-mode .live-status-key,
 .awsui-dark-mode .live-feed-empty,
+.awsui-dark-mode .live-feed-hint,
 .awsui-dark-mode .live-card-head,
 .awsui-dark-mode .live-quick-actions-label {
   color: #a4a4ad;

@@ -5,8 +5,9 @@
  */
 /**
  * Live guidance for one meeting, on the Live tab: the switch that turns it on
- * or off, muting it for yourself, the checks the meeting's playbook turned on,
- * the Digest so far button, and, for an Admin, the deployment's settings. The
+ * or off, muting it for yourself, the checks it runs (the meeting's
+ * playbook's, or the default checks of a meeting without one), the Digest so
+ * far button, and, for an Admin, the deployment's settings. The
  * guidance itself arrives in the meeting page's Live panel, for the meeting's
  * owner and the users it is shared with; it is never posted to the meeting
  * chat or spoken. See docs/live-guidance.md.
@@ -24,7 +25,7 @@ import {
   Toggle,
 } from '@cloudscape-design/components';
 import { GUIDANCE_CATEGORY } from '../meeting-notifications/notification-views';
-import { checkLabel } from '../meeting-playbooks/playbook-model';
+import { DEFAULT_GUIDANCE_CHECKS, checkLabel } from '../meeting-playbooks/playbook-model';
 import { CONFIGURATION_PATH } from '../../routes/constants';
 
 /* eslint-disable react/prop-types */
@@ -52,6 +53,24 @@ export const playbookChecksText = (playbook) => {
   if (!playbook?.SkillId || !checks.length) return '';
   const name = playbook.DisplayName || playbook.Name;
   return `Checks from the ${name} playbook: ${checks.map(checkLabel).join(', ')}.`;
+};
+
+/**
+ * The checks the meeting's live guidance runs: its playbook's, or, without one,
+ * the default checks. `status` is the meeting's live guidance status
+ * (meetingGuidanceStatus), which names them as the analyzer runs them (fact
+ * checks and lookups included when they are on); until it is read, the
+ * playbook's or the default list.
+ */
+export const guidanceChecksText = (playbook, status = null) => {
+  const fromPlaybook = playbookChecksText(playbook);
+  if (status?.ChecksFrom === 'playbook' || (!status && fromPlaybook)) return fromPlaybook;
+  const checks = (status?.Checks?.length ? status.Checks : DEFAULT_GUIDANCE_CHECKS).map(checkLabel).join(', ');
+  if (playbook?.SkillId) {
+    const name = playbook.DisplayName || playbook.Name;
+    return `The ${name} playbook names no live guidance checks, so the default checks run: ${checks}.`;
+  }
+  return `No playbook, so the default checks run: ${checks}.`;
 };
 
 /**
@@ -118,6 +137,7 @@ const LiveGuidancePanel = ({
   onRequestDigest,
   notifications = null,
   playbook = null,
+  status = null,
   isAdmin = false,
 }) => {
   const { saving, error, setError, toggle } = useGuidanceToggle(onToggle);
@@ -130,7 +150,7 @@ const LiveGuidancePanel = ({
   const enabled = item.guidanceEnabled === true;
   const toggleDisabled = readOnly || !onToggle || !isLive || saving;
   const reason = toggleReason({ readOnly, isLive });
-  const checks = playbookChecksText(playbook);
+  const checks = guidanceChecksText(playbook, status);
 
   const digest = async () => {
     setDigesting(true);

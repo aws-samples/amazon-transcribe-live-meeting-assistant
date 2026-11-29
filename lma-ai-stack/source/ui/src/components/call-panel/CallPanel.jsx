@@ -83,6 +83,7 @@ import {
 import '../live-panel/LivePanel.css';
 import useJustChanged from '../../hooks/use-just-changed';
 import useLivePanelLayout from '../../hooks/use-live-panel-layout';
+import useGuidanceStatus from '../../hooks/use-guidance-status';
 import useMeetingNotifications from '../../hooks/use-meeting-notifications';
 import useMeetingNotificationsContext from '../../contexts/meeting-notifications';
 import { drawerView, livePanelView } from '../meeting-notifications/notification-views';
@@ -2808,6 +2809,12 @@ export const CallPanel = ({
     ownerCallId,
     `${item.recordingStatusLabel || ''}|${(item.callSummaryText || '').length}|${item.callSummaryState || ''}`,
   );
+  // Live guidance's status for the Live panel's feed and the Live tab: the
+  // checks it runs and when it last read the meeting (docs/live-guidance.md).
+  const guidanceStatus = useGuidanceStatus(ownerCallId, {
+    active: isLive && item.guidanceEnabled === true,
+    refreshKey: `${item.guidanceEnabled === true}|${playbook?.SkillId || ''}`,
+  });
   // While the meeting is in progress the estimate grows with each run of live
   // guidance and the whiteboards' assistant: read again every two minutes
   // while the Live panel shows it.
@@ -2944,6 +2951,7 @@ export const CallPanel = ({
       onRequestDigest={sendRequestMeetingDigest ? () => sendRequestMeetingDigest(item.callId) : undefined}
       notifications={liveNotifications}
       playbook={playbook}
+      status={guidanceStatus.status}
       isAdmin={!!isAdminUser}
     />
   );
@@ -3531,6 +3539,10 @@ export const CallPanel = ({
                             : undefined
                         }
                         onShowSetting={() => showControl(TAB_LIVE, GUIDANCE_SETTING_ID)}
+                        status={guidanceStatus.status}
+                        onChoosePlaybook={
+                          canChoosePlaybook ? () => showControl(TAB_LIVE, PLAYBOOK_SETTING_ID) : undefined
+                        }
                         onTurnOn={
                           savePreparation && !speakerNamesReadOnly
                             ? () => savePreparation('guidance', { GuidanceEnabled: true })

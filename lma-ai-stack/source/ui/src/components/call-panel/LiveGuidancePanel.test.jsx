@@ -12,7 +12,11 @@ import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import LiveGuidancePanel, { DIGEST_FAILED_MESSAGE, DIGEST_PUBLISHED_MESSAGE } from './LiveGuidancePanel';
+import LiveGuidancePanel, {
+  DIGEST_FAILED_MESSAGE,
+  DIGEST_PUBLISHED_MESSAGE,
+  guidanceChecksText,
+} from './LiveGuidancePanel';
 import { PREPARATION_MUTATIONS } from '../../hooks/use-calls-graphql-api';
 
 vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
@@ -32,6 +36,29 @@ const renderPanel = (props = {}) =>
   );
 
 describe('LiveGuidancePanel', () => {
+  it('lists the default checks for a meeting without a playbook', () => {
+    renderPanel({ item: { ...ITEM, guidanceEnabled: true } });
+    expect(screen.getByTestId('live-guidance-checks').textContent).toBe(
+      'No playbook, so the default checks run: Actions without an owner, Actions without a due date, ' +
+        'Questions to ask, Topics not yet covered, Risks to probe, Time checks.',
+    );
+  });
+
+  it('lists the checks the status names, fact checks included when they are on', () => {
+    const status = { ChecksFrom: 'default', Checks: ['ask_question', 'fact_check'] };
+    expect(guidanceChecksText(null, status)).toBe(
+      'No playbook, so the default checks run: Questions to ask, Fact checks.',
+    );
+    const playbook = { SkillId: 'sprint-planning', DisplayName: 'Sprint planning', Guidance: { Checks: ['clarify'] } };
+    expect(guidanceChecksText(playbook, { ChecksFrom: 'playbook', Checks: ['clarify'] })).toBe(
+      'Checks from the Sprint planning playbook: Things to clarify.',
+    );
+    const research = { SkillId: 'review', DisplayName: 'Review', Guidance: { Checks: ['fact_check'] } };
+    expect(guidanceChecksText(research, { ChecksFrom: 'playbook_defaults', Checks: ['risk_probe'] })).toBe(
+      'The Review playbook names no live guidance checks, so the default checks run: Risks to probe.',
+    );
+  });
+
   it('turns guidance on through the guidance change, which is updateCallGuidance', async () => {
     const onToggle = vi.fn(async () => ({ ok: true }));
     renderPanel({ onToggle });

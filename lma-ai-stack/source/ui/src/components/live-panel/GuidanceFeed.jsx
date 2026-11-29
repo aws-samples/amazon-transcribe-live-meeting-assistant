@@ -16,7 +16,10 @@
  *
  * The feed folds to its heading, which still counts what arrived since it was
  * folded. Its menu asks for a digest of the meeting so far, shows dismissed
- * cards, and goes to the meeting's Live guidance setting.
+ * cards, and goes to the meeting's Live guidance setting. With no card to show
+ * it says where live guidance is (off, waiting for enough of the meeting, or
+ * listening and when it last read the meeting), and a meeting without a
+ * playbook gets a one-line, dismissible hint to choose one.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
@@ -180,14 +183,48 @@ GuidanceCard.propTypes = {
   client: PropTypes.func.isRequired,
 };
 
-/** What the feed says when it has no card to show. */
-export const emptyFeedText = ({ guidanceEnabled, isLive, hiddenCount, muted = false }) => {
+/** How long ago an ISO time was, as m:ss ("0:45") or h:mm:ss, or '' when it cannot be read. */
+export const sinceText = (iso, now) => {
+  const then = Date.parse(iso || '');
+  if (Number.isNaN(then)) return '';
+  const seconds = Math.max(0, Math.round((now - then) / 1000));
+  const minutes = Math.floor(seconds / 60);
+  const secs = String(seconds % 60).padStart(2, '0');
+  if (minutes >= 60) return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${secs}`;
+  return `${minutes}:${secs}`;
+};
+
+/**
+ * What the feed says when it has no card to show. `status` is the meeting's
+ * live guidance status (meetingGuidanceStatus), absent until it is read.
+ */
+export const emptyFeedText = ({ guidanceEnabled, isLive, hiddenCount, muted = false, status = null, now = 0 }) => {
   if (muted) return 'Guidance is muted for you. Show it again from this menu.';
   if (hiddenCount > 0) return 'Nothing new. Dismissed cards are under Show dismissed.';
   if (!isLive) return 'No guidance was given in this meeting.';
-  if (!guidanceEnabled) return 'Live guidance is off for this meeting.';
-  return 'Guidance appears here as the meeting goes on. Nothing yet.';
+  if (!guidanceEnabled) return 'Guidance is off for this meeting.';
+  if (status?.Available === false) return 'Live guidance is turned off for this deployment.';
+  if (!status) return 'Guidance appears here as the meeting goes on. Nothing yet.';
+  if (!status.LastRunAt) return 'Waiting for enough of the meeting to read.';
+  const since = sinceText(status.LastRunAt, now);
+  return since ? `Listening · last checked ${since} ago · nothing to flag yet` : 'Listening · nothing to flag yet';
 };
+
+/** Where a dismissed "choose a playbook" hint is remembered, for every meeting. */
+export const NO_PLAYBOOK_HINT_KEY = 'lma.liveGuidance.noPlaybookHintDismissed';
+export const NO_PLAYBOOK_HINT = 'No playbook, so the default checks run.';
+
+const hintDismissed = () => {
+  try {
+    return window.localStorage.getItem(NO_PLAYBOOK_HINT_KEY) === '1';
+  } catch (err) {
+    return false;
+  }
+};
+
+/** Whether the feed offers the "choose a playbook" hint. */
+export const showsNoPlaybookHint = ({ guidanceEnabled, isLive, status, dismissed }) =>
+  !!(isLive && guidanceEnabled && status?.ChecksFrom === 'default' && status?.Available !== false && !dismissed);
 
 /**
  * `notifications` is the Live panel's view of useMeetingNotifications
@@ -204,6 +241,8 @@ const GuidanceFeed = ({
   onDigest = undefined,
   onShowSetting = undefined,
   onTurnOn = undefined,
+  onChoosePlaybook = undefined,
+  status = null,
   nowForTests = undefined,
 }) => {
   const { items, dismissed, isMuted, client, dismiss, restore } = notifications;
@@ -213,6 +252,15 @@ const GuidanceFeed = ({
   const [digesting, setDigesting] = useState(false);
   const [digestNotice, setDigestNotice] = useState(null);
   const [tick, setTick] = useState(Date.now());
+  const [hintGone, setHintGone] = useState(hintDismissed);
+  const dismissHint = () => {
+    setHintGone(true);
+    try {
+      window.localStorage.setItem(NO_PLAYBOOK_HINT_KEY, '1');
+    } catch (err) {
+      // Storage refused (private browsing): dismissed for this page only.
+    }
+  };
   // Arrivals while the page is open, by id, with when each arrived: marked New
   // for a while, and counted on the folded heading until it is unfolded.
   const [arrivedAt, setArrivedAt] = useState(() => new Map());
@@ -221,7 +269,8 @@ const GuidanceFeed = ({
 
   useEffect(() => {
     if (nowForTests !== undefined) return undefined;
-    const timer = setInterval(() => setTick(Date.now()), 30000);
+    // Often enough for "last checked 0:45 ago" to keep up, and for the cards' ages.
+    const timer = setInterval(() => setTick(Date.now()), 15000);
     return () => clearInterval(timer);
   }, [nowForTests]);
   const now = nowForTests ?? tick;
@@ -364,10 +413,28 @@ const GuidanceFeed = ({
               {notifications.error}
             </Box>
           )}
+          {showsNoPlaybookHint({ guidanceEnabled, isLive, status, dismissed: hintGone }) && (
+            <div className="live-feed-hint" data-testid="live-feed-no-playbook-hint">
+              <span>{NO_PLAYBOOK_HINT}</span>
+              {onChoosePlaybook && (
+                <Button variant="inline-link" onClick={onChoosePlaybook}>
+                  Choose a playbook
+                </Button>
+              )}
+              <Button variant="inline-icon" iconName="close" ariaLabel="Dismiss this hint" onClick={dismissHint} />
+            </div>
+          )}
           {shown.length === 0 ? (
             <div className="live-feed-empty" data-testid="live-feed-empty">
               <span>
-                {emptyFeedText({ guidanceEnabled, isLive, hiddenCount, muted: mutedHere || mutedEverywhere })}
+                {emptyFeedText({
+                  guidanceEnabled,
+                  isLive,
+                  hiddenCount,
+                  muted: mutedHere || mutedEverywhere,
+                  status,
+                  now,
+                })}
               </span>
               {isLive && !guidanceEnabled && onTurnOn && (
                 <Button variant="inline-link" loading={turningOn} onClick={turnOn}>
@@ -407,6 +474,9 @@ GuidanceFeed.propTypes = {
   onDigest: PropTypes.func,
   onShowSetting: PropTypes.func,
   onTurnOn: PropTypes.func,
+  onChoosePlaybook: PropTypes.func,
+  // eslint-disable-next-line react/forbid-prop-types
+  status: PropTypes.object,
   nowForTests: PropTypes.number,
 };
 

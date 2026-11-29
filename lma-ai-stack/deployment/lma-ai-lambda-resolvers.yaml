@@ -3168,6 +3168,31 @@ Resources:
         RuntimeVersion: 1.0.0
       CodeS3Location: ../source/appsync/endVirtualParticipant.js
 
+  # A meeting's live guidance status (on or off, its checks, its last run), read
+  # by the live guidance analyzer for the people who see the meeting's guidance.
+  MeetingGuidanceStatusAppSyncResolver:
+    Type: AWS::AppSync::Resolver
+    Properties:
+      ApiId: !Ref AppSyncApiId
+      DataSourceName: !GetAtt LiveGuidanceAnalyzerLambdaDataSource.Name
+      TypeName: Query
+      FieldName: meetingGuidanceStatus
+      RequestMappingTemplate: |
+        {
+          "version": "2018-05-29",
+          "operation": "Invoke",
+          "payload": {
+            "field": "meetingGuidanceStatus",
+            "arguments": $util.toJson($ctx.arguments),
+            "identity": $util.toJson($ctx.identity)
+          }
+        }
+      ResponseMappingTemplate: |
+        #if( $ctx.error )
+          $util.error($ctx.error.message, $ctx.error.type)
+        #end
+        $util.toJson($ctx.result)
+
 Outputs:
   # Read by the meeting assist setup stack, which sets the function's KB_ID to
   # the transcript knowledge base.

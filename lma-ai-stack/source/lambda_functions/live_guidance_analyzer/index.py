@@ -436,7 +436,8 @@ def meeting_settings(meeting: Mapping[str, Any]) -> pure.Settings:
 
     A meeting running a playbook publishes only the checks it names, with its
     assertiveness and at most the deployment's item rate (lma_playbooks.rules;
-    docs/meeting-playbooks.md). Without one, the deployment's settings.
+    docs/meeting-playbooks.md). Without one, the deployment's settings, and the
+    meeting runs the default checks (pure.Settings.run_types).
     """
     raw = read_setting(MEETING_ASSIST.name, "guidance", default={})
     raw = raw if isinstance(raw, Mapping) else {}
@@ -447,7 +448,12 @@ def meeting_settings(meeting: Mapping[str, Any]) -> pure.Settings:
         # The playbook's assertiveness is the meeting's: a fact check or lookup
         # is published at its research threshold (RESEARCH_ASSERTIVENESS).
         effective = {**effective, "researchConfidenceThreshold": threshold}
-    return dataclasses.replace(pure.Settings.from_raw(effective), playbook_types=tuple(types or ()))
+    playbook = meeting.get("Playbook") if isinstance(meeting, Mapping) else None
+    return dataclasses.replace(
+        pure.Settings.from_raw(effective),
+        playbook_types=tuple(types or ()),
+        has_playbook=isinstance(playbook, Mapping) and bool(playbook.get("SkillId")),
+    )
 
 
 # ── the state row ────────────────────────────────────────────────────────────
@@ -1058,7 +1064,8 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
     # published were repeats or over the item rate.
     LOGGER.info(
         "Live guidance run for %s (%s): segments=%d changes=%d/%d candidates=%d published=%d "
-        "dropped=%d reasons=%s below=%s not_offered=%d closed=%d threshold=%.2f "
+        "dropped=%d reasons=%s below=%s reported=%s below_types=%s checks_from=%s "
+        "not_offered=%d closed=%d threshold=%.2f "
         "checks queued=%d waiting=%d dropped=%s",
         call_id,
         trigger,
@@ -1070,6 +1077,9 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
         analysis.dropped,
         json.dumps(analysis.drop_reasons, sort_keys=True),
         json.dumps(sorted(analysis.below_threshold)),
+        json.dumps(analysis.reported_types, sort_keys=True),
+        json.dumps(analysis.below_types, sort_keys=True),
+        settings.checks_from,
         not_allowed,
         closed_by_run,
         settings.confidence_threshold,
@@ -1841,6 +1851,54 @@ def digest(call_id: str, identity: Optional[Mapping[str, Any]] = None) -> Dict[s
     return {"Text": text, "NotificationId": stored.get("NotificationId")}
 
 
+#: The AppSync field that reads a meeting's live guidance status (guidance_status).
+STATUS_FIELD = "meetingGuidanceStatus"
+
+
+class StatusError(Exception):
+    """The status of a meeting that does not exist or that the caller may not read."""
+
+
+def _iso(epoch: Any) -> Optional[str]:
+    try:
+        return datetime.fromtimestamp(float(epoch), tz=timezone.utc).isoformat()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def guidance_status(call_id: str, identity: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    """What the meeting page says about live guidance for one meeting.
+
+    Whether it is available for the deployment and on for the meeting, the
+    checks it runs and where they come from (the meeting's playbook, or the
+    default checks), when a run last read the meeting and how many have, and
+    how many new segments a run needs. Read only: the meeting and its state row
+    (the settings come from the configuration cache), no model call.
+    For the people who see the meeting's guidance, as the digest is.
+    """
+    caller = caller_of(identity)
+    meeting = read_meeting(call_id)
+    if meeting is None or not caller_may_edit(meeting, caller):
+        raise StatusError("No such meeting, or you may not read its live guidance.")
+    settings = meeting_settings(meeting)
+    state = read_state(call_id)
+    try:
+        runs = int(state.get("RunCount") or 0)
+    except (TypeError, ValueError):
+        runs = 0
+    return {
+        "CallId": call_id,
+        "Available": settings.available,
+        "Enabled": meeting.get("GuidanceEnabled") is True,
+        "ChecksFrom": settings.checks_from,
+        "Checks": list(settings.run_types) + list(settings.check_kinds),
+        "LastRunAt": _iso(state.get("LastRunAt")) if state.get("LastRunAt") is not None else None,
+        "RunCount": runs,
+        "MinNewSegments": settings.min_new_segments,
+        "IntervalSeconds": settings.interval_seconds,
+    }
+
+
 def end_run(call_id: str, until: float) -> Dict[str, Any]:
     """The research run at the meeting's end: what still waits is researched and may be published.
 
@@ -1962,15 +2020,16 @@ def final_candidates(
 
 
 def handler(event, context):
-    """Entry point for the AppSync resolver (a digest), and the backend invoke (a run,
-    or a follow-up run after a pause, from its one-time schedule)."""
+    """Entry point for the AppSync resolvers (a digest, or the meeting's guidance status),
+    and the backend invoke (a run, or a follow-up run after a pause, from its one-time
+    schedule)."""
     arguments = event.get("arguments") or {}
     call_id = arguments.get("CallId") or event.get("CallId")
     if not call_id or not isinstance(call_id, str):
         raise ValueError("no CallId in event")
     identity = event.get("identity")
     # Only the backend asks for a run: a browser caller arrives with an identity,
-    # and its request is a digest.
+    # and its request is a digest or, from meetingGuidanceStatus, the status.
     until = time.monotonic() + (
         context.get_remaining_time_in_millis() / 1000.0 - 10
         if context is not None and hasattr(context, "get_remaining_time_in_millis")
@@ -1991,6 +2050,16 @@ def handler(event, context):
         )
         LOGGER.info("Live guidance for %s: %s", call_id, result.get("reason") or "ran")
         return result
+    if event.get("field") == STATUS_FIELD:
+        # A StatusError reaches AppSync as the field's error; anything else is
+        # logged and reported in the same neutral words.
+        try:
+            return guidance_status(call_id, identity)
+        except StatusError:
+            raise
+        except Exception as error:  # noqa: BLE001 - reported to the caller neutrally
+            LOGGER.exception("Live guidance status failed for %s", call_id)
+            raise StatusError("The live guidance status could not be read just now.") from error
     try:
         result = digest(call_id, identity)
     except DigestError as error:

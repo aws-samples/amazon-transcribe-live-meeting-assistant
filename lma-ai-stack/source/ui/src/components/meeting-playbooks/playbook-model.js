@@ -19,7 +19,11 @@ export const NO_PLAYBOOK = 'none';
 
 /** The live guidance checks a playbook may turn on, as live guidance names them. */
 export const GUIDANCE_CHECKS = [
-  { value: 'ask_question', label: 'Questions to ask', description: 'A must or should checklist question still open.' },
+  {
+    value: 'ask_question',
+    label: 'Questions to ask',
+    description: 'A question still open: on the checklist, or asked and not answered.',
+  },
   { value: 'uncovered_topic', label: 'Topics not yet covered', description: 'An agenda item nobody has reached.' },
   { value: 'clarify', label: 'Things to clarify', description: 'A vague number, date or commitment.' },
   { value: 'risk_probe', label: 'Risks to probe', description: 'A risk raised and not explored.' },
@@ -30,6 +34,19 @@ export const GUIDANCE_CHECKS = [
   { value: 'lookup', label: 'Lookups', description: 'A term or product the meeting seems not to know.' },
 ];
 export const RESEARCH_CHECKS = { fact_check: 'factChecksEnabled', lookup: 'lookupsEnabled' };
+/**
+ * The checks a meeting without a playbook runs (lma_playbooks/rules.py
+ * DEFAULT_GUIDANCE_CHECKS; playbook-rules-parity.test.js holds the two alike).
+ * Fact checks and lookups follow the deployment's own switches.
+ */
+export const DEFAULT_GUIDANCE_CHECKS = [
+  'action_missing_owner',
+  'action_missing_due_date',
+  'ask_question',
+  'uncovered_topic',
+  'risk_probe',
+  'time_check',
+];
 
 export const ASSERTIVENESS = [
   { value: 'quiet', label: 'Quiet', description: 'Only what the assistant is most sure of (confidence 0.85).' },

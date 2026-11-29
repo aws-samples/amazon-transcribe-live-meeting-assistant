@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import createWrapper from '@cloudscape-design/components/test-utils/dom';
 
-import GuidanceFeed, { emptyFeedText } from './GuidanceFeed';
+import GuidanceFeed, { NO_PLAYBOOK_HINT_KEY, emptyFeedText, sinceText } from './GuidanceFeed';
 import LiveStatusLine, { statusParts } from './LiveStatusLine';
 import LiveTabLabel from './LiveTabLabel';
 import {
@@ -185,6 +185,27 @@ describe('the guidance feed, as data', () => {
     expect(emptyFeedText({ guidanceEnabled: true, isLive: false, hiddenCount: 0 })).toMatch(/No guidance was given/);
     expect(emptyFeedText({ guidanceEnabled: true, isLive: true, hiddenCount: 2 })).toMatch(/Show dismissed/);
   });
+
+  it('says where live guidance is once its status is read', () => {
+    const live = { guidanceEnabled: true, isLive: true, hiddenCount: 0, now: NOW };
+    expect(emptyFeedText({ ...live, guidanceEnabled: false, status: { LastRunAt: null } })).toBe(
+      'Guidance is off for this meeting.',
+    );
+    expect(emptyFeedText({ ...live, status: { Available: true, LastRunAt: null } })).toBe(
+      'Waiting for enough of the meeting to read.',
+    );
+    expect(emptyFeedText({ ...live, status: { Available: true, LastRunAt: at(0.75) } })).toBe(
+      'Listening · last checked 0:45 ago · nothing to flag yet',
+    );
+    expect(emptyFeedText({ ...live, status: { Available: false } })).toMatch(/turned off for this deployment/);
+  });
+
+  it('gives how long ago as m:ss', () => {
+    expect(sinceText(at(0.75), NOW)).toBe('0:45');
+    expect(sinceText(at(12.5), NOW)).toBe('12:30');
+    expect(sinceText(at(65.5), NOW)).toBe('1:05:30');
+    expect(sinceText('', NOW)).toBe('');
+  });
 });
 
 describe('GuidanceFeed', () => {
@@ -225,6 +246,40 @@ describe('GuidanceFeed', () => {
     expect(first.textContent).toContain('4 min ago');
     expect(within(second).getByRole('button', { name: 'Copy question' })).toBeTruthy();
     expect(screen.getByTestId('live-feed-count').textContent).toBe('2');
+  });
+
+  describe('the hint to choose a playbook', () => {
+    afterEach(() => window.localStorage.removeItem(NO_PLAYBOOK_HINT_KEY));
+    const hint = () => screen.queryByTestId('live-feed-no-playbook-hint');
+
+    it('shows on a meeting without a playbook, opens the playbook, and stays dismissed', () => {
+      const onChoosePlaybook = vi.fn();
+      const status = { Available: true, ChecksFrom: 'default', LastRunAt: null };
+      const { unmount } = renderFeed({ status, onChoosePlaybook });
+      expect(hint().textContent).toContain('No playbook, so the default checks run.');
+      expect(screen.getByTestId('live-feed-empty').textContent).toContain('Waiting for enough of the meeting');
+      fireEvent.click(within(hint()).getByRole('button', { name: 'Choose a playbook' }));
+      expect(onChoosePlaybook).toHaveBeenCalled();
+      fireEvent.click(within(hint()).getByRole('button', { name: 'Dismiss this hint' }));
+      expect(hint()).toBeNull();
+      unmount();
+      renderFeed({ status, onChoosePlaybook });
+      expect(hint()).toBeNull();
+    });
+
+    it('is not shown with a playbook, with guidance off, or before the status is read', () => {
+      const { unmount } = renderFeed({ status: { Available: true, ChecksFrom: 'playbook' } });
+      expect(hint()).toBeNull();
+      unmount();
+      const own = renderFeed({ status: { Available: true, ChecksFrom: 'playbook_defaults' } });
+      expect(hint()).toBeNull();
+      own.unmount();
+      const second = renderFeed({ guidanceEnabled: false, status: { Available: true, ChecksFrom: 'default' } });
+      expect(hint()).toBeNull();
+      second.unmount();
+      renderFeed();
+      expect(hint()).toBeNull();
+    });
   });
 
   it('dismisses a card for the user', () => {
