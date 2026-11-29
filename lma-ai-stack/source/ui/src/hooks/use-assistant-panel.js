@@ -31,7 +31,8 @@ export const SEEN_LIVE_STORAGE_KEY = 'lma-meeting-assistant-seen-live';
 /** How many live meetings are remembered as seen; older ones are forgotten first. */
 export const MAX_SEEN_LIVE = 100;
 
-const keyFor = (prefix, username) => `${prefix}:${username || ''}`;
+/** A key for one user's choice in this browser; the Live panel's layout uses the same form. */
+export const keyFor = (prefix, username) => `${prefix}:${username || ''}`;
 
 const read = (storage, key) => {
   try {

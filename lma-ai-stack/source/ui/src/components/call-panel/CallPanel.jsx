@@ -2120,7 +2120,12 @@ export const CallPanel = ({
     besideTabs: assistantOverlays === null ? null : !assistantOverlays,
   });
   const setAssistantOpen = assistant.setOpen;
-  const livePanelLayout = useLivePanelLayout();
+  const livePanelLayout = useLivePanelLayout({ username: user?.username });
+  // Whether a question has been asked in this meeting's chat on this page: the
+  // guidance has most of the panel until then.
+  const [chatUsed, setChatUsed] = useState(false);
+  useEffect(() => setChatUsed(false), [item.callId]);
+  const onQuestion = useCallback(() => setChatUsed(true), []);
   // A new value each time the viewer opens the panel: the focus goes into the composer.
   const [assistantFocusRequest, setAssistantFocusRequest] = useState(0);
   // An answer finished, or guidance arrived, while the panel was closed; shown
@@ -2189,7 +2194,7 @@ export const CallPanel = ({
   // composer, for the people running the meeting (docs/meeting-playbooks.md).
   const playbook = participantMode ? null : meetingPlaybook(item);
   const playbookQuickActions = useMemo(() => quickActions(playbook), [playbook]);
-  useStrandsChatBridge(item.callId, { onAnswerComplete });
+  useStrandsChatBridge(item.callId, { onAnswerComplete, onQuestion });
   useChatKeyframeLinks(item.callId, participantMode ? NO_KEYFRAMES : undefined);
 
   // Whether the Virtual Participant's live view is shown, at the top of the
@@ -3376,7 +3381,7 @@ export const CallPanel = ({
                         }
                       />
                     ),
-                    feedShare: livePanelLayout.feedFolded ? 1 : livePanelLayout.feedShare,
+                    feedShare: livePanelLayout.feedFolded ? 1 : livePanelLayout.feedShareFor(chatUsed),
                     onFeedShare: livePanelLayout.feedFolded ? undefined : livePanelLayout.setFeedShare,
                     quickActions: playbookQuickActions,
                     quickActionsLabel: playbook?.DisplayName || playbook?.Name || '',

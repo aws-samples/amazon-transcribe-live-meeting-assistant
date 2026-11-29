@@ -105,9 +105,11 @@ describe('MeetingPlaybookPanel', () => {
     expect(screen.queryByTestId('remove-playbook')).toBeNull();
   });
 
-  it('shows nothing to someone who may not choose when the meeting runs none', () => {
-    const { container } = render(<MeetingPlaybookPanel item={ITEM} onApply={vi.fn()} client={clientWith(OPTIONS)} />);
-    expect(container).toBeEmptyDOMElement();
+  it('tells someone who may not choose that the meeting runs none, and who chooses', () => {
+    render(<MeetingPlaybookPanel item={ITEM} onApply={vi.fn()} client={clientWith(OPTIONS)} />);
+    expect(screen.getByText(/No playbook/)).toBeInTheDocument();
+    expect(screen.getByTestId('playbook-chosen-by')).toHaveTextContent('owner or an Admin chooses');
+    expect(screen.queryByTestId('choose-playbook')).toBeNull();
   });
 
   it('says why a playbook chosen for the meeting was not applied', () => {

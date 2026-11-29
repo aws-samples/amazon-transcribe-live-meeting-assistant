@@ -17,7 +17,15 @@ import createWrapper from '@cloudscape-design/components/test-utils/dom';
 import GuidanceFeed, { emptyFeedText } from './GuidanceFeed';
 import LiveStatusLine, { statusParts } from './LiveStatusLine';
 import WhiteboardsTabLabel from './WhiteboardsTabLabel';
-import { ago, kindLabel, needsAttention, orderFeed, severityClass } from './guidance-feed';
+import {
+  ago,
+  factCheckHeadline,
+  kindLabel,
+  needsAttention,
+  orderFeed,
+  severityClass,
+  stableOrder,
+} from './guidance-feed';
 import { drawerView, isLivePanelCategory, livePanelView } from '../meeting-notifications/notification-views';
 import useLivePanelLayout, {
   DEFAULT_FEED_SHARE,
@@ -25,8 +33,10 @@ import useLivePanelLayout, {
   FEED_FOLDED_KEY,
   MAX_FEED_SHARE,
   MIN_WIDTH,
+  UNUSED_CHAT_FEED_SHARE,
   WIDTH_KEY,
   clampWidth,
+  keyFor,
 } from '../../hooks/use-live-panel-layout';
 import useJustChanged from '../../hooks/use-just-changed';
 import { notification } from '../meeting-notifications/__mocks__/notification-client';
@@ -130,6 +140,36 @@ describe('the guidance feed, as data', () => {
     expect(kindLabel({ Type: 'budget_alert' })).toBe('Budget alert');
     expect(severityClass('WARNING')).toBe('warning');
     expect(severityClass('INFO')).toBe('info');
+  });
+
+  it('keeps every card where it was shown, and puts new ones on top', () => {
+    const warning = notification('w', { Severity: 'WARNING', CreatedAt: at(9), UpdatedAt: at(9) });
+    const older = notification('o', { CreatedAt: at(5), UpdatedAt: at(5) });
+    const first = stableOrder([older, warning], null, NOW);
+    expect(first.map((n) => n.NotificationId)).toEqual(['w', 'o']);
+    // Twenty minutes on, the warning is past its ten minutes: it does not move.
+    const placed = first.map((n) => n.NotificationId);
+    const fresh = notification('n', { CreatedAt: at(-20), UpdatedAt: at(-20) });
+    const later = stableOrder([older, warning, fresh], placed, NOW + 20 * 60000);
+    expect(later.map((n) => n.NotificationId)).toEqual(['n', 'w', 'o']);
+    // A card that left (dismissed, withdrawn) leaves no gap.
+    expect(stableOrder([older], placed, NOW).map((n) => n.NotificationId)).toEqual(['o']);
+  });
+
+  it('heads a fact check by what the sources say, with its verdict beside the kind', () => {
+    const card = notification('f', {
+      Type: 'fact_check',
+      Title: 'Possibly inaccurate: Lambda timeout',
+      Body:
+        '> “Lambda stops after 5 minutes” — Ana, 03:12\n\n**What the sources say:** A Lambda function runs for up' +
+        ' to 15 minutes\\. The default is 3 seconds\\.\n\n[AWS Lambda quotas](<https://docs.example>) (Web)',
+    });
+    expect(factCheckHeadline(card)).toEqual({
+      headline: 'A Lambda function runs for up to 15 minutes.',
+      verdict: 'Possibly inaccurate',
+    });
+    expect(factCheckHeadline(notification('q'))).toBeNull();
+    expect(factCheckHeadline({ ...card, Body: 'no sources line' })).toBeNull();
   });
 
   it('says how long ago a card arrived', () => {
@@ -267,6 +307,113 @@ describe('GuidanceFeed', () => {
     expect(document.querySelectorAll('.live-card-new')).toHaveLength(1);
   });
 
+  it('shows a fact check by its correction, with the quote and sources under Show more', () => {
+    const card = notification('f', {
+      Type: 'fact_check',
+      Severity: 'WARNING',
+      Title: 'Possibly inaccurate: Lambda timeout',
+      Body: '> “Lambda stops after 5 minutes”\n\n**What the sources say:** It runs for up to 15 minutes.',
+    });
+    renderFeed({ notifications: notificationsOf([card]) });
+    const shown = cards()[0];
+    expect(within(shown).getByRole('heading').textContent).toBe('It runs for up to 15 minutes.');
+    expect(shown.textContent).toContain('Fact check · Possibly inaccurate');
+    expect(shown.textContent).not.toContain('Lambda stops after 5 minutes');
+    fireEvent.click(within(shown).getByRole('button', { name: 'Show more' }));
+    expect(shown.textContent).toContain('Lambda stops after 5 minutes');
+  });
+
+  it('shows dismissed cards again in their places, not as new arrivals on top', () => {
+    const older = notification('old', { Title: 'Older', CreatedAt: at(4), UpdatedAt: at(4) });
+    const newer = notification('new', { Title: 'Newer', CreatedAt: at(1), UpdatedAt: at(1) });
+    const { rerender } = renderFeed({ notifications: notificationsOf([older, newer], { dismissed: ['old'] }) });
+    const titles = () => cards().map((card) => within(card).getByRole('heading').textContent);
+    expect(titles()).toEqual(['Newer']);
+    const wrapper = createWrapper(document.body);
+    wrapper.findButtonDropdown().openDropdown();
+    wrapper.findButtonDropdown().findItemById('dismissed').click();
+    rerender(
+      <GuidanceFeed
+        notifications={notificationsOf([older, newer], { dismissed: ['old'] })}
+        onFold={vi.fn()}
+        guidanceEnabled
+        isLive
+        nowForTests={NOW}
+      />,
+    );
+    expect(titles()).toEqual(['Newer', 'Older']);
+    expect(document.querySelector('.live-card-new')).toBeNull();
+  });
+
+  it('keeps an escaped mark of the correction as text', () => {
+    const card = notification('f', {
+      Type: 'fact_check',
+      Title: 'Worth checking: retries',
+      Body: '**What the sources say:** `max\\_attempts` defaults to **50**\\.',
+    });
+    expect(factCheckHeadline(card).headline).toBe('max_attempts defaults to 50.');
+  });
+
+  it('undoes every escape the analyzer makes, and does not end a sentence at an abbreviation', () => {
+    const card = (said) => ({
+      Type: 'fact_check',
+      Title: 'Worth checking: x',
+      Body: `**What the sources say:** ${said}`,
+    });
+    expect(factCheckHeadline(card('Latency stays \\< 100 ms\\. Then more.')).headline).toBe('Latency stays < 100 ms.');
+    expect(factCheckHeadline(card('Limits differ, e.g. us-east-1 allows 10. More here.')).headline).toBe(
+      'Limits differ, e.g. us-east-1 allows 10.',
+    );
+  });
+
+  it('names only a known verdict beside a fact check', () => {
+    const card = notification('f', {
+      Type: 'fact_check',
+      Title: 'Something else entirely',
+      Body: '**What the sources say:** It is 15 minutes.',
+    });
+    expect(factCheckHeadline(card)).toEqual({ headline: 'It is 15 minutes.', verdict: '' });
+  });
+
+  it('takes places only once every page of the meeting has been read', () => {
+    const newer = notification('n', { Title: 'Newer', CreatedAt: at(1), UpdatedAt: at(1) });
+    const older = notification('o', { Title: 'Older', CreatedAt: at(9), UpdatedAt: at(9) });
+    const { rerender } = renderFeed({ notifications: notificationsOf([newer], { loaded: false, loading: true }) });
+    const titles = () => cards().map((card) => within(card).getByRole('heading').textContent);
+    // The older page arrives second, then the read is done.
+    rerender(
+      <GuidanceFeed
+        notifications={notificationsOf([newer, older], { loaded: true })}
+        onFold={vi.fn()}
+        guidanceEnabled
+        isLive
+        nowForTests={NOW}
+      />,
+    );
+    expect(titles()).toEqual(['Newer', 'Older']);
+  });
+
+  it('does not move a card the reader can see when a newer one arrives', () => {
+    const a = notification('a', { Title: 'First', CreatedAt: at(3), UpdatedAt: at(3) });
+    const b = notification('b', { Title: 'Second', CreatedAt: at(2), UpdatedAt: at(2) });
+    const { rerender } = renderFeed({ notifications: notificationsOf([a, b]) });
+    const titles = () => cards().map((card) => within(card).getByRole('heading').textContent);
+    expect(titles()).toEqual(['Second', 'First']);
+    // An update to the older card is news, but it stays where it is.
+    const updated = { ...a, Revision: 2, UpdatedAt: at(0) };
+    const c = notification('c', { Title: 'Third', CreatedAt: at(0), UpdatedAt: at(0) });
+    rerender(
+      <GuidanceFeed
+        notifications={notificationsOf([updated, b, c])}
+        onFold={vi.fn()}
+        guidanceEnabled
+        isLive
+        nowForTests={NOW}
+      />,
+    );
+    expect(titles()).toEqual(['Third', 'Second', 'First']);
+  });
+
   it('mutes guidance for the user from its menu, says so, and shows it again', () => {
     const muteHere = vi.fn();
     const unmuteEverywhere = vi.fn();
@@ -365,21 +512,28 @@ describe('the status line', () => {
 describe('the remembered layout', () => {
   it('starts at its defaults and remembers a width and a share where a drag ends', () => {
     const storage = memoryStorage();
-    const { result } = renderHook(() => useLivePanelLayout({ storage }));
+    const { result } = renderHook(() => useLivePanelLayout({ username: 'ana', storage }));
     expect(result.current.width).toBeNull();
     expect(result.current.widthCss).toBe(DEFAULT_WIDTH_CSS);
-    expect(result.current.feedShare).toBe(DEFAULT_FEED_SHARE);
+    // Most of the panel for guidance until the chat is used, then half.
+    expect(result.current.feedShareFor(false)).toBe(UNUSED_CHAT_FEED_SHARE);
+    expect(result.current.feedShareFor(true)).toBe(DEFAULT_FEED_SHARE);
     act(() => result.current.setWidth(600, { remember: false }));
-    expect(storage.getItem(WIDTH_KEY)).toBeNull();
+    expect(storage.getItem(keyFor(WIDTH_KEY, 'ana'))).toBeNull();
     act(() => result.current.setWidth(600));
     act(() => result.current.setFeedShare(0.95));
     act(() => result.current.setFeedFolded(true));
-    const again = renderHook(() => useLivePanelLayout({ storage }));
+    expect(result.current.feedShareFor(false)).toBe(MAX_FEED_SHARE);
+    // Another user of the browser keeps their own layout.
+    const other = renderHook(() => useLivePanelLayout({ username: 'ben', storage }));
+    expect(other.result.current.width).toBeNull();
+    expect(other.result.current.feedFolded).toBe(false);
+    const again = renderHook(() => useLivePanelLayout({ username: 'ana', storage }));
     expect(again.result.current.width).toBe(600);
     expect(again.result.current.widthCss).toBe('max(320px, min(600px, calc(100% - 600px)))');
     expect(again.result.current.feedShare).toBe(MAX_FEED_SHARE);
     expect(again.result.current.feedFolded).toBe(true);
-    expect(storage.getItem(FEED_FOLDED_KEY)).toBe('true');
+    expect(storage.getItem(keyFor(FEED_FOLDED_KEY, 'ana'))).toBe('true');
   });
 
   it('keeps the panel between its least width and what leaves the tabs their room', () => {

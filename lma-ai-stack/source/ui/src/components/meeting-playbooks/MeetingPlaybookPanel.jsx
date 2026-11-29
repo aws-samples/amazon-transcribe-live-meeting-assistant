@@ -68,8 +68,6 @@ const MeetingPlaybookPanel = ({ item, canChoose = false, isLive = false, onApply
     client,
   });
 
-  if (!canChoose && !record) return null;
-
   const apply = async (skillId, { deleteWhiteboards = false } = {}) => {
     const result = await onApply({ SkillId: skillId || null, DeleteWhiteboards: deleteWhiteboards });
     if (result?.ok) {
@@ -150,6 +148,11 @@ const MeetingPlaybookPanel = ({ item, canChoose = false, isLive = false, onApply
           >
             {suggestion.Reason} Nothing changes until you apply it.
           </Alert>
+        )}
+        {!canChoose && (
+          <Box variant="small" color="text-body-secondary" data-testid="playbook-chosen-by">
+            The meeting&apos;s owner or an Admin chooses its playbook.
+          </Box>
         )}
         {canChoose && ended && !applied && (
           <Box variant="small" color="text-body-secondary">

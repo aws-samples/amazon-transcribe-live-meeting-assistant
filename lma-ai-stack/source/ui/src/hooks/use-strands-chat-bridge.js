@@ -132,14 +132,15 @@ const userContextMessage = ({ user, userGroups, isAdmin }) => ({
 /**
  * @param {string} callId the meeting the chat is about; the frame's first
  *   push of the user context is repeated when it changes.
- * @param {{ client?: object, onAnswerComplete?: Function }} [options] the
- *   GraphQL client, for tests; and a function called each time an answer has
+ * @param {{ client?: object, onAnswerComplete?: Function, onQuestion?: Function }} [options] the
+ *   GraphQL client, for tests; a function called each time an answer has
  *   finished streaming (its last token has been passed to the frame), which
  *   the meeting page uses to mark the Live panel button while the panel is
- *   closed. A meeting playbook's quick actions are the Live panel's own, above
+ *   closed; and one called as each question is sent, which the Live panel
+ *   uses to give the chat its room once it is used. A meeting playbook's quick actions are the Live panel's own, above
  *   the chat, not among the frame's buttons.
  */
-const useStrandsChatBridge = (callId, { client, onAnswerComplete } = {}) => {
+const useStrandsChatBridge = (callId, { client, onAnswerComplete, onQuestion } = {}) => {
   const { user } = useAppContext();
   const { userGroups, isAdmin, role } = useUserGroups();
 
@@ -151,6 +152,8 @@ const useStrandsChatBridge = (callId, { client, onAnswerComplete } = {}) => {
   if (!clientRef.current) clientRef.current = generateClient();
   const onAnswerCompleteRef = useRef(onAnswerComplete);
   onAnswerCompleteRef.current = onAnswerComplete;
+  const onQuestionRef = useRef(onQuestion);
+  onQuestionRef.current = onQuestion;
   // Send the user context to the frame once it has had time to load.
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -227,6 +230,7 @@ const useStrandsChatBridge = (callId, { client, onAnswerComplete } = {}) => {
           });
         }
       } else if (data.type === 'STRANDS_CHAT_REQUEST') {
+        onQuestionRef.current?.();
         try {
           const result = await gql.graphql({
             query: SEND_CHAT_MESSAGE,

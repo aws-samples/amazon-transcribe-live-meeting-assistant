@@ -36,7 +36,7 @@ import {
 import { FROM_GUIDANCE } from '../meeting-whiteboards/pin-to-whiteboard';
 import { DIGEST_FAILED_MESSAGE } from '../call-panel/LiveGuidancePanel';
 import { GUIDANCE_CATEGORY } from '../meeting-notifications/notification-views';
-import { ago, isLongBody, kindLabel, orderFeed, severityClass } from './guidance-feed';
+import { ago, factCheckHeadline, isLongBody, kindLabel, severityClass, stableOrder } from './guidance-feed';
 
 const logger = new ConsoleLogger('GuidanceFeed');
 
@@ -57,10 +57,12 @@ export const GuidanceCard = ({ notification, dismissed = false, isNew = false, n
   const [expanded, setExpanded] = useState(false);
   const level = severityClass(notification.Severity);
   const title = notification.Title || 'Guidance for this meeting';
+  // A fact check is headed by its correction; its quote and sources are the details.
+  const factCheck = factCheckHeadline(notification);
   const actions = notificationActions(notification);
   const canAsk = useMeetingActionAvailable(notification.CallId, ASK_ASSISTANT);
   const canPin = useMeetingActionAvailable(notification.CallId, ADD_TO_WHITEBOARD);
-  const long = isLongBody(notification.Body);
+  const long = Boolean(factCheck) || isLongBody(notification.Body);
   const ask = () =>
     requestMeetingAction(notification.CallId, ASK_ASSISTANT, {
       label: `Guidance: ${title}`,
@@ -102,7 +104,10 @@ export const GuidanceCard = ({ notification, dismissed = false, isNew = false, n
       <div className="live-card-head">
         <span className="live-card-kind">
           <Icon name={SEVERITY_ICONS[level]} size="small" ariaLabel={SEVERITY_WORDS[level]} />
-          <span>{kindLabel(notification)}</span>
+          <span>
+            {kindLabel(notification)}
+            {factCheck?.verdict ? ` · ${factCheck.verdict}` : ''}
+          </span>
         </span>
         <span className="live-card-time" title={new Date(notification.CreatedAt || 0).toLocaleString()}>
           {isNew && <span className="live-card-new-pill">New</span>}
@@ -122,10 +127,10 @@ export const GuidanceCard = ({ notification, dismissed = false, isNew = false, n
           />
         )}
       </div>
-      <div className="live-card-title" role="heading" aria-level={4}>
-        {title}
+      <div className="live-card-title" role="heading" aria-level={4} title={factCheck ? title : undefined}>
+        {factCheck ? factCheck.headline : title}
       </div>
-      {notification.Body && (
+      {notification.Body && (!factCheck || expanded) && (
         <div className={`live-card-body${long && !expanded ? ' live-card-body-clamped' : ''}`}>
           <ReactMarkdown disallowedElements={['img']} unwrapDisallowed components={markdownComponents}>
             {notification.Body}
@@ -221,32 +226,43 @@ const GuidanceFeed = ({
   }, [nowForTests]);
   const now = nowForTests ?? tick;
 
-  const active = useMemo(
-    () =>
-      items.filter(
-        (item) =>
-          !isMuted(item.Category) &&
-          !(item.ExpiresAt && Date.parse(item.ExpiresAt) <= now) &&
-          (showDismissed || !dismissed.includes(item.NotificationId)),
-      ),
-    [items, isMuted, now, showDismissed, dismissed],
+  // Every card that may be shown, dismissed and muted ones included, so a card
+  // keeps its place whether or not they are being shown.
+  const candidates = useMemo(
+    () => items.filter((item) => !(item.ExpiresAt && Date.parse(item.ExpiresAt) <= now)),
+    [items, now],
   );
-  const shown = useMemo(() => orderFeed(active, now), [active, now]);
+  // Cards keep their places while the page is open; new ones arrive at the
+  // top. Places are taken once the meeting's notifications have all been read
+  // (they arrive a page at a time, newest first); until then, orderFeed.
+  const ready = notifications.loaded ?? !notifications.loading;
+  const placed = useRef(null);
+  const ordered = useMemo(() => {
+    const next = stableOrder(candidates, placed.current, now);
+    if (ready) placed.current = next.map((item) => item.NotificationId);
+    return next;
+    // `now` only orders cards not yet placed; a tick of the clock moves none.
+  }, [candidates, ready]);
+  const shown = useMemo(
+    () =>
+      ordered.filter((item) => !isMuted(item.Category) && (showDismissed || !dismissed.includes(item.NotificationId))),
+    [ordered, isMuted, showDismissed, dismissed],
+  );
   const hiddenCount = items.filter((item) => dismissed.includes(item.NotificationId)).length;
 
   // The first set of cards is what was there when the page opened; anything
-  // added or changed later arrived live.
+  // added later arrived live.
   useEffect(() => {
     const revisions = new Map(items.map((item) => [item.NotificationId, item.Revision || 1]));
     if (known.current === null) {
       // What was there once the meeting's notifications were first read.
-      const ready = notifications.loaded ?? !notifications.loading;
       if (ready) known.current = revisions;
       return;
     }
     const arrived = [];
+    // A card seen for the first time is New; an update keeps its place and says updated.
     revisions.forEach((revision, id) => {
-      if (known.current.get(id) !== revision) arrived.push(id);
+      if (!known.current.has(id)) arrived.push(id);
     });
     known.current = revisions;
     if (arrived.length) {

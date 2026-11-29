@@ -88,3 +88,61 @@ export const isLongBody = (body) => String(body || '').length > LONG_BODY_CHARS;
 /** The CSS modifier for a card's severity: the colour of its edge. */
 export const severityClass = (severity) =>
   ({ URGENT: 'urgent', WARNING: 'warning', SUGGESTION: 'suggestion' }[severity] || 'info');
+
+/**
+ * The feed's order while the page is open: a card keeps the place it was
+ * shown in, so nothing moves under the reader's eyes (an urgent card ageing
+ * out of its ten minutes, a card updated through its dedup key); a card that
+ * was not shown yet goes above them all, in orderFeed's order among
+ * themselves. `placed` is the ids in the order last shown, or null for the
+ * first showing, which is orderFeed's order. Answers the cards in order.
+ */
+export const stableOrder = (items, placed, now) => {
+  if (!placed) return orderFeed(items, now);
+  const seen = new Set(placed);
+  const byId = new Map((items || []).map((item) => [item.NotificationId, item]));
+  const added = orderFeed(
+    (items || []).filter((item) => !seen.has(item.NotificationId)),
+    now,
+  );
+  const kept = placed.filter((id) => byId.has(id)).map((id) => byId.get(id));
+  return [...added, ...kept];
+};
+
+/** A fact check's verdict words in its title ("Possibly inaccurate: …"), and the correction its sources give. */
+const SOURCES_SAY = /\*\*What the sources say:\*\*\s*([^\n]+)/;
+/** The verdicts a fact check's title starts with (live_guidance_analyzer checks.TITLE_PREFIX). */
+export const FACT_CHECK_VERDICTS = ['Possibly inaccurate', 'Worth checking', 'Consistent with sources'];
+/** The longest headline a card shows; the rest of the correction is in its details. */
+export const MAX_HEADLINE_CHARS = 140;
+
+/** Markdown escapes (`\.`) and emphasis taken out, for a line shown as plain text. */
+const plainText = (text) =>
+  String(text || '')
+    // Emphasis and code marks first, then the escapes, so an escaped mark stays as text.
+    .replace(/(?<!\\)(\*\*|__|`)/g, '')
+    .replace(/(?<![\\\w])[*_](?=\S)|(?<=\S)(?<!\\)[*_](?!\w)/g, '')
+    .replace(/\\([\\`*_{}[\]()#+\-.!|<>~])/g, '$1')
+    .trim();
+
+/**
+ * How a fact check is headed: by what the sources say (the correction, its
+ * first sentence) rather than by the claim's subject, with the verdict
+ * ("Possibly inaccurate", "Worth checking") beside the card's kind. Null for
+ * any other card, or a fact check whose body has no such line.
+ */
+export const factCheckHeadline = (notification) => {
+  if (notification?.Type !== 'fact_check') return null;
+  const match = SOURCES_SAY.exec(notification.Body || '');
+  if (!match) return null;
+  const said = plainText(match[1]);
+  // A sentence ends at . ! or ? before a capital, a digit or the end: not at "e.g. us-east-1".
+  const sentence = (said.match(/^.*?[.!?](?=\s+[A-Z0-9"“(]|\s*$)/) || [said])[0];
+  const headline =
+    sentence.length > MAX_HEADLINE_CHARS ? `${sentence.slice(0, MAX_HEADLINE_CHARS - 1).trimEnd()}…` : sentence;
+  const titleVerdict = String(notification.Title || '')
+    .split(':')[0]
+    .trim();
+  const verdict = FACT_CHECK_VERDICTS.includes(titleVerdict) ? titleVerdict : '';
+  return headline ? { headline, verdict } : null;
+};

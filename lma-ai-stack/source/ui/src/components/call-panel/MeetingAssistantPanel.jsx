@@ -553,8 +553,12 @@ const MeetingAssistantPanel = ({
   // the panel (React still delivers their keys here), so a key whose target is
   // not inside the panel's own elements is left alone.
   const onKeyDown = (event) => {
-    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (event.key !== 'Escape') return;
     if (!regionRef.current?.contains(event.target)) return;
+    // A menu that is open takes Escape to close itself; a closed menu's button
+    // (which Cloudscape marks handled all the same) does not keep the panel open.
+    if (regionRef.current.querySelector('[aria-expanded="true"][aria-haspopup]')) return;
+    if (event.defaultPrevented && event.target.getAttribute?.('aria-haspopup') == null) return;
     event.preventDefault();
     onClose({ returnFocus: true });
   };

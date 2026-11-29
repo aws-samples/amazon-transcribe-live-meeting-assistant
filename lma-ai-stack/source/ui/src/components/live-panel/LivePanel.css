@@ -278,6 +278,25 @@
 
 .live-card-new {
   box-shadow: 0 0 0 1px #b8e7ff;
+  animation: live-card-arrive 0.4s ease-out;
+}
+
+/* A new card slides in at the top of the feed. */
+@keyframes live-card-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-card-new {
+    animation: none;
+  }
 }
 
 .live-card-dismissed {

@@ -2184,6 +2184,31 @@ describe('the Live panel', () => {
     expect(bridge.options.extraButtons).toBeUndefined();
   });
 
+  it('gives guidance most of the panel until the chat is used, then half', () => {
+    renderPage({ item: LIVE, notifications: notificationsOf([guidance]) });
+    const feed = () => document.querySelector('.live-panel-feed');
+    expect(feed().style.maxHeight).toBe('70%');
+    act(() => bridge.options.onQuestion());
+    expect(feed().style.maxHeight).toBe('50%');
+  });
+
+  it('leaves the panel open on Escape while the Guidance menu is open, which closes the menu', () => {
+    renderPage({ item: LIVE, notifications: notificationsOf([guidance]) });
+    const menu = screen.getByRole('button', { name: 'Guidance options' });
+    fireEvent.click(menu);
+    expect(menu.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(document.getElementById('meeting-assistant-panel').hidden).toBe(false);
+  });
+
+  it('closes on Escape from the Guidance menu button while its menu is closed', () => {
+    renderPage({ item: LIVE, notifications: notificationsOf([guidance]) });
+    const menu = screen.getByRole('button', { name: 'Guidance options' });
+    menu.focus();
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(document.getElementById('meeting-assistant-panel').hidden).toBe(true);
+  });
+
   it('sends a quick action to the chat frame as the next question', () => {
     renderPage({ item: LIVE, notifications: notificationsOf([]) });
     const chat = document.querySelector('iframe[src*="strands-chat.html"]');

@@ -121,8 +121,9 @@ never visible to the meeting's other participants.
 
 Guidance appears in the meeting page's
 [Live panel](web-ui-guide.md#the-live-panel), above the assistant chat, as it
-arrives: urgent and warning items from the last ten minutes first, then the
-rest newest first, each a compact card with **Ask** (the assistant) and
+arrives (new items at the top; an item keeps its place while the page is open,
+and on opening the page urgent and warning items from the last ten minutes come
+first), each a compact card with **Ask** (the assistant) and
 **Whiteboard** (add it to one), its own buttons (**Mark covered**, **Copy question**, **Copy**)
 and **✕** to dismiss it (see
 [Guidance in the Live panel](web-ui-guide.md#guidance-in-the-live-panel)). The

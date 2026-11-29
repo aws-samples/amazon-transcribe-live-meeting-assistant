@@ -142,6 +142,9 @@ export const shareModal = (props) => {
   const openShareSettings = async () => {
     setShare(true);
     setIsLoading(true);
+    // Reset as the dialog opens, not once the list has been read: addresses
+    // added while it is being read are a change, and keep Submit available.
+    setChanged(false);
     const callDetails = await getCallDetailsFromCallIds(props.selectedItems.map((c) => c.callId));
 
     const recipients = new Set();
@@ -157,7 +160,6 @@ export const shareModal = (props) => {
     const recipientList = Array.from(recipients).map((email) => email);
     setCurrentRecipients(recipientList);
     setIsLoading(false);
-    setChanged(false);
     setOriginalCount(recipientList.length);
   };
 
