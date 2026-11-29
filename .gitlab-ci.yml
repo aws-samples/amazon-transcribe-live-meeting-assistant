@@ -467,7 +467,10 @@ ai_mr_review:
 # Transcribe, Kinesis, the Call Event Processor and AppSync together, and until
 # these jobs existed it ran only when someone remembered to.
 #
-# THREE JOBS, in order: publish → deploy → tests. The split is not cosmetic.
+# THREE STAGES, in order: publish → deploy → tests. The split is not cosmetic.
+# The tests run as two shard jobs, one after the other (each half of the suite,
+# see integ-tests/shard.py), and a last job, nightly_integ_report, that reads
+# both shards' reports and posts the night's result.
 #
 #   * It is what makes the nightly test THIS COMMIT. The stack is rebuilt from
 #     the scheduled ref and deployed before the suite runs, so a green nightly
@@ -485,6 +488,14 @@ ai_mr_review:
 #     credentials cannot expire mid-job: a job that overruns is killed by its
 #     timeout and says so, which is a diagnosis rather than a mystery.
 #     Anything added here must keep that property. Do not merge these jobs.
+#     The suite itself outgrew one hour, which is why it is sharded: if a
+#     shard nears its timeout, raise `parallel:` on nightly_integ_tests and
+#     NIGHTLY_TEST_SHARDS on nightly_integ_report together.
+#
+#   * ⚠️ Each job also sets RUNNER_SCRIPT_TIMEOUT below its own timeout. A job
+#     that reaches its job timeout is killed outright and its after_script —
+#     the Slack post — never runs, so an overrun would be silent. With the
+#     script stopped first, the after_script still reports it.
 #
 # ONE-TIME SETUP IS REQUIRED — these jobs do nothing until it is done, and fail
 # rather than passing quietly if it is half-done. See
@@ -527,8 +538,8 @@ ai_mr_review:
 #      deploys the stack, so it needs permissions to do that — see the doc.
 #
 # Failures surface four ways, so a red nightly cannot go unnoticed: exactly one
-# Slack post per run, from whichever job failed (or from the tests on a good
-# run); GitLab's own "pipeline failed" notification for scheduled pipelines,
+# Slack post per run, from whichever of publish and deploy failed, or else from
+# nightly_integ_report; GitLab's own "pipeline failed" notification for scheduled pipelines,
 # which goes to the schedule's owner by email; the JUnit report, attached to
 # the pipeline so the failing test is visible without opening a log; and
 # `--no-skips` (see integ-tests/conftest.py), which turns a skipped test into a
@@ -557,11 +568,16 @@ ai_mr_review:
   # and the notification names it, so "which artifacts was this?" has an answer
   # in the channel rather than only in a job log.
   LMA_TEMPLATE_URL: "https://s3.${AWS_DEFAULT_REGION}.amazonaws.com/${LMA_ARTIFACT_BUCKET_BASENAME}-${AWS_DEFAULT_REGION}/${LMA_ARTIFACT_PREFIX}/lma-main.yaml"
+  # What the Slack post below summarises. Publish and deploy have no report
+  # (a missing one is expected there); the test shards and the report job
+  # name their own.
+  NIGHTLY_REPORTS: integ-tests-report.xml
+  NIGHTLY_AGENT_REPORTS: triage-report.txt
 
 # One Slack post per run. The publish and deploy jobs post only when they fail,
-# because on a good night the tests job has the result worth reading; the tests
-# job posts either way. So a run produces exactly one message, from the stage
-# that decided the outcome.
+# because on a good night the tests have the result worth reading. The test
+# shards never post; nightly_integ_report posts for all of them, either way. So
+# a run produces exactly one message, from the stage that decided the outcome.
 #
 # ⚠️ WHY THIS IS HERE AND NOT GitLab's OWN SLACK INTEGRATION. That integration
 # fires on `pipeline_events` for a branch and, like the pipeline BADGE, cannot
@@ -616,9 +632,12 @@ ai_mr_review:
   # is opt-in, only runs on a failure, and produces nothing when it cannot
   # reach a conclusion. All three cases are normal and leave the notification
   # as it would have been.
+  #
+  # $NIGHTLY_REPORTS and $NIGHTLY_AGENT_REPORTS are unquoted on purpose: the
+  # report job names one file per shard, and each must be its own argument.
   - >
     python3 integ-tests/junit_summary.py
-    --report integ-tests-report.xml
+    --report $NIGHTLY_REPORTS
     --status "$CI_JOB_STATUS"
     --stage "$NIGHTLY_STAGE"
     --job-url "$CI_JOB_URL"
@@ -627,9 +646,11 @@ ai_mr_review:
     --region "$AWS_DEFAULT_REGION"
     --template-url "$LMA_TEMPLATE_URL"
     --cause failure-cause.txt
-    --agent-report triage-report.txt > slack-payload.json
+    --agent-report $NIGHTLY_AGENT_REPORTS > slack-payload.json
   - |
-    if [ "$NIGHTLY_POST_WHEN" = "on_failure" ] && [ "$CI_JOB_STATUS" = "success" ]; then
+    if [ "$NIGHTLY_POST_WHEN" = "never" ]; then
+      echo "ℹ️ $CI_JOB_NAME is one shard of the suite — nightly_integ_report posts the night's result"
+    elif [ "$NIGHTLY_POST_WHEN" = "on_failure" ] && [ "$CI_JOB_STATUS" = "success" ]; then
       echo "ℹ️ $NIGHTLY_STAGE succeeded — the tests job posts the night's result"
     elif [ -z "$SLACK_WEBHOOK_URL" ]; then
       echo "ℹ️ SLACK_WEBHOOK_URL not set — skipping the Slack post"
@@ -677,6 +698,8 @@ nightly_publish:
     <<: *nightly_variables
     NIGHTLY_STAGE: publish
     NIGHTLY_POST_WHEN: on_failure
+    # Stops the script before the job timeout, so the failure is still posted.
+    RUNNER_SCRIPT_TIMEOUT: 49m
     # ⚠️ Build the Lambda bundles with the runner's own interpreter rather than
     # in SAM's build container: these runners have no Docker daemon and cannot
     # start one (no `services:` support, no socket), so `--use-container` fails
@@ -779,6 +802,8 @@ nightly_deploy:
     <<: *nightly_variables
     NIGHTLY_STAGE: deploy
     NIGHTLY_POST_WHEN: on_failure
+    # Stops the script before the job timeout, so the failure is still posted.
+    RUNNER_SCRIPT_TIMEOUT: 49m
 
   before_script:
     - apt-get update -y
@@ -840,15 +865,25 @@ nightly_deploy:
     expire_in: 1 month
 
 # ── 3/3: run the suite against the stack just deployed ─────────────────────
+# Two jobs ("nightly_integ_tests 1/2" and "2/2"), each running half of the
+# suite's files with its own hour of credentials; the resource group runs them
+# one after the other. The suite took about 54 minutes in one job by
+# 2026-11-28, past the cap below, so it is split by the per-file times in
+# integ-tests/shard_weights.json into two halves of about 27.
+#
+# allow_failure, so the second shard runs, and nightly_integ_report reports,
+# whatever the first one did. The pipeline's verdict is nightly_integ_report's,
+# which fails when any shard failed or left no result.
 nightly_integ_tests:
   stage: scheduled_integration
   needs:
     - nightly_deploy
-  # 15-23 min of wall time measured over ten nights to 2026-11-25, plus about 8 for
-  # the access checks (test_role_access.py, test_security_access.py, which wait
-  # five minutes for a token to expire); the cap leaves room for a slow Transcribe
-  # stream without letting a wedged run hold the schedule all day, and stays
-  # below the one-hour credential ceiling. See the note above.
+  parallel: 2
+  allow_failure: true
+  # About 27 min per shard plus 3 of setup, and up to 3 for the triage agent;
+  # the cap leaves room for a slow Transcribe stream without letting a wedged
+  # run hold the schedule all day, and stays below the one-hour credential
+  # ceiling. See the note above.
   timeout: 50m
   # Never cancelled mid-run: the suite creates a meeting row and a Virtual
   # Participant registry entry and cleans them up in a `finally`, which a
@@ -862,7 +897,15 @@ nightly_integ_tests:
   variables:
     <<: *nightly_variables
     NIGHTLY_STAGE: tests
-    NIGHTLY_POST_WHEN: always
+    # nightly_integ_report posts for both shards.
+    NIGHTLY_POST_WHEN: never
+    # The script stops here, leaving the after_script time to record this
+    # shard's status and summary, so a shard that overruns is reported as one.
+    RUNNER_SCRIPT_TIMEOUT: 44m
+    # Per-shard names: nightly_integ_report downloads every shard's artifacts
+    # into one directory.
+    NIGHTLY_REPORTS: integ-tests-report-$CI_NODE_INDEX.xml
+    NIGHTLY_AGENT_REPORTS: triage-report-$CI_NODE_INDEX.txt
     # Runs the meeting-export case that writes more than 6 MB of transcript
     # (integ-tests/test_meeting_export.py). It is opt-in so a local run stays
     # short; the scheduled run is where it is meant to run, and under
@@ -904,6 +947,12 @@ nightly_integ_tests:
     # pycognito + websockets, needed by the audio streaming test. If these are
     # missing that test skips, which --no-skips then turns into a failure.
     - .venv/bin/pip install -r integ-tests/requirements.txt
+    # Playwright and its Chromium, for the checks that load the web UI
+    # (test_participant_access.py, test_meeting_notifications.py). Without
+    # them those tests skip, which --no-skips turns into a failure. Pinned with
+    # lma-browser-extension-stack/e2e/requirements.txt.
+    - .venv/bin/pip install "playwright==1.65.2"
+    - .venv/bin/python -m playwright install --with-deps --no-shell chromium
     - |
       if [ -z "$AWS_CREDS_TARGET_ROLE" ]; then
         echo "AWS_CREDS_TARGET_ROLE is not set, so the runner vended no AWS credentials." >&2
@@ -920,7 +969,7 @@ nightly_integ_tests:
     # "no matching files" warning for a report there was no failure to write.
     # Empty is the signal junit_summary reads as "no triage", so this is also
     # what keeps the notification unchanged on a passing run.
-    - touch triage-report.txt
+    - touch "triage-report-$CI_NODE_INDEX.txt"
 
   script:
     # The suite's output is captured to a file as well as the log, because the
@@ -938,7 +987,9 @@ nightly_integ_tests:
       # with it on the held-status pattern below would never be reached.
       set +e
       set -o pipefail
-      make integ-tests-nightly STACK="$LMA_INTEG_STACK" 2>&1 | tee integ-tests-output.log
+      make integ-tests-nightly STACK="$LMA_INTEG_STACK" \
+        SHARD="$CI_NODE_INDEX/$CI_NODE_TOTAL" INTEG_JUNIT="integ-tests-report-$CI_NODE_INDEX.xml" \
+        2>&1 | tee "integ-tests-output-$CI_NODE_INDEX.log"
       TEST_STATUS=$?
       echo "suite exit status: $TEST_STATUS"
       if [ "$TEST_STATUS" != "0" ]; then
@@ -952,26 +1003,75 @@ nightly_integ_tests:
             | tar -xJ -C /usr/local --strip-components=1 || echo "node install failed; triage will be skipped"
         fi
         .venv/bin/python integ-tests/failure_agent.py \
-          --report integ-tests-report.xml \
-          --log integ-tests-output.log \
+          --report "integ-tests-report-$CI_NODE_INDEX.xml" \
+          --log "integ-tests-output-$CI_NODE_INDEX.log" \
           --stack "$LMA_INTEG_STACK" \
           --region "$AWS_DEFAULT_REGION" \
-          --out triage-report.txt || echo "triage agent errored; continuing"
+          --out "triage-report-$CI_NODE_INDEX.txt" || echo "triage agent errored; continuing"
       fi
       exit "$TEST_STATUS"
 
-  after_script: *nightly_slack_post
+  # The shard's status, for nightly_integ_report to read, then the shared
+  # post, which for a shard prints its summary and does not post.
+  after_script:
+    - echo "$CI_JOB_STATUS" > "shard-status-$CI_NODE_INDEX.txt"
+    - *nightly_slack_post
 
   artifacts:
     when: always
     reports:
-      junit: integ-tests-report.xml
+      junit: integ-tests-report-*.xml
+    # Globs rather than $CI_NODE_INDEX: a shard's workspace holds only its own.
     paths:
-      - integ-tests-report.xml
+      - integ-tests-report-*.xml
       # The suite's full output and the agent's reading of it, so a failure can
       # be re-examined after the fact without re-running the night.
-      - integ-tests-output.log
-      - triage-report.txt
+      - integ-tests-output-*.log
+      - triage-report-*.txt
+      # Read by nightly_integ_report: absent means the shard did not finish.
+      - shard-status-*.txt
+    expire_in: 1 month
+
+
+# ── the night's result, from every shard ───────────────────────────────────
+# Needs no AWS credentials: it reads the shards' artifacts and posts. Fails
+# when any shard did not record success, so the pipeline is red exactly when
+# a shard is, and a shard that left no status or report (killed, or never
+# started) counts as failed and is named in the post.
+nightly_integ_report:
+  stage: scheduled_integration
+  needs:
+    - job: nightly_integ_tests
+      artifacts: true
+  timeout: 15m
+  rules: *nightly_rules
+  variables:
+    <<: *nightly_variables
+    NIGHTLY_STAGE: tests
+    NIGHTLY_POST_WHEN: always
+    # Must equal `parallel:` on nightly_integ_tests (test_ci_plumbing.py
+    # checks it). The lists name every shard explicitly, so one with no
+    # report is reported missing rather than left out of the counts.
+    NIGHTLY_TEST_SHARDS: "2"
+    NIGHTLY_REPORTS: integ-tests-report-1.xml integ-tests-report-2.xml
+    NIGHTLY_AGENT_REPORTS: triage-report-1.txt triage-report-2.txt
+  before_script:
+    - command -v curl >/dev/null 2>&1 || { apt-get update -y && apt-get install -y curl; }
+  script:
+    - |
+      FAILED=0
+      for i in $(seq 1 "$NIGHTLY_TEST_SHARDS"); do
+        STATUS=$(cat "shard-status-$i.txt" 2>/dev/null || echo "no status recorded")
+        echo "shard $i/$NIGHTLY_TEST_SHARDS: $STATUS"
+        [ "$STATUS" = "success" ] || FAILED=1
+      done
+      exit "$FAILED"
+  after_script: *nightly_slack_post
+  # No JUnit report of its own: each shard attaches its own to the pipeline,
+  # and attaching them again would count every test twice.
+  artifacts:
+    when: always
+    paths:
       # The posted message, so "what did Slack get told" is answerable from the
       # pipeline when the channel post looks wrong. Contains no credentials.
       - slack-payload.json

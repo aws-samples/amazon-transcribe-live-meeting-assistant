@@ -101,7 +101,8 @@ LMA_TEST_VP_LIVE_MEETING=1 AWS_PROFILE=default make integ-tests STACK=lma-integt
 
 Stack resolution: `STACK=` → `$LMA_STACK_NAME` → `lma-integtest1` (deploy) / `LMA` (test-only).
 
-**On a schedule.** A nightly GitLab pipeline (`nightly_integ_tests`) runs
+**On a schedule.** A nightly GitLab pipeline (`nightly_integ_tests 1/2` and
+`2/2`, each half of the files, then `nightly_integ_report`) runs
 `make integ-tests-nightly` against `lma-integtest1`, which is in **us-west-2** —
 not the region a default profile resolves to. That target tests an existing stack
 and never deploys one, and a *skipped* test fails it (`--no-skips`), so a lapsed
@@ -110,8 +111,8 @@ secret cannot report green. It takes the Cognito user from Secrets Manager via
 `docs/scheduled-integration-tests.md`. When asked to debug a failing nightly,
 start from the JUnit report on the pipeline, not the job log.
 
-The job's `after_script` summarises that report with `integ-tests/junit_summary.py`
-and posts it to Slack via a masked `SLACK_WEBHOOK_URL`, on a pass as well as a
+The `nightly_integ_report` job's `after_script` summarises both shards' reports
+with `integ-tests/junit_summary.py` and posts it to Slack via a masked `SLACK_WEBHOOK_URL`, on a pass as well as a
 failure; the payload is also printed in the log and kept as `slack-payload.json`.
 Two things to know before changing it: the four payload keys (`status`, `commit`,
 `job_url`, `summary`) are a contract with a Slack **Workflow Builder** trigger,

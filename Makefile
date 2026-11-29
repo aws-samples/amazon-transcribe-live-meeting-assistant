@@ -735,7 +735,7 @@ integ-tests: ## Run integration tests vs a live stack (Usage: make integ-tests S
 # than LMA_TEST_PASSWORD, so the password is never a CI variable — see
 # integ-tests/cognito_test_user.py.
 INTEG_JUNIT ?= integ-tests-report.xml
-integ-tests-nightly: ## Integration tests for the scheduled pipeline: skips fail, JUnit report (Usage: make integ-tests-nightly STACK=<name>)
+integ-tests-nightly: ## Integration tests for the scheduled pipeline: skips fail, JUnit report (Usage: make integ-tests-nightly STACK=<name> [SHARD=K/N])
 	@echo -e "$(CYAN)Running scheduled LMA integration tests against '$(INTEG_STACK)'...$(NC)"
 	@if ! $(PYTHON) -c "import lma_sdk" 2>/dev/null; then \
 		echo -e "$(RED)ERROR: lma_sdk not importable. Run 'make setup-cli-dev' first.$(NC)"; exit 1; \
@@ -750,7 +750,7 @@ integ-tests-nightly: ## Integration tests for the scheduled pipeline: skips fail
 		exit 1; \
 	fi
 	$(PYTHON) -m pytest integ-tests/ --stack-name "$(INTEG_STACK)" -m "not live" \
-		--no-skips --junit-xml="$(INTEG_JUNIT)"
+		--no-skips --junit-xml="$(INTEG_JUNIT)" $(if $(SHARD),--shard "$(SHARD)")
 	@echo -e "$(GREEN)✅ Scheduled integration tests passed against '$(INTEG_STACK)'!$(NC)"
 
 integ-tests-live: ## Integration tests INCLUDING a real VP meeting join (Usage: make integ-tests-live STACK=<name> PLATFORM=ZOOM MEETING_ID=<id> [MEETING_PASSWORD=<pw>])

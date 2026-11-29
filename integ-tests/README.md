@@ -43,7 +43,8 @@ LMA_TEST_USER_SECRET_ID=lma/integ-tests/cognito-user \
 
 ### On a schedule
 
-`make integ-tests-nightly` is what the `nightly_integ_tests` GitLab job runs. It
+`make integ-tests-nightly` is what the `nightly_integ_tests` GitLab jobs run, one
+half of the files each (`SHARD=1/2`, `SHARD=2/2`; see `shard.py`). It
 differs from `make integ-tests` in two ways that matter when nobody is watching:
 a **skipped test fails the run** (`--no-skips`), so a lapsed secret or a dropped
 dependency cannot report green having streamed no audio; and it writes a JUnit

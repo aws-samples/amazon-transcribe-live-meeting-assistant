@@ -43,6 +43,7 @@ import failure_cause  # noqa: E402
 import junit_summary  # noqa: E402
 import live_meeting  # noqa: E402
 import resume_rollback  # noqa: E402
+import shard  # noqa: E402
 
 # No test in this module sends a request to AWS (scripts/testing/no_real_aws.py).
 # Only this module: the rest of integ-tests/ calls a deployed stack on purpose and
@@ -2295,3 +2296,160 @@ def test_the_run_check_reads_nothing_when_the_run_tracked_nothing(monkeypatch) -
 
     monkeypatch.setattr(meeting_cleanup, "target", no_stack)
     assert meeting_cleanup.check_run("stack") == []
+
+
+# ── shards: the scheduled run splits the suite across jobs ───────────────────
+
+
+def test_every_file_is_placed_in_exactly_one_shard() -> None:
+    files = [f"test_{i:02d}.py" for i in range(40)]
+    weights = {f: float(i * 7 % 50) for i, f in enumerate(files)}
+    placed = shard.assign(files, 3, weights)
+    assert sorted(placed) == sorted(files)
+    assert set(placed.values()) == {1, 2, 3}
+
+
+def test_the_shard_assignment_does_not_depend_on_collection_order() -> None:
+    """Each shard job computes the assignment on its own, so all must agree."""
+    files = [f"test_{i:02d}.py" for i in range(25)]
+    weights = {f: float(i % 6) for i, f in enumerate(files)}
+    assert shard.assign(files, 2, weights) == shard.assign(list(reversed(files)), 2, weights)
+
+
+def test_shards_are_balanced_by_the_recorded_times() -> None:
+    weights = {"test_long.py": 900.0, "test_a.py": 300.0, "test_b.py": 300.0, "test_c.py": 300.0}
+    placed = shard.assign(sorted(weights), 2, weights)
+    assert placed["test_long.py"] != placed["test_a.py"]
+    assert placed["test_a.py"] == placed["test_b.py"] == placed["test_c.py"]
+
+
+def test_a_file_without_a_recorded_time_counts_as_the_median_file() -> None:
+    weights = {"test_a.py": 10.0, "test_b.py": 20.0, "test_c.py": 600.0}
+    placed = shard.assign([*weights, "test_new.py"], 2, weights)
+    # test_c alone on one shard; the new file (20 s) joins the light one.
+    assert placed["test_new.py"] == placed["test_a.py"] != placed["test_c.py"]
+
+
+@pytest.mark.parametrize("value", ["2", "0/2", "3/2", "1/0", "a/b"])
+def test_a_malformed_shard_value_is_rejected(value: str) -> None:
+    with pytest.raises(ValueError):
+        shard.parse_shard(value)
+
+
+def test_the_recorded_times_are_read_per_file_from_a_junit_report(tmp_path: Path) -> None:
+    report = tmp_path / "integ-tests-report-1.xml"
+    report.write_text(
+        '<testsuites><testsuite tests="3">'
+        '<testcase classname="test_a" name="test_one" time="2.5"/>'
+        '<testcase classname="test_a" name="test_two" time="1.5"/>'
+        '<testcase classname="test_b" name="test_three" time="9"/>'
+        "</testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    assert shard.weights_from_reports([report]) == {"test_a.py": 4.0, "test_b.py": 9.0}
+
+
+def test_the_committed_shard_weights_name_only_files_that_exist() -> None:
+    here = Path(__file__).resolve().parent
+    for name in shard.load_weights():
+        assert (here / name).is_file(), f"shard_weights.json names {name}, which does not exist"
+
+
+def test_the_shard_option_keeps_only_that_shards_files(tmp_path: Path) -> None:
+    """Through conftest's hook: the shards together run every test, once."""
+    import subprocess  # pylint: disable=import-outside-toplevel
+
+    here = Path(__file__).resolve().parent
+    (tmp_path / "conftest.py").write_text((here / "conftest.py").read_text(encoding="utf-8"))
+    for name in ("test_x", "test_y", "test_z"):
+        body = "def test_one():\n    pass\n\n\ndef test_two():\n    pass\n"
+        (tmp_path / f"{name}.py").write_text(body)
+    path = os.pathsep.join([str(here), os.environ.get("PYTHONPATH", "")])
+    env = {**os.environ, "PYTHONPATH": path}
+    ran: list[str] = []
+    for index in (1, 2):
+        result = subprocess.run(
+            [
+                sys.executable, "-m", "pytest", str(tmp_path), "--shard", f"{index}/2", "-v",
+                "-p", "no:cacheprovider", "--rootdir", str(tmp_path),
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+            cwd=tmp_path,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        ran += [line.split("::")[0] for line in result.stdout.splitlines() if " PASSED" in line]
+    assert sorted(ran) == sorted(["test_x.py", "test_y.py", "test_z.py"] * 2)
+
+
+def test_a_missing_shard_report_is_named_and_the_rest_are_counted(tmp_path: Path) -> None:
+    present = junit_summary.parse_report(_write(tmp_path, _PASSING_REPORT))
+    absent = junit_summary.parse_report(tmp_path / "integ-tests-report-2.xml")
+    merged = junit_summary.merge_reports([present, absent])
+    assert merged.problem is None
+    summary = junit_summary.build_summary(merged, stack="lma-integtest1", ok=False)
+    assert "3 passed, 0 failed" in summary
+    assert "integ-tests-report-2.xml" in summary
+
+
+def test_a_green_status_over_a_missing_shard_report_is_flagged(tmp_path: Path) -> None:
+    present = junit_summary.parse_report(_write(tmp_path, _PASSING_REPORT))
+    absent = junit_summary.parse_report(tmp_path / "integ-tests-report-2.xml")
+    merged = junit_summary.merge_reports([present, absent])
+    payload = junit_summary.build_payload(merged, status="success", job_url="", commit="abc")
+    assert payload["status"] != "✅ PASSED"
+
+
+def test_shard_reports_are_summed_into_one_run(tmp_path: Path, capsys) -> None:
+    one, two = tmp_path / "one", tmp_path / "two"
+    one.mkdir()
+    two.mkdir()
+    a = _write(one, _PASSING_REPORT)
+    b = _write(two, _FAILING_REPORT)
+    assert junit_summary.main(["--report", str(a), str(b), "--status", "failed"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert "5 passed, 2 failed" in payload["summary"]
+    assert "FAILED test_ws_stream_transcribes_to_meeting" in payload["summary"]
+
+
+def test_every_shard_is_named_by_the_report_job() -> None:
+    """parallel: on the shards, the shard count and the report lists must agree."""
+    tests = [line.strip() for line in _job_lines("nightly_integ_tests")]
+    (parallel,) = [line for line in tests if line.startswith("parallel:")]
+    shards = int(parallel.split(":", 1)[1])
+    report = [line.strip() for line in _job_lines("nightly_integ_report")]
+    assert f'NIGHTLY_TEST_SHARDS: "{shards}"' in report
+    expected = " ".join(f"integ-tests-report-{i}.xml" for i in range(1, shards + 1))
+    assert f"NIGHTLY_REPORTS: {expected}" in report
+    agents = " ".join(f"triage-report-{i}.txt" for i in range(1, shards + 1))
+    assert f"NIGHTLY_AGENT_REPORTS: {agents}" in report
+
+
+def test_only_the_report_job_posts_the_test_result() -> None:
+    tests = [line.strip() for line in _job_lines("nightly_integ_tests")]
+    assert "NIGHTLY_POST_WHEN: never" in tests
+    assert "allow_failure: true" in tests
+    report = [line.strip() for line in _job_lines("nightly_integ_report")]
+    assert "NIGHTLY_POST_WHEN: always" in report
+    assert "after_script: *nightly_slack_post" in report
+
+
+def _minutes(value: str) -> int:
+    match = re.fullmatch(r"(?:(\d+)h)?\s*(?:(\d+)m)?", value.strip())
+    assert match and any(match.groups()), value
+    return int(match.group(1) or 0) * 60 + int(match.group(2) or 0)
+
+
+@pytest.mark.parametrize("job", ["nightly_publish", "nightly_deploy", "nightly_integ_tests"])
+def test_each_nightly_job_stops_its_script_before_its_timeout(job: str) -> None:
+    """A job killed at its timeout never runs its after_script, so it posts nothing."""
+    lines = [line.strip() for line in _job_lines(job)]
+    (timeout,) = [line.split(":", 1)[1] for line in lines if line.startswith("timeout:")]
+    (script,) = [
+        line.split(":", 1)[1] for line in lines if line.startswith("RUNNER_SCRIPT_TIMEOUT:")
+    ]
+    assert _minutes(timeout) - _minutes(script) >= 5, (job, timeout, script)
+    # And the job's whole hour stays inside the one-hour credentials.
+    assert _minutes(timeout) < 60
