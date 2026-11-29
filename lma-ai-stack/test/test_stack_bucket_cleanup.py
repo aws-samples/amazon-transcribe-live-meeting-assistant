@@ -427,28 +427,45 @@ def test_an_error_that_is_not_transient_fails_at_once(run):
     assert "logging" in s3.buckets
 
 
-def test_a_failure_reason_names_the_objects_that_could_not_be_deleted(run):
+def test_a_failure_reason_counts_the_objects_that_could_not_be_deleted(run):
     s3 = FakeS3({"logging": [("a", "1")], "recordings": [("r1", "1"), ("r2", "1")]})
     s3.object_errors = {"recordings": {"r1": "AccessDenied", "r2": "AccessDenied"}}
     response, sleeps, module = run("Delete", s3)
     assert response["status"] == "FAILED"
     assert len(sleeps) == module.MAX_ATTEMPTS - 1, "BucketNotEmpty is still retried"
     assert "BucketNotEmpty" in response["reason"]
-    assert "r1 (AccessDenied)" in response["reason"]
-    assert "r2 (AccessDenied)" in response["reason"]
+    assert "2 objects not deleted from recordings" in response["reason"]
+    assert "2 AccessDenied" in response["reason"]
     assert "logging" in s3.buckets
 
 
-def test_a_failure_reason_caps_the_objects_it_names(run):
-    keys = [f"k{i}" for i in range(10)]
+def test_a_failure_reason_names_no_object_key(run):
+    keys = [f"lma-transcripts/meeting-{i}/title.txt" for i in range(10)]
     s3 = FakeS3({"logging": [(key, "1") for key in keys]})
-    s3.object_errors = {"logging": {key: "AccessDenied" for key in keys}}
+    s3.object_errors = {
+        "logging": {
+            key: ("AccessDenied" if i % 2 else "InternalError") for i, key in enumerate(keys)
+        }
+    }
+    response, _, _ = run("Delete", s3, recordings="")
+    assert response["status"] == "FAILED"
+    assert "5 AccessDenied" in response["reason"]
+    assert "5 InternalError" in response["reason"]
+    assert not any(key in response["reason"] for key in keys)
+    assert "meeting-" not in response["reason"]
+    assert len(response["reason"]) <= 1024
+
+
+def test_a_failure_reason_caps_the_error_codes_it_counts(run):
+    codes = [f"Code{i}" for i in range(9)]
+    keys = [f"k{i}" for i in range(len(codes))]
+    s3 = FakeS3({"logging": [(key, "1") for key in keys]})
+    s3.object_errors = {"logging": dict(zip(keys, codes))}
     response, _, module = run("Delete", s3, recordings="")
     assert response["status"] == "FAILED"
-    named = [key for key in keys if f"{key} (AccessDenied)" in response["reason"]]
-    assert len(named) == module.MAX_REPORTED_FAILURES
-    assert f"and {len(keys) - module.MAX_REPORTED_FAILURES} more" in response["reason"]
-    assert len(response["reason"]) <= 1024
+    counted = [code for code in codes if f"1 {code}" in response["reason"]]
+    assert len(counted) == module.MAX_REPORTED_CODES
+    assert f"and {len(codes) - module.MAX_REPORTED_CODES} more error codes" in response["reason"]
 
 
 def test_set_defaults_rejects_an_unknown_parameter():
