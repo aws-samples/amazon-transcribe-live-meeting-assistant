@@ -596,6 +596,11 @@ def test_asking_to_be_added_notifies_the_owner_once_and_records_no_consent(aws):
     assert stored(aws, BO) == []
     # The request is found from the person's address, for an erasure.
     assert request_pointers(aws, BO) == [f"pmr#c#{CALL_ID}"]
+    items = aws["dynamo"].events.items
+    pointer, request = items[(f"pmc#{BO}", f"pmr#c#{CALL_ID}")], items[(f"pmr#c#{CALL_ID}", BO)]
+    assert pointer["ExpiresAfter"] == request["ExpiresAfter"], (
+        "the pointer expires with the request"
+    )
     # Asking again, and the page, say it was asked; nobody is notified again.
     call("askToBeAddedToMeeting", BO, {"input": {"CallId": CALL_ID}})
     assert len(aws["published"]) == 1
