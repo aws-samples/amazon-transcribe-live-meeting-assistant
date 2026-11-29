@@ -183,9 +183,10 @@ def _participant(browser, app_url, users, call_id, seen: dict[str, Any], key: st
 
 
 def _keyboard_and_theme(page, app_url: str, call_id: str, seen: dict[str, Any]) -> None:
-    page.evaluate("() => document.activeElement && document.activeElement.blur()")
+    page.reload()
+    page.wait_for_timeout(5000)
     page.keyboard.press("Tab")
-    seen["first_tab_stop"] = page.evaluate("() => document.activeElement && document.activeElement.innerText")
+    seen["first_tab_stop"] = page.evaluate("() => document.activeElement && document.activeElement.textContent")
     page.keyboard.press("Enter")
     seen["skip_focus"] = page.evaluate(
         "() => { const e = document.activeElement; return e ? (e.tagName.toLowerCase() === 'main' "
@@ -201,7 +202,6 @@ def _keyboard_and_theme(page, app_url: str, call_id: str, seen: dict[str, Any]) 
         )
     menu = page.get_by_role("button", name=re.compile(r"\(user\)$"))
     menu.first.click()
-    page.get_by_role("menuitem", name="Theme").first.click()
     page.get_by_role("menuitemcheckbox", name="Dark").first.click()
     page.wait_for_timeout(800)
     seen["dark_after_choice"] = page.evaluate("() => document.body.classList.contains('awsui-dark-mode')")
@@ -209,7 +209,6 @@ def _keyboard_and_theme(page, app_url: str, call_id: str, seen: dict[str, Any]) 
     page.wait_for_timeout(4000)
     seen["dark_after_reload"] = page.evaluate("() => document.body.classList.contains('awsui-dark-mode')")
     menu.first.click()
-    page.get_by_role("menuitem", name="Theme").first.click()
     page.get_by_role("menuitemcheckbox", name="System").first.click()
     page.wait_for_timeout(800)
     # The browser here prefers light.
