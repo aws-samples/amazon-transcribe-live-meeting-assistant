@@ -733,3 +733,43 @@ test('the recording is finished with the session the START was given, not the EN
     assert.equal(finished[0]?.sessionNumber, 3);
     assert.equal(finished[0]?.sessionOffsetSeconds, 1807);
 });
+
+test('an END without a sampling rate finishes the recording at the rate the START declared', async () => {
+    const finished: CallMetaData[] = [];
+    const { sessions, effects } = lifecycle({
+        finishRecording: async (_session, meta) => {
+            finished.push(meta);
+        },
+    });
+    const ws = new FakeSocket('only');
+    const meeting = session();
+    meeting.callMetadata.samplingRate = 48000;
+    sessions.register(ws, meeting);
+
+    // What the synthetic meeting kit and several clients send.
+    const endFrame = { callEvent: 'END', callId: meeting.callMetadata.callId };
+    await sessions.end(ws, meeting, endFrame as CallMetaData);
+
+    assert.equal(finished.length, 1);
+    assert.equal(finished[0]?.samplingRate, 48000);
+    assert.deepEqual(effects.warnings, []);
+});
+
+test('an END naming a different sampling rate keeps the START\'s and warns', async () => {
+    const finished: CallMetaData[] = [];
+    const { sessions, effects } = lifecycle({
+        finishRecording: async (_session, meta) => {
+            finished.push(meta);
+        },
+    });
+    const ws = new FakeSocket('only');
+    const meeting = session();
+    sessions.register(ws, meeting);
+
+    const endFrame = { ...meeting.callMetadata, callEvent: 'END', samplingRate: 8000 };
+    await sessions.end(ws, meeting, endFrame as CallMetaData);
+
+    assert.equal(finished[0]?.samplingRate, 16000);
+    assert.equal(effects.warnings.length, 1);
+    assert.match(effects.warnings[0] ?? '', /8000 Hz.*16000 Hz/);
+});

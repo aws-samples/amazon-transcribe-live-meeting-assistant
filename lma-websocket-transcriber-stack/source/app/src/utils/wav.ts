@@ -3,6 +3,35 @@
  * This file is licensed under the MIT-0 License.
  * See the LICENSE file in the project root for full license information.
  */
+/** The rate a START is streamed at when it names none (the Stream Audio page's default). */
+export const DEFAULT_RECORDING_SAMPLE_RATE = 16000;
+
+const validRate = (rate: unknown): rate is number =>
+    typeof rate === 'number' && Number.isInteger(rate) && rate > 0;
+
+/**
+ * The sample rate a meeting's recording is written at: the rate its START
+ * declared, which is the rate of every audio frame the session received.
+ *
+ * An END frame need not repeat it (docs/websocket-streaming-api.md), and
+ * several clients send END with no `samplingRate`, so the END's value is used
+ * only when the START had none. When both are present and differ the START's
+ * wins and `onMismatch` is told, because the audio itself is at that rate.
+ */
+export const recordingSampleRate = (
+    startRate: unknown,
+    endRate: unknown,
+    onMismatch?: (startRate: number, endRate: number) => void
+): number => {
+    if (validRate(startRate)) {
+        if (validRate(endRate) && endRate !== startRate) {
+            onMismatch?.(startRate, endRate);
+        }
+        return startRate;
+    }
+    return validRate(endRate) ? endRate : DEFAULT_RECORDING_SAMPLE_RATE;
+};
+
 export const createWavHeader = (sampleRate: number, length: number) => {
     const buffer = Buffer.alloc(44);
   
