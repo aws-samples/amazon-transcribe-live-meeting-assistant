@@ -3507,10 +3507,12 @@ input SetUserAccountNamesInput {
 }
 
 # An account the participant list's search found: its display name (null when
-# it has none) and its email address, nothing else.
+# it has none), its email address, and whether that display name is confirmed
+# by an Admin (it then counts in a match), nothing else.
 type AccountMatch @aws_cognito_user_pools {
 	name: String
 	email: String!
+	nameConfirmed: Boolean
 }
 
 input DeleteUserInput {

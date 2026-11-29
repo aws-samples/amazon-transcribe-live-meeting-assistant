@@ -66,6 +66,7 @@ export const searchAccounts = /* GraphQL */ `
     searchAccounts(text: $text) {
       name
       email
+      nameConfirmed
     }
   }
 `;

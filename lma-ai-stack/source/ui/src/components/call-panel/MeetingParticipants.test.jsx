@@ -257,7 +257,7 @@ describe('the account picker in the list editor', () => {
   });
 
   it('adds the account picked to the list as Name <email>', async () => {
-    answerSearch([{ name: 'Robert Chen', email: 'robert@example.com' }]);
+    answerSearch([{ name: 'Robert Chen', email: 'robert@example.com', nameConfirmed: true }]);
     openEditor();
     const picker = createWrapper(screen.getByTestId('meeting-participants')).findAutosuggest();
     picker.focus();
@@ -268,6 +268,18 @@ describe('the account picker in the list editor', () => {
     await waitFor(() =>
       expect(field.value).toBe('Ana Lima <ana@example.com>\nbo@example.org\nRobert Chen <robert@example.com>'),
     );
+  });
+
+  it('adds an account whose name is not confirmed by its email address alone', async () => {
+    answerSearch([{ name: 'Robert Chen', email: 'robert@example.com', nameConfirmed: false }]);
+    openEditor();
+    const picker = createWrapper(screen.getByTestId('meeting-participants')).findAutosuggest();
+    picker.focus();
+    picker.setInputValue('rob');
+    await waitFor(() => expect(picker.findDropdown().findOptionByValue('robert@example.com')).toBeTruthy());
+    picker.selectSuggestionByValue('robert@example.com');
+    const field = screen.getByLabelText('Participants, one Name <email> per line');
+    await waitFor(() => expect(field.value).toBe('Ana Lima <ana@example.com>\nbo@example.org\nrobert@example.com'));
   });
 
   it('is not offered to someone who can only view the list', () => {

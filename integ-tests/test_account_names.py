@@ -75,6 +75,7 @@ SET_USER_NAMES = (
 )
 LIST_USERS = "query Users { listUsers { users { username accountName unconfirmedNames } } }"
 SEARCH = "query Search($text: String!) { searchAccounts(text: $text) { name email } }"
+SEARCH_CONFIRMED = "query Search($text: String!) { searchAccounts(text: $text) { email nameConfirmed } }"
 INVITATION = (
     "query Invitation($CallId: ID) { getAdvanceConsentInvitation(CallId: $CallId) "
     "{ Listed Enabled NoticeHash } }"
@@ -343,6 +344,13 @@ def test_the_account_search_finds_accounts_by_the_start_of_a_name_or_address(dep
     assert found == [{"name": names["ana_display"], "email": users["ana"].username.casefold()}]
     found = _data(search(names["bo_short"].upper()), "searchAccounts")
     assert found == [{"name": names["bo_display"], "email": users["bo"].username.casefold()}]
+    # Whether the name shown is confirmed: the list editor adds only a confirmed one.
+    confirmed = {
+        a["email"]: a["nameConfirmed"]
+        for text in (names["ana_display"][:-2], names["bo_short"])
+        for a in _data(probe.call(deployment, owner, SEARCH_CONFIRMED, {"text": text}), "searchAccounts")
+    }
+    assert confirmed == {users["ana"].username.casefold(): False, users["bo"].username.casefold(): True}
     cy = users["cy"].username.casefold()
     assert {a["email"] for a in _data(search(cy.split("@")[0]), "searchAccounts")} == {cy}
     # The middle of a name is not its start.

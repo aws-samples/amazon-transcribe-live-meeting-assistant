@@ -505,15 +505,21 @@ def directory_fixture(aws):
 
 
 def test_an_account_is_found_by_the_start_of_its_display_name(directory) -> None:
-    assert search("rob") == [{"name": "Robert Chen", "email": "robert.chen@example.com"}]
+    assert search("rob") == [
+        {"name": "Robert Chen", "email": "robert.chen@example.com", "nameConfirmed": True}
+    ]
 
 
 def test_an_account_is_found_by_the_start_of_a_short_name(directory) -> None:
-    assert search("BOBB") == [{"name": "Robert Chen", "email": "robert.chen@example.com"}]
+    assert search("BOBB") == [
+        {"name": "Robert Chen", "email": "robert.chen@example.com", "nameConfirmed": True}
+    ]
 
 
 def test_an_account_is_found_by_the_start_of_its_address(directory) -> None:
-    assert search("rosa@") == [{"name": "Rosa Diaz", "email": "rosa@example.com"}]
+    assert search("rosa@") == [
+        {"name": "Rosa Diaz", "email": "rosa@example.com", "nameConfirmed": False}
+    ]
 
 
 def test_the_middle_of_a_name_finds_nothing(directory) -> None:
@@ -529,7 +535,7 @@ def test_a_search_answers_at_most_ten_accounts_with_their_name_and_address(aws) 
         aws.cognito.add(f"team{n:02d}@example.com", name=f"Team Member {n:02d}")
     found = search("team")
     assert len(found) == 10
-    assert all(set(entry) == {"name", "email"} for entry in found)
+    assert all(set(entry) == {"name", "email", "nameConfirmed"} for entry in found)
 
 
 @pytest.mark.parametrize("text", ["ro", "  r  ", 'ro"b', ""])
@@ -565,3 +571,31 @@ def test_a_search_that_fails_does_not_use_up_one_of_the_users_day(aws, monkeypat
         search("rob", username=USER, groups=())
     [count] = [i for k, i in aws.dynamo.items.items() if k[1].startswith("account-searches#")]
     assert count["SearchCount"]["N"] == "0"
+
+
+def test_a_search_says_whether_the_name_shown_is_confirmed(aws) -> None:
+    aws.cognito.add("pat@example.com")
+    names = index._names_module()  # pylint: disable=protected-access
+    names.save_profile(
+        aws.dynamo,
+        "events",
+        email="pat@example.com",
+        display_name="Patricia Lee",
+        short_names=[],
+        subject="sub-pat@example.com",
+        updated_by="pat@example.com",
+        now="2026-11-28T10:00:00Z",
+    )
+    assert search("patr") == [
+        {"name": "Patricia Lee", "email": "pat@example.com", "nameConfirmed": False}
+    ]
+    index.handler(
+        event(
+            "setUserAccountNames",
+            {"input": {"username": "pat@example.com", "displayName": "Patricia Lee"}},
+        ),
+        None,
+    )
+    assert search("patr") == [
+        {"name": "Patricia Lee", "email": "pat@example.com", "nameConfirmed": True}
+    ]

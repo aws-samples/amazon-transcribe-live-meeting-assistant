@@ -193,3 +193,26 @@ def test_the_erasure_removes_a_deleted_users_names_so_its_audit_entry_counts_the
     if erase:
         [erased] = calls["erase"]
         assert erased["subject"] == f"sub-{USER}"
+
+
+@pytest.mark.parametrize("outcome", ["fails", "incomplete"])
+def test_a_deleted_users_names_go_when_the_erasure_does_not_remove_them(
+    calls, monkeypatch, outcome
+) -> None:
+    removed = []
+    monkeypatch.setattr(index, "_delete_account_names", lambda *a: removed.append(a))
+
+    def erase(*_a, **_k):
+        if outcome == "fails":
+            raise ClientError(
+                {"Error": {"Code": "ThrottlingException", "Message": "slow"}}, "Query"
+            )
+        return {"Deleted": 1, "Withdrawn": 0, "NamesAndRequestsIncomplete": True, "AuditId": "a"}
+
+    monkeypatch.setattr(administration, "erase", erase)
+    if outcome == "fails":
+        with pytest.raises(Exception, match="could not all be erased"):
+            delete(deleteConsentRecords=True)
+    else:
+        assert delete(deleteConsentRecords=True)["consentRecordsDeleted"] == 1
+    assert removed == [(USER, f"sub-{USER}")]

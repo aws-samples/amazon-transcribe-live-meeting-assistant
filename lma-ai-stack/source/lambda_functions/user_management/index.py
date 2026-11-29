@@ -708,12 +708,17 @@ def _erase_advance_consents(email, sub, erased_by):
             )
             deleted += answer["Deleted"]
             if answer.get("NamesAndRequestsIncomplete"):
-                logger.warning("A deleted user's requests to be added could not all be removed")
+                logger.warning(
+                    "A deleted user's names or requests to be added were not all removed"
+                )
+                _delete_account_names(email, sub)
             if not answer.get("MoreRemain"):
                 break
     except (ImportError, ClientError, BotoCoreError) as exc:
         logger.warning("Could not erase a deleted user's consent records", exc_info=True)
         # At least what a deletion without erasure leaves: none still in force.
+        # The names go with the account whether or not the erasure finished.
+        _delete_account_names(email, sub)
         withdrawn = _withdraw_advance_consents(email, sub)
         done = f" ({deleted} were erased first)" if deleted else ""
         left = "those left are withdrawn" if withdrawn else "those left could not be withdrawn"
@@ -1612,13 +1617,25 @@ def _search(module, text, typed, limit):
         verified = str(_attr(record, "email_verified")).lower() == "true"
         if record.get("Enabled") is False or not verified:
             continue
-        names = module.account_names(
-            profiles.get(email), {"sub": _attr(record, "sub"), "name": _attr(record, "name")}
+        account = {"sub": _attr(record, "sub"), "name": _attr(record, "name")}
+        names = module.account_names(profiles.get(email), account)
+        counted = (module.confirmed_account_names(profiles.get(email), account) or {}).get(
+            "display_name"
         )
         candidates = [email, module.pool_name(_attr(record, "name"))]
         candidates += [names["display_name"]] + names["short_names"] if names else []
         if any(module.normalize_name(c).startswith(text) for c in candidates):
-            results.append({"name": (names or {}).get("display_name") or None, "email": email})
+            shown = (names or {}).get("display_name") or None
+            results.append(
+                {
+                    "name": shown,
+                    "email": email,
+                    # Whether the name shown counts in a match: the list editor
+                    # adds a name to the list only when it does.
+                    "nameConfirmed": bool(shown)
+                    and module.normalize_name(counted) == module.normalize_name(shown),
+                }
+            )
     results.sort(key=lambda r: ((r["name"] or r["email"]).casefold(), r["email"]))
     logger.info("Account search answered %d accounts", min(len(results), limit))
     return results[:limit]

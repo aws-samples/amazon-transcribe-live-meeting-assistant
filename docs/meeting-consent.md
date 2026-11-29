@@ -1629,8 +1629,8 @@ responsible for the meeting's list or for the deployment. A name that collides
 with another listed person's counted name matches nobody.
 
 On a stack deployed from `develop` before confirmations, names kept then are
-not confirmed (**Confirm names** confirms one user at a time): until an Admin
-confirms them (**Confirm names**, or **Edit names**
+not confirmed: until an Admin confirms them, one user at a time (**Confirm
+names**, or **Edit names**
 and **Save**), an attendee is matched only by the names the meeting's list
 gives, and the others are asked in the meeting as usual.
 

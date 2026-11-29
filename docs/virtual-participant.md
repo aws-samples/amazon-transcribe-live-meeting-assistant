@@ -795,13 +795,15 @@ list: type at least three characters of the start of the person's display
 name, one of their short names or their email address, and choose them from
 the suggestions, which show each account's display name and address. The
 person is added at the end of the list as `Name <email>` (or the address alone
-when the account has no display name); **Save** saves the list as usual. A
+when the account has no display name, or its display name is not confirmed by
+an Admin, since a name on the list counts in a match); **Save** saves the list
+as usual. A
 person already on the list is shown but cannot be chosen again.
 
 The search is the server's (`searchAccounts`), for Admins and Users, never for
 a Participant; the editor that offers it is shown to the meeting's owner and
 Admins. It answers at most 10 accounts, each with its
-display name and address only, matched at the start of a name or address and
+display name, whether that name is confirmed (`nameConfirmed`) and address only, matched at the start of a name or address and
 ignoring case and spacing; it offers no way to page through or list the users,
 only enabled accounts with a verified address are found, and a User can search
 at most 200 times a day (UTC). The names an account goes by in meetings, its
