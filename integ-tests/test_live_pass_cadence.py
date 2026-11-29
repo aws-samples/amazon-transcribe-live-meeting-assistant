@@ -13,10 +13,16 @@ data stream in three bursts, with no END until the observations are made:
    five seconds after it), so the run was started by the count, wherever the
    segments were processed, and not by the follow-up;
 2. a few more segments after that run, then silence: a follow-up about one
-   interval later reads them, without more speech or the meeting's end.
+   interval later reads them, without more speech or the meeting's end;
+3. half an interval after that follow-up, fewer segments than a run needs
+   (counted with the three the follow-up read, as many as it needs): no run is
+   queued for them, and the meeting's gate row keeps the follow-up's start as
+   its last run; once an interval has passed since the follow-up, enough more
+   to make up the number are read by a run before an interval has passed since
+   speech resumed, which a run queued and skipped then would have held back.
 
 The waits are derived from the stack's own Live guidance settings, which are
-read, not changed. Two model calls; about five minutes with the shipped
+read, not changed. Three model calls; about seven minutes with the shipped
 interval. The meeting is removed by its CallId afterwards.
 """
 
@@ -47,6 +53,18 @@ def _settings(client) -> dict:
     }
 
 
+def _gate(meeting) -> dict:
+    """The meeting's live guidance gate row (call_event_processor's shared gate)."""
+    from live_guidance_probe import _plain  # pylint: disable=import-outside-toplevel
+
+    rows = [_plain(r) for r in meeting.partition(f"gd#{meeting.call_id}") if r["SK"]["S"] == "gate"]
+    return rows[0] if rows else {}
+
+
+def _sleep_until(wall_clock: float) -> None:
+    time.sleep(max(0.0, wall_clock - time.time()))
+
+
 def _wait(meeting, runs: int, last_end: float, seconds: float) -> dict:
     """The analyzer's state row once it has counted ``runs`` and read to ``last_end``."""
     deadline = time.monotonic() + seconds
@@ -73,6 +91,10 @@ def observed(client):
     if len(segments) < needed + 3:
         pytest.skip(f"the recorded transcript has too few segments for {needed} a run")
     first, second, third = segments[:2], segments[2:needed], segments[needed : needed + 3]
+    # After the follow-up: fewer than a run needs, then the rest of the number.
+    resumed_count = max(1, needed - 3)
+    resumed = segments[needed + 3 : needed + 3 + resumed_count]
+    topped_up = segments[needed + 3 + resumed_count : 2 * needed + 3]
     result: dict = {"settings": settings, "call_id": meeting.call_id}
     try:
         meeting.start()
@@ -108,6 +130,33 @@ def observed(client):
             "read_to": float(state.get("LastSegmentEndTime") or 0),
             "last_end": last_end,
         }
+        follow_up_at = float(state.get("LastRunAt") or time.time())
+        if len(topped_up) == needed - resumed_count and needed > 1:
+            _sleep_until(follow_up_at + settings["interval"] / 2)
+            meeting.send_segments(resumed)
+            resumed_at = time.time()
+            time.sleep(15)
+            gate = _gate(meeting)
+            result["resumed"] = {
+                "segments": len(resumed),
+                "queued": "QueuedAt" in gate,
+                "gate_run_at": gate.get("RunAt"),
+                "follow_up_at": follow_up_at,
+                "runs": int((meeting.state() or {}).get("RunCount") or 0),
+            }
+            _sleep_until(follow_up_at + settings["interval"] + FOLLOW_UP_SLACK_SECONDS)
+            meeting.send_segments(topped_up)
+            sent = time.monotonic()
+            last_end = max(float(s["EndTime"]) for s in topped_up)
+            # A run queued, and skipped, when speech resumed would hold the next
+            # until an interval after it.
+            state = _wait(meeting, 3, last_end, resumed_at + settings["interval"] - time.time())
+            result["topped_up"] = {
+                "after_seconds": round(time.monotonic() - sent, 1),
+                "runs": int(state.get("RunCount") or 0),
+                "read_to": float(state.get("LastSegmentEndTime") or 0),
+                "last_end": last_end,
+            }
         result["status"] = (meeting.meeting() or {}).get("Status")
     finally:
         try:
@@ -136,3 +185,17 @@ def test_what_was_said_before_a_pause_is_read_an_interval_later(observed) -> Non
         f"the segments said before the pause were not read without more speech: {observed}"
     )
     assert observed["status"] != "ENDED", "the meeting ended before the follow-up was observed"
+
+
+def test_a_run_skipped_for_segments_a_follow_up_read_does_not_hold_the_next_back(observed) -> None:
+    """The interval counts from the follow-up's run, and the segments it read are not counted again."""
+    if "resumed" not in observed:
+        pytest.skip("the recorded transcript has too few segments for this stack's settings")
+    resumed, topped_up = observed["resumed"], observed["topped_up"]
+    assert not resumed["queued"] and resumed["runs"] == 2, (
+        f"a run was queued for segments the follow-up had read: {observed}"
+    )
+    assert resumed["gate_run_at"] == pytest.approx(resumed["follow_up_at"]), observed
+    assert topped_up["runs"] >= 3 and topped_up["read_to"] >= topped_up["last_end"], (
+        f"no run read the segments said since the follow-up within an interval of speech resuming: {observed}"
+    )

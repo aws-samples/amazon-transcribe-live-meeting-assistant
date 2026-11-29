@@ -25,6 +25,17 @@ another's; after a run that counts (``ran``) it adds one to ``RunCount``, sets
 
 The state row takes an expiry once (``if_not_exists``), which a pass sets to its
 content's: the transcript's, for passes that keep anything drawn from it.
+
+A pass made with ``gate=True`` also keeps the meeting's gate row
+(``<prefix><CallId>`` / ``gate``) true to what its runs read. The call event
+processor counts the meeting's finished speech segments there (``Seen``) and
+queues a run (``QueuedAt``) once ``ReadSeen`` lags ``Seen`` by the segments a run
+needs and ``RunAt`` is an interval old. A run that counts sets ``ReadSeen`` to the
+count when it claimed the lease and ``RunAt`` to when it began, whether it was
+queued by the count or was a follow-up after a pause; a run that found too few
+new segments (``unread``) records only that it read the others, so it neither
+restarts the interval nor counts against the next run the segments an earlier
+run already read. The gate row is only updated, never made here.
 """
 
 from __future__ import annotations
@@ -38,6 +49,14 @@ from botocore.exceptions import ClientError
 
 LOGGER = logging.getLogger(__name__)
 _DESERIALIZER = TypeDeserializer()
+
+#: The sort key of a meeting's gate row, in each pass's partition.
+GATE_SORT_KEY = "gate"
+#: What a run's claim read of the gate row and the state row, until its release:
+#: (prefix, CallId, lease) -> (Seen, LastRunAt). Bounded, as a warm environment
+#: sees meeting after meeting.
+_CLAIMED: Dict[tuple, tuple] = {}
+_MAX_CLAIMED = 1000
 
 
 def _plain(value: Any) -> Any:
@@ -67,6 +86,7 @@ class LivePass:
         sort_key: str,
         lease_seconds: int,
         name: str = "pass",
+        gate: bool = False,
     ) -> None:
         self.client = client
         self.table = table
@@ -74,6 +94,7 @@ class LivePass:
         self.sort_key = sort_key
         self.lease_seconds = int(lease_seconds)
         self.name = name
+        self.gate = gate
 
     def key(self, call_id: str) -> Dict[str, Any]:
         return {"PK": {"S": f"{self.prefix}{call_id}"}, "SK": {"S": self.sort_key}}
@@ -127,12 +148,91 @@ class LivePass:
                 return None
             raise
         attributes = response.get("Attributes") or {}
-        return _plain({k: _DESERIALIZER.deserialize(v) for k, v in attributes.items()})
+        state = _plain({k: _DESERIALIZER.deserialize(v) for k, v in attributes.items()})
+        if self.gate:
+            self._remember_claim(call_id, state)
+        return state
 
-    def release(self, call_id: str, lease: Any, *, ran: bool, now: float, **fields: Any) -> None:
+    def gate_key(self, call_id: str) -> Dict[str, Any]:
+        return {"PK": {"S": f"{self.prefix}{call_id}"}, "SK": {"S": GATE_SORT_KEY}}
+
+    def _remember_claim(self, call_id: str, state: Dict[str, Any]) -> None:
+        """Note the gate row's count as the lease is taken, for the release to record."""
+        try:
+            item = self.client.get_item(
+                TableName=self.table,
+                Key=self.gate_key(call_id),
+                ProjectionExpression="Seen",
+                ConsistentRead=True,
+            ).get("Item")
+        except Exception as error:  # pylint: disable=broad-except
+            LOGGER.warning("Could not read the %s gate row for %s: %s", self.name, call_id, error)
+            return
+        seen = (item or {}).get("Seen", {}).get("N")
+        if seen is None:
+            return
+        if len(_CLAIMED) >= _MAX_CLAIMED:
+            _CLAIMED.clear()
+        _CLAIMED[(self.prefix, call_id, str(state.get("LeaseUntil")))] = (
+            float(seen),
+            state.get("LastRunAt"),
+        )
+
+    def _record_on_gate(
+        self, call_id: str, lease: Any, ran: bool, now: float, unread: Optional[int]
+    ) -> None:
+        """Record on the gate row what this run read: see the module's docstring.
+
+        Only a run whose claim read the row records anything, and a run that did
+        not count records only when it says how many new segments it found too
+        few of (``unread``); any other run leaves the row as the processor set it,
+        which holds the next run back an interval. Never raises.
+        """
+        claimed = _CLAIMED.pop((self.prefix, call_id, str(lease)), None)
+        if claimed is None or (not ran and unread is None):
+            return
+        seen, last_run_at = claimed
+        values: Dict[str, Any] = {}
+        sets: List[str] = []
+        removes = ["QueuedAt"]
+        if ran:
+            sets += ["ReadSeen = :read", "RunAt = :now"]
+            values.update({":read": {"N": repr(seen)}, ":now": {"N": str(now)}})
+            removes.append("FollowUpAt")
+        else:
+            sets.append("ReadSeen = :read")
+            values[":read"] = {"N": repr(max(0.0, seen - max(0, int(unread or 0))))}
+            if last_run_at is not None:
+                sets.append("RunAt = :last")
+                values[":last"] = {"N": str(last_run_at)}
+        try:
+            self.client.update_item(
+                TableName=self.table,
+                Key=self.gate_key(call_id),
+                UpdateExpression="SET " + ", ".join(sets) + " REMOVE " + ", ".join(removes),
+                ConditionExpression="attribute_exists(PK)",
+                ExpressionAttributeValues=values,
+            )
+        except Exception as error:  # pylint: disable=broad-except
+            if isinstance(error, ClientError) and _conflict(error):
+                return
+            LOGGER.warning("Could not update the %s gate row for %s: %s", self.name, call_id, error)
+
+    def release(  # pylint: disable=too-many-arguments
+        self,
+        call_id: str,
+        lease: Any,
+        *,
+        ran: bool,
+        now: float,
+        unread: Optional[int] = None,
+        **fields: Any,
+    ) -> None:
         """Give the lease back; after a run (``ran``), count it and store what it leaves.
 
         ``fields`` are stored as numbers (int, float) or text (anything else).
+        ``unread``, for a run that did not count because it found too few new
+        segments, is how many it found (recorded on the gate row, if any).
         """
         sets: List[str] = []
         values: Dict[str, Any] = {":lease": {"N": str(int(lease))}}
@@ -164,3 +264,7 @@ class LivePass:
             if not _conflict(error):
                 raise
             LOGGER.warning("The %s lease for %s was no longer this run's", self.name, call_id)
+            _CLAIMED.pop((self.prefix, call_id, str(lease)), None)
+            return
+        if self.gate:
+            self._record_on_gate(call_id, lease, ran, now, unread)

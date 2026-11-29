@@ -573,10 +573,15 @@ def test_the_gates_kept_are_bounded():
 
 
 class _SharedRow:
-    """A meeting's shared gate row, written as shared_live_run_gate writes it."""
+    """A meeting's shared gate row, written as the processor and the runs write it.
+
+    ``segment`` is shared_live_run_gate's two writes; ``run`` is what
+    lma_live_pass records when a run releases its lease.
+    """
 
     def __init__(self) -> None:
         self.row: dict = {}
+        self.claimed_seen = 0.0
 
     def segment(self, now: float, interval: float = 90.0, min_segments: int = 3):
         from pure import shared_gate_step  # noqa: PLC0415
@@ -586,15 +591,25 @@ class _SharedRow:
         if step is None:
             return None
         if step.decision == "run":
-            self.row.update(QueuedSeen=step.values[":seen"], QueuedAt=step.values[":now"])
+            self.row["QueuedAt"] = step.values[":now"]
             self.row.pop("FollowUpAt", None)
         else:
             self.row["FollowUpAt"] = step.values[":at"]
         return step.decision
 
+    def run(self, now: float, counted: bool = True, unread: int = 0) -> None:
+        """A run claims at ``now`` and releases: it counted, or found ``unread`` too few."""
+        seen = float(self.row.get("Seen", 0))
+        self.row.pop("QueuedAt", None)
+        if counted:
+            self.row.update(ReadSeen=seen, RunAt=now)
+            self.row.pop("FollowUpAt", None)
+        else:
+            self.row["ReadSeen"] = seen - unread
+
 
 def test_the_shared_gate_decides_as_one_environment_would():
-    """The same rule as live_run_gate, over counts every environment shares."""
+    """Without runs recording what they read, the same rule as live_run_gate."""
     gate = _SharedRow()
     times = [0.0, 5.0, 10.0, 20.0, 30.0, 40.0, 100.0]
     assert [gate.segment(t) for t in times] == _gate_run(times)
@@ -603,9 +618,8 @@ def test_the_shared_gate_decides_as_one_environment_would():
 def test_segments_split_between_environments_still_queue_the_first_run():
     """Two segments seen in one environment and eight in another make ten for the meeting."""
     shared = _SharedRow()
-    decisions = [
-        shared.segment(t, min_segments=10) for t in [0.0, 1.0] + [20.0 + n for n in range(8)]
-    ]
+    times = [0.0, 1.0] + [20.0 + n for n in range(8)]
+    decisions = [shared.segment(t, min_segments=10) for t in times]
     assert decisions[-1] == "run" and decisions.count("run") == 1
     # Each environment on its own sees too few, and only follow-ups are queued.
     first = _gate_run([0.0, 1.0], min_segments=10)
@@ -613,18 +627,65 @@ def test_segments_split_between_environments_still_queue_the_first_run():
     assert "run" not in first + second
 
 
+def test_segments_a_follow_up_read_are_not_counted_again_and_its_run_starts_the_interval():
+    """After a follow-up read what was said before a pause, the next run needs new segments."""
+    shared = _SharedRow()
+    for t in (0.0, 1.0, 2.0):
+        shared.segment(t, interval=60.0, min_segments=4)
+    assert shared.segment(3.0, interval=60.0, min_segments=4) == "run"
+    shared.run(3.0)
+    # Three segments before a pause; the follow-up reads them at 85.
+    for t in (20.0, 21.0, 22.0):
+        shared.segment(t, interval=60.0, min_segments=4)
+    shared.run(85.0)
+    # Speech resumes much later: nothing is queued for the first segments,
+    # which a run would find too few of ...
+    resumed = [shared.segment(t, interval=60.0, min_segments=4) for t in (130.0, 131.0, 132.0)]
+    assert "run" not in resumed
+    # ... nor for the fourth, within an interval of the follow-up's run ...
+    assert shared.segment(133.0, interval=60.0, min_segments=4) != "run"
+    # ... and the next queues it, an interval after the follow-up, not after a
+    # run queued on segments the follow-up had read.
+    assert shared.segment(146.0, interval=60.0, min_segments=4) == "run"
+
+
+def test_a_run_that_found_too_few_neither_restarts_the_interval_nor_loses_what_it_found():
+    shared = _SharedRow()
+    for t in range(4):
+        shared.segment(float(t), interval=60.0, min_segments=4)
+    shared.run(3.0)
+    for t in (70.0, 71.0, 72.0):
+        shared.segment(t, interval=60.0, min_segments=4)
+    assert shared.segment(73.0, interval=60.0, min_segments=4) == "run"
+    # Two of the four had not reached the table: the run found 2, too few.
+    shared.run(73.0, counted=False, unread=2)
+    assert shared.row["RunAt"] == 3.0 and "QueuedAt" not in shared.row
+    assert shared.segment(74.0, interval=60.0, min_segments=4) != "run"
+    # The two it found, and two more, make the four the next run needs, at once.
+    assert shared.segment(75.0, interval=60.0, min_segments=4) == "run"
+
+
 def test_a_shared_gate_write_holds_only_while_the_row_is_as_read():
     from pure import shared_gate_step  # noqa: PLC0415
 
     first = shared_gate_step({"Seen": "3"}, 10.0, 90.0, 3)
-    assert first.decision == "run" and first.condition == "attribute_not_exists(QueuedSeen)"
-    later = shared_gate_step({"Seen": "9", "QueuedSeen": "3", "QueuedAt": "10"}, 200.0, 90.0, 3)
-    assert later.decision == "run" and later.condition == "QueuedSeen = :queued"
-    assert later.values == {":seen": 9.0, ":now": 200.0, ":queued": 3.0}
+    assert first.decision == "run" and first.condition == "attribute_not_exists(QueuedAt)"
+    later = shared_gate_step({"Seen": "9", "ReadSeen": "3", "QueuedAt": "10"}, 200.0, 90.0, 3)
+    assert later.decision == "run" and later.condition == "QueuedAt = :queued"
+    assert later.values == {":now": 200.0, ":queued": 10.0}
+    # A run queued and not yet finished holds the next one back.
+    assert (
+        shared_gate_step({"Seen": "9", "QueuedAt": "150", "FollowUpAt": "300"}, 200.0, 90.0, 3)
+        is None
+    )
     follow_up = shared_gate_step({"Seen": "1", "FollowUpAt": "50"}, 60.0, 90.0, 3)
     assert follow_up.decision == "follow-up" and follow_up.condition == "FollowUpAt = :was"
     assert follow_up.values == {":at": 150.0, ":was": 50.0}
     assert shared_gate_step({"Seen": "2", "FollowUpAt": "100"}, 60.0, 90.0, 3) is None
+    # The interval counts from the last run that counted.
+    assert (
+        shared_gate_step({"Seen": "9", "RunAt": "150", "FollowUpAt": "300"}, 200.0, 90.0, 3) is None
+    )
 
 
 def test_the_segments_a_run_needs_are_read_from_the_section():

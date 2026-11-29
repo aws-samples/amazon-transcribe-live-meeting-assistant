@@ -408,30 +408,39 @@ def shared_gate_step(
     """What a meeting's finished speech segment queues, from the meeting's shared gate row.
 
     The rule is live_run_gate's, over counts every execution environment
-    shares: ``row`` is the row after this segment was counted (``Seen``, the
-    meeting's finished speech segments; ``QueuedSeen`` and ``QueuedAt``, the
-    count and the time when a run was last queued; ``FollowUpAt``, when the
-    follow-up last queued arrives). A meeting's segments reach whichever
-    environment is free, so a count kept in one environment can stay short of
-    ``min_segments`` while the meeting has said far more.
+    shares, and over what the runs themselves read. ``row`` is the row after
+    this segment was counted:
+
+    * ``Seen``, the meeting's finished speech segments, counted here;
+    * ``ReadSeen`` and ``RunAt``, the count when the last run that counted
+      claimed the meeting and when it began, written by that run (lma_live_pass),
+      a follow-up after a pause included; a run that found too few new segments
+      writes only what it read, so it neither restarts the interval nor leaves
+      the segments an earlier run read counted as unread;
+    * ``QueuedAt``, when a run was last queued here, which the run clears as it
+      finishes: until then, or for an interval if it never does, no other run is
+      queued;
+    * ``FollowUpAt``, when the follow-up last queued arrives.
+
+    A meeting's segments reach whichever environment is free, so a count kept in
+    one environment can stay short of ``min_segments`` while the meeting has said
+    far more; and an environment cannot see what a follow-up read.
     """
     seen = _gate_number(row.get("Seen")) or 0.0
-    queued_seen = _gate_number(row.get("QueuedSeen"))
+    read = _gate_number(row.get("ReadSeen")) or 0.0
+    run_at = _gate_number(row.get("RunAt"))
     queued_at = _gate_number(row.get("QueuedAt"))
     follow_up_at = _gate_number(row.get("FollowUpAt"))
-    due = queued_at is None or now - queued_at >= interval_seconds
-    if due and seen - (queued_seen or 0.0) >= max(1, int(min_segments)):
-        values: Dict[str, float] = {":seen": seen, ":now": now}
-        condition = "attribute_not_exists(QueuedSeen)"
-        if queued_seen is not None:
-            condition = "QueuedSeen = :queued"
-            values[":queued"] = queued_seen
-        return SharedGateStep(
-            QUEUE_RUN,
-            "SET QueuedSeen = :seen, QueuedAt = :now REMOVE FollowUpAt",
-            condition,
-            values,
-        )
+    due = (run_at is None or now - run_at >= interval_seconds) and (
+        queued_at is None or now - queued_at >= interval_seconds
+    )
+    if due and seen - read >= max(1, int(min_segments)):
+        values: Dict[str, float] = {":now": now}
+        condition = "attribute_not_exists(QueuedAt)"
+        if queued_at is not None:
+            condition = "QueuedAt = :queued"
+            values[":queued"] = queued_at
+        return SharedGateStep(QUEUE_RUN, "SET QueuedAt = :now REMOVE FollowUpAt", condition, values)
     if follow_up_at is None or now >= follow_up_at:
         values = {":at": now + interval_seconds}
         condition = "attribute_not_exists(FollowUpAt)"

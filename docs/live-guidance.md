@@ -186,7 +186,8 @@ meeting with live guidance on can start a run. A run happens:
   a pause is read about an interval later rather than when speech resumes or
   the meeting ends. A follow-up is a run like any other: it waits **Seconds
   between runs**, makes no model call when nothing is new, and counts against
-  **Runs per meeting at most**;
+  **Runs per meeting at most**. The segments it read are not counted again
+  when speech resumes, and the next run's interval counts from it;
 - one at a time for each meeting: a run holds the meeting until it finishes,
   and any other run that would start meanwhile does not;
 - at most **Runs per meeting at most** (120 by default) times per meeting;

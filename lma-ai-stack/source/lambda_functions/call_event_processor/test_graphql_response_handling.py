@@ -3015,8 +3015,8 @@ class GateTable:
         condition = kwargs.get("ConditionExpression")
         held = {
             None: True,
-            "attribute_not_exists(QueuedSeen)": "QueuedSeen" not in row,
-            "QueuedSeen = :queued": row.get("QueuedSeen") == values.get(":queued"),
+            "attribute_not_exists(QueuedAt)": "QueuedAt" not in row,
+            "QueuedAt = :queued": row.get("QueuedAt") == values.get(":queued"),
             "attribute_not_exists(FollowUpAt)": "FollowUpAt" not in row,
             "FollowUpAt = :was": row.get("FollowUpAt") == values.get(":was"),
         }[condition]
@@ -3026,8 +3026,8 @@ class GateTable:
         if "ADD Seen" in update:
             row["Seen"] = row.get("Seen", 0) + 1
             row["ExpiresAfter"] = values[":ttl"]
-        if "QueuedSeen = :seen" in update:
-            row.update(QueuedSeen=values[":seen"], QueuedAt=values[":now"])
+        if "QueuedAt = :now" in update:
+            row["QueuedAt"] = values[":now"]
             row.pop("FollowUpAt", None)
         if "FollowUpAt = :at" in update:
             row["FollowUpAt"] = values[":at"]
@@ -3056,7 +3056,7 @@ def test_segments_processed_in_different_environments_queue_the_first_run_togeth
     assert _guidance_runs(guidance_hook) == [{"CallId": "call-1", "Trigger": "auto"}]
     assert _follow_ups(follow_ups, GUIDANCE_ARN) == [{"CallId": "call-1", "Trigger": "pause"}]
     row = gate_table.rows[("gd#call-1", "gate")]
-    assert row["Seen"] == 2 and row["QueuedSeen"] == 2 and row["QueuedAt"] == 1020.0
+    assert row["Seen"] == 2 and row["QueuedAt"] == 1020.0
     # Two days on: the segment's own expiry, the transcript's, is later.
     assert row["ExpiresAfter"] == 1020 + cep.LIVE_PASS_GATE_TTL_SECONDS
     assert "FollowUpAt" not in row
@@ -3066,13 +3066,13 @@ def test_a_run_another_environment_queued_first_is_not_queued_again(
     schema, emitted, guidance_hook, follow_ups, gate_table, monkeypatch
 ):
     monkeypatch.setattr(cep.time, "time", lambda: 1000.0)
-    gate_table.rows[("gd#call-1", "gate")] = {"Seen": 1, "QueuedSeen": 0, "FollowUpAt": 1090.0}
+    gate_table.rows[("gd#call-1", "gate")] = {"Seen": 1, "QueuedAt": 900.0, "FollowUpAt": 1090.0}
     original = gate_table.update_item
 
     def raced(**kwargs: Any) -> Dict[str, Any]:
         answer = original(**kwargs)
         if "ADD Seen" in kwargs["UpdateExpression"]:
-            gate_table.rows[("gd#call-1", "gate")]["QueuedSeen"] = 2
+            gate_table.rows[("gd#call-1", "gate")]["QueuedAt"] = 999.0
         return answer
 
     monkeypatch.setattr(gate_table, "update_item", raced)

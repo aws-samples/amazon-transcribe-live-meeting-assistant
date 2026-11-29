@@ -138,6 +138,110 @@ def test_a_run_that_outlived_its_lease_cannot_clear_anothers(lease: LivePass) ->
     assert lease.read("c1")["LeaseUntil"] == new["LeaseUntil"]
 
 
+# ── the meeting's gate row ───────────────────────────────────────────────────
+
+
+class GatedTable(FakeTable):
+    """The state row as FakeTable holds it, and the meeting's gate row beside it."""
+
+    def __init__(self, gate: Dict[str, float] | None = None) -> None:
+        super().__init__()
+        self.gate = {k: {"N": str(v)} for k, v in (gate or {}).items()}
+        self.gate_writes: list = []
+
+    def get_item(self, **kwargs: Any) -> Dict[str, Any]:
+        if kwargs["Key"]["SK"]["S"] == "gate":
+            return {"Item": dict(self.gate)} if self.gate else {}
+        return super().get_item(**kwargs)
+
+    def update_item(self, **kwargs: Any) -> Dict[str, Any]:
+        if kwargs["Key"]["SK"]["S"] != "gate":
+            return super().update_item(**kwargs)
+        assert kwargs["ConditionExpression"] == "attribute_exists(PK)"
+        if not self.gate:
+            self._fail()
+        self.gate_writes.append(kwargs)
+        values = kwargs["ExpressionAttributeValues"]
+        sets, removes = kwargs["UpdateExpression"][4:].split(" REMOVE ")
+        for assignment in sets.split(", "):
+            name, value = assignment.split(" = ")
+            self.gate[name] = values[value]
+        for name in removes.split(", "):
+            self.gate.pop(name, None)
+        return {}
+
+    def gate_value(self, name: str) -> Any:
+        return _number(self.gate[name]) if name in self.gate else None
+
+
+def _gated(table: GatedTable) -> LivePass:
+    return LivePass(
+        table, "events", prefix="gd#", sort_key="analyzer", lease_seconds=180, gate=True
+    )
+
+
+def test_a_run_records_what_it_read_and_when_it_began_on_the_gate_row() -> None:
+    table = GatedTable({"Seen": 12, "QueuedAt": 990, "FollowUpAt": 1080})
+    lease = _gated(table)
+    state = lease.claim("c1", now=1000, interval_seconds=60, max_runs=60)
+    # Segments counted while the run reads are left for the next one.
+    table.gate["Seen"] = {"N": "14"}
+    lease.release("c1", state["LeaseUntil"], ran=True, now=1000)
+    assert table.gate_value("ReadSeen") == 12 and table.gate_value("RunAt") == 1000
+    assert table.gate_value("QueuedAt") is None and table.gate_value("FollowUpAt") is None
+    assert table.gate_value("Seen") == 14
+
+
+def test_a_run_that_found_too_few_keeps_the_interval_of_the_last_run_that_counted() -> None:
+    table = GatedTable({"Seen": 12, "ReadSeen": 4, "RunAt": 900, "QueuedAt": 990})
+    lease = _gated(table)
+    first = lease.claim("c1", now=900, interval_seconds=60, max_runs=60)
+    lease.release("c1", first["LeaseUntil"], ran=True, now=900)
+    table.gate.update(Seen={"N": "16"}, QueuedAt={"N": "990"})
+    state = lease.claim("c1", now=990, interval_seconds=60, max_runs=60)
+    # A follow-up had read most of them: two new, too few.
+    lease.release("c1", state["LeaseUntil"], ran=False, now=990, unread=2)
+    assert table.gate_value("ReadSeen") == 14 and table.gate_value("RunAt") == 900
+    assert table.gate_value("QueuedAt") is None
+    assert "RunCount" in lease.read("c1") and lease.read("c1")["RunCount"] == 1
+
+
+def test_a_run_that_did_not_run_for_another_reason_leaves_the_gate_row_as_queued() -> None:
+    table = GatedTable({"Seen": 12, "QueuedAt": 990})
+    lease = _gated(table)
+    state = lease.claim("c1", now=1000, interval_seconds=60, max_runs=60)
+    lease.release("c1", state["LeaseUntil"], ran=False, now=1000)
+    assert table.gate_writes == [] and table.gate_value("QueuedAt") == 990
+
+
+def test_the_gate_row_is_never_made_and_a_pass_without_it_writes_none() -> None:
+    table = GatedTable()
+    lease = _gated(table)
+    state = lease.claim("c1", now=1000, interval_seconds=60, max_runs=60)
+    lease.release("c1", state["LeaseUntil"], ran=True, now=1000)
+    assert table.gate == {} and table.gate_writes == []
+    ungated = GatedTable({"Seen": 3})
+    plain = LivePass(ungated, "events", prefix="gd#", sort_key="research", lease_seconds=180)
+    state = plain.claim("c1", now=1000, interval_seconds=60, max_runs=60)
+    plain.release("c1", state["LeaseUntil"], ran=True, now=1000)
+    assert ungated.gate_writes == []
+
+
+def test_a_gate_row_that_cannot_be_written_does_not_fail_the_release() -> None:
+    table = GatedTable({"Seen": 5})
+    lease = _gated(table)
+    state = lease.claim("c1", now=1000, interval_seconds=60, max_runs=60)
+
+    def refuse(**kwargs: Any) -> Dict[str, Any]:
+        if kwargs["Key"]["SK"]["S"] == "gate":
+            raise RuntimeError("throttled")
+        return FakeTable.update_item(table, **kwargs)
+
+    table.update_item = refuse  # type: ignore[method-assign]
+    lease.release("c1", state["LeaseUntil"], ran=True, now=1000)
+    assert lease.read("c1")["RunCount"] == 1
+
+
 # ── which segments a run reads ───────────────────────────────────────────────
 
 

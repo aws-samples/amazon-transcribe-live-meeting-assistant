@@ -463,6 +463,8 @@ def _lease() -> LivePass:
         sort_key=STATE_SK,
         lease_seconds=LEASE_SECONDS,
         name="guidance",
+        # The meeting's gate row, which the call event processor counts on.
+        gate=True,
     )
 
 
@@ -732,7 +734,7 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
     shown = _json_field(state, "ShownSegmentIds", []) if "ShownSegmentIds" in state else None
     fresh = live_pass.new_segments(segments, state.get("LastSegmentEndTime"), shown)
     if len(fresh) < (settings.min_new_segments if needed is None else needed):
-        release(call_id, lease, ran=False, now=now)
+        release(call_id, lease, ran=False, now=now, unread=len(fresh))
         return {"ran": False, "reason": f"{len(fresh)} new segments"}
 
     published: Dict[str, Dict[str, Any]] = _json_field(state, "Published", {})

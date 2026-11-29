@@ -660,8 +660,9 @@ def test_a_run_waits_for_enough_new_transcript(table, running) -> None:
     _segments(table, 5)
     result = index.run(CALL)
     assert result["ran"] is False and running["calls"] == []
+    # The five it found are recorded as unread, for the meeting's gate row.
     assert running["lease"].releases == [
-        {"ran": False, "now": pytest.approx(running["lease"].releases[0]["now"])}
+        {"ran": False, "now": pytest.approx(running["lease"].releases[0]["now"]), "unread": 5}
     ]
 
 
