@@ -26,6 +26,12 @@ The LMA web UI is a React application hosted on Amazon S3 and served via Amazon 
 
 ## Navigation
 
+A meeting's page (`#/calls/<Meeting ID>`, and a Participant's
+`#/shared-meetings/<Meeting ID>`) opens with the sidebar closed, so that on a
+laptop the width goes to the transcript and the Live panel. Open it with the
+menu button at the top left; whether it is open on meeting pages is then
+remembered for you in this browser, separately from the other pages.
+
 The left sidebar organizes the application into the following sections:
 
 ### Sources
@@ -147,7 +153,9 @@ the tabs, on every tab; see [The Live panel](#the-live-panel).
 - **Consent** — the consent setting that applied to the meeting and where it
   stands, such as *Consent Opt-in · granted*, or *Consent enforcement off* when
   consent was off (or never started) for it. Selecting it opens the consent
-  record, or the consent setting, on the **Details** tab. While a meeting with
+  record, or the consent setting, on the **Details** tab. The consent setting
+  and the estimated cost keep their place in this line from the moment the page
+  opens, so the line does not move or wrap again when they arrive. While a meeting with
   consent in notify or opt-in mode is live and recording and transcription are
   withheld, a warning above the tabs says that transcription is paused until
   consent is recorded, or that a participant objected, once the meeting has run
@@ -271,12 +279,20 @@ recording that began before transcription can be longer than either.
 ### Transcript tab
 
 The tab a meeting opens on. Real-time transcription displayed with:
-- **Agenda**, at the top of the tab when the meeting has one: a section that
-  opens and closes, with the numbered items and, once the summary has been
-  written, each item's coverage (*Covered*, *Partly covered*, *Not covered*).
-  It is open while the meeting is live and closed afterwards, until you open or
-  close it. During a live meeting without an agenda, those who can change it see
-  one line with **Derive agenda** and **Add agenda** instead. See
+- **Agenda and Checklist**, at the top of the tab. While the meeting is live they
+  are folded into one line, so the newest transcript lines stay in view on a
+  laptop: each part gives its progress and what comes next (*Agenda · 4 items ·
+  1. Sprint goal*, or *2 of 4 covered · Next: Risks* once the summary's coverage
+  pairs a line with each item; *Checklist · 1 of 3 covered · Next: Every story
+  has an owner*, the next being the first open or partly covered **must** item,
+  else the first open or partly covered one). Clicking a part opens it in full in its place, with
+  its **Edit** controls, and folding the full section puts the part back. Which
+  of the two you keep open is remembered for you in this browser. A live meeting
+  without an agenda or checklist shows its part, with **Add an agenda** or **Add
+  a checklist**, to those who can change it. After the meeting each is a section
+  that opens and closes, closed until you open it, with the agenda's coverage
+  (*Covered*, *Partly covered*, *Not covered*) once the summary has been written.
+  A Participant's page has the agenda only. See
   [The agenda on the Transcript tab](meeting-agenda.md#the-agenda-on-the-transcript-tab)
 - Speaker names and timestamps for each segment; select a name to rename that
   voice (see [Naming the voices](transcription-and-translation.md#naming-the-voices))
@@ -293,14 +309,20 @@ The tab a meeting opens on. Real-time transcription displayed with:
   view. Scrolling away pauses it, and **Resume** returns to the newest segment
   or to the one being played
 - **Translate**, with the language chosen beside it; see
-  [Live Translation](#live-translation)
+  [Live Translation](#live-translation). **Auto-scroll** and **Translate** are at
+  the right of the search, in the toolbar's first row, so the lines have more of
+  the window
 - **Search the transcript** and the speaker filter; see
   [Searching and filtering](#searching-and-filtering)
 - Messages typed in the meeting chat, where a Virtual Participant added them;
   see [Meeting chat messages](#meeting-chat-messages)
 
-The transcript keeps its own scroll area, sized to the window, so following a
-live meeting keeps the newest segment in view while you can still scroll back.
+The transcript keeps its own scroll area, which reaches from where it starts on
+the page to the foot of the window (never less than 200 pixels tall), so
+following a live meeting keeps the newest segment in view without scrolling the
+page, at 1280x800 as on a large screen, while you can still scroll back. It is
+measured again when the window, or what lies above it (the header, the agenda
+opened in full), changes size.
 
 #### The recording player
 
@@ -484,11 +506,15 @@ pass over chat messages, since they were typed rather than heard.
   Chat messages are searched too, and their matching words highlighted. The
   search reads only the lines shown, so with **Speech only** or **Chat only**
   (below) it finds matches in the speech or in the chat alone.
-- **Speaker chips** — **All** and one chip for each speaker, by the names shown
-  in the transcript. Choosing speakers shows only their segments (and hides the
-  assistant's answers); choosing **All** shows everything again. The search
-  works within the speakers chosen.
-- **One person or several people** — the chips are grouped by the name the
+- **Speakers** — one multiselect beside the search, which shows **All speakers**
+  until you choose some. Choosing speakers shows only their segments (and hides
+  the assistant's answers); **All** beside it, or clearing the choice, shows
+  everything again. The search works within the speakers chosen.
+- **Names** — beside the filter, for those who can name the meeting's speakers,
+  and wherever speaker separation gave a name voice labels: opens a row under
+  the toolbar with each speaker's name, grouped by the name the meeting platform
+  showed, for naming them in place (below). **Names** again closes it.
+- **One person or several people** — in the **Names** row the names are grouped by the name the
   meeting platform showed, and a name that speaker separation gave a voice
   label to (one is enough) has a small icon toggle beside it: a person icon while the name is
   shown as one person, a group icon while it is shown as several people.
@@ -509,9 +535,9 @@ pass over chat messages, since they were typed rather than heard.
   The choice is saved with the meeting and applies to the downloads, the summary
   and the Meeting Assistant too. It can be changed by the same people who can
   name speakers.
-- **Naming a speaker from its chip** — for those who can name the meeting's
+- **Naming a speaker from the Names row** — for those who can name the meeting's
   speakers (its owner, an Admin, and anyone it is shared with), the pencil
-  beside a chip opens that speaker's dialog: give the voice a name (which
+  beside a name opens that speaker's dialog: give the voice a name (which
   renames every segment it spoke, earlier ones included), say it is the **Same
   person as** another voice on its channel, or **Separate** a voice combined
   into it. **Same person as** lists the other speakers by the names the
@@ -522,7 +548,7 @@ pass over chat messages, since they were typed rather than heard.
   **Details** tab, which remains the place to paste an attendee list, confirm
   or reject a suggested name, or lock a name.
 - **Speech and chat / Speech only / Chat only** — shown after the speaker
-  chips when the transcript holds meeting chat messages, and chooses which
+  filter when the transcript holds meeting chat messages, and chooses which
   lines are shown:
   - **Speech and chat** (the default) shows every line.
   - **Speech only** hides every chat message and shows everything else.
@@ -532,9 +558,9 @@ pass over chat messages, since they were typed rather than heard.
 
   The view works on its own, whichever speakers are chosen: with a speaker
   chosen and **Speech and chat**, the transcript shows that speaker's segments
-  and all the chat. In **Chat only** the speaker chips are shown as names that
-  do not filter (a name can still be edited from its chip), and the speakers
-  chosen before apply again on switching back. The search finds matches only
+  and all the chat. In **Chat only** there is no speaker filter (the names can
+  still be edited from the **Names** row), and the speakers chosen before apply
+  again on switching back. The search finds matches only
   in the lines the view shows. The choice lasts while the meeting page is
   open; it is not saved, so the page opens on **Speech and chat**. The
   downloads in the page header's **Download** menu always hold the whole
@@ -588,8 +614,11 @@ the top:
      Admins while the meeting is in progress: what it set up and its notes, with
      **Change**, **Choose a playbook** and **Remove** for the owner and Admins,
      which open the same dialogs as the Live tab (with the same version check
-     and cost estimate). After a change made there it opens again to say what
-     the change did. A user the meeting is shared with sees it read-only;
+     and cost estimate). After a change made there, a line under the status
+     line says what the change did (*Playbook applied. Its whiteboards are on
+     the Live tab.*, or what of it the meeting did not get) and fades after
+     about four seconds (ten for a partial apply), without covering the
+     guidance, and the focus goes back to the playbook part. A user the meeting is shared with sees it read-only;
    - the **whiteboards**: **N whiteboards, assistant on** while the assistant keeps
      whiteboards up to date, **N whiteboards** otherwise, or **Whiteboards on**
      / **Whiteboards off** while a meeting in progress has none yet: the
@@ -604,7 +633,8 @@ the top:
    Each control has a link to its place on the **Live** tab. **Escape**, the
    control's **✕**, a click elsewhere or moving the focus out of it closes it;
    **Escape** and **✕** put the focus back on its part, and the panel stays
-   open. A part with nothing to say is left out.
+   open. **Escape** does so after a switch in it has been turned too, while the
+   change is saved. A part with nothing to say is left out.
 2. **Guidance.** The meeting's [live guidance](live-guidance.md#on-the-meeting-page)
    (questions to ask, topics not yet covered, things to clarify, risks, actions
    without an owner or a date, time checks, digests), its
@@ -722,7 +752,7 @@ panel; see [Meeting Notifications](meeting-notifications.md#on-the-meeting-page)
 Where the deployment does not have the meeting assistant enabled, the Live
 panel shows the status line and the guidance without the chat. On a
 Participant's page the panel is the meeting assistant's chat alone, titled
-**Meeting assistant**, with no guidance, status line or quick actions, and only
+**Assistant** as its header button is, with no guidance, status line or quick actions, and only
 where the meeting assistant is enabled. In the embeddable components, a
 `call-details` embed and a `vp-details` embed whose `show` includes `chat` start
 with the panel open; see [Embeddable Components](embeddable-components.md).

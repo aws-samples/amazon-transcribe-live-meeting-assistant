@@ -16,9 +16,11 @@
  * See docs/meeting-context-and-checklist.md.
  *
  * Hidden when the meeting has none and the viewer cannot add one. On the
- * Transcript tab it is `collapsible`, open while the meeting is live.
+ * Transcript tab it is `collapsible`, closed until the viewer opens it; while
+ * the meeting is live the page folds it, with the agenda, into one line
+ * (LivePreparationStrip) and opens it from there (`expanded`).
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Badge,
   Box,
@@ -256,12 +258,36 @@ const ChecklistPanel = ({
   readOnly,
   collapsible = false,
   defaultExpanded = false,
+  // Open or closed as the page says, as AgendaPanel's.
+  expanded: expandedProp = undefined,
+  onExpandedChange = undefined,
 }) => {
   const items = Array.isArray(item.checklist) ? item.checklist.filter(Boolean) : [];
   const canEdit = Boolean(onSaveList && onUpdateItem) && !readOnly;
   const [expandedChoice, setExpandedChoice] = useState(null);
-  useEffect(() => setExpandedChoice(null), [item.callId]);
-  const expanded = expandedChoice ?? defaultExpanded;
+  const lastControlled = useRef(null);
+  useEffect(() => {
+    setExpandedChoice(null);
+    // Another meeting does not inherit the page's choice for this one.
+    lastControlled.current = null;
+  }, [item.callId]);
+  const controlled = typeof expandedProp === 'boolean';
+  // Given back to the panel (the meeting ended while it was shown), it keeps the
+  // page's last choice rather than falling back to its default.
+  useEffect(() => {
+    if (controlled) lastControlled.current = expandedProp;
+    else if (lastControlled.current !== null) {
+      setExpandedChoice(lastControlled.current);
+      lastControlled.current = null;
+    }
+  }, [controlled, expandedProp]);
+  const expanded = controlled ? expandedProp : expandedChoice ?? lastControlled.current ?? defaultExpanded;
+  const setExpanded = (open) => {
+    // Told only of a change, so opening what is already open (Edit) moves nothing.
+    if (controlled) {
+      if (open !== expandedProp) onExpandedChange?.(open);
+    } else setExpandedChoice(open);
+  };
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState([]);
   const [reset, setReset] = useState(false);
@@ -287,7 +313,7 @@ const ChecklistPanel = ({
     setReset(false);
     setError('');
     setEditing(true);
-    setExpandedChoice(true);
+    setExpanded(true);
   };
 
   const problem = editing ? checklistProblem(draft) : null;
@@ -347,7 +373,7 @@ const ChecklistPanel = ({
           headerDescription={summary || undefined}
           headerActions={actions}
           expanded={expanded}
-          onChange={({ detail }) => setExpandedChoice(detail.expanded)}
+          onChange={({ detail }) => setExpanded(detail.expanded)}
         >
           {body}
         </ExpandableSection>

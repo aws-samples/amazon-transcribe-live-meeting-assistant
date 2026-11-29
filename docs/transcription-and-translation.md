@@ -191,7 +191,8 @@ Names that stand for nobody in particular — `Unknown`, `none`, the default
 grouped: their voice labels are kept, because they are the only way to tell the
 people behind them apart, and those voices are named as described above.
 
-Correcting the default takes one click: on the **Transcript** tab, the speaker chips
+Correcting the default takes one click once the names are shown: on the
+**Transcript** tab, **Names** beside the speaker filter opens a row where the names
 are grouped by name, and each name that speaker separation gave a voice label to
 (or that is shown as several people) has a small icon toggle beside it — a person icon while the name is shown
 as **one person**, a group icon while it is shown as **several people**. Clicking

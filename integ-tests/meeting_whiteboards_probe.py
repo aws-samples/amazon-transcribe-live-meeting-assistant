@@ -202,7 +202,8 @@ class Meeting:
             Data=json.dumps(record).encode(),
         )
 
-    def start(self) -> None:
+    def start(self, extra: dict | None = None) -> None:
+        """Send the START; `extra` adds CreateCallInput fields (a checklist, say)."""
         self._put(
             {
                 "EventType": "START",
@@ -218,6 +219,7 @@ class Meeting:
                 "Agenda": "Launch date\nPricing tiers\nSupport plan",
                 "AgendaSource": "scheduled",
                 "WhiteboardsEnabled": self.assisted,
+                **(extra or {}),
             }
         )
 
