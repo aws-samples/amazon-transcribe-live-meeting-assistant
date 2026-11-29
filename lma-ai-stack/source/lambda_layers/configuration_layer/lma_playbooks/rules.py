@@ -96,7 +96,7 @@ GUIDANCE_CHECKS: Dict[str, str] = {
 #: open, agenda topics not reached, risks raised in passing -- and time running out.
 #: ``clarify`` is left to the playbooks that name it, being the most open to reading
 #: an ordinary phrase as vague. Fact checks and lookups follow the deployment's own
-#: switches, as they always have. The web UI keeps a copy (playbook-model.js), which
+#: switches. The web UI keeps a copy (playbook-model.js), which
 #: playbook-rules-parity.test.js holds to this one.
 DEFAULT_GUIDANCE_CHECKS: Tuple[str, ...] = (
     "action_missing_owner",

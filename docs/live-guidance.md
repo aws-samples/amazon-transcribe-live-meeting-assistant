@@ -152,9 +152,7 @@ Haiku 5.5, every run's request built as a deployed run builds it (2026-11-29):
 unanswered question and agenda items not reached, got four to seven cards about
 those gaps; `customer_discovery` got one to three, the first after about three
 and a half minutes; `retrospective`, whose every action has an owner and a date,
-got none. Before this calibration the same runs reported those gaps at 0.6, under
-the threshold, and a discovery call on a deployed stack got no card in nine
-minutes. The model's judgement varies from run to run, so these are what was
+got none. The model's judgement varies from run to run, so these are what was
 seen, not guarantees.
 
 ## Who sees it

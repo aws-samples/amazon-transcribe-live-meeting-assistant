@@ -4,7 +4,7 @@
 """Live guidance on a meeting without a playbook runs the default checks, and says so.
 
 The synthetic kit's ``open_items`` meeting (a launch sync that leaves two actions
-without an owner, one without a date, a question nobody answers and two agenda
+without an owner, one without a date, a question nobody answers and three agenda
 items it never reaches) is sent at twice real time to a meeting with live
 guidance on, no checklist and no playbook, owned by the Cognito test user. Then:
 
