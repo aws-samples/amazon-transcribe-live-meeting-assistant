@@ -589,7 +589,7 @@ the top:
      which open the same dialogs as the Live tab (with the same version check
      and cost estimate). After a change made there it opens again to say what
      the change did. A user the meeting is shared with sees it read-only;
-   - the **whiteboards**: **N whiteboards updating** while the assistant keeps
+   - the **whiteboards**: **N whiteboards, assistant on** while the assistant keeps
      whiteboards up to date, **N whiteboards** otherwise, or **Whiteboards on**
      / **Whiteboards off** while a meeting in progress has none yet: the
      assistant's switch, for those who can change the meeting;

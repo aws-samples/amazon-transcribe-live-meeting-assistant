@@ -463,7 +463,7 @@ describe('the status line', () => {
     });
     expect(parts.map((part) => part.text)).toEqual([
       'Sprint planning',
-      '3 whiteboards updating',
+      '3 whiteboards, assistant on',
       'Guidance on',
       '$0.04 so far',
     ]);
@@ -562,7 +562,7 @@ describe('the status line', () => {
       );
     };
     render(<Line />);
-    const boards = screen.getByRole('button', { name: '2 whiteboards updating' });
+    const boards = screen.getByRole('button', { name: '2 whiteboards, assistant on' });
     fireEvent.click(boards);
     const outer = vi.fn();
     document.addEventListener('keydown', outer);

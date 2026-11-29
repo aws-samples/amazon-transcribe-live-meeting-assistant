@@ -67,7 +67,7 @@ def test_the_panel_is_open_with_the_playbook_and_guidance_in_its_status_line(obs
     assert observed["playbook"] == "Retrospective", observed
     assert "Retrospective" in wide["status"], wide["status"]
     assert "Guidance on" in wide["status"], wide["status"]
-    assert "updating" in wide["status"], wide["status"]
+    assert "assistant on" in wide["status"], wide["status"]
 
 
 def test_guidance_is_in_the_panel_and_other_notifications_are_in_the_drawer(observed) -> None:

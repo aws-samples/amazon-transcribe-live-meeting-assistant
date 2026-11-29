@@ -2323,7 +2323,7 @@ describe('the Live panel', () => {
     try {
       renderPage({ item: { ...LIVE, whiteboardsEnabled: true }, notifications: notificationsOf([]) });
       expect(await screen.findByTestId('live-tab-live')).toBeTruthy();
-      expect(within(screen.getByTestId('live-status')).getByText('1 whiteboard updating')).toBeTruthy();
+      expect(within(screen.getByTestId('live-status')).getByText('1 whiteboard, assistant on')).toBeTruthy();
     } finally {
       responses.whiteboards = null;
     }

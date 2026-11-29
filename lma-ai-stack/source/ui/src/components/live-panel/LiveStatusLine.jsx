@@ -53,7 +53,7 @@ export const statusParts = ({
     parts.push({ id: 'playbook', text: 'No playbook', label: 'No playbook: choose one', control: true });
   }
   if (updatingBoards > 0) {
-    const text = `${updatingBoards} whiteboard${updatingBoards === 1 ? '' : 's'} updating`;
+    const text = `${updatingBoards} whiteboard${updatingBoards === 1 ? '' : 's'}, assistant on`;
     parts.push({ id: 'whiteboards', text, label: text, live: true, control: true });
   } else if (boards > 0) {
     const text = `${boards} whiteboard${boards === 1 ? '' : 's'}`;

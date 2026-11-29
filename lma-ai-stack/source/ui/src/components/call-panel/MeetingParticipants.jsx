@@ -142,7 +142,7 @@ export const AccountPicker = ({ listed, onPick }) => {
         errorText={error}
         recoveryText="Retry"
         empty={searchableText(value) ? 'No account found' : `Type at least ${MIN_ACCOUNT_SEARCH_CHARS} characters`}
-        enteredTextLabel={(text) => `Search for "${text}"`}
+        hideEnteredTextOption
         placeholder="Name or email address"
         ariaLabel="Find an LMA account to add"
       />

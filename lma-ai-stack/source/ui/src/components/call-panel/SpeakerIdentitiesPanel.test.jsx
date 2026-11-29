@@ -657,6 +657,13 @@ describe("a platform name's voices, shown as one person or several", () => {
     expect(row.contains(document.activeElement)).toBe(true);
   });
 
+  it("opens at the first voice for the header's Name speakers, which names none", () => {
+    renderPanel({ segments: VOICES, focusRequest: { key: null, at: 1 } });
+    const first = document.querySelector('[data-speaker-key]');
+    expect(first.className).toBe('speaker-row-focused');
+    expect(first.contains(document.activeElement)).toBe(true);
+  });
+
   it('offers the toggle disabled to a reader who may not name speakers', () => {
     renderPanel({ segments: VOICES, readOnly: true });
     expect(within(groupOf('ConfRm_1')).getByRole('button', { name: 'Show ConfRm_1 as several people' }).disabled).toBe(

@@ -44,9 +44,24 @@ const INSTRUCTIONS_HINT =
 const TAB_DESCRIPTION =
   'Named panels the assistant keeps up to date during the meeting, and anyone who can change the meeting can ' +
   'edit. Shown in LMA only.';
-const ENDED_HINT =
-  'This meeting has ended, so the assistant no longer updates its whiteboards by itself. While the switch is on, ' +
-  'Update now updates them from the transcript.';
+/** What the tab says under the switch once the meeting has ended, by the switch's position. */
+export const endedHint = (enabled) =>
+  enabled
+    ? 'This meeting has ended, so the assistant no longer updates its whiteboards by itself. ' +
+      'Update now updates them from the transcript.'
+    : 'This meeting has ended, so the assistant no longer updates its whiteboards by itself. ' +
+      'Turn the switch on to update them once from the transcript with Update now.';
+
+/** What the tab says when the meeting has no whiteboard, for what the viewer can do. */
+export const emptyText = ({ canChange, assistantAvailable, enabled, meetingEnded }) => {
+  if (!canChange) return 'No whiteboards yet.';
+  if (!assistantAvailable) return 'No whiteboards yet. Make one with New whiteboard.';
+  if (enabled && !meetingEnded) {
+    return 'No whiteboards yet. The assistant makes one once enough has been said, or make one with New whiteboard.';
+  }
+  if (enabled) return 'No whiteboards yet. Make one with New whiteboard, or use Update now.';
+  return 'No whiteboards yet. Make one with New whiteboard, or turn on the switch above and the assistant makes one.';
+};
 
 const templateOption = (template) => ({
   value: template.name,
@@ -544,7 +559,7 @@ const WhiteboardsTab = ({
       )}
       {canChange && assistantAvailable && meetingEnded && (
         <Box variant="small" color="text-status-inactive">
-          {ENDED_HINT}
+          {endedHint(Boolean(enabled))}
         </Box>
       )}
       {notice && (
@@ -555,9 +570,7 @@ const WhiteboardsTab = ({
       {whiteboards.error && <Alert type="error">{whiteboards.error}</Alert>}
       {items.length === 0 && writable && !whiteboards.loading && (
         <Box color="text-status-inactive" textAlign="center" padding="l">
-          {canChange
-            ? 'No whiteboards yet. Make one, or turn on the assistant and it makes one from the meeting.'
-            : 'No whiteboards yet.'}
+          {emptyText({ canChange, assistantAvailable, enabled: Boolean(enabled), meetingEnded })}
         </Box>
       )}
       {items.length > 1 && (

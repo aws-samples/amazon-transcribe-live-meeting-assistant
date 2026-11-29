@@ -10,7 +10,7 @@ import { BreadcrumbGroup } from '@cloudscape-design/components';
 import { UPLOAD_AUDIO_PATH, DEFAULT_PATH } from '../../routes/constants';
 
 export const uploadAudioBreadcrumbItems = [
-  { text: 'Meeting Analytics', href: `#${DEFAULT_PATH}` },
+  { text: 'Meeting Assistant', href: `#${DEFAULT_PATH}` },
   { text: 'Upload Audio', href: `#${UPLOAD_AUDIO_PATH}` },
 ];
 
