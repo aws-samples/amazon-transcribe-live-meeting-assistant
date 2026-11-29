@@ -5,7 +5,8 @@
 
 The call event processor makes one-time schedules in the follow-up schedule
 group that invoke the live guidance analyzer and the meeting whiteboards
-function (docs/live-guidance.md). The role they run as may be assumed by
+function, and the analyzer makes one for a meeting's next point of its planned
+length (docs/live-guidance.md). The role they run as may be assumed by
 EventBridge Scheduler only for that group's schedules in this account, and may
 invoke only those two functions.
 """
@@ -35,9 +36,21 @@ def test_the_follow_up_role_is_assumed_only_for_the_follow_up_schedule_group() -
 
 
 def test_the_follow_up_role_invokes_only_the_two_follow_up_functions() -> None:
-    role = _resources()["LivePassFollowUpSchedulerRole"]["Properties"]
+    resources = _resources()
+    role = resources["LivePassFollowUpSchedulerRole"]["Properties"]
     assert "ManagedPolicyArns" not in role
-    statements = [s for policy in role["Policies"] for s in policy["PolicyDocument"]["Statement"]]
+    assert "Policies" not in role
+    # Its permission is a policy of its own (the analyzer names the role, so the
+    # role cannot name the analyzer), and the only one attached to the role.
+    attached = [
+        resource["Properties"]
+        for resource in resources.values()
+        if resource.get("Type") in ("AWS::IAM::Policy", "AWS::IAM::RolePolicy")
+        and {"Ref": "LivePassFollowUpSchedulerRole"}
+        in (resource["Properties"].get("Roles") or [resource["Properties"].get("RoleName")])
+    ]
+    assert len(attached) == 1
+    statements = attached[0]["PolicyDocument"]["Statement"]
     assert statements == [
         {
             "Effect": "Allow",

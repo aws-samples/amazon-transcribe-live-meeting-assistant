@@ -1170,6 +1170,10 @@ Resources:
           # Token usage per run, for the meeting cost estimate.
           METERING_TABLE_NAME: !Ref EventSourcingTable
           METERING_EXPIRATION_DAYS: !Ref MeetingRecordExpirationInDays
+          # The one-time schedule for a meeting's next point of its planned
+          # length (60% and 90%), in the live passes' follow-up group.
+          FOLLOW_UP_SCHEDULE_GROUP: !Ref LivePassFollowUpScheduleGroup
+          FOLLOW_UP_SCHEDULER_ROLE_ARN: !GetAtt LivePassFollowUpSchedulerRole.Arn
       Layers:
         - !Ref ConfigurationPythonLayer
       LoggingConfig:
@@ -1296,6 +1300,19 @@ Resources:
                     - lambda:InvokeFunction
                   Resource: !Ref MeetingAssistFunctionArn
                 - !Ref AWS::NoValue
+              # A meeting's next point of its planned length: a one-time
+              # schedule in the live passes' follow-up group, run as its role.
+              - Effect: Allow
+                Action:
+                  - scheduler:CreateSchedule
+                Resource: !Sub "arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${LivePassFollowUpScheduleGroup}/*"
+              - Effect: Allow
+                Action:
+                  - iam:PassRole
+                Resource: !GetAtt LivePassFollowUpSchedulerRole.Arn
+                Condition:
+                  StringEquals:
+                    "iam:PassedToService": !Sub "scheduler.${AWS::URLSuffix}"
 
   # The follow-ups of live guidance and of the whiteboards' runs. The call event
   # processor makes a one-time schedule here, an interval ahead, for the first
@@ -1305,7 +1322,9 @@ Resources:
   # Each is a run like any other for the function's claim on the meeting, so
   # the interval and the runs-per-meeting cap hold. A schedule deletes itself
   # once it has run, and one that fails is not retried: the next segment makes
-  # another.
+  # another. The live guidance analyzer also makes one here for a meeting's next
+  # point of its planned length (Trigger "milestone"), named for the meeting and
+  # the point, so each is made once.
   LivePassFollowUpScheduleGroup:
     Type: AWS::Scheduler::ScheduleGroup
 
@@ -1327,17 +1346,28 @@ Resources:
                 aws:SourceAccount: !Ref AWS::AccountId
                 aws:SourceArn: !GetAtt LivePassFollowUpScheduleGroup.Arn
       PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
-      Policies:
-        - PolicyName: !Sub ${AIStackName}-LivePassFollowUps
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Action:
-                  - lambda:InvokeFunction
-                Resource:
-                  - !GetAtt LiveGuidanceAnalyzerFunction.Arn
-                  - !GetAtt MeetingWhiteboardsFunction.Arn
+
+  # What the follow-ups invoke. A policy of its own rather than one in the role,
+  # because the live guidance analyzer makes schedules run as this role (its
+  # points of a meeting's planned length), so it names the role, and the role
+  # would otherwise name it back.
+  LivePassFollowUpSchedulerInvokePolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      Roles:
+        - !Ref LivePassFollowUpSchedulerRole
+      # A name of its own: updating a stack whose role held an inline policy
+      # named ...-LivePassFollowUps removes that policy while this one is added.
+      PolicyName: !Sub ${AIStackName}-LivePassFollowUpInvoke
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action:
+              - lambda:InvokeFunction
+            Resource:
+              - !GetAtt LiveGuidanceAnalyzerFunction.Arn
+              - !GetAtt MeetingWhiteboardsFunction.Arn
 
   AppSyncLiveGuidanceAnalyzerLambdaRole:
     Type: AWS::IAM::Role
