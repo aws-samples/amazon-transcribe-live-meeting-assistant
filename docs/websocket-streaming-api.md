@@ -447,6 +447,7 @@ Sent to signal the end of the audio streaming session.
 | `callEvent` | `string` | **Yes** | Must be `"END"` |
 | `callId` | `string` (UUID) | **Yes** | Must match the `callId` from the START message |
 | `shouldRecordCall` | `boolean` | No | Override whether the server saves the audio recording to S3. If omitted, uses the server's default configuration. |
+| `samplingRate` | `number` | No | Ignored unless the START had none. The recording is written at the START's `samplingRate`, the rate of the audio the session received; an END naming a different rate is logged and the START's is kept. |
 
 #### 6.1.4 Frames the Server Sends
 

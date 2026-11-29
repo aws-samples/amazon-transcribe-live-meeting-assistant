@@ -16,7 +16,7 @@
  */
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { createWavHeader, msToBytes, ulawToL16 } from './wav';
+import { createWavHeader, DEFAULT_RECORDING_SAMPLE_RATE, msToBytes, recordingSampleRate, ulawToL16 } from './wav';
 
 /** The recorder writes 16-bit stereo, so a frame is 4 bytes. */
 const BYTES_PER_FRAME = 4;
@@ -117,4 +117,37 @@ test('the u-Law sign bit maps to the sign of the sample', () => {
 
 test('an empty buffer decodes to an empty result', () => {
     assert.equal(ulawToL16(new Uint8Array([])).length, 0);
+});
+
+test('the recording rate is the START\'s when the END names none', () => {
+    // Most clients send END as { callEvent, callId }: a header built from the
+    // END alone would declare 0 Hz and 0 bytes/s, which no player opens.
+    assert.equal(recordingSampleRate(16000, undefined), 16000);
+    assert.equal(recordingSampleRate(48000, null), 48000);
+    assert.equal(recordingSampleRate(8000, 0), 8000);
+});
+
+test('the recording rate is the START\'s when the END agrees or disagrees, and a disagreement is reported', () => {
+    const mismatches: Array<[number, number]> = [];
+    const onMismatch = (start: number, end: number) => mismatches.push([start, end]);
+    assert.equal(recordingSampleRate(16000, 16000, onMismatch), 16000);
+    assert.deepEqual(mismatches, []);
+    assert.equal(recordingSampleRate(16000, 8000, onMismatch), 16000);
+    assert.deepEqual(mismatches, [[16000, 8000]]);
+});
+
+test('the END\'s rate is used only when the START had none, and a default when neither has one', () => {
+    assert.equal(recordingSampleRate(undefined, 44100), 44100);
+    assert.equal(recordingSampleRate(0, 8000), 8000);
+    assert.equal(recordingSampleRate(undefined, undefined), DEFAULT_RECORDING_SAMPLE_RATE);
+    assert.equal(recordingSampleRate('16000', -1), DEFAULT_RECORDING_SAMPLE_RATE);
+    assert.equal(recordingSampleRate(Number.NaN, 1.5), DEFAULT_RECORDING_SAMPLE_RATE);
+});
+
+test('a header built for a START at 48 kHz and an END without a rate declares a playable format', () => {
+    const header = createWavHeader(recordingSampleRate(48000, undefined), 9600);
+    assert.equal(header.readUInt32LE(24), 48000, 'sample rate');
+    assert.equal(header.readUInt32LE(28), 48000 * BYTES_PER_FRAME, 'byte rate');
+    assert.equal(header.readUInt16LE(22), 2, 'channels');
+    assert.equal(header.readUInt32LE(40), 9600, 'data size');
 });

@@ -50,7 +50,9 @@ function FakeWorkletNode() {
 const openSocket = () => {
   const target = {
     sent: [],
+    frames: [],
     send(message) {
+      this.frames.push(JSON.parse(message));
       this.sent.push(JSON.parse(message).callEvent);
     },
   };
@@ -114,6 +116,8 @@ describe('EmbedMeetingLoader', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop Meeting' }));
     await screen.findByText('Meeting Ended');
     expect(second.sent).toEqual(['START', 'END']);
+    // The END repeats the START's rate, which the recording's header is written at.
+    expect(second.frames.map((f) => f.samplingRate)).toEqual([48000, 48000]);
     const stopped = sendToParent.mock.calls.map(([m]) => m).find((m) => m.type === 'LMA_MEETING_STOPPED');
     expect(Object.keys(stopped).sort()).toEqual(['callId', 'type']);
   });

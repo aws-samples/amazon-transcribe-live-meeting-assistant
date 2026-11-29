@@ -99,7 +99,8 @@ def _mint_tokens(region: str, pool_id: str, client_id: str, username: str, passw
 
 
 async def _stream_wav(ws_url: str, tokens: dict, call_id: str, wav_path: Path,
-                      agent_id: str, max_seconds: float = 35.0) -> str:
+                      agent_id: str, max_seconds: float = 35.0,
+                      start_fields: dict | None = None) -> str:
     """Stream a real WAV over the websocket at ~real-time pace. Returns final state."""
     import websockets
 
@@ -129,6 +130,7 @@ async def _stream_wav(ws_url: str, tokens: dict, call_id: str, wav_path: Path,
             "remoteSpeakerName": "WS Probe",
             "localSpeakerName": agent_id,
             "samplingRate": rate,
+            **(start_fields or {}),
         }))
 
         deadline = time.monotonic() + max_seconds
@@ -145,6 +147,8 @@ async def _stream_wav(ws_url: str, tokens: dict, call_id: str, wav_path: Path,
             await asyncio.sleep(chunk_ms / 2000.0)
 
         state = ws.state.name
+        # END carries no samplingRate, as the synthetic meeting kit's does: the
+        # recording's header must come from the START (test_recording_header.py).
         await ws.send(json.dumps({"callEvent": "END", "callId": call_id}))
         # brief grace so the END is flushed before we close
         await asyncio.sleep(1.0)
@@ -167,7 +171,9 @@ def _meeting_exists(ddb, table: str, call_id: str) -> bool:
 
 
 def run_probe(stack_name: str, region: str | None = None,
-              wav_path: str | None = None, verify_transcription: bool = True) -> dict:
+              wav_path: str | None = None, verify_transcription: bool = True,
+              stream_seconds: float | None = None, start_fields: dict | None = None,
+              call_id_prefix: str = "ws-probe") -> dict:
     session = boto3.Session(region_name=region)
     region = session.region_name
     cfn = session.client("cloudformation")
@@ -193,9 +199,10 @@ def run_probe(stack_name: str, region: str | None = None,
         raise FileNotFoundError(f"WAV fixture not found: {wav}")
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
-    call_id = f"ws-probe-{stamp}"
+    call_id = f"{call_id_prefix}-{stamp}"
     state = asyncio.run(_stream_wav(ws_ep, tokens, call_id, wav, username,
-                                    max_seconds=_STREAM_SECONDS))
+                                    max_seconds=stream_seconds or _STREAM_SECONDS,
+                                    start_fields=start_fields))
 
     result = {
         "call_id": call_id, "ws_endpoint": ws_ep, "wav": str(wav),
