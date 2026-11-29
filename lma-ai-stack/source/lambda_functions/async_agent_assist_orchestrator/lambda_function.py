@@ -5,6 +5,7 @@
 
 import json
 import re
+import time
 import uuid
 from datetime import datetime
 from os import getenv
@@ -16,6 +17,7 @@ import boto3
 from aws_lambda_powertools import Logger
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from botocore.config import Config as BotoCoreConfig
+from botocore.exceptions import ClientError, ConnectTimeoutError, EndpointConnectionError
 from eventprocessor_utils import get_transcription_ttl
 
 # pylint: enable=import-error
@@ -35,16 +37,17 @@ CLIENT_CONFIG = BotoCoreConfig(
     retries={"mode": "adaptive", "max_attempts": 3},
 )
 
-LAMBDA_CLIENT: LambdaClient = BOTO3_SESSION.client(
-    "lambda",
-    config=CLIENT_CONFIG,
-)
 #: The meeting assistant's timeout is 300 seconds. Its invocation is waited for
-#: that long and not retried: a retry after a slow answer would answer twice.
+#: that long, and retried only when it did not reach the assistant
+#: (invoke_agent_assist): a retry after a slow answer would answer twice.
 AGENT_ASSIST_CLIENT: LambdaClient = BOTO3_SESSION.client(
     "lambda",
     config=BotoCoreConfig(read_timeout=310, connect_timeout=5, retries={"total_max_attempts": 1}),
 )
+#: Invocations of the meeting assistant that did not reach it: throttled, or no
+#: connection made. Retried, as the client's own retries would.
+NOT_REACHED_CODES = {"TooManyRequestsException", "EC2ThrottledException"}
+AGENT_ASSIST_ATTEMPTS = 3
 KINESIS_CLIENT: KinesisClient = BOTO3_SESSION.client("kinesis")
 DYNAMODB_CLIENT = BOTO3_SESSION.client("dynamodb", config=CLIENT_CONFIG)
 
@@ -282,7 +285,7 @@ def publish_lambda_agent_assist_transcript_segment(
             transcript_segment or {**transcript_segment_args, "Transcript": NO_ANSWER_TEXT}
         )
 
-    # Return the transcript segment for synchronous callers
+    # The answer, for the handler's result
     return transcript_segment
 
 
@@ -342,11 +345,7 @@ def get_lambda_agent_assist_transcript(
     # asynchronous invocation that fails: an invocation that failed here would
     # ask the meeting assistant again. One that cannot be answered gives none.
     try:
-        lambda_response = AGENT_ASSIST_CLIENT.invoke(
-            FunctionName=LAMBDA_AGENT_ASSIST_FUNCTION_ARN,
-            InvocationType="RequestResponse",
-            Payload=json.dumps(payload),
-        )
+        lambda_response = invoke_agent_assist(payload)
     except Exception as error:  # pylint: disable=broad-except
         LOGGER.error("The meeting assistant gave no answer for %s: %s", call_id, error)
         return {}
@@ -359,6 +358,39 @@ def get_lambda_agent_assist_transcript(
         transcript_segment = {**transcript_segment_args, "Transcript": transcript}
 
     return transcript_segment
+
+
+def _not_reached(error: Exception) -> bool:
+    """Whether an invocation failed before the meeting assistant could run."""
+    if isinstance(error, (EndpointConnectionError, ConnectTimeoutError)):
+        return True
+    code = (
+        getattr(error, "response", {}).get("Error", {}).get("Code")
+        if isinstance(error, ClientError)
+        else None
+    )
+    return code in NOT_REACHED_CODES
+
+
+def invoke_agent_assist(payload: Dict[str, Any], sleep: Any = time.sleep) -> Any:
+    """Invoke the meeting assistant, retrying only an invocation that did not reach it.
+
+    A read timeout is not retried: the assistant may be answering still, and a
+    retry would answer twice.
+    """
+    for attempt in range(1, AGENT_ASSIST_ATTEMPTS + 1):
+        try:
+            return AGENT_ASSIST_CLIENT.invoke(
+                FunctionName=LAMBDA_AGENT_ASSIST_FUNCTION_ARN,
+                InvocationType="RequestResponse",
+                Payload=json.dumps(payload),
+            )
+        except Exception as error:  # pylint: disable=broad-except
+            if attempt == AGENT_ASSIST_ATTEMPTS or not _not_reached(error):
+                raise
+            LOGGER.warning("The meeting assistant was not reached (%s); trying again", error)
+            sleep(2 ** (attempt - 1))
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
 def process_lambda_response(lambda_response):
@@ -387,7 +419,7 @@ def handler(event, context: LambdaContext):
     if IS_LAMBDA_AGENT_ASSIST_ENABLED:
         LOGGER.info("Invoking Lambda agent assist")
         transcript_segment = publish_lambda_agent_assist_transcript_segment(data)
-        # Return the response for synchronous callers (like chat interface)
+        # The answer, for a caller that waits for it
         if transcript_segment and transcript_segment.get("Transcript"):
             return {"message": transcript_segment.get("Transcript")}
     else:

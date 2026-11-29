@@ -325,3 +325,43 @@ def test_an_assistant_that_does_not_answer_fails_no_invocation(written, monkeypa
 def test_the_no_answer_text_is_the_one_the_mcp_tool_reports_as_failed():
     tool = Path(__file__).resolve().parents[1] / "mcp_analytics" / "tools" / "ask_assistant.py"
     assert f'NO_ANSWER_TEXT = "{orchestrator.NO_ANSWER_TEXT}"' in tool.read_text(encoding="utf-8")
+
+
+class _Flaky:
+    """The meeting assistant's Lambda: raises each of ``errors`` in turn, then answers."""
+
+    def __init__(self, errors):
+        self.errors = list(errors)
+        self.calls = 0
+
+    def invoke(self, **_kwargs):
+        self.calls += 1
+        if self.errors:
+            raise self.errors.pop(0)
+        return {"Payload": io.BytesIO(json.dumps({"message": "Friday."}).encode())}
+
+
+def test_an_invocation_that_did_not_reach_the_assistant_is_retried(monkeypatch):
+    from botocore.exceptions import ClientError, EndpointConnectionError  # noqa: PLC0415
+
+    throttled = ClientError({"Error": {"Code": "TooManyRequestsException"}}, "Invoke")
+    flaky = _Flaky([throttled, EndpointConnectionError(endpoint_url="https://lambda")])
+    monkeypatch.setattr(orchestrator, "AGENT_ASSIST_CLIENT", flaky)
+    waits = []
+    response = orchestrator.invoke_agent_assist({}, sleep=waits.append)
+    assert flaky.calls == 3 and waits == [1, 2]
+    assert orchestrator.process_lambda_response(response) == "Friday."
+
+
+def test_an_invocation_that_may_have_reached_the_assistant_is_not_retried(monkeypatch):
+    from botocore.exceptions import ClientError, ReadTimeoutError  # noqa: PLC0415
+
+    for error in (
+        ReadTimeoutError(endpoint_url="https://lambda"),
+        ClientError({"Error": {"Code": "ServiceException"}}, "Invoke"),
+    ):
+        flaky = _Flaky([error])
+        monkeypatch.setattr(orchestrator, "AGENT_ASSIST_CLIENT", flaky)
+        with pytest.raises(type(error)):
+            orchestrator.invoke_agent_assist({}, sleep=lambda _s: None)
+        assert flaky.calls == 1

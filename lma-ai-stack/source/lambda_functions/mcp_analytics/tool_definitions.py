@@ -682,7 +682,8 @@ MEETING_TOOLS: List[Dict[str, Any]] = [
             "Get the meeting assistant's answer to a question ask_meeting_assistant "
             "returned as pending. Returns `status` answered with the `answer`, pending "
             "while it is still being written (ask again in a few seconds), or failed when "
-            "no answer came; an answer takes at most about six minutes."
+            "the assistant could not answer or no answer has come. An answer takes at most "
+            "about six minutes, and one that arrives late is still returned afterwards."
         ),
         "inputSchema": {
             "type": "object",
