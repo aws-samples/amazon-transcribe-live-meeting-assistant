@@ -34,6 +34,7 @@ import time
 from urllib.parse import unquote, urlparse
 
 import pytest
+from botocore.config import Config
 
 import cognito_test_user
 
@@ -78,7 +79,9 @@ def recording(client):
         call_id_prefix="wav-header-probe",
     )
     call_id = result["call_id"]
-    s3 = stack.session.client("s3")
+    # Signature Version 4: the recordings bucket is encrypted with a KMS key, and
+    # S3 refuses a presigned link to such an object that is signed otherwise.
+    s3 = stack.session.client("s3", config=Config(signature_version="s3v4"))
     location = None
     try:
         meeting = wait_for(
