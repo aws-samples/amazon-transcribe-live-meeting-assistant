@@ -47,6 +47,8 @@ from ws_stream_probe import _mint_tokens
 
 BEFORE_TITLE = "Ask who owns the release notes"
 LIVE_TITLE = "Possibly inaccurate: the support window"
+#: What the sources say, which heads a fact check's card (guidance-feed.js factCheckHeadline).
+LIVE_HEADLINE = "The support window is 12 months, not 6."
 MEETING_TITLE = "Asked to be added to the participant list"
 PAGE_WAIT_MS = 60000
 APPLY = (
@@ -96,7 +98,7 @@ def _wide(pw, app_url, username, password, call_id, publish_live) -> dict[str, A
         # Time for the page's subscription to be acknowledged, then a live arrival.
         page.wait_for_timeout(5000)
         publish_live()
-        live_card = page.locator("[data-testid='live-guidance-card']", has_text=LIVE_TITLE).first
+        live_card = page.locator("[data-testid='live-guidance-card']", has_text=LIVE_HEADLINE).first
         live_card.wait_for(timeout=PAGE_WAIT_MS)
         seen["cards_after"] = _titles(page)
         seen["live_card_new"] = "live-card-new" in (live_card.get_attribute("class") or "")
@@ -108,7 +110,7 @@ def _wide(pw, app_url, username, password, call_id, publish_live) -> dict[str, A
         drawer.wait_for(state="visible", timeout=PAGE_WAIT_MS)
         drawer_text = drawer.inner_text()
         seen["drawer_has_meeting_notice"] = MEETING_TITLE in drawer_text
-        seen["drawer_has_guidance"] = BEFORE_TITLE in drawer_text or LIVE_TITLE in drawer_text
+        seen["drawer_has_guidance"] = BEFORE_TITLE in drawer_text or LIVE_HEADLINE in drawer_text
         page.get_by_role("button", name="Close notifications").first.click()
         page.wait_for_timeout(1000)
         _open_panel(page)
@@ -222,7 +224,7 @@ def run_probe(stack_name: str, region: str | None = None) -> dict:
                         category="guidance",
                         type="fact_check",
                         title=LIVE_TITLE,
-                        body="**What the sources say:** the support window is 12 months, not 6.",
+                        body=f"**What the sources say:** {LIVE_HEADLINE}",
                         severity="warning",
                         dedup_key="fact_check:claim:support-window",
                     ),

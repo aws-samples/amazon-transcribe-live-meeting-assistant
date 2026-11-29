@@ -25,7 +25,7 @@ import os
 
 import cognito_test_user
 import pytest
-from live_panel_probe import BEFORE_TITLE, LIVE_TITLE, MEETING_TITLE
+from live_panel_probe import BEFORE_TITLE, LIVE_HEADLINE, MEETING_TITLE
 
 ENABLED = os.environ.get("LMA_TEST_LIVE_PANEL", "") not in ("", "0", "false")
 
@@ -77,7 +77,8 @@ def test_guidance_is_in_the_panel_and_other_notifications_are_in_the_drawer(obse
 def test_guidance_that_arrives_while_the_page_is_open_comes_first_marked_new(observed) -> None:
     wide = observed["wide"]
     # A warning from the last ten minutes is shown first.
-    assert wide["cards_after"][0] == LIVE_TITLE, wide["cards_after"]
+    # A fact check is headed by what its sources say.
+    assert wide["cards_after"][0] == LIVE_HEADLINE, wide["cards_after"]
     assert wide["live_card_new"] is True, wide
     assert wide["drawer_opened_by_itself"] is False, wide
 
