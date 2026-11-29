@@ -783,7 +783,7 @@ def test_once_the_deployments_runs_for_the_day_are_used_the_run_asks_for_no_more
 
 def test_the_day_counter_is_one_row_per_utc_day():
     first = index.daily_research_key(1_800_000_000)
-    assert first["PK"]["S"] == index.DAILY_RESEARCH_PK == "gd#research-runs"
+    assert first["PK"]["S"] == index.DAILY_RESEARCH_PK == "gdc#research-runs"
     assert first["SK"]["S"] == "day#2027-01-15"
     assert index.daily_research_key(1_800_000_000 + 86400)["SK"]["S"] == "day#2027-01-16"
 

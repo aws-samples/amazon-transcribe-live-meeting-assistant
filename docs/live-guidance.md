@@ -493,7 +493,7 @@ model call of a research run may produce at most 4,096 output tokens, reasoning
 included (a report of five findings is under 1,500). And **research runs per
 day at most** (500 by default) caps the runs of every meeting together in one
 UTC day: at the figure above, about $0.50 a day on Claude Haiku 5.5. The count
-is one row in the meetings table, partition key `gd#research-runs` and sort
+is one row in the meetings table, partition key `gdc#research-runs` and sort
 key `day#<YYYY-MM-DD>`, whose `RunCount` is the day's runs so far; it expires
 three days after its day starts. When the cap is reached, the analyzer logs
 `the deployment's N research runs for today are used`, and each meeting's

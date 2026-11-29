@@ -1234,7 +1234,9 @@ Resources:
                       - "trs#*"
                       - "nt#*"
                       - "gd#*"
-              # The run lease and what a run leaves, only under gd#.
+                      - "gdc#*"
+              # The run lease and what a run leaves, under gd#; the deployment's
+              # research runs per day, under gdc#.
               - Effect: Allow
                 Action:
                   - dynamodb:UpdateItem
@@ -1243,6 +1245,7 @@ Resources:
                   ForAllValues:StringLike:
                     "dynamodb:LeadingKeys":
                       - "gd#*"
+                      - "gdc#*"
               # Metering records for the meeting cost estimate, only under mtr#.
               - Effect: Allow
                 Action:

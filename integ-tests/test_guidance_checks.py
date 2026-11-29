@@ -96,7 +96,7 @@ def _day_counter(deployment) -> dict:
     day = time.strftime("%Y-%m-%d", time.gmtime())
     item = deployment.ddb.get_item(
         TableName=deployment.table,
-        Key={"PK": {"S": "gd#research-runs"}, "SK": {"S": f"day#{day}"}},
+        Key={"PK": {"S": "gdc#research-runs"}, "SK": {"S": f"day#{day}"}},
         ConsistentRead=True,
     ).get("Item") or {}
     return {

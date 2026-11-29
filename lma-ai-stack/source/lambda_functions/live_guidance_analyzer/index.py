@@ -1039,9 +1039,10 @@ def drain(  # pylint: disable=too-many-arguments
     return {**totals, "deferred": left}
 
 
-#: The deployment's count of research runs, one row per UTC day, under the gd#
-#: prefix the analyzer writes. Its RunCount is the day's runs so far.
-DAILY_RESEARCH_PK = "gd#research-runs"
+#: The deployment's count of research runs, one row per UTC day, under a gdc#
+#: prefix of its own, which no meeting's gd#<CallId> partition can be. Its
+#: RunCount is the day's runs so far.
+DAILY_RESEARCH_PK = "gdc#research-runs"
 #: How long a day's counter row is kept after the day starts.
 DAILY_RESEARCH_KEEP_SECONDS = 3 * 86400
 
