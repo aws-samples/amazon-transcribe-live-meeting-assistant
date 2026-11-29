@@ -1706,7 +1706,9 @@ live).
 also removes the names the person's account goes by in meetings, with their
 search entries (only those kept for the deleted account, for a deletion), and
 their requests to be added to meetings' participant lists; the audit entry
-records `NamesRemoved` and `RequestsRemoved`. **Delete all for this person**
+records `NamesRemoved` and `RequestsRemoved`. For an address with more than
+1,000 records they go with the deletion that removes the last of them (the
+last **Delete the next ones**). **Delete all for this person**
 also removes a request kept on a Virtual Participant's row; after a user
 deletion, one kept there goes with the row when it expires. On a stack deployed
 from `develop` before this, a request made then has no pointer under the

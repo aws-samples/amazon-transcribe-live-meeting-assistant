@@ -728,7 +728,10 @@ def _erase_advance_consents(email, sub, erased_by):
         ) from exc
     logger.info("Erased %d consent records of a deleted user", deleted)
     if answer.get("MoreRemain"):
-        # Those left are at least withdrawn, as a deletion without erasure leaves them.
+        # The names go with the account now; the erasure removes them only with
+        # its last round. Those left are at least withdrawn, as a deletion
+        # without erasure leaves them.
+        _delete_account_names(email, sub)
         withdrawn = _withdraw_advance_consents(email, sub)
         left = "they are withdrawn" if withdrawn else "they could not be withdrawn"
         raise ValidationError(

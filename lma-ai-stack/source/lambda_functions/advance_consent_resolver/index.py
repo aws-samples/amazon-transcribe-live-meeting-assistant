@@ -1138,9 +1138,12 @@ def ask_to_be_added_to_meeting(caller: Mapping[str, Any], data: Mapping[str, Any
     try:
         # Kept under the person's address too, so erasing what is kept for them finds it.
         _table().put_item(Item=pointer)
-    except (ClientError, BotoCoreError):
+    except (ClientError, BotoCoreError) as error:
+        LOGGER.warning("a request to be added could not be kept; it can be made again")
         _table().delete_item(Key={"PK": key, "SK": email})
-        raise
+        raise BadRequest(
+            "your request could not be passed on; try again in a few minutes"
+        ) from error
     if not _reserve_ask(caller["username"], now):
         _forget_request_rows(key, email, pointer)
         raise BadRequest(f"you can ask to be added at most {ASKS_PER_DAY} times a day")

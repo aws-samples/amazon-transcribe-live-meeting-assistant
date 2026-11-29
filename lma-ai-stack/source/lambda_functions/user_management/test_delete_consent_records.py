@@ -195,7 +195,7 @@ def test_the_erasure_removes_a_deleted_users_names_so_its_audit_entry_counts_the
         assert erased["subject"] == f"sub-{USER}"
 
 
-@pytest.mark.parametrize("outcome", ["fails", "incomplete"])
+@pytest.mark.parametrize("outcome", ["fails", "incomplete", "more remain"])
 def test_a_deleted_users_names_go_when_the_erasure_does_not_remove_them(
     calls, monkeypatch, outcome
 ) -> None:
@@ -207,11 +207,17 @@ def test_a_deleted_users_names_go_when_the_erasure_does_not_remove_them(
             raise ClientError(
                 {"Error": {"Code": "ThrottlingException", "Message": "slow"}}, "Query"
             )
+        if outcome == "more remain":
+            return {"Deleted": 1, "Withdrawn": 0, "MoreRemain": True, "AuditId": "a"}
         return {"Deleted": 1, "Withdrawn": 0, "NamesAndRequestsIncomplete": True, "AuditId": "a"}
 
     monkeypatch.setattr(administration, "erase", erase)
     if outcome == "fails":
         with pytest.raises(Exception, match="could not all be erased"):
+            delete(deleteConsentRecords=True)
+    elif outcome == "more remain":
+        monkeypatch.setattr(index, "MAX_ERASURE_ROUNDS", 1)
+        with pytest.raises(Exception, match="more remain"):
             delete(deleteConsentRecords=True)
     else:
         assert delete(deleteConsentRecords=True)["consentRecordsDeleted"] == 1

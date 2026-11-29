@@ -3502,7 +3502,8 @@ input SetUserAccountNamesInput {
 	# an error asks to read them again); nothing is changed.
 	confirmOnly: Boolean
 	# The user pool name the Admin saw (null for none): with no displayName, the
-	# names are refused when it is no longer the account's.
+	# names are refused when it is no longer the account's. A client should send
+	# it; without it, the user pool name the account has when saved is confirmed.
 	accountName: String
 }
 
