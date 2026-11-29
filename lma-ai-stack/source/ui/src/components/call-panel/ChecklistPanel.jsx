@@ -265,11 +265,15 @@ const ChecklistPanel = ({
   const items = Array.isArray(item.checklist) ? item.checklist.filter(Boolean) : [];
   const canEdit = Boolean(onSaveList && onUpdateItem) && !readOnly;
   const [expandedChoice, setExpandedChoice] = useState(null);
-  useEffect(() => setExpandedChoice(null), [item.callId]);
+  const lastControlled = useRef(null);
+  useEffect(() => {
+    setExpandedChoice(null);
+    // Another meeting does not inherit the page's choice for this one.
+    lastControlled.current = null;
+  }, [item.callId]);
   const controlled = typeof expandedProp === 'boolean';
   // Given back to the panel (the meeting ended while it was shown), it keeps the
   // page's last choice rather than falling back to its default.
-  const lastControlled = useRef(null);
   useEffect(() => {
     if (controlled) lastControlled.current = expandedProp;
     else if (lastControlled.current !== null) {

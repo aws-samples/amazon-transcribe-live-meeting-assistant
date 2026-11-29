@@ -105,13 +105,15 @@ const AgendaPanel = ({
 }) => {
   // The viewer's own choice of open or closed; null until they make one.
   const [expandedChoice, setExpandedChoice] = useState(null);
+  const lastControlled = useRef(null);
   useEffect(() => {
     setExpandedChoice(null);
+    // Another meeting does not inherit the page's choice for this one.
+    lastControlled.current = null;
   }, [item.callId]);
   const controlled = typeof expandedProp === 'boolean';
   // Given back to the panel (the meeting ended while it was shown), it keeps the
   // page's last choice rather than falling back to its default.
-  const lastControlled = useRef(null);
   useEffect(() => {
     if (controlled) lastControlled.current = expandedProp;
     else if (lastControlled.current !== null) {

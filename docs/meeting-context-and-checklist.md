@@ -122,7 +122,7 @@ removes it.
   the **Transcript** tab. While the meeting is live that section is folded, with
   the agenda, into one line (*Checklist · 1 of 3 covered · Next: Every story has
   an owner*, the next being the first open or partly covered **must** item, else
-  the first open one), which opens it in full with a click; whether you keep it
+  the first open or partly covered one), which opens it in full with a click; whether you keep it
   open is remembered for you in this browser.
   Each item shows its status, its priority and kind, its text, who set it and
   when (marked when the status came from the assistant), its note, and its

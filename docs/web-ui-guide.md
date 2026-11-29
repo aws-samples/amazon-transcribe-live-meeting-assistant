@@ -285,7 +285,7 @@ The tab a meeting opens on. Real-time transcription displayed with:
   1. Sprint goal*, or *2 of 4 covered · Next: Risks* once the summary's coverage
   pairs a line with each item; *Checklist · 1 of 3 covered · Next: Every story
   has an owner*, the next being the first open or partly covered **must** item,
-  else the first open one). Clicking a part opens it in full in its place, with
+  else the first open or partly covered one). Clicking a part opens it in full in its place, with
   its **Edit** controls, and folding the full section puts the part back. Which
   of the two you keep open is remembered for you in this browser. A live meeting
   without an agenda or checklist shows its part, with **Add an agenda** or **Add
