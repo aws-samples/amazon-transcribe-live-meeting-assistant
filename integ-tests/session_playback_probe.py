@@ -37,6 +37,7 @@ from typing import Any, Callable, Dict, Optional
 import boto3
 from boto3.dynamodb.types import TypeDeserializer
 
+import meeting_cleanup
 from kds_pipeline_probe import _stack_resources, _stream_name
 
 OWNER = "integ-test@lma.aws"
@@ -51,6 +52,7 @@ class SessionPlaybackProbe:
     table: str
     bucket: str
     call_id: str
+    stack_name: str = ""
 
     @classmethod
     def for_stack(cls, stack_name: str, region: Optional[str] = None) -> "SessionPlaybackProbe":
@@ -73,12 +75,15 @@ class SessionPlaybackProbe:
             "bucket",
         )
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
+        call_id = f"integ-test-sessions-{stamp}"
+        meeting_cleanup.track(call_id)
         return cls(
             session=session,
             stream=_stream_name(cfn, stack_name),
             table=ai["EventSourcingTable"],
             bucket=bucket,
-            call_id=f"integ-test-sessions-{stamp}",
+            call_id=call_id,
+            stack_name=stack_name,
         )
 
     def link(self, session_number: int) -> str:
@@ -151,17 +156,8 @@ class SessionPlaybackProbe:
         return {name: deserializer.deserialize(value) for name, value in item.items()}
 
     def cleanup(self) -> None:
-        """Delete the synthetic meeting's items (every item under PK = c#<callId>)."""
-        ddb = self.session.client("dynamodb")
-        pk = {"S": f"c#{self.call_id}"}
-        for page in ddb.get_paginator("query").paginate(
-            TableName=self.table,
-            KeyConditionExpression="PK = :pk",
-            ExpressionAttributeValues={":pk": pk},
-            ProjectionExpression="PK, SK",
-        ):
-            for item in page.get("Items", []):
-                ddb.delete_item(TableName=self.table, Key={"PK": item["PK"], "SK": item["SK"]})
+        """Delete the synthetic meeting as the product does, with its list row and recordings."""
+        meeting_cleanup.delete_meeting(self.stack_name, self.call_id, session=self.session)
 
 
 def wait_for(read: Callable[[], Any], ready: Callable[[Any], bool], timeout_s: float) -> Any:

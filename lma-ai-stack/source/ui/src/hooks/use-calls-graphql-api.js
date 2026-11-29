@@ -75,6 +75,19 @@ export const isRequestTimeout = (error) =>
   (error?.errors || []).some((e) => /timeout/i.test(e?.errorType || '') || /timed out/i.test(e?.message || ''));
 
 /**
+ * The meetings of a listCallsDateRange page, each with the list row's key as
+ * ListPK/ListSK (the delete and share payloads name it).
+ *
+ * An entry with no Status has no meeting record behind it: createCall stores
+ * Status on the record, never on the list row, and the resolver overlays the
+ * record onto the row. Such an entry cannot be opened, so it is not listed. The
+ * resolver already leaves these out; this keeps the list right against one that
+ * does not.
+ */
+export const listedMeetings = (page) =>
+  (page || []).filter((c) => c?.CallId && c.Status).map((c) => ({ ...c, ListPK: c.PK, ListSK: c.SK }));
+
+/**
  * A meeting as it reads after an update: the update's fields, with the ones only
  * getCall selects (and the list keys) kept from what the page already holds when
  * the update leaves them out.
@@ -568,8 +581,9 @@ const useCallsGraphQlApi = ({ initialDateRange } = {}) => {
           logger.debug('date range changed during pagination — aborting');
           return;
         }
-        page.forEach((c) => collected.push({ ...c, ListPK: c.PK, ListSK: c.SK }));
-        setCallsDeduped(page.map((c) => ({ ...c, ListPK: c.PK, ListSK: c.SK })));
+        const listed = listedMeetings(page);
+        collected.push(...listed);
+        setCallsDeduped(listed);
         nextToken = response?.data?.listCallsDateRange?.nextToken || null;
         pages += 1;
       } while (nextToken && pages < MAX_PAGES_PER_LOAD);

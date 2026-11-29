@@ -59,6 +59,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
+import meeting_cleanup
 import pytest
 import role_access_probe as probe
 from live_meeting import read_meeting, wait_for
@@ -211,6 +212,7 @@ def meeting(deployment, users, new_address, stamp):
     ddb = session.client("dynamodb")
     table = deployment.ai_resources["EventSourcingTable"]
     call_id = f"integ-test-participants-{stamp}"
+    meeting_cleanup.track(call_id)
     created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     owner = users["User"].username
     record = {
@@ -238,25 +240,10 @@ def meeting(deployment, users, new_address, stamp):
         assert found, f"the START for {call_id} did not create a meeting within {MEETING_RECORD_TIMEOUT_S:.0f}s"
         yield call_id, found
     finally:
-        _delete_meeting(ddb, table, call_id, created_at)
+        meeting_cleanup.delete_meeting(
+            deployment.stack_name, call_id, session=session, created_at=created_at
+        )
         _delete_daily_counts(ddb, table, owner)
-
-
-def _delete_meeting(ddb, table: str, call_id: str, created_at: str) -> None:
-    """The meeting's c# items and the list row createCall writes beside it."""
-    pk = {"S": f"c#{call_id}"}
-    for item in ddb.query(
-        TableName=table, KeyConditionExpression="PK = :pk", ExpressionAttributeValues={":pk": pk}
-    ).get("Items", []):
-        ddb.delete_item(TableName=table, Key={"PK": item["PK"], "SK": item["SK"]})
-    shard = f"{int(created_at[11:13]) // 4:02d}"
-    ddb.delete_item(
-        TableName=table,
-        Key={
-            "PK": {"S": f"cls#{created_at[:10]}#s#{shard}"},
-            "SK": {"S": f"ts#{created_at}#id#{call_id}"},
-        },
-    )
 
 
 def _delete_daily_counts(ddb, table: str, username: str) -> None:

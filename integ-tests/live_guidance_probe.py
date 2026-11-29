@@ -37,6 +37,7 @@ from typing import Any
 
 import boto3
 import cognito_test_user
+import meeting_cleanup
 from boto3.dynamodb.types import TypeDeserializer
 from mcp_api_key_probe import ProbeError, _graphql, _graphql_url
 from mcp_meeting_tools_probe import _claims
@@ -67,6 +68,7 @@ def _plain(item: dict) -> dict:
 
 class Deployment:
     def __init__(self, stack_name: str, region: str | None):
+        self.stack_name = stack_name
         self.session = boto3.Session(region_name=region)
         cfn = self.session.client("cloudformation")
         self.outputs = _outputs(cfn, stack_name)
@@ -90,8 +92,8 @@ class Meeting:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
         kind = "guided" if guided else "control"
         self.call_id = f"integ-test-guidance-{kind}-{stamp}-{uuid.uuid4().hex[:8]}"
+        meeting_cleanup.track(self.call_id)
         self.recorded = json.loads(FIXTURE.read_text(encoding="utf-8"))
-        self.list_key: dict | None = None
 
     def _put(self, record: dict) -> None:
         self.d.kinesis.put_record(
@@ -141,11 +143,6 @@ class Meeting:
         while time.monotonic() < deadline:
             row = self.meeting()
             if row:
-                created = row["CreatedAt"]
-                self.list_key = {
-                    "PK": {"S": f"cls#{created[:10]}#s#{int(created[11:13]) // 4:02d}"},
-                    "SK": {"S": f"ts#{created}#id#{self.call_id}"},
-                }
                 return True
             time.sleep(3)
         return False
@@ -214,11 +211,8 @@ class Meeting:
         return sorted({_plain(r).get("Context") for r in self.partition(f"mtr#{self.call_id}")} - {None})
 
     def cleanup(self) -> None:
-        for prefix in ("c#", "trs#", "nt#", "gd#", "mtr#"):
-            for item in self.partition(f"{prefix}{self.call_id}"):
-                self.d.ddb.delete_item(TableName=self.d.table, Key={"PK": item["PK"], "SK": item["SK"]})
-        if self.list_key:
-            self.d.ddb.delete_item(TableName=self.d.table, Key=self.list_key)
+        """Delete the meeting as the product does: every part of it, its list row too."""
+        meeting_cleanup.delete_meeting(self.d.stack_name, self.call_id, session=self.d.session)
 
 
 def _summarise(meeting: Meeting) -> dict[str, Any]:

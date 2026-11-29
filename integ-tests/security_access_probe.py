@@ -44,6 +44,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+import meeting_cleanup
 import role_access_probe as rbac
 
 SUITE_AUTH = "AppSync authentication"
@@ -432,6 +433,7 @@ class Meeting:
     def create(self) -> None:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
         self.call_id = f"integ-sectest-{stamp}-{uuid.uuid4().hex[:8]}"
+        meeting_cleanup.track(self.call_id)
         self.deployment.session.client("kinesis").put_record(
             StreamName=self.deployment.outputs["CallDataStreamName"],
             PartitionKey=self.call_id,
@@ -509,32 +511,15 @@ class Meeting:
         return json.dumps((self.row() or {}).get("Labels"), sort_keys=True)
 
     def cleanup(self) -> None:
-        """Remove whatever is left of the meeting by its CallId: rows, list entry and objects."""
+        """Remove whatever is left of the meeting, as the product deletes one, and its objects."""
         if not self.call_id:
             return
-        ddb = self.deployment.session.client("dynamodb")
-        for pk in (f"c#{self.call_id}", f"trs#{self.call_id}", f"kf#{self.call_id}", f"nt#{self.call_id}"):
-            start = None
-            while True:
-                kwargs = {
-                    "TableName": self.table,
-                    "KeyConditionExpression": "PK = :pk",
-                    "ExpressionAttributeValues": {":pk": {"S": pk}},
-                    "ProjectionExpression": "PK, SK",
-                }
-                if start:
-                    kwargs["ExclusiveStartKey"] = start
-                page = ddb.query(**kwargs)
-                for item in page.get("Items", []):
-                    ddb.delete_item(TableName=self.table, Key={"PK": item["PK"], "SK": item["SK"]})
-                start = page.get("LastEvaluatedKey")
-                if not start:
-                    break
-        if self.list_keys:
-            ddb.delete_item(
-                TableName=self.table,
-                Key={"PK": {"S": self.list_keys["ListPK"]}, "SK": {"S": self.list_keys["ListSK"]}},
-            )
+        meeting_cleanup.delete_meeting(
+            self.deployment.stack_name,
+            self.call_id,
+            session=self.deployment.session,
+            created_at=self.created_at or None,
+        )
         s3 = self.deployment.session.client("s3")
         for prefix in recording_probe_keys(self.call_id).values():
             s3.delete_object(Bucket=self.bucket, Key=prefix)

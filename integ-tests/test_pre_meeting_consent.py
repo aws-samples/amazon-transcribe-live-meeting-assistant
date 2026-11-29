@@ -71,6 +71,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import meeting_cleanup
 import pytest
 import role_access_probe as probe
 from live_meeting import read_meeting, wait_for
@@ -182,6 +183,7 @@ def meeting(deployment, users, stamp):
     ddb = session.client("dynamodb")
     table = deployment.ai_resources["EventSourcingTable"]
     call_id = f"integ-test-pre-meeting-consent-{stamp}"
+    meeting_cleanup.track(call_id)
     created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     owner = users["owner"].username
     session.client("kinesis").put_record(
@@ -227,7 +229,7 @@ def meeting(deployment, users, stamp):
         )
         yield call_id
     finally:
-        _delete_everything(ddb, table, call_id, created_at, users)
+        _delete_everything(deployment, ddb, table, call_id, created_at, users)
 
 
 def _delete_partition(ddb, table: str, pk: str) -> None:
@@ -240,7 +242,7 @@ def _delete_partition(ddb, table: str, pk: str) -> None:
         ddb.delete_item(TableName=table, Key={"PK": item["PK"], "SK": item["SK"]})
 
 
-def _delete_everything(ddb, table: str, call_id: str, created_at: str, users) -> None:
+def _delete_everything(deployment, ddb, table: str, call_id: str, created_at: str, users) -> None:
     """Each item the test made, by its partition or key, never by a scan."""
     for user in users.values():
         _delete_partition(ddb, table, f"pmc#{user.username.casefold()}")
@@ -249,21 +251,15 @@ def _delete_everything(ddb, table: str, call_id: str, created_at: str, users) ->
             TableName=table,
             Key={"PK": {"S": f"usr#{user.username}"}, "SK": {"S": f"ask-to-be-added#{day}"}},
         )
-    _delete_meeting(ddb, table, call_id, created_at)
+    _delete_meeting(deployment, ddb, table, call_id, created_at)
 
 
-def _delete_meeting(ddb, table: str, call_id: str, created_at: str) -> None:
-    """A meeting's record, its requests to be added, its notifications and its list row."""
-    for pk in (f"c#{call_id}", f"pmr#c#{call_id}", f"nt#{call_id}"):
-        _delete_partition(ddb, table, pk)
-    shard = f"{int(created_at[11:13]) // 4:02d}"
-    ddb.delete_item(
-        TableName=table,
-        Key={
-            "PK": {"S": f"cls#{created_at[:10]}#s#{shard}"},
-            "SK": {"S": f"ts#{created_at}#id#{call_id}"},
-        },
+def _delete_meeting(deployment, ddb, table: str, call_id: str, created_at: str) -> None:
+    """The meeting, as the product deletes one, then its requests to be added, which expire with it."""
+    meeting_cleanup.delete_meeting(
+        deployment.stack_name, call_id, session=deployment.session, created_at=created_at
     )
+    _delete_partition(ddb, table, f"pmr#c#{call_id}")
 
 
 def _stored(deployment, email: str) -> list[dict]:
@@ -495,6 +491,7 @@ def test_a_request_made_before_a_virtual_participants_meeting_exists_reaches_the
     table = deployment.ai_resources["EventSourcingTable"]
     vp_table = deployment.ai_resources["VirtualParticipantTable"]
     call_id = f"integ-test-pre-meeting-consent-vp-{stamp}"
+    meeting_cleanup.track(call_id)
     created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     listed = [{"name": "Integ Listed", "email": users["listed"].username}]
     vp = _data(
@@ -595,7 +592,7 @@ def test_a_request_made_before_a_virtual_participants_meeting_exists_reaches_the
             {"input": {"id": vp["id"], "endReason": "integ-test request to be added: cancelled before launch"}},
         )
         ddb.delete_item(TableName=vp_table, Key=key)
-        _delete_meeting(ddb, table, call_id, created_at)
+        _delete_meeting(deployment, ddb, table, call_id, created_at)
         _delete_partition(ddb, table, f"pmr#vp#{vp['id']}")
         assert not ended.get("errors"), ended
 

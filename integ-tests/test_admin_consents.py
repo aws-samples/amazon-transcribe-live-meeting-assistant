@@ -52,6 +52,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import meeting_cleanup
 import pytest
 import role_access_probe as probe
 from live_meeting import read_meeting, wait_for
@@ -224,6 +225,7 @@ def run(deployment, stamp):
             "updateMyAccountNames",
         )
         owner = users["owner"].username
+        meeting_cleanup.track(call_id)
         session.client("kinesis").put_record(
             StreamName=deployment.outputs["CallDataStreamName"],
             Data=json.dumps(
@@ -270,16 +272,14 @@ def run(deployment, stamp):
             ).get("Items", []):
                 if item.get("AuditId", {}).get("S") == audit_id:
                     ddb.delete_item(TableName=table, Key={"PK": item["PK"], "SK": item["SK"]})
-        for pk in (f"c#{call_id}", f"nt#{call_id}", f"pmr#c#{call_id}"):
-            _delete_partition(ddb, table, pk)
+        meeting_cleanup.delete_meeting(
+            deployment.stack_name, call_id, session=session, created_at=created_at
+        )
+        # Requests to be added are not part of a meeting's delete; they expire with it.
+        _delete_partition(ddb, table, f"pmr#c#{call_id}")
         for user in everyone:
             # The daily count of requests to be added.
             _delete_partition(ddb, table, f"usr#{user.username}")
-        shard = f"{int(created_at[11:13]) // 4:02d}"
-        ddb.delete_item(
-            TableName=table,
-            Key={"PK": {"S": f"cls#{created_at[:10]}#s#{shard}"}, "SK": {"S": f"ts#{created_at}#id#{call_id}"}},
-        )
         probe.delete_role_users(deployment, everyone)
         cognito = deployment.session.client("cognito-idp")
         still = []

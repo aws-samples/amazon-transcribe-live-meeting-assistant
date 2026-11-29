@@ -166,6 +166,31 @@ def outputs(client: LMAClient) -> dict[str, str]:
     return {k: o.value for k, o in raw.items()}
 
 
+@pytest.fixture(scope="session", autouse=True)
+def meeting_list_integrity(stack_name: str, region: str | None):
+    """Fail the run if a meeting it made left a row in the meetings list without its record.
+
+    The CallIds are those the run gave meeting_cleanup (every test deletes its
+    meetings through it, and some track them when they create them). At the end
+    of the session their list rows are read from the list index; any whose meeting
+    record is missing is removed and reported, as is any delete that did not
+    complete. A run that tracked nothing reads nothing, so the plumbing tests,
+    which have no stack, are unaffected. ``LMA_INTEG_LIST_CHECK=0`` turns it off.
+    """
+    import meeting_cleanup  # pylint: disable=import-outside-toplevel
+
+    yield
+    if not meeting_cleanup.enabled() or not (meeting_cleanup.tracked() or meeting_cleanup.failures()):
+        return
+    problems = meeting_cleanup.check_run(stack_name, region)
+    if problems:
+        pytest.fail(
+            "the run left the meetings list inconsistent for meetings it made:\n  "
+            + "\n  ".join(problems),
+            pytrace=False,
+        )
+
+
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:  # pylint: disable=unused-argument
     """Write the access-check report when the session's tests recorded any check.
 

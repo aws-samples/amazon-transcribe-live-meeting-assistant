@@ -205,6 +205,7 @@ class Deployment:
     ai_resources: dict
     email_domain: str
     recordings_bucket: str = ""
+    stack_name: str = ""
 
     @classmethod
     def find(cls, stack_name: str, region: str | None) -> "Deployment":
@@ -243,6 +244,7 @@ class Deployment:
             # SUPPRESS sends no invitation either way.
             email_domain=domains[0] if domains else "example.invalid",
             recordings_bucket=bucket,
+            stack_name=stack_name,
         )
 
 

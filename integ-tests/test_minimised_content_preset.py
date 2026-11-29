@@ -39,7 +39,6 @@ import json
 import re
 import time
 from datetime import datetime, timezone
-from typing import Any
 
 import pytest
 from kds_pipeline_probe import cleanup
@@ -151,15 +150,6 @@ def _posix(name: str) -> str:
     return re.sub(r"_+$", "", re.sub(r"^_+", "", re.sub(r"[^a-zA-Z0-9_.]", "_", name)))
 
 
-def _list_key(created_at: str, call_id: str) -> dict[str, Any]:
-    """The key of a meeting's list entry, as createCall writes it (a four-hour shard of the day)."""
-    shard = int(created_at[11:13]) // 4
-    return {
-        "PK": {"S": f"cls#{created_at[:10]}#s#{shard:02d}"},
-        "SK": {"S": f"ts#{created_at}#id#{call_id}"},
-    }
-
-
 def _segment(call_id: str, segment_id: str, start: float, end: float, speaker: str, text: str) -> dict:
     return {
         "PK": {"S": f"trs#{call_id}"},
@@ -232,15 +222,8 @@ def summarised_meeting(client, stack: Stack):
         assert done, "no end-of-meeting summary within the timeout"
         yield done
     finally:
-        cleanup(client.stack_name, call_id, region=client.region)
-        with contextlib.suppress(Exception):
-            ddb.delete_item(TableName=stack.event_table, Key=_list_key(created_at, call_id))
-        for segment_id, start, *_rest in CONVERSATION:
-            with contextlib.suppress(Exception):
-                ddb.delete_item(
-                    TableName=stack.event_table,
-                    Key={"PK": {"S": f"trs#{call_id}"}, "SK": {"S": f"ts#{start:09.3f}#{segment_id}"}},
-                )
+        # The product's delete: record, list entry, transcript items and files.
+        cleanup(client.stack_name, call_id, region=client.region, created_at=created_at)
         with contextlib.suppress(Exception):
             listed = s3.list_objects_v2(Bucket=stack.recordings_bucket, Prefix=f"{TRANSCRIPTS_PREFIX}{_posix(call_id)}")
             for entry in listed.get("Contents", []):

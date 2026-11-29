@@ -69,6 +69,7 @@ from typing import Any, Optional
 
 import cognito_test_user
 import jsonschema
+import meeting_cleanup
 import pytest
 
 SCHEMA = json.loads(
@@ -146,6 +147,7 @@ class Meeting:
         self.env = env
         self.owner = owner
         self.call_id = f"LMA integ export {label} {uuid.uuid4().hex[:6]}-{stamp}"
+        meeting_cleanup.track(self.call_id)
         self.created_at = None
 
     def start(self, **fields: Any) -> None:
@@ -207,28 +209,12 @@ class Meeting:
                 pending = self.env.ddb.batch_write_item(RequestItems=pending).get("UnprocessedItems") or {}
 
     def cleanup(self) -> None:
-        ddb, table = self.env.ddb, self.env.table
-        for pk in (f"c#{self.call_id}", f"trs#{self.call_id}", f"nt#{self.call_id}", f"kf#{self.call_id}"):
-            with contextlib.suppress(Exception):
-                for page in ddb.get_paginator("query").paginate(
-                    TableName=table,
-                    KeyConditionExpression="PK = :pk",
-                    ExpressionAttributeValues={":pk": {"S": pk}},
-                    ProjectionExpression="PK, SK",
-                ):
-                    for item in page.get("Items", []):
-                        ddb.delete_item(TableName=table, Key={"PK": item["PK"], "SK": item["SK"]})
-        created = self.created_at or ""
-        if len(created) >= 13:
-            shard = int(created[11:13]) // 4
-            with contextlib.suppress(Exception):
-                ddb.delete_item(
-                    TableName=table,
-                    Key={
-                        "PK": {"S": f"cls#{created[:10]}#s#{shard:02d}"},
-                        "SK": {"S": f"ts#{created}#id#{self.call_id}"},
-                    },
-                )
+        meeting_cleanup.delete_meeting(
+            self.env.d.stack_name,
+            self.call_id,
+            session=self.env.d.session,
+            created_at=self.created_at,
+        )
         posix = "".join(c if c.isalnum() or c in "_." else "_" for c in self.call_id).strip("_")
         with contextlib.suppress(Exception):
             for page in self.env.s3.get_paginator("list_objects_v2").paginate(

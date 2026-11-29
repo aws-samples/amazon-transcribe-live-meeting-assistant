@@ -2078,3 +2078,220 @@ def test_the_participant_page_probe_names_each_graphql_operation_the_page_sent()
     assert operation_name(body("\n  query ListInstalledMCPServers {\n    listInstalledMCPServers { ServerId }\n  }")) == "listInstalledMCPServers"
     assert operation_name("not json") is None
     assert operation_name(None) is None
+
+
+# ── deleting the meetings a run made (meeting_cleanup) ──────────────────────
+
+
+class _FakeTable:
+    """The meetings table and its list index, in DynamoDB's JSON, for meeting_cleanup."""
+
+    def __init__(self, items=()):
+        self.items = {(i["PK"]["S"], i["SK"]["S"]): i for i in items}
+        self.deleted: list[tuple[str, str]] = []
+        # Rows the index still lists after the table dropped them (it lags the table).
+        self.index_lag: list[dict] = []
+
+    def add(self, *items: dict) -> None:
+        self.items.update({(i["PK"]["S"], i["SK"]["S"]): i for i in items})
+
+    def get_item(self, TableName, Key, ConsistentRead=False):  # noqa: N803 - boto3's names
+        item = self.items.get((Key["PK"]["S"], Key["SK"]["S"]))
+        return {"Item": item} if item else {}
+
+    def delete_item(self, TableName, Key):  # noqa: N803
+        self.deleted.append((Key["PK"]["S"], Key["SK"]["S"]))
+        self.items.pop((Key["PK"]["S"], Key["SK"]["S"]), None)
+
+    def query(self, **kwargs):
+        values = kwargs["ExpressionAttributeValues"]
+        if kwargs.get("IndexName"):
+            rows = [i for i in self.items.values() if i.get("ItemType", {}).get("S") == values[":type"]["S"]]
+            rows += self.index_lag
+            if ":sk" in values:
+                rows = [i for i in rows if i["SK"]["S"] == values[":sk"]["S"]]
+        else:
+            rows = [i for i in self.items.values() if i["PK"]["S"] == values[":pk"]["S"]]
+        return {"Items": [dict(r) for r in rows]}
+
+
+class _FakeLambda:
+    """The meeting controls function's deleteMeetings, as far as the table goes."""
+
+    DELETED = "Meetings deleted successfully"
+
+    def __init__(self, table: _FakeTable):
+        self.table = table
+        self.result = self.DELETED
+        self.events: list[dict] = []
+
+    def invoke(self, FunctionName, InvocationType, Payload):  # noqa: N803
+        import io  # pylint: disable=import-outside-toplevel
+
+        event = json.loads(Payload)
+        self.events.append(event)
+        if self.result == self.DELETED:
+            for call in event["arguments"]["input"]["Calls"]:
+                cid = call["CallId"]
+                for key in list(self.table.items):
+                    if key[0] in (f"c#{cid}", f"trs#{cid}") or key == (call["ListPK"], call["ListSK"]):
+                        self.table.items.pop(key)
+        return {"Payload": io.BytesIO(json.dumps({"Result": self.result}).encode())}
+
+
+def _meeting_items(call_id: str, created_at: str, owner: str = "owner@example.com") -> list[dict]:
+    """A meeting's record, its list row and a transcript item, as createCall and the processor write them."""
+    import meeting_cleanup  # pylint: disable=import-outside-toplevel
+
+    record = {
+        "PK": {"S": f"c#{call_id}"},
+        "SK": {"S": f"c#{call_id}"},
+        "CreatedAt": {"S": created_at},
+        "Owner": {"S": owner},
+    }
+    listed = {**meeting_cleanup.list_row_key(call_id, created_at), "CallId": {"S": call_id}, "ItemType": {"S": "call"}}
+    return [record, listed, {"PK": {"S": f"trs#{call_id}"}, "SK": {"S": "s#1"}}]
+
+
+def _own_run_state(monkeypatch, meeting_cleanup) -> None:
+    """Fresh tracking state for one test, the session's own put back afterwards.
+
+    These tests share a session with the live suites in a full run, whose
+    tracked CallIds and failures the end-of-run check still has to see.
+    """
+    monkeypatch.setattr(meeting_cleanup, "_TRACKED", set())
+    monkeypatch.setattr(meeting_cleanup, "_FAILURES", [])
+    monkeypatch.setattr(meeting_cleanup, "_TARGETS", {})
+
+
+@pytest.fixture
+def cleanup_target(monkeypatch):
+    """meeting_cleanup with its stack lookup replaced by fakes, and a run state of its own."""
+    import meeting_cleanup  # pylint: disable=import-outside-toplevel
+
+    _own_run_state(monkeypatch, meeting_cleanup)
+    table = _FakeTable()
+    lam = _FakeLambda(table)
+    target = meeting_cleanup.Target("stack", "table", "stack-MeetingControlsLambda", table, lam)
+    monkeypatch.setattr(meeting_cleanup, "target", lambda *args, **kwargs: target)
+    return meeting_cleanup, table, lam
+
+
+def test_the_plumbing_tests_leave_the_sessions_tracked_meetings_in_place(monkeypatch) -> None:
+    import meeting_cleanup  # pylint: disable=import-outside-toplevel
+
+    before = meeting_cleanup._TRACKED
+    with monkeypatch.context() as patch:
+        _own_run_state(patch, meeting_cleanup)
+        meeting_cleanup.track("made-in-a-plumbing-test")
+    assert meeting_cleanup._TRACKED is before
+    assert "made-in-a-plumbing-test" not in meeting_cleanup.tracked()
+
+
+def test_the_list_row_key_is_the_one_create_call_writes() -> None:
+    import meeting_cleanup  # pylint: disable=import-outside-toplevel
+
+    # Six shards a day: hour 13 is shard 03; the date and hour are read from the string.
+    assert meeting_cleanup.list_row_key("m 1", "2026-11-29T13:05:00.000Z") == {
+        "PK": {"S": "cls#2026-11-29#s#03"},
+        "SK": {"S": "ts#2026-11-29T13:05:00.000Z#id#m 1"},
+    }
+    assert meeting_cleanup.list_row_key("m", "2026-11-29T03:59:59+00:00")["PK"] == {"S": "cls#2026-11-29#s#00"}
+
+
+def test_a_stored_meeting_is_deleted_through_delete_meetings_with_its_list_row(cleanup_target) -> None:
+    meeting_cleanup, table, lam = cleanup_target
+    table.add(*_meeting_items("m1", "2026-11-29T13:05:00Z"))
+
+    assert meeting_cleanup.delete_meeting("stack", "m1") is True
+
+    [event] = lam.events
+    assert event["info"]["fieldName"] == "deleteMeetings"
+    assert event["identity"] == {"username": "owner@example.com", "groups": ["Admin"]}
+    assert event["arguments"]["input"]["Calls"] == [
+        {"CallId": "m1", "ListPK": "cls#2026-11-29#s#03", "ListSK": "ts#2026-11-29T13:05:00Z#id#m1"}
+    ]
+    assert table.items == {}
+    assert "m1" in meeting_cleanup.tracked()
+    assert meeting_cleanup.failures() == []
+
+
+def test_a_list_row_written_under_another_created_at_is_found_and_deleted(cleanup_target) -> None:
+    meeting_cleanup, table, lam = cleanup_target
+    record, _listed, segment = _meeting_items("m2", "2026-11-29T13:05:00Z")
+    # The list row a test wrote with a CreatedAt other than the record's.
+    other = {**meeting_cleanup.list_row_key("m2", "2026-11-29T01:00:00Z"), "CallId": {"S": "m2"}, "ItemType": {"S": "call"}}
+    table.add(record, other, segment)
+
+    assert meeting_cleanup.delete_meeting("stack", "m2") is True
+    assert lam.events[0]["arguments"]["input"]["Calls"][0]["ListPK"] == "cls#2026-11-29#s#00"
+    assert table.items == {}
+
+
+def test_what_is_left_of_a_meeting_without_its_record_is_deleted_by_key(cleanup_target) -> None:
+    meeting_cleanup, table, lam = cleanup_target
+    table.add(*_meeting_items("m3", "2026-11-29T13:05:00Z")[1:])  # the list row and a transcript item
+
+    assert meeting_cleanup.delete_meeting("stack", "m3", created_at="2026-11-29T13:05:00Z") is True
+    assert lam.events == []
+    assert table.items == {}
+
+
+def test_a_meeting_already_deleted_is_not_looked_for_across_the_whole_index(cleanup_target) -> None:
+    meeting_cleanup, table, lam = cleanup_target
+    scans = []
+    query = table.query
+
+    def counting_query(**kwargs):
+        if "IndexName" in kwargs and ":sk" not in kwargs["ExpressionAttributeValues"]:
+            scans.append(kwargs)
+        return query(**kwargs)
+
+    table.query = counting_query
+
+    assert meeting_cleanup.delete_meeting("stack", "gone", created_at="2026-11-29T13:05:00Z") is True
+    assert scans == []
+    assert lam.events == []
+
+
+def test_a_delete_the_function_refuses_is_recorded_rather_than_raised(cleanup_target) -> None:
+    meeting_cleanup, table, lam = cleanup_target
+    lam.result = "You don't have permission to share or delete one or more of the requested calls"
+    table.add(*_meeting_items("m4", "2026-11-29T13:05:00Z"))
+
+    assert meeting_cleanup.delete_meeting("stack", "m4") is False
+    assert len(meeting_cleanup.failures()) == 1
+    assert "m4" in meeting_cleanup.failures()[0]
+    with pytest.raises(meeting_cleanup.MeetingCleanupError):
+        meeting_cleanup.delete_meeting("stack", "m4", strict=True)
+
+
+def test_the_run_check_removes_and_reports_only_the_runs_own_orphaned_list_rows(cleanup_target) -> None:
+    meeting_cleanup, table, _lam = cleanup_target
+    ours = _meeting_items("ours", "2026-11-29T13:05:00Z")[1]
+    theirs = _meeting_items("theirs", "2026-11-29T13:06:00Z")[1]
+    kept = _meeting_items("kept", "2026-11-29T13:07:00Z")[:2]
+    table.add(ours, theirs, *kept)
+    # A row the table no longer holds, still listed by the index: not an orphan.
+    table.index_lag.append(_meeting_items("lagging", "2026-11-29T13:08:00Z")[1])
+    for call_id in ("ours", "kept", "lagging"):
+        meeting_cleanup.track(call_id)
+
+    problems = meeting_cleanup.check_run("stack")
+
+    assert len(problems) == 1
+    assert "of ours points at a meeting record that does not exist" in problems[0]
+    assert table.deleted == [(ours["PK"]["S"], ours["SK"]["S"])]
+    assert (theirs["PK"]["S"], theirs["SK"]["S"]) in table.items
+
+
+def test_the_run_check_reads_nothing_when_the_run_tracked_nothing(monkeypatch) -> None:
+    import meeting_cleanup  # pylint: disable=import-outside-toplevel
+
+    _own_run_state(monkeypatch, meeting_cleanup)
+
+    def no_stack(*args, **kwargs):
+        raise AssertionError("the check looked up the stack")
+
+    monkeypatch.setattr(meeting_cleanup, "target", no_stack)
+    assert meeting_cleanup.check_run("stack") == []

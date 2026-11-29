@@ -42,6 +42,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import boto3
+import meeting_cleanup
 
 import cognito_test_user
 
@@ -200,6 +201,7 @@ def run_probe(stack_name: str, region: str | None = None,
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
     call_id = f"{call_id_prefix}-{stamp}"
+    meeting_cleanup.track(call_id)
     state = asyncio.run(_stream_wav(ws_ep, tokens, call_id, wav, username,
                                     max_seconds=stream_seconds or _STREAM_SECONDS,
                                     start_fields=start_fields))
@@ -224,23 +226,9 @@ def run_probe(stack_name: str, region: str | None = None,
     return result
 
 
-def cleanup(stack_name: str, call_id: str, region: str | None = None) -> None:
-    """Delete the synthetic call's meeting + transcript-segment items."""
-    session = boto3.Session(region_name=region)
-    cfn = session.client("cloudformation")
-    ddb = session.client("dynamodb")
-    table = _event_sourcing_table(cfn, stack_name)
-    for pk in (f"c#{call_id}", f"trs#{call_id}"):
-        resp = ddb.query(
-            TableName=table,
-            KeyConditionExpression="PK = :pk",
-            ExpressionAttributeValues={":pk": {"S": pk}},
-        )
-        for it in resp.get("Items", []):
-            try:
-                ddb.delete_item(TableName=table, Key={"PK": it["PK"], "SK": it["SK"]})
-            except Exception:  # noqa: BLE001
-                pass
+def cleanup(stack_name: str, call_id: str, region: str | None = None) -> bool:
+    """Delete the synthetic meeting as the product does, with its list row (meeting_cleanup)."""
+    return meeting_cleanup.delete_meeting(stack_name, call_id, region=region)
 
 
 if __name__ == "__main__":

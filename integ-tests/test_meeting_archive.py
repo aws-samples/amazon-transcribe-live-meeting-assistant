@@ -30,6 +30,7 @@ import uuid
 import zipfile
 from datetime import UTC, datetime
 
+import meeting_cleanup
 import meeting_consent_probe
 import pytest
 
@@ -76,6 +77,7 @@ def stack(stack_name, region):
 def meeting(stack):
     """A synthetic meeting; every item and object written for it is removed afterwards."""
     call_id = f"LMA integ archive {uuid.uuid4().hex[:8]}-{datetime.now(UTC):%Y-%m-%d-%H-%M-%S}"
+    meeting_cleanup.track(call_id)
     posix = _posix(call_id)
     ddb = stack.session.client("dynamodb")
     s3 = stack.session.client("s3")
@@ -131,12 +133,7 @@ def meeting(stack):
         yield call_id
     finally:
         # Best effort: the items expire on their own, and the archive prefix after a day.
-        for item in items:
-            with contextlib.suppress(Exception):
-                ddb.delete_item(
-                    TableName=stack.event_table,
-                    Key={"PK": item["PK"], "SK": item["SK"]},
-                )
+        meeting_cleanup.delete_meeting(stack.name, call_id, session=stack.session)
         archive_prefix = f"lma-meeting-archives/{posix}/"
         with contextlib.suppress(Exception):
             listed = s3.list_objects_v2(
