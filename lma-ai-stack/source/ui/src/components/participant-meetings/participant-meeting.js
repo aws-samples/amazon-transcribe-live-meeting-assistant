@@ -17,7 +17,7 @@
  */
 import mapCallsAttributes from '../common/map-call-attributes';
 import { mapTranscriptSegmentValue } from '../../hooks/use-calls-graphql-api';
-import { LINKS_REUSE_MS, recordingLinks as sharedRecordingLinks } from '../common/recording-links';
+import { recordingLinks as sharedRecordingLinks } from '../common/recording-links';
 
 /**
  * The name the page gives one recording, as the player's link for it: the
@@ -94,8 +94,6 @@ export const participantConsentState = (consent) => ({
   error: null,
   loading: false,
 });
-
-export { LINKS_REUSE_MS };
 
 /**
  * The recording links of one meeting, read through `fetchLinks` (the
