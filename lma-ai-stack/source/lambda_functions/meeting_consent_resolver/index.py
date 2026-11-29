@@ -39,11 +39,11 @@ Who may do what:
 Consent given in advance (lma_consent.advance) reaches a meeting here. When a
 backend role -- the Virtual Participant -- lists who is present, each attendee
 with no reply on the record whose display name matches one person on the
-meeting's participant list -- the name the list gives them, or a name their
-LMA account goes by (lma_consent.account_names) -- is looked up among that
-person's consents given in advance, and one that covers the meeting is
-recorded as their consent, source ``pre_meeting``, with the match's basis
-(``display_name``) and which of their names matched. When such a consent
+meeting's participant list -- the name the list gives them, or a name their LMA
+account goes by that an Admin set or confirmed (lma_consent.account_names) -- is
+looked up among that person's consents given in advance, and one that covers the
+meeting is recorded as their consent, source ``pre_meeting``, with the match's
+basis (``display_name``) and which of their names matched. When such a consent
 is withdrawn, the advance consent resolver invokes this function directly
 (``advanceConsentWithdrawn``), and a meeting in progress that counted it records
 an objection from that attendee.
@@ -844,10 +844,11 @@ def account_of(email: str) -> Optional[Dict[str, str]]:
 
 def listed_account_names(emails: List[str]) -> Optional[Dict[str, Dict[str, Any]]]:
     """The account holding each listed address, by the address in lower case:
-    its Cognito ``sub`` and the names it goes by.
+    its Cognito ``sub`` and the names it goes by that count in a match.
 
     Only for an address an account holds, and only the names kept for that
-    account (lma_consent.account_names.account_names). Empty when the user
+    account that an Admin set or confirmed
+    (lma_consent.account_names.confirmed_account_names). Empty when the user
     pool is not named: then no consent given in advance is counted, since none
     can be tied to the account that holds its address now. None when the
     accounts or their names cannot be read: nothing given in advance is
@@ -865,7 +866,7 @@ def listed_account_names(emails: List[str]) -> Optional[Dict[str, Dict[str, Any]
         return None
     out: Dict[str, Dict[str, Any]] = {}
     for email in held:
-        names = account_names.account_names(profiles.get(email), accounts[email])
+        names = account_names.confirmed_account_names(profiles.get(email), accounts[email])
         if names:
             # The account's sub: only a consent that account gave counts.
             out[email] = {**names, "sub": accounts[email]["sub"]}

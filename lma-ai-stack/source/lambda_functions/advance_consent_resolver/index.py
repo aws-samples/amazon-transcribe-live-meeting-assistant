@@ -614,13 +614,16 @@ def names_out(profile: Optional[Mapping[str, Any]], attributes: Mapping[str, Any
     """The ``AccountNames`` GraphQL shape: the names kept for this account, and its user pool name.
 
     Names kept for another account that held the address are not this
-    account's, and are answered as none.
+    account's, and are answered as none. ``UnconfirmedNames`` are those of
+    them no Admin has set or confirmed, which do not yet count in a match.
     """
     mine = profile if profile and profile.get("Subject") == attributes.get("sub") else {}
+    every = account_names.account_names(profile, attributes) or {}
     return {
         "DisplayName": mine.get("DisplayName") or None,
         "ShortNames": list(mine.get("ShortNames") or []),
-        "AccountName": attributes.get("name") or None,
+        "AccountName": account_names.pool_name(attributes.get("name")) or None,
+        "UnconfirmedNames": list(every.get("unconfirmed") or []),
         "UpdatedAt": mine.get("UpdatedAt") or None,
     }
 
@@ -644,7 +647,9 @@ def update_my_account_names(caller: Mapping[str, Any], data: Mapping[str, Any]) 
     """Keep the caller's display name and short names, replacing the ones before.
 
     Each is optional; with neither, the names are removed and the user pool's
-    ``name``, when set, is the display name again.
+    ``name``, when set, is the display name again. A name kept as it was keeps
+    its confirmation; one added or changed waits for an Admin to confirm it
+    before it counts in a match (lma_consent.account_names).
     """
     attributes = account_attributes(caller)
     try:
@@ -1052,6 +1057,52 @@ def _keep_request_on_vp(meeting: Mapping[str, Any], email: str, name: str) -> bo
     return False
 
 
+def _forget_request_rows(key: str, email: str, pointer: Mapping[str, Any]) -> None:
+    """Remove a request to be added that was not passed on, and its pointer."""
+    _table().delete_item(Key={"PK": key, "SK": email})
+    _table().delete_item(Key={"PK": pointer["PK"], "SK": pointer["SK"]})
+
+
+def forget_vp_request(request_key: str, email: str) -> None:
+    """Remove an address's request to be added from the Virtual Participant's row it is kept on.
+
+    Best effort, for an erasure: a request left on the row expires with the row.
+    """
+    prefix = "pmr#vp#"
+    if not request_key.startswith(prefix) or not VIRTUAL_PARTICIPANT_TABLE:
+        return
+    vp_id = request_key[len(prefix) :]
+    table = DYNAMODB.Table(VIRTUAL_PARTICIPANT_TABLE)
+    try:
+        for _attempt in range(3):
+            vp = _vp_row(vp_id, consistent=True)
+            current = (vp or {}).get("participantListRequests")
+            if not current:
+                return
+            kept = [
+                r
+                for r in current
+                if not (
+                    isinstance(r, Mapping) and str(r.get("email") or "").strip().casefold() == email
+                )
+            ]
+            if len(kept) == len(current):
+                return
+            try:
+                table.update_item(
+                    Key={"id": vp_id},
+                    UpdateExpression="SET participantListRequests = :r",
+                    ConditionExpression="attribute_exists(id) AND participantListRequests = :old",
+                    ExpressionAttributeValues={":r": kept, ":old": current},
+                )
+                return
+            except ClientError as error:
+                if error.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+                    raise
+    except (ClientError, BotoCoreError):
+        LOGGER.warning("could not remove an erased request from a Virtual Participant's row")
+
+
 def ask_to_be_added_to_meeting(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict:
     email = account_email(caller)
     settings = consent_settings()
@@ -1067,6 +1118,7 @@ def ask_to_be_added_to_meeting(caller: Mapping[str, Any], data: Mapping[str, Any
     name = consent.clip(data.get("Name"), advance.MAX_NAME_LENGTH) or ""
     name = re.sub(r"[\r\n<>]", " ", name).strip()
     now = time.time()
+    pointer = administration.request_pointer(email, key, int(now) + REQUEST_SECONDS)
     try:
         _table().put_item(
             Item={
@@ -1083,14 +1135,23 @@ def ask_to_be_added_to_meeting(caller: Mapping[str, Any], data: Mapping[str, Any
         if error.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
             return {"Requested": True, "Listed": False}
         raise
-    if not _reserve_ask(caller["username"], now):
+    try:
+        # Kept under the person's address too, so erasing what is kept for them finds it.
+        _table().put_item(Item=pointer)
+    except (ClientError, BotoCoreError) as error:
+        LOGGER.warning("a request to be added could not be kept; it can be made again")
         _table().delete_item(Key={"PK": key, "SK": email})
+        raise BadRequest(
+            "your request could not be passed on; try again in a few minutes"
+        ) from error
+    if not _reserve_ask(caller["username"], now):
+        _forget_request_rows(key, email, pointer)
         raise BadRequest(f"you can ask to be added at most {ASKS_PER_DAY} times a day")
     if meeting is not None and not _notify_owner(meeting, email, name):
         # Nobody was told, so the request is not remembered either: asking
         # again tries again.
         LOGGER.warning("a request to be added could not be shown; it can be made again")
-        _table().delete_item(Key={"PK": key, "SK": email})
+        _forget_request_rows(key, email, pointer)
         raise BadRequest("your request could not be passed on; try again in a few minutes")
     LOGGER.info("asked to be added to a meeting's participant list")
     return {"Requested": True, "Listed": False}
@@ -1328,17 +1389,24 @@ def delete_advance_consent_records(caller: Mapping[str, Any], data: Mapping[str,
             expires_after=_expires_after(now),
             consent_ids=None if every else ids,
             pass_on=lambda written: pass_withdrawal_on(written, now),
+            forget_request=lambda request_key: forget_vp_request(request_key, email),
         )
     except administration.ConsentsUnreadable as error:
         # Raised before anything is withdrawn or removed.
         raise BadRequest(str(error)) from error
+    if answer.get("NamesAndRequestsIncomplete"):
+        LOGGER.warning("the names or requests kept for an erased address were not all removed")
     LOGGER.info(
         "an Admin erased %d consents given in advance (%d withdrawn first, more remain: %s)",
         answer["Deleted"],
         answer["Withdrawn"],
         answer["MoreRemain"],
     )
-    return {k: answer[k] for k in ("Deleted", "Withdrawn", "ConsentIds", "AuditId", "MoreRemain")}
+    fields = ("Deleted", "Withdrawn", "ConsentIds", "AuditId", "MoreRemain")
+    return {
+        **{k: answer[k] for k in fields},
+        "NamesAndRequestsIncomplete": bool(answer.get("NamesAndRequestsIncomplete")),
+    }
 
 
 OPERATIONS = {

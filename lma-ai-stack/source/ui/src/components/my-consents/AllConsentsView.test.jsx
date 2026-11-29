@@ -33,7 +33,7 @@ vi.mock('../../contexts/app', () => ({ default: () => null }));
 
 /* eslint-disable import/first */
 import MyConsentsPage from './MyConsentsPage';
-import { consentsCsv, filterVariables } from './AllConsentsView';
+import { consentsCsv, erasureResult, filterVariables } from './AllConsentsView';
 /* eslint-enable import/first */
 
 const consent = (overrides = {}) => ({
@@ -245,5 +245,21 @@ describe('a read or an erasure that does not finish', () => {
       { Email: 'ana@example.com', AllForPerson: true },
       { Email: 'ana@example.com', AllForPerson: true },
     ]);
+  });
+});
+
+describe('erasureResult', () => {
+  const deleting = { consent: { Email: 'ana@example.com' } };
+  const erased = { Deleted: 2, Withdrawn: 0, AuditId: 'a1', MoreRemain: false };
+
+  it('reads as a success when everything for the person was removed', () => {
+    expect(erasureResult({ ...erased, NamesAndRequestsIncomplete: false }, deleting).type).toBe('success');
+  });
+
+  it('says what to do when the names or requests could not all be removed', () => {
+    const result = erasureResult({ ...erased, NamesAndRequestsIncomplete: true }, deleting);
+    expect(result.type).toBe('warning');
+    expect(result.text).toMatch(/removed when the account is deleted on User Management/);
+    expect(result.text).toMatch(/expires 30 days after it was made/);
   });
 });

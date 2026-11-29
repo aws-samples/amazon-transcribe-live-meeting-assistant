@@ -687,7 +687,9 @@ type Mutation @aws_iam {
 	# the last Admin. Takes effect at the user's next sign-in or token refresh.
 	setUserRole(input: SetUserRoleInput!): User @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	deleteUser(input: DeleteUserInput!): DeleteUserOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
-	# Sets any user's display name and short names in meetings (Admin only).
+	# Sets any user's display name and short names in meetings (Admin only). The
+	# names are then confirmed: they count when attendees are matched to consent
+	# given in advance; so is the user pool name when no display name is kept.
 	setUserAccountNames(input: SetUserAccountNamesInput!): User @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	# Creates Participant accounts, and only Participant accounts, for people on
 	# a meeting's (or a Virtual Participant's) participant list who have no
@@ -3457,13 +3459,17 @@ type User @aws_cognito_user_pools {
 	# key authorizer), each written at most once per 15 minutes. Null as for
 	# lastSignInAt.
 	lastActiveAt: AWSDateTime
-	# The user pool's standard name attribute, when set: the display name in
-	# meetings of an account that has none of its own.
+	# The user pool's standard name attribute, when set and a valid display name:
+	# the display name in meetings of an account that has none of its own.
 	accountName: String
 	# The names the account goes by in meetings, kept in LMA. See
 	# docs/meeting-consent.md#the-match-is-by-display-name.
 	displayName: String
 	shortNames: [String]
+	# The account's names no Admin has set or confirmed. They help others find
+	# the account, and do not count when attendees are matched to consent given
+	# in advance. Answered by listUsers, createUser and setUserAccountNames.
+	unconfirmedNames: [String]
 }
 
 type UserList @aws_cognito_user_pools {
@@ -3491,13 +3497,23 @@ input SetUserAccountNamesInput {
 	# Both replace the names kept before; with neither, they are removed.
 	displayName: String
 	shortNames: [String!]
+	# Confirm names: displayName, shortNames and accountName are the names the
+	# Admin saw, and are confirmed only if they are still the ones kept (otherwise
+	# an error asks to read them again); nothing is changed.
+	confirmOnly: Boolean
+	# The user pool name the Admin saw (null for none): with no displayName, the
+	# names are refused when it is no longer the account's. A client should send
+	# it; without it, the user pool name the account has when saved is confirmed.
+	accountName: String
 }
 
 # An account the participant list's search found: its display name (null when
-# it has none) and its email address, nothing else.
+# it has none), its email address, and whether that display name is confirmed
+# by an Admin (it then counts in a match), nothing else.
 type AccountMatch @aws_cognito_user_pools {
 	name: String
 	email: String!
+	nameConfirmed: Boolean
 }
 
 input DeleteUserInput {
@@ -3984,6 +4000,9 @@ type DeleteAdvanceConsentRecordsOutput @aws_cognito_user_pools {
 	# True when more consents are kept under the address than one erasure
 	# reads; erasing again removes the next ones.
 	MoreRemain: Boolean
+	# True when the consents were removed but the person's names in meetings or
+	# requests to be added could not all be removed with them.
+	NamesAndRequestsIncomplete: Boolean
 }
 
 type AdvanceConsentList @aws_cognito_user_pools {
@@ -4000,11 +4019,13 @@ type AdvanceConsentList @aws_cognito_user_pools {
 
 # The names an account goes by in meetings, by which a meeting's attendees are
 # matched to its participant list. AccountName is the user pool's standard name
-# attribute, the display name when DisplayName is not set.
+# attribute, the display name when DisplayName is not set. UnconfirmedNames are
+# those of them no Admin has set or confirmed, which do not count in a match.
 type AccountNames @aws_cognito_user_pools {
 	DisplayName: String
 	ShortNames: [String]
 	AccountName: String
+	UnconfirmedNames: [String]
 	UpdatedAt: AWSDateTime
 }
 

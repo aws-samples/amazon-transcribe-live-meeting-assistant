@@ -108,20 +108,37 @@ You cannot change your own role, and the last remaining Admin cannot be moved to
 
 Each account can go by a **display name** and up to five **short names** in
 meetings. LMA matches a meeting's attendees to its participant list by display
-name, for their consent given in advance, and these names count in every
-meeting whose list has the account's address, so an entry with the address
-alone can still match (see [The match is by display name](meeting-consent.md#the-match-is-by-display-name)).
+name, for their consent given in advance, and an account's names count in every
+meeting whose list has the account's address once an Admin has set or
+confirmed them, so an entry with the address alone can still match (see
+[The match is by display name](meeting-consent.md#the-match-is-by-display-name)).
+Names a person sets for themselves help others find them in the participant
+list's account search at once, and count in a match once confirmed.
 
 - The **Names in meetings** column of the users table shows each user's
   display name with their short names in brackets, or, when they have no
   display name, the user pool's standard `name` attribute, which stands in for
-  it. The text filter searches it too.
-- **Create user** takes both, optionally.
-- **Edit names**, with one user selected, changes them for any user.
+  it. The text filter searches it too. Names not confirmed yet are listed
+  after them, as **Not confirmed**.
+- **Create user** takes both, optionally; they are confirmed.
+- **Edit names**, with one user selected, changes them for any user; the names
+  saved are confirmed, and so is the user pool's `name` attribute when no
+  display name is saved.
+- **Confirm names**, with one user selected who has names not confirmed yet,
+  confirms their names as the list shows them, including the user pool's `name`
+  attribute when it is shown as the display name; if the names or that
+  attribute changed since the list was read, nothing is confirmed and
+  **Refresh** shows the new ones.
 - Each person also sets their own on **My consents › Your names in meetings**,
-  whatever their role.
+  whatever their role. A name they add or change waits for an Admin to confirm
+  it; the names they keep unchanged stay confirmed.
 - A Participant account made with **Create accounts for participants without
-  one** goes by the name its list entry gives it.
+  one** goes by the name its list entry gives it, confirmed when an Admin made
+  the account.
+
+The user pool's standard `name` attribute is set by an Admin, in the user pool
+(the web app's app clients do not let a user write it), and is shown and used
+only when it follows the rules below.
 
 A display name is at most 100 characters and each short name at most 50; names
 are trimmed, `<`, `>` and control characters are refused, and a short name that
@@ -138,7 +155,14 @@ not in the user pool, and the user pool's schema is not changed.
 
 Deletion removes the user from the Cognito user pool, together with their recorded [last sign-in](#last-sign-in) and [last active](#last-active) times and their [names in meetings](#names-in-meetings). (A user deleted directly in Cognito, for example in the console, leaves that item in the sign-in table.) It does **not** delete meetings that user owns or has shared.
 
-The consents the user gave in advance are withdrawn (reason `account_deleted`) and kept for the meeting record retention period, so later meetings do not count them. With **Also permanently delete their consent records** ticked in the confirmation (off each time it opens), they are erased instead once the account is deleted: those in force are withdrawn first, so a meeting in progress that counted one stops capture, then the consent items are removed and an audit entry without their content is kept (see [Administering consents given in advance](meeting-consent.md#administering-consents-given-in-advance)). Each meeting's own consent record and evidence are never deleted here; they stay with the meeting. A consent the deleted account gave never counts for a new account created later with the same address. If the erasure fails after the account is deleted, the consents are withdrawn as without the option, and the dialog says so; erase them from the All consents view.
+The consents the user gave in advance are withdrawn (reason `account_deleted`) and kept for the meeting record retention period, so later meetings do not count them. With **Also permanently delete their consent records** ticked in the confirmation (off each time it opens), they are erased instead once the account is deleted: those in force are withdrawn first, so a meeting in progress that counted one stops capture, then the consent items are removed and an audit entry without their content is kept (see [Administering consents given in advance](meeting-consent.md#administering-consents-given-in-advance)). Each meeting's own consent record and evidence are never deleted here; they stay with the meeting. A consent the deleted account gave never counts for a new account created later with the same address. The erasure also removes the person's requests to be added to meetings' participant lists (one kept on a Virtual Participant's row goes with the row when it expires). The meeting notification that showed the owner a request (`participant_list_request`, with the person's name and address) is meeting data: it stays with the meeting and is deleted with it.
+
+When something cannot be done, the dialog says which case it was:
+
+- **The account cannot be read:** nothing is deleted; try again.
+- **The consents cannot be withdrawn** (the option not ticked): the account is deleted, and the dialog says its consent records could not be processed; withdraw or erase them from the All consents view.
+- **The erasure fails, or more records remain** (the option ticked): the account is deleted, the consents left are withdrawn where possible, and the dialog says whether they were; erase them from the All consents view.
+- **The person's requests to be added cannot all be removed** (the option ticked, the consents erased): the deletion reports success and the failure is logged; a request to be added expires 30 days after it was made.
 
 ## Last sign-in
 

@@ -38,6 +38,7 @@ const NAMES_FIELDS = `
   DisplayName
   ShortNames
   AccountName
+  UnconfirmedNames
   UpdatedAt
 `;
 
@@ -100,6 +101,7 @@ export const deleteAdvanceConsentRecords = /* GraphQL */ `
       ConsentIds
       AuditId
       MoreRemain
+      NamesAndRequestsIncomplete
     }
   }
 `;

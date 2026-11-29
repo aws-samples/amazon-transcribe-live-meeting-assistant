@@ -85,7 +85,8 @@ export const AccountPicker = ({ listed, onPick }) => {
           description: account.name ? account.email : undefined,
           disabled: listed.has(account.email.toLowerCase()),
           tags: listed.has(account.email.toLowerCase()) ? ['On the list'] : undefined,
-          name: account.name || '',
+          // Only a confirmed name is added to the list, where it would count in a match.
+          name: account.nameConfirmed ? account.name || '' : '',
         })),
       );
       setStatus('finished');
@@ -124,8 +125,9 @@ export const AccountPicker = ({ listed, onPick }) => {
       label="Add a person with an LMA account"
       description={
         `Type at least ${MIN_ACCOUNT_SEARCH_CHARS} characters of the start of their name or email address. ` +
-        'The person is added below as Name <email>. The names their account goes by in meetings also count ' +
-        'when LMA matches attendees to the list.'
+        'The person is added below as Name <email>, or by email alone while an administrator has not confirmed ' +
+        'their name. The confirmed names their account goes by in meetings also count when LMA matches ' +
+        'attendees to the list.'
       }
     >
       <Autosuggest

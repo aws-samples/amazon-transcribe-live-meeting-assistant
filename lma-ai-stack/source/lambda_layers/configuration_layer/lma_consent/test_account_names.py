@@ -6,8 +6,9 @@
 
 What matters: the names are kept within their limits and without characters a
 participant list entry cannot hold; they count only for the account they were
-kept for; and the search entries follow every change, so a name removed is no
-longer found.
+kept for; only names an Admin set or confirmed count in a match, and a name
+the person changes themselves is no longer confirmed; and the search entries
+follow every change, so a name removed is no longer found.
 """
 
 from __future__ import annotations
@@ -70,10 +71,12 @@ def test_names_count_only_for_the_account_they_were_kept_for():
     assert names.account_names(profile, {"sub": "sub-1", "name": "R. Chen"}) == {
         "display_name": "Robert Chen",
         "short_names": ["Bob"],
+        "unconfirmed": ["Robert Chen", "Bob"],
     }
     assert names.account_names(profile, {"sub": "sub-2", "name": "Someone"}) == {
         "display_name": "Someone",
         "short_names": [],
+        "unconfirmed": ["Someone"],
     }
     assert names.account_names(profile, None) is None
 
@@ -81,7 +84,53 @@ def test_names_count_only_for_the_account_they_were_kept_for():
 def test_the_user_pool_name_stands_in_for_a_missing_display_name():
     profile = {"DisplayName": "", "ShortNames": ["Bob"], "Subject": "sub-1"}
     answer = names.account_names(profile, {"sub": "sub-1", "name": "Robert Chen"})
-    assert answer == {"display_name": "Robert Chen", "short_names": ["Bob"]}
+    assert answer == {
+        "display_name": "Robert Chen",
+        "short_names": ["Bob"],
+        "unconfirmed": ["Robert Chen", "Bob"],
+    }
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["<b>Robert</b>", "a" * 101, "line\nbreak", "tab\there", 5, None, "   "],
+)
+def test_a_user_pool_name_outside_the_rules_for_names_is_not_used(value):
+    assert names.pool_name(value) == ""
+    answer = names.account_names({}, {"sub": "sub-1", "name": value})
+    assert answer["display_name"] == "" and answer["unconfirmed"] == []
+
+
+@pytest.mark.parametrize(
+    "profile,account_name,expected",
+    [
+        # Nothing confirmed: nothing counts.
+        ({"DisplayName": "Robert Chen", "ShortNames": ["Bob"]}, "", ("", [])),
+        # Confirmed names count; one added later does not.
+        (
+            {
+                "DisplayName": "Robert Chen",
+                "ShortNames": ["Bob", "Bobby"],
+                "ConfirmedNames": ["robert chen", "bob"],
+            },
+            "",
+            ("Robert Chen", ["Bob"]),
+        ),
+        # The user pool name counts only as the value an Admin confirmed.
+        ({"ConfirmedAccountName": "robert chen"}, "Robert  CHEN", ("Robert CHEN", [])),
+        ({"ConfirmedAccountName": "robert chen"}, "Someone Else", ("", [])),
+        ({}, "Robert Chen", ("", [])),
+        # A confirmed user pool name breaking the rules for names is still not used.
+        ({"ConfirmedAccountName": "<b>x</b>"}, "<b>x</b>", ("", [])),
+    ],
+)
+def test_only_names_an_admin_set_or_confirmed_count_in_a_match(profile, account_name, expected):
+    account = {"sub": "sub-1", "name": account_name}
+    answer = names.confirmed_account_names({**profile, "Subject": "sub-1"}, account)
+    assert (answer["display_name"], answer["short_names"]) == expected
+    # Confirmations kept for another account with the address count for nobody.
+    other = names.confirmed_account_names({**profile, "Subject": "sub-0"}, account)
+    assert (other["display_name"], other["short_names"]) == ("", [])
 
 
 class FakeClient:
@@ -134,7 +183,15 @@ class FakeClient:
         return {"Items": [self.items[k] for k in rows][:Limit]}
 
 
-def save(client, email="bo@example.com", display="Robert Chen", shorts=("Bob",), sub="sub-1"):
+def save(  # pylint: disable=too-many-arguments
+    client,
+    email="bo@example.com",
+    display="Robert Chen",
+    shorts=("Bob",),
+    sub="sub-1",
+    confirmed=False,
+    account_name=None,
+):
     return names.save_profile(
         client,
         TABLE,
@@ -144,7 +201,15 @@ def save(client, email="bo@example.com", display="Robert Chen", shorts=("Bob",),
         subject=sub,
         updated_by="admin@example.com",
         now=f"2026-11-26T10:00:{client.writes:02d}Z",
+        confirmed=confirmed,
+        account_name=account_name,
     )
+
+
+def _confirmed(client, email="bo@example.com", pool=""):
+    profile = names.read_profile(client, TABLE, email)
+    answer = names.confirmed_account_names(profile, {"sub": "sub-1", "name": pool})
+    return answer["display_name"], answer["short_names"]
 
 
 def test_a_name_removed_is_no_longer_found():
@@ -199,3 +264,94 @@ def test_a_write_cancelled_for_another_reason_is_not_reported_as_a_conflict():
     client.cancel_next, client.cancel_code = 1, "ThrottlingError"
     with pytest.raises(names.NamesNotSaved, match="could not be saved"):
         save(client)
+
+
+def test_names_a_person_sets_for_themselves_are_not_confirmed():
+    client = FakeClient()
+    save(client)
+    assert _confirmed(client) == ("", [])
+    assert names.read_profile(client, TABLE, "bo@example.com")["ConfirmedNames"] == []
+
+
+def test_names_an_admin_keeps_are_confirmed_with_the_user_pool_name():
+    client = FakeClient()
+    save(client, confirmed=True, account_name="R. Chen")
+    assert _confirmed(client) == ("Robert Chen", ["Bob"])
+    profile = names.read_profile(client, TABLE, "bo@example.com")
+    assert profile["ConfirmedAccountName"] == "r. chen"
+    assert profile["ConfirmedBy"] == "admin@example.com"
+
+
+def test_a_name_changed_by_its_owner_after_confirmation_is_no_longer_confirmed():
+    client = FakeClient()
+    save(client, shorts=("Bob", "Robbie"), confirmed=True)
+    # The owner keeps Robert Chen and Bob, drops Robbie and adds Alice Jones.
+    save(client, shorts=("bob", "Alice Jones"))
+    assert _confirmed(client) == ("Robert Chen", ["bob"])
+    # Robbie, added back, is not confirmed either: it was dropped.
+    save(client, shorts=("bob", "Robbie"))
+    assert _confirmed(client) == ("Robert Chen", ["bob"])
+    # A new display name is not confirmed until an Admin confirms it.
+    save(client, display="Alice Jones", shorts=("bob",))
+    assert _confirmed(client) == ("", ["bob"])
+    save(client, display="Alice Jones", shorts=("bob",), confirmed=True)
+    assert _confirmed(client) == ("Alice Jones", ["bob"])
+
+
+def test_confirmations_kept_for_an_earlier_account_with_the_address_do_not_carry_over():
+    client = FakeClient()
+    save(client, confirmed=True, account_name="Robert Chen")
+    save(client, sub="sub-2")
+    profile = names.read_profile(client, TABLE, "bo@example.com")
+    assert profile["Subject"] == "sub-2"
+    assert profile["ConfirmedNames"] == [] and profile["ConfirmedAccountName"] == ""
+
+
+def test_a_confirmed_user_pool_name_is_kept_with_no_other_name():
+    client = FakeClient()
+    save(client, display="", shorts=(), confirmed=True, account_name="Robert Chen")
+    assert _confirmed(client, pool="Robert Chen") == ("Robert Chen", [])
+    # The owner saving no names of their own keeps the Admin's confirmation.
+    save(client, display="", shorts=())
+    assert _confirmed(client, pool="Robert Chen") == ("Robert Chen", [])
+
+
+def _confirm_as_seen(client, display, shorts, sub="sub-1"):
+    return names.save_profile(
+        client,
+        TABLE,
+        email="bo@example.com",
+        display_name=display,
+        short_names=list(shorts),
+        subject=sub,
+        updated_by="admin@example.com",
+        now="2026-11-26T11:00:00Z",
+        confirmed=True,
+        unchanged=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "seen",
+    [("Robert Chen", ["Bob"]), ("Robert Chen", []), ("", ["Bob"]), ("Rob", ["Bob"])],
+)
+def test_confirming_names_someone_saw_refuses_names_changed_since(seen):
+    client = FakeClient()
+    save(client, display="Robert Chen", shorts=("Bob", "Bobby"))
+    with pytest.raises(names.NamesChanged, match="read them again"):
+        _confirm_as_seen(client, *seen)
+    # Nothing was written: the person's names stand, unconfirmed.
+    profile = names.read_profile(client, TABLE, "bo@example.com")
+    assert profile["ShortNames"] == ["Bob", "Bobby"] and profile["ConfirmedNames"] == []
+
+
+def test_confirming_the_names_kept_now_confirms_them():
+    client = FakeClient()
+    save(client, display="Robert Chen", shorts=("Bob",))
+    _confirm_as_seen(client, "Robert Chen", ["Bob"])
+    assert _confirmed(client) == ("Robert Chen", ["Bob"])
+    # Names kept for an earlier account with the address are not the account's own.
+    other = FakeClient()
+    save(other, sub="sub-0")
+    with pytest.raises(names.NamesChanged):
+        _confirm_as_seen(other, "Robert Chen", ["Bob"])

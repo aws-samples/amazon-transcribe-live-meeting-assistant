@@ -8,8 +8,12 @@ What is pinned here:
 * an Admin sets any account's display name and short names, when creating it or
   later, and they are kept with that account's sub under its address; invalid
   names are refused before anything is created;
+* names an Admin sets are confirmed and count in a match, with the account's
+  user pool name when no display name hides it; Confirm names confirms only
+  what the Admin saw; User Management lists each account's names no Admin
+  confirmed; a user pool name outside the rules for names is not used;
 * a new Participant account made from a meeting's list goes by the name the
-  list gives it;
+  list gives it, confirmed only when an Admin made the account;
 * the names of a deleted account are removed with it;
 * the account search answers only Admins and Users, needs three characters,
   matches the start of a display name, short name or address, answers at most
@@ -330,6 +334,146 @@ def test_a_participant_account_made_from_the_list_goes_by_the_lists_name(aws, mo
     assert profile(aws, "lee@example.com")["DisplayName"]["S"] == "Lee Wong"
 
 
+def test_names_an_admin_sets_are_confirmed_with_the_user_pool_name(aws) -> None:
+    aws.cognito.add("pat@example.com", name="Pat Lee")
+    answer = index.handler(
+        event(
+            "setUserAccountNames",
+            {"input": {"username": "pat@example.com", "displayName": "", "shortNames": ["Pat"]}},
+        ),
+        None,
+    )
+    assert answer["unconfirmedNames"] == []
+    kept = profile(aws, "pat@example.com")
+    assert [v["S"] for v in kept["ConfirmedNames"]["L"]] == ["pat"]
+    assert kept["ConfirmedAccountName"]["S"] == "pat lee"
+
+
+def test_the_user_pool_name_is_not_confirmed_while_a_display_name_hides_it(aws) -> None:
+    aws.cognito.add("pat@example.com", name="Pat Lee")
+    index.handler(
+        event(
+            "setUserAccountNames",
+            {"input": {"username": "pat@example.com", "displayName": "Patricia Lee"}},
+        ),
+        None,
+    )
+    assert "ConfirmedAccountName" not in profile(aws, "pat@example.com")
+
+
+@pytest.mark.parametrize("seen", [None, "Pat Lee Old", "Someone Else"])
+def test_confirm_names_refuses_a_user_pool_name_changed_since_it_was_read(aws, seen) -> None:
+    aws.cognito.add("pat@example.com", name="Pat Lee")
+    arguments = {
+        "input": {
+            "username": "pat@example.com",
+            "displayName": "",
+            "shortNames": [],
+            "accountName": seen,
+            "confirmOnly": True,
+        }
+    }
+    with pytest.raises(Exception, match="read it again"):
+        index.handler(event("setUserAccountNames", arguments), None)
+    assert profile(aws, "pat@example.com") is None
+    arguments["input"]["accountName"] = "pat  LEE"
+    answer = index.handler(event("setUserAccountNames", arguments), None)
+    assert answer["unconfirmedNames"] == []
+
+
+def test_edit_names_checks_the_user_pool_name_its_dialog_showed(aws) -> None:
+    aws.cognito.add("pat@example.com", name="Pat Lee")
+    arguments = {
+        "input": {"username": "pat@example.com", "shortNames": ["Pat"], "accountName": None}
+    }
+    with pytest.raises(Exception, match="read it again"):
+        index.handler(event("setUserAccountNames", arguments), None)
+    assert profile(aws, "pat@example.com") is None
+
+
+def test_user_management_lists_the_names_no_admin_confirmed(aws) -> None:
+    aws.cognito.add("pat@example.com", name="Pat Lee")
+    names = index._names_module()  # pylint: disable=protected-access
+    names.save_profile(
+        aws.dynamo,
+        "events",
+        email="pat@example.com",
+        display_name="Patricia Lee",
+        short_names=["Pat"],
+        subject="sub-pat@example.com",
+        updated_by="pat@example.com",
+        now="2026-11-28T10:00:00Z",
+    )
+    listed = {u["email"]: u for u in index.handler(event("listUsers"), None)["users"]}
+    assert listed["pat@example.com"]["unconfirmedNames"] == ["Patricia Lee", "Pat"]
+
+    def confirm(display, shorts):
+        return index.handler(
+            event(
+                "setUserAccountNames",
+                {
+                    "input": {
+                        "username": "pat@example.com",
+                        "displayName": display,
+                        "shortNames": shorts,
+                        "confirmOnly": True,
+                    }
+                },
+            ),
+            None,
+        )
+
+    # Confirm names with names that are no longer the ones kept changes nothing.
+    with pytest.raises(Exception, match="read them again"):
+        confirm("Patricia Lee", [])
+    listed = {u["email"]: u for u in index.handler(event("listUsers"), None)["users"]}
+    assert listed["pat@example.com"]["unconfirmedNames"] == ["Patricia Lee", "Pat"]
+    # Confirm names with the names kept confirms them.
+    confirm("Patricia Lee", ["Pat"])
+    listed = {u["email"]: u for u in index.handler(event("listUsers"), None)["users"]}
+    assert listed["pat@example.com"]["unconfirmedNames"] == []
+
+
+@pytest.mark.parametrize(
+    "value,typed", [("Pat <b>x</b>", "pat"), ("P" * 150, "ppp"), ("Pat\tname", "pat")]
+)
+def test_a_user_pool_name_outside_the_rules_for_names_is_not_shown_or_found(
+    aws, value, typed
+) -> None:
+    aws.cognito.add("someone@example.com", name=value)
+    listed = {u["email"]: u for u in index.handler(event("listUsers"), None)["users"]}
+    assert listed["someone@example.com"]["accountName"] is None
+    assert search(typed) == []
+
+
+@pytest.mark.parametrize("groups,confirmed", [(("Admin",), True), ((), False)])
+def test_a_participant_accounts_name_from_the_list_is_confirmed_only_for_an_admin(
+    aws, monkeypatch, groups, confirmed
+) -> None:
+    meeting = {
+        "owner": USER,
+        "participants": [{"name": "Lee Wong", "email": "lee@example.com"}],
+        "name": "Weekly",
+        "listed_on": ("call", "call-1"),
+    }
+    monkeypatch.setattr(index, "_meeting_for_caller", lambda caller, payload: meeting)
+    monkeypatch.setattr(index, "_reserve_lookups", lambda *a: None)
+    monkeypatch.setattr(index, "_reserve_daily_slot", lambda *a: True)
+    monkeypatch.setattr(index, "_remaining_today", lambda *a: 1)
+    index.handler(
+        event(
+            "createParticipantAccounts",
+            {"input": {"CallId": "call-1"}},
+            username=USER if not confirmed else ADMIN,
+            groups=groups,
+        ),
+        None,
+    )
+    kept = profile(aws, "lee@example.com")
+    assert kept["DisplayName"]["S"] == "Lee Wong"
+    assert bool(kept["ConfirmedNames"]["L"]) is confirmed
+
+
 # ── the account search ──────────────────────────────────────────────────────
 
 
@@ -361,15 +505,21 @@ def directory_fixture(aws):
 
 
 def test_an_account_is_found_by_the_start_of_its_display_name(directory) -> None:
-    assert search("rob") == [{"name": "Robert Chen", "email": "robert.chen@example.com"}]
+    assert search("rob") == [
+        {"name": "Robert Chen", "email": "robert.chen@example.com", "nameConfirmed": True}
+    ]
 
 
 def test_an_account_is_found_by_the_start_of_a_short_name(directory) -> None:
-    assert search("BOBB") == [{"name": "Robert Chen", "email": "robert.chen@example.com"}]
+    assert search("BOBB") == [
+        {"name": "Robert Chen", "email": "robert.chen@example.com", "nameConfirmed": True}
+    ]
 
 
 def test_an_account_is_found_by_the_start_of_its_address(directory) -> None:
-    assert search("rosa@") == [{"name": "Rosa Diaz", "email": "rosa@example.com"}]
+    assert search("rosa@") == [
+        {"name": "Rosa Diaz", "email": "rosa@example.com", "nameConfirmed": False}
+    ]
 
 
 def test_the_middle_of_a_name_finds_nothing(directory) -> None:
@@ -385,7 +535,7 @@ def test_a_search_answers_at_most_ten_accounts_with_their_name_and_address(aws) 
         aws.cognito.add(f"team{n:02d}@example.com", name=f"Team Member {n:02d}")
     found = search("team")
     assert len(found) == 10
-    assert all(set(entry) == {"name", "email"} for entry in found)
+    assert all(set(entry) == {"name", "email", "nameConfirmed"} for entry in found)
 
 
 @pytest.mark.parametrize("text", ["ro", "  r  ", 'ro"b', ""])
@@ -421,3 +571,31 @@ def test_a_search_that_fails_does_not_use_up_one_of_the_users_day(aws, monkeypat
         search("rob", username=USER, groups=())
     [count] = [i for k, i in aws.dynamo.items.items() if k[1].startswith("account-searches#")]
     assert count["SearchCount"]["N"] == "0"
+
+
+def test_a_search_says_whether_the_name_shown_is_confirmed(aws) -> None:
+    aws.cognito.add("pat@example.com")
+    names = index._names_module()  # pylint: disable=protected-access
+    names.save_profile(
+        aws.dynamo,
+        "events",
+        email="pat@example.com",
+        display_name="Patricia Lee",
+        short_names=[],
+        subject="sub-pat@example.com",
+        updated_by="pat@example.com",
+        now="2026-11-28T10:00:00Z",
+    )
+    assert search("patr") == [
+        {"name": "Patricia Lee", "email": "pat@example.com", "nameConfirmed": False}
+    ]
+    index.handler(
+        event(
+            "setUserAccountNames",
+            {"input": {"username": "pat@example.com", "displayName": "Patricia Lee"}},
+        ),
+        None,
+    )
+    assert search("patr") == [
+        {"name": "Patricia Lee", "email": "pat@example.com", "nameConfirmed": True}
+    ]

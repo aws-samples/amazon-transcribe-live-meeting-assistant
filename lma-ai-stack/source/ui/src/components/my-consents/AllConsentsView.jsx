@@ -132,6 +132,15 @@ export const erasureResult = (answer, deleting) => {
   const text =
     `Deleted ${answer.Deleted} consent record${answer.Deleted === 1 ? '' : 's'} of ${Email}` +
     `${answer.Withdrawn ? `, ${answer.Withdrawn} of them withdrawn first` : ''}. Audit entry ${answer.AuditId}.`;
+  if (answer.NamesAndRequestsIncomplete && !answer.MoreRemain) {
+    return {
+      type: 'warning',
+      text:
+        `${text} The names ${Email} goes by in meetings, or their requests to be added to participant lists, ` +
+        'could not all be removed; the failure is logged. A request to be added expires 30 days after it was ' +
+        'made; names left are removed when the account is deleted on User Management.',
+    };
+  }
   if (!answer.MoreRemain) return { type: 'success', text };
   return {
     type: 'warning',

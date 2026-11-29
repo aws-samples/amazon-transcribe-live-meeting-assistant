@@ -26,7 +26,8 @@ participant list sends, and given a label. Then:
 ``test_a_participant_not_on_the_list_learns_nothing_and_can_ask_to_be_added``
     The unlisted Participant is told only that they are not listed, cannot
     give consent, and asks to be added: the owner gets an in-app notification
-    on the meeting, and nothing is stored about the Participant's consent.
+    on the meeting, and nothing is stored about the Participant's consent; the
+    only item under their address points to the request and expires with it.
 ``test_a_request_made_before_a_virtual_participants_meeting_exists_reaches_the_meeting``
     A never-launched Virtual Participant of the owner's, linked to a CallId
     whose meeting does not exist yet (as a starting Virtual Participant is): the
@@ -447,7 +448,19 @@ def test_a_participant_not_on_the_list_learns_nothing_and_can_ask_to_be_added(
         "getAdvanceConsentInvitation",
     )
     assert again["Requested"] is True
-    assert _stored(deployment, unlisted.username) == []
+    # No consent is kept for the Participant. The only item under their address
+    # points to the request, so erasing what is kept for them finds it, and it
+    # expires with the request.
+    kept = _stored(deployment, unlisted.username)
+    assert [i for i in kept if str(i["SK"]).startswith("ac#")] == []
+    request_key = f"pmr#c#{meeting}"
+    assert [i["SK"] for i in kept] == [request_key], kept
+    request = deployment.session.client("dynamodb").get_item(
+        TableName=deployment.ai_resources["EventSourcingTable"],
+        Key={"PK": {"S": request_key}, "SK": {"S": unlisted.username.casefold()}},
+        ConsistentRead=True,
+    )["Item"]
+    assert int(kept[0]["ExpiresAfter"]) <= int(request["ExpiresAfter"]["N"])
 
 
 CREATE_VP = """

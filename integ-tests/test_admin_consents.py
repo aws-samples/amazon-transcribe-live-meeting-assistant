@@ -27,12 +27,16 @@ every meeting on the deployment; Ana also sets a display name. Then:
     a minute. Skipped otherwise.
 ``test_an_admin_erasure_removes_the_items_and_keeps_an_audit_entry``
     Ana's consent records are deleted: no consent item is left under her
-    address and the audit entry names the consents without their text.
+    address, nor her names in meetings, and the audit entry holds the counts
+    and a salted hash of her address, never the address, the consent ids or
+    their text, with an expiry.
 ``test_deleting_a_user_withdraws_or_erases_their_consents``
     Bo is deleted without the option: his consent is kept, withdrawn
-    (``account_deleted``). Cy is deleted with it: his consent items are gone
-    and an audit entry is kept. An account created again with Bo's address
-    sees none of the earlier account's consents.
+    (``account_deleted``). Cy asks to be added to the meeting, then is deleted
+    with it: his consent items and his request to be added are gone
+    and an audit entry is kept, found by the hash of his address. An account
+    created again with Bo's address sees none of the earlier account's
+    consents.
 
 Teardown deletes the users, every item under their addresses, the audit
 entries this run wrote, and the meeting's record and list row. Skipped where
@@ -42,7 +46,9 @@ graphql-core (requirements.txt).
 
 from __future__ import annotations
 
+import hashlib
 import json
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -69,6 +75,9 @@ WITHDRAW_AS_ADMIN = (
 ERASE = (
     "mutation E($input: DeleteAdvanceConsentRecordsInput!) "
     "{ deleteAdvanceConsentRecords(input: $input) { Deleted Withdrawn ConsentIds AuditId } }"
+)
+ASK_TO_BE_ADDED = (
+    "mutation Ask($input: AskToBeAddedToMeetingInput!) { askToBeAddedToMeeting(input: $input) { Requested Listed } }"
 )
 DELETE_USER = (
     "mutation D($input: DeleteUserInput!) { deleteUser(input: $input) { username success consentRecordsDeleted } }"
@@ -129,6 +138,17 @@ def _audit(ddb, table: str, audit_id: str) -> dict | None:
         if item.get("AuditId", {}).get("S") == audit_id:
             return {k: TypeDeserializer().deserialize(v) for k, v in item.items()}
     return None
+
+
+def _hash_matches(audit: dict, email: str) -> bool:
+    """Whether an audit entry's address hash is of ``email`` (lma_consent.administration.address_hash)."""
+    method, _, rounds = str(audit.get("EmailHashMethod") or "").partition(":")
+    if method != "pbkdf2-sha256" or not audit.get("EmailHashSalt"):
+        return False
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", email.strip().casefold().encode(), bytes.fromhex(audit["EmailHashSalt"]), int(rounds)
+    )
+    return digest.hex() == audit.get("EmailHash")
 
 
 def _delete_partition(ddb, table: str, pk: str) -> None:
@@ -250,8 +270,11 @@ def run(deployment, stamp):
             ).get("Items", []):
                 if item.get("AuditId", {}).get("S") == audit_id:
                     ddb.delete_item(TableName=table, Key={"PK": item["PK"], "SK": item["SK"]})
-        for pk in (f"c#{call_id}", f"nt#{call_id}"):
+        for pk in (f"c#{call_id}", f"nt#{call_id}", f"pmr#c#{call_id}"):
             _delete_partition(ddb, table, pk)
+        for user in everyone:
+            # The daily count of requests to be added.
+            _delete_partition(ddb, table, f"usr#{user.username}")
         shard = f"{int(created_at[11:13]) // 4:02d}"
         ddb.delete_item(
             TableName=table,
@@ -369,8 +392,20 @@ def test_an_admin_erasure_removes_the_items_and_keeps_an_audit_entry(deployment,
     assert _stored(ddb, table, ana.username) == []
     audit = _audit(ddb, table, answer["AuditId"])
     assert audit and audit["ErasedBy"] == admin.username and int(audit["Count"]) == len(before)
-    assert audit["Email"] == ana.username.casefold() and set(audit["ConsentIds"]) == before
+    kept = json.dumps(audit, default=str)
+    assert ana.username.casefold() not in kept.casefold() and "Email" not in audit
+    assert not any(consent_id in kept for consent_id in before), "no consent id is kept in the audit entry"
+    assert _hash_matches(audit, ana.username) and not _hash_matches(audit, admin.username)
+    assert time.time() < int(audit["ExpiresAfter"]) < time.time() + 4 * 366 * 86400
     assert not {"NoticeText", "NoticeHash", "Scope"} & set(audit), "the audit entry keeps no consent content"
+    # Her names in meetings went with the records.
+    assert audit["NamesRemoved"] is True
+    names = ddb.get_item(
+        TableName=table,
+        Key={"PK": {"S": f"pmc#{ana.username.casefold()}"}, "SK": {"S": "account-names"}},
+        ConsistentRead=True,
+    )
+    assert "Item" not in names
 
 
 def test_deleting_a_user_withdraws_or_erases_their_consents(deployment, run, stamp) -> None:
@@ -381,11 +416,22 @@ def test_deleting_a_user_withdraws_or_erases_their_consents(deployment, run, sta
     assert kept["success"] is True and kept["consentRecordsDeleted"] is None
     [item] = [i for i in _stored(ddb, table, bo.username) if i["ConsentId"] == run["bo_standing"]]
     assert item["WithdrawnReason"] == "account_deleted"
+    # Cy, not on the meeting's list, asks to be added before his account is deleted.
+    asked = _data(
+        probe.call(deployment, cy, ASK_TO_BE_ADDED, {"input": {"CallId": run["call_id"]}}), "askToBeAddedToMeeting"
+    )
+    assert asked["Requested"] is True
+    request_key = {"PK": {"S": f"pmr#c#{run['call_id']}"}, "SK": {"S": cy.username.casefold()}}
+    assert "Item" in ddb.get_item(TableName=table, Key=request_key, ConsistentRead=True)
     erased = _data(
         probe.call(deployment, admin, DELETE_USER, {"input": {"username": cy.username, "deleteConsentRecords": True}}),
         "deleteUser",
     )
     assert erased["consentRecordsDeleted"] == 1
+    # His request to be added, and its pointer under his address, went with the records.
+    assert "Item" not in ddb.get_item(TableName=table, Key=request_key, ConsistentRead=True)
+    pointer = {"PK": {"S": f"pmc#{cy.username.casefold()}"}, "SK": {"S": f"pmr#c#{run['call_id']}"}}
+    assert "Item" not in ddb.get_item(TableName=table, Key=pointer, ConsistentRead=True)
     assert _stored(ddb, table, cy.username) == []
     month = datetime.now(timezone.utc).strftime("%Y-%m")
     audits = [
@@ -396,7 +442,7 @@ def test_deleting_a_user_withdraws_or_erases_their_consents(deployment, run, sta
             ExpressionAttributeValues={":pk": {"S": f"cnsaudit#{month}"}},
             ConsistentRead=True,
         ).get("Items", [])
-        if i.get("Email", {}).get("S") == cy.username.casefold()
+        if _hash_matches({k: v.get("S") for k, v in i.items() if "S" in v}, cy.username)
     ]
     assert audits and audits[-1]["Reason"]["S"] == "account_deleted"
     run["audits"] += [a["AuditId"]["S"] for a in audits]

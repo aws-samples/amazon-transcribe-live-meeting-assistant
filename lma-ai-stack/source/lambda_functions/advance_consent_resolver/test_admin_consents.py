@@ -61,7 +61,8 @@ class LowClient:
         if kw.get("IndexName") is None:
             # One person's partition, as an erasure reads it.
             pk = ExpressionAttributeValues[":pk"]["S"]
-            rows = [i for (p, s), i in self.table.items.items() if p == pk and s.startswith("ac#")]
+            prefix = (ExpressionAttributeValues.get(":ac") or ExpressionAttributeValues[":r"])["S"]
+            rows = [i for (p, s), i in self.table.items.items() if p == pk and s.startswith(prefix)]
             return {"Items": [{k: SER.serialize(v) for k, v in r.items()} for r in rows]}
         assert kw.get("IndexName") == "TypeDateIndex"
         self.index_reads += 1
@@ -282,13 +283,18 @@ def test_an_erasure_withdraws_first_removes_the_items_and_audits_without_content
     assert [i["advanceConsentWithdrawn"]["CallId"] for i in admin["invoked"]] == ["Weekly"]
     left = {k for k in admin["dynamo"].events.items if k[0].startswith("pmc#")}
     assert left == {(f"pmc#{BO}", "ac#20261123120000-000000000003")}
-    pending, audit = admin["low"].puts
-    assert pending["Status"] == "pending" and audit["Status"] == "complete"
+    pending, removed, audit = admin["low"].puts
+    assert pending["Status"] == "pending" and removed["Status"] == audit["Status"] == "complete"
     assert pending["AuditId"] == audit["AuditId"]
+    assert audit["NamesRemoved"] is False and audit["RequestsRemoved"] == 0
     assert audit["PK"].startswith("cnsaudit#") and audit["ErasedBy"] == ADMIN
-    assert audit["Email"] == ANA and audit["Count"] == 2 and audit["Withdrawn"] == 1
-    assert sorted(audit["ConsentIds"]) == sorted(answer["ConsentIds"])
-    assert "I agree." not in json.dumps(audit, default=str) and "NoticeHash" not in audit
+    assert audit["Count"] == 2 and audit["Withdrawn"] == 1 and len(answer["ConsentIds"]) == 2
+    kept = json.dumps(audit, default=str)
+    assert ANA not in kept and "Email" not in audit
+    assert not any(i in kept for i in answer["ConsentIds"])
+    assert audit["EmailHash"] == index.administration.address_hash(ANA, audit["EmailHashSalt"])
+    assert audit["ExpiresAfter"] > NOW.timestamp()
+    assert "I agree." not in kept and "NoticeHash" not in audit
 
 
 def test_an_erasure_that_stops_part_way_is_on_record(admin, monkeypatch) -> None:
@@ -306,7 +312,7 @@ def test_an_erasure_that_stops_part_way_is_on_record(admin, monkeypatch) -> None
     with pytest.raises(base.ClientError):
         as_admin("deleteAdvanceConsentRecords", {"input": {"Email": ANA, "AllForPerson": True}})
     [audit] = admin["low"].puts
-    assert audit["Status"] == "pending" and len(audit["ConsentIds"]) == 2
+    assert audit["Status"] == "pending" and audit["Count"] == 2
 
 
 def test_an_erasure_of_named_consents_leaves_the_others(admin) -> None:
@@ -409,3 +415,48 @@ def test_named_consents_that_cannot_be_read_ask_the_admin_to_try_again(admin, mo
             {"input": {"Email": ANA, "ConsentIds": [first["ConsentId"]]}},
         )
     assert (first["PK"], first["SK"]) in admin["dynamo"].events.items
+
+
+def test_erasing_everything_for_a_person_removes_their_requests_to_be_added(admin) -> None:
+    admin["dynamo"].vps.items[(base.VP_ID, None)] = {
+        "id": base.VP_ID,
+        "Owner": OWNER,
+        "meetingName": "Planning",
+        "participants": [{"name": "Ana", "email": ANA}],
+    }
+    base.call("askToBeAddedToMeeting", BO, {"input": {"VirtualParticipantId": base.VP_ID}})
+    base.call("askToBeAddedToMeeting", BO, {"input": {"CallId": base.CALL_ID}})
+    store(admin, BO, 1)
+    answer = as_admin("deleteAdvanceConsentRecords", {"input": {"Email": BO, "AllForPerson": True}})
+    assert answer["Deleted"] == 1
+    left = [
+        k
+        for k in admin["dynamo"].events.items
+        if k[0].startswith(("pmc#", "pmr#")) and (BO in k[0] or BO in k[1])
+    ]
+    assert left == [], "no request to be added, nor its pointer, is left for the address"
+    assert admin["dynamo"].vps.items[(base.VP_ID, None)]["participantListRequests"] == []
+    audit = admin["low"].puts[-1]
+    assert audit["RequestsRemoved"] == 2 and audit["NamesRemoved"] is False
+
+
+def test_an_erasure_says_when_the_names_or_requests_were_not_all_removed(
+    admin, monkeypatch
+) -> None:
+    store(admin, ANA, 1)
+    real = index.administration.forget_requests
+
+    def refused(*_a, **_k):
+        raise base.ClientError({"Error": {"Code": "AccessDeniedException"}}, "DeleteItem")
+
+    monkeypatch.setattr(index.administration, "forget_requests", refused)
+    answer = as_admin(
+        "deleteAdvanceConsentRecords", {"input": {"Email": ANA, "AllForPerson": True}}
+    )
+    assert answer["Deleted"] == 1 and answer["NamesAndRequestsIncomplete"] is True
+    monkeypatch.setattr(index.administration, "forget_requests", real)
+    store(admin, ANA, 2)
+    answer = as_admin(
+        "deleteAdvanceConsentRecords", {"input": {"Email": ANA, "AllForPerson": True}}
+    )
+    assert answer["NamesAndRequestsIncomplete"] is False

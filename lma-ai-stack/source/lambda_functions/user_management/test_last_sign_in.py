@@ -377,7 +377,7 @@ def test_deleting_a_user_withdraws_the_consents_they_gave_in_advance(env, monkey
     assert "WithdrawnAt" not in table.items[2]
 
 
-def test_a_failed_consent_withdrawal_does_not_fail_the_user_deletion(env, monkeypatch) -> None:
+def test_a_failed_consent_withdrawal_is_reported_with_the_deleted_account(env, monkeypatch) -> None:
     cognito, _dynamo = env
 
     def failing(**_kwargs):
@@ -392,9 +392,6 @@ def test_a_failed_consent_withdrawal_does_not_fail_the_user_deletion(env, monkey
         ),
     )
 
-    result = index.handler(
-        admin_event("deleteUser", {"input": {"username": "new@example.com"}}), None
-    )
-
-    assert result["success"] is True
+    with pytest.raises(Exception, match="account was deleted, but their consent records could"):
+        index.handler(admin_event("deleteUser", {"input": {"username": "new@example.com"}}), None)
     assert cognito.deleted == ["new@example.com"]

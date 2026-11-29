@@ -334,9 +334,10 @@ def match_listed(
 
     Each listed person (one per address, compared ignoring case) goes by the
     name their list entry gives them and, when ``accounts`` has their address
-    in lower case, by their account's names
-    (:func:`lma_consent.account_names.account_names`: ``display_name`` and
-    ``short_names``). Answers each present display name that equals a name of
+    in lower case, by their account's names that count in a match
+    (:func:`lma_consent.account_names.confirmed_account_names`: ``display_name``
+    and ``short_names``, those an Admin set or confirmed). Answers each present
+    display name that equals a name of
     exactly one listed person, with that person's list ``name``, ``email`` and
     ``source``, which of their names it was (``list``, ``display_name`` or
     ``short_name``, in that order when several are the same). Names are
