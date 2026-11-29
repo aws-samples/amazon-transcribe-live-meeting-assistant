@@ -21,7 +21,9 @@ afterwards:
 * a change based on an earlier PlaybookUpdatedAt is refused, naming who changed
   the playbook, and changes nothing; based on the current one it is made;
 * a playbook over the meeting's whiteboard cap says what it did not make
-  (Shortfalls), and one applied in full says nothing;
+  (Shortfalls), with whatever else the stack's settings keep from it (its fact
+  checks, on a stack with fact checks off), and one the stack allows in full
+  says nothing;
 * a START that names a playbook, as a Virtual Participant's does, gets it
   applied once the meeting exists; one that names a playbook that no longer
   exists runs without one and says why;
@@ -61,6 +63,9 @@ SPRINT_CHECKS = [
     "uncovered_topic",
     "time_check",
 ]
+#: The checks that also need a deployment switch on, and the switch
+#: (lma_playbooks.rules.RESEARCH_CHECKS), as meetingPlaybookOptions' Deployment names it.
+RESEARCH_SWITCHES = {"fact_check": "factChecksEnabled", "lookup": "lookupsEnabled"}
 APPLY_WAIT_SECONDS = 90
 DEFAULT_WAIT_SECONDS = 420
 
@@ -370,14 +375,51 @@ def test_a_playbook_change_based_on_an_earlier_version_is_refused(world):
     assert switched["Playbook"]["SkillId"] == "retrospective"
 
 
+def _deployment_shortfalls(world, call_id: str, skill_id: str) -> list:
+    """What this deployment's settings keep from a playbook, other than whiteboards.
+
+    Read from ``meetingPlaybookOptions``: its ``Deployment`` is the limits an
+    apply checks, and each playbook its checks and whiteboards. A stack with fact
+    checks or lookups off, live guidance off, or the assistant's whiteboard
+    updates off, reports that as a shortfall too (docs/meeting-playbooks.md).
+    """
+    options = _options(
+        world.data(world.owner, OPTIONS, {"c": call_id})["meetingPlaybookOptions"]
+    )
+    limits = options["Deployment"]
+    playbook = next(p for p in options["Playbooks"] if p["SkillId"] == skill_id)
+    checks = (playbook.get("Guidance") or {}).get("checks") or []
+    expected = [
+        f"{c['label'].lower()} do not run"
+        for c in checks
+        if c["check"] in RESEARCH_SWITCHES and not limits[RESEARCH_SWITCHES[c["check"]]]
+    ]
+    if checks and not limits["guidanceAvailable"]:
+        expected.append("live guidance does not run")
+    if any(b["assistantUpdates"] for b in playbook["Whiteboards"]) and not limits[
+        "whiteboardUpdatesAvailable"
+    ]:
+        expected.append("the assistant does not keep the whiteboards up to date")
+    return expected
+
+
 def test_a_playbook_the_meeting_cannot_get_all_of_names_its_shortfalls(world):
-    """Sprint planning's three whiteboards, then Architecture review's three, over the cap (five as shipped)."""
+    """Sprint planning's three whiteboards, then Architecture review's three, over the cap (five as shipped).
+
+    The whiteboards over the cap are each a shortfall. So is anything else the
+    playbook names that the deployment's settings keep from it, such as
+    Architecture review's fact checks on a stack with fact checks off; those are
+    read from the stack, so the test holds whatever it is configured with.
+    """
     shortfalls = APPLY.replace("Notes", "Notes Shortfalls")
     meeting = world.meeting("shortfalls")
     full = world.data(
         world.owner, shortfalls, {"i": {"CallId": meeting.call_id, "SkillId": "sprint-planning"}}
     )["applyMeetingPlaybook"]
-    assert full["Playbook"]["Shortfalls"] == []
+    assert full["Playbook"]["Shortfalls"] == _deployment_shortfalls(
+        world, meeting.call_id, "sprint-planning"
+    )
+    settings_keep = _deployment_shortfalls(world, meeting.call_id, "architecture-review")
     kept = world.data(
         world.owner,
         shortfalls,
@@ -388,8 +430,11 @@ def test_a_playbook_the_meeting_cannot_get_all_of_names_its_shortfalls(world):
     cap = len(world.boards(meeting))
     if cap >= 6:
         pytest.skip(f"this stack allows {cap} or more whiteboards per meeting; both playbooks fit")
-    assert len(made) == cap - 3 and len(missing) == 6 - cap, (made, missing)
-    assert all(m.startswith("the whiteboard “") and m.endswith("” was not made") for m in missing)
+    # The whiteboards are made, or found missing, before the checks are looked at.
+    not_made, rest = missing[: 6 - cap], missing[6 - cap :]
+    assert len(made) == cap - 3 and len(not_made) == 6 - cap, (made, missing)
+    assert all(m.startswith("the whiteboard “") and m.endswith("” was not made") for m in not_made)
+    assert rest == settings_keep, (missing, settings_keep)
 
 
 # ── at a meeting's start ─────────────────────────────────────────────────────

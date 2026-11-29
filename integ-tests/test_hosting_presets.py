@@ -76,8 +76,32 @@ def test_each_hosting_preset_is_a_managed_profile_with_its_values(stack: Stack, 
     assert record.metadata.get("Managed"), f"{preset_id} is not a Managed profile"
     for section, change in preset_by_id(preset_id)["Sections"].items():
         stored = record.body.get(section) or {}
-        for key, value in change["values"].items():
-            assert stored.get(key) == value, f"{preset_id}: {section}.{key} is {stored.get(key)!r}"
+        for path, value in _preset_values(change["values"]):
+            held = _at(stored, path)
+            assert held == value, f"{preset_id}: {section}.{'.'.join(path)} is {held!r}"
+
+
+def _preset_values(values: dict, path: tuple = ()) -> list:
+    """Each setting a preset names, as (key path, value).
+
+    A preset is merged key by key, into nested objects too, and a profile is a
+    full copy: its ``meeting_assist.guidance`` holds every guidance setting, of
+    which the preset names one. So a nested object in a preset is a list of the
+    settings it sets, not the whole object the profile must hold.
+    """
+    found = []
+    for key, value in values.items():
+        if isinstance(value, dict) and value:
+            found.extend(_preset_values(value, (*path, key)))
+        else:
+            found.append(((*path, key), value))
+    return found
+
+
+def _at(body: Any, path: tuple) -> Any:
+    for key in path:
+        body = body.get(key) if isinstance(body, dict) else None
+    return body
 
 
 # ── deleting meetings by label ─────────────────────────────────────────────
