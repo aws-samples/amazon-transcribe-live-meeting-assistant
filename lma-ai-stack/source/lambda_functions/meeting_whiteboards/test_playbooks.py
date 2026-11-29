@@ -886,3 +886,9 @@ def test_without_kept_names_the_tokens_pool_name_is_used(versioned) -> None:
     named = {"username": "admin@example.com", "claims": {**ADMIN["claims"], "name": "Dana A."}}
     apply(identity=named, SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
     assert meeting(versioned)["PlaybookUpdatedByName"] == "Dana A."
+
+
+def test_a_pool_name_the_name_rules_refuse_is_not_used(versioned) -> None:
+    named = {"username": "admin@example.com", "claims": {**ADMIN["claims"], "name": "<b>Dana</b>"}}
+    apply(identity=named, SkillId="sprint-planning", ExpectedPlaybookUpdatedAt="")
+    assert "PlaybookUpdatedByName" not in meeting(versioned)

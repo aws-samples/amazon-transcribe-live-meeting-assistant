@@ -52,6 +52,7 @@ from lma_config import (
     read_setting,
     resolve_model_id,
 )
+from lma_consent.account_names import pool_name as account_pool_name
 from lma_metering import bedrock_service
 from lma_metering.pricing import prices_for_region
 from lma_notifications import NotificationError, appsync_graphql
@@ -673,8 +674,8 @@ def actor_name(caller: Mapping[str, Any]) -> str:
     read under the caller's username, which is the account's address in LMA's
     user pool, with only the two attributes this needs, and used only when it
     was kept for the caller's own account (the token's sub). Without one, the
-    user pool's ``name`` when the token carries it (an ID token does), as
-    account_names falls back to it. Recorded with a playbook change so the
+    user pool's ``name`` when the token carries it (an ID token does), under the
+    same rules account_names.pool_name applies to it. Recorded with a playbook change so the
     meeting page and a refused change can name the person rather than their
     address.
     """
@@ -698,7 +699,7 @@ def actor_name(caller: Mapping[str, Any]) -> str:
     kept = ""
     if item and (item.get("Subject") or {}).get("S") == sub:
         kept = board_rules.attribution((item.get("DisplayName") or {}).get("S"), "")
-    return kept or board_rules.attribution(caller.get("name"), "")
+    return kept or board_rules.attribution(account_pool_name(caller.get("name")), "")
 
 
 def changed_by(meeting: Mapping[str, Any]) -> str:
