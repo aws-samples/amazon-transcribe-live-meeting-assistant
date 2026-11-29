@@ -1706,14 +1706,19 @@ live).
 also removes the names the person's account goes by in meetings, with their
 search entries (only those kept for the deleted account, for a deletion), and
 their requests to be added to meetings' participant lists; the audit entry
-records `NamesRemoved` and `RequestsRemoved`. If the names or requests cannot
-all be removed once the consents are gone, the view says so: clear the names
-with **Edit names** on User Management, and a request to be added expires 30
-days after it was made. For an address with more than
-1,000 records they go with the deletion that removes the last of them (the
-last **Delete the next ones**). **Delete all for this person**
-also removes a request kept on a Virtual Participant's row; after a user
-deletion, one kept there goes with the row when it expires. On a stack deployed
+records `NamesRemoved` and `RequestsRemoved`. For an address with more than
+1,000 records they go with the deletion that removes the last of them (the last
+**Delete the next ones**). If the names or requests cannot all be removed once
+the consents are gone, the view says so and the failure is logged (the audit
+entry records `NamesAndRequestsIncomplete`); the view offers no second attempt,
+since the person is no longer listed. A request to be added expires 30 days
+after it was made. The names stay in the meetings table under the address
+(`pmc#<address>`, `SK = account-names`, with their `acn#` search entries)
+until the account is deleted in User Management or an operator removes those
+items. **Delete all for this person** also removes a request kept on a Virtual
+Participant's row while the request is within its 30 days (its pointer under
+the address expires then); a copy on the row from an older request, and one
+left by a user deletion, goes with the row when the row expires. On a stack deployed
 from `develop` before this, a request made then has no pointer under the
 address and expires after its 30 days, and an audit entry written then keeps
 the fields it was written with (the address and consent ids, with no expiry);

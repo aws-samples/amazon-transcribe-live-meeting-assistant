@@ -259,7 +259,7 @@ describe('erasureResult', () => {
   it('says what to do when the names or requests could not all be removed', () => {
     const result = erasureResult({ ...erased, NamesAndRequestsIncomplete: true }, deleting);
     expect(result.type).toBe('warning');
-    expect(result.text).toMatch(/Edit names on User Management/);
+    expect(result.text).toMatch(/removed when the account is deleted on User Management/);
     expect(result.text).toMatch(/expires 30 days after it was made/);
   });
 });
