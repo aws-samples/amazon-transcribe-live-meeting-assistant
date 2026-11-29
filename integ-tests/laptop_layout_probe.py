@@ -97,7 +97,7 @@ MEASURE = """
     nav_open: nav,
     agenda_part: part('agenda'),
     checklist_part: part('checklist'),
-    speaker_select: Boolean(document.querySelector("[data-testid='transcript-toolbar'] [aria-label='Speakers to show']")),
+    speaker_select: Boolean(document.querySelector("[data-testid='transcript-toolbar'] .transcript-speaker-select [aria-haspopup]")),
     layout_shift: Math.round((window.__lmaLayoutShift || 0) * 10000) / 10000,
   };
 }

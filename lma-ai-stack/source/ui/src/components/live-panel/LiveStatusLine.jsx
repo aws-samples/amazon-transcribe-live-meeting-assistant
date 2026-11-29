@@ -238,6 +238,8 @@ const LiveStatusLine = ({
       )}
       {notice?.text && (
         <div
+          // A new notice is a new line, so its fading starts again.
+          key={notice.at || notice.text}
           className={`live-status-notice live-status-notice-${notice.type || 'success'}`}
           role="status"
           data-testid="live-status-notice"
@@ -265,7 +267,7 @@ LiveStatusLine.propTypes = {
   onOpenChange: PropTypes.func,
   renderControl: PropTypes.func,
   /** A line under the parts saying what a change made from a popover did: `{ type, text }`. */
-  notice: PropTypes.shape({ type: PropTypes.string, text: PropTypes.string }),
+  notice: PropTypes.shape({ type: PropTypes.string, text: PropTypes.string, at: PropTypes.number }),
   /** `{ id, at }`: puts the focus on that part, each time it changes. */
   focusRequest: PropTypes.shape({ id: PropTypes.string, at: PropTypes.number }),
 };

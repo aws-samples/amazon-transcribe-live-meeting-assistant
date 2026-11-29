@@ -103,9 +103,10 @@ chat and not to requests made in the meeting.
   for its owner and Admins while the meeting is in progress) opens the same
   choice in place: what the meeting runs and its notes, and **Change**,
   **Choose a playbook** and **Remove**, which open the same dialogs, with the
-  same version check and cost estimate. After a change made there, it opens again
-  to say what the change did (**Playbook applied**, or **Applied partly —** and
-  what the meeting did not get). A user the meeting is shared with sees it
+  same version check and cost estimate. After a change made there, a line under
+  the status line says what the change did (**Playbook applied**, or **Applied
+  partly —** and what the meeting did not get) and fades after about four seconds
+  (ten for a partial apply), and the focus goes back to the playbook part. A user the meeting is shared with sees it
   read-only.
 - **For a meeting a Virtual Participant records.** The Virtual Participant form
   (start, schedule, edit a scheduled one, and Join again) has a **Meeting

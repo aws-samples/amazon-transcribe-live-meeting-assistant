@@ -1146,8 +1146,9 @@ const findRow = (container, rowId) =>
 
 /**
  * Search and speaker filter for the transcript, above its lines. The search
- * marks the segments holding every word typed and steps through them; the
- * speaker chips limit the transcript to some speakers.
+ * marks the segments holding every word typed and steps through them; one
+ * multiselect limits the transcript to some speakers, and **Names** opens the
+ * speakers' names for naming them in place.
  */
 const TranscriptToolbar = ({
   query,
@@ -3663,7 +3664,11 @@ export const CallPanel = ({
                         onSelect={onStatusSelect}
                         openId={statusOpen}
                         onOpenChange={setStatusOpen}
-                        notice={statusNoticeAt ? playbookControl.notice : null}
+                        notice={
+                          statusNoticeAt && playbookControl.notice
+                            ? { ...playbookControl.notice, at: statusNoticeAt }
+                            : null
+                        }
                         focusRequest={statusFocus}
                         renderControl={renderStatusControl}
                       />
