@@ -1806,14 +1806,59 @@ def test_a_status_write_still_rejected_for_a_stored_meeting_fails_the_record(
     assert not _not_stored_lines()
 
 
+def test_a_rejected_write_is_retried_when_the_meeting_cannot_be_read(schema, emitted, monkeypatch):
+    """An unreadable meeting is not taken for a missing one: the write keeps its retries."""
+    unavailable = TransportQueryError(
+        "service unavailable", errors=[{"errorType": "ServiceUnavailable"}]
+    )
+    session = QueuedSession(
+        schema,
+        [
+            {"getCall": {"CallId": "call-1", "Status": "STARTED"}},
+            _rejected("updateCallStatus"),
+            unavailable,
+            unavailable,
+            unavailable,
+            unavailable,
+            {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}},
+        ],
+    )
+
+    apply_in_batch(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+
+    assert len(mutation_inputs(session, "updateCallStatus")) == 2
+    assert emitted.counts.get(metric_names.MEETINGS_ENDED) == 1
+
+
+def test_a_rejected_write_is_retried_for_a_meeting_without_a_status(schema, emitted, monkeypatch):
+    session = QueuedSession(
+        schema,
+        [
+            {"getCall": {"CallId": "call-1", "Status": "STARTED"}},
+            _rejected("updateCallStatus"),
+            {"getCall": {"CallId": "call-1"}},
+            {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}},
+        ],
+    )
+
+    apply_in_batch(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+
+    assert len(mutation_inputs(session, "updateCallStatus")) == 2
+
+
 def test_a_meeting_whose_absence_cannot_be_confirmed_is_not_dropped(schema, emitted, monkeypatch):
     unavailable = TransportQueryError(
         "service unavailable", errors=[{"errorType": "ServiceUnavailable"}]
     )
-    session = QueuedSession(schema, [{"getCall": None}, _rejected("updateCallStatus"), unavailable])
+    # The read after the rejection finds no meeting; the confirmation read fails.
+    session = QueuedSession(
+        schema, [{"getCall": None}, _rejected("updateCallStatus"), {"getCall": None}, unavailable]
+    )
 
     with pytest.raises(cep.MeetingNotUpdatedError):
         apply_in_batch(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+
+    assert not _not_stored_lines()
 
 
 def test_the_absence_of_a_meeting_is_read_after_the_consistency_delay(schema, monkeypatch):

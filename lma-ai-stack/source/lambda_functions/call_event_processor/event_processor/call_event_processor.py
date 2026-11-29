@@ -755,7 +755,8 @@ async def execute_meeting_write(
     leave it at. So a rejection that was not retried is followed by an
     immediate read of the meeting, and if the meeting is there the write is
     run again with its retries, as it always was; only the write is repeated,
-    not the rest of the event. A meeting that does not read as stored raises
+    not the rest of the event. So is it when the read fails or answers in a
+    shape it cannot be sure of. Only a meeting that reads as absent raises
     :class:`MeetingNotUpdatedError`, for ``execute_process_event_api_mutation``
     to confirm and drop.
     """
@@ -767,8 +768,7 @@ async def execute_meeting_write(
     )
     if not (isinstance(result, Mapping) and result.get("MeetingNotUpdated")):
         return result
-    status, _started_session = await get_call_state(message, appsync_session)
-    if status is None:
+    if await read_meeting_presence(message.get("CallId"), appsync_session) is False:
         raise MeetingNotUpdatedError(f"{mutation} was rejected by its resolver's condition")
     return await execute_gql_query_with_retries(
         query,
@@ -2601,6 +2601,21 @@ async def is_meeting_not_stored(
     if not appsync_session.client.schema:
         return False
     await asyncio.sleep(NOT_STORED_CONFIRMATION_DELAY_SECONDS)
+    return await read_meeting_presence(call_id, appsync_session) is False
+
+
+async def read_meeting_presence(
+    call_id: Any,
+    appsync_session: AppsyncAsyncClientSession,
+) -> Optional[bool]:
+    """Whether the meeting record is stored: True, False, or None when unknown.
+
+    False only for a read that succeeded and answered with a null ``getCall``.
+    A read that fails, or a response in any other shape, is None, which every
+    caller treats as it would a stored meeting.
+    """
+    if not isinstance(call_id, str) or not call_id or not appsync_session.client.schema:
+        return None
     schema = DSLSchema(appsync_session.client.schema)
     query = dsl_gql(DSLQuery(schema.Query.getCall.args(CallId=call_id).select(schema.Call.CallId)))
     try:
@@ -2615,8 +2630,10 @@ async def is_meeting_not_stored(
             call_id,
             describe_exception(error),
         )
-        return False
-    return isinstance(result, dict) and "getCall" in result and result["getCall"] is None
+        return None
+    if not isinstance(result, dict) or "getCall" not in result:
+        return None
+    return result["getCall"] is not None
 
 
 async def execute_process_event_api_mutation(
