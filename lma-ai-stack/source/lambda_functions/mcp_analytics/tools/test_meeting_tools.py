@@ -645,6 +645,16 @@ def test_the_ask_returns_within_the_gateways_limit():
     assert ask_assistant.ANSWER_WAIT_SECONDS + 5 < 29
 
 
+def test_an_answer_the_assistant_could_not_give_is_reported_as_failed(
+    calls_table, lambdas, monkeypatch
+):
+    calls_table.put(meeting_row())
+    _answers_with(calls_table, lambdas, monkeypatch, ask_assistant.NO_ANSWER_TEXT)
+    failed = ask_assistant.execute(caller(SHARED), "m1", "Draw the plan")
+    assert failed["status"] == "failed" and "answer" not in failed
+    assert ask_assistant.get_answer(caller(SHARED), "m1", failed["answerId"])["status"] == "failed"
+
+
 def test_an_answer_that_never_came_is_reported_as_failed(calls_table, lambdas, monkeypatch):
     calls_table.put(meeting_row())
     now = 1_800_000_000

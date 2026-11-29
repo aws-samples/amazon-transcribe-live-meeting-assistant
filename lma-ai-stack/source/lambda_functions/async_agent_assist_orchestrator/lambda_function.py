@@ -77,6 +77,11 @@ PARTICIPANT_PAGE_TOOL_SCOPE = "participant_page"
 #: strands_chat_interface's RequesterRole for a Participant's question.
 PARTICIPANT_ROLE = "Participant"
 
+#: Stored in place of an answer the meeting assistant did not give, so the
+#: conversation does not keep "Checking..." for good. ask_meeting_assistant
+#: reports a question answered with this text as failed (its NO_ANSWER_TEXT).
+NO_ANSWER_TEXT = "The meeting assistant could not answer this question. Please ask again."
+
 #: The form of the answer id ask_meeting_assistant names (its ANSWER_ID).
 ANSWER_SEGMENT_ID = re.compile(r"^mcp-\d{10}-[0-9a-f]{32}$")
 
@@ -272,7 +277,10 @@ def publish_lambda_agent_assist_transcript_segment(
     )
 
     if not participant:
-        write_agent_assist_to_kds(transcript_segment)
+        # No answer: the placeholder is closed rather than left in place.
+        write_agent_assist_to_kds(
+            transcript_segment or {**transcript_segment_args, "Transcript": NO_ANSWER_TEXT}
+        )
 
     # Return the transcript segment for synchronous callers
     return transcript_segment

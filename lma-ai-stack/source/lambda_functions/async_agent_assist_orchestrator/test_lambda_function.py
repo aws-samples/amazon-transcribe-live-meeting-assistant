@@ -315,5 +315,13 @@ def test_an_assistant_that_does_not_answer_fails_no_invocation(written, monkeypa
             raise TimeoutError("Read timeout on endpoint URL")
 
     monkeypatch.setattr(orchestrator, "AGENT_ASSIST_CLIENT", _Timeout())
-    (checking,) = written(CHAT_QUESTION, _meeting(1))
-    assert checking["IsPartial"] is True
+    checking, closed = written({**CHAT_QUESTION, "AnswerSegmentId": NAMED_ID}, _meeting(1))
+    # The placeholder is closed, under its own id, rather than left in place.
+    assert checking["IsPartial"] is True and closed["IsPartial"] is False
+    assert closed["SegmentId"] == checking["SegmentId"] == NAMED_ID
+    assert closed["Transcript"] == orchestrator.NO_ANSWER_TEXT
+
+
+def test_the_no_answer_text_is_the_one_the_mcp_tool_reports_as_failed():
+    tool = Path(__file__).resolve().parents[1] / "mcp_analytics" / "tools" / "ask_assistant.py"
+    assert f'NO_ANSWER_TEXT = "{orchestrator.NO_ANSWER_TEXT}"' in tool.read_text(encoding="utf-8")

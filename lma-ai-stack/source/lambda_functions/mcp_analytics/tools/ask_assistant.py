@@ -62,6 +62,9 @@ NO_ANSWER = (
     "The meeting assistant gave no answer. It may be turned off on this deployment, or it "
     "could not answer in time; ask again, or ask a narrower question."
 )
+#: What the orchestrator stores in place of an answer the meeting assistant did
+#: not give (its NO_ANSWER_TEXT): reported as failed.
+NO_ANSWER_TEXT = "The meeting assistant could not answer this question. Please ask again."
 
 
 def _answer_row(call_id: str, answer_id: str) -> Optional[Dict[str, Any]]:
@@ -122,6 +125,8 @@ def execute(
     deadline = time.monotonic() + wait_seconds
     while True:
         answer = _answered(_answer_row(call_id, answer_id))
+        if answer == NO_ANSWER_TEXT:
+            return _reply(call_id, answer_id, "failed", question=question, message=NO_ANSWER)
         if answer:
             return _reply(call_id, answer_id, "answered", question=question, answer=answer)
         if time.monotonic() >= deadline:
@@ -139,9 +144,13 @@ def get_answer(caller: Caller, meeting_id: str, answer_id: Any) -> Dict[str, Any
     call_id = meeting.get("CallId") or meeting_id.strip()
     row = _answer_row(call_id, answer_id)
     answer = _answered(row)
-    if answer:
+    if answer and answer != NO_ANSWER_TEXT:
         return _reply(call_id, answer_id, "answered", answer=answer)
     age = time.time() - int(match.group(1))
-    if age > ANSWER_DEADLINE_SECONDS or (row is None and age > STARTED_WITHIN_SECONDS):
+    if (
+        answer == NO_ANSWER_TEXT
+        or age > ANSWER_DEADLINE_SECONDS
+        or (row is None and age > STARTED_WITHIN_SECONDS)
+    ):
         return _reply(call_id, answer_id, "failed", message=NO_ANSWER)
     return _reply(call_id, answer_id, "pending", message=STILL_ANSWERING)
