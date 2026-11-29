@@ -275,22 +275,45 @@ def test_a_spoken_request_names_nobody_to_stream_its_answer_to(written):
     assert "requester" not in REQUESTS[0]
 
 
+NAMED_ID = "mcp-1794240852-" + "0123456789abcdef" * 2
+
+
 def test_an_answer_is_stored_under_the_id_its_caller_named(written):
     """ask_meeting_assistant names the id, to read the answer back once it is stored."""
-    named = {**CHAT_QUESTION, "AnswerSegmentId": "mcp-1794240852-ab12"}
-    checking, answer = written(named, _meeting(1))
-    assert checking["SegmentId"] == answer["SegmentId"] == "mcp-1794240852-ab12"
+    checking, answer = written({**CHAT_QUESTION, "AnswerSegmentId": NAMED_ID}, _meeting(1))
+    assert checking["SegmentId"] == answer["SegmentId"] == NAMED_ID
     assert checking["IsPartial"] is True and answer["IsPartial"] is False
 
 
-@pytest.mark.parametrize("named", [None, "", "x" * 129, "s#other", 7])
-def test_an_answer_without_a_usable_named_id_gets_a_new_one(written, named):
+@pytest.mark.parametrize(
+    "named", [None, "", "x" * 129, "s#other", 7, "mcp-1794240852-ab12", NAMED_ID + "0"]
+)
+def test_an_answer_without_an_id_of_the_tools_form_gets_a_new_one(written, named):
     checking, answer = written({**CHAT_QUESTION, "AnswerSegmentId": named}, _meeting(1))
     assert checking["SegmentId"] == answer["SegmentId"]
-    assert len(checking["SegmentId"]) == 36 and checking["SegmentId"] != "s#other"
+    assert len(checking["SegmentId"]) == 36 and checking["SegmentId"] != named
+
+
+def test_a_named_id_is_used_only_for_a_question_on_the_assistant_chat(written):
+    spoken = {"Channel": "AGENT_ASSISTANT", "StartTime": 1.0, "EndTime": 2.0}
+    checking, answer = written({**spoken, "AnswerSegmentId": NAMED_ID}, _meeting(1))
+    assert checking["SegmentId"] == answer["SegmentId"] != NAMED_ID
 
 
 def test_the_meeting_assistant_is_waited_for_as_long_as_it_may_run_and_not_retried():
     config = orchestrator.AGENT_ASSIST_CLIENT.meta.config
     assert config.read_timeout >= 300
     assert config.retries["total_max_attempts"] == 1
+
+
+def test_an_assistant_that_does_not_answer_fails_no_invocation(written, monkeypatch):
+    """Lambda retries a failed asynchronous invocation, which would ask the assistant again."""
+
+    class _Timeout:
+        @staticmethod
+        def invoke(**_kwargs):
+            raise TimeoutError("Read timeout on endpoint URL")
+
+    monkeypatch.setattr(orchestrator, "AGENT_ASSIST_CLIENT", _Timeout())
+    (checking,) = written(CHAT_QUESTION, _meeting(1))
+    assert checking["IsPartial"] is True

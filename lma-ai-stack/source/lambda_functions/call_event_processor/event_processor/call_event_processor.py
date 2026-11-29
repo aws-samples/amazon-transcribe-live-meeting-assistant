@@ -162,8 +162,9 @@ FOLLOW_UP_SLACK_SECONDS = 5
 # Where each meeting's periodic passes are gated, so that every execution
 # environment counts the same segments (shared_gate_step): the row ``gate`` in
 # each pass's own partition (``gd#<CallId>``, ``wb#<CallId>``), which the
-# meeting's deletion removes with the rest. Empty, each environment gates on
-# its own (live_run_gate).
+# meeting's deletion removes with the rest. It costs one write per finished
+# speech segment for each pass on, and a second when a run or a follow-up is
+# queued. Empty, each environment gates on its own (live_run_gate).
 LIVE_PASS_GATE_TABLE_NAME = getenv("LIVE_PASS_GATE_TABLE_NAME", "")
 LIVE_PASS_GATE_SK = "gate"
 GUIDANCE_GATE_PREFIX = "gd#"

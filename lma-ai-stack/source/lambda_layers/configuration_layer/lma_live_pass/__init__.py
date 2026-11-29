@@ -35,7 +35,10 @@ count when it claimed the lease and ``RunAt`` to when it began, whether it was
 queued by the count or was a follow-up after a pause; a run that found too few
 new segments (``unread``) records only that it read the others, so it neither
 restarts the interval nor counts against the next run the segments an earlier
-run already read. The gate row is only updated, never made here.
+run already read. A run that failed counts as a run that read the meeting,
+as it does on the state row: the next one waits an interval and for new
+segments, and a follow-up still reads what was said before a pause. The gate
+row is only updated, never made here.
 """
 
 from __future__ import annotations

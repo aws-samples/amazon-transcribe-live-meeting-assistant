@@ -4,6 +4,7 @@
 # See the LICENSE file in the project root for full license information.
 
 import json
+import re
 import uuid
 from datetime import datetime
 from os import getenv
@@ -76,21 +77,22 @@ PARTICIPANT_PAGE_TOOL_SCOPE = "participant_page"
 #: strands_chat_interface's RequesterRole for a Participant's question.
 PARTICIPANT_ROLE = "Participant"
 
-#: The longest answer id a caller may name (AnswerSegmentId).
-MAX_ANSWER_SEGMENT_ID = 128
+#: The form of the answer id ask_meeting_assistant names (its ANSWER_ID).
+ANSWER_SEGMENT_ID = re.compile(r"^mcp-\d{10}-[0-9a-f]{32}$")
 
 
 def answer_segment_id(message: Dict[str, Any]) -> str:
     """The id the answer is stored under: the one the caller named, or a new one.
 
-    The MCP tool ask_meeting_assistant names one, so that it can read the
-    answer back from the meeting's transcript once it is stored.
+    The MCP tool ask_meeting_assistant names one, of its own form, for a
+    question on the assistant chat's channel, so that it can read the answer
+    back from the meeting's transcript once it is stored.
     """
     named = message.get("AnswerSegmentId")
     if (
-        isinstance(named, str)
-        and 0 < len(named) <= MAX_ANSWER_SEGMENT_ID
-        and all(c.isalnum() or c in "-_" for c in named)
+        message.get("Channel") == CHAT_ASSISTANT_CHANNEL
+        and isinstance(named, str)
+        and ANSWER_SEGMENT_ID.match(named)
     ):
         return named
     return str(uuid.uuid4())
@@ -328,11 +330,18 @@ def get_lambda_agent_assist_transcript(
 
     LOGGER.debug("Agent Assist Lambda Request: %s", content)
 
-    lambda_response = AGENT_ASSIST_CLIENT.invoke(
-        FunctionName=LAMBDA_AGENT_ASSIST_FUNCTION_ARN,
-        InvocationType="RequestResponse",
-        Payload=json.dumps(payload),
-    )
+    # Every caller invokes this function asynchronously, and Lambda retries an
+    # asynchronous invocation that fails: an invocation that failed here would
+    # ask the meeting assistant again. One that cannot be answered gives none.
+    try:
+        lambda_response = AGENT_ASSIST_CLIENT.invoke(
+            FunctionName=LAMBDA_AGENT_ASSIST_FUNCTION_ARN,
+            InvocationType="RequestResponse",
+            Payload=json.dumps(payload),
+        )
+    except Exception as error:  # pylint: disable=broad-except
+        LOGGER.error("The meeting assistant gave no answer for %s: %s", call_id, error)
+        return {}
 
     LOGGER.info("Agent Assist Lambda Response: ", extra=lambda_response)
 

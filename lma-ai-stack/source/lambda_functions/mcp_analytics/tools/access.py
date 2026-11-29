@@ -199,8 +199,10 @@ def invoke_function(function_name: str, payload: Dict[str, Any], read_timeout: i
 def invoke_function_async(function_name: str, payload: Dict[str, Any]) -> None:
     """Invoke a Lambda asynchronously: queued, and not waited for.
 
-    Not retried here, for invoke_function's reason; the function's own
-    asynchronous retries are its configuration's.
+    Not retried here, for invoke_function's reason. Lambda retries an
+    asynchronous invocation that fails, so a function invoked here acts once
+    only if it does not fail: the meeting assistant's orchestrator answers
+    nothing rather than fail when the assistant gives no answer.
     """
     if not function_name:
         raise ValueError("This operation is not configured on this deployment")
