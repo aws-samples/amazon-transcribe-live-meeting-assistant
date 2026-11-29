@@ -312,6 +312,9 @@ def list_calls_date_range(event):
             # Read again, strongly consistent, before leaving a row out: an
             # eventually consistent read can miss a record written a moment ago.
             details.update(_batch_get_call_details(table, unread, consistent=True))
+            missing = sum(1 for call_id in unread if call_id not in details)
+            if missing:
+                logger.info("Page %d: %d list row(s) without a meeting record", pages, missing)
 
         for position, list_item in enumerate(list_items):
             call_id = list_item.get("CallId")
@@ -321,11 +324,7 @@ def list_calls_date_range(event):
                 # so a row without a record is one whose meeting is gone: deleted
                 # without its list row, or removed by its time to live before
                 # the row was. It has nothing to open, so it is not listed.
-                logger.info(
-                    "Leaving out list row %s: meeting %s has no record",
-                    list_item.get("SK"),
-                    call_id,
-                )
+                logger.debug("Leaving out list row %s: no record", list_item.get("SK"))
                 continue
             merged = _merge_list_into_call(list_item, detail)
             if not _call_visible_to(caller, merged):

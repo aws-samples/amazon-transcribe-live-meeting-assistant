@@ -80,14 +80,6 @@ def failures() -> list[str]:
         return list(_FAILURES)
 
 
-def reset() -> None:
-    """Forget every tracked CallId and failure (for the plumbing tests)."""
-    with _LOCK:
-        _TRACKED.clear()
-        _FAILURES.clear()
-        _TARGETS.clear()
-
-
 # ── the stack ──────────────────────────────────────────────────────────────
 
 
@@ -190,11 +182,15 @@ def list_rows(tgt: Target, call_id: str, created_at: str | None = None) -> list[
     """The keys of every list row of ``call_id``.
 
     Looked up on the list index by its sort key, which the CreatedAt names, for
-    the record's CreatedAt and the one the caller wrote; when neither finds a
-    row, the whole index is read for the CallId, so a row written under another
-    CreatedAt is found too.
+    the record's CreatedAt and the one the caller wrote. When neither finds a
+    row and the record still exists, or no CreatedAt is known at all, the whole
+    index is read for the CallId, so a row written under another CreatedAt is
+    found too. A meeting whose record is gone and whose row is not where the
+    caller's CreatedAt puts it (the usual state after a test deleted it itself)
+    is not read for again: the end-of-run check reads the index once for all.
     """
-    createds = {c for c in (created_at, _s(meeting_record(tgt, call_id), "CreatedAt")) if c}
+    record = meeting_record(tgt, call_id)
+    createds = {c for c in (created_at, _s(record, "CreatedAt")) if c}
     found: dict[tuple[str, str], dict[str, Any]] = {}
     for created in createds:
         page = tgt.ddb.query(
@@ -209,7 +205,7 @@ def list_rows(tgt: Target, call_id: str, created_at: str | None = None) -> list[
         )
         for item in page.get("Items", []):
             found[(_s(item, "PK"), _s(item, "SK"))] = _key(item)
-    if not found:
+    if not found and (record is not None or not createds):
         for item in _list_index_rows(tgt, [call_id]):
             found[(_s(item, "PK"), _s(item, "SK"))] = _key(item)
     return list(found.values())

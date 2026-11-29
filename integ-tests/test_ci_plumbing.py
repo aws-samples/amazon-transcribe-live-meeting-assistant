@@ -2153,18 +2153,39 @@ def _meeting_items(call_id: str, created_at: str, owner: str = "owner@example.co
     return [record, listed, {"PK": {"S": f"trs#{call_id}"}, "SK": {"S": "s#1"}}]
 
 
+def _own_run_state(monkeypatch, meeting_cleanup) -> None:
+    """Fresh tracking state for one test, the session's own put back afterwards.
+
+    These tests share a session with the live suites in a full run, whose
+    tracked CallIds and failures the end-of-run check still has to see.
+    """
+    monkeypatch.setattr(meeting_cleanup, "_TRACKED", set())
+    monkeypatch.setattr(meeting_cleanup, "_FAILURES", [])
+    monkeypatch.setattr(meeting_cleanup, "_TARGETS", {})
+
+
 @pytest.fixture
 def cleanup_target(monkeypatch):
-    """meeting_cleanup with its stack lookup replaced by fakes, and a clean run state."""
+    """meeting_cleanup with its stack lookup replaced by fakes, and a run state of its own."""
     import meeting_cleanup  # pylint: disable=import-outside-toplevel
 
-    meeting_cleanup.reset()
+    _own_run_state(monkeypatch, meeting_cleanup)
     table = _FakeTable()
     lam = _FakeLambda(table)
     target = meeting_cleanup.Target("stack", "table", "stack-MeetingControlsLambda", table, lam)
     monkeypatch.setattr(meeting_cleanup, "target", lambda *args, **kwargs: target)
-    yield meeting_cleanup, table, lam
-    meeting_cleanup.reset()
+    return meeting_cleanup, table, lam
+
+
+def test_the_plumbing_tests_leave_the_sessions_tracked_meetings_in_place(monkeypatch) -> None:
+    import meeting_cleanup  # pylint: disable=import-outside-toplevel
+
+    before = meeting_cleanup._TRACKED
+    with monkeypatch.context() as patch:
+        _own_run_state(patch, meeting_cleanup)
+        meeting_cleanup.track("made-in-a-plumbing-test")
+    assert meeting_cleanup._TRACKED is before
+    assert "made-in-a-plumbing-test" not in meeting_cleanup.tracked()
 
 
 def test_the_list_row_key_is_the_one_create_call_writes() -> None:
@@ -2216,6 +2237,23 @@ def test_what_is_left_of_a_meeting_without_its_record_is_deleted_by_key(cleanup_
     assert table.items == {}
 
 
+def test_a_meeting_already_deleted_is_not_looked_for_across_the_whole_index(cleanup_target) -> None:
+    meeting_cleanup, table, lam = cleanup_target
+    scans = []
+    query = table.query
+
+    def counting_query(**kwargs):
+        if "IndexName" in kwargs and ":sk" not in kwargs["ExpressionAttributeValues"]:
+            scans.append(kwargs)
+        return query(**kwargs)
+
+    table.query = counting_query
+
+    assert meeting_cleanup.delete_meeting("stack", "gone", created_at="2026-11-29T13:05:00Z") is True
+    assert scans == []
+    assert lam.events == []
+
+
 def test_a_delete_the_function_refuses_is_recorded_rather_than_raised(cleanup_target) -> None:
     meeting_cleanup, table, lam = cleanup_target
     lam.result = "You don't have permission to share or delete one or more of the requested calls"
@@ -2250,7 +2288,7 @@ def test_the_run_check_removes_and_reports_only_the_runs_own_orphaned_list_rows(
 def test_the_run_check_reads_nothing_when_the_run_tracked_nothing(monkeypatch) -> None:
     import meeting_cleanup  # pylint: disable=import-outside-toplevel
 
-    meeting_cleanup.reset()
+    _own_run_state(monkeypatch, meeting_cleanup)
 
     def no_stack(*args, **kwargs):
         raise AssertionError("the check looked up the stack")
