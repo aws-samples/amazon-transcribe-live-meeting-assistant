@@ -88,9 +88,26 @@ export const sourceToDraw = (source, width, dark = false) => {
       barHeight: 24,
       fontSize: 13,
       sectionFontSize: 13,
+      // Room for the section names at the left, and short dates on the axis, so
+      // neither runs into the bars or into each other.
+      leftPadding: 160,
+      axisFormat: '%d %b',
     };
   }
   return Object.keys(init).length ? `%%{init: ${JSON.stringify(init)}}%%\n${source}` : source;
+};
+
+/** The least scale a diagram is drawn at: a wider one scrolls in its panel rather than shrinking unreadably. */
+export const LEAST_DIAGRAM_SCALE = 0.6;
+
+/**
+ * The least width, in pixels, to draw a diagram's SVG at: LEAST_DIAGRAM_SCALE of
+ * its own width (its viewBox), or 0 when that cannot be read.
+ */
+export const leastDrawnWidth = (svg) => {
+  const match = /viewBox="\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)/.exec(String(svg || ''));
+  const width = match ? Number(match[1]) : 0;
+  return Number.isFinite(width) && width > 0 ? Math.round(width * LEAST_DIAGRAM_SCALE) : 0;
 };
 
 const isDarkPage = () => typeof document !== 'undefined' && document.body.classList.contains('awsui-dark-mode');
@@ -169,10 +186,12 @@ const MermaidDiagram = ({ text }) => {
   } else {
     // Mermaid's own output in strict mode, sanitized with DOMPurify (loadMermaid).
     const markup = { __html: svg };
+    const least = isGantt ? 0 : leastDrawnWidth(svg);
     shown = (
       <div
         className="whiteboard-diagram"
         data-testid="whiteboard-diagram"
+        style={least ? { '--whiteboard-diagram-least-width': `${least}px` } : undefined}
         // eslint-disable-next-line react/no-danger
         dangerouslySetInnerHTML={markup}
       />

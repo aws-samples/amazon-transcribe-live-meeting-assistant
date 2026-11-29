@@ -130,11 +130,94 @@ describe('WhiteboardsTab', () => {
       }),
     });
     render(<WhiteboardsTab whiteboards={state} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Notes' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Notes' }));
+    fireEvent.click(screen.getByText('Move up'));
     expect(await screen.findAllByText(/Someone else changed this whiteboard/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
     await waitFor(() => expect(state.reloadBoard).toHaveBeenCalledWith('wb1'));
+  });
+
+  const editNotes = (text) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Notes' }));
+    const content = screen.getByLabelText('Panel content');
+    fireEvent.change(content.querySelector('textarea') || content, { target: { value: text } });
+  };
+  // The whiteboard as another editor left it: their version of one panel, one version on.
+  const changed = (panelId, content, by = 'ana@example.com') => ({
+    ...BOARD,
+    Version: 5,
+    Panels: BOARD.Panels.map((p) =>
+      p.PanelId === panelId ? { ...p, Content: content, Source: 'user', UpdatedBy: by } : p,
+    ),
+  });
+
+  it('never saves over a change another editor made to the same panel, and shows both', async () => {
+    const state = stateWith();
+    const { rerender } = render(<WhiteboardsTab whiteboards={state} />);
+    editNotes('My notes, and mine');
+    // Their save reaches the page while this editor is open.
+    rerender(<WhiteboardsTab whiteboards={{ ...state, items: [changed('notes', 'Their notes')] }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const conflict = await screen.findByTestId('whiteboard-panel-conflict');
+    expect(state.update).not.toHaveBeenCalled();
+    expect(conflict.textContent).toContain('Their notes');
+    expect(conflict.textContent).toContain('My notes, and mine');
+    expect(conflict.textContent).toContain('ana@example.com saved');
+  });
+
+  it('keeps their version when asked, saving nothing', async () => {
+    const state = stateWith();
+    const { rerender } = render(<WhiteboardsTab whiteboards={state} />);
+    editNotes('Mine');
+    const theirs = { ...state, items: [changed('notes', 'Their notes')] };
+    rerender(<WhiteboardsTab whiteboards={theirs} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep theirs' }));
+    expect(state.update).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Panel content')).toBeNull();
+    expect(screen.getByText('Their notes')).toBeTruthy();
+  });
+
+  it('re-applies this edit over theirs, from their version, when asked', async () => {
+    const state = stateWith();
+    const { rerender } = render(<WhiteboardsTab whiteboards={state} />);
+    editNotes('Mine');
+    const theirs = { ...state, items: [changed('notes', 'Their notes')] };
+    rerender(<WhiteboardsTab whiteboards={theirs} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reload and re-apply mine' }));
+    await waitFor(() => expect(state.update).toHaveBeenCalledTimes(1));
+    const [sent, change] = state.update.mock.calls[0];
+    expect(sent.Version).toBe(5);
+    expect(change.Panels.find((p) => p.PanelId === 'notes').Content).toBe('Mine');
+  });
+
+  it('saves without asking when only another panel changed, keeping that change', async () => {
+    const state = stateWith();
+    const { rerender } = render(<WhiteboardsTab whiteboards={state} />);
+    editNotes('Mine');
+    rerender(<WhiteboardsTab whiteboards={{ ...state, items: [changed('decisions', '- Ship in May')] }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(state.update).toHaveBeenCalledTimes(1));
+    const [sent, change] = state.update.mock.calls[0];
+    expect(sent.Version).toBe(5);
+    expect(change.Panels.find((p) => p.PanelId === 'decisions').Content).toBe('- Ship in May');
+    expect(change.Panels.find((p) => p.PanelId === 'notes').Content).toBe('Mine');
+    expect(screen.queryByTestId('whiteboard-panel-conflict')).toBeNull();
+  });
+
+  it('reads the whiteboard again when a save races another, and asks if the panel changed', async () => {
+    const state = stateWith({
+      update: vi.fn().mockResolvedValue({ error: 'changed', conflict: true }),
+      readVersion: vi.fn(async () => changed('notes', 'Saved a moment before')),
+    });
+    render(<WhiteboardsTab whiteboards={state} />);
+    editNotes('Mine');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const conflict = await screen.findByTestId('whiteboard-panel-conflict');
+    expect(state.readVersion).toHaveBeenCalledWith('wb1');
+    expect(conflict.textContent).toContain('Saved a moment before');
+    expect(state.update).toHaveBeenCalledTimes(1);
   });
 
   it('offers no changes to someone who cannot change the meeting', () => {

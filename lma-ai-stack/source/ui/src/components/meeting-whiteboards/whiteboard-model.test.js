@@ -11,6 +11,7 @@ import {
   compareVersions,
   errorMessage,
   errorType,
+  hasTable,
   isConflict,
   lineDiff,
   mergeWhiteboard,
@@ -36,6 +37,33 @@ const board = (overrides = {}) => ({
   CreatedAt: '2026-11-20T10:00:00Z',
   Panels: panels,
   ...overrides,
+});
+
+describe('a refusal as AppSync reports it', () => {
+  const lambdaError = (message) => ({ errors: [{ errorType: 'Lambda:Unhandled', message }] });
+
+  it('reads a conflict the function raised from its words', () => {
+    const error = lambdaError('The whiteboard has changed since version 5; it is at version 6');
+    expect(errorType(error)).toBe('WhiteboardConflict');
+    expect(isConflict(error)).toBe(true);
+    expect(errorMessage(error)).toMatch(/Someone else changed this whiteboard/);
+    expect(isConflict(lambdaError('The whiteboard changed while this change was made'))).toBe(true);
+    expect(errorType(lambdaError('There is no such whiteboard on this meeting'))).toBe('WhiteboardNotFound');
+  });
+
+  it('keeps a type AppSync names, and an unknown one as it came', () => {
+    expect(errorType({ errors: [{ errorType: 'WhiteboardLimit', message: 'x' }] })).toBe('WhiteboardLimit');
+    expect(errorType(lambdaError('Something else'))).toBe('Lambda:Unhandled');
+  });
+});
+
+describe('a panel that holds a table', () => {
+  it('is told from its Markdown', () => {
+    expect(hasTable('| A | B |\n|---|---|\n| 1 | 2 |')).toBe(true);
+    expect(hasTable('Intro\n\nA | B\n--- | ---\n1 | 2')).toBe(true);
+    expect(hasTable('- a list\n- with | a bar')).toBe(false);
+    expect(hasTable('')).toBe(false);
+  });
 });
 
 describe('the whiteboard list', () => {
