@@ -267,6 +267,44 @@ def test_create_stores_the_sub_a_backend_role_names_for_the_owner(appsync, resou
     assert stored["Owner"] == {"S": "owner@example.com"}
 
 
+def _start_now() -> dict:
+    return {
+        "input": {
+            "meetingName": "Weekly sync",
+            "meetingPlatform": "ZOOM",
+            "meetingId": "123",
+            "status": "INITIALIZING",
+            "owner": "owner@example.com",
+        }
+    }
+
+
+@evaluated
+def test_a_backend_roles_start_now_row_is_recorded_as_launched(appsync, resources: dict) -> None:
+    # The SDK, CLI and MCP tools start the launch themselves.
+    backend = {
+        "userArn": "arn:aws:sts::123456789012:assumed-role/LMA-MCPServerAnalytics/s",
+        "username": "AROAEXAMPLE:s",
+    }
+    response = _evaluate(
+        appsync, _create_template(resources), {"arguments": _start_now(), "identity": backend}
+    )
+    assert not response.get("error"), response.get("error")
+    stored = json.loads(response["evaluationResult"])["attributeValues"]
+    assert "launchRequestedAt" in stored
+
+
+@evaluated
+def test_a_signed_in_callers_start_now_row_waits_for_start(appsync, resources: dict) -> None:
+    # The web UI's row is launched by startVirtualParticipant, once.
+    response = _evaluate(
+        appsync, _create_template(resources), {"arguments": _start_now(), "identity": SIGNED_IN}
+    )
+    assert not response.get("error"), response.get("error")
+    stored = json.loads(response["evaluationResult"])["attributeValues"]
+    assert "launchRequestedAt" not in stored
+
+
 @evaluated
 def test_create_refuses_an_overlong_time_zone(appsync, resources: dict) -> None:
     arguments = {

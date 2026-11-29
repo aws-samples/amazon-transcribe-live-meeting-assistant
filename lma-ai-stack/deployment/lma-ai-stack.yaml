@@ -9967,6 +9967,13 @@ Resources:
         $util.qr($input.put("meetingPlatform", $ctx.args.input.meetingPlatform))
         $util.qr($input.put("meetingId", $ctx.args.input.meetingId))
         $util.qr($input.put("status", $ctx.args.input.status))
+        ## A backend role (the SDK and CLI, the MCP server's tools) starts the
+        ## launch of a Virtual Participant it creates to start now itself, so
+        ## the row is recorded as launched and startVirtualParticipant does not
+        ## launch it again.
+        #if($ctx.identity.userArn && $ctx.args.input.status == "INITIALIZING" && $util.isNullOrBlank($ctx.args.input.meetingTime))
+          $util.qr($input.put("launchRequestedAt", $now))
+        #end
         $util.qr($input.put("owner", $owner))
         $util.qr($input.put("Owner", $owner))
         $util.qr($input.put("SharedWith", ""))
@@ -10010,9 +10017,9 @@ Resources:
           $util.qr($input.put("userZoomSub", $rowUserZoomSub))
         #end
 
-        ## Per-VP video-recording toggle (Boolean, default true). Persisted so
-        ## the VPScheduler Lambda can plumb ENABLE_VIDEO_RECORDING to scheduled
-        ## launches; immediate launches also pass it via the Step Functions input.
+        ## Per-VP video-recording toggle (Boolean, default true). Persisted on
+        ## the row, from which the VPScheduler Lambda (scheduled launches) and
+        ## startVirtualParticipant (Start now) read it.
         #if(!$util.isNull($ctx.args.input.enableVideoRecording))
           $util.qr($input.put("enableVideoRecording", $ctx.args.input.enableVideoRecording))
         #end
