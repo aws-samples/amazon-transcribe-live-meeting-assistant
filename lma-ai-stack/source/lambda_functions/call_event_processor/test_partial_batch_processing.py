@@ -283,5 +283,22 @@ def test_the_runs_a_batch_queued_are_invoked_after_all_its_records_are_processed
     assert sorted(order[:-1]) == ["processed call-100", "processed call-200"]
 
 
+def test_the_runs_a_batch_queued_are_invoked_when_the_batch_fails() -> None:
+    queued: List[str] = []
+
+    async def failing(**_kwargs):
+        raise RuntimeError("the batch failed")
+
+    with (
+        mock.patch.object(lambda_function, "process_event", failing),
+        mock.patch.object(
+            lambda_function, "queue_pending_live_runs", lambda: queued.append("runs queued")
+        ),
+        pytest.raises(RuntimeError),
+    ):
+        lambda_function._handle(kinesis_event(["100"]))  # noqa: SLF001 - the handler's body
+    assert queued == ["runs queued"]
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))

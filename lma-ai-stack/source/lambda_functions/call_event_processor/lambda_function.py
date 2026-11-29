@@ -145,9 +145,13 @@ def _handle(event) -> Dict[str, List[Dict[str, str]]]:
     """Process one Kinesis batch. See :func:`handler`."""
     LOGGER.debug("lambda event", extra={"event": event})
 
-    processor = EVENT_LOOP.run_until_complete(process_event(event=event))
-    # Live guidance and whiteboard runs, now that the segments they read are stored.
-    queue_pending_live_runs()
+    try:
+        processor = EVENT_LOOP.run_until_complete(process_event(event=event))
+    finally:
+        # Live guidance and whiteboard runs, now that the segments they read
+        # are stored; also when the batch failed, so that a run its gate row
+        # marks as queued is invoked and clears the mark.
+        queue_pending_live_runs()
     event_processor_results: Dict[str, List[Any]] = processor.results
     LOGGER.debug("event processor results", extra=dict(event_results=event_processor_results))
 
