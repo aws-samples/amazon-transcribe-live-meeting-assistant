@@ -7,6 +7,72 @@
 # checks. A release build also needs an entry for the version being released
 # (.claude/skills/prepare-changelog.md, "Review the solution profile").
 releases:
+  - version: 0.4.1
+    date: 2026-11-30
+    summary: >-
+      Live guidance, fact checks and lookups, meeting whiteboards and meeting playbooks,
+      brought together in a Live panel on the meeting page; a Participant role, with
+      meetings shared with their participant list, consent given in advance and a My
+      consents page; meeting context, labels and a checklist; summary profiles with
+      structured action items; a meeting export, a Download menu with an archive and a
+      meeting pack; continuing an existing meeting from every capture client; screen
+      video from the Stream Audio/Video page and the browser extension; skills for the
+      meeting assistant; more MCP tools with a scope on each API key; meeting lifecycle
+      events on EventBridge; and new presets for minimised content and hosting models.
+    action_required:
+      - text: >-
+          Update the stack, then reload every browser tab that had the web UI open
+          before the update, so that sign-in roles apply, Create starts Virtual
+          Participants and recordings play.
+        affects: [capability:web-ui, capability:ubac-and-sharing]
+      - text: >-
+          A WebSocket client without a valid access token is refused with HTTP 401;
+          send the user pool access token as the authorization query parameter. Each
+          client address may make up to 300 HTTP requests a minute to the transcriber
+          (REQUEST_RATE_LIMIT_PER_MINUTE); a request over that is answered with HTTP 429.
+        affects: [capability:websocket-streaming-api, extension:custom-capture-client]
+      - text: >-
+          A customized client that used the web UI's identity-pool credentials calls
+          getMeetingRecordingLinks for recordings, and createVirtualParticipant then
+          startVirtualParticipant to launch a Virtual Participant.
+        affects: [capability:ubac-and-sharing, capability:virtual-participant]
+      - text: >-
+          An MCP client reads the platform's meeting ID from platformMeetingId rather
+          than meetingId, and reads get_meeting_transcript with format json page by page.
+        affects: [capability:mcp-server-api-key, extension:mcp-client-integration]
+      - text: >-
+          A script that read the MCPServerClientSecret stack output runs the command in
+          MCPServerClientSecretCommand instead.
+        affects: [capability:mcp-server-oauth-gateway]
+      - text: >-
+          A customized web UI that loads from or calls another origin adds that origin
+          to SecurityHeadersPolicy before updating.
+        affects: [extension:core-enhancement]
+    affects:
+      - capability:live-guidance
+      - capability:live-guidance-fact-checks
+      - capability:live-panel
+      - capability:meeting-whiteboards
+      - capability:meeting-playbooks
+      - capability:meeting-notifications
+      - capability:meeting-consent
+      - capability:advance-consent
+      - capability:meeting-participant-list
+      - capability:ubac-and-sharing
+      - capability:user-management-and-sign-in
+      - capability:virtual-participant
+      - capability:websocket-streaming-api
+      - capability:mcp-server-api-key
+      - capability:meeting-preparation
+      - capability:summary-profiles
+      - capability:meeting-export
+      - capability:downloads
+      - capability:continue-meeting
+      - capability:assistant-skills
+      - capability:meeting-events
+      - capability:configuration-presets
+    evidence: [CHANGELOG.md]
+
   - version: 0.4.0
     date: 2026-11-15
     summary: >-

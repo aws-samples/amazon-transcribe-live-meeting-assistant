@@ -13,8 +13,8 @@
 schema_version: 1
 id: live-meeting-assistant
 name: Live Meeting Assistant (LMA)
-version: 0.4.1-dev1
-reviewed_for_version: 0.4.1-dev1
+version: 0.4.1
+reviewed_for_version: 0.4.1
 source:
   repository: https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant
 summary: >-
