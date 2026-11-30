@@ -12,7 +12,7 @@ This guide walks you through setting up the AWS Nova Sonic 2 voice assistant wit
 
 - LMA deployed (version 0.2.26 and above)
 - AWS account with Bedrock access
-- AWS Nova Sonic 2 model access enabled in your region
+- Model access enabled in your region for the model the voice assistant uses: Amazon Nova 2.5 Sonic (`amazon.nova-2-5-sonic`) by default, or Nova 2 Sonic if you set Model ID to `amazon.nova-2-sonic-v1:0`
 
 ## Key Advantages of AWS Nova Sonic 2
 
