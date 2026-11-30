@@ -13,6 +13,8 @@ import {
   getCallParticipants,
   updateVirtualParticipantMeetingParticipants,
 } from '../../graphql/queries/meetingParticipants';
+import listMeetingNotifications from '../../graphql/queries/listMeetingNotifications';
+import { participantListRequests } from '../call-panel/participant-list-requests';
 
 const client = generateClient();
 const logger = new ConsoleLogger('VpParticipants');
@@ -20,6 +22,9 @@ const logger = new ConsoleLogger('VpParticipants');
 /** How often, and how many times, the meeting record is looked for once the row names a CallId. */
 export const MEETING_LOOKUP_INTERVAL_MS = 5000;
 const MEETING_LOOKUPS = 120;
+
+/** The most of the meeting's notifications read for its requests to be added. */
+const REQUEST_NOTIFICATIONS_READ = 200;
 
 const errorText = (error, fallback) => error?.errors?.[0]?.message || error?.message || fallback;
 
@@ -78,6 +83,39 @@ const VpParticipants = ({ vp, username = '', isAdmin = false, onVpListSaved = ()
   const isOwner = Boolean(username) && owner === username;
   const canManage = isAdmin || isOwner;
 
+  // Once the meeting exists, a request to be added made on it is the meeting's
+  // notification rather than the row's (participant-list-requests.js), so the
+  // owner and Admins see those here too, read with the meeting's list.
+  const [meetingRequests, setMeetingRequests] = useState([]);
+  const meetingFound = meetingList !== null;
+  useEffect(() => {
+    let cancelled = false;
+    if (!canManage || !callId || !meetingFound) {
+      setMeetingRequests([]);
+      return undefined;
+    }
+    (async () => {
+      try {
+        const response = await client.graphql({
+          query: listMeetingNotifications,
+          variables: { callId, category: 'meeting', limit: REQUEST_NOTIFICATIONS_READ, newestFirst: true },
+        });
+        const items = response?.data?.listMeetingNotifications?.Items || [];
+        if (!cancelled) setMeetingRequests(participantListRequests(items));
+      } catch (error) {
+        logger.debug('the meeting’s requests to be added were not read', error);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [canManage, callId, meetingFound, vp?.status]);
+
+  // The row's requests and the meeting's, once per address.
+  const requests = [...(vp.participantListRequests || []), ...meetingRequests].filter(
+    (r, i, all) => r?.email && all.findIndex((o) => o?.email?.toLowerCase() === r.email.toLowerCase()) === i,
+  );
+
   const save = async (participants) => {
     try {
       const response = await client.graphql({
@@ -104,7 +142,7 @@ const VpParticipants = ({ vp, username = '', isAdmin = false, onVpListSaved = ()
       meetingName={vp.meetingName || ''}
       owner={owner}
       scheduledFor={vp.scheduledFor || ''}
-      requests={vp.participantListRequests || []}
+      requests={requests}
       onSave={canManage ? save : undefined}
       description={
         meetingList

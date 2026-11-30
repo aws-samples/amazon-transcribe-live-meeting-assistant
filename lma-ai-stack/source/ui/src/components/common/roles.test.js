@@ -81,9 +81,18 @@ describe('navigation by role', () => {
   });
 
   it('links a Participant to their home page, shared meetings, consents and voice enrollment only', () => {
-    const links = internalLinks(participantNavigationItems());
+    const links = internalLinks(participantNavigationItems({ voiceEnrollment: true }));
     expect(links).toEqual(['/home', '/shared-meetings', '/consents', '/voice-enrollment']);
     expect(links.filter((route) => !roleMayOpen(PARTICIPANT, route))).toEqual([]);
+  });
+
+  it('links a Participant to voice enrollment only where the deployment offers it', () => {
+    expect(internalLinks(participantNavigationItems({ voiceEnrollment: false }))).toEqual([
+      '/home',
+      '/shared-meetings',
+      '/consents',
+    ]);
+    expect(internalLinks(participantNavigationItems())).not.toContain('/voice-enrollment');
   });
 
   it('opens a shared meeting page to a Participant and to no other role', () => {

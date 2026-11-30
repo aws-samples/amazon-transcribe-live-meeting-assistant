@@ -107,6 +107,7 @@ import {
 import MeetingContextPanel from './MeetingContextPanel';
 import MeetingLabels from './MeetingLabels';
 import MeetingParticipants from './MeetingParticipants';
+import { participantListRequests } from './participant-list-requests';
 import ConsentPanel from './ConsentPanel';
 import ConsentPauseAlert from './ConsentPauseAlert';
 import TranscriptionPauseAlert from './TranscriptionPauseAlert';
@@ -2328,6 +2329,12 @@ export const CallPanel = ({
   const meetingNotifications = layoutNotifications || ownNotifications;
   const liveNotifications = livePanelView(meetingNotifications);
   const otherNotifications = drawerView(meetingNotifications);
+  // The requests to be added to the participant list, which the Participants
+  // section shows its owner and Admins (participant-list-requests.js).
+  const listRequests = useMemo(
+    () => participantListRequests(meetingNotifications?.items),
+    [meetingNotifications?.items],
+  );
   const seenGuidanceArrivals = useRef(0);
   useEffect(() => {
     seenGuidanceArrivals.current = 0;
@@ -3384,6 +3391,7 @@ export const CallPanel = ({
         canManage={!!isAdminUser || (!!user?.username && item.owner === user.username)}
         isOwner={!!user?.username && item.owner === user.username}
         owner={item.owner}
+        requests={listRequests}
         onSave={
           savePreparation
             ? (participants) => savePreparation('participants', { Participants: participants })
