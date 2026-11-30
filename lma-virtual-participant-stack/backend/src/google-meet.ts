@@ -99,8 +99,9 @@ const MEET_GUEST_CHOICE_RECENT_MS = 30_000;
 
 /**
  * The longest chat message the VP posts as one, when the compose box gives no
- * `maxlength`. ASSUMPTION (verify live): Meet takes at least this many
- * characters; the 330-character introduction was posted whole (2026-11-30).
+ * `maxlength`. Meet posted the 330-character introduction whole (2026-11-30);
+ * the VP logs the box's own limit once per meeting, and uses that when there is
+ * one.
  */
 export const MEET_CHAT_MAX_LENGTH = 500;
 /** How often the compose box is read while a message goes in or out. */
@@ -287,6 +288,10 @@ export default class GoogleMeet {
     private chatUnavailableLogged = false;
     // One chat post at a time (sendMessages).
     private readonly sendQueue = createSendQueue();
+    // Set by the goodbye: posts other than it are no longer made.
+    private chatClosing = false;
+    // The compose box's length limit is logged once per meeting.
+    private chatLimitLogged = false;
     // When the VP last pressed Meet's "Continue as guest" (0: never), so the
     // dialog watchdog does not raise a sign-in prompt it classified just before
     // the press as a manual action.
@@ -525,22 +530,34 @@ export default class GoogleMeet {
      * box. Each message is posted whole, as one chat message, unless it is
      * longer than Meet allows, when it is split at sentence ends, or between
      * words (splitChatMessage).
+     *
+     * `last` is the goodbye before the VP leaves: from then on, posts still
+     * waiting are dropped and one under way stops at its next step, so the
+     * goodbye is not held behind them.
      */
-    private async sendMessages(page: Page, messages: string[]): Promise<boolean> {
+    private async sendMessages(page: Page, messages: string[], opts: { last?: boolean } = {}): Promise<boolean> {
         // So the meeting chat capture knows these when it reads them back.
         noteSentChat(messages);
-        return this.sendQueue(() => this.postMessages(page, messages));
+        const last = opts.last === true;
+        if (last) this.chatClosing = true;
+        return this.sendQueue(() => this.postMessages(page, messages, last));
     }
 
-    private async postMessages(page: Page, messages: string[]): Promise<boolean> {
+    private async postMessages(page: Page, messages: string[], last: boolean): Promise<boolean> {
+        const stopped = (): boolean => this.chatClosing && !last;
+        let posted = 0;
         try {
+            if (stopped()) return false;
             await this.openChatPanel(page);
             let all = true;
-            let posted = 0;
             for (const message of messages) {
+                if (stopped()) {
+                    log.info(`Posted ${posted} chat message(s); the rest are dropped because the VP is leaving.`);
+                    return false;
+                }
                 const composer = await this.findComposer(page);
                 if (!composer) {
-                    log.warn('Could not locate the Meet chat input — skipping message post (non-fatal).');
+                    log.warn(`Could not locate the Meet chat input after ${posted} chat message(s) — not posting the rest (non-fatal).`);
                     return false;
                 }
                 if (composer === 'disabled') return false;
@@ -550,18 +567,25 @@ export default class GoogleMeet {
                         return typeof max === 'number' && max > 0 ? max : 0;
                     })
                     .catch(() => 0);
+                if (!this.chatLimitLogged) {
+                    this.chatLimitLogged = true;
+                    log.info(`The Meet chat compose box ${limit ? `takes at most ${limit} characters` : 'gives no length limit'}.`);
+                }
                 const pieces = splitChatMessage(message, limit || MEET_CHAT_MAX_LENGTH);
                 // A message posted in parts is read back as those parts.
                 if (pieces.length > 1) noteSentChat(pieces);
-                for (const piece of pieces) {
-                    if (await this.postOneMessage(page, piece)) posted += 1;
+                for (let i = 0; i < pieces.length; i++) {
+                    if (stopped()) break;
+                    // The box just looked up serves the first part; later parts
+                    // look it up again, since Meet re-renders it after a post.
+                    if (await this.postOneMessage(page, pieces[i], i === 0 ? composer : null, stopped)) posted += 1;
                     else all = false;
                 }
             }
             log.info(`Sent ${posted} chat message(s)${all ? '' : ' (at least one was not posted)'}.`);
             return all;
         } catch (e) {
-            log.warn('sendMessages failed (non-fatal — VP remains in meeting):', e);
+            log.warn(`sendMessages failed after ${posted} chat message(s) (non-fatal — VP remains in meeting):`, e);
             return false;
         }
     }
@@ -600,10 +624,16 @@ export default class GoogleMeet {
      * Post one message, whole. The compose box is emptied first, the message
      * goes in, and it is submitted only once the box holds exactly that
      * message: never a part of it, and never with text left from before.
-     * Answers true when the message left the box.
+     * Answers true when the message left the box. `stopped` ends the wait for
+     * typed keys early, when the VP is leaving.
      */
-    private async postOneMessage(page: Page, message: string): Promise<boolean> {
-        const composer = await this.findComposer(page);
+    private async postOneMessage(
+        page: Page,
+        message: string,
+        found: ElementHandle<Element> | null,
+        stopped: () => boolean,
+    ): Promise<boolean> {
+        const composer = found ?? (await this.findComposer(page));
         if (!composer || composer === 'disabled') return false;
         const composerText = (): Promise<string> =>
             composer
@@ -613,17 +643,18 @@ export default class GoogleMeet {
             const until = Date.now() + ms;
             for (;;) {
                 if (check(await composerText())) return true;
-                if (Date.now() >= until) return false;
+                if (Date.now() >= until || stopped()) return false;
                 await new Promise((r) => setTimeout(r, MEET_CHAT_POLL_MS));
             }
         };
         const empty = (text: string): boolean => text.trim().length === 0;
+        const clear = (): Promise<void> => composer.evaluate(clearComposerInPage).catch(() => undefined);
 
         // Text left in the box (a message that did not go, or keystrokes from
         // one) would be posted at the front of this one, so it is cleared.
         if (!empty(await composerText())) {
             log.info('The Meet chat compose box was not empty before posting — clearing it.');
-            await composer.evaluate(clearComposerInPage).catch(() => undefined);
+            await clear();
         }
         // The whole message goes in at once, from inside the page. The browser
         // runs with CloakBrowser's humanize layer, which turns Playwright's
@@ -632,19 +663,27 @@ export default class GoogleMeet {
         // crawls in for most of a minute. execCommand('insertText') is one input
         // event the composer handles like a paste, as on Zoom (zoom.ts).
         await composer.evaluate(insertComposerTextInPage, message).catch(() => undefined);
-        if (!(await waitFor((text) => composerHoldsWhole(text, message), 1000))) {
+        let wanted = message;
+        if (!(await waitFor((text) => composerHoldsWhole(text, wanted), 1000))) {
+            if (stopped()) {
+                await clear();
+                return false;
+            }
             // Last resort: keystrokes. They arrive one at a time, so the box is
             // watched until it holds the whole message before it is submitted.
+            // A typed line break is Enter, which would post the box there, so
+            // the message is typed as one line.
+            wanted = message.replace(/\s*[\r\n]+\s*/g, ' ');
             log.info('Composer did not take the message in one step — typing it.');
-            await composer.evaluate(clearComposerInPage).catch(() => undefined);
+            await clear();
             await composer.evaluate((el) => (el as HTMLElement).focus()).catch(() => undefined);
-            await page.keyboard.type(message, { delay: 0 });
-            const typedMs = Math.max(MEET_CHAT_TYPED_MIN_MS, message.length * MEET_CHAT_TYPED_MS_PER_CHAR);
-            if (!(await waitFor((text) => composerHoldsWhole(text, message), typedMs))) {
+            await page.keyboard.type(wanted, { delay: 0 });
+            const typedMs = Math.max(MEET_CHAT_TYPED_MIN_MS, wanted.length * MEET_CHAT_TYPED_MS_PER_CHAR);
+            if (!(await waitFor((text) => composerHoldsWhole(text, wanted), typedMs))) {
                 log.warn(
-                    `The Meet chat compose box did not hold the whole message (${message.length} characters) — not posting it.`,
+                    `The Meet chat compose box did not hold the whole message (${wanted.length} characters) — not posting it.`,
                 );
-                await composer.evaluate(clearComposerInPage).catch(() => undefined);
+                await clear();
                 return false;
             }
         }
@@ -738,7 +777,7 @@ export default class GoogleMeet {
             // The goodbye goes out before the exit is signalled, since teardown
             // closes the page; bounded so a missing composer cannot hold the exit.
             await Promise.race([
-                this.sendMessages(page, exitMessagesFor(sender)),
+                this.sendMessages(page, exitMessagesFor(sender), { last: true }),
                 new Promise((r) => setTimeout(r, 8000)),
             ]).catch((e) => log.warn('Goodbye message send failed (non-fatal):', e));
             this.requestEnd({
