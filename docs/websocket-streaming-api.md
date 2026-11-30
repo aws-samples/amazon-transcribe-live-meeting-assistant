@@ -100,7 +100,7 @@ GET https://<CLOUDFRONT_DOMAIN>/health/check
 ```
 
 Returns `200 OK` when the server is healthy, or `503` when CPU utilization exceeds the configured threshold.
-This exact path is the only one the server answers without an access token.
+This exact path is the only one the server answers without an access token, apart from CORS preflight `OPTIONS` requests.
 
 ---
 
@@ -595,7 +595,7 @@ meeting owned by the signed-in user who sent `START`.
 |-------|---------|
 | `status` | The record's status: `pending`, `granted`, `objected` or `not_required` |
 | `captureAllowed` | `false` only when the server has stopped, or will not start, capturing the meeting; the meeting is then ended and the connection closed. Stop capturing and do not reconnect for the same meeting, except after a `CONSENT_REQUIRED` refusal because the consent settings could not be read, which a new START may follow once they can be |
-| `code`, `message` | When something was refused or not recorded: `CONSENT_REQUIRED` (no consent step, and the deployment refuses such clients or its consent settings could not be read; in the second case a new START may be sent once they can be read), `CONSENT_NOT_CONFIRMED`, `CONSENT_RULE_UNSUPPORTED`, `CONSENT_NOT_RECORDED` (the record could not be written; in notify capture goes on), `NOTICE_NOT_RECORDED` (the notice was not recorded as posted; capture goes on), `MEETING_NOT_OWNED`, `MEETING_NOT_FOUND`, `SESSION_NOT_ALLOWED`, `TRANSCRIPT_DELETED`, `MEETING_NOT_CHECKED` and `CALLER_NOT_VERIFIED` (a START that is not accepted for the meeting it names; see [Who may start a meeting, or add to one](#who-may-start-a-meeting-or-add-to-one)), `OBJECTION_RECEIVED`, `EVIDENCE_REFUSED`, `EVIDENCE_NOT_STORED`, `NO_MEETING` |
+| `code`, `message` | When something was refused or not recorded: `CONSENT_REQUIRED` (no consent step, and the deployment refuses such clients or its consent settings could not be read; in the second case a new START may be sent once they can be read), `CONSENT_NOT_CONFIRMED`, `CONSENT_RULE_UNSUPPORTED`, `CONSENT_NOT_RECORDED` (the record could not be written; in notify capture goes on), `NOTICE_NOT_RECORDED` (the notice was not recorded as posted; capture goes on), `MEETING_NOT_OWNED`, `MEETING_NOT_FOUND`, `SESSION_NOT_ALLOWED`, `TRANSCRIPT_DELETED`, `MEETING_NOT_CHECKED` (a START that is not accepted for the meeting it names; see [Who may start a meeting, or add to one](#who-may-start-a-meeting-or-add-to-one)), `CALLER_NOT_VERIFIED` (a START whose caller could not be verified; see [Authentication](#4-authentication)), `OBJECTION_RECEIVED`, `EVIDENCE_REFUSED`, `EVIDENCE_NOT_STORED`, `NO_MEETING` |
 | `evidence` | After an evidence image: `evidenceId`, `stored`, and once checked the `verdict` (`supports_consent`, `objection_found` or `inconclusive`) |
 
 A refused `START` is answered with a `CONSENT_STATE` frame and the connection is

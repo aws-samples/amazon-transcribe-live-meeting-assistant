@@ -318,10 +318,6 @@ def _inline_request(ai_stack: dict, resolver: str) -> str:
     return request["Fn::Sub"]
 
 
-def _delete_call_request(ai_stack: dict) -> str:
-    return _inline_request(ai_stack, "DeleteCallAppSyncResolver")
-
-
 @pytest.mark.parametrize("resolver", LIST_ROW_RESOLVERS)
 def test_a_list_row_is_written_only_for_its_own_meeting(ai_stack: dict, resolver: str) -> None:
     vtl = _inline_request(ai_stack, resolver)
@@ -426,6 +422,15 @@ SEGMENT_TEMPLATES = ("deleteTranscriptSegment.request.vtl", "shareTranscriptSegm
 
 def _segment_template(name: str) -> str:
     return (REPO_ROOT / "lma-ai-stack" / "source" / "appsync" / name).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", SEGMENT_TEMPLATES)
+def test_a_segment_write_checks_its_key_is_in_a_transcript(name: str) -> None:
+    template = _segment_template(name)
+    guard = '#if( !$util.defaultIfNull($ctx.args.input.PK, "").startsWith("trs#") )'
+    assert guard in template
+    # Before the request it guards.
+    assert template.index(guard) < template.index('"version"')
 
 
 @pytest.mark.real_aws

@@ -58,7 +58,7 @@ import { SessionLifecycle, parseReconnectGraceMs, recordedAudioSeconds } from '.
 import { pageSpeakersFor } from './calleventdata/speaker-fusion';
 import { bindLogContext, runWithLogContext, LogContext } from './utils/log-context';
 
-import { checkBearer, getAuthenticatedCaller } from './utils/jwt-verifier';
+import { authorizationOf, checkBearer, getAuthenticatedCaller } from './utils/jwt-verifier';
 import { HEALTH_CHECK_PATH, registerRequestAuthentication } from './utils/request-auth';
 import {
     VerifiedStartCaller,
@@ -629,7 +629,7 @@ const onTextMessage = async (
 
     const query = request.query as queryobj;
     const headers = request.headers as headersobj;
-    const auth = query.authorization || headers.authorization;
+    const auth = authorizationOf(request);
     const idToken = query.id_token || headers.id_token;
     const refreshToken = query.refresh_token || headers.refresh_token;
 
