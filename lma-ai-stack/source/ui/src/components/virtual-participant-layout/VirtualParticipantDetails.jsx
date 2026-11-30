@@ -47,7 +47,9 @@ const client = generateClient();
 // VNC WebSocket URL is published by the backend in the vncEndpoint field
 // Format: wss://{api-id}.execute-api.{region}.amazonaws.com/prod
 
-const getVirtualParticipant = `
+// Exported for its test: a page opened while a prompt is pending reads the
+// prompt from this query, not only from the subscription.
+export const getVirtualParticipant = `
   query GetVirtualParticipant($id: ID!) {
     getVirtualParticipant(id: $id) {
       id
@@ -60,6 +62,10 @@ const getVirtualParticipant = `
       scheduleId
       status
       errorMessage
+      manualActionType
+      manualActionMessage
+      manualActionTimeoutSeconds
+      manualActionStartTime
       createdAt
       updatedAt
       owner

@@ -9,6 +9,7 @@ import { render, screen } from '@testing-library/react';
 
 import {
   BADGE_COLORS,
+  getVirtualParticipant,
   resolveStatusDescription,
   statusDetailMessage,
   StatusDetails,
@@ -150,5 +151,13 @@ describe('the detail line under the status heading', () => {
     );
     expect(statusDetailMessage({ status: 'FAILED', errorMessage: 'boom' })).toBeNull();
     expect(statusDetailMessage(null)).toBeNull();
+  });
+});
+
+describe('the page read of a Virtual Participant', () => {
+  it('selects the pending prompt, so a page opened while it waits shows it', () => {
+    ['manualActionType', 'manualActionMessage', 'manualActionTimeoutSeconds', 'manualActionStartTime'].forEach(
+      (field) => expect(getVirtualParticipant).toMatch(new RegExp(`\\b${field}\\b`)),
+    );
   });
 });
