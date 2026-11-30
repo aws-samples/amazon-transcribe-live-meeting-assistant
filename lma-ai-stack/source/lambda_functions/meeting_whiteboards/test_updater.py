@@ -138,6 +138,27 @@ def test_the_request_marks_each_panel_yours_or_a_users_and_quotes_the_meeting_as
     assert "Track pricing" in second["text"] and "<time_into_meeting>1:01" in second["text"]
 
 
+def test_the_whole_transcript_after_the_meeting_is_given_as_the_whole_meeting() -> None:
+    def second_part(**kwargs):
+        _system, messages = updater.build_request(
+            prompt="",
+            meeting={},
+            boards=[board()],
+            notes="",
+            transcript="[0:01] Ann: hello",
+            screen="",
+            elapsed_seconds=61,
+            **kwargs,
+        )
+        return messages[0]["content"][1]["text"]
+
+    live = second_part()
+    assert "<new_transcript>\n[0:01] Ann: hello" in live and "<transcript>" not in live
+    whole = second_part(whole_meeting=True)
+    assert "<transcript>\n[0:01] Ann: hello" in whole and "<new_transcript>" not in whole
+    assert "The meeting has ended" in whole
+
+
 def test_screen_text_since_the_last_run_leaves_out_the_camera_and_repeats() -> None:
     frames = [
         {"Timestamp": 10, "SlideText": "Old slide"},

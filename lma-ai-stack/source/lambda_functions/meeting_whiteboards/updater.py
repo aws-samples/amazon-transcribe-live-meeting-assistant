@@ -286,9 +286,14 @@ def build_request(  # pylint: disable=too-many-arguments
     transcript: str,
     screen: str,
     elapsed_seconds: float,
+    whole_meeting: bool = False,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """The system prompt and the message: the parts that repeat first, so a model that
-    caches a prompt prefix reads them from the cache."""
+    caches a prompt prefix reads them from the cache.
+
+    With ``whole_meeting`` (Update now once the meeting has ended), ``transcript``
+    and ``screen`` are the whole meeting's, which earlier runs have read, and are
+    given to the model as that rather than as what is new."""
     system = [{"text": (prompt or DEFAULT_PROMPT) + FIXED_INSTRUCTIONS}]
     preparation = []
     started = meeting_date(meeting)
@@ -310,10 +315,22 @@ def build_request(  # pylint: disable=too-many-arguments
         f"<whiteboards>\n{whiteboards_block(boards)}\n</whiteboards>",
         f"<your_notes>\n{_clip(notes, MAX_NOTES_CHARS) or '(none yet)'}\n</your_notes>",
         f"<time_into_meeting>{clock(elapsed_seconds)}</time_into_meeting>",
-        f"<new_transcript>\n{transcript or '(nothing new was said)'}\n</new_transcript>",
     ]
+    if whole_meeting:
+        parts.append(
+            "The meeting has ended, and its whole transcript and screen text follow (their "
+            "most recent part when long), including what earlier runs read. Bring each panel "
+            "that is yours up to date with the whole meeting, for its whiteboard's purpose as "
+            "it is now."
+        )
+        parts.append(f"<transcript>\n{transcript or '(nothing was said)'}\n</transcript>")
+    else:
+        parts.append(
+            f"<new_transcript>\n{transcript or '(nothing new was said)'}\n</new_transcript>"
+        )
     if screen:
-        parts.append(f"<new_screen_text>\n{screen}\n</new_screen_text>")
+        tag = "screen_text" if whole_meeting else "new_screen_text"
+        parts.append(f"<{tag}>\n{screen}\n</{tag}>")
     content = [{"text": first}, {"text": "\n\n".join(parts)}]
     return system, [{"role": "user", "content": content}]
 

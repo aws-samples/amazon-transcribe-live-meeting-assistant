@@ -48,9 +48,9 @@ const TAB_DESCRIPTION =
 export const endedHint = (enabled) =>
   enabled
     ? 'This meeting has ended, so the assistant no longer updates its whiteboards by itself. ' +
-      'Update now updates them from the transcript.'
+      'Update now updates them from the whole transcript.'
     : 'This meeting has ended, so the assistant no longer updates its whiteboards by itself. ' +
-      'Turn the switch on to update them once from the transcript with Update now.';
+      'Turn the switch on to update them once from the whole transcript with Update now.';
 
 /** What the tab says when the meeting has no whiteboard, for what the viewer can do. */
 export const emptyText = ({ canChange, assistantAvailable, enabled, meetingEnded }) => {

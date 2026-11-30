@@ -348,8 +348,8 @@ describe('what the whiteboards say when there is nothing to show', () => {
   });
 
   it('names Update now after the meeting only while the switch is on', () => {
-    expect(endedHint(true)).toMatch(/Update now updates them/);
-    expect(endedHint(false)).toMatch(/Turn the switch on/);
+    expect(endedHint(true)).toMatch(/Update now updates them from the whole transcript/);
+    expect(endedHint(false)).toMatch(/Turn the switch on.*whole transcript/);
   });
 });
 

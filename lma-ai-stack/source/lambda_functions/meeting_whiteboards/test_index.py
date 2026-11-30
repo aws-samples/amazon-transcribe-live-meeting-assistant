@@ -816,6 +816,60 @@ def test_no_run_once_the_meeting_has_ended_except_the_last_one(table, running) -
     assert index.run(CALL, "final")["ran"] is True
 
 
+def test_update_now_after_the_meeting_ended_reads_the_whole_meeting(
+    table, running, monkeypatch
+) -> None:
+    table.rows[(f"c#{CALL}", f"c#{CALL}")]["Status"] = "ENDED"
+    frames = [{"Timestamp": 5, "SlideText": "Pricing tiers", "Title": "Pricing"}]
+    monkeypatch.setattr(index, "_frame_rows", lambda call_id: frames)
+    create()
+    _segments(table, 20)
+    # The run at the meeting's end has read every segment and the shared screen.
+    assert index.run(CALL, "final")["ran"] is True
+    marker = running["lease"].state["LastSegmentEndTime"]
+    assert running["lease"].state["LastScreenTime"] == 5
+    result = call("requestWhiteboardUpdate", user(SHARED), CallId=CALL)
+    assert result["Success"] is True and len(running["calls"]) == 2
+    text = running["calls"][1]["messages"][0]["content"][-1]["text"]
+    assert "We decided item 0." in text and "We decided item 19." in text
+    assert "<transcript>" in text and "<new_transcript>" not in text
+    assert "<screen_text>\n[0:05] Pricing: Pricing tiers" in text
+    # It reads nothing past the end, so the markers stay where they were.
+    assert running["lease"].state["LastSegmentEndTime"] == pytest.approx(marker)
+    assert running["lease"].state["LastScreenTime"] == 5
+
+
+def test_update_now_after_a_long_meeting_reads_its_most_recent_part(
+    table, running, monkeypatch
+) -> None:
+    monkeypatch.setattr(index.updater, "MAX_TRANSCRIPT_CHARS", 200)
+    table.rows[(f"c#{CALL}", f"c#{CALL}")]["Status"] = "ENDED"
+    create()
+    _segments(table, 20)
+    assert index.run(CALL, "final")["ran"] is True
+    call("requestWhiteboardUpdate", user(SHARED), CallId=CALL)
+    text = running["calls"][1]["messages"][0]["content"][-1]["text"]
+    assert "(earlier transcript not shown" in text
+    assert "We decided item 19." in text and "We decided item 0." not in text
+
+
+def test_update_now_with_nothing_new_in_a_meeting_in_progress_says_so(table, running) -> None:
+    create()
+    _segments(table, 20)
+    assert index.run(CALL)["ran"] is True
+    result = call("requestWhiteboardUpdate", user(SHARED), CallId=CALL)
+    assert result["Success"] is False and len(running["calls"]) == 1
+    assert result["Message"].startswith("Nothing new has been said")
+
+
+def test_update_now_after_the_meeting_ended_without_a_transcript_says_so(table, running) -> None:
+    table.rows[(f"c#{CALL}", f"c#{CALL}")]["Status"] = "ENDED"
+    create()
+    result = call("requestWhiteboardUpdate", user(SHARED), CallId=CALL)
+    assert result["Success"] is False and running["calls"] == []
+    assert "no transcript" in result["Message"]
+
+
 def test_the_default_whiteboard_is_made_once_and_not_again_after_it_is_deleted(
     table, running
 ) -> None:
