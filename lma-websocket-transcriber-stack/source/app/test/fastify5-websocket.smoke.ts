@@ -57,7 +57,8 @@ async function main(): Promise<void> {
     // Mirror index.ts's exact wiring so this test guards the real production
     // setup, not an idealized one:
     //   - register(websocket) is NOT awaited
-    //   - a global preHandler hook is added
+    //   - a global onRequest hook is added, which skips the requests the
+    //     server answers without a token (its own isAnsweredWithoutToken)
     //   - the websocket route is registered inside server.after()
     // If the route were registered at top level (before the plugin's onRoute
     // hook is wired), fastify 5 / @fastify/websocket 11 would dispatch the
@@ -66,10 +67,15 @@ async function main(): Promise<void> {
     // -> HTTP 500 on every connect. The assertions below fail loudly in that case.
     server.register(websocket);
 
-    server.addHook('preHandler', async (request) => {
-        if (!request.url.includes('health')) {
-            return; // simulate successful auth (index.ts runs jwtVerifier here)
+    // request-auth loads jwt-verifier, which builds its Cognito verifier on
+    // load and needs a syntactically valid user pool id; nothing is verified.
+    process.env['USERPOOL_ID'] = process.env['USERPOOL_ID'] || 'us-east-1_aBcDeFgHi';
+    const { isAnsweredWithoutToken } = await import('../src/utils/request-auth');
+    server.addHook('onRequest', async (request) => {
+        if (isAnsweredWithoutToken(request)) {
+            return; // the health check and CORS preflights: no token, as in index.ts
         }
+        // simulate successful auth (index.ts runs jwtVerifier here)
     });
 
     let serverSawMessage = false;

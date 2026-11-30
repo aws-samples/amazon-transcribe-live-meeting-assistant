@@ -96,19 +96,23 @@ The `<CLOUDFRONT_DOMAIN>` is the CloudFront distribution domain name created dur
 ### Health Check (informational)
 
 ```
-GET https://<CLOUDFRONT_DOMAIN>/health/check
+GET /health/check
 ```
 
-Returns `200 OK` when the server is healthy, or `503` when CPU utilization exceeds the configured threshold.
-This exact path is the only one the server answers without an access token, apart from CORS preflight `OPTIONS` requests.
+This is the load balancer target group's health check, which the load balancer sends to each task directly; the
+CloudFront endpoint does not forward it, because the load balancer forwards only `/api/v1/*` to the tasks.
+It returns `200 OK` when the server is healthy, or `503` when CPU utilization exceeds the configured threshold.
+A `GET` of this exact path is the only request the server answers without an access token, apart from CORS
+preflight `OPTIONS` requests. Any other method on the path needs a token like every other request. Health
+checks are not counted against the [request rate limit](#request-rate-limit).
 
 ---
 
 ## 4. Authentication
 
-The WebSocket server requires a valid **Amazon Cognito JWT access token** for authentication. The token is verified against the LMA Cognito User Pool before the WebSocket upgrade is completed. Every request is authenticated this way except `GET /health/check` (and CORS preflight `OPTIONS` requests).
+The WebSocket server requires a valid **Amazon Cognito JWT access token** for authentication. The token is verified against the LMA Cognito User Pool before the WebSocket upgrade is completed. Every request is authenticated this way except `GET /health/check` (and CORS preflight `OPTIONS` requests); any other method on `/health/check` is authenticated too.
 
-The server verifies the connection's token again when it receives a START, and accepts the START only when the token is still valid and names the same user as the upgrade did. The meeting a START creates is owned by that user. A START that fails this check is answered with a `CONSENT_STATE` frame with `captureAllowed: false` and code `CALLER_NOT_VERIFIED`, and the connection is closed with code `1008`. Reconnect with a fresh access token.
+The server verifies the connection's token again when it receives a START, and accepts the START only when the token is still valid, carries a username, and names the same user as the upgrade did. The meeting a START creates is owned by that user. A START that fails this check is answered with a `CONSENT_STATE` frame with `captureAllowed: false` and code `CALLER_NOT_VERIFIED`, and the connection is closed with code `1008`. Reconnect with a fresh access token.
 
 ### Required Tokens
 
@@ -181,6 +185,28 @@ If authentication fails, the server responds with **HTTP 401 Unauthorized** befo
 - Token not prefixed with `Bearer `
 - Expired or invalid JWT token
 - Token not issued by the expected Cognito User Pool
+
+### Request Rate Limit
+
+The server limits how many HTTP requests each client address may make, WebSocket upgrade attempts included:
+by default 300 a minute, counted in a fixed one-minute window. A request over the limit is answered with
+**HTTP 429 Too Many Requests** before its token is read, with a `retry-after` header giving the seconds until
+the window resets and a JSON body whose `message` says when to retry. Every response the limit applies to
+carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset` headers. The limit counts
+requests, not messages: audio and control messages on an established WebSocket are never counted, so it
+affects only how often a client connects or reconnects.
+
+The client address is the viewer address CloudFront forwards (the entry CloudFront adds to
+`X-Forwarded-For`), and IPv6 addresses are counted per /64. Each transcriber task keeps its own counts in
+memory, so with several tasks running a client's allowance applies per task. `GET /health/check` is not
+counted.
+
+The limit is the `REQUEST_RATE_LIMIT_PER_MINUTE` environment variable of the transcriber's container; a value
+that is not a positive whole number keeps the default of 300. The stack does not set this variable and has no
+parameter for it, so it is changed only by editing the transcriber's ECS task definition (registering a new
+revision with the variable added and updating the service to it). A stack update that replaces the task
+definition does not carry that edit over. Raise it if many users reach the transcriber from one shared
+address, for example through a corporate network's single egress address.
 
 ---
 
@@ -298,7 +324,7 @@ capturing and do not reconnect for that meeting.
 | `SESSION_NOT_ALLOWED` | The `sessionNumber` is not the session `reopenMeeting` last allowed on this meeting, or is not an integer from 2. Call `reopenMeeting` again. |
 | `TRANSCRIPT_DELETED` | The START names a `sessionNumber`, and the meeting's transcript has been deleted. |
 | `MEETING_NOT_CHECKED` | The server could not read the meeting record (it tried twice, waiting up to 3 seconds each time). Try again. |
-| `CALLER_NOT_VERIFIED` | The connection's access token did not verify at START, or named another user than the upgrade did (see [Authentication](#4-authentication)). Reconnect with a fresh access token. |
+| `CALLER_NOT_VERIFIED` | The connection's access token did not verify at START, carried no username, or named another user than the upgrade did (see [Authentication](#4-authentication)). Reconnect with a fresh access token. |
 
 The server reads the meeting record through LMA's AppSync API, with the
 transcriber task's role.
@@ -965,6 +991,7 @@ speaking on both channels therefore gets a different number on each.
 | Missing authorization | `401` | No `authorization` header or query parameter provided |
 | Invalid Bearer format | `401` | Token is not in `Bearer <token>` format |
 | Expired/invalid JWT | `401` | Token failed Cognito verification |
+| Too many requests | `429` | The client address made more requests in the minute than the [request rate limit](#request-rate-limit) allows; retry after the `retry-after` seconds |
 | Server overloaded | `503` | Health check failing due to CPU threshold exceeded |
 
 ### Runtime Errors
@@ -1369,6 +1396,7 @@ These environment variables configure the server and are provided here for refer
 | `WS_LOG_LEVEL` | `info` | Server log level. Set from the stack's `LogLevel` parameter |
 | `LOG_FORMAT` | `json` | `json` writes one JSON record per line (see [Log Format](troubleshooting.md#log-format)); `text` writes readable `pino-pretty` lines, for a local run |
 | `WS_LOG_INTERVAL` | `120` | Seconds between periodic health check log entries |
+| `REQUEST_RATE_LIMIT_PER_MINUTE` | `300` | HTTP requests (WebSocket upgrade attempts included) each client address may make per minute; see [Request Rate Limit](#request-rate-limit). Not set by the CloudFormation template |
 
 ---
 

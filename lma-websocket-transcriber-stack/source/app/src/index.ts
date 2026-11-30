@@ -59,7 +59,7 @@ import { pageSpeakersFor } from './calleventdata/speaker-fusion';
 import { bindLogContext, runWithLogContext, LogContext } from './utils/log-context';
 
 import { authorizationOf, checkBearer, getAuthenticatedCaller } from './utils/jwt-verifier';
-import { HEALTH_CHECK_PATH, registerRequestAuthentication } from './utils/request-auth';
+import { HEALTH_CHECK_PATH, registerRequestAuthentication, trustProxy } from './utils/request-auth';
 import {
     VerifiedStartCaller,
     refuseUnverifiedStart,
@@ -258,12 +258,16 @@ const closeVideoConnections = (
 const server = fastify({
     logger: buildLoggerOptions({ level: WS_LOG_LEVEL, format: LOG_FORMAT }),
     disableRequestLogging: true,
+    // request.ip is the viewer's address that CloudFront forwarded, not the
+    // load balancer's: see TRUSTED_PROXY_HOPS in utils/request-auth.ts.
+    trustProxy,
 });
 // register the @fastify/websocket plugin with the fastify server
 server.register(websocket);
 
-// Every request except the load balancer's health check (and CORS preflights)
-// is authenticated before it is routed (utils/request-auth.ts).
+// Every request except the load balancer's health check is limited per client
+// address, and every one except the health check and CORS preflights is
+// authenticated, before it is routed (utils/request-auth.ts).
 registerRequestAuthentication(server);
 
 // Setup Route for websocket connection.
