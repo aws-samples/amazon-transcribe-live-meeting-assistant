@@ -254,8 +254,10 @@ questions:
       administrators as well? Should people inside the meeting be able to ask an AI
       assistant about past meetings or documents?
     intent: >-
-      LMA's access model is owner, explicit sharing and Admins; requests made inside
-      a meeting are answered from the current meeting only unless widened.
+      LMA's access model is owner, explicit sharing (including the meeting's
+      participant list) and Admins, with Participant accounts for people who only
+      read the meetings shared with them; requests made inside a meeting are answered
+      from the current meeting only unless widened.
     answer_type: text
     priority: must
     phase: discovery

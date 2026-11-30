@@ -371,8 +371,9 @@ limitations:
     description: >-
       Replies are matched to participants by the name the platform shows, which a
       guest types and anyone can change, and spoken replies are attributed by the
-      speaking indicator. The record is evidence of what was posted and replied, not
-      a legal determination of consent.
+      speaking indicator. A consent given in advance counts in a meeting only through
+      an exact display-name match to one person on the participant list. The record is
+      evidence of what was posted and replied, not a legal determination of consent.
     evidence:
       - docs/meeting-consent.md#limitations
     impact: medium
@@ -415,9 +416,10 @@ limitations:
     title: Users sign in to LMA's own Cognito user pool
     description: >-
       The web app and the clients sign in to the Cognito user pool the stack
-      creates, with Admin and User roles only. Federation with a corporate identity
-      provider is configured on that user pool by the customer, and there are no
-      finer-grained roles or per-team visibility beyond owners, sharing and Admins.
+      creates, with Admin, User and Participant roles only. Federation with a
+      corporate identity provider is configured on that user pool by the customer,
+      and there are no finer-grained roles or per-team visibility beyond owners,
+      sharing and Admins.
     evidence:
       - docs/user-management.md#roles
       - docs/user-based-access-control.md

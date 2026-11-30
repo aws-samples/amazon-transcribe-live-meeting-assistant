@@ -210,8 +210,9 @@ extension_points:
     category: hook
     description: >-
       A customer function can publish a notification to a meeting's Notifications
-      panel, with deduplication and a rate limit, as LMA's own guidance does; an MCP
-      client can push guidance with push_meeting_guidance.
+      drawer, with deduplication and a rate limit; an MCP client can push guidance
+      with push_meeting_guidance, which is shown in the Live panel with LMA's own
+      guidance.
     evidence:
       - docs/meeting-notifications.md#publishing-a-notification-from-a-backend-function
     when_to_use: An external rule engine or agent has something to tell the people following a meeting.
@@ -284,8 +285,9 @@ extension_points:
     category: extension
     description: >-
       A custom client (a softphone, a room system, a recorder) streams PCM audio to
-      the transcriber's WebSocket endpoint with the user's tokens and becomes a
-      meeting source like the shipped ones, optionally running the consent API.
+      the transcriber's WebSocket endpoint with the signed-in user's access token
+      and becomes a meeting source like the shipped ones, optionally running the
+      consent API.
     evidence:
       - docs/websocket-streaming-api.md
       - docs/meeting-consent.md#clients-without-a-consent-step
@@ -293,6 +295,9 @@ extension_points:
     when_to_use: Audio comes from somewhere none of the shipped capture methods reach.
     constraints:
       - A client without the consent step is refused by presets that require one.
+      - Every request except the health check carries an access token of the LMA user pool.
+      - Each client address may make up to 300 HTTP requests a minute (REQUEST_RATE_LIMIT_PER_MINUTE).
+      - Adding to an existing meeting is for its owner or an Admin.
     effort: M
     upgrade_risk: medium
     related: [capability:websocket-streaming-api]

@@ -23,10 +23,14 @@ capabilities:
       names speakers from the meeting page, answers chat commands and leaves when the
       meeting ends. It runs on AWS Lambda MicroVMs by default (one per meeting), or on
       warm EC2 hosts or Fargate tasks. A live view lets the owner watch the browser
-      and step in when the platform asks for a CAPTCHA, a sign-in or a passcode.
+      and step in when the platform asks for a CAPTCHA, a sign-in or a passcode. The
+      web app launches it through the API as the signed-in user, so the meeting,
+      browser profile and stored Zoom account are the Virtual Participant owner's.
     evidence:
       - docs/virtual-participant.md
       - docs/virtual-participant.md#launch-types
+      - docs/virtual-participant.md#how-a-virtual-participant-is-launched
+      - lma-ai-stack/source/lambda_functions/virtual_participant_manager/start.py
       - docs/virtual-participant.md#manual-action-required-captcha-2fa-sso
       - lma-virtual-participant-stack/backend/src/index.ts
     configuration: [VPLaunchType, virtual_participant]
@@ -266,10 +270,18 @@ capabilities:
     description: >-
       Any client that can open an authenticated WebSocket and send PCM audio (mono or
       two-channel) can stream a meeting into LMA, with optional active-speaker
-      updates, the same way the browser and desktop clients do. The protocol, token
-      handling and reference clients are documented.
+      updates, the same way the browser and desktop clients do. Every request except
+      the health check carries an access token of the LMA user pool, and the meeting
+      it starts is owned by the signed-in user; continuing an existing meeting is for
+      its owner or an Admin. Each client address may make up to 300 HTTP requests a
+      minute (REQUEST_RATE_LIMIT_PER_MINUTE). The protocol, token handling and
+      reference clients are documented.
     evidence:
       - docs/websocket-streaming-api.md
+      - docs/websocket-streaming-api.md#4-authentication
+      - docs/websocket-streaming-api.md#request-rate-limit
+      - docs/websocket-streaming-api.md#who-may-start-a-meeting-or-add-to-one
+      - lma-websocket-transcriber-stack/source/app/src/utils/request-auth.ts
       - utilities/websocket-client
     tags: [capture, integration]
     related: [extension:custom-capture-client]
@@ -501,12 +513,19 @@ capabilities:
     description: >-
       Administrators write skills, guidance the assistant loads only when a request
       needs it, or import them as SKILL.md files, Agent Skills folders or Amazon Quick
-      skill files, and choose per configuration profile which skills are offered.
+      skill files, and choose per configuration profile which skills are offered,
+      separately for the owner's requests and for Participant use. Five default
+      skills ship with LMA (a follow-up email, decisions and actions, catch me up,
+      next-meeting preparation and customer call notes); an edited one is never
+      replaced and a deleted one never re-created. A meeting playbook is a skill with
+      a playbook section.
     evidence:
       - docs/meeting-assistant-skills.md
+      - docs/meeting-assistant-skills.md#default-skills
       - lma-ai-stack/source/lambda_functions/skills_manager
+      - lma-ai-stack/source/lambda_functions/configuration_seeder/default_skills
     tags: [assistant]
-    related: [extension:assistant-skill, limitation:skill-limits]
+    related: [extension:assistant-skill, limitation:skill-limits, capability:meeting-playbooks]
 
   - id: assistant-instructions
     title: Editable assistant instructions, with a fixed safeguard part
@@ -607,28 +626,83 @@ capabilities:
   - id: live-guidance
     title: Live guidance while a meeting is in progress
     description: >-
-      While a meeting runs, the assistant periodically records the checklist's
-      progress with the transcript times of its evidence, and offers guidance such as
-      an unasked question, a missed agenda item or a time check, without being asked.
-      A digest of the meeting so far can be requested. It is off by default, turned
-      on per meeting or for every new meeting, and each run is a metered model call.
+      While a meeting runs, the assistant periodically compares it with the agenda,
+      context and checklist, records the checklist's progress with the transcript
+      times of its evidence, and offers guidance in the Live panel without being
+      asked. A meeting without a playbook runs the default checks: actions without an
+      owner or a due date, questions left open, agenda items not reached, risks
+      raised in passing, and time checks; a playbook names its own. When the meeting
+      ends, a final pass reads what no run read and the meeting as a whole, and its
+      cards are shown under After the meeting. A digest of the meeting so far can be
+      requested. Guidance is never posted to the meeting chat or spoken. It is off by
+      default, turned on per meeting or for every new meeting, and each run is a
+      metered model call.
     evidence:
       - docs/live-guidance.md
+      - docs/live-guidance.md#the-checks-a-meeting-runs
+      - docs/live-guidance.md#at-the-meetings-end
       - docs/live-guidance.md#turning-it-on
       - lma-ai-stack/source/lambda_functions/live_guidance_analyzer
+      - lma-ai-stack/source/lambda_functions/live_guidance_analyzer/checks.py
+    configuration: [meeting_assist.guidance]
     tags:
       - mcp-tool:push_meeting_guidance
       - mcp-tool:request_meeting_digest
       - mcp-tool:list_meeting_guidance
-    related: [capability:meeting-notifications, limitation:live-guidance-is-advice]
+    related:
+      - capability:live-panel
+      - capability:live-guidance-fact-checks
+      - capability:meeting-playbooks
+      - limitation:live-guidance-is-advice
+
+  - id: live-guidance-fact-checks
+    title: Fact checks and lookups during a meeting, with their sources
+    description: >-
+      Two live guidance types search the deployment's sources while a meeting is in
+      progress. A fact check takes a specific claim made in the meeting, such as a
+      number, date, version or what a product does, and is shown when the sources
+      contradict or materially qualify it, with the claim, what the sources say, up
+      to three sources and a confidence. A lookup explains a product, acronym, term
+      or role the meeting seems not to know, with its source. The research uses the
+      assistant's read-only tools for the meeting's owner: the document knowledge
+      base, web search, and optionally past meetings and named MCP server tools.
+      Both are off by default, run only where live guidance is on, and are bounded
+      per meeting and per day.
+    evidence:
+      - docs/live-guidance.md#fact-checks-and-lookups
+      - docs/live-guidance.md#where-it-looks
+      - docs/live-guidance.md#the-cost-of-fact-checks-and-lookups
+      - lma-ai-stack/source/lambda_functions/live_guidance_analyzer/index.py
+    configuration: [meeting_assist.guidance.factChecksEnabled, meeting_assist.guidance.lookupsEnabled]
+    tags: [assistant, guidance]
+    related: [capability:live-guidance, capability:document-knowledge-base, capability:web-search, limitation:live-guidance-is-advice]
+
+  - id: live-panel
+    title: The Live panel on the meeting page (status line, guidance feed and assistant chat)
+    description: >-
+      For the meeting's owner, the people it is shared with and Admins, the panel
+      beside the meeting page's tabs is the Live panel. Its status line shows the
+      playbook the meeting runs, the whiteboards the assistant is updating, whether
+      live guidance is on and the estimated cost so far, each opening its control in
+      place. Below it, guidance, fact checks, lookups and digests arrive as compact
+      cards with Ask, Add to whiteboard and Dismiss, and the assistant chat has one
+      row of quick actions at the composer, the playbook's first. A Participant's
+      page shows the assistant chat alone.
+    evidence:
+      - docs/web-ui-guide.md#the-live-panel
+      - docs/web-ui-guide.md#guidance-in-the-live-panel
+      - lma-ai-stack/source/ui/src/components/live-panel
+    tags: [ui, guidance]
+    related: [capability:live-guidance, capability:meeting-playbooks, capability:meeting-whiteboards]
 
   - id: meeting-notifications
     title: Meeting notifications on the meeting page
     description: >-
-      Items such as guidance, digests and notes from backend functions or MCP clients
-      appear live in a meeting's Notifications panel for the people who can see the
-      meeting, who can dismiss or mute them; a notification can carry buttons. They
-      are delivered in LMA only.
+      Notifications from LMA and from backend functions appear live in a meeting's
+      Notifications drawer for the people who can see the meeting, who can dismiss or
+      mute them; a notification can carry buttons. Guidance, including notes an MCP
+      client pushes, is shown in the Live panel instead. They are delivered in LMA
+      only.
     evidence:
       - docs/meeting-notifications.md
       - docs/meeting-notifications.md#publishing-a-notification-from-a-backend-function
@@ -639,20 +713,50 @@ capabilities:
     title: Meeting whiteboards the assistant can keep up to date
     description: >-
       A meeting page can hold named whiteboards, Markdown or Mermaid diagrams made
-      from templates such as decisions and open questions or a timeline, that the
+      from templates such as decisions and open questions, a process or architecture
+      diagram, a timeline, a project plan, a RACI matrix or a risk register, that the
       people who can see the meeting edit. Optionally (off by default) the assistant
       rewrites its own panels from the transcript and shared screen as the meeting
       goes; a panel a person changes is theirs and the assistant leaves it alone.
-      Every change is a version that can be restored.
+      The meeting page's assistant chat can also make, rewrite or add to a
+      whiteboard when asked, as the asking user's change, and answers and guidance
+      cards can be added to one. Every change is a version that can be restored.
     evidence:
       - docs/meeting-whiteboards.md
+      - docs/meeting-whiteboards.md#asking-the-assistant
+      - docs/meeting-whiteboards.md#adding-to-a-whiteboard
       - lma-ai-stack/source/lambda_functions/meeting_whiteboards
     tags:
       - mcp-tool:list_meeting_whiteboards
       - mcp-tool:get_meeting_whiteboard
       - mcp-tool:create_meeting_whiteboard
       - mcp-tool:update_meeting_whiteboard
-    related: [limitation:whiteboards-not-from-in-meeting-requests]
+    related: [limitation:whiteboards-not-from-in-meeting-requests, capability:meeting-playbooks]
+
+  - id: meeting-playbooks
+    title: Meeting playbooks that set a meeting up for one kind of meeting
+    description: >-
+      A playbook is a skill with a playbook section. Applied to a meeting, it makes
+      its whiteboards from their templates, turns live guidance on with the checks it
+      names and its assertiveness, within the deployment's limits, puts its quick
+      actions first in the Live panel, and adds its instructions to the assistant's
+      prompt for that meeting. Five ship with LMA (sprint planning, architecture
+      review, customer discovery, incident review and retrospective). The owner and
+      Admins choose, switch and remove one on the meeting page, a Virtual Participant
+      or an MCP client can name one, and a deployment can set a default; the shipped
+      profile names none. Admins write and import playbooks on the Skills page.
+    evidence:
+      - docs/meeting-playbooks.md
+      - docs/meeting-playbooks.md#the-shipped-playbooks
+      - docs/meeting-playbooks.md#writing-a-playbook
+      - lma-ai-stack/source/lambda_functions/meeting_whiteboards/playbooks.py
+    configuration: [meeting_assist.playbooks.defaultPlaybook]
+    tags: [assistant, guidance]
+    related:
+      - capability:assistant-skills
+      - capability:live-guidance
+      - capability:meeting-whiteboards
+      - capability:live-panel
 
   - id: summaries
     title: Meeting summaries, generated, regenerated and edited
@@ -708,16 +812,22 @@ capabilities:
     related: [limitation:screen-video-where-turned-on]
 
   - id: downloads
-    title: Downloads of every meeting file, and one archive of all of them
+    title: Downloads of every meeting file, a meeting pack, and Email participants
     description: >-
       A meeting's Download menu offers the transcript and the summary as Markdown,
       Word, PDF, a self-contained web page and plain text (the transcript also as
-      Excel), the recordings, the key frames and the meeting export, and an
-      Everything archive built on the server with all of them. Word, PDF and web page
-      summaries include thumbnails of the shared screen and the consent record.
+      Excel), the recordings, the key frames, the whiteboards as one PDF and the
+      meeting export, and an Everything archive built on the server with all of
+      them. Word, PDF and web page summaries include thumbnails of the shared screen
+      and the consent record. A meeting pack puts the summary, slides and whiteboards
+      PDFs together, and Email participants saves an email draft (.eml) addressed to
+      the meeting's participant list with the summary as its body and those files
+      attached, for the user's own mail app to send.
     evidence:
       - docs/web-ui-guide.md#transcript-downloads
       - docs/web-ui-guide.md#everything-as-one-archive
+      - docs/web-ui-guide.md#meeting-pack-and-email-participants
+      - lma-ai-stack/source/ui/src/components/call-panel/meeting-pack.js
     tags: [export, ui, mcp-tool:get_meeting_transcript, mcp-tool:get_meeting_record]
 
   - id: meeting-export
@@ -805,8 +915,59 @@ capabilities:
     configuration: [meeting_consent]
     tags: [consent, governance, mcp-tool:get_meeting_consent]
     related:
+      - capability:advance-consent
       - limitation:consent-identities-are-display-names
       - limitation:capture-methods-without-consent-step
+      - question:consent-policy
+
+  - id: meeting-participant-list
+    title: A participant list on each meeting, with Participant accounts made for the people on it
+    description: >-
+      A meeting can list the people expected at it, each a name and an email address
+      (at most 100). The list is set on the Virtual Participant form, in Join again,
+      over MCP from a calendar invite's attendees, and on the meeting page by its
+      owner or an Admin before, during and after the meeting. The owner and Admins see
+      whether each person has an LMA account and its role, and can create Participant
+      accounts for those who have none, within daily limits. By default listing
+      someone shares the meeting with them, and the list is how consent given in
+      advance is matched in a meeting.
+    evidence:
+      - docs/virtual-participant.md#participant-list
+      - docs/user-management.md#participant-accounts-for-a-meeting
+      - docs/user-based-access-control.md#sharing-with-the-participant-list
+    configuration: [meeting_sharing]
+    tags: [access, consent]
+    related: [capability:ubac-and-sharing, capability:advance-consent, capability:user-management-and-sign-in]
+
+  - id: advance-consent
+    title: Consent given in advance, with a My consents page and Admin consent tools
+    description: >-
+      A person on a meeting's participant list can agree, signed in to LMA, before
+      the meeting, to its being recorded and transcribed: for that meeting, for an
+      organizer's meetings until a date, optionally only those with one label, or for
+      every meeting on the deployment, within a longest period the configuration sets
+      (365 days as shipped, 180 in the regulated and team-hosted presets). Each
+      consent keeps the verified email address, scope, times and the exact text agreed
+      to with its hash. My consents, for every role, lists and withdraws a person's
+      consents and sets the names their account goes by in meetings, which count for
+      matching once an Admin confirms them. When a Virtual Participant lists who is
+      present, an attendee matched to one listed person with a covering consent is
+      recorded as consented; the notice is still posted and any objection wins. An
+      Admin view lists every consent, exports it as CSV, withdraws on a person's
+      behalf and deletes records with an audit entry.
+    evidence:
+      - docs/meeting-consent.md#consent-given-in-advance
+      - docs/meeting-consent.md#administering-consents-given-in-advance
+      - docs/meeting-consent.md#in-the-meeting
+      - docs/user-management.md#names-in-meetings
+      - lma-ai-stack/source/lambda_functions/advance_consent_resolver/index.py
+      - lma-ai-stack/source/ui/src/components/my-consents
+    configuration: [meeting_consent]
+    tags: [consent, governance]
+    related:
+      - capability:meeting-consent
+      - capability:meeting-participant-list
+      - limitation:consent-identities-are-display-names
       - question:consent-policy
 
   - id: retention-and-transcript-deletion
@@ -889,31 +1050,43 @@ capabilities:
   - id: ubac-and-sharing
     title: User-based access control, sharing and deletion of meetings
     description: >-
-      Each non-admin user sees only their own meetings and the meetings shared with
-      them; Admins see every meeting. Owners share meetings read-only by email address
-      and delete their own meetings; access rules are the same on the web app, the
-      search tools and the MCP server. A meeting can be shared automatically with the
-      people on its participant list (on by default), and a Participant account reads
-      only the meetings shared with it, through a read-only view without the owner's
-      own material, with recordings played through links the server signs.
+      Accounts have one of three roles: Admin, User, and Participant, for someone who
+      takes part in meetings without capturing them. Each User sees only their own
+      meetings and the meetings shared with them; Admins see every meeting. Owners
+      share meetings read-only by email address and delete their own meetings; access
+      rules are the same on the web app, the search tools and the MCP server, and
+      every API operation lists the roles it admits. A meeting can be shared
+      automatically with the people on its participant list (on by default), and a
+      Participant account reads only the meetings shared with it, through a
+      read-only view without the owner's own material. Every recording plays and
+      downloads through short-lived links the server issues after checking that the
+      user may open the meeting.
     evidence:
       - docs/user-based-access-control.md
+      - docs/user-based-access-control.md#roles
+      - docs/user-based-access-control.md#recording-playback
       - docs/user-based-access-control.md#meeting-sharing
       - docs/user-based-access-control.md#sharing-with-the-participant-list
       - docs/user-based-access-control.md#what-a-participant-sees-of-a-shared-meeting
       - lma-ai-stack/source/lambda_functions/participant_meeting_resolver/participant_view.py
       - lma-ai-stack/source/lambda_functions/mcp_analytics/tools/access.py
+      - lma-ai-stack/source/ui/src/components/common/recording-links.js
     tags: [access, mcp-tool:share_meeting, mcp-tool:delete_meeting, mcp-tool:end_meeting]
-    related: [question:transcript-visibility]
+    related: [question:transcript-visibility, capability:meeting-participant-list]
 
   - id: user-management-and-sign-in
     title: Amazon Cognito sign-in, admin-managed users and an allowed email domain
     description: >-
       Users sign in to a Cognito user pool the stack creates. An Admin creates and
-      deletes users with the Admin or User role in the web app, and self sign-up can
-      be limited to one or more email domains.
+      deletes users with the Admin, User or Participant role in the web app and
+      changes a user's role, and self sign-up can be limited to one or more email
+      domains. Each account can go by a display name and short names in meetings,
+      which the person sets on My consents and an Admin confirms. The User
+      Management page shows last sign-in and last activity for access reviews.
     evidence:
       - docs/user-management.md
+      - docs/user-management.md#roles
+      - docs/user-management.md#names-in-meetings
       - docs/user-based-access-control.md#authorized-account-email-domain
       - lma-cognito-stack/deployment/lma-cognito-stack.yaml
     configuration: [AdminEmail, AllowedSignUpEmailDomain]
@@ -946,7 +1119,9 @@ capabilities:
       endpoint each user generates keys with a read-only or read-and-write scope, a
       client is offered only the tools its key may call, and every result is limited
       to the meetings that user may see. It serves every hosted tool over MCP
-      JSON-RPC.
+      JSON-RPC and reports the LMA version it runs; meetings are identified by their
+      LMA meeting ID, with the platform's ID as platformMeetingId, and a JSON
+      transcript is read page by page.
     evidence:
       - docs/mcp-api-key-auth.md
       - docs/mcp-api-key-auth.md#key-scopes
@@ -974,6 +1149,8 @@ capabilities:
       Amazon Bedrock AgentCore Gateway serves the seven original tools: search,
       transcript, summary, list meetings, schedule, start now and Virtual Participant
       status. Results are scoped to the signed-in user as on the API key endpoint.
+      The MCP Server app client's secret is read from Amazon Cognito with the
+      command the MCPServerClientSecretCommand stack output gives.
     evidence:
       - docs/amazon-quick-mcp-setup.md
       - docs/amazon-quick-mcp-setup.md#authentication-three-legged-oauth-3lo

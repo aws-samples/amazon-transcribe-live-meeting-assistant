@@ -50,10 +50,19 @@ releases:
         affects: [extension:core-enhancement]
     affects:
       - capability:live-guidance
+      - capability:live-guidance-fact-checks
+      - capability:live-panel
       - capability:meeting-whiteboards
+      - capability:meeting-playbooks
       - capability:meeting-notifications
       - capability:meeting-consent
+      - capability:advance-consent
+      - capability:meeting-participant-list
       - capability:ubac-and-sharing
+      - capability:user-management-and-sign-in
+      - capability:virtual-participant
+      - capability:websocket-streaming-api
+      - capability:mcp-server-api-key
       - capability:meeting-preparation
       - capability:summary-profiles
       - capability:meeting-export
