@@ -36,8 +36,9 @@ afterwards:
 * a Virtual Participant scheduled a day ahead stores its playbook, and an edit
   before it starts changes it (cancelled afterwards).
 
-Opt-in (``LMA_TEST_PLAYBOOK_DEFAULT=1``, about six minutes, changes the active
-profile's Meeting playbooks setting for the run and restores it): with the
+Opt-in (``LMA_TEST_PLAYBOOK_DEFAULT=1``, changes the active profile's Meeting
+playbooks setting for the run and restores it; about a minute, as it refreshes
+the call event processor's settings (config_readers.py), and about six without): with the
 profile's default playbook set, a new meeting that names none gets it.
 
 No model call is made: nothing is said in the meetings. Every meeting is removed
@@ -74,6 +75,8 @@ SPRINT_CHECKS = [
 RESEARCH_SWITCHES = {"fact_check": "factChecksEnabled", "lookup": "lookupsEnabled"}
 APPLY_WAIT_SECONDS = 90
 DEFAULT_WAIT_SECONDS = 420
+#: The function that applies a profile's default playbook to a new meeting.
+PROCESSOR = "CallEventProcessorFunction"
 
 PLAYBOOK_FIELDS = """
   CallId GuidanceEnabled WhiteboardsEnabled PlaybookUpdatedAt
@@ -685,10 +688,12 @@ def test_a_scheduled_vp_stores_its_playbook_and_an_edit_changes_it(client):
     reason="changes the active profile's Meeting playbooks setting; set LMA_TEST_PLAYBOOK_DEFAULT=1",
 )
 def test_the_profiles_default_playbook_applies_to_a_new_meeting(world, client):
+    import config_readers  # pylint: disable=import-outside-toplevel
     from meeting_consent_probe import ConsentSettingsOverride, Stack  # pylint: disable=import-outside-toplevel
 
+    stack = Stack.find(client.stack_name, client.region)
     override = ConsentSettingsOverride(
-        Stack.find(client.stack_name, client.region),
+        stack,
         section="meeting_assist",
         updated_by="integ-tests (meeting playbooks)",
     )
@@ -696,7 +701,10 @@ def test_the_profiles_default_playbook_applies_to_a_new_meeting(world, client):
     try:
         override.apply(playbooks={"defaultPlaybook": "retrospective"})
         # The call event processor reads the section on its standard tier, about
-        # five minutes: a new meeting a minute apart until one has the default.
+        # five minutes. Refreshed, its next meeting reads the default; otherwise
+        # (or if the refresh could not be made) a new meeting a minute apart
+        # until one has it.
+        config_readers.refresh(stack, PROCESSOR)
         deadline = time.monotonic() + DEFAULT_WAIT_SECONDS
         record: dict = {}
         while time.monotonic() < deadline and not record:
@@ -709,4 +717,8 @@ def test_the_profiles_default_playbook_applies_to_a_new_meeting(world, client):
         assert record.get("SkillId") == "retrospective", record
         assert record["Origin"] == "profile-default"
     finally:
-        override.restore()
+        try:
+            override.restore()
+        finally:
+            # So the meetings of the tests after this one do not get the default.
+            config_readers.refresh(stack, PROCESSOR, clear=True)
