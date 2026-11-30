@@ -2593,7 +2593,7 @@ def test_failures_are_listed_lma_first_then_run_setup_then_platform(tmp_path: Pa
     report = junit_summary.parse_report(_write(tmp_path, _MIXED_REPORT))
     summary = junit_summary.build_summary(report, stack="lma-integtest1", ok=False)
     order = [
-        summary.index("LMA failures:"),
+        summary.index("LMA failures (1):"),
         summary.index("FAILED test_lma"),
         summary.index("Run setup"),
         summary.index("ERROR test_env"),
@@ -2622,7 +2622,7 @@ def test_a_night_with_an_lma_failure_keeps_the_plain_headline(tmp_path: Path) ->
 def test_a_report_with_only_lma_failures_has_no_group_headings(tmp_path: Path) -> None:
     report = junit_summary.parse_report(_write(tmp_path, _FAILING_REPORT))
     summary = junit_summary.build_summary(report, stack="lma-integtest1", ok=False)
-    assert "LMA failures:" not in summary
+    assert "LMA failures" not in summary
 
 
 def test_a_rewritten_skip_without_the_property_is_still_run_setup(tmp_path: Path) -> None:
@@ -2677,3 +2677,26 @@ def test_the_conftest_tags_run_setup_and_only_marked_meeting_joins(tmp_path: Pat
         "test_meeting_lma": "lma",
         "test_lma": "lma",
     }, proc.stdout + proc.stderr
+
+
+def test_a_group_cut_by_the_cap_is_still_named_with_its_count(tmp_path: Path) -> None:
+    cases = "".join(
+        f'<testcase classname="t" name="test_lma_{i}"><failure message="x"/></testcase>'
+        for i in range(junit_summary._MAX_FAILURES_LISTED + 2)  # pylint: disable=protected-access
+    )
+    cases += (
+        '<testcase classname="t" name="test_env"><properties>'
+        '<property name="lma_failure_kind" value="environment"/></properties>'
+        '<error message="skipped under --no-skips"/></testcase>'
+    )
+    body = f'<testsuites><testsuite name="p" tests="99" failures="99" errors="1">{cases}</testsuite></testsuites>'
+    report = junit_summary.parse_report(_write(tmp_path, body))
+    summary = junit_summary.build_summary(report, stack="s", ok=False)
+    assert "(not listed) Run setup" in summary and "(1):" in summary, summary
+
+
+def test_a_meet_vp_failure_is_marked_external_only_when_every_attempt_ended_cleanly() -> None:
+    source = (Path(__file__).resolve().parent / "test_meet_end_to_end.py").read_text()
+    guard = source.split('failure_kind.mark(request.node, "external")', 1)[0].rsplit("if not meeting", 1)[1]
+    assert '"left without joining (ENDED)"' in guard and '"left without joining (COMPLETED)"' in guard
+    assert "(FAILED)" not in guard

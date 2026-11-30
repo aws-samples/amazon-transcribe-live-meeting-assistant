@@ -110,8 +110,8 @@ class _Failure:
     name: str
     kind: str  # "FAILED", "ERROR" or "SKIPPED"
     message: str
-    # "lma", "environment" or "external": the conftest's lma_failure_kind
-    # property (see FAILURE_KIND_PROPERTY there), unset meaning LMA's own.
+    # "lma", "environment" or "external": the lma_failure_kind property
+    # (failure_kind.PROPERTY, written by failure_kind.mark), unset meaning LMA's own.
     group: str = "lma"
 
 
@@ -307,6 +307,12 @@ def parse_report(path: Path) -> _Report:
     return report
 
 
+def _group_heading(group: str, count: int) -> str:
+    """A group's heading with its count: "LMA failures (3):"."""
+    text = _GROUP_HEADINGS[group]
+    return f"{text[:-1]} ({count}):"
+
+
 def _only_outside_lma(report: _Report) -> bool:
     """Whether the report's failures are all run-setup or platform ones."""
     failed = [failure for failure in report.detail if failure.kind != "SKIPPED"]
@@ -490,12 +496,15 @@ def build_summary(
             grouped = any(failure.group != "lma" for failure in shown)
             order = list(_GROUP_HEADINGS)
             listed = sorted(shown, key=lambda failure: order.index(failure.group)) if grouped else shown
+            # Each heading carries its group's count, so a group cut by the cap
+            # below is still named, with its count, after the list.
+            counts = {group: sum(1 for f in shown if f.group == group) for group in order}
             heading = None
             for failure in listed[:_MAX_FAILURES_LISTED]:
                 if grouped and failure.group != heading:
                     heading = failure.group
                     lines.append("")
-                    lines.append(_GROUP_HEADINGS[heading])
+                    lines.append(_group_heading(heading, counts[heading]))
                 elif heading is None and not grouped:
                     heading = "lma"
                     lines.append("")
@@ -505,6 +514,11 @@ def build_summary(
             remaining = len(shown) - _MAX_FAILURES_LISTED
             if remaining > 0:
                 lines.append(f"… and {remaining} more — see the JUnit report in the artifacts.")
+                if grouped:
+                    seen = {failure.group for failure in listed[:_MAX_FAILURES_LISTED]}
+                    for group in order:
+                        if counts[group] and group not in seen:
+                            lines.append(f"  (not listed) {_group_heading(group, counts[group])}")
 
         case_lines = _case_lines(report)
         if case_lines:
