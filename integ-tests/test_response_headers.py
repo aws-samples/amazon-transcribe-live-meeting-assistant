@@ -4,8 +4,9 @@
 """The response headers a deployed stack sends, read from its endpoints.
 
 Read-only and credential-free: GET requests to the web UI's CloudFront
-distribution, and one POST without a key to the MCP API key endpoint, which
-API Gateway refuses with a gateway response. The headers the MCP function sets
+distribution, one POST without a key to the MCP API key endpoint, which
+API Gateway refuses with a gateway response, and one GET without a token to
+the WebSocket transcriber, which it refuses with its request limit headers. The headers the MCP function sets
 on an accepted call are checked by test_mcp_api_key_logging.py, which holds a
 key. lma-ai-stack/test/test_web_ui_response_headers.py pins the same headers in
 the template; this file checks that the distribution and the API serve them.
@@ -276,3 +277,23 @@ def test_mcp_gateway_refusal_carries_security_headers(outputs, request) -> None:
         status, headers = err.code, err.headers
     assert status in (401, 403), f"a request without a key returned HTTP {status}"
     assert {name: headers.get(name) for name in SECURITY_HEADERS} == SECURITY_HEADERS
+
+
+def test_transcriber_answers_with_its_request_limit(outputs) -> None:
+    """A request to the transcriber is counted against its per-client request limit.
+
+    The unit tests (request-auth.test.ts) cover the limit itself; this checks
+    that the deployed server applies it to requests that arrive through
+    CloudFront and the load balancer, and that it is applied before the token is read.
+    """
+    endpoint = outputs.get("LMAWebsocketEndpoint")
+    if not endpoint:
+        pytest.fail("stack has no LMAWebsocketEndpoint output")
+    url = "https://" + endpoint.split("://", 1)[-1]
+    status, headers, _ = _get(url)
+    assert status == 401, f"a GET without a token returned HTTP {status}"
+    limit = headers.get("x-ratelimit-limit")
+    remaining = headers.get("x-ratelimit-remaining")
+    assert limit and limit.isdigit() and int(limit) > 0, f"x-ratelimit-limit is {limit!r}"
+    assert remaining is not None and remaining.isdigit(), f"x-ratelimit-remaining is {remaining!r}"
+    assert int(remaining) < int(limit), "the request was not counted against the limit"
