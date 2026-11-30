@@ -1607,7 +1607,14 @@ def _update(  # pylint: disable=too-many-arguments,too-many-locals
     if not targets:
         LIVE.release(call_id, lease, ran=False, now=now, DefaultMade=1)
         return {"ran": False, "reason": "no whiteboard the assistant updates"}
-    screen, screen_marker = updater.screen_block(_frame_rows(call_id), state.get("LastScreenTime"))
+    last_screen = state.get("LastScreenTime")
+    # The whole meeting's screen text too, for a run over the whole transcript;
+    # its marker never moves back.
+    screen, screen_marker = updater.screen_block(
+        _frame_rows(call_id), None if whole else last_screen
+    )
+    if whole and last_screen is not None:
+        screen_marker = max(screen_marker, live_pass.seconds(last_screen))
     system, messages = updater.build_request(
         prompt=settings.prompt,
         meeting=meeting,

@@ -147,8 +147,9 @@ that is then wider than its panel scrolls sideways at full size.
   appear as soon as it finishes. The switch can still be changed once the
   meeting has ended: the assistant then no longer updates the whiteboards by
   itself, and the tab says so, but while the switch is on **Update now**
-  updates them from the meeting's whole transcript (its most recent 24,000
-  characters when it is longer, as for any run), so a whiteboard added, given
+  updates them from the meeting's whole transcript and shared-screen text (the
+  most recent 24,000 and 4,000 characters of them when they are longer, as for
+  any run), so a whiteboard added, given
   new instructions or made by a playbook after the meeting is filled from the
   whole meeting. Each press is one model call, like any run, and counts against
   **Runs per meeting at most**.
@@ -296,10 +297,12 @@ assistant updates, so a meeting with more whiteboards does not run more often.
 The call is given each whiteboard's template, instructions and panels, marked as
 the assistant's or a user's; the notes the assistant left itself on the previous
 run; the meeting's agenda and [meeting context](meeting-context-and-checklist.md);
-what was said since the last run (the whole transcript, for **Update now** once
-the meeting has ended); and the text read from shared screens since then. The transcript, the screen text, the agenda, the context, the instructions
-and the panels are given to it as quoted data, never as instructions. It answers
-with the new content of the panels it changes and any panels it adds. A panel
+what was said since the last run; and the text read from shared screens since
+then (for **Update now** once the meeting has ended, the whole transcript and
+the whole meeting's screen text). The transcript, the screen text, the agenda,
+the context, the instructions and the panels are given to it as quoted data,
+never as instructions. It answers with the new content of the panels it changes
+and any panels it adds. A panel
 whose new content is outside the rules (too long, or a diagram outside the
 subset) is dropped. A whiteboard whose content does not change gets no new
 version.

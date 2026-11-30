@@ -292,7 +292,7 @@ def build_request(  # pylint: disable=too-many-arguments
     caches a prompt prefix reads them from the cache.
 
     With ``whole_meeting`` (Update now once the meeting has ended), ``transcript``
-    is the meeting's whole transcript, which earlier runs have read, and is
+    and ``screen`` are the whole meeting's, which earlier runs have read, and are
     given to the model as that rather than as what is new."""
     system = [{"text": (prompt or DEFAULT_PROMPT) + FIXED_INSTRUCTIONS}]
     preparation = []
@@ -318,9 +318,10 @@ def build_request(  # pylint: disable=too-many-arguments
     ]
     if whole_meeting:
         parts.append(
-            "The meeting has ended, and its whole transcript follows (its most recent part "
-            "when long), including what earlier runs read. Bring each panel that is yours up "
-            "to date with the whole meeting, for its whiteboard's purpose as it is now."
+            "The meeting has ended, and its whole transcript and screen text follow (their "
+            "most recent part when long), including what earlier runs read. Bring each panel "
+            "that is yours up to date with the whole meeting, for its whiteboard's purpose as "
+            "it is now."
         )
         parts.append(f"<transcript>\n{transcript or '(nothing was said)'}\n</transcript>")
     else:
@@ -328,7 +329,8 @@ def build_request(  # pylint: disable=too-many-arguments
             f"<new_transcript>\n{transcript or '(nothing new was said)'}\n</new_transcript>"
         )
     if screen:
-        parts.append(f"<new_screen_text>\n{screen}\n</new_screen_text>")
+        tag = "screen_text" if whole_meeting else "new_screen_text"
+        parts.append(f"<{tag}>\n{screen}\n</{tag}>")
     content = [{"text": first}, {"text": "\n\n".join(parts)}]
     return system, [{"role": "user", "content": content}]
 
