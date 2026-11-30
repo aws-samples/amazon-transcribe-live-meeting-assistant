@@ -1,0 +1,525 @@
+<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Hosting Models | LMA</title><link rel="canonical" href="https://aws-samples.github.io/amazon-transcribe-live-meeting-assistant/hosting-models/"/><link rel="sitemap" href="/amazon-transcribe-live-meeting-assistant/sitemap-index.xml"/><link rel="shortcut icon" href="/amazon-transcribe-live-meeting-assistant/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.4.13"/><meta name="generator" content="Starlight v0.43.1"/><meta property="og:title" content="Hosting Models"/><meta property="og:type" content="article"/><meta property="og:url" content="https://aws-samples.github.io/amazon-transcribe-live-meeting-assistant/hosting-models/"/><meta property="og:locale" content="en"/><meta property="og:description" content="Live Meeting Assistant — Real-time meeting transcription, AI-powered meeting assistance, and virtual meeting participation on AWS"/><meta property="og:site_name" content="LMA"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="Live Meeting Assistant — Real-time meeting transcription, AI-powered meeting assistance, and virtual meeting participation on AWS"/><script>
+	(() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const theme =
+			storedTheme ||
+			(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/amazon-transcribe-live-meeting-assistant/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/amazon-transcribe-live-meeting-assistant/_astro/common.BSv7zyzH.css"><style>@layer starlight.components.icon{svg[data-astro-cid-hkc32dio]{color:var(--sl-icon-color);font-size:var(--sl-icon-size,1em);width:1em;height:1em;overflow:visible}}
+</style><script type="module" src="/amazon-transcribe-live-meeting-assistant/_astro/page.cNngjUgL.js"></script></head><body data-astro-cid-g5ptsecz><a class="sl-skip-link" href="#_top" data-astro-cid-qb7clj6f>Skip to content</a><div class="page sl-flex" data-astro-cid-yntsjkba><header class="header" data-astro-cid-yntsjkba><div class="header" data-astro-cid-by6fddyj><div class="title-wrapper sl-flex" data-astro-cid-by6fddyj><a href="/amazon-transcribe-live-meeting-assistant/" class="site-title sl-flex" data-astro-cid-6rvad3va><img class="light:sl-hidden print:hidden" alt src="/amazon-transcribe-live-meeting-assistant/_astro/logo-dark.DjwyAsdJ.svg" width="120" height="40" data-astro-cid-6rvad3va><img class="dark:sl-hidden print:block" alt src="/amazon-transcribe-live-meeting-assistant/_astro/logo-light.Therjg_H.svg" width="120" height="40" data-astro-cid-6rvad3va><span translate="no" data-astro-cid-6rvad3va>LMA</span></a></div><div class="sl-flex print:hidden" data-astro-cid-by6fddyj><site-search data-translations="{&quot;placeholder&quot;:&quot;Search&quot;}" data-astro-cid-b5kgnn7o="true"><button data-open-modal disabled aria-label="Search" aria-keyshortcuts="Control+K" data-astro-cid-b5kgnn7o><svg data-astro-cid-b5kgnn7o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-b5kgnn7o>Search</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-b5kgnn7o><kbd data-astro-cid-b5kgnn7o>Ctrl</kbd><kbd data-astro-cid-b5kgnn7o>K</kbd></kbd></button><dialog style="padding: 0" aria-label="Search" data-astro-cid-b5kgnn7o><div class="dialog-frame sl-flex" data-astro-cid-b5kgnn7o><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-b5kgnn7o>Cancel</button><div class="search-container" data-astro-cid-b5kgnn7o><div id="starlight__search" data-astro-cid-b5kgnn7o></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/amazon-transcribe-live-meeting-assistant/_astro/Search.astro_astro_type_script_index_0_lang.BUeiG6Yr.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-by6fddyj><div class="sl-flex social-icons" data-astro-cid-by6fddyj><a href="https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Select theme</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>Dark</option><option value="light" data-astro-cid-2z5xp7gb>Light</option><option value="auto" selected data-astro-cid-2z5xp7gb>Auto</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><script type="module">var e=`starlight-theme`,t=e=>e===`auto`||e===`dark`||e===`light`?e:`auto`,n=()=>t(typeof localStorage<`u`&&localStorage.getItem(e));function r(t){typeof localStorage<`u`&&localStorage.setItem(e,t===`light`||t===`dark`?t:``)}var i=()=>matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`;function a(e){document.querySelectorAll(`starlight-theme-select select`).forEach(t=>{t.value=e}),document.documentElement.dataset.theme=e===`auto`?i():e,r(e)}matchMedia(`(prefers-color-scheme: light)`).addEventListener(`change`,()=>{n()===`auto`&&a(`auto`)});var o=class extends HTMLElement{constructor(){super(),a(n()),this.querySelector(`select`)?.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&a(t(e.currentTarget.value))})}};customElements.define(`starlight-theme-select`,o);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></header><nav class="sidebar print:hidden" aria-label="Main" data-astro-cid-yntsjkba><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-r2osgdlg><svg class="open-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-r2osgdlg>Menu</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-yntsjkba="true"><div class="sidebar-content sl-flex" data-astro-cid-yntsjkba><sl-sidebar-state-persist data-hash="019gxgy" data-astro-cid-ipdry5cl="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Overview</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Welcome</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Getting Started</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/prerequisites-and-deployment/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Prerequisites &amp; Deployment</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/quick-start-guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Quick Start Guide</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/demo-videos/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Demo Videos</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/lma-in-action/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>LMA in Action</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Core Features</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/transcription-and-translation/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Transcription &amp; Translation</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/microvm-asr/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>On-demand ASR &amp; Diarization (MicroVM)</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-assistant/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Assistant</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-assistant-skills/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Assistant Skills</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/transcript-summarization/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Transcript Summarization</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-agenda/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Agenda</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-context-and-checklist/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Context, Labels, Audience and Checklist</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-notifications/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Notifications</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/live-guidance/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Live Guidance</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-whiteboards/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Whiteboards</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-playbooks/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Playbooks</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-consent/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Consent</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/transcript-deletion/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Transcript and Recording Deletion After the Summary</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-video/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Video and Key Frames</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meetings-query-tool/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meetings Query Tool</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Meeting Sources</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-sources/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Sources Overview</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/stream-audio/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Stream Audio/Video</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/browser-extension/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Browser Extension</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/desktop-capture-app/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Desktop Capture App</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/virtual-participant/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Virtual Participant</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Voice Assistant &amp; Avatar</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="4"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/voice-assistant/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Voice Assistant</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/nova-sonic-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Nova Sonic Setup</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/elevenlabs-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>ElevenLabs Setup</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/simli-avatar-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Simli Avatar Setup</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>MCP Server Integration</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="5"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/mcp-servers/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MCP Servers Overview</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/mcp-api-key-auth/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MCP API Key Auth</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/mcp-tools-reference/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MCP Tools Reference</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/salesforce-mcp-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Salesforce MCP</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/amazon-quick-mcp-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Amazon QuickSuite MCP</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/deepwiki-mcp-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>DeepWiki MCP</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Web UI</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="6"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/web-ui-guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Web UI Guide</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Access Control &amp; Security</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="7"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/user-management/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>User Management</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/user-based-access-control/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>User-Based Access Control</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/infrastructure-and-security/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Infrastructure &amp; Security</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/privacy-and-data-handling/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Privacy and Data Handling Controls</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/hosting-models/" aria-current="page" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Hosting Models</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/security-scanning/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Security Scanning (SRT)</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/security-testing/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Security Testing</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Integration &amp; API</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="8"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/websocket-streaming-api/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>WebSocket Streaming API</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/embeddable-components/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Embeddable Components</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/lambda-hook-functions/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Lambda Hook Functions</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-events/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Lifecycle Events</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/solution-profile/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Solution Profile</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Administration</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="9"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/cloudformation-parameters/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>CloudFormation Parameters</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/configuration-guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Configuration Guide</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/configuration-store/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Unified Configuration Store</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/stack-updates-and-upgrades/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Stack Updates &amp; Upgrades</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/well-architected/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Well-Architected Assessment</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-cost-estimate/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Cost Estimate</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/monitoring/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Monitoring &amp; Alerting</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/troubleshooting/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Troubleshooting</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/cleanup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Cleanup</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Development</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="10"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/developer-guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Developer Guide</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/lma-cli/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>LMA CLI Reference</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/lma-sdk/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>LMA SDK Reference</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>New &amp; Uncategorized</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="11"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/amazon-quick-desktop-integration/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Amazon Quick Desktop Integration</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/blog-update-proposal/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Blog Update Proposal</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/cloudformation-service-role/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Cloudformation Service Role</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/dependency-upgrade-validation-runbook/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Dependency Upgrade Validation Runbook</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-export/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Export</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/scheduled-integration-tests/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Scheduled Integration Tests</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/teams-acs-sdk/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Teams Acs Sdk</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/test-coverage/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Test Coverage</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/troubleshooting-agent/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Troubleshooting Agent</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/upload-audio/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Upload Audio</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/virtual-participant-local-dev/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Virtual Participant Local Dev</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/voice-enrollment/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Voice Enrollment</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/zoom-credentials-and-join-reliability/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Zoom Credentials And Join Reliability</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/zoom-meeting-sdk/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Zoom Meeting Sdk</span></a></li></ul></details></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-p4azlveh><div class="social-icons" data-astro-cid-p4azlveh><a href="https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Select theme</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>Dark</option><option value="light" data-astro-cid-2z5xp7gb>Light</option><option value="auto" selected data-astro-cid-2z5xp7gb>Auto</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-yntsjkba><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-lrzkfocr><aside class="right-sidebar-container print:hidden" data-astro-cid-lrzkfocr><div class="right-sidebar" data-astro-cid-lrzkfocr><div class="lg:sl-hidden" data-astro-cid-qok35upx><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-66cqc7ze="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-66cqc7ze><details id="starlight__mobile-toc" data-astro-cid-66cqc7ze><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-66cqc7ze><span class="toggle sl-flex" data-astro-cid-66cqc7ze>On this page<svg class="caret" data-astro-cid-66cqc7ze="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-66cqc7ze></span></summary><div class="dropdown" data-astro-cid-66cqc7ze><ul class="isMobile" style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#table-of-contents" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Table of Contents</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-two-models" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The two models</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-team-hosted-external-meetings-preset" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The Team-hosted (external meetings) preset</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#who-may-ask" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Who may ask</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#the-meeting-history-knowledge-base" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>The meeting-history knowledge base</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#guests-and-the-participant-list" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Guests and the participant list</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#meeting-events" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Meeting events</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-customer-account-preset" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The Customer account preset</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#settings-no-preset-can-set" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Settings no preset can set</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#isolating-a-team-hosted-account" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Isolating a team-hosted account</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#what-the-meeting-platforms-administrators-may-need-to-allow" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>What the meeting platform’s administrators may need to allow</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#deploying-in-the-customers-account-on-day-one" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Deploying in the customer’s account on day one</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#moving-from-one-model-to-the-other" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Moving from one model to the other</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#related" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Related</span></a></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/amazon-transcribe-live-meeting-assistant/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.C3fM4Kra.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-qok35upx><div class="sl-container" data-astro-cid-qok35upx><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#table-of-contents" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Table of Contents</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-two-models" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The two models</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-team-hosted-external-meetings-preset" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The Team-hosted (external meetings) preset</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#who-may-ask" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Who may ask</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#the-meeting-history-knowledge-base" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>The meeting-history knowledge base</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#guests-and-the-participant-list" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Guests and the participant list</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#meeting-events" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Meeting events</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-customer-account-preset" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The Customer account preset</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#settings-no-preset-can-set" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Settings no preset can set</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#isolating-a-team-hosted-account" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Isolating a team-hosted account</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#what-the-meeting-platforms-administrators-may-need-to-allow" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>What the meeting platform’s administrators may need to allow</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#deploying-in-the-customers-account-on-day-one" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Deploying in the customer’s account on day one</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#moving-from-one-model-to-the-other" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Moving from one model to the other</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#related" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Related</span></a></li></ul></nav></starlight-toc><script type="module" src="/amazon-transcribe-live-meeting-assistant/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-lrzkfocr><main data-pagefind-body lang="en" dir="ltr" data-astro-cid-g5ptsecz><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><h1 id="_top" data-astro-cid-bebwqqxs>Hosting Models</h1></div></div><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="sl-markdown-content"><!-- Copyright (c) 2025 Amazon.com. This file is licensed under the MIT-0 License. -->
+<!-- See the LICENSE file in the project root for full license information. -->
+<div class="sl-heading-wrapper level-h1"><h1 id="hosting-models">Hosting Models</h1><a class="sl-anchor-link" href="#hosting-models"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Hosting Models”</span></a></div>
+<p>LMA is deployed in two ways that call for different defaults, and it ships a
+<a href="../configuration-guide/#configuration-presets">configuration preset</a> for each.
+This page describes the two models, what each preset sets and why, the settings
+no preset can set, and how to move meetings from one model to the other.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="table-of-contents">Table of Contents</h2><a class="sl-anchor-link" href="#table-of-contents"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Table of Contents”</span></a></div>
+<ul>
+<li><a href="#the-two-models">The two models</a></li>
+<li><a href="#the-team-hosted-external-meetings-preset">The Team-hosted (external meetings) preset</a></li>
+<li><a href="#the-customer-account-preset">The Customer account preset</a></li>
+<li><a href="#settings-no-preset-can-set">Settings no preset can set</a></li>
+<li><a href="#isolating-a-team-hosted-account">Isolating a team-hosted account</a></li>
+<li><a href="#what-the-meeting-platforms-administrators-may-need-to-allow">What the meeting platform’s administrators may need to allow</a></li>
+<li><a href="#deploying-in-the-customers-account-on-day-one">Deploying in the customer’s account on day one</a></li>
+<li><a href="#moving-from-one-model-to-the-other">Moving from one model to the other</a></li>
+<li><a href="#related">Related</a></li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="the-two-models">The two models</h2><a class="sl-anchor-link" href="#the-two-models"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “The two models”</span></a></div>
+<p><strong>Team-hosted.</strong> A team runs LMA in an AWS account of its own and uses it for
+meetings with people from other organizations, for example before any project
+exists in those organizations’ own accounts. One deployment then holds meetings
+with several unrelated external organizations. Their people join the meetings
+as guests, and must never reach the team’s other meetings or the team’s own
+knowledge through LMA. Use the <strong>Team-hosted (external meetings)</strong> preset
+(<code dir="auto">team-hosted-external</code>).</p>
+<p><strong>Customer account.</strong> LMA is deployed in the account of the organization whose
+meetings it records, and that organization’s policies apply. Use the <strong>Customer
+account</strong> preset (<code dir="auto">customer-account</code>) as a starting point, and decide each of
+its settings with that organization.</p>
+<p>Choose a preset at deploy time with the <code dir="auto">ConfigurationPreset</code> stack parameter,
+or apply it later from <strong>Configuration ▸ Configuration ▸ Actions ▸ Apply a
+preset…</strong>. Each preset is also a read-only <strong>Managed</strong> profile that can be
+activated as it is, or copied to a Custom profile to change. Like every preset,
+each one sets the same list of settings and leaves every other setting as it is;
+see <a href="../configuration-guide/#configuration-presets">Configuration presets</a> for
+the full table.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="the-team-hosted-external-meetings-preset">The Team-hosted (external meetings) preset</h2><a class="sl-anchor-link" href="#the-team-hosted-external-meetings-preset"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “The Team-hosted (external meetings) preset”</span></a></div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Area</th><th>Setting</th><th>Value</th><th>Why</th></tr></thead><tbody><tr><td>Consent</td><td>Meeting Consent › Consent mode</td><td>Opt-in</td><td>Nothing is recorded or transcribed until consent is given.</td></tr><tr><td></td><td>Meeting Consent › Consent rule</td><td>Each participant consents</td><td>Every participant present replies, rather than the owner attesting for them. A participant who does not consent is not transcribed, under the <a href="../meeting-consent/#opt-in">opt-in rules</a>.</td></tr><tr><td></td><td>Meeting Consent › Allow a different choice per meeting</td><td>Off</td><td>A meeting may only use this mode and rule or a stricter one, so it cannot switch to the owner attesting for everyone.</td></tr><tr><td></td><td>Meeting Consent › Streaming clients without a consent step</td><td>Refuse the meeting</td><td>A client that cannot ask for consent does not capture.</td></tr><tr><td></td><td>Meeting Consent › Virtual Participant leaves after an objection</td><td>On</td><td>An objection ends the Virtual Participant’s part in the meeting.</td></tr><tr><td></td><td>Meeting Consent › Keep evidence screenshots</td><td>On</td><td>The consent record keeps the evidence of each reply.</td></tr><tr><td></td><td>Meeting Consent › Longest consent given in advance, in days</td><td>180</td><td>A guest’s consent for the organizer’s meetings, given before a meeting, runs for at most about six months, so it is asked for again at least twice a year. Device details are not kept with it.</td></tr><tr><td>Recordings</td><td>Meeting Recording › Record meeting audio</td><td>Off</td><td>Only the transcript is kept. Whether video can be recorded at all is a stack parameter; see <a href="#settings-no-preset-can-set">Settings no preset can set</a>.</td></tr><tr><td></td><td>Meeting Recording › Record screen video from streaming clients</td><td>Off</td><td>No streaming client (the Stream Audio/Video page, the browser extension or the Desktop Capture App) records screen video. This one setting controls screen video from every streaming client; <code dir="auto">EnableVideoRecording</code>, under <a href="#settings-no-preset-can-set">Settings no preset can set</a>, controls video from every client, the Virtual Participant included.</td></tr><tr><td></td><td>Meeting Recording › Record Virtual Participant meeting video</td><td>Off</td><td>No Virtual Participant records the meeting’s video or keeps its key frames, whatever its Record meeting video toggle says; the toggle is shown off and disabled.</td></tr><tr><td></td><td>Retention › Delete the transcript after the summary</td><td>Off</td><td>The transcript is kept for the retention period, 90 days by default.</td></tr><tr><td></td><td>Virtual Participant › Add the meeting chat to the transcript</td><td>On</td><td>The chat is part of the meeting’s record and is deleted with it.</td></tr><tr><td>Participant use</td><td>Meeting Assistant › Participant use: who may ask</td><td>Off</td><td>No request made in the meeting is answered, and a Virtual Participant does not start its voice assistant. See <a href="#who-may-ask">Who may ask</a>.</td></tr><tr><td></td><td>Meeting Assistant › Participant use</td><td>Current meeting only</td><td>Held to the current meeting in case a copied profile allows requests again.</td></tr><tr><td></td><td>Meeting Assistant › Participant use: meeting context and checklist</td><td>None</td><td>The owner’s preparation notes are never read out to guests.</td></tr><tr><td>Knowledge</td><td>Meeting Assistant › Web search</td><td>Off</td><td>Nothing from a meeting is sent to a web search provider, from the meeting page’s chat either.</td></tr><tr><td></td><td>Meeting Assistant › MCP servers</td><td>Off</td><td>None of the MCP servers installed on the MCP Servers page is connected to or offered. LMA’s own MCP server is not affected.</td></tr><tr><td></td><td>Meeting Assistant › Live guidance › On for new meetings</td><td>On</td><td>The people running a meeting are offered <a href="../live-guidance/">live guidance</a> in the meeting page’s Live panel, never in the meeting chat and never to its guests. Each run is a model call billed to the meeting; a meeting can still turn it off.</td></tr><tr><td>Sharing</td><td>Meeting Sharing › Share meetings with their listed participants</td><td>On</td><td>A meeting is shared, read-only, with each person on its participant list; see <a href="#guests-and-the-participant-list">Guests and the participant list</a>.</td></tr><tr><td>Summaries</td><td>Meeting Processing › Default summary profile for new meetings</td><td><code dir="auto">discovery-session</code></td><td>New meetings are summarized with decisions, action items, open questions, risks and requirements heard; see <a href="../transcript-summarization/#summary-profiles">Summary profiles</a>.</td></tr><tr><td>Other</td><td>Amazon Transcribe › Redact personal information; Amazon Bedrock Models › Model inference geography</td><td>Off; Global</td><td>The shipped defaults. Change them in a copy of the profile if your policy needs them.</td></tr></tbody></table>
+<p>The consent settings are those of the Regulated – consent required preset, so
+they have the same consequences: Stream Audio/Video and the Desktop Capture App cannot
+collect each participant’s consent, so <strong>Start</strong> is refused from them; a Virtual
+Participant on the Webex join cannot tell who is present, so a Webex meeting is
+never granted; and on the Teams browser join the chat senders and the
+participant list are read from the Teams page. Use a Virtual Participant on a
+join that supports each-participant consent; see
+<a href="../meeting-consent/#what-each-platform-supports">What each platform supports</a>.
+The consent request is posted in the meeting chat. It is not spoken: no join
+speaks the consent notice, so a participant who cannot see the chat hears no
+request to reply (see <a href="../meeting-consent/#not-done-yet">Not done yet</a>).</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="who-may-ask">Who may ask</h3><a class="sl-anchor-link" href="#who-may-ask"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Who may ask”</span></a></div>
+<p>A Virtual Participant cannot tell the meeting’s owner from a guest. It knows a
+chat sender only by the display name the meeting shows, which a guest who joins
+without signing in types themselves, and on the Teams browser join off the
+light-meetings client it sees no sender at all. It knows a speaker only by a
+diarization label. So <strong>Participant use: who may ask</strong> has no value that lets
+only the owner ask through a Virtual Participant: <strong>Owner only</strong> answers only a
+wake phrase spoken into the owner’s own microphone from Stream Audio/Video, the Desktop
+Capture App or the browser extension, and nothing in a meeting a Virtual
+Participant captures. The Team-hosted preset therefore uses <strong>Off</strong>. The owner
+still asks the meeting assistant from the meeting page, which is signed in as
+them. See <a href="../meeting-assistant/#who-may-ask">Who may ask</a>.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="the-meeting-history-knowledge-base">The meeting-history knowledge base</h3><a class="sl-anchor-link" href="#the-meeting-history-knowledge-base"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “The meeting-history knowledge base”</span></a></div>
+<p>The transcript knowledge base is not shared across users. Each meeting’s files
+carry its owner, and every search is filtered on the owner, except an Admin’s on
+the Meetings Query page and through the MCP server; see
+<a href="../user-based-access-control/#knowledge-base-search">Knowledge Base Search</a>. So
+one user’s assistant never finds another user’s meetings, and the preset does
+not need to keep transcripts out of the knowledge base.</p>
+<p>The owner’s own past meetings are a different matter: a team member who hosts
+meetings with several organizations owns all of them, and a request made in a
+meeting that is allowed past meetings would search them all. That is why
+<strong>Participant use</strong> stays at <strong>Current meeting only</strong>, and requests made in
+the meeting are off. Keep the Admin group to the people who run the deployment,
+since an Admin’s search reaches every meeting, as an Admin’s meeting list does.
+To keep transcripts out of the knowledge base entirely, deploy with
+<code dir="auto">TranscriptKnowledgeBase</code> set to <code dir="auto">DISABLED</code>.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="guests-and-the-participant-list">Guests and the participant list</h3><a class="sl-anchor-link" href="#guests-and-the-participant-list"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Guests and the participant list”</span></a></div>
+<p>A guest needs no LMA account to take part in a meeting. A meeting can carry a
+<a href="../virtual-participant/#participant-list">participant list</a> of the people
+expected at it, and with <strong>Meeting Sharing › Share meetings with their listed
+participants</strong> on, as in this preset, the meeting is shared with each address on
+the list. The meeting’s owner can also create a
+<a href="../user-based-access-control/#participant">Participant</a> account for each listed
+person who has none (see
+<a href="../user-management/#participant-accounts-for-a-meeting">Participant accounts for a meeting</a>).
+A guest who signs in with such an account reads only the meetings shared with
+them, read-only: the transcript, summary, meeting chat, recordings and consent
+record of each, and the names (not the addresses) of the others on its list.
+They see none of the team’s other meetings, nor the meeting context, checklist,
+labels or the assistant’s answers, and under this preset’s <strong>Participant use:
+who may ask</strong> <strong>Off</strong> the assistant panel on their page answers nothing. They can
+also consent in advance and withdraw it on <strong>My consents</strong> (see
+<a href="../meeting-consent/#consent-given-in-advance">Consent given in advance</a>). To share
+nothing this way, turn Meeting Sharing off in a copy of the profile.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="meeting-events">Meeting events</h3><a class="sl-anchor-link" href="#meeting-events"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Meeting events”</span></a></div>
+<p>The stack’s <a href="../meeting-events/">meeting lifecycle events</a> carry identifiers and
+states only, never meeting content or participants’ names, so the presets set
+nothing for them. A rule added to the event bus is the team’s own integration,
+in the team’s account.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="the-customer-account-preset">The Customer account preset</h2><a class="sl-anchor-link" href="#the-customer-account-preset"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “The Customer account preset”</span></a></div>
+<p>A starting point for the organization whose meetings are recorded. Each setting
+is one to <strong>decide with the customer</strong>.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Setting</th><th>Value</th><th>Decide with the customer</th></tr></thead><tbody><tr><td>Meeting Consent › Consent mode; Meeting Consent › Consent rule (opt-in)</td><td>Opt-in; Each participant consents</td><td>Whether their policy needs consent first, notice with the right to object (Notify), or neither.</td></tr><tr><td>Meeting Consent › Allow a different choice per meeting</td><td>On</td><td>Whether the owner of a meeting may choose another mode or rule for it, such as owner attestation for an internal meeting.</td></tr><tr><td>Meeting Consent › Streaming clients without a consent step</td><td>Refuse the meeting</td><td>Whether the Stream Audio embed and older clients may capture without asking.</td></tr><tr><td>Meeting Consent › Longest consent given in advance, in days; Keep sign-in device details with consents given in advance</td><td>365; Off</td><td>How long a participant’s consent given before a meeting may run, and whether the IP address and browser of the person giving it are kept with it.</td></tr><tr><td>Meeting Recording › Record meeting audio</td><td>Off</td><td>Whether recordings are wanted. Whether video can be recorded at all is the <code dir="auto">EnableVideoRecording</code> stack parameter.</td></tr><tr><td>Meeting Recording › Record screen video from streaming clients</td><td>On</td><td>Whether users may record the screen, window or tab they share from the Stream Audio/Video page, the browser extension and the Desktop Capture App, where <code dir="auto">EnableVideoRecording</code> is <code dir="auto">true</code>. Each client’s own switch is off until its user turns it on.</td></tr><tr><td>Meeting Recording › Record Virtual Participant meeting video</td><td>On</td><td>Whether a Virtual Participant may record the meeting’s video, where <code dir="auto">EnableVideoRecording</code> is <code dir="auto">true</code>. Each Virtual Participant’s own Record meeting video toggle is on unless its user turns it off.</td></tr><tr><td>Retention</td><td>Transcript and any recording kept for the retention period</td><td>The periods their policy requires: the retention stack parameters, <strong>Retention › Delete the transcript after the summary</strong> and <strong>Retention › Delete the recordings after the summary</strong>.</td></tr><tr><td>Knowledge base</td><td>Allowed</td><td>The document knowledge base holds the customer’s own documents; it is chosen with the <code dir="auto">MeetingAssistService</code> stack parameter and its data sources.</td></tr><tr><td>Meeting Assistant › Web search</td><td>Off</td><td>Whether meeting content may be sent to a web search provider.</td></tr><tr><td>Meeting Assistant › MCP servers</td><td>On</td><td>Which of their systems the assistant may reach; each server is installed by an Admin.</td></tr><tr><td>Meeting Assistant › Participant use: who may ask</td><td>Anyone</td><td>Whether participants may ask the assistant in the meeting, answered from the current meeting only.</td></tr><tr><td>Meeting Sharing › Share meetings with their listed participants</td><td>On</td><td>Whether the people on a meeting’s participant list read it, read-only, once they sign in.</td></tr><tr><td>Meeting Processing › Default summary profile for new meetings</td><td><code dir="auto">default</code></td><td>The <code dir="auto">discovery-session</code> profile is available for each meeting; make it the default if most meetings are discovery sessions.</td></tr></tbody></table>
+<p>Stream Audio/Video and the Desktop Capture App have no participant list, so they
+cannot collect each participant’s consent. Because this preset allows a
+different choice per meeting, their meetings run under the rule <strong>The meeting
+owner attests</strong> instead: the LMA user confirms that everyone in the meeting
+agreed before <strong>Start</strong>. If the customer turns <strong>Allow a different choice per
+meeting</strong> off, <strong>Start</strong> is refused from both, and their meetings need a Virtual
+Participant. See
+<a href="../meeting-consent/#stream-audiovideo-and-the-desktop-capture-app">Stream Audio/Video and the Desktop Capture App</a>.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="settings-no-preset-can-set">Settings no preset can set</h2><a class="sl-anchor-link" href="#settings-no-preset-can-set"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Settings no preset can set”</span></a></div>
+<p>These are stack parameters, or are not part of LMA, so they are set when the
+stack is deployed or updated, or in the account. For a team-hosted deployment:</p>
+<ol>
+<li><strong>Meeting video off.</strong> Set <code dir="auto">EnableVideoRecording</code> to <code dir="auto">false</code>, so no
+Virtual Participant, Desktop Capture App, Stream Audio/Video page or browser
+extension records video and no key frames
+are taken. Key frames exist only where video is recorded; where it is, their
+items are kept as long as the transcript and their images follow
+<code dir="auto">TranscriptionExpirationInDays</code>.</li>
+<li><strong>Transcripts kept for 90 days, then deleted.</strong> <code dir="auto">TranscriptionExpirationInDays</code>
+and <code dir="auto">MeetingRecordExpirationInDays</code> are 90 by default. The Retention section
+of the Configuration page can shorten them, never lengthen them; see
+<a href="../privacy-and-data-handling/#retention-controls">Retention controls</a>.
+<code dir="auto">AudioRecordingExpirationInDays</code> covers any recording made anyway.</li>
+<li><strong>No self sign-up.</strong> Leave <code dir="auto">AllowedSignUpEmailDomain</code> empty, so the web UI
+offers no sign-up: an Admin creates users from
+<a href="../user-management/">User Management</a>, and a meeting’s owner can create
+Participant accounts only for the people on that meeting’s participant list
+(see <a href="#guests-and-the-participant-list">Guests and the participant list</a>).
+Guests from other organizations need an LMA account only to read a meeting
+shared with them or to consent in advance.</li>
+<li><strong>Multi-factor authentication.</strong> The stack does not configure MFA on its
+Amazon Cognito user pool. We recommend turning it on for the user pool in the
+Amazon Cognito console. Whether a later stack update keeps a setting made in
+the console has not been verified, so check it after every stack update.</li>
+<li><strong>No IP allowlist for the web UI.</strong> The stack has no setting that restricts
+the web UI by IP address. <code dir="auto">WAFAllowedIPv4Ranges</code> applies only to the MCP
+server’s API (see <a href="../infrastructure-and-security/#waf-web-application-firewall">WAF</a>),
+and <code dir="auto">CloudFrontAllowedGeos</code> restricts the web UI by country, not by address.</li>
+<li><strong>Logging.</strong> Keep <code dir="auto">LogLevel</code> at <code dir="auto">INFO</code> or <code dir="auto">WARN</code>; <code dir="auto">DEBUG</code> logs meeting content.</li>
+</ol>
+<div class="sl-heading-wrapper level-h2"><h2 id="isolating-a-team-hosted-account">Isolating a team-hosted account</h2><a class="sl-anchor-link" href="#isolating-a-team-hosted-account"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Isolating a team-hosted account”</span></a></div>
+<ul>
+<li><strong>A dedicated AWS account.</strong> Deploy the team-hosted LMA in an account that
+runs nothing else, so that nothing else in it can read the meetings table, the
+recordings bucket or the logs, and so its IAM permissions can be reviewed on
+their own.</li>
+<li><strong>AWS CloudTrail on</strong>, with the trail’s logs kept outside the account or
+protected from change, so access to the meeting data is on record.</li>
+<li><strong>Console access</strong> only for the people who operate the deployment. Anyone with
+broad IAM permissions in the account can read every meeting directly,
+whatever LMA’s own access rules say, and can run
+<a href="../lma-cli/#lma-meetings-delete--delete-meetings-by-label"><code dir="auto">lma meetings delete</code></a>.</li>
+<li><strong>The LMA Admin group</strong> only for the same people: an Admin reads and searches
+every meeting.</li>
+<li>Amazon Bedrock model invocation logging, if the account turns it on, logs
+every prompt, including whole transcripts; see
+<a href="../privacy-and-data-handling/#copies-that-follow-their-own-lifetime">Copies that follow their own lifetime</a>.</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="what-the-meeting-platforms-administrators-may-need-to-allow">What the meeting platform’s administrators may need to allow</h2><a class="sl-anchor-link" href="#what-the-meeting-platforms-administrators-may-need-to-allow"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “What the meeting platform’s administrators may need to allow”</span></a></div>
+<p>The Virtual Participant joins a meeting as a participant from outside the
+meeting’s organization, under the display name <strong>Virtual Participant › Display
+name</strong> gives it. When the meeting belongs to the other organization, its
+platform administrators may need to allow that:</p>
+<ul>
+<li><strong>Zoom.</strong> Participants from outside the account may join; a meeting that only
+admits signed-in Zoom users needs the LMA user’s saved Zoom credentials (see
+<a href="../zoom-credentials-and-join-reliability/">Zoom credentials</a>). A waiting room
+holds the Virtual Participant until someone admits it.</li>
+<li><strong>Microsoft Teams.</strong> Anonymous participants may join the meeting, and the
+lobby holds them until admitted unless <em>Who can bypass the lobby</em> lets them
+in. The Azure Communication Services join has tenant settings of its own; see
+<a href="../teams-acs-sdk/">Teams through Azure Communication Services</a>.</li>
+<li><strong>Google Meet.</strong> The meeting’s access setting admits guests who are not in
+the organization, after someone in the meeting lets them in.</li>
+<li><strong>Webex.</strong> Guests may join the meeting. Each-participant consent cannot be
+granted on the Webex join, so under the Team-hosted preset a Webex meeting is
+not transcribed.</li>
+</ul>
+<p>In every case, tell the other organization before the meeting that LMA will
+join and what it keeps, so that their participants can expect the consent
+request in the chat.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="deploying-in-the-customers-account-on-day-one">Deploying in the customer’s account on day one</h2><a class="sl-anchor-link" href="#deploying-in-the-customers-account-on-day-one"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Deploying in the customer’s account on day one”</span></a></div>
+<p>The deployment takes about 35 to 40 minutes, so it can run on the first day of
+a project. Before it starts, the customer’s account needs:</p>
+<ul>
+<li>an IAM principal allowed to deploy the stack, or a
+<a href="../cloudformation-service-role/">CloudFormation service role</a>;</li>
+<li>access to the <a href="../prerequisites-and-deployment/#amazon-bedrock-model-access">Amazon Bedrock models</a>
+LMA uses, in the chosen Region;</li>
+<li>the decisions in <a href="#the-customer-account-preset">The Customer account preset</a>,
+and the stack parameters in <a href="#settings-no-preset-can-set">Settings no preset can set</a>,
+made with the customer.</li>
+</ul>
+<p>Then deploy with <code dir="auto">ConfigurationPreset</code> set to <code dir="auto">customer-account</code>; see
+<a href="../prerequisites-and-deployment/">Prerequisites &#x26; Deployment</a>.</p>
+<p>The customer’s security review can start before that, from material the
+repository already has: the threat model in <code dir="auto">threat-modeling/</code> (its executive
+summary and implementation guide are under <code dir="auto">threat-modeling/deliverables/</code>),
+<a href="../privacy-and-data-handling/">Privacy and Data Handling Controls</a>, which lists
+every kind of data LMA stores, where, for how long and what controls it, and
+<a href="../infrastructure-and-security/">Infrastructure &#x26; Security</a>.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="moving-from-one-model-to-the-other">Moving from one model to the other</h2><a class="sl-anchor-link" href="#moving-from-one-model-to-the-other"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Moving from one model to the other”</span></a></div>
+<p>When an organization’s project moves from the team-hosted deployment to its own
+account:</p>
+<ol>
+<li>
+<p><strong>Export what has to move</strong>, if anything. Each meeting’s
+<a href="../meeting-export/">meeting export</a> holds its transcript, summary and the rest
+of its record as one file, from <strong>Download › Meeting export (.json)</strong> on the
+meeting page or the MCP <code dir="auto">get_meeting_export</code> tool.</p>
+</li>
+<li>
+<p><strong>Delete that organization’s meetings</strong> from the team-hosted deployment. Give
+its meetings a <a href="../meeting-context-and-checklist/">label</a> when they are
+scheduled, for example <code dir="auto">engagement=acme</code>, and then:</p>
+<div class="expressive-code"><link rel="stylesheet" href="/amazon-transcribe-live-meeting-assistant/_astro/ec.w36nc.css"><script type="module" src="/amazon-transcribe-live-meeting-assistant/_astro/ec.0vx5m.js"></script><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="bash"><code><div class="ec-line"><div class="code"><span style="--0:#919F9F;--1:#5F636F"># Lists what would be deleted; nothing is deleted</span></div></div><div class="ec-line"><div class="code"><span style="--0:#82AAFF;--1:#3B61B0">lma</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">meetings</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">delete</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">--label</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">engagement=acme</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">--user-name</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">admin@example.com</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#919F9F;--1:#5F636F"># Deletes it</span></div></div><div class="ec-line"><div class="code"><span style="--0:#82AAFF;--1:#3B61B0">lma</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">meetings</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">delete</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">--label</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">engagement=acme</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">--user-name</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">admin@example.com</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">--confirm</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="lma meetings delete --label engagement=acme --user-name admin@example.comlma meetings delete --label engagement=acme --user-name admin@example.com --confirm"><div></div></button></div></figure></div>
+<p>As an Admin, the command deletes every user’s matching meetings; as anyone
+else, only their own. Each meeting goes through the same deletion as the
+meetings list, so its transcript, summary, key frames, recordings, consent
+record, notifications and archives are removed with it. A meeting still in
+progress is skipped. See
+<a href="../lma-cli/#lma-meetings-delete--delete-meetings-by-label"><code dir="auto">lma meetings delete</code></a>.
+Then delete that organization’s Participant accounts on the
+<a href="../user-management/">User Management</a> page; deleting an account also
+withdraws the consents it gave in advance.</p>
+</li>
+<li>
+<p>Deleting does not reach the copies listed in
+<a href="../privacy-and-data-handling/#copies-that-follow-their-own-lifetime">Copies that follow their own lifetime</a>:
+in particular, the DynamoDB tables’ point-in-time recovery can restore a
+deleted item for <code dir="auto">MeetingDataPointInTimeRecoveryDays</code> days (35 by default; 0
+turns it off), and downloads stay where they were saved.</p>
+</li>
+</ol>
+<div class="sl-heading-wrapper level-h2"><h2 id="related">Related</h2><a class="sl-anchor-link" href="#related"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Related”</span></a></div>
+<ul>
+<li><a href="../configuration-guide/#configuration-presets">Configuration Guide › Configuration presets</a></li>
+<li><a href="../meeting-consent/">Meeting Consent</a></li>
+<li><a href="../meeting-assistant/#who-may-ask">Meeting Assistant › Who may ask</a></li>
+<li><a href="../privacy-and-data-handling/">Privacy and Data Handling Controls</a></li>
+<li><a href="../user-based-access-control/">User-Based Access Control</a></li>
+<li><a href="../infrastructure-and-security/">Infrastructure &#x26; Security</a></li>
+<li><a href="../lma-cli/">LMA CLI</a></li>
+</ul></div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/amazon-transcribe-live-meeting-assistant/privacy-and-data-handling/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Privacy and Data Handling Controls</span></span></a><a href="/amazon-transcribe-live-meeting-assistant/security-scanning/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Security Scanning (SRT)</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>

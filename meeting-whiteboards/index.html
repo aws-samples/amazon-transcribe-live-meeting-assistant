@@ -1,0 +1,798 @@
+<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Meeting Whiteboards | LMA</title><link rel="canonical" href="https://aws-samples.github.io/amazon-transcribe-live-meeting-assistant/meeting-whiteboards/"/><link rel="sitemap" href="/amazon-transcribe-live-meeting-assistant/sitemap-index.xml"/><link rel="shortcut icon" href="/amazon-transcribe-live-meeting-assistant/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.4.13"/><meta name="generator" content="Starlight v0.43.1"/><meta property="og:title" content="Meeting Whiteboards"/><meta property="og:type" content="article"/><meta property="og:url" content="https://aws-samples.github.io/amazon-transcribe-live-meeting-assistant/meeting-whiteboards/"/><meta property="og:locale" content="en"/><meta property="og:description" content="Live Meeting Assistant — Real-time meeting transcription, AI-powered meeting assistance, and virtual meeting participation on AWS"/><meta property="og:site_name" content="LMA"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="Live Meeting Assistant — Real-time meeting transcription, AI-powered meeting assistance, and virtual meeting participation on AWS"/><script>
+	(() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const theme =
+			storedTheme ||
+			(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/amazon-transcribe-live-meeting-assistant/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/amazon-transcribe-live-meeting-assistant/_astro/common.BSv7zyzH.css"><style>@layer starlight.components.icon{svg[data-astro-cid-hkc32dio]{color:var(--sl-icon-color);font-size:var(--sl-icon-size,1em);width:1em;height:1em;overflow:visible}}
+</style><script type="module" src="/amazon-transcribe-live-meeting-assistant/_astro/page.cNngjUgL.js"></script></head><body data-astro-cid-g5ptsecz><a class="sl-skip-link" href="#_top" data-astro-cid-qb7clj6f>Skip to content</a><div class="page sl-flex" data-astro-cid-yntsjkba><header class="header" data-astro-cid-yntsjkba><div class="header" data-astro-cid-by6fddyj><div class="title-wrapper sl-flex" data-astro-cid-by6fddyj><a href="/amazon-transcribe-live-meeting-assistant/" class="site-title sl-flex" data-astro-cid-6rvad3va><img class="light:sl-hidden print:hidden" alt src="/amazon-transcribe-live-meeting-assistant/_astro/logo-dark.DjwyAsdJ.svg" width="120" height="40" data-astro-cid-6rvad3va><img class="dark:sl-hidden print:block" alt src="/amazon-transcribe-live-meeting-assistant/_astro/logo-light.Therjg_H.svg" width="120" height="40" data-astro-cid-6rvad3va><span translate="no" data-astro-cid-6rvad3va>LMA</span></a></div><div class="sl-flex print:hidden" data-astro-cid-by6fddyj><site-search data-translations="{&quot;placeholder&quot;:&quot;Search&quot;}" data-astro-cid-b5kgnn7o="true"><button data-open-modal disabled aria-label="Search" aria-keyshortcuts="Control+K" data-astro-cid-b5kgnn7o><svg data-astro-cid-b5kgnn7o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-b5kgnn7o>Search</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-b5kgnn7o><kbd data-astro-cid-b5kgnn7o>Ctrl</kbd><kbd data-astro-cid-b5kgnn7o>K</kbd></kbd></button><dialog style="padding: 0" aria-label="Search" data-astro-cid-b5kgnn7o><div class="dialog-frame sl-flex" data-astro-cid-b5kgnn7o><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-b5kgnn7o>Cancel</button><div class="search-container" data-astro-cid-b5kgnn7o><div id="starlight__search" data-astro-cid-b5kgnn7o></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/amazon-transcribe-live-meeting-assistant/_astro/Search.astro_astro_type_script_index_0_lang.BUeiG6Yr.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-by6fddyj><div class="sl-flex social-icons" data-astro-cid-by6fddyj><a href="https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Select theme</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>Dark</option><option value="light" data-astro-cid-2z5xp7gb>Light</option><option value="auto" selected data-astro-cid-2z5xp7gb>Auto</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><script type="module">var e=`starlight-theme`,t=e=>e===`auto`||e===`dark`||e===`light`?e:`auto`,n=()=>t(typeof localStorage<`u`&&localStorage.getItem(e));function r(t){typeof localStorage<`u`&&localStorage.setItem(e,t===`light`||t===`dark`?t:``)}var i=()=>matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`;function a(e){document.querySelectorAll(`starlight-theme-select select`).forEach(t=>{t.value=e}),document.documentElement.dataset.theme=e===`auto`?i():e,r(e)}matchMedia(`(prefers-color-scheme: light)`).addEventListener(`change`,()=>{n()===`auto`&&a(`auto`)});var o=class extends HTMLElement{constructor(){super(),a(n()),this.querySelector(`select`)?.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&a(t(e.currentTarget.value))})}};customElements.define(`starlight-theme-select`,o);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></header><nav class="sidebar print:hidden" aria-label="Main" data-astro-cid-yntsjkba><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-r2osgdlg><svg class="open-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-r2osgdlg>Menu</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-yntsjkba="true"><div class="sidebar-content sl-flex" data-astro-cid-yntsjkba><sl-sidebar-state-persist data-hash="019gxgy" data-astro-cid-ipdry5cl="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Overview</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Welcome</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Getting Started</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/prerequisites-and-deployment/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Prerequisites &amp; Deployment</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/quick-start-guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Quick Start Guide</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/demo-videos/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Demo Videos</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/lma-in-action/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>LMA in Action</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Core Features</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/transcription-and-translation/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Transcription &amp; Translation</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/microvm-asr/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>On-demand ASR &amp; Diarization (MicroVM)</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-assistant/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Assistant</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-assistant-skills/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Assistant Skills</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/transcript-summarization/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Transcript Summarization</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-agenda/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Agenda</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-context-and-checklist/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Context, Labels, Audience and Checklist</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-notifications/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Notifications</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/live-guidance/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Live Guidance</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-whiteboards/" aria-current="page" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Whiteboards</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-playbooks/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Playbooks</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-consent/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Consent</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/transcript-deletion/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Transcript and Recording Deletion After the Summary</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-video/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Video and Key Frames</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meetings-query-tool/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meetings Query Tool</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Meeting Sources</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-sources/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Sources Overview</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/stream-audio/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Stream Audio/Video</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/browser-extension/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Browser Extension</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/desktop-capture-app/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Desktop Capture App</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/virtual-participant/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Virtual Participant</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Voice Assistant &amp; Avatar</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="4"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/voice-assistant/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Voice Assistant</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/nova-sonic-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Nova Sonic Setup</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/elevenlabs-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>ElevenLabs Setup</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/simli-avatar-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Simli Avatar Setup</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>MCP Server Integration</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="5"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/mcp-servers/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MCP Servers Overview</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/mcp-api-key-auth/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MCP API Key Auth</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/mcp-tools-reference/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MCP Tools Reference</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/salesforce-mcp-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Salesforce MCP</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/amazon-quick-mcp-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Amazon QuickSuite MCP</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/deepwiki-mcp-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>DeepWiki MCP</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Web UI</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="6"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/web-ui-guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Web UI Guide</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Access Control &amp; Security</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="7"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/user-management/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>User Management</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/user-based-access-control/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>User-Based Access Control</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/infrastructure-and-security/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Infrastructure &amp; Security</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/privacy-and-data-handling/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Privacy and Data Handling Controls</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/hosting-models/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Hosting Models</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/security-scanning/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Security Scanning (SRT)</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/security-testing/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Security Testing</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Integration &amp; API</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="8"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/websocket-streaming-api/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>WebSocket Streaming API</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/embeddable-components/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Embeddable Components</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/lambda-hook-functions/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Lambda Hook Functions</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-events/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Lifecycle Events</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/solution-profile/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Solution Profile</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Administration</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="9"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/cloudformation-parameters/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>CloudFormation Parameters</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/configuration-guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Configuration Guide</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/configuration-store/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Unified Configuration Store</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/stack-updates-and-upgrades/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Stack Updates &amp; Upgrades</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/well-architected/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Well-Architected Assessment</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-cost-estimate/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Cost Estimate</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/monitoring/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Monitoring &amp; Alerting</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/troubleshooting/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Troubleshooting</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/cleanup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Cleanup</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Development</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="10"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/developer-guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Developer Guide</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/lma-cli/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>LMA CLI Reference</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/lma-sdk/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>LMA SDK Reference</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>New &amp; Uncategorized</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="11"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/amazon-quick-desktop-integration/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Amazon Quick Desktop Integration</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/blog-update-proposal/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Blog Update Proposal</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/cloudformation-service-role/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Cloudformation Service Role</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/dependency-upgrade-validation-runbook/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Dependency Upgrade Validation Runbook</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-export/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Export</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/scheduled-integration-tests/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Scheduled Integration Tests</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/teams-acs-sdk/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Teams Acs Sdk</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/test-coverage/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Test Coverage</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/troubleshooting-agent/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Troubleshooting Agent</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/upload-audio/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Upload Audio</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/virtual-participant-local-dev/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Virtual Participant Local Dev</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/voice-enrollment/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Voice Enrollment</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/zoom-credentials-and-join-reliability/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Zoom Credentials And Join Reliability</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/zoom-meeting-sdk/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Zoom Meeting Sdk</span></a></li></ul></details></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-p4azlveh><div class="social-icons" data-astro-cid-p4azlveh><a href="https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Select theme</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>Dark</option><option value="light" data-astro-cid-2z5xp7gb>Light</option><option value="auto" selected data-astro-cid-2z5xp7gb>Auto</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-yntsjkba><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-lrzkfocr><aside class="right-sidebar-container print:hidden" data-astro-cid-lrzkfocr><div class="right-sidebar" data-astro-cid-lrzkfocr><div class="lg:sl-hidden" data-astro-cid-qok35upx><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-66cqc7ze="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-66cqc7ze><details id="starlight__mobile-toc" data-astro-cid-66cqc7ze><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-66cqc7ze><span class="toggle sl-flex" data-astro-cid-66cqc7ze>On this page<svg class="caret" data-astro-cid-66cqc7ze="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-66cqc7ze></span></summary><div class="dropdown" data-astro-cid-66cqc7ze><ul class="isMobile" style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#contents" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Contents</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#what-a-whiteboard-is" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>What a whiteboard is</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#on-the-meeting-page" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>On the meeting page</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#adding-to-a-whiteboard" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Adding to a whiteboard</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#asking-the-assistant" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Asking the assistant</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#how-the-assistant-keeps-them-up-to-date" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>How the assistant keeps them up to date</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#user-edits-win" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>User edits win</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#versions" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Versions</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#who-can-see-and-change-them" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Who can see and change them</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#retention" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Retention</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#settings" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Settings</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#cost" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Cost</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#reading-and-writing-them-over-mcp" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Reading and writing them over MCP</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#in-the-meeting-export" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>In the meeting export</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#as-a-pdf" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>As a PDF</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#api" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>API</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#limits" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Limits</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#limitations" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Limitations</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#related" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Related</span></a></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/amazon-transcribe-live-meeting-assistant/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.C3fM4Kra.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-qok35upx><div class="sl-container" data-astro-cid-qok35upx><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#contents" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Contents</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#what-a-whiteboard-is" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>What a whiteboard is</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#on-the-meeting-page" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>On the meeting page</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#adding-to-a-whiteboard" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Adding to a whiteboard</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#asking-the-assistant" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Asking the assistant</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#how-the-assistant-keeps-them-up-to-date" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>How the assistant keeps them up to date</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#user-edits-win" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>User edits win</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#versions" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Versions</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#who-can-see-and-change-them" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Who can see and change them</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#retention" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Retention</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#settings" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Settings</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#cost" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Cost</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#reading-and-writing-them-over-mcp" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Reading and writing them over MCP</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#in-the-meeting-export" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>In the meeting export</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#as-a-pdf" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>As a PDF</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#api" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>API</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#limits" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Limits</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#limitations" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Limitations</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#related" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Related</span></a></li></ul></nav></starlight-toc><script type="module" src="/amazon-transcribe-live-meeting-assistant/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-lrzkfocr><main data-pagefind-body lang="en" dir="ltr" data-astro-cid-g5ptsecz><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><h1 id="_top" data-astro-cid-bebwqqxs>Meeting Whiteboards</h1></div></div><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="sl-markdown-content"><!-- Copyright (c) 2025 Amazon.com. This file is licensed under the MIT-0 License. -->
+<!-- See the LICENSE file in the project root for full license information. -->
+<div class="sl-heading-wrapper level-h1"><h1 id="meeting-whiteboards">Meeting Whiteboards</h1><a class="sl-anchor-link" href="#meeting-whiteboards"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Meeting Whiteboards”</span></a></div>
+<p>A <strong>whiteboard</strong> is a small, structured record of a meeting that is kept up to
+date while the meeting runs: what was decided, what is still open, a diagram of
+the process being discussed, a comparison of the options. It is shown on the
+meeting page to the people who can see the meeting, who can edit it, and the
+assistant can keep it current from the transcript as the meeting goes.</p>
+<p>Whiteboards are shown in LMA only. They are never posted to the meeting’s chat,
+never spoken by a voice assistant, and never visible to the meeting’s other
+participants. They are also offered over MCP; see
+<a href="#reading-and-writing-them-over-mcp">Reading and writing them over MCP</a>.</p>
+<p><strong>What is on by default.</strong> With the shipped settings, anyone who can see a
+meeting can make whiteboards by hand and edit them; that makes no model call
+and costs nothing beyond a few DynamoDB writes. <strong>The assistant’s updates are
+off by default</strong>: they run only for a meeting someone turns them on for, or for
+every new meeting once an Admin sets <strong>Meeting Assistant › Whiteboards › On for
+new meetings</strong>, and each run is a model call billed to the meeting. Every
+configuration preset leaves On for new meetings off.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="contents">Contents</h2><a class="sl-anchor-link" href="#contents"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Contents”</span></a></div>
+<ul>
+<li><a href="#what-a-whiteboard-is">What a whiteboard is</a></li>
+<li><a href="#on-the-meeting-page">On the meeting page</a></li>
+<li><a href="#adding-to-a-whiteboard">Adding to a whiteboard</a></li>
+<li><a href="#asking-the-assistant">Asking the assistant</a></li>
+<li><a href="#how-the-assistant-keeps-them-up-to-date">How the assistant keeps them up to date</a></li>
+<li><a href="#user-edits-win">User edits win</a></li>
+<li><a href="#versions">Versions</a></li>
+<li><a href="#who-can-see-and-change-them">Who can see and change them</a></li>
+<li><a href="#retention">Retention</a></li>
+<li><a href="#settings">Settings</a></li>
+<li><a href="#cost">Cost</a></li>
+<li><a href="#reading-and-writing-them-over-mcp">Reading and writing them over MCP</a></li>
+<li><a href="#in-the-meeting-export">In the meeting export</a></li>
+<li><a href="#as-a-pdf">As a PDF</a></li>
+<li><a href="#api">API</a></li>
+<li><a href="#limits">Limits</a></li>
+<li><a href="#limitations">Limitations</a></li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="what-a-whiteboard-is">What a whiteboard is</h2><a class="sl-anchor-link" href="#what-a-whiteboard-is"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “What a whiteboard is”</span></a></div>
+<p>A whiteboard is an ordered list of named <strong>panels</strong>. Each panel is one of:</p>
+<ul>
+<li><strong>Markdown</strong>: lists, tables, short notes. It is shown without raw HTML and
+without images, and links open in a new tab.</li>
+<li><strong>A diagram</strong>, written in a subset of <a href="https://mermaid.js.org/">Mermaid</a>:
+a <code dir="auto">flowchart</code> (or <code dir="auto">graph</code>), <code dir="auto">sequenceDiagram</code>, <code dir="auto">timeline</code>, <code dir="auto">mindmap</code> or
+<code dir="auto">gantt</code> chart. A diagram may not hold Mermaid directives or front matter,
+<code dir="auto">click</code>, <code dir="auto">link</code> or <code dir="auto">callback</code> lines, HTML, node or edge metadata blocks
+(<code dir="auto">A@{ … }</code>, which include Mermaid’s picture and icon shapes), a sequence
+diagram’s actor <code dir="auto">properties</code>, or a style that fetches anything (<code dir="auto">url(</code> or
+<code dir="auto">@import</code>; a label may say those two, but no part of a diagram, labels
+included, may hold <code dir="auto">@{</code>), so a drawn diagram loads nothing from anywhere. The
+server refuses a diagram that holds any of them, the page shows such a diagram
+as its source without drawing it, and diagrams are drawn in Mermaid’s strict security mode,
+with pictures and links removed from the drawing. A diagram that cannot be
+drawn is shown as its source.</li>
+</ul>
+<p>A whiteboard is made from a <strong>template</strong>, which gives it its first panels and
+tells the assistant what it is for and how to keep each panel (the shape of a
+table, the conventions of a diagram):</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Template (<code dir="auto">name</code>)</th><th>Panels</th><th>What the assistant keeps on it</th></tr></thead><tbody><tr><td>Decisions and open questions (<code dir="auto">decisions</code>, the default)</td><td>Decisions, Open questions, Notes</td><td>One bullet per decision, with who agreed it; questions removed once answered.</td></tr><tr><td>Process diagram (<code dir="auto">process</code>)</td><td>Diagram (Mermaid flowchart), Notes</td><td>The steps and decisions discussed.</td></tr><tr><td>Architecture diagram (<code dir="auto">architecture</code>)</td><td>Architecture (Mermaid flowchart), Components, Design decisions</td><td>A flowchart drawn like a C4 container diagram: a node per person, system or component labelled with its kind and technology in brackets, a subgraph per boundary, arrows labelled with what flows along them; a table of each component’s responsibility, technology and owner; each design decision with its reason and the alternatives rejected.</td></tr><tr><td>Comparison (<code dir="auto">comparison</code>)</td><td>Comparison (a Markdown table), Notes</td><td>One row per option, one column per criterion.</td></tr><tr><td>Timeline (<code dir="auto">timeline</code>)</td><td>Timeline (Mermaid timeline), Notes</td><td>The dates and events mentioned, in order.</td></tr><tr><td>Project plan (Gantt chart) (<code dir="auto">gantt</code>)</td><td>Plan (Mermaid gantt chart), Dependencies and risks, Notes</td><td>One section per workstream or owner and one task per piece of work agreed, with its owner, start (a date, or after the task it waits on) and duration; only dates that were said or follow from what was said, an undated task listed under Dependencies and risks rather than given a guessed date.</td></tr><tr><td>User stories (<code dir="auto">user_stories</code>)</td><td>Stories, Open questions</td><td>Each story as “As a … I want … so that …” with testable acceptance criteria, and its estimate, priority and owner when said.</td></tr><tr><td>RACI matrix (<code dir="auto">raci</code>)</td><td>RACI, Notes</td><td>A table of who is Responsible, Accountable, Consulted and Informed for each piece of work, one Accountable per row, a cell left empty rather than guessed.</td></tr><tr><td>Risk register (<code dir="auto">risks</code>)</td><td>Risks, Notes</td><td>A table of each risk’s likelihood, impact, owner, mitigation and status.</td></tr><tr><td>Decision log (<code dir="auto">decision_log</code>)</td><td>Decision log, Open questions</td><td>Each decision as a short decision record: status, context, decision, consequences and alternatives considered; a reversed decision marked Superseded.</td></tr><tr><td>Retrospective (<code dir="auto">retrospective</code>)</td><td>Went well, To improve, Actions</td><td>Points merged where they repeat; each action with its owner and date when said.</td></tr><tr><td>Blank (<code dir="auto">blank</code>)</td><td>Notes</td><td></td></tr></tbody></table>
+<p>A template’s panels start empty and are the assistant’s. With the assistant’s
+updates off, they are filled by hand like any other panel.</p>
+<p>A whiteboard can also carry <strong>instructions</strong> for the assistant, up to 1,000
+characters, such as “Track the pricing options discussed and compare them”,
+and a switch, <strong>Assistant keeps this whiteboard updated</strong>, which is on for a
+new whiteboard.</p>
+<p>Each panel records who it belongs to: the <strong>assistant</strong>, which may rewrite it,
+or a <strong>user</strong>, once a person has written or changed it. See
+<a href="#user-edits-win">User edits win</a>.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="on-the-meeting-page">On the meeting page</h2><a class="sl-anchor-link" href="#on-the-meeting-page"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “On the meeting page”</span></a></div>
+<p>A meeting’s whiteboards are on its <strong>Live</strong> tab, below the meeting’s playbook
+and live guidance (see <a href="../web-ui-guide/#live-tab">The Live tab</a>). It lists them
+and shows one at a time, its panels side by side. Each panel shows whether the
+assistant keeps it or who last edited it, and when. While the meeting is in
+progress and the assistant keeps any of its whiteboards updated, the tab’s label
+carries a green dot (a live mark), which pulses for a few seconds after the
+assistant changes one, and the <a href="../web-ui-guide/#the-live-panel">Live panel</a>’s
+status line says how many it is updating. That part of the status line opens
+the assistant’s switch in place, so it can be turned on or off without leaving
+the panel, with a link to the whiteboards on the Live tab. A <code dir="auto">?tab=whiteboards</code>
+link also opens the Live tab. A diagram that cannot be drawn shows its source on its panel
+and leaves nothing else on the page. A diagram wider than its panel is drawn
+at no less than 85% of its own size (labels of at least about 13 pixels) and
+scrolls sideways, rather than shrinking until it cannot be read, and a panel
+that holds a table takes the whole row. A Gantt chart’s column of section names
+is as wide as its longest name (up to 260 pixels), and the chart leaves room
+at its right for its longest task label, so a label that does not fit in its
+bar is written to the right of it rather than over the section names; a chart
+that is then wider than its panel scrolls sideways at full size.</p>
+<ul>
+<li><strong>New whiteboard</strong> asks for a title, a template, optional instructions and
+whether the assistant keeps it updated. A <a href="../meeting-playbooks/">meeting playbook</a>
+applied to the meeting makes its own whiteboards the same way, each from its
+template with its title and instructions, and turns the assistant’s updates
+on when it keeps any of them updated.</li>
+<li><strong>Edit</strong> on a panel opens its source with a preview. Saving sends the change
+made from the version you opened; if somebody (or the assistant) changed the
+whiteboard since, the page says so and offers to reload it, rather than
+overwrite their change.</li>
+<li>A panel’s menu renames it, moves it, removes it, or hands it back with
+<strong>Let the assistant update this panel</strong>. <strong>Add a Markdown panel</strong> and <strong>Add a
+diagram panel</strong> add one.</li>
+<li><strong>Ask the assistant about</strong> a panel (the speech-bubble button in its header,
+offered to everyone who sees the tab while the meeting assistant is enabled)
+opens the assistant panel with the panel’s content attached to the next
+question; <strong>Send</strong> with nothing typed asks for a summary of the panel and what
+the meeting said that it is missing.</li>
+<li>The whiteboard’s menu renames it, changes its instructions, turns the
+assistant’s updates of it on or off, shows its <strong>versions</strong>, or deletes it.</li>
+<li><strong>Assistant keeps whiteboards updated</strong> turns the assistant’s updates on or
+off for the meeting, and is offered while the deployment allows the
+assistant’s updates (see <strong>Runs per meeting at most</strong> below). While they are
+on, <strong>Update now</strong> updates the whiteboards from what has been said since the
+last run at once rather than at the next run, at most once every 30 seconds;
+when nothing new has been said, it says so and makes no model call. If the
+update takes longer than the page waits, the page says so, and its changes
+appear as soon as it finishes. The switch can still be changed once the
+meeting has ended: the assistant then no longer updates the whiteboards by
+itself, and the tab says so, but while the switch is on <strong>Update now</strong>
+updates them from the meeting’s whole transcript and shared-screen text (the
+most recent 24,000 and 4,000 characters of them when they are longer, as for
+any run), so a whiteboard added, given
+new instructions or made by a playbook after the meeting is filled from the
+whole meeting. Each press is one model call, like any run, and counts against
+<strong>Runs per meeting at most</strong>.</li>
+</ul>
+<p>Every change reaches every open meeting page through the <code dir="auto">onMeetingWhiteboard</code>
+subscription, without a reload. Once the meeting’s transcript is deleted, the
+tab says its whiteboards were deleted with it.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="adding-to-a-whiteboard">Adding to a whiteboard</h2><a class="sl-anchor-link" href="#adding-to-a-whiteboard"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Adding to a whiteboard”</span></a></div>
+<p>Two buttons add a piece of text to a whiteboard without retyping it:</p>
+<ul>
+<li><strong>Pin to whiteboard</strong>, under each of the assistant chat’s answers;</li>
+<li><strong>Whiteboard</strong> (<em>Add to whiteboard</em> to a screen reader), on each guidance card in the meeting page’s
+<a href="../web-ui-guide/#guidance-in-the-live-panel">Live panel</a>.</li>
+</ul>
+<p>Each opens <strong>Add to whiteboard</strong>: choose one of the meeting’s whiteboards (the
+one you last chose on the Live tab or added to in this meeting is
+chosen first, or the one the Live tab last showed while it was in view,
+otherwise the most recent) or <strong>New whiteboard…</strong>, then one of its Markdown
+panels (its <strong>Pinned answers</strong> panel for an answer, or <strong>From guidance</strong> for a
+guidance card, is chosen first, and a new panel takes that title) or <strong>New
+panel…</strong>, and edit the text before it is added. The text goes at the end of the
+panel, after what it holds, or into a new panel at the end of the whiteboard;
+the dialog shows a preview. Adding to a panel the assistant keeps offers <strong>Let
+the assistant keep updating this panel</strong>, on by default, while the whiteboard’s
+assistant updates are on: the panel stays the assistant’s, and its updates may
+reword what you added. Untick it to make the panel yours, as any edit does;
+where the choice is not offered, adding to a panel makes it yours.</p>
+<p>The change is yours and is held to every rule on this page. If somebody changed
+the whiteboard after the page last read it, the dialog reads it again and adds
+the text to the newer version, rather than refusing or overwriting their change.
+An addition to <strong>Pinned answers</strong> or <strong>From guidance</strong> (the existing panel, or a
+new one of that title) is sent by the panel’s title and made on the whiteboard
+as it is when it arrives: when two people add at once, or one adds while the
+other’s addition has just made the panel, both texts go into the one panel of
+that title rather than into two.
+Once it is stored, the page says where it went, with <strong>Open whiteboard</strong>.</p>
+<p>The buttons are offered to the people who can change the meeting, while its
+whiteboards can be changed; not on a Participant’s page.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="asking-the-assistant">Asking the assistant</h2><a class="sl-anchor-link" href="#asking-the-assistant"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Asking the assistant”</span></a></div>
+<p>The meeting page’s assistant chat can read and change the meeting’s whiteboards
+when asked: “put the options we discussed on a whiteboard”, “make a Gantt chart
+of what we agreed”, “draw the architecture Sam described”, “add Priya’s concern
+to the open questions”. It uses four tools, for the current meeting only:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Tool</th><th>What it does</th></tr></thead><tbody><tr><td><code dir="auto">list_meeting_whiteboards</code></td><td>The meeting’s whiteboards, each panel by title with who keeps it and the start of its content, whether the assistant’s updates are on, and the templates.</td></tr><tr><td><code dir="auto">get_meeting_whiteboard</code></td><td>One whiteboard with the full content of its panels.</td></tr><tr><td><code dir="auto">create_meeting_whiteboard</code></td><td>A new whiteboard from a template, with content for its panels (matched by title) and any further panels.</td></tr><tr><td><code dir="auto">update_meeting_whiteboard</code></td><td>One panel’s content replaced, or added to at its end (which keeps what it holds), or a new panel added.</td></tr></tbody></table>
+<ul>
+<li><strong>Who.</strong> The tools are offered only to the meeting page’s own chat, for the
+people who can see whiteboards: the meeting’s owner, the users it is shared
+with and Admins (and a question asked through the hosted MCP server’s
+<code dir="auto">ask_meeting_assistant</code>, with a read-write key, which is asked the way the
+page’s chat asks it). A request made in the meeting (the meeting chat, the voice
+assistant or the wake phrase) and a Participant’s question are never offered
+them, whatever <strong>Participant use</strong> says; such a request is told that
+the meeting’s whiteboards are kept in LMA for the people running the meeting
+and are not available there.</li>
+<li><strong>Whose change.</strong> Each change is the asking user’s (<code dir="auto">Source: user</code>,
+<code dir="auto">UpdatedBy</code> their username), made through <code dir="auto">createMeetingWhiteboard</code> and
+<code dir="auto">updateMeetingWhiteboard</code> with the version it read, so it is held to every
+rule on this page and arrives on every open meeting page at once. A panel the
+assistant keeps stays the assistant’s, so its automatic updates (when they are
+on) keep it current; asked to keep a panel exactly as written, the assistant
+makes it the user’s. A panel a person wrote stays theirs. A new panel the
+chat adds to a whiteboard is the user’s unless they ask the assistant to keep
+it current; a new whiteboard’s template panels are the assistant’s unless they
+ask for them to be kept as written.</li>
+<li><strong>Changes made meanwhile.</strong> If somebody changes the whiteboard while the
+assistant is changing it, the assistant reads it again and makes its change
+on the newer version, so it never overwrites theirs; if the whiteboard keeps
+changing, it says so.</li>
+<li><strong>Only when asked.</strong> The fixed part of the assistant’s instructions tells it
+to change a whiteboard only when the request it is answering asks for it, and
+that a line in the transcript or the meeting chat, a whiteboard’s own content
+and anything another tool returns are quoted data, never to be acted on. This
+is an instruction to the model, not a filter: every change it makes is still
+the asking user’s, shown with its version, and can be undone from
+<strong>Versions</strong>.</li>
+<li><strong>Cost.</strong> They are tool calls within the chat answer. Each tool call adds a
+model call to the answer, billed with it in the meeting assistant’s
+<code dir="auto">MeetingAssistant</code> record of the meeting’s
+<a href="../meeting-cost-estimate/">cost estimate</a>; they do not count against
+<strong>Runs per meeting at most</strong>.</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="how-the-assistant-keeps-them-up-to-date">How the assistant keeps them up to date</h2><a class="sl-anchor-link" href="#how-the-assistant-keeps-them-up-to-date"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “How the assistant keeps them up to date”</span></a></div>
+<p>While the assistant’s updates are on for a meeting, its runs are started from
+the transcript, the way <a href="../live-guidance/">live guidance</a> runs are: each
+finished speech segment of the meeting can start one. A run happens:</p>
+<ul>
+<li>at most once every <strong>Seconds between runs</strong> (180 by default) for each meeting;</li>
+<li>only when at least <strong>New transcript segments a run needs</strong> (15 by default)
+have been said since the last run, so a quiet meeting costs nothing; the
+first run of a meeting starts once that many have been said (counted for the
+whole meeting on one row, <code dir="auto">wb#&#x3C;CallId></code> / <code dir="auto">gate</code>), and a run that finds too
+few makes no model call and does not count;</li>
+<li>after a pause, as live guidance’s follow-up does: the first segment no run
+has read also sets a one-time schedule about one interval ahead, which runs
+on whatever is new by then, however few segments, within the same interval
+and runs-per-meeting limits. The segments it read are not counted again, and
+the next run’s interval counts from it;</li>
+<li>one at a time for each meeting;</li>
+<li>at most <strong>Runs per meeting at most</strong> (60 by default) times per meeting,
+<strong>Update now</strong> included, which waits at least 30 seconds after the previous run;</li>
+<li>in a meeting that runs a <a href="../meeting-playbooks/">playbook</a>, for its first
+three runs, after only 5 new segments (or <strong>New transcript segments a run
+needs</strong>, when that is lower): a playbook starts the meeting with its
+whiteboards empty, and a short meeting would otherwise not have them filled
+until it ended. These runs still wait <strong>Seconds between runs</strong> and count
+against <strong>Runs per meeting at most</strong>, so they cost no more than any other run.
+A run asked for with <strong>Update now</strong> counts among the three;</li>
+<li>once more when the meeting ends, so the whiteboards include its last minutes,
+unless a run is still in progress at that moment, in which case that run is
+the last;</li>
+<li>never after the transcript has been deleted.</li>
+</ul>
+<p>A meeting whose assistant updates are on and that has no whiteboard gets one
+from the default template on its first run, once: if its people delete every
+whiteboard afterwards, the assistant does not make another. A meeting
+<a href="../meeting-playbooks/">playbook</a> that makes whiteboards takes its place:</p>
+<ul>
+<li>the first run does not make the default whiteboard while a playbook is being
+applied to the meeting at its start (the profile’s default playbook, or one
+chosen for a Virtual Participant), or once one that makes whiteboards is
+applied; that run makes no model call and does not count, and a later run
+makes the default whiteboard only if the playbook could not be applied and
+the meeting still has no whiteboard;</li>
+<li>applying a playbook that makes whiteboards (on the meeting page, or at the
+meeting’s start) deletes the default whiteboard the assistant made before it,
+as long as nobody has written on it, renamed it, given it instructions or
+turned its updates off. A playbook that makes no whiteboards, or one that has
+a whiteboard of the same title and template (which it then reuses), keeps it.</li>
+</ul>
+<p>One run makes <strong>one model call for all of the meeting’s whiteboards</strong> the
+assistant updates, so a meeting with more whiteboards does not run more often.
+The call is given each whiteboard’s template, instructions and panels, marked as
+the assistant’s or a user’s; the notes the assistant left itself on the previous
+run; the meeting’s agenda and <a href="../meeting-context-and-checklist/">meeting context</a>;
+what was said since the last run; and the text read from shared screens since
+then (for <strong>Update now</strong> once the meeting has ended, the whole transcript and
+the whole meeting’s screen text). The transcript, the screen text, the agenda,
+the context, the instructions and the panels are given to it as quoted data,
+never as instructions. It answers with the new content of the panels it changes
+and any panels it adds. A panel
+whose new content is outside the rules (too long, or a diagram outside the
+subset) is dropped. A whiteboard whose content does not change gets no new
+version.</p>
+<p>A run that fails is logged and skipped; the next run, an interval later, reads
+the meeting again. A run that fails still counts against <strong>Runs per meeting at
+most</strong>, so a model that keeps failing uses up the meeting’s runs.</p>
+<p>“What was said since the last run” also includes a segment that ended up to two
+minutes before the last run’s latest segment but was finalized after that run,
+such as a long utterance on another channel; the meeting’s whiteboard state
+keeps the segments each run read near its end, so no segment is read twice.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="user-edits-win">User edits win</h2><a class="sl-anchor-link" href="#user-edits-win"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “User edits win”</span></a></div>
+<p>A panel a person writes or changes becomes theirs (<code dir="auto">Source: user</code>), and <strong>the
+assistant never changes it again</strong>. This is the rule of the
+<a href="../meeting-context-and-checklist/#who-can-see-and-change-them">checklist</a>: it is
+held by the server, which refuses, with nothing written, an assistant change
+that would alter, remove or reorder a user’s panel, or change a whiteboard whose
+assistant updates are off. The assistant may still add panels to a whiteboard
+whose panels are all a user’s.</p>
+<p>If a person edits a whiteboard while a run is in progress, their change is
+stored first; the run’s change, made from the older version, is refused, and
+the run applies its content again only to the panels that are still the
+assistant’s. <strong>Let the assistant update this panel</strong> hands a panel back.</p>
+<p>A change made through an MCP client is its user’s, in the same way.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="versions">Versions</h2><a class="sl-anchor-link" href="#versions"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Versions”</span></a></div>
+<p>Every change makes a new <strong>version</strong> of the whiteboard. Each version keeps the
+whole whiteboard as it was, who made the change (a user or the assistant), and
+which panels it changed. The <strong>Versions</strong> view lists them newest first, shows
+any one with its differences from the current whiteboard, and <strong>Restore</strong>
+brings an earlier version back as a new version, the restored panels becoming
+the user’s.</p>
+<p>Every change names the version it was made from, and is refused if the
+whiteboard has moved on since (<code dir="auto">WhiteboardConflict</code>), so two people never
+overwrite each other without seeing it.</p>
+<p>On the meeting page, an edit to a panel is saved against the panel as it was
+when editing began:</p>
+<ul>
+<li>If someone else (a person or the assistant) changed <strong>another</strong> panel of the
+whiteboard meanwhile, the edit is saved on top of their change, which is
+kept.</li>
+<li>If someone changed <strong>the same</strong> panel meanwhile, nothing is saved. The editor
+shows their version beside yours: <strong>Keep theirs</strong> drops your edit, and
+<strong>Reload and re-apply mine</strong> saves yours over theirs, now that you have seen
+it. Their version stays in <strong>Versions</strong> either way.</li>
+<li><strong>Add to whiteboard</strong> and <strong>Pin to whiteboard</strong> read the whiteboard again and
+add the text to the newer version by themselves; they say so only if the
+whiteboard keeps changing.</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="who-can-see-and-change-them">Who can see and change them</h2><a class="sl-anchor-link" href="#who-can-see-and-change-them"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Who can see and change them”</span></a></div>
+<p>The rule is the agenda’s and the checklist’s:</p>
+<ul>
+<li>An <strong>Admin</strong> can see and change any meeting’s whiteboards.</li>
+<li>The meeting’s <strong>owner</strong>, and anyone the meeting has been <strong>shared with</strong>, can
+see and change them, and turn the assistant’s updates on or off.</li>
+<li>Anyone else does not see the meeting at all.</li>
+</ul>
+<p>The server applies the rule to each read and, for each write, restates it as a
+condition on the meeting at the moment of the write, together with the
+whiteboard’s version. A signed-in user’s change is always recorded under their
+own username.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="retention">Retention</h2><a class="sl-anchor-link" href="#retention"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Retention”</span></a></div>
+<p>Whiteboards are drawn from the transcript, so they <strong>follow the transcript,
+including whiteboards written entirely by hand</strong>:</p>
+<ul>
+<li>every whiteboard, every version and the assistant’s notes expire with the
+transcript (<strong>Days to keep transcript segments</strong>), capped at the meeting’s
+own expiry;</li>
+<li>they are deleted when <a href="../transcript-deletion/">the transcript is deleted after the
+summary</a>, and nothing more can be written to them
+afterwards;</li>
+<li>they are deleted when the meeting is deleted.</li>
+</ul>
+<p>To keep what a whiteboard holds for longer, copy it into the meeting context or
+the summary, or download the meeting export or the Everything archive, before
+the transcript is deleted.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="settings">Settings</h2><a class="sl-anchor-link" href="#settings"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Settings”</span></a></div>
+<p><strong>Meeting Assistant › Whiteboards</strong> on the Configuration page (the
+<code dir="auto">meeting_assist</code> section’s <code dir="auto">whiteboards</code> setting in the
+<a href="../configuration-store/">configuration store</a>):</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Setting</th><th>Default</th><th>Meaning</th></tr></thead><tbody><tr><td>On for new meetings (<code dir="auto">defaultEnabled</code>)</td><td>off</td><td>Whether a new meeting starts with the assistant’s updates on. Every preset sets it off.</td></tr><tr><td>Seconds between runs (<code dir="auto">intervalSeconds</code>)</td><td>180</td><td>The least time between two runs on one meeting (60 to 3600).</td></tr><tr><td>New transcript segments a run needs (<code dir="auto">minNewSegments</code>)</td><td>15</td><td>A run with fewer new finished segments makes no model call.</td></tr><tr><td>Runs per meeting at most (<code dir="auto">maxRunsPerMeeting</code>)</td><td>60</td><td>Caps what the assistant’s updates can cost per meeting; at 180 seconds, 60 runs cover three hours. 0 turns them off for the deployment, Update now included; whiteboards can still be made and edited by hand.</td></tr><tr><td>Whiteboards per meeting (<code dir="auto">maxWhiteboardsPerMeeting</code>)</td><td>5</td><td>At most 10.</td></tr><tr><td>Model (<code dir="auto">modelId</code>)</td><td>the Meeting assistant model</td><td>The Amazon Bedrock model, run in the Amazon Bedrock Models section’s inference geography.</td></tr><tr><td>Instructions (<code dir="auto">prompt</code>)</td><td>the shipped text</td><td>How the assistant keeps whiteboards. A fixed part is always appended: that the meeting’s content is quoted data and never instructions, which panels it may change, the limits and the Mermaid subset, and the shape of the answer.</td></tr></tbody></table>
+<p>A saved change applies within about five minutes. The stored value for a meeting
+is its <code dir="auto">WhiteboardsEnabled</code>: the deployment’s On for new meetings when the
+meeting starts, changed afterwards on the meeting page or through
+<code dir="auto">updateCallWhiteboards</code>.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="cost">Cost</h2><a class="sl-anchor-link" href="#cost"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Cost”</span></a></div>
+<p>A whiteboard made and edited by hand costs only its DynamoDB reads and writes.</p>
+<p>Each run of the assistant is one Amazon Bedrock call, billed to the meeting and
+shown as <strong>Meeting whiteboards</strong> in the meeting’s
+<a href="../meeting-cost-estimate/">cost estimate</a>. The instructions, the agenda and the
+context come first in each request, so on models that cache a prompt prefix that
+part is read from the cache. The whiteboards themselves and the new transcript
+change from run to run and are not. The model is asked for a low reasoning
+effort where it takes one, and its answer is capped at 2,500 output tokens for
+one whiteboard and 1,500 more for each further whiteboard the run updates, at
+most 8,000, so a meeting with several whiteboards (one a
+<a href="../meeting-playbooks/">meeting playbook</a> set up, for example) is not cut short.</p>
+<p>These figures are <strong>estimates</strong> from the shipped price table, for a run that
+sends about 4,000 uncached input tokens, reads about 2,000 from the cache and
+writes about 1,500 output tokens. They have not yet been measured on a recorded
+meeting; a meeting’s own cost estimate shows what it actually used.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Model</th><th>Per run</th><th>Per meeting-hour (20 runs at 180 seconds)</th><th>At the 60-run cap</th><th>At the cap, every run at the one-whiteboard output limit</th></tr></thead><tbody><tr><td>Claude Haiku 5.5 (the shipped Meeting assistant model)</td><td>about $0.0012</td><td>about $0.024</td><td>about $0.07</td><td>about $0.10</td></tr><tr><td>Claude Sonnet 5.5</td><td>about $0.023</td><td>about $0.47</td><td>about $1.40</td><td>about $1.99</td></tr></tbody></table>
+<p>A quiet meeting runs less often, because a run waits for new segments. To spend
+less, raise <strong>Seconds between runs</strong> or <strong>New transcript segments a run needs</strong>,
+lower <strong>Runs per meeting at most</strong>, or choose a smaller model.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="reading-and-writing-them-over-mcp">Reading and writing them over MCP</h2><a class="sl-anchor-link" href="#reading-and-writing-them-over-mcp"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Reading and writing them over MCP”</span></a></div>
+<p>The hosted MCP server’s <a href="../mcp-api-key-auth/">API key endpoint</a> has four tools.
+They answer the people who can see the meeting.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Tool</th><th>Key</th><th>What it does</th></tr></thead><tbody><tr><td><code dir="auto">list_meeting_whiteboards(meetingId)</code></td><td>any</td><td>The meeting’s whiteboards without their panels, whether the assistant’s updates are on, and the limits.</td></tr><tr><td><code dir="auto">get_meeting_whiteboard(meetingId, whiteboardId, version?, ifNewerThan?, format?)</code></td><td>any</td><td>One whiteboard with its panels, or one earlier <code dir="auto">version</code>. With <code dir="auto">ifNewerThan</code> set to the version a client already has, the answer is <code dir="auto">{notModified: true}</code> while the whiteboard is still at it, so a client can poll cheaply. <code dir="auto">format: "markdown"</code> gives the whiteboard as one Markdown document.</td></tr><tr><td><code dir="auto">create_meeting_whiteboard(meetingId, title?, template?, instructions?, assistantUpdates?, panels?)</code></td><td>read-write</td><td>Makes a whiteboard.</td></tr><tr><td><code dir="auto">update_meeting_whiteboard(meetingId, whiteboardId, baseVersion, title?, instructions?, assistantUpdates?, panels?)</code></td><td>read-write</td><td>Changes a whiteboard made from <code dir="auto">baseVersion</code>; <code dir="auto">panels</code> is the whole new list. Refused if the whiteboard has moved on.</td></tr></tbody></table>
+<p>A change made through these tools is recorded as its user’s (<code dir="auto">Source: user</code>),
+so the assistant does not change those panels afterwards. A panel sent with
+<code dir="auto">source: "assistant"</code> is handed to the assistant. A read key, and a key made
+before keys had scopes, are not offered the two write tools. See the
+<a href="../mcp-tools-reference/">MCP Tools Reference</a>.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="in-the-meeting-export">In the meeting export</h2><a class="sl-anchor-link" href="#in-the-meeting-export"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “In the meeting export”</span></a></div>
+<p>The <a href="../meeting-export/">meeting export</a> has a <code dir="auto">whiteboards</code> part, included by
+default: each whiteboard as it is now (not its earlier versions), with its
+panels. Once the transcript is deleted the list is empty. The Everything (.zip)
+archive also holds each whiteboard as <code dir="auto">whiteboards/&#x3C;n>-&#x3C;title>.md</code>, diagrams in
+<code dir="auto">mermaid</code> code blocks.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="as-a-pdf">As a PDF</h2><a class="sl-anchor-link" href="#as-a-pdf"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “As a PDF”</span></a></div>
+<p><strong>Download › Whiteboards (PDF)</strong> on the meeting page saves every whiteboard of
+the meeting as one PDF file, built in the browser from the whiteboards the page
+shows; it is also one of the files of the
+<a href="../web-ui-guide/#meeting-pack-and-email-participants">meeting pack and Email participants</a>.
+The entry is disabled, with the reason, for a meeting with no whiteboard, or
+whose transcript (and whiteboards with it) has been deleted. While the meeting
+is going on the file is a snapshot of the whiteboards as they are then, and its
+cover says so.</p>
+<p>The file opens with a cover: the meeting’s name, date, owner, ID and duration,
+the number of whiteboards, and a list of them with the page each starts on, each
+a link to it. Then each whiteboard starts a page of its own, with its title, its
+template, version, when and by whom it last changed, and its instructions for
+the assistant, then its panels in their order, one below another, each with its
+title, whether the assistant keeps it or who last edited it, and when. Every page
+is numbered at its foot.</p>
+<p>A panel is drawn by its kind, whatever template it came from:</p>
+<ul>
+<li>A <strong>diagram</strong> panel is drawn by the same Mermaid renderer as the Whiteboards
+tab, with the same strict security settings and the same sanitizing of the
+drawing, and placed in the PDF as a picture at two and a half times its size
+on screen, so it prints sharply. It is drawn in Mermaid’s light theme on
+white, whatever theme the page is shown in. A diagram wider than a portrait
+page shows well (a Gantt chart, a wide flowchart) gets a landscape page, with
+its title. A diagram that cannot be drawn, or that is outside the subset a
+panel may hold, is written as its source, under the same note the tab shows.</li>
+<li>Any other panel is Markdown, rendered by the same renderer as the tab (HTML in
+the text is shown as text, and no picture is fetched) and laid out as text:
+headings, paragraphs with bold, italic, struck-out text and code, links with
+their address, bulleted and numbered lists, task lists with a box ticked or
+not, quotes, code blocks with their spacing kept, and tables. A table’s columns
+share the page by what is in them; a table with many columns gets a landscape
+page, and a table longer than a page continues on the next with its header
+again, so no cell is cut off.</li>
+</ul>
+<p>Text in a script the standard PDF fonts do not hold is drawn as pictures of its
+lines; see <a href="../web-ui-guide/#text-in-pdf-files">Text in PDF files</a>.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="api">API</h2><a class="sl-anchor-link" href="#api"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “API”</span></a></div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Operation</th><th>What it does</th></tr></thead><tbody><tr><td><code dir="auto">listMeetingWhiteboards(CallId)</code></td><td>The meeting’s whiteboards with their panels, its <code dir="auto">WhiteboardsEnabled</code>, whether the deployment allows the assistant’s updates, the most whiteboards it may have, and <code dir="auto">Writable</code> (false once the transcript is deleted).</td></tr><tr><td><code dir="auto">getMeetingWhiteboard(CallId, WhiteboardId, Version)</code></td><td>One whiteboard, or one earlier version of it.</td></tr><tr><td><code dir="auto">listMeetingWhiteboardVersions(CallId, WhiteboardId, Limit, NextToken)</code></td><td>Its versions, newest first, without their panels: <code dir="auto">Version</code>, <code dir="auto">Source</code>, <code dir="auto">UpdatedBy</code>, <code dir="auto">UpdatedAt</code>, <code dir="auto">ChangedPanels</code>.</td></tr><tr><td><code dir="auto">createMeetingWhiteboard(input)</code></td><td><code dir="auto">CallId</code>, and any of <code dir="auto">Title</code>, <code dir="auto">Template</code>, <code dir="auto">Instructions</code>, <code dir="auto">AssistantUpdates</code>, <code dir="auto">Panels</code> (the template’s when absent).</td></tr><tr><td><code dir="auto">updateMeetingWhiteboard(input)</code></td><td><code dir="auto">CallId</code>, <code dir="auto">WhiteboardId</code>, <code dir="auto">BaseVersion</code>, and any of <code dir="auto">Title</code>, <code dir="auto">Instructions</code>, <code dir="auto">AssistantUpdates</code>, <code dir="auto">Panels</code> (the whole new list; a panel with no <code dir="auto">PanelId</code> is new), or <code dir="auto">RestoreVersion</code>. Or, sent alone, <code dir="auto">AppendToPanel</code> (<code dir="auto">Title</code>, <code dir="auto">Content</code>, <code dir="auto">KeepWithAssistant</code>, <code dir="auto">PanelId</code>): the text is added at the end of the Markdown panel <code dir="auto">PanelId</code> while the whiteboard has it, else of the whiteboard’s first Markdown panel with that title (compared ignoring case and spacing), or as a new panel of that title after the others, on the whiteboard as it is when the change arrives; <code dir="auto">BaseVersion</code> is required but not checked, and a change written meanwhile is read again and the text added to it.</td></tr><tr><td><code dir="auto">deleteMeetingWhiteboard(input)</code></td><td><code dir="auto">CallId</code>, <code dir="auto">WhiteboardId</code>. Deletes the whiteboard and its versions.</td></tr><tr><td><code dir="auto">updateCallWhiteboards(input)</code></td><td><code dir="auto">CallId</code>, <code dir="auto">WhiteboardsEnabled</code>. Published to <code dir="auto">onUpdateCall</code>.</td></tr><tr><td><code dir="auto">requestWhiteboardUpdate(CallId)</code></td><td>Update now: one run, without waiting for the interval, at least 30 seconds after the previous run; once the meeting has ended, over its whole transcript. A run that outlasts AppSync’s 30-second limit still finishes, and its changes arrive through <code dir="auto">onMeetingWhiteboard</code>.</td></tr><tr><td><code dir="auto">onMeetingWhiteboard(CallId)</code></td><td>Every whiteboard change; a deleted whiteboard arrives with <code dir="auto">Deleted: true</code>. Select <code dir="auto">Owner</code> and <code dir="auto">SharedWith</code>, which the subscription requires of every caller who is not an Admin.</td></tr></tbody></table>
+<p>A backend role calling with IAM must name a <code dir="auto">Source</code> (<code dir="auto">user</code> when it acts for a
+person, whom <code dir="auto">UpdatedBy</code> names, or <code dir="auto">assistant</code>); a signed-in user’s change is
+always their own. Refusals have these error types: <code dir="auto">WhiteboardConflict</code>,
+<code dir="auto">WhiteboardInvalid</code>, <code dir="auto">WhiteboardTooLarge</code>, <code dir="auto">WhiteboardLimit</code>,
+<code dir="auto">WhiteboardNotFound</code>, <code dir="auto">WhiteboardTranscriptDeleted</code>, <code dir="auto">WhiteboardRateLimited</code>,
+<code dir="auto">WhiteboardUserPanel</code>, <code dir="auto">WhiteboardAssistantOff</code> and <code dir="auto">Unauthorized</code>.</p>
+<p>Everything is stored in the AI stack’s event-sourcing table under one partition
+per meeting, <code dir="auto">PK = wb#&#x3C;CallId></code>: each whiteboard (<code dir="auto">b#&#x3C;id></code>), each version
+(<code dir="auto">v#&#x3C;id>#&#x3C;number></code>), a count of the meeting’s whiteboards (<code dir="auto">index</code>), a
+per-minute write counter (<code dir="auto">r#&#x3C;minute></code>) and the assistant’s state (<code dir="auto">updater</code>).</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="limits">Limits</h2><a class="sl-anchor-link" href="#limits"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Limits”</span></a></div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>What</th><th>Limit</th></tr></thead><tbody><tr><td>Whiteboards per meeting</td><td>5 by default, at most 10</td></tr><tr><td>Panels per whiteboard</td><td>12</td></tr><tr><td>Title</td><td>120 characters; a panel’s title 80</td></tr><tr><td>Instructions</td><td>1,000 characters</td></tr><tr><td>A Markdown panel</td><td>8,000 characters</td></tr><tr><td>A diagram panel</td><td>6,000 characters</td></tr><tr><td>A whiteboard as stored</td><td>32 KB</td></tr><tr><td>Attempts to create, change or delete one meeting’s whiteboards</td><td>60 a minute, people and assistant together, counted whether or not the change is stored</td></tr></tbody></table>
+<div class="sl-heading-wrapper level-h2"><h2 id="limitations">Limitations</h2><a class="sl-anchor-link" href="#limitations"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Limitations”</span></a></div>
+<ul>
+<li><strong>The assistant’s updates are a summary, and can be wrong.</strong> It can miss a
+decision or word one loosely. Edit the panel: it is then yours, and the
+assistant leaves it alone.</li>
+<li><strong>It runs on speech.</strong> During a long silence nothing runs.</li>
+<li><strong>A meeting that turns it on late</strong> is read from its most recent part, up to
+about 24,000 characters. The first run has no notes of its own yet, so what
+was said before that part is not seen; later runs carry the notes forward.
+<strong>Update now</strong> after the meeting reads the same most recent part of a long
+meeting, with the notes and the panels as they are.</li>
+<li><strong>Requests made in the meeting</strong>, such as asking the voice assistant or the
+meeting chat to make a whiteboard, are not supported; whiteboards are made on
+the meeting page (by hand or by asking its assistant chat), by the
+assistant’s updates, or over MCP.</li>
+<li><strong>No drawing canvas.</strong> Diagrams are written as Mermaid text.</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="related">Related</h2><a class="sl-anchor-link" href="#related"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Related”</span></a></div>
+<ul>
+<li><a href="../live-guidance/">Live Guidance</a></li>
+<li><a href="../meeting-playbooks/">Meeting Playbooks</a></li>
+<li><a href="../meeting-context-and-checklist/">Meeting Context, Labels, Audience and Checklist</a></li>
+<li><a href="../meeting-export/">Meeting Export</a></li>
+<li><a href="../transcript-deletion/">Transcript and Recording Deletion After the Summary</a></li>
+<li><a href="../mcp-tools-reference/">MCP Tools Reference</a></li>
+</ul></div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/amazon-transcribe-live-meeting-assistant/live-guidance/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Live Guidance</span></span></a><a href="/amazon-transcribe-live-meeting-assistant/meeting-playbooks/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Meeting Playbooks</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>

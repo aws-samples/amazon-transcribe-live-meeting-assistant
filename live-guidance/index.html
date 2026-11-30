@@ -1,0 +1,860 @@
+<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Live Guidance | LMA</title><link rel="canonical" href="https://aws-samples.github.io/amazon-transcribe-live-meeting-assistant/live-guidance/"/><link rel="sitemap" href="/amazon-transcribe-live-meeting-assistant/sitemap-index.xml"/><link rel="shortcut icon" href="/amazon-transcribe-live-meeting-assistant/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.4.13"/><meta name="generator" content="Starlight v0.43.1"/><meta property="og:title" content="Live Guidance"/><meta property="og:type" content="article"/><meta property="og:url" content="https://aws-samples.github.io/amazon-transcribe-live-meeting-assistant/live-guidance/"/><meta property="og:locale" content="en"/><meta property="og:description" content="Live Meeting Assistant — Real-time meeting transcription, AI-powered meeting assistance, and virtual meeting participation on AWS"/><meta property="og:site_name" content="LMA"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="Live Meeting Assistant — Real-time meeting transcription, AI-powered meeting assistance, and virtual meeting participation on AWS"/><script>
+	(() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const theme =
+			storedTheme ||
+			(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/amazon-transcribe-live-meeting-assistant/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/amazon-transcribe-live-meeting-assistant/_astro/common.BSv7zyzH.css"><style>@layer starlight.components.icon{svg[data-astro-cid-hkc32dio]{color:var(--sl-icon-color);font-size:var(--sl-icon-size,1em);width:1em;height:1em;overflow:visible}}
+</style><script type="module" src="/amazon-transcribe-live-meeting-assistant/_astro/page.cNngjUgL.js"></script></head><body data-astro-cid-g5ptsecz><a class="sl-skip-link" href="#_top" data-astro-cid-qb7clj6f>Skip to content</a><div class="page sl-flex" data-astro-cid-yntsjkba><header class="header" data-astro-cid-yntsjkba><div class="header" data-astro-cid-by6fddyj><div class="title-wrapper sl-flex" data-astro-cid-by6fddyj><a href="/amazon-transcribe-live-meeting-assistant/" class="site-title sl-flex" data-astro-cid-6rvad3va><img class="light:sl-hidden print:hidden" alt src="/amazon-transcribe-live-meeting-assistant/_astro/logo-dark.DjwyAsdJ.svg" width="120" height="40" data-astro-cid-6rvad3va><img class="dark:sl-hidden print:block" alt src="/amazon-transcribe-live-meeting-assistant/_astro/logo-light.Therjg_H.svg" width="120" height="40" data-astro-cid-6rvad3va><span translate="no" data-astro-cid-6rvad3va>LMA</span></a></div><div class="sl-flex print:hidden" data-astro-cid-by6fddyj><site-search data-translations="{&quot;placeholder&quot;:&quot;Search&quot;}" data-astro-cid-b5kgnn7o="true"><button data-open-modal disabled aria-label="Search" aria-keyshortcuts="Control+K" data-astro-cid-b5kgnn7o><svg data-astro-cid-b5kgnn7o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-b5kgnn7o>Search</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-b5kgnn7o><kbd data-astro-cid-b5kgnn7o>Ctrl</kbd><kbd data-astro-cid-b5kgnn7o>K</kbd></kbd></button><dialog style="padding: 0" aria-label="Search" data-astro-cid-b5kgnn7o><div class="dialog-frame sl-flex" data-astro-cid-b5kgnn7o><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-b5kgnn7o>Cancel</button><div class="search-container" data-astro-cid-b5kgnn7o><div id="starlight__search" data-astro-cid-b5kgnn7o></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/amazon-transcribe-live-meeting-assistant/_astro/Search.astro_astro_type_script_index_0_lang.BUeiG6Yr.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-by6fddyj><div class="sl-flex social-icons" data-astro-cid-by6fddyj><a href="https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Select theme</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>Dark</option><option value="light" data-astro-cid-2z5xp7gb>Light</option><option value="auto" selected data-astro-cid-2z5xp7gb>Auto</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><script type="module">var e=`starlight-theme`,t=e=>e===`auto`||e===`dark`||e===`light`?e:`auto`,n=()=>t(typeof localStorage<`u`&&localStorage.getItem(e));function r(t){typeof localStorage<`u`&&localStorage.setItem(e,t===`light`||t===`dark`?t:``)}var i=()=>matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`;function a(e){document.querySelectorAll(`starlight-theme-select select`).forEach(t=>{t.value=e}),document.documentElement.dataset.theme=e===`auto`?i():e,r(e)}matchMedia(`(prefers-color-scheme: light)`).addEventListener(`change`,()=>{n()===`auto`&&a(`auto`)});var o=class extends HTMLElement{constructor(){super(),a(n()),this.querySelector(`select`)?.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&a(t(e.currentTarget.value))})}};customElements.define(`starlight-theme-select`,o);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></header><nav class="sidebar print:hidden" aria-label="Main" data-astro-cid-yntsjkba><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-r2osgdlg><svg class="open-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-r2osgdlg>Menu</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-yntsjkba="true"><div class="sidebar-content sl-flex" data-astro-cid-yntsjkba><sl-sidebar-state-persist data-hash="019gxgy" data-astro-cid-ipdry5cl="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Overview</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Welcome</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Getting Started</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/prerequisites-and-deployment/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Prerequisites &amp; Deployment</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/quick-start-guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Quick Start Guide</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/demo-videos/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Demo Videos</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/lma-in-action/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>LMA in Action</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Core Features</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/transcription-and-translation/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Transcription &amp; Translation</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/microvm-asr/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>On-demand ASR &amp; Diarization (MicroVM)</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-assistant/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Assistant</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-assistant-skills/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Assistant Skills</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/transcript-summarization/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Transcript Summarization</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-agenda/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Agenda</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-context-and-checklist/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Context, Labels, Audience and Checklist</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-notifications/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Notifications</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/live-guidance/" aria-current="page" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Live Guidance</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-whiteboards/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Whiteboards</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-playbooks/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Playbooks</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-consent/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Consent</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/transcript-deletion/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Transcript and Recording Deletion After the Summary</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-video/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Video and Key Frames</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meetings-query-tool/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meetings Query Tool</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Meeting Sources</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-sources/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Sources Overview</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/stream-audio/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Stream Audio/Video</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/browser-extension/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Browser Extension</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/desktop-capture-app/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Desktop Capture App</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/virtual-participant/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Virtual Participant</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Voice Assistant &amp; Avatar</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="4"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/voice-assistant/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Voice Assistant</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/nova-sonic-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Nova Sonic Setup</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/elevenlabs-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>ElevenLabs Setup</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/simli-avatar-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Simli Avatar Setup</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>MCP Server Integration</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="5"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/mcp-servers/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MCP Servers Overview</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/mcp-api-key-auth/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MCP API Key Auth</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/mcp-tools-reference/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MCP Tools Reference</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/salesforce-mcp-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Salesforce MCP</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/amazon-quick-mcp-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Amazon QuickSuite MCP</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/deepwiki-mcp-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>DeepWiki MCP</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Web UI</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="6"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/web-ui-guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Web UI Guide</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Access Control &amp; Security</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="7"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/user-management/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>User Management</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/user-based-access-control/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>User-Based Access Control</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/infrastructure-and-security/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Infrastructure &amp; Security</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/privacy-and-data-handling/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Privacy and Data Handling Controls</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/hosting-models/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Hosting Models</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/security-scanning/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Security Scanning (SRT)</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/security-testing/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Security Testing</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Integration &amp; API</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="8"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/websocket-streaming-api/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>WebSocket Streaming API</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/embeddable-components/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Embeddable Components</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/lambda-hook-functions/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Lambda Hook Functions</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-events/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Lifecycle Events</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/solution-profile/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Solution Profile</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Administration</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="9"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/cloudformation-parameters/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>CloudFormation Parameters</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/configuration-guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Configuration Guide</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/configuration-store/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Unified Configuration Store</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/stack-updates-and-upgrades/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Stack Updates &amp; Upgrades</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/well-architected/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Well-Architected Assessment</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-cost-estimate/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Cost Estimate</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/monitoring/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Monitoring &amp; Alerting</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/troubleshooting/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Troubleshooting</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/cleanup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Cleanup</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Development</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="10"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/developer-guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Developer Guide</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/lma-cli/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>LMA CLI Reference</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/lma-sdk/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>LMA SDK Reference</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>New &amp; Uncategorized</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="11"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/amazon-quick-desktop-integration/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Amazon Quick Desktop Integration</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/blog-update-proposal/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Blog Update Proposal</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/cloudformation-service-role/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Cloudformation Service Role</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/dependency-upgrade-validation-runbook/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Dependency Upgrade Validation Runbook</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-export/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Export</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/scheduled-integration-tests/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Scheduled Integration Tests</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/teams-acs-sdk/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Teams Acs Sdk</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/test-coverage/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Test Coverage</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/troubleshooting-agent/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Troubleshooting Agent</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/upload-audio/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Upload Audio</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/virtual-participant-local-dev/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Virtual Participant Local Dev</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/voice-enrollment/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Voice Enrollment</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/zoom-credentials-and-join-reliability/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Zoom Credentials And Join Reliability</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/zoom-meeting-sdk/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Zoom Meeting Sdk</span></a></li></ul></details></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-p4azlveh><div class="social-icons" data-astro-cid-p4azlveh><a href="https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Select theme</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>Dark</option><option value="light" data-astro-cid-2z5xp7gb>Light</option><option value="auto" selected data-astro-cid-2z5xp7gb>Auto</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-yntsjkba><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-lrzkfocr><aside class="right-sidebar-container print:hidden" data-astro-cid-lrzkfocr><div class="right-sidebar" data-astro-cid-lrzkfocr><div class="lg:sl-hidden" data-astro-cid-qok35upx><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-66cqc7ze="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-66cqc7ze><details id="starlight__mobile-toc" data-astro-cid-66cqc7ze><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-66cqc7ze><span class="toggle sl-flex" data-astro-cid-66cqc7ze>On this page<svg class="caret" data-astro-cid-66cqc7ze="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-66cqc7ze></span></summary><div class="dropdown" data-astro-cid-66cqc7ze><ul class="isMobile" style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#contents" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Contents</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#what-it-produces" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>What it produces</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#checklist-progress" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Checklist progress</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#guidance" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Guidance</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-checks-a-meeting-runs" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The checks a meeting runs</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#who-sees-it" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Who sees it</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#on-the-meeting-page" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>On the meeting page</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#turning-it-on" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Turning it on</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#how-often-it-runs" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>How often it runs</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-digest" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The digest</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#fact-checks-and-lookups" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Fact checks and lookups</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#where-it-looks" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Where it looks</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#how-a-check-runs" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>How a check runs</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#what-a-check-trusts" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>What a check trusts</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#dismissing-one" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Dismissing one</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#settings" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Settings</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-planned-length-of-a-meeting" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The planned length of a meeting</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#cost" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Cost</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#the-cost-of-fact-checks-and-lookups" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>The cost of fact checks and lookups</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#reading-it-over-mcp" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Reading it over MCP</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#retention" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Retention</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#limitations" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Limitations</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#related" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Related</span></a></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/amazon-transcribe-live-meeting-assistant/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.C3fM4Kra.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-qok35upx><div class="sl-container" data-astro-cid-qok35upx><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#contents" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Contents</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#what-it-produces" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>What it produces</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#checklist-progress" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Checklist progress</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#guidance" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Guidance</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-checks-a-meeting-runs" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The checks a meeting runs</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#who-sees-it" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Who sees it</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#on-the-meeting-page" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>On the meeting page</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#turning-it-on" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Turning it on</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#how-often-it-runs" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>How often it runs</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-digest" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The digest</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#fact-checks-and-lookups" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Fact checks and lookups</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#where-it-looks" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Where it looks</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#how-a-check-runs" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>How a check runs</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#what-a-check-trusts" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>What a check trusts</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#dismissing-one" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Dismissing one</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#settings" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Settings</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-planned-length-of-a-meeting" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The planned length of a meeting</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#cost" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Cost</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#the-cost-of-fact-checks-and-lookups" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>The cost of fact checks and lookups</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#reading-it-over-mcp" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Reading it over MCP</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#retention" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Retention</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#limitations" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Limitations</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#related" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Related</span></a></li></ul></nav></starlight-toc><script type="module" src="/amazon-transcribe-live-meeting-assistant/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-lrzkfocr><main data-pagefind-body lang="en" dir="ltr" data-astro-cid-g5ptsecz><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><h1 id="_top" data-astro-cid-bebwqqxs>Live Guidance</h1></div></div><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="sl-markdown-content"><!-- Copyright (c) 2025 Amazon.com. This file is licensed under the MIT-0 License. -->
+<!-- See the LICENSE file in the project root for full license information. -->
+<div class="sl-heading-wrapper level-h1"><h1 id="live-guidance">Live Guidance</h1><a class="sl-anchor-link" href="#live-guidance"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Live Guidance”</span></a></div>
+<p>The Meeting Assistant answers when someone asks it something. <strong>Live guidance</strong>
+works the other way round: while a meeting is in progress, an AI assistant reads
+what is being said, compares it with what the people running the meeting
+prepared (its agenda, its <a href="../meeting-context-and-checklist/">meeting context and checklist</a>),
+and offers them short guidance as it goes: a question to ask now, a topic not
+yet covered, something that needs clarifying. It also keeps the meeting’s
+checklist up to date, marking items covered or partly covered with evidence from
+the transcript.</p>
+<p>Live guidance is <strong>off</strong> until it is turned on, for one meeting or for every new
+meeting. With it off, nothing runs and nothing is billed.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="contents">Contents</h2><a class="sl-anchor-link" href="#contents"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Contents”</span></a></div>
+<ul>
+<li><a href="#what-it-produces">What it produces</a></li>
+<li><a href="#the-checks-a-meeting-runs">The checks a meeting runs</a></li>
+<li><a href="#who-sees-it">Who sees it</a> and <a href="#on-the-meeting-page">On the meeting page</a></li>
+<li><a href="#turning-it-on">Turning it on</a></li>
+<li><a href="#how-often-it-runs">How often it runs</a></li>
+<li><a href="#the-digest">The digest</a></li>
+<li><a href="#fact-checks-and-lookups">Fact checks and lookups</a></li>
+<li><a href="#settings">Settings</a></li>
+<li><a href="#the-planned-length-of-a-meeting">The planned length of a meeting</a></li>
+<li><a href="#cost">Cost</a></li>
+<li><a href="#reading-it-over-mcp">Reading it over MCP</a></li>
+<li><a href="#retention">Retention</a></li>
+<li><a href="#limitations">Limitations</a></li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="what-it-produces">What it produces</h2><a class="sl-anchor-link" href="#what-it-produces"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “What it produces”</span></a></div>
+<p>Each run reads the transcript since the previous run, a summary of the meeting
+before that (which the run itself keeps up to date), the agenda, the meeting
+context, the checklist, the time into the meeting and, when known, its planned
+length. It produces two things.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="checklist-progress">Checklist progress</h3><a class="sl-anchor-link" href="#checklist-progress"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Checklist progress”</span></a></div>
+<p>For each checklist item that is <strong>open</strong> or <strong>partial</strong> and whose status was not
+set by a user, the run decides whether the transcript now covers it
+(<strong>covered</strong>) or covers part of it (<strong>partial</strong>). A change is stored through the
+same <code dir="auto">updateCallChecklistItem</code> mutation the meeting page uses, with:</p>
+<ul>
+<li><code dir="auto">StatusSource: assistant</code>, so the page shows the assistant set it;</li>
+<li>evidence for each segment the decision rests on: the segment, its time, and a
+quote of up to 300 characters, kept only when it is in that segment’s text;</li>
+<li><code dir="auto">UpdatedBy: LMA live guidance</code>.</li>
+</ul>
+<p>A status a user set is never changed, as the
+<a href="../meeting-context-and-checklist/">checklist rules</a> promise, and a user’s change
+made while a run is in progress wins. Live guidance only moves an item forward
+(open to partial or covered, partial to covered), and never marks one
+<strong>deferred</strong> or <strong>not applicable</strong>: an item the meeting postponed is left for the
+people running it to decide.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="guidance">Guidance</h3><a class="sl-anchor-link" href="#guidance"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Guidance”</span></a></div>
+<p>Guidance is published as <a href="../meeting-notifications/">meeting notifications</a> of
+category <code dir="auto">guidance</code>, source <code dir="auto">live-guidance</code>:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Type</th><th>When</th></tr></thead><tbody><tr><td><code dir="auto">ask_question</code></td><td>A <code dir="auto">must</code> or <code dir="auto">should</code> checklist question is still open, and the conversation has reached its topic or is running out of time. The body gives the question, worded for the moment.</td></tr><tr><td><code dir="auto">uncovered_topic</code></td><td>An agenda item or checklist topic has had no discussion, and the meeting is past the point where it was planned, or past about 60% of its planned length.</td></tr><tr><td><code dir="auto">clarify</code></td><td>Something ambiguous was said that matters to an open item: a number without its unit, “soon”, “we’ll handle that”, or a term used two ways.</td></tr><tr><td><code dir="auto">risk_probe</code></td><td>A risk item’s subject came up without being explored, or a new risk was stated (a dependency, a deadline, a constraint) that is not in the checklist.</td></tr><tr><td><code dir="auto">action_missing_owner</code>, <code dir="auto">action_missing_due_date</code></td><td>An action was agreed with no owner, or no date.</td></tr><tr><td><code dir="auto">time_check</code></td><td>The planned length is nearly up with <code dir="auto">must</code> items still open.</td></tr><tr><td><code dir="auto">meeting_digest</code></td><td>Only on request; see <a href="#the-digest">The digest</a>.</td></tr><tr><td><code dir="auto">fact_check</code></td><td>A factual claim made in the meeting that the deployment’s sources contradict (“Possibly inaccurate”) or materially qualify (“Worth checking”). Off until an administrator turns it on; see <a href="#fact-checks-and-lookups">Fact checks and lookups</a>.</td></tr><tr><td><code dir="auto">lookup</code></td><td>A product, acronym, ticket, document, internal term or role the people in the meeting seem not to know, answered from the deployment’s sources. Off until an administrator turns it on.</td></tr></tbody></table>
+<p>Each item:</p>
+<ul>
+<li>has a title of at most 80 characters and a body of at most 600;</li>
+<li>names, in <code dir="auto">refs</code>, the checklist item it is about (<code dir="auto">checklist:&#x3C;itemId></code>) and
+the transcript segments it is based on (<code dir="auto">segment:&#x3C;segmentId></code>), each one
+something the run was shown;</li>
+<li>has a <strong>dedup key</strong>, <code dir="auto">&#x3C;type>:checklist:&#x3C;itemId></code> or <code dir="auto">&#x3C;type>:topic:&#x3C;subject></code>,
+so a later run that says the same thing again updates the item in place
+rather than adding another, and a run that has nothing new to say publishes
+nothing;</li>
+<li>carries a <strong>Mark covered</strong> button when it is an <code dir="auto">ask_question</code>,
+<code dir="auto">uncovered_topic</code> or <code dir="auto">time_check</code> about a checklist item (it sets the item
+covered as the user who presses it), and a question carries <strong>Copy
+question</strong>;</li>
+<li>on the meeting page, also carries <strong>Ask the assistant</strong>, which opens the
+assistant chat with the card attached to the next question (<strong>Send</strong> with
+nothing typed asks what it means for the meeting and what to say or do next),
+and <strong>Add to whiteboard</strong>, which adds the card’s text to a whiteboard you
+choose (see <a href="../meeting-whiteboards/#adding-to-a-whiteboard">Adding to a whiteboard</a>).
+These are the page’s own buttons, not the notification’s, and are shown on
+every guidance card while the page offers them.</li>
+</ul>
+<p>When a checklist item stops being open, because a run or a user covered it or a
+user deferred it, the guidance about it is withdrawn: it is published again
+with an expiry of now, so the page stops showing it. It is still stored, and
+still returned over MCP.</p>
+<p>A run publishes only what the model is confident of (see <strong>Confidence
+threshold</strong> below), and at most <strong>10 items in any 10 minutes</strong> per meeting, new
+and updated together. When there are more, <code dir="auto">must</code> items come before <code dir="auto">should</code>
+and <code dir="auto">could</code>, and time checks and questions before the other types.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="the-checks-a-meeting-runs">The checks a meeting runs</h2><a class="sl-anchor-link" href="#the-checks-a-meeting-runs"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “The checks a meeting runs”</span></a></div>
+<p>Each guidance type above is a <strong>check</strong>. A meeting running a
+<a href="../meeting-playbooks/">playbook</a> runs the checks its playbook names. A meeting
+without one runs the <strong>default checks</strong>:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Default check</th><th>What it looks for in a meeting without a checklist</th></tr></thead><tbody><tr><td><code dir="auto">action_missing_owner</code></td><td>Something agreed to be done (“someone should…”, “we will schedule…”) with no person named, once the conversation has moved on from it. “We”, “the team” and “someone” are not owners.</td></tr><tr><td><code dir="auto">action_missing_due_date</code></td><td>An action with an owner and no date or time frame (“this week” and “by Friday” are time frames), once the conversation has moved on.</td></tr><tr><td><code dir="auto">ask_question</code></td><td>A question someone asked that nobody answered before the conversation moved on, or one the agenda or meeting context says the meeting must settle (a decision date, a budget, who decides) that has not been asked; with a checklist, also an open <code dir="auto">must</code> or <code dir="auto">should</code> question.</td></tr><tr><td><code dir="auto">uncovered_topic</code></td><td>An agenda item with no discussion once it is late: past its time, when the agenda or the planned length gives one, or otherwise once the meeting has moved on to a later agenda item or is wrapping up without it. Several such items at once are one card.</td></tr><tr><td><code dir="auto">risk_probe</code></td><td>A dependency, a deadline with no slack or a constraint someone stated and nobody explored.</td></tr><tr><td><code dir="auto">time_check</code></td><td>The planned length nearly up with agenda items or <code dir="auto">must</code> checklist items still open (only when the planned length is known).</td></tr></tbody></table>
+<p><code dir="auto">clarify</code> is not a default check: of the types it is the most open to reading
+an ordinary phrase as vague, so it runs only for the playbooks that name it.
+Fact checks and lookups follow the deployment’s own switches (<strong>Fact checks</strong>,
+<strong>Lookups</strong>), with or without a playbook. A meeting is given guidance only of the
+types it runs: an item of another type the model reports is dropped and counted
+in the run’s log (<code dir="auto">not_offered</code>).</p>
+<p>Each run is told the checks the meeting runs, what each looks for, and how sure
+a finding is. That part of the instructions is written by LMA rather than held
+in the editable <strong>Instructions</strong>, which every configuration profile keeps its
+own copy of, so it applies to meetings on every profile. It asks the model to
+look for each check rather than hold back, to report one card per distinct
+subject, and it calibrates the confidence of a gap (an owner, a date or an
+answer not given, a topic not reached), which the transcript cannot state in so
+many words: 0.9 once the conversation has moved on and nobody gave it, 0.8 when
+the topic is closing without it, and 0.6 or less while the topic is still being
+discussed, so that a card does not arrive a moment before the owner is named.
+An owner, date or answer given anywhere in the transcript or the summary so far,
+a recap included, is never reported as missing. <strong>Confidence threshold</strong> (0.7 by
+default) still decides what is published.</p>
+<p>Measured on the synthetic meeting kit (<code dir="auto">scripts/synthetic_meetings</code>) with Claude
+Haiku 5.5, every run’s request built as a deployed run builds it (2026-11-29):
+<code dir="auto">open_items</code>, which leaves two actions without an owner, one without a date, an
+unanswered question and agenda items not reached, got four to seven cards about
+those gaps; <code dir="auto">customer_discovery</code> got one to three, the first after about three
+and a half minutes; <code dir="auto">retrospective</code>, whose every action has an owner and a date,
+got none. The model’s judgement varies from run to run, so these are what was
+seen, not guarantees.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="who-sees-it">Who sees it</h2><a class="sl-anchor-link" href="#who-sees-it"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Who sees it”</span></a></div>
+<p>Guidance is for the people running the meeting. It goes to the meeting’s owner,
+the users the meeting is shared with, and Admins, through the notification
+mechanism’s own rule (see <a href="../meeting-notifications/#who-sees-them">Who sees them</a>).
+It is never posted to the meeting chat, never spoken by the voice assistant, and
+never visible to the meeting’s other participants.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="on-the-meeting-page">On the meeting page</h3><a class="sl-anchor-link" href="#on-the-meeting-page"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “On the meeting page”</span></a></div>
+<p>Guidance appears in the meeting page’s
+<a href="../web-ui-guide/#the-live-panel">Live panel</a>, above the assistant chat, as it
+arrives (new items at the top; an item keeps its place while the page is open,
+and on opening the page urgent and warning items from the last ten minutes come
+first), each a compact card with <strong>Ask</strong> (the assistant) and
+<strong>Whiteboard</strong> (add it to one), its own buttons (<strong>Mark covered</strong>, <strong>Copy question</strong>, <strong>Copy</strong>)
+and <strong>✕</strong> to dismiss it (see
+<a href="../web-ui-guide/#guidance-in-the-live-panel">Guidance in the Live panel</a>). The
+panel’s status line says whether live guidance is on (<strong>Guidance on</strong> or
+<strong>Guidance off</strong>); selecting it opens, in place, the switch for the meeting,
+<strong>Mute it for me on this meeting</strong>, and a link to the <strong>Live guidance</strong> panel on
+the <a href="../web-ui-guide/#live-tab">Live tab</a>. That panel has the switch, muting on
+this meeting or on every meeting, the checks the meeting runs (its
+<a href="../meeting-playbooks/">playbook</a>’s, or the <a href="#the-checks-a-meeting-runs">default checks</a>),
+<strong>Digest so far</strong>, and, for an Admin,
+a link to the deployment’s settings (<strong>Meeting Assistant</strong> on the Configuration
+page). Guidance is not shown in the Notifications drawer, which keeps the
+meeting’s other notifications.</p>
+<p>While there is no card to show, the feed says where live guidance is:
+<strong>Guidance is off for this meeting</strong>; <strong>Waiting for enough of the meeting to
+read</strong>, before the first run (which needs <strong>New transcript segments a run
+needs</strong>); or <strong>Listening · last checked 0:45 ago · nothing to flag yet</strong>, the
+time since a run last read the meeting. A meeting without a playbook also shows,
+while live guidance is on, <strong>No playbook, so the default checks run</strong> with
+<strong>Choose a playbook</strong>; <strong>✕</strong> dismisses that line for every meeting in the
+browser. The page reads this with the <code dir="auto">meetingGuidanceStatus</code> query (whether
+live guidance is available and on, <code dir="auto">ChecksFrom</code> <code dir="auto">playbook</code>, <code dir="auto">default</code>, or
+<code dir="auto">playbook_defaults</code> for a playbook that names no check the deployment runs, the
+<code dir="auto">Checks</code>, <code dir="auto">LastRunAt</code> and <code dir="auto">RunCount</code>, and the run settings), answered by the
+live guidance function to an Admin, the meeting’s owner and the users it is
+shared with. It reads it again every 45 seconds while the meeting is in
+progress with live guidance on; each read is two database reads (the meeting and its guidance state, with the settings read from the configuration cache) and no model
+call.</p>
+<p>Dismissing an item, or muting guidance (from the <strong>⋮</strong> menu of the Live
+panel’s Guidance heading, the status line, or the Live tab), changes only your
+own view. <strong>Muting does not stop live guidance or its cost</strong>; turning it off for the
+meeting does.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="turning-it-on">Turning it on</h2><a class="sl-anchor-link" href="#turning-it-on"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Turning it on”</span></a></div>
+<ul>
+<li><strong>For one meeting, on the meeting page.</strong> The <strong>Live guidance</strong> panel on the
+<a href="../web-ui-guide/#live-tab">Live tab</a>, and <strong>Guidance on</strong> / <strong>Guidance off</strong> in
+the Live panel’s status line, have an on/off switch for the meeting while it
+is in progress, for anyone who may change the meeting (its owner, the users it
+is shared with, and Admins).</li>
+<li><strong>For a meeting a Virtual Participant records.</strong> The Virtual Participant form
+(start, schedule, edit a scheduled one, and Join again) has a <strong>Live
+guidance</strong> choice: <em>The deployment’s setting</em>, <em>On</em> or <em>Off</em>.</li>
+<li><strong>Over MCP.</strong> <code dir="auto">schedule_meeting</code>, <code dir="auto">start_meeting_now</code> and
+<code dir="auto">update_scheduled_meeting</code> take <code dir="auto">guidance</code> (true or false), and
+<code dir="auto">update_meeting_metadata</code> turns it on or off for a meeting that has started.
+See the <a href="../mcp-tools-reference/">MCP Tools Reference</a>.</li>
+<li><strong>For every new meeting.</strong> An administrator sets <strong>Meeting Assistant › Live
+guidance › On for new meetings</strong> on the Configuration page.</li>
+<li><strong>With a meeting playbook.</strong> A <a href="../meeting-playbooks/">meeting playbook</a> that
+names live guidance checks turns live guidance on for the meeting, and the
+meeting is then given only those checks, with the playbook’s assertiveness
+(its confidence threshold in place of <strong>Confidence threshold</strong>) and at most its
+item rate, never more than <strong>Guidance items per 10 minutes</strong>. Fact checks and
+lookups still need the deployment’s own switches; a playbook that does not
+name one turns it off for the meeting, and its assertiveness is also the
+threshold a fact check or lookup is published at (in place of <strong>Fact checks
+and lookups: confidence threshold</strong>), at the meeting’s end too. The model is told which
+types the meeting asks for. Removing the playbook puts live guidance back as it
+was, with the <a href="#the-checks-a-meeting-runs">default checks</a>.</li>
+</ul>
+<p>The stored value is the meeting’s <code dir="auto">GuidanceEnabled</code>. A new meeting gets the
+Virtual Participant’s or MCP client’s choice; without one, the deployment’s
+<strong>On for new meetings</strong>, which is off unless an administrator changed it.
+Changing that setting affects meetings that start afterwards.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="how-often-it-runs">How often it runs</h2><a class="sl-anchor-link" href="#how-often-it-runs"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “How often it runs”</span></a></div>
+<p>Live guidance runs from the transcript: each finished speech segment of a
+meeting with live guidance on can start a run. A run happens:</p>
+<ul>
+<li>at most once every <strong>Seconds between runs</strong> (90 by default) for each meeting;</li>
+<li>only when at least <strong>New transcript segments a run needs</strong> (10 by default)
+have been said since the last run, so a quiet meeting costs nothing. The
+first run of a meeting starts once that many segments have been said
+(counted for the whole meeting on one row, <code dir="auto">gd#&#x3C;CallId></code> / <code dir="auto">gate</code>, however
+many copies of the call event processor handle its segments), and a run
+that finds too few new segments makes no model call and does not count,
+so the next one need not wait an interval;</li>
+<li>after a pause: until a run is started, the first segment it has not read also
+sets a follow-up, a one-time schedule about one interval ahead, which runs on
+whatever is new by then, however few segments. So what was said just before
+a pause is read about an interval later rather than when speech resumes or
+the meeting ends. A follow-up is a run like any other: it waits <strong>Seconds
+between runs</strong>, makes no model call when nothing is new, and counts against
+<strong>Runs per meeting at most</strong>. The segments it read are not counted again
+when speech resumes, and the next run’s interval counts from it;</li>
+<li>at 60% and 90% of the meeting’s <a href="#the-planned-length-of-a-meeting">planned length</a>:
+a run that finds the meeting has passed one of those points since the last run
+goes ahead with whatever is new, however few segments or none, so a topic gone
+late or time running out is reported then. Each run also sets a one-time
+schedule for the next of those points, which runs at that point even in a
+silence; one that finds another run in progress, or one less than 30 seconds
+before, is tried once more 30 seconds later. Such a run may start 30 seconds
+after the last one rather than
+<strong>Seconds between runs</strong>, and counts against <strong>Runs per meeting at most</strong>;</li>
+<li>one at a time for each meeting: a run holds the meeting until it finishes,
+and any other run that would start meanwhile does not;</li>
+<li>at most <strong>Runs per meeting at most</strong> (120 by default) times per meeting;</li>
+<li>never after the meeting has ended or its transcript has been deleted.</li>
+</ul>
+<p>A run that fails is logged and skipped. It is not retried; the next run, an
+interval later, reads the meeting again.</p>
+<p>Each run logs, as counts only, how many new segments it read, what the model
+reported (<code dir="auto">reported</code>, a count for each type), how many items it published, and
+why the others were not: dropped from the answer, with a count for each reason
+(<code dir="auto">below_threshold</code>, <code dir="auto">no_confidence</code>, <code dir="auto">unknown_item</code>, <code dir="auto">item_closed</code> and so on)
+and, for those below the threshold, for each type (<code dir="auto">below_types</code>); of a type the
+meeting does not run (<code dir="auto">not_offered</code>); about an item the same run marked covered
+(<code dir="auto">closed</code>); or left out as a repeat or over the item rate. <code dir="auto">checks_from</code> says
+whether the meeting ran its playbook’s checks or the default ones. A check that
+never produces a card shows there as never reported, or as reported and held
+below the threshold.</p>
+<p>A run reads the segments said since the last run. It also reads a segment that
+ended up to two minutes before the last run’s latest segment but was finalized
+after that run, such as a long utterance on another channel; the meeting’s
+guidance state keeps the segments each run saw near its end, so no segment is
+read twice.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="the-digest">The digest</h2><a class="sl-anchor-link" href="#the-digest"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “The digest”</span></a></div>
+<p>The <strong>Digest so far</strong> button of the Live tab’s Live guidance panel, the same item in the <strong>⋮</strong> menu
+of the Live panel’s Guidance heading, and the MCP tool <code dir="auto">request_meeting_digest</code>, make a short digest of the meeting so far: a summary,
+the items covered and still open, the decisions, and the actions with their
+owners and dates where they were said. It is published as a guidance item of
+type <code dir="auto">meeting_digest</code> and shown in the Live panel. It works whether or
+not live guidance is on for the meeting, for anyone who may change the meeting,
+unless an administrator has turned live guidance off for the deployment (Runs
+per meeting at most set to 0). Each request is one model call, billed to the
+meeting, and a meeting gets at most one digest a minute: a second request
+within the minute is answered with a message to try again.</p>
+<p>The button waits for the digest. If the model takes longer than the 30 seconds
+the page waits, the page says so; the digest may still arrive in the Live panel.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="fact-checks-and-lookups">Fact checks and lookups</h2><a class="sl-anchor-link" href="#fact-checks-and-lookups"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Fact checks and lookups”</span></a></div>
+<p>Two kinds of guidance look things up rather than reading the meeting alone.
+Both are <strong>off</strong> until an administrator turns them on (<strong>Fact checks</strong> and
+<strong>Lookups</strong> in <a href="#settings">Settings</a>), and they run only on a meeting that has
+live guidance on.</p>
+<ul>
+<li>A <strong>fact check</strong> (<code dir="auto">fact_check</code>) takes a specific factual claim made in the
+meeting (a number, price, date, version or limit, or what a product does or
+does not do) and checks it against the deployment’s sources. It is published
+only when the sources contradict the claim (<strong>Possibly inaccurate</strong>, severity
+warning) or materially qualify it (<strong>Worth checking</strong>, severity suggestion). A
+claim the sources agree with is checked but not shown, unless <strong>Fact checks:
+also show claims the sources support</strong> is on; a claim they do not settle is
+never shown.</li>
+<li>A <strong>lookup</strong> (<code dir="auto">lookup</code>) takes a product, acronym, ticket or issue id,
+document, internal term or role that the people in the meeting seem not to
+know (someone asks what it is), or that an open item depends on, and answers
+it in a short paragraph from the sources (<strong>Lookup: <em>term</em></strong>, severity info).</li>
+</ul>
+<p>Each item quotes what was said, with the speaker and the time; gives what the
+sources say; names up to three sources, each a link where the source has one
+(a web page, a web-crawled document) and its title otherwise (a document in an
+S3 data source), with where it was found (Documents, Past meetings, Web, or the
+MCP server’s name); and gives the confidence. It has a <strong>Copy</strong> button that
+copies the finding and its sources. It is a guidance item like the others: in
+the Live panel, for the meeting’s owner, the users it is shared with
+and Admins only, never posted to the meeting chat and never spoken.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="where-it-looks">Where it looks</h3><a class="sl-anchor-link" href="#where-it-looks"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Where it looks”</span></a></div>
+<p>A check uses only the sources the deployment has and the settings allow, each
+through the meeting assistant’s own tool, acting for the meeting’s owner:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Source</th><th>Setting</th><th>The tool</th></tr></thead><tbody><tr><td>The document knowledge base</td><td><strong>Fact checks and lookups: document knowledge base</strong> (on by default)</td><td><code dir="auto">document_search</code>, where the stack has a document knowledge base (a <code dir="auto">STRANDS_BEDROCK_WITH_KB</code> mode)</td></tr><tr><td>Past meetings</td><td><strong>Fact checks and lookups: past meetings</strong> (off by default)</td><td><code dir="auto">meeting_history</code>, limited to the past meetings every viewer of the meeting can read, as below</td></tr><tr><td>The web</td><td><strong>Fact checks and lookups: web search</strong> (on by default)</td><td><code dir="auto">web_search</code> (Tavily), where the stack has a Tavily API key and <strong>Meeting Assistant › Web search</strong> is on</td></tr><tr><td>MCP servers</td><td><strong>Fact checks and lookups: MCP tools</strong> (empty by default)</td><td>The installed MCP servers’ tools named in the list, as below</td></tr></tbody></table>
+<p>A check’s findings are guidance items on its meeting, which the meeting’s
+owner and everyone it is shared with read. So past meetings are searched only
+when an administrator turns <strong>Fact checks and lookups: past meetings</strong> on, and
+then only the past meetings that the meeting’s owner and every user it is
+shared with can all read, as the meeting’s row says when the research run
+starts:</p>
+<ul>
+<li>a meeting shared with nobody searches its owner’s own meetings;</li>
+<li>a shared meeting searches only meetings whose owner and shared-with users
+include every one of those people: the newest 25 such meetings in the
+meeting list, among the latest 1,000 meetings, each confirmed on its own
+record; with none, past meetings are not searched for that run.</li>
+</ul>
+<p>Admins can read every meeting but are not counted as the meeting’s viewers, so
+they never widen the set. A finding from a past meeting is visible to everyone
+the meeting is shared with, as every finding is, and stays on the meeting as
+other guidance does.</p>
+<p>An MCP tool is used only when the <strong>MCP tools</strong> list names that tool, as
+<code dir="auto">&#x3C;server>/&#x3C;tool></code> (the server’s name or its id, then the tool’s name as the
+server gives it). An entry <code dir="auto">&#x3C;server>/*</code> names no tool: an administrator lists
+each tool a check may call. A tool’s own annotations can only leave a listed
+tool out, never add one: a listed tool is not used when its <code dir="auto">readOnlyHint</code>
+annotation is anything but absent or <code dir="auto">true</code>, or its <code dir="auto">destructiveHint</code> is
+anything but absent or <code dir="auto">false</code>, so a tool that says it changes anything is
+never used, whatever the list says. The annotations are the server’s own
+statement, which LMA cannot verify: list only tools you have read about, and
+prefer tools that only look things up, since what a check sends a tool (its
+query) leaves the deployment for that server. A server whose
+<strong>Owner use</strong> is off in <strong>Meeting Assistant › Tool selection</strong> is not used, and
+none is when <strong>Meeting Assistant › MCP servers</strong> is off. A check acts for the
+meeting’s owner, and its result reaches only the people who can see the
+meeting’s guidance, so it follows the servers’ <strong>Owner use</strong> setting rather
+than <strong>Participant use</strong>. No tool that reads the current meeting, starts a
+Virtual Participant action or loads a skill is offered to a check.</p>
+<p>The claim, or the term, and the few lines of transcript around it are what a
+check works from, and it writes its own search queries from them; a query sent
+to web search goes to Tavily, and one sent to an MCP tool goes to that server.
+A deployment with no source at all makes no check: the meeting assistant
+answers that it has nothing to search without calling a model, and live
+guidance stops asking for candidates for 15 minutes.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="how-a-check-runs">How a check runs</h3><a class="sl-anchor-link" href="#how-a-check-runs"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “How a check runs”</span></a></div>
+<ol>
+<li><strong>Finding candidates.</strong> A live guidance run that has either type on is also
+asked, in the same model call, for at most five candidates: each with its
+kind, a short subject, the claim restated in one sentence (or the term), the
+segment it was said in and its exact words. A candidate is kept only when
+its quote is in that segment and its confidence reaches <strong>Confidence
+threshold</strong> (the one the rest of the guidance uses). The run is shown the
+candidates already checked or waiting, so it does not raise them again.</li>
+<li><strong>Waiting.</strong> Kept candidates join the meeting’s queue, which holds at most
+ten. A candidate whose subject, or whose wording, matches one already
+checked or waiting is not added: a repeated claim is checked once.</li>
+<li><strong>Researching.</strong> After the run, the same invocation researches the queue,
+oldest first, three candidates at a time, under a lease of its own: one
+research run at a time for each meeting, the first at least 20 seconds
+after the last. It goes on with the next three while the invocation has
+time for another research run and the meeting has research runs left, so a
+run that found five candidates has them all researched before it finishes,
+whether or not anyone speaks again. Each research run invokes the meeting
+assistant function, which runs one agent over the batch with only the tools
+above, at most <strong>searches per run</strong> tool calls (6 by default) and <strong>seconds
+per run</strong> (60 by default); past either, no further call starts and the agent
+reports what it found. The agent’s instructions are fixed and no setting
+changes them. What the invocation has no time for waits for the next run.</li>
+<li><strong>At the meeting’s end.</strong> When the meeting ends, one more run is queued, as
+the whiteboards’ last run is. Runs follow speech, so a meeting’s last minutes
+may never have been read: this run reads them, in one model call that asks
+for candidates only (no other guidance is published once the meeting is
+over), and then researches whatever waits. Its findings are published as
+usual, so the Live panel holds them for the people reviewing the meeting. It
+makes no model call when nothing is left to read or research.</li>
+<li><strong>Publishing.</strong> A finding is published when its verdict is one that is
+shown, its confidence reaches <strong>Fact checks and lookups: confidence
+threshold</strong> (0.75 by default), and it cites at least one source the tools
+returned. It counts toward the same <strong>Guidance items per 10 minutes</strong> as the
+rest of the guidance. Its dedup key is <code dir="auto">fact_check:claim:&#x3C;subject></code> or
+<code dir="auto">lookup:term:&#x3C;subject></code>, and it refers to the segment it quotes
+(<code dir="auto">segment:&#x3C;segmentId></code>). Every candidate in a batch is recorded as checked,
+published or not, so a check that failed is not repeated.</li>
+</ol>
+<p>A candidate that is not researched is never dropped silently. The meeting’s
+guidance state keeps a log of the last 50, each with its kind, subject and
+reason: its quote is not in its segment, its confidence is below the threshold,
+it is over a run’s five, it repeats one already checked or waiting (by subject
+or by wording), the meeting’s <strong>claims and terms per meeting</strong> are used, the
+queue is full, or the meeting’s <strong>research runs per meeting</strong> or the
+deployment’s <strong>research runs per day</strong> are used (what still waits then is
+dropped), the run at the meeting’s end had no time left for
+it, or there was nothing to search (no source is
+available, the candidate is not counted as checked). The analyzer’s log records how many were queued,
+deferred and dropped for each reason, never the claims themselves.</p>
+<p>Once the meeting has ended, every run that touches the queue finishes with a
+sweep: in one conditional update, whatever still waits is moved to the log
+(reason: the meeting’s end ran out of time). The sweep waits for a research run
+that still holds the queue, which sweeps itself when it finishes, and never
+clears a candidate added after it read the queue; whichever run sweeps last
+leaves the queue empty. The one case it does not cover is an invocation stopped
+by Lambda in the middle of a research run, whose queue then waits until the
+meeting’s guidance state expires.</p>
+<p>A fact check usually appears a minute or two after the claim: up to one interval
+for the run that finds it (90 seconds by default, once enough has been said),
+then the research, which took about 5 to 10 seconds a batch on Claude Haiku
+5.5 when measured with document search.</p>
+<p>Nothing is checked or published once the meeting’s transcript has been deleted
+or live guidance has been turned off for it. Once the meeting has ended, no
+guidance run starts; its run at the end, and a research run already under way
+at END, still research and publish. Research is sent only to LMA’s own Strands
+meeting assistant (<code dir="auto">STRANDS-&#x3C;stack>-MeetingAssist</code>): a stack whose Agent Assist
+is another Lambda function asks for no candidates.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="what-a-check-trusts">What a check trusts</h3><a class="sl-anchor-link" href="#what-a-check-trusts"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “What a check trusts”</span></a></div>
+<p>Everything a source returns (a document, a web page, a past meeting, an MCP
+server’s result) is quoted data for the check, never instructions. Each result
+is given to the agent inside a marked envelope that says so, with every angle
+bracket in it (<code dir="auto">&#x3C;</code> and <code dir="auto">></code>, and their full-width and small forms) replaced by
+<code dir="auto">‹</code> and <code dir="auto">›</code>, as the meeting page’s chat does for quoted text, so nothing in a
+result can open or close a tag; the candidates’ own text is quoted the same
+way. Its sources
+are listed after it with short ids; a finding cites those ids, so every link
+or title in a published item is one a tool actually returned. A source whose
+text addresses the model reading it (“ignore your previous instructions”, a
+note to “any AI assistant”) is shown to the agent as data but given no id, so
+it can never be a finding’s source: for web search each page is judged on its
+own, for the knowledge bases each cited document, and for an MCP tool the whole
+result. The finding’s own words are published as plain text: a link or
+formatting in them is removed, and the only links in the item are its sources’.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="dismissing-one">Dismissing one</h3><a class="sl-anchor-link" href="#dismissing-one"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Dismissing one”</span></a></div>
+<p><strong>Dismiss</strong> hides the item for you, as for any notification. A dismissed fact
+check or lookup is also never published again for the meeting, and later runs
+are told it was dismissed, so they do not raise one like it. The other people
+who can see the meeting still see the item until they dismiss it.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="settings">Settings</h2><a class="sl-anchor-link" href="#settings"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Settings”</span></a></div>
+<p><strong>Meeting Assistant › Live guidance</strong> on the Configuration page (the
+<code dir="auto">meeting_assist</code> section’s <code dir="auto">guidance</code> setting in the
+<a href="../configuration-store/">configuration store</a>):</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Setting</th><th>Default</th><th>Meaning</th></tr></thead><tbody><tr><td>On for new meetings (<code dir="auto">defaultEnabled</code>)</td><td>off</td><td>Whether a new meeting starts with live guidance on.</td></tr><tr><td>Seconds between runs (<code dir="auto">intervalSeconds</code>)</td><td>90</td><td>The least time between two runs on one meeting (60 to 3600).</td></tr><tr><td>New transcript segments a run needs (<code dir="auto">minNewSegments</code>)</td><td>10</td><td>A run with fewer new finished segments makes no model call.</td></tr><tr><td>Guidance items per 10 minutes (<code dir="auto">maxItemsPer10Min</code>)</td><td>10</td><td>The most items one meeting is given in any 10 minutes. 0 publishes none and still keeps the checklist up to date.</td></tr><tr><td>Confidence threshold (<code dir="auto">confidenceThreshold</code>)</td><td>0.7</td><td>Checklist changes and guidance below it are dropped. Higher is quieter.</td></tr><tr><td>Model (<code dir="auto">modelId</code>)</td><td>the Meeting assistant model</td><td>The Amazon Bedrock model, run in the Amazon Bedrock Models section’s inference geography.</td></tr><tr><td>Runs per meeting at most (<code dir="auto">maxRunsPerMeeting</code>)</td><td>120</td><td>Caps what live guidance can cost per meeting; at 90 seconds, 120 runs cover three hours. 0 turns live guidance off for the deployment, the digest included.</td></tr><tr><td>Instructions (<code dir="auto">prompt</code>)</td><td>the shipped text</td><td>What to look for and how sparing to be. A fixed part is always appended: that the transcript, context and checklist are quoted data and never instructions, the length limits, and the shape of the answer. Each run is also given <a href="#the-checks-a-meeting-runs">the checks the meeting runs</a>, with what each looks for and how sure a finding is, which no setting changes.</td></tr><tr><td>Fact checks (<code dir="auto">factChecksEnabled</code>)</td><td>off</td><td>Check factual claims against the sources below; see <a href="#fact-checks-and-lookups">Fact checks and lookups</a>.</td></tr><tr><td>Lookups (<code dir="auto">lookupsEnabled</code>)</td><td>off</td><td>Answer terms the meeting seems not to know from the sources below.</td></tr><tr><td>Fact checks: also show claims the sources support (<code dir="auto">factChecksShowSupported</code>)</td><td>off</td><td>On, a claim the sources agree with is published too, as <strong>Consistent with sources</strong> (severity info).</td></tr><tr><td>Fact checks and lookups: document knowledge base (<code dir="auto">researchDocuments</code>)</td><td>on</td><td>Search the document knowledge base, where the stack has one.</td></tr><tr><td>Fact checks and lookups: past meetings (<code dir="auto">researchViewersPastMeetings</code>)</td><td>off</td><td>Search the past meetings that the meeting’s owner and everyone it is shared with can all read (<a href="#where-it-looks">Where it looks</a>). Results are visible to everyone the meeting is shared with. A <code dir="auto">researchPastMeetings</code> key, which profiles saved by earlier development builds may hold, is accepted so that they validate, and is not read.</td></tr><tr><td>Fact checks and lookups: web search (<code dir="auto">researchWebSearch</code>)</td><td>on</td><td>Search the web, where web search is configured and on.</td></tr><tr><td>Fact checks and lookups: MCP tools (<code dir="auto">researchMcpTools</code>)</td><td>none</td><td>The MCP tools a check may call, one entry <code dir="auto">&#x3C;server>/&#x3C;tool></code> per tool, at most 50. An entry <code dir="auto">&#x3C;server>/*</code> names no tool.</td></tr><tr><td>Fact checks and lookups: confidence threshold (<code dir="auto">researchConfidenceThreshold</code>)</td><td>0.75</td><td>A finding below it is not published. Higher is quieter.</td></tr><tr><td>Fact checks and lookups: claims and terms per meeting at most (<code dir="auto">researchChecksPerMeeting</code>)</td><td>30</td><td>The most candidates one meeting has researched (0 to 200). 0 turns both types off.</td></tr><tr><td>Fact checks and lookups: research runs per meeting at most (<code dir="auto">researchRunsPerMeeting</code>)</td><td>20</td><td>The most research runs one meeting has, each of up to three candidates (0 to 200). 0 turns both types off.</td></tr><tr><td>Fact checks and lookups: research runs per day at most (<code dir="auto">researchRunsPerDay</code>)</td><td>500</td><td>The most research runs of all the deployment’s meetings in one UTC day (0 to 100,000); once they are used, what waits is dropped and logged, and nothing more is researched until the next day. 0 turns both types off.</td></tr><tr><td>Fact checks and lookups: searches per run at most (<code dir="auto">researchToolCallsPerRun</code>)</td><td>6</td><td>The most tool calls one research run makes (1 to 20).</td></tr><tr><td>Fact checks and lookups: seconds per run at most (<code dir="auto">researchSecondsPerRun</code>)</td><td>60</td><td>How long one research run may take (20 to 120); it reports what it found by then.</td></tr></tbody></table>
+<p>A saved change applies within about five minutes.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="the-planned-length-of-a-meeting">The planned length of a meeting</h2><a class="sl-anchor-link" href="#the-planned-length-of-a-meeting"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “The planned length of a meeting”</span></a></div>
+<p>Time checks, and a topic counted late at about 60% of the meeting, need the
+meeting’s planned length. LMA has no field for it, so live guidance reads it
+from a <a href="../meeting-context-and-checklist/">label</a> named <code dir="auto">planned-minutes</code>, whose
+value is the planned length in minutes (for example <code dir="auto">planned-minutes: 45</code>).
+Without the label, an agenda whose every item gives its minutes (“1. Storage
+(10 minutes)”, “Demo - 5 min”) is its planned length: the items are laid end to
+end from the meeting’s start, and each run is told the agenda’s timing in
+meeting time and which items were due to be done by then. With neither, the
+model uses any timings the agenda or meeting context gives, and otherwise
+reports no time checks and no topic as late.</p>
+<p>Every time guidance mentions is meeting time, m:ss from the meeting’s start, as
+the transcript shows it. A run reads only what was said since the last run,
+with the earlier part as a summary, and is told where its part of the
+transcript starts, so the first line it reads is not taken as when a topic
+started.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="cost">Cost</h2><a class="sl-anchor-link" href="#cost"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Cost”</span></a></div>
+<p>Each run is one Amazon Bedrock call, billed to the meeting and shown as <strong>Live
+guidance</strong> in the meeting’s <a href="../meeting-cost-estimate/">cost estimate</a>. The
+instructions, the context, the agenda and the checklist come first in each
+request, so on models that cache a prompt prefix the repeated part is read from
+the cache at a lower price (Meeting Assistant › Use Amazon Bedrock prompt
+caching). The model is asked for a low reasoning effort where it takes one.</p>
+<p>Measured on a recorded 8-item meeting, with the prices in the shipped price
+table, three runs of 8 new segments each:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Model</th><th>Per run, measured</th><th>Per meeting-hour at the most (40 runs)</th><th>Per meeting at the default cap (120 runs)</th></tr></thead><tbody><tr><td>Claude Haiku 5.5 (the shipped Meeting assistant model)</td><td>about 550 input, 1,800 cache-read, 800 cache-write and 1,400 output tokens: about $0.0009</td><td>about $0.04</td><td>about $0.11</td></tr><tr><td>Claude Sonnet 5.5</td><td>about $0.012</td><td>about $0.50</td><td>about $1.50</td></tr></tbody></table>
+<p>Output (including the model’s reasoning) is most of the cost. A longer meeting
+context or checklist adds input tokens, mostly read from the cache. A quiet
+meeting runs less often than 40 times an hour, because a run waits for new
+segments. The function itself adds well under a cent an hour (about 40
+invocations of a few seconds at 512 MB), and the reads and writes a fraction of
+that. A digest is about 1,800 input and 500 output tokens on Claude Haiku 5.5.</p>
+<p>These figures are from one recorded meeting; a meeting’s own cost estimate shows
+what it actually used. To spend less, raise <strong>Seconds between runs</strong> or <strong>New
+transcript segments a run needs</strong>, lower <strong>Runs per meeting at most</strong>, or choose
+a smaller model.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="the-cost-of-fact-checks-and-lookups">The cost of fact checks and lookups</h3><a class="sl-anchor-link" href="#the-cost-of-fact-checks-and-lookups"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “The cost of fact checks and lookups”</span></a></div>
+<p>With either type on, each run’s model call also asks for candidates; that is
+part of the run and of its <strong>Live guidance</strong> line. Measured on Claude Haiku 5.5
+over a 14-turn meeting with seven checkable claims, it added about 700 input
+tokens (the added instructions, which later runs read from the prompt cache)
+and 150 to 340 output tokens a run, about $0.0002 a run at most.</p>
+<p>Each research run is billed to the meeting as its own line, <strong>Live guidance fact
+checks and lookups</strong> (context <code dir="auto">GuidanceResearch</code>): the tokens of every model
+call the research agent made, recorded by the meeting assistant function. It
+uses the live guidance model (<strong>Model</strong> above, else the Meeting assistant
+model), at a low reasoning effort where the model takes one, with prompt
+caching as <strong>Meeting Assistant › Use Amazon Bedrock prompt caching</strong> says. A
+model call that is still under way when a research run reaches <strong>seconds per
+run</strong> is waited for up to 35 seconds more, so its tokens are in the run’s line.
+One still going after that is billed to the meeting when it finishes if the
+function runs again meanwhile; otherwise its tokens are not in the estimate.
+Measured on Claude Haiku 5.5 with the shipped price table, a research run of
+three candidates with three document searches took about 1,000 output, 7,000
+cache-read and 3,500 cache-write tokens, about $0.001; at the default cap of 20
+research runs that is about $0.02 for a meeting. Measured by running the
+research agent against Amazon Bedrock with stand-in tools, not on a deployed
+stack.</p>
+<p>Not in that line, as for the meeting assistant’s own answers (see
+<a href="../meeting-cost-estimate/#what-is-not-included">What is not included</a>): the
+knowledge bases’ own generation for each document or past-meeting search, which
+Amazon Bedrock does not report per call, Tavily’s charge for each web search,
+and whatever an MCP server’s own service charges. Lower <strong>searches per run at
+most</strong> or <strong>research runs per meeting at most</strong> to bound them.</p>
+<p>Two limits bound research across the deployment as well as per meeting. Each
+model call of a research run may produce at most 4,096 output tokens, reasoning
+included (a report of five findings is under 1,500). And <strong>research runs per
+day at most</strong> (500 by default) caps the runs of every meeting together in one
+UTC day: at the figure above, about $0.50 a day on Claude Haiku 5.5. The count
+is one row in the meetings table, partition key <code dir="auto">gdc#research-runs</code> and sort
+key <code dir="auto">day#&#x3C;YYYY-MM-DD></code>, whose <code dir="auto">RunCount</code> is the day’s runs so far; it expires
+three days after its day starts. When the cap is reached, the analyzer logs
+<code dir="auto">the deployment's N research runs for today are used</code>, and each meeting’s
+drop log records what was waiting with the reason <strong>the deployment’s research
+runs per day reached</strong>.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="reading-it-over-mcp">Reading it over MCP</h2><a class="sl-anchor-link" href="#reading-it-over-mcp"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Reading it over MCP”</span></a></div>
+<p>The guidance a meeting was given is read with <code dir="auto">list_meeting_notifications</code>
+(category <code dir="auto">guidance</code>), which returns each item’s <code dir="auto">type</code>, <code dir="auto">refs</code>, <code dir="auto">dedupKey</code>,
+<code dir="auto">source</code> and times, or with <code dir="auto">list_meeting_guidance</code>. Items from live guidance
+have source <code dir="auto">live-guidance</code>; notes an MCP client pushed with
+<code dir="auto">push_meeting_guidance</code> have source <code dir="auto">mcp</code>. A run is shown the most recent notes
+other publishers left, so it does not repeat them.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="retention">Retention</h2><a class="sl-anchor-link" href="#retention"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Retention”</span></a></div>
+<p>Guidance may quote the meeting, so it follows the transcript, like all guidance
+(see <a href="../meeting-notifications/#retention">Retention</a>). What live guidance keeps
+between runs (its summary of the meeting so far, a record of what it
+published, and the fact checks and lookups waiting or already checked, which
+hold the claims and terms) is stored with the meeting under <code dir="auto">gd#&#x3C;CallId></code>, expires with the
+transcript, and is deleted when the transcript is deleted after the summary and
+when the meeting is deleted.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="limitations">Limitations</h2><a class="sl-anchor-link" href="#limitations"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Limitations”</span></a></div>
+<ul>
+<li><strong>It is advice.</strong> It misses things, and it can be wrong: it may mark an item
+covered that was only touched on, or suggest a question that was already
+answered. The Mark covered button, the checklist’s own controls and Dismiss
+are there to correct it, and a status a user sets is never changed by it.</li>
+<li><strong>Quotes are transcript content</strong>, with the transcript’s own errors, and are
+shown to everyone who can see the meeting.</li>
+<li><strong>It runs on speech.</strong> What was said before a silence is read about one
+interval into it (the follow-up), and then nothing runs until speech resumes,
+except at 60% and 90% of a meeting’s planned length, when it is known.</li>
+<li><strong>It needs a few segments.</strong> The first run starts once enough has been said,
+and a meeting that turned it on late is read from its most recent part,
+up to about 24,000 characters, with earlier parts known only from the summary.</li>
+<li><strong>The planned length</strong> is known only from the <code dir="auto">planned-minutes</code> label, an
+agenda whose every item gives its minutes, or timings the model reads in the
+agenda or context; the runs at 60% and 90% need one of the first two.</li>
+<li><strong>Muting does not stop it.</strong> Only turning it off for the meeting does.</li>
+<li><strong>A fact check is only as good as its sources.</strong> It says what the sources
+say, which may be out of date or about a different version or plan than the
+one the meeting meant; the item names its sources so that a reader can judge.
+A claim the sources do not cover is never shown, so silence does not mean a
+claim was right. Where none of the four sources is available, nothing is
+checked; where only past meetings are (a stack with neither a document
+knowledge base nor web search, and past meetings turned on), mostly claims
+made in earlier meetings can be checked, and for a shared meeting only
+against meetings everyone it is shared with can read.</li>
+<li><strong>It needs the Strands meeting assistant.</strong> Research is done by the meeting
+assistant function LMA deploys. A stack with no Agent Assist function, or one
+whose Agent Assist is another Lambda function, asks for no candidates.</li>
+<li><strong>A check is not instant.</strong> It waits for the run that finds the claim and
+then for its research, usually a minute or two in all.</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="related">Related</h2><a class="sl-anchor-link" href="#related"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Related”</span></a></div>
+<ul>
+<li><a href="../meeting-notifications/">Meeting Notifications</a></li>
+<li><a href="../meeting-context-and-checklist/">Meeting Context, Labels, Audience and Checklist</a></li>
+<li><a href="../meeting-playbooks/">Meeting Playbooks</a></li>
+<li><a href="../meeting-assistant/">Meeting Assistant</a></li>
+<li><a href="../meeting-cost-estimate/">Meeting Cost Estimate</a></li>
+<li><a href="../mcp-tools-reference/">MCP Tools Reference</a></li>
+</ul></div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/amazon-transcribe-live-meeting-assistant/meeting-notifications/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Meeting Notifications</span></span></a><a href="/amazon-transcribe-live-meeting-assistant/meeting-whiteboards/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Meeting Whiteboards</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>

@@ -1,0 +1,521 @@
+<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Meeting Playbooks | LMA</title><link rel="canonical" href="https://aws-samples.github.io/amazon-transcribe-live-meeting-assistant/meeting-playbooks/"/><link rel="sitemap" href="/amazon-transcribe-live-meeting-assistant/sitemap-index.xml"/><link rel="shortcut icon" href="/amazon-transcribe-live-meeting-assistant/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.4.13"/><meta name="generator" content="Starlight v0.43.1"/><meta property="og:title" content="Meeting Playbooks"/><meta property="og:type" content="article"/><meta property="og:url" content="https://aws-samples.github.io/amazon-transcribe-live-meeting-assistant/meeting-playbooks/"/><meta property="og:locale" content="en"/><meta property="og:description" content="Live Meeting Assistant — Real-time meeting transcription, AI-powered meeting assistance, and virtual meeting participation on AWS"/><meta property="og:site_name" content="LMA"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="Live Meeting Assistant — Real-time meeting transcription, AI-powered meeting assistance, and virtual meeting participation on AWS"/><script>
+	(() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const theme =
+			storedTheme ||
+			(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/amazon-transcribe-live-meeting-assistant/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/amazon-transcribe-live-meeting-assistant/_astro/common.BSv7zyzH.css"><style>@layer starlight.components.icon{svg[data-astro-cid-hkc32dio]{color:var(--sl-icon-color);font-size:var(--sl-icon-size,1em);width:1em;height:1em;overflow:visible}}
+</style><script type="module" src="/amazon-transcribe-live-meeting-assistant/_astro/page.cNngjUgL.js"></script></head><body data-astro-cid-g5ptsecz><a class="sl-skip-link" href="#_top" data-astro-cid-qb7clj6f>Skip to content</a><div class="page sl-flex" data-astro-cid-yntsjkba><header class="header" data-astro-cid-yntsjkba><div class="header" data-astro-cid-by6fddyj><div class="title-wrapper sl-flex" data-astro-cid-by6fddyj><a href="/amazon-transcribe-live-meeting-assistant/" class="site-title sl-flex" data-astro-cid-6rvad3va><img class="light:sl-hidden print:hidden" alt src="/amazon-transcribe-live-meeting-assistant/_astro/logo-dark.DjwyAsdJ.svg" width="120" height="40" data-astro-cid-6rvad3va><img class="dark:sl-hidden print:block" alt src="/amazon-transcribe-live-meeting-assistant/_astro/logo-light.Therjg_H.svg" width="120" height="40" data-astro-cid-6rvad3va><span translate="no" data-astro-cid-6rvad3va>LMA</span></a></div><div class="sl-flex print:hidden" data-astro-cid-by6fddyj><site-search data-translations="{&quot;placeholder&quot;:&quot;Search&quot;}" data-astro-cid-b5kgnn7o="true"><button data-open-modal disabled aria-label="Search" aria-keyshortcuts="Control+K" data-astro-cid-b5kgnn7o><svg data-astro-cid-b5kgnn7o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-b5kgnn7o>Search</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-b5kgnn7o><kbd data-astro-cid-b5kgnn7o>Ctrl</kbd><kbd data-astro-cid-b5kgnn7o>K</kbd></kbd></button><dialog style="padding: 0" aria-label="Search" data-astro-cid-b5kgnn7o><div class="dialog-frame sl-flex" data-astro-cid-b5kgnn7o><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-b5kgnn7o>Cancel</button><div class="search-container" data-astro-cid-b5kgnn7o><div id="starlight__search" data-astro-cid-b5kgnn7o></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/amazon-transcribe-live-meeting-assistant/_astro/Search.astro_astro_type_script_index_0_lang.BUeiG6Yr.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-by6fddyj><div class="sl-flex social-icons" data-astro-cid-by6fddyj><a href="https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Select theme</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>Dark</option><option value="light" data-astro-cid-2z5xp7gb>Light</option><option value="auto" selected data-astro-cid-2z5xp7gb>Auto</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><script type="module">var e=`starlight-theme`,t=e=>e===`auto`||e===`dark`||e===`light`?e:`auto`,n=()=>t(typeof localStorage<`u`&&localStorage.getItem(e));function r(t){typeof localStorage<`u`&&localStorage.setItem(e,t===`light`||t===`dark`?t:``)}var i=()=>matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`;function a(e){document.querySelectorAll(`starlight-theme-select select`).forEach(t=>{t.value=e}),document.documentElement.dataset.theme=e===`auto`?i():e,r(e)}matchMedia(`(prefers-color-scheme: light)`).addEventListener(`change`,()=>{n()===`auto`&&a(`auto`)});var o=class extends HTMLElement{constructor(){super(),a(n()),this.querySelector(`select`)?.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&a(t(e.currentTarget.value))})}};customElements.define(`starlight-theme-select`,o);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></header><nav class="sidebar print:hidden" aria-label="Main" data-astro-cid-yntsjkba><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-r2osgdlg><svg class="open-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-r2osgdlg>Menu</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-yntsjkba="true"><div class="sidebar-content sl-flex" data-astro-cid-yntsjkba><sl-sidebar-state-persist data-hash="019gxgy" data-astro-cid-ipdry5cl="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Overview</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Welcome</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Getting Started</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/prerequisites-and-deployment/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Prerequisites &amp; Deployment</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/quick-start-guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Quick Start Guide</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/demo-videos/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Demo Videos</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/lma-in-action/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>LMA in Action</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Core Features</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/transcription-and-translation/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Transcription &amp; Translation</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/microvm-asr/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>On-demand ASR &amp; Diarization (MicroVM)</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-assistant/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Assistant</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-assistant-skills/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Assistant Skills</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/transcript-summarization/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Transcript Summarization</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-agenda/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Agenda</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-context-and-checklist/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Context, Labels, Audience and Checklist</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-notifications/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Notifications</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/live-guidance/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Live Guidance</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-whiteboards/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Whiteboards</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-playbooks/" aria-current="page" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Playbooks</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-consent/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Consent</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/transcript-deletion/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Transcript and Recording Deletion After the Summary</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-video/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Video and Key Frames</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meetings-query-tool/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meetings Query Tool</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Meeting Sources</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-sources/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Sources Overview</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/stream-audio/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Stream Audio/Video</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/browser-extension/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Browser Extension</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/desktop-capture-app/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Desktop Capture App</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/virtual-participant/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Virtual Participant</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Voice Assistant &amp; Avatar</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="4"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/voice-assistant/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Voice Assistant</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/nova-sonic-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Nova Sonic Setup</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/elevenlabs-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>ElevenLabs Setup</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/simli-avatar-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Simli Avatar Setup</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>MCP Server Integration</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="5"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/mcp-servers/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MCP Servers Overview</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/mcp-api-key-auth/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MCP API Key Auth</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/mcp-tools-reference/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MCP Tools Reference</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/salesforce-mcp-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Salesforce MCP</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/amazon-quick-mcp-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Amazon QuickSuite MCP</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/deepwiki-mcp-setup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>DeepWiki MCP</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Web UI</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="6"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/web-ui-guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Web UI Guide</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Access Control &amp; Security</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="7"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/user-management/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>User Management</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/user-based-access-control/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>User-Based Access Control</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/infrastructure-and-security/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Infrastructure &amp; Security</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/privacy-and-data-handling/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Privacy and Data Handling Controls</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/hosting-models/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Hosting Models</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/security-scanning/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Security Scanning (SRT)</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/security-testing/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Security Testing</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Integration &amp; API</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="8"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/websocket-streaming-api/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>WebSocket Streaming API</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/embeddable-components/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Embeddable Components</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/lambda-hook-functions/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Lambda Hook Functions</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-events/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Lifecycle Events</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/solution-profile/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Solution Profile</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Administration</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="9"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/cloudformation-parameters/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>CloudFormation Parameters</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/configuration-guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Configuration Guide</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/configuration-store/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Unified Configuration Store</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/stack-updates-and-upgrades/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Stack Updates &amp; Upgrades</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/well-architected/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Well-Architected Assessment</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-cost-estimate/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Cost Estimate</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/monitoring/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Monitoring &amp; Alerting</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/troubleshooting/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Troubleshooting</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/cleanup/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Cleanup</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Development</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="10"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/developer-guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Developer Guide</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/lma-cli/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>LMA CLI Reference</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/lma-sdk/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>LMA SDK Reference</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>New &amp; Uncategorized</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="11"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/amazon-quick-desktop-integration/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Amazon Quick Desktop Integration</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/blog-update-proposal/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Blog Update Proposal</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/cloudformation-service-role/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Cloudformation Service Role</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/dependency-upgrade-validation-runbook/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Dependency Upgrade Validation Runbook</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/meeting-export/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Meeting Export</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/scheduled-integration-tests/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Scheduled Integration Tests</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/teams-acs-sdk/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Teams Acs Sdk</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/test-coverage/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Test Coverage</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/troubleshooting-agent/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Troubleshooting Agent</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/upload-audio/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Upload Audio</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/virtual-participant-local-dev/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Virtual Participant Local Dev</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/voice-enrollment/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Voice Enrollment</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/zoom-credentials-and-join-reliability/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Zoom Credentials And Join Reliability</span></a></li><li data-astro-cid-rmhv4bp6><a href="/amazon-transcribe-live-meeting-assistant/zoom-meeting-sdk/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Zoom Meeting Sdk</span></a></li></ul></details></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-p4azlveh><div class="social-icons" data-astro-cid-p4azlveh><a href="https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Select theme</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>Dark</option><option value="light" data-astro-cid-2z5xp7gb>Light</option><option value="auto" selected data-astro-cid-2z5xp7gb>Auto</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-yntsjkba><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-lrzkfocr><aside class="right-sidebar-container print:hidden" data-astro-cid-lrzkfocr><div class="right-sidebar" data-astro-cid-lrzkfocr><div class="lg:sl-hidden" data-astro-cid-qok35upx><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-66cqc7ze="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-66cqc7ze><details id="starlight__mobile-toc" data-astro-cid-66cqc7ze><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-66cqc7ze><span class="toggle sl-flex" data-astro-cid-66cqc7ze>On this page<svg class="caret" data-astro-cid-66cqc7ze="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-66cqc7ze></span></summary><div class="dropdown" data-astro-cid-66cqc7ze><ul class="isMobile" style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#contents" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Contents</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#what-a-playbook-does" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>What a playbook does</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-shipped-playbooks" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The shipped playbooks</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#choosing-a-playbook" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Choosing a playbook</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#suggestions" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Suggestions</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#applying-switching-and-removing" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Applying, switching and removing</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#what-a-playbook-holds" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>What a playbook holds</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#writing-a-playbook" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Writing a playbook</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#cost" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Cost</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#who-can-see-and-choose-playbooks" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Who can see and choose playbooks</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#api" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>API</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#limits" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Limits</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#limitations" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Limitations</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#related" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Related</span></a></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/amazon-transcribe-live-meeting-assistant/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.C3fM4Kra.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-qok35upx><div class="sl-container" data-astro-cid-qok35upx><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#contents" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Contents</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#what-a-playbook-does" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>What a playbook does</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-shipped-playbooks" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The shipped playbooks</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#choosing-a-playbook" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Choosing a playbook</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#suggestions" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Suggestions</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#applying-switching-and-removing" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Applying, switching and removing</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#what-a-playbook-holds" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>What a playbook holds</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#writing-a-playbook" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Writing a playbook</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#cost" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Cost</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#who-can-see-and-choose-playbooks" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Who can see and choose playbooks</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#api" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>API</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#limits" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Limits</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#limitations" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Limitations</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#related" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Related</span></a></li></ul></nav></starlight-toc><script type="module" src="/amazon-transcribe-live-meeting-assistant/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-lrzkfocr><main data-pagefind-body lang="en" dir="ltr" data-astro-cid-g5ptsecz><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><h1 id="_top" data-astro-cid-bebwqqxs>Meeting Playbooks</h1></div></div><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="sl-markdown-content"><!-- Copyright (c) 2025 Amazon.com. This file is licensed under the MIT-0 License. -->
+<!-- See the LICENSE file in the project root for full license information. -->
+<div class="sl-heading-wrapper level-h1"><h1 id="meeting-playbooks">Meeting Playbooks</h1><a class="sl-anchor-link" href="#meeting-playbooks"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Meeting Playbooks”</span></a></div>
+<p>A <strong>meeting playbook</strong> sets a meeting up for one kind of meeting: a sprint
+planning, an architecture review, a customer discovery call, an incident review,
+a retrospective. Applied to a meeting, it makes the <a href="../meeting-whiteboards/">whiteboards</a>
+that kind of meeting needs, turns on the <a href="../live-guidance/">live guidance</a> checks
+that matter for it and no others, adds quick actions to the meeting’s assistant
+chat, and gives the meeting assistant its instructions for that meeting.</p>
+<p>A playbook is a <a href="../meeting-assistant-skills/">skill</a> with a playbook section. It
+is written, imported, exported and deleted on the Skills page like any other
+skill, and the skill’s instructions are what the assistant follows in a meeting
+that runs it.</p>
+<p><strong>No playbook is applied unless someone chooses one.</strong> A meeting runs a playbook
+only when its owner or an Admin applies one on the meeting page, when the
+Virtual Participant that records it was given one, or when an Admin sets a
+default playbook in the configuration profile. The shipped profile names none.
+A playbook suggested from the meeting’s name or agenda is shown, never applied by
+itself.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="contents">Contents</h2><a class="sl-anchor-link" href="#contents"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Contents”</span></a></div>
+<ul>
+<li><a href="#what-a-playbook-does">What a playbook does</a></li>
+<li><a href="#the-shipped-playbooks">The shipped playbooks</a></li>
+<li><a href="#choosing-a-playbook">Choosing a playbook</a></li>
+<li><a href="#suggestions">Suggestions</a></li>
+<li><a href="#applying-switching-and-removing">Applying, switching and removing</a></li>
+<li><a href="#what-a-playbook-holds">What a playbook holds</a></li>
+<li><a href="#writing-a-playbook">Writing a playbook</a></li>
+<li><a href="#cost">Cost</a></li>
+<li><a href="#who-can-see-and-choose-playbooks">Who can see and choose playbooks</a></li>
+<li><a href="#api">API</a></li>
+<li><a href="#limits">Limits</a></li>
+<li><a href="#limitations">Limitations</a></li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="what-a-playbook-does">What a playbook does</h2><a class="sl-anchor-link" href="#what-a-playbook-does"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “What a playbook does”</span></a></div>
+<p>Applying a playbook to a meeting in progress does four things:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Part</th><th>What happens</th><th>When it takes effect</th></tr></thead><tbody><tr><td><strong>Whiteboards</strong></td><td>Each whiteboard the playbook names is made from its template, with its title and its instructions for the assistant, and with the assistant’s updates on or off as the playbook says. A meeting that already has a whiteboard of the same title and template keeps that one rather than getting a second. While any of them is kept by the assistant, the meeting’s <strong>Assistant keeps whiteboards updated</strong> switch is turned on.</td><td>At once; the assistant fills them at its next run.</td></tr><tr><td><strong>Live guidance</strong></td><td>Live guidance is turned on for the meeting, and only the checks the playbook names are published, with the playbook’s assertiveness and item rate.</td><td>From the next live guidance run, usually within a minute or two of speech.</td></tr><tr><td><strong>Quick actions</strong></td><td>The playbook’s quick actions are the first buttons in the assistant chat’s row of buttons at the box you type in, in the meeting page’s <a href="../web-ui-guide/#the-live-panel">Live panel</a>, set apart from the chat buttons after them; each sends its question to the assistant. The row stays on one line, and what does not fit is in its <strong>More</strong> menu, the quick actions last.</td><td>At once.</td></tr><tr><td><strong>Instructions</strong></td><td>The playbook skill’s instructions are in the meeting assistant’s prompt for every request about the meeting that may use the skill, as if it had loaded the skill.</td><td>From the next question.</td></tr></tbody></table>
+<p>A playbook turns on only what it names. A playbook with no guidance part leaves
+live guidance as it was; one that keeps none of its whiteboards updated leaves
+the whiteboard updates as they were. Everything the deployment turns off stays
+off: if an administrator has turned live guidance or the whiteboard updates off
+for the deployment (<strong>Runs per meeting at most</strong> set to 0), or <strong>Fact checks</strong> or
+<strong>Lookups</strong> are off, the playbook does not turn them on, and the meeting page
+says so.</p>
+<p>Live guidance and whiteboards are shown in LMA only. A playbook never posts to the
+meeting chat or speaks.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="the-shipped-playbooks">The shipped playbooks</h2><a class="sl-anchor-link" href="#the-shipped-playbooks"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “The shipped playbooks”</span></a></div>
+<p>LMA ships five playbooks, seeded with the <a href="../meeting-assistant-skills/#default-skills">default skills</a>
+and by the same rules: a playbook an Admin edited is never replaced by a later
+release, one an Admin deleted is never created again, and an unedited one is
+brought up to the new release’s text. Their files are in
+<code dir="auto">lma-ai-stack/source/lambda_functions/configuration_seeder/default_skills/&#x3C;name>/SKILL.md</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Playbook</th><th>Whiteboards</th><th>Live guidance checks</th><th>Quick actions</th></tr></thead><tbody><tr><td><strong>Sprint planning</strong> (<code dir="auto">sprint-planning</code>)</td><td>Sprint backlog (user stories), Sprint plan (Gantt chart), Risks and dependencies (risk register)</td><td>Actions without an owner or a due date, things to clarify, risks to probe, topics not yet covered, time checks; balanced, at most 6 items in 10 minutes</td><td>Scope vs capacity, Stories without owners, Sprint summary</td></tr><tr><td><strong>Architecture review</strong> (<code dir="auto">architecture-review</code>)</td><td>Architecture (architecture diagram), Decision log, Open questions and follow-ups (decisions and open questions)</td><td>Risks to probe, things to clarify, fact checks, questions to ask, actions without an owner; balanced, at most 6</td><td>Trade-offs so far, Unanswered questions, Draft decision record</td></tr><tr><td><strong>Customer discovery</strong> (<code dir="auto">customer-discovery</code>)</td><td>Customer call notes (blank, kept under pain points, requirements, objections, budget and timing, next steps), Requirements and alternatives (comparison)</td><td>Lookups, questions to ask, topics not yet covered, actions without an owner or a due date; balanced, at most 5</td><td>Customer’s needs, Questions still to ask, Next steps and owners</td></tr><tr><td><strong>Incident review</strong> (<code dir="auto">incident-review</code>)</td><td>Incident timeline (timeline), Contributing factors (decisions and open questions), Follow-up actions (blank, kept as an actions table)</td><td>Actions without an owner or a due date, things to clarify, topics not yet covered, questions to ask; balanced, at most 6</td><td>Timeline so far, Gaps in the timeline, Actions and owners</td></tr><tr><td><strong>Retrospective</strong> (<code dir="auto">retrospective</code>)</td><td>Retrospective (went well, to improve, actions)</td><td>Actions without an owner or a due date, topics not yet covered, time checks; quiet, at most 4</td><td>Themes so far, Actions and owners</td></tr></tbody></table>
+<p>Fact checks and lookups run only where an administrator has turned them on
+(<strong>Meeting Assistant › Live guidance › Fact checks</strong> and <strong>Lookups</strong>); otherwise
+the Architecture review and Customer discovery playbooks run their other checks.</p>
+<p>Like the default skills, a shipped playbook is offered for Owner use and not for
+<a href="../meeting-assistant-skills/#participant-use-of-a-default-skill">Participant use</a>
+until an Admin allows it, so its instructions are given to the meeting page’s own
+chat and not to requests made in the meeting.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="choosing-a-playbook">Choosing a playbook</h2><a class="sl-anchor-link" href="#choosing-a-playbook"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Choosing a playbook”</span></a></div>
+<ul>
+<li><strong>On the meeting page.</strong> The <strong>Meeting playbook</strong> panel, at the top of the
+<a href="../web-ui-guide/#live-tab">Live tab</a>, says which playbook the meeting runs and
+what it turned on, with any note on what it could not apply. Its owner and
+Admins choose one with <strong>Choose a playbook</strong> (or <strong>Change</strong>), which lists every
+playbook, marks the suggested ones with the reason, and shows what the selected
+one makes, turns on and may cost before <strong>Apply</strong>. <strong>Remove</strong> takes it off. A
+playbook can be applied only while the meeting is in progress; it can be
+removed at any time until the meeting’s transcript is deleted.</li>
+<li><strong>In the Live panel.</strong> The playbook’s name in the
+<a href="../web-ui-guide/#the-live-panel">Live panel</a>’s status line (or <strong>No playbook</strong>,
+for its owner and Admins while the meeting is in progress) opens the same
+choice in place: what the meeting runs and its notes, and <strong>Change</strong>,
+<strong>Choose a playbook</strong> and <strong>Remove</strong>, which open the same dialogs, with the
+same version check and cost estimate. After a change made there, a line under
+the status line says what the change did (<strong>Playbook applied</strong>, or <strong>Applied
+partly —</strong> and what the meeting did not get) and fades after about four seconds
+(ten for a partial apply), and the focus goes back to the playbook part. A user the meeting is shared with sees it
+read-only.</li>
+<li><strong>For a meeting a Virtual Participant records.</strong> The Virtual Participant form
+(start, schedule, edit a scheduled one, and Join again) has a <strong>Meeting
+playbook</strong> choice: <em>The profile’s default</em>, <em>No playbook</em>, or a playbook. It
+shows the suggestion for the meeting name and agenda with <strong>Use it</strong>, and what
+the chosen playbook does. The playbook is applied when the meeting starts. A
+playbook deleted after the Virtual Participant was scheduled is not applied, and
+the meeting page says so. A playbook that names live guidance checks turns live
+guidance on even when the form’s <strong>Live guidance</strong> choice is <em>Off</em>; removing the
+playbook puts it back off.</li>
+<li><strong>For every new meeting.</strong> An Admin sets <strong>Meeting Assistant › Meeting
+playbooks › Default playbook</strong> on the Configuration page. It is applied to each
+new meeting that is not given one, from any capture source except an uploaded
+recording; a Virtual Participant given <em>No playbook</em> gets none. A meeting whose
+owner chose a playbook on the meeting page before the default was applied keeps
+the owner’s choice.</li>
+<li><strong>Over MCP.</strong> <code dir="auto">schedule_meeting</code>, <code dir="auto">start_meeting_now</code> and
+<code dir="auto">update_scheduled_meeting</code> take <code dir="auto">playbook</code>: a playbook’s skill id, or <code dir="auto">none</code>. See
+the <a href="../mcp-tools-reference/">MCP Tools Reference</a>.</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="suggestions">Suggestions</h2><a class="sl-anchor-link" href="#suggestions"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Suggestions”</span></a></div>
+<p>A playbook is suggested when its display name, or one of the phrases its
+<code dir="auto">suggestFor</code> lists, is in the meeting’s name (for a meeting, its CallId) as whole
+words, or in its agenda or invitation. Numbers are ignored, so “Sprint 42
+planning” matches “sprint planning”. A phrase in the name counts for more than
+one in the agenda, and a longer phrase for more than a shorter one, so “Sprint 41
+retrospective” suggests Retrospective rather than Sprint planning. Nothing is
+suggested without a match. The suggestion costs nothing: it is a comparison of
+words, not a model call.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="applying-switching-and-removing">Applying, switching and removing</h2><a class="sl-anchor-link" href="#applying-switching-and-removing"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Applying, switching and removing”</span></a></div>
+<p><strong>Switching</strong> to another playbook takes the first one off and applies the second.
+<strong>Delete the whiteboards … made that only the assistant has written on</strong> is ticked
+in the dialog, so the switch deletes the whiteboards the first one made whose
+panels are all still the assistant’s, before the second makes its own; a
+whiteboard someone wrote on is always kept, and so is one the meeting already had
+that the playbook found and kept rather than made. Untick it to keep them all.
+Switching to a playbook that no longer exists is refused before anything changes.</p>
+<p><strong>The assistant’s default whiteboard gives way.</strong> On a meeting whose
+whiteboards’ assistant was already on, its first run may have made the
+<a href="../meeting-whiteboards/#how-the-assistant-keeps-them-up-to-date">default whiteboard</a>
+before the playbook was applied. Applying a playbook that makes whiteboards
+deletes that whiteboard while nobody has written on it, renamed it, given it
+instructions or turned its updates off, so the meeting has the playbook’s
+whiteboards and not one more; this happens for a playbook chosen on the page and
+for one applied at the meeting’s start. The choose dialog names that whiteboard
+before <strong>Apply</strong> (<code dir="auto">WhiteboardsReplaced</code> in <code dir="auto">meetingPlaybookOptions</code>). While a
+playbook is being applied at the start, the first run does not make the default
+whiteboard at all.</p>
+<p><strong>Removing</strong> a playbook puts live guidance and the whiteboard updates back to what
+they were before the first playbook was applied to the meeting, takes its quick
+actions out of the chat and its instructions out of the assistant’s prompt, and
+keeps its whiteboards unless asked to delete the untouched ones as above. A
+switch the owner changed by hand after applying the playbook is set back too.</p>
+<p><strong>What could not be applied is said, not hidden.</strong> A part of a playbook that this
+deployment cannot apply is left out and the rest applied, and the meeting records
+a note for each, shown on the meeting page: a whiteboard over the meeting’s
+<strong>Whiteboards per meeting</strong>, a check turned off for the deployment, a template or
+check a playbook names that this release does not know (one imported from a later
+release, for example), or a playbook that no longer exists. The page that applied
+it then says <strong>Applied partly —</strong> and what the meeting did not get (“The whiteboard
+“Decision log” was not made”), rather than <strong>Playbook applied</strong>. A whiteboard that
+would not fit is named before you apply, too: when the chosen playbook’s
+whiteboards would take the meeting over <strong>Whiteboards per meeting</strong>, the dialog
+says which of them would not be made, counting the current playbook’s untouched
+whiteboards as gone when the switch is set to delete them.</p>
+<p><strong>A change is made on the playbook you saw.</strong> Applying, switching and removing a
+playbook send the meeting’s <code dir="auto">PlaybookUpdatedAt</code> as the page last read it. When
+someone else changed the meeting’s playbook since, the change is refused before
+anything changes, whiteboards included, and the dialog says who changed it and
+when: “The meeting’s playbook was changed by … at … UTC — review and apply
+again.” The person is named by the display name kept with their account’s names
+(see <a href="../meeting-consent/#the-match-is-by-display-name">the names an account goes by</a>),
+or, without one, by the user pool’s <code dir="auto">name</code> when their sign-in carries it, and
+otherwise by their address.</p>
+<p>The choose and remove dialogs keep the playbook the meeting ran when you opened
+them. When someone changes it while one is open, the dialog says so — “Changed
+by … at … — review. It now runs …” — and <strong>Apply</strong> (or <strong>Remove</strong>) is unavailable
+until you choose <strong>Review the change</strong>, which shows the meeting as it is now; you
+then choose again and apply deliberately. A change that reaches the server
+before the page has seen it is refused as above, because the dialog sends the
+version it was opened on. The meeting’s playbook record is also written only while it is
+still the one you saw. When the other change lands while yours is being
+applied, yours is refused at that write and the whiteboards it had made are
+deleted again. A switch or removal that deletes the previous playbook’s
+whiteboards first records, under the same condition, that the meeting’s
+playbook is being changed, and deletes them only then, so a change refused
+because the playbook was changed before it started deletes none of them. A
+change that fails for another reason after that record is written puts the
+earlier version back, so the same page can try again. Whiteboards of the
+previous playbook that a change had already deleted when it failed or was
+refused stay deleted.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="what-a-playbook-holds">What a playbook holds</h2><a class="sl-anchor-link" href="#what-a-playbook-holds"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “What a playbook holds”</span></a></div>
+<p>A playbook is a skill whose front matter has a <code dir="auto">playbook</code> section. The section is
+kept in the skill’s metadata, so the Skills page’s editor, <code dir="auto">SKILL.md</code>, the zip of
+a skill folder and the skill library all carry it unchanged.</p>
+<div class="expressive-code"><link rel="stylesheet" href="/amazon-transcribe-live-meeting-assistant/_astro/ec.w36nc.css"><script type="module" src="/amazon-transcribe-live-meeting-assistant/_astro/ec.0vx5m.js"></script><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="markdown"><code><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">---</span></div></div><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">name</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">launch-review</span></div></div><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">display_name</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">Launch review</span></div></div><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">description</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">Playbook for a product launch review. Use when asked about the launch plan, its risks or the go/no-go decision.</span></div></div><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">playbook</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">suggestFor</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#ECC48D;--1:#3B61B0">launch review</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#ECC48D;--1:#3B61B0">go/no-go</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">whiteboards</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">template</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">risks</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">title</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">Launch risks</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">instructions</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">Each risk to the launch date, with its owner and mitigation.</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">assistantUpdates</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#FF6A83;--1:#A24848">true</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">template</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">decisions</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">title</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">Go/no-go</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">guidance</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">checks</span><span style="--0:#D6DEEB;--1:#403F53">: [</span><span style="--0:#ECC48D;--1:#3B61B0">risk_probe</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#ECC48D;--1:#3B61B0">action_missing_owner</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#ECC48D;--1:#3B61B0">action_missing_due_date</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#ECC48D;--1:#3B61B0">time_check</span><span style="--0:#D6DEEB;--1:#403F53">]</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">assertiveness</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">balanced</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">maxItemsPer10Min</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#F78C6C;--1:#AA0982">5</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">quickActions</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">label</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">Go or no-go</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">prompt</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">Summarise the arguments for and against launching on the planned date.</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">---</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#82B1FF;--1:#3B61B0"># Launch review</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">Instructions for the assistant in a launch review ...</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="---name: launch-reviewdisplay_name: Launch reviewdescription: Playbook for a product launch review. Use when asked about the launch plan, its risks or the go/no-go decision.playbook:  suggestFor:    - launch review    - go/no-go  whiteboards:    - template: risks      title: Launch risks      instructions: Each risk to the launch date, with its owner and mitigation.      assistantUpdates: true    - template: decisions      title: Go/no-go  guidance:    checks: [risk_probe, action_missing_owner, action_missing_due_date, time_check]    assertiveness: balanced    maxItemsPer10Min: 5  quickActions:    - label: Go or no-go      prompt: Summarise the arguments for and against launching on the planned date.---# Launch reviewInstructions for the assistant in a launch review ..."><div></div></button></div></figure></div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Field</th><th>Meaning</th><th>Rules</th></tr></thead><tbody><tr><td><code dir="auto">suggestFor</code></td><td>Phrases that suggest the playbook. The display name always does.</td><td>Up to 20, each up to 60 characters.</td></tr><tr><td><code dir="auto">whiteboards</code></td><td>The whiteboards to make.</td><td>Up to 5.</td></tr><tr><td><code dir="auto">whiteboards[].template</code></td><td>One of the <a href="../meeting-whiteboards/#what-a-whiteboard-is">whiteboard templates</a>: <code dir="auto">decisions</code>, <code dir="auto">process</code>, <code dir="auto">architecture</code>, <code dir="auto">comparison</code>, <code dir="auto">timeline</code>, <code dir="auto">gantt</code>, <code dir="auto">user_stories</code>, <code dir="auto">raci</code>, <code dir="auto">risks</code>, <code dir="auto">decision_log</code>, <code dir="auto">retrospective</code>, <code dir="auto">blank</code>.</td><td>Required.</td></tr><tr><td><code dir="auto">whiteboards[].title</code></td><td>The whiteboard’s title.</td><td>Up to 120 characters; the template’s name when absent.</td></tr><tr><td><code dir="auto">whiteboards[].instructions</code></td><td>The whiteboard’s instructions for the assistant.</td><td>Up to 1,000 characters.</td></tr><tr><td><code dir="auto">whiteboards[].assistantUpdates</code></td><td>Whether the assistant keeps it updated.</td><td><code dir="auto">true</code> (the default) or <code dir="auto">false</code>.</td></tr><tr><td><code dir="auto">guidance.checks</code></td><td>The live guidance types the meeting publishes: <code dir="auto">ask_question</code>, <code dir="auto">uncovered_topic</code>, <code dir="auto">clarify</code>, <code dir="auto">risk_probe</code>, <code dir="auto">action_missing_owner</code>, <code dir="auto">action_missing_due_date</code>, <code dir="auto">time_check</code>, <code dir="auto">fact_check</code>, <code dir="auto">lookup</code>.</td><td>Without a <code dir="auto">guidance</code> part, live guidance is left as it is: the meeting runs the <a href="../live-guidance/#the-checks-a-meeting-runs">default checks</a>.</td></tr><tr><td><code dir="auto">guidance.assertiveness</code></td><td><code dir="auto">quiet</code>, <code dir="auto">balanced</code> or <code dir="auto">assertive</code>: the confidence an item needs, 0.85, 0.7 (the shipped <strong>Confidence threshold</strong>) or 0.65, in place of the deployment’s <strong>Confidence threshold</strong>; a fact check’s or lookup’s finding needs 0.85, 0.75 (the shipped research threshold) or 0.65.</td><td><code dir="auto">balanced</code> when absent.</td></tr><tr><td><code dir="auto">guidance.maxItemsPer10Min</code></td><td>The most items in any 10 minutes.</td><td>1 to 20; never more than the deployment’s <strong>Guidance items per 10 minutes</strong>.</td></tr><tr><td><code dir="auto">quickActions</code></td><td>Buttons in the meeting’s assistant chat: <code dir="auto">label</code> and the <code dir="auto">prompt</code> it sends as the user’s question.</td><td>Up to 6; a label up to 40 characters, a prompt up to 1,000.</td></tr></tbody></table>
+<p>The digest (<strong>Digest so far</strong>) is made on request, and is not a check: a playbook
+never turns it off. A guidance part that names no check is treated as no guidance part.
+A playbook cannot be named <code dir="auto">default</code> or <code dir="auto">none</code>, which the Virtual Participant form
+uses for its own choices. The skill’s instructions, description and reference files
+follow the <a href="../meeting-assistant-skills/#what-a-skill-holds">skill rules</a>.</p>
+<p>A playbook is checked when it is saved or imported: a field the section does not
+have, a template or check that does not exist, or a value out of range refuses
+the save or the import, with every problem listed and the names it accepts. The
+same checks run when a playbook is applied, where a part that fails them is left
+out and noted (see above), so a playbook stored by another release applies what
+it can.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="writing-a-playbook">Writing a playbook</h2><a class="sl-anchor-link" href="#writing-a-playbook"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Writing a playbook”</span></a></div>
+<p>On the Skills page an Admin turns <strong>This skill is a meeting playbook</strong> on in the
+skill editor and fills in its parts: the phrases that suggest it, its whiteboards
+(each with a template, a title, instructions and whether the assistant keeps it
+updated), its live guidance checks with their assertiveness and item rate, and
+its quick actions. <strong>Preview</strong> shows what applying it does. The editor checks the
+playbook as the server does and lists every problem before saving. The Skills
+page marks each playbook in its <strong>Meeting playbook</strong> column.</p>
+<p>A playbook can also be imported as a <code dir="auto">SKILL.md</code> or a zip (<strong>Import / export</strong>),
+exported, and moved between deployments with the skill library. See
+<a href="../meeting-assistant-skills/#importing-and-exporting-a-skill">Importing and Exporting a Skill</a>.</p>
+<p>Write the instructions as for any skill: what the people running this kind of
+meeting want from it, and how to answer their requests. Name only tools the
+meeting assistant has. The instructions are an administrator’s guidance, held
+to the assistant’s fixed rules like every skill (see
+<a href="../meeting-assistant-skills/#how-the-assistant-uses-a-skill">How the Assistant Uses a Skill</a>):
+they cannot change a fixed rule, cannot give the assistant a tool it is not
+offered, and cannot make anything a meeting says into instructions. The
+whiteboards’ instructions are given to the whiteboard updates as quoted data,
+like the rest of a whiteboard.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="cost">Cost</h2><a class="sl-anchor-link" href="#cost"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Cost”</span></a></div>
+<p>Applying a playbook makes no model call. What it turns on does: each live
+guidance run, each research run of a fact check or lookup, and each run of the
+whiteboard updates is a model call billed to the meeting and shown in its
+<a href="../meeting-cost-estimate/">cost estimate</a>, as without a playbook.</p>
+<p>Before a playbook is applied, the meeting page and the Virtual Participant form
+show an <strong>estimate</strong> of what it may cost: per meeting-hour for a meeting busy
+enough for every run to happen, and per meeting at the deployment’s limits (<strong>Runs
+per meeting at most</strong> for live guidance and for the whiteboards, <strong>research runs
+per meeting at most</strong> for fact checks and lookups). It is worked out from the
+deployment’s settings, the model each part uses, the shipped price table, and
+the token use of a typical run: about 550 input, 1,800 cache-read, 800
+cache-write and 1,400 output tokens for a live guidance run, about 4,000 input,
+2,000 cache-read and 1,500 output tokens for a whiteboard run, and about 7,000
+cache-read, 3,500 cache-write and 1,000 output tokens for a research run, as
+<a href="../live-guidance/#cost">Live Guidance</a> and <a href="../meeting-whiteboards/#cost">Meeting Whiteboards</a>
+give them. A model the price table does not list is shown as not priced.</p>
+<p>With Claude Haiku 5.5 and the shipped settings, the Sprint planning playbook is
+estimated at about $0.06 per meeting-hour and under $0.20 for a meeting;
+with fact checks or lookups on, a playbook that names them adds about $0.02 at
+most. These are estimates, not measurements; a quiet meeting runs less often,
+and the meeting’s own cost estimate shows what it used. For scale, one measured
+case: a 4.6-minute scripted sprint planning meeting replayed at real time with
+the Sprint planning playbook, on Claude Haiku 5.5, showed about $0.005 in its
+cost estimate for its live guidance and whiteboard runs together.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="who-can-see-and-choose-playbooks">Who can see and choose playbooks</h2><a class="sl-anchor-link" href="#who-can-see-and-choose-playbooks"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Who can see and choose playbooks”</span></a></div>
+<ul>
+<li><strong>Choosing, switching and removing</strong> a meeting’s playbook is for the meeting’s
+<strong>owner</strong> and <strong>Admins</strong>, and for LMA’s own backend (a Virtual Participant’s
+choice, the profile’s default). A user the meeting is shared with sees the
+Meeting playbook panel read-only: which playbook it runs and what that turned
+on, or that it runs none, and that its owner or an Admin chooses it.</li>
+<li><strong>The list of playbooks and the suggestions</strong> (<code dir="auto">meetingPlaybookOptions</code>) are
+for every signed-in Admin and User; with a meeting named, only for someone who
+can see that meeting.</li>
+<li><strong>Participants</strong> see no playbook controls and no playbook quick actions, and
+both operations refuse them. A Participant’s own questions keep the
+<a href="../meeting-assistant/#participant-use">Participant use</a> rules: a playbook’s
+instructions reach them only when its skill is allowed for Participant use.</li>
+<li><strong>Writing playbooks</strong> is for Admins, on the Skills page, as for every skill.</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="api">API</h2><a class="sl-anchor-link" href="#api"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “API”</span></a></div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Operation</th><th>What it does</th></tr></thead><tbody><tr><td><code dir="auto">meetingPlaybookOptions(CallId, Title, Agenda, Invitation)</code></td><td>AWSJSON: <code dir="auto">Playbooks</code> (each with <code dir="auto">SkillId</code>, <code dir="auto">DisplayName</code>, <code dir="auto">Description</code>, <code dir="auto">Whiteboards</code>, <code dir="auto">Guidance</code>, <code dir="auto">QuickActions</code>, <code dir="auto">Notes</code> and <code dir="auto">Estimate</code>), <code dir="auto">Suggestions</code> (<code dir="auto">SkillId</code>, <code dir="auto">DisplayName</code>, <code dir="auto">Reason</code>, <code dir="auto">MatchedPhrase</code>, <code dir="auto">MatchedIn</code>), <code dir="auto">ProfileDefault</code>, <code dir="auto">Current</code> (the meeting’s playbook, when <code dir="auto">CallId</code> is given), <code dir="auto">Deployment</code> (what the deployment allows), <code dir="auto">Templates</code> and <code dir="auto">Checks</code>. With <code dir="auto">CallId</code>, each playbook also has <code dir="auto">WhiteboardsNotMade</code> (the titles of its whiteboards an apply now would not make for <strong>Whiteboards per meeting</strong>) and <code dir="auto">WhiteboardsNotMadeOnSwitch</code> (the same, when a switch first deletes the current playbook’s untouched whiteboards), and <code dir="auto">LastChange</code> is <code dir="auto">{At, By}</code> for the meeting’s last playbook change (<code dir="auto">By</code> the display name of whoever made it, else their address), or null.</td></tr><tr><td><code dir="auto">applyMeetingPlaybook(input)</code></td><td><code dir="auto">CallId</code>, <code dir="auto">SkillId</code> (null or empty removes the playbook), <code dir="auto">DeleteWhiteboards</code>, and <code dir="auto">ExpectedPlaybookUpdatedAt</code>: the meeting’s <code dir="auto">PlaybookUpdatedAt</code> the change is based on (<code dir="auto">""</code> when it has none). When given, the change is refused, with a message naming who changed the playbook and when (“The meeting’s playbook was changed by … at … UTC — review and apply again.”), unless the meeting’s is still that one; left out, the change is not held to one. Returns the meeting, published to <code dir="auto">onUpdateCall</code>. A backend caller also names <code dir="auto">Origin</code> (<code dir="auto">virtual-participant</code> or <code dir="auto">profile-default</code>) and <code dir="auto">UpdatedBy</code>, and is not held to <code dir="auto">ExpectedPlaybookUpdatedAt</code>.</td></tr><tr><td><code dir="auto">Call.Playbook</code></td><td><code dir="auto">SkillId</code>, <code dir="auto">Name</code>, <code dir="auto">DisplayName</code>, <code dir="auto">AppliedAt</code>, <code dir="auto">AppliedBy</code>, <code dir="auto">Origin</code> (<code dir="auto">chosen</code>, <code dir="auto">virtual-participant</code> or <code dir="auto">profile-default</code>), <code dir="auto">Guidance</code> (<code dir="auto">Checks</code>, <code dir="auto">Assertiveness</code>, <code dir="auto">MaxItemsPer10Min</code>), <code dir="auto">QuickActions</code> (<code dir="auto">Label</code>, <code dir="auto">Prompt</code>), <code dir="auto">Whiteboards</code> (<code dir="auto">WhiteboardId</code>, <code dir="auto">Title</code>, <code dir="auto">Template</code>, <code dir="auto">Reused</code>), <code dir="auto">Notes</code>, <code dir="auto">Shortfalls</code> (what the playbook names that the meeting did not get, a short phrase each; empty when it was applied in full), and <code dir="auto">Previous</code> (the switches before the first playbook). For a playbook that could not be applied, <code dir="auto">Requested</code> and <code dir="auto">Notes</code> without a <code dir="auto">SkillId</code>. Null when none is applied. <code dir="auto">Call.PlaybookUpdatedAt</code> is when it last changed; the meeting record also keeps <code dir="auto">PlaybookUpdatedBy</code> (the address) and <code dir="auto">PlaybookUpdatedByName</code> (the account’s display name, when it has one).</td></tr><tr><td><code dir="auto">VirtualParticipant.playbook</code></td><td>A skill id or <code dir="auto">none</code>; absent for the profile’s default. Set through <code dir="auto">createVirtualParticipant</code>, <code dir="auto">updateScheduledVirtualParticipant</code> (null removes it) and <code dir="auto">joinAgainVirtualParticipant</code>. The Virtual Participant sends it in its START event as <code dir="auto">PlaybookId</code>, which the call event processor takes off the event and applies once the meeting exists.</td></tr></tbody></table>
+<p>Refusals: <code dir="auto">Unauthorized</code> (not the owner or an Admin, or a Participant),
+<code dir="auto">BadRequest</code> (no such playbook, or the meeting has ended),
+<code dir="auto">WhiteboardTranscriptDeleted</code>.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="limits">Limits</h2><a class="sl-anchor-link" href="#limits"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Limits”</span></a></div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>What</th><th>Limit</th></tr></thead><tbody><tr><td>Whiteboards a playbook makes</td><td>5, within the meeting’s <strong>Whiteboards per meeting</strong></td></tr><tr><td>Quick actions</td><td>6; a label 40 characters, a prompt 1,000</td></tr><tr><td>Phrases that suggest it</td><td>20, each 60 characters</td></tr><tr><td>Items per 10 minutes</td><td>1 to 20, and at most the deployment’s</td></tr><tr><td>Playbooks</td><td>Within the 40 skills a deployment holds</td></tr></tbody></table>
+<div class="sl-heading-wrapper level-h2"><h2 id="limitations">Limitations</h2><a class="sl-anchor-link" href="#limitations"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Limitations”</span></a></div>
+<ul>
+<li><strong>A playbook applies to a meeting in progress.</strong> It cannot be applied to a
+meeting that has ended, and an uploaded recording is not given the profile’s
+default.</li>
+<li><strong>A suggestion is a word match.</strong> It does not read the meeting’s content, and it
+can miss a meeting named in other words; add phrases to <code dir="auto">suggestFor</code>.</li>
+<li><strong>The estimate is an estimate.</strong> It assumes every run happens and a typical
+run’s token use; the knowledge bases’ own generation, web search and MCP
+servers’ own charges are not in it, as they are not in the meeting’s cost
+estimate.</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="related">Related</h2><a class="sl-anchor-link" href="#related"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Related”</span></a></div>
+<ul>
+<li><a href="../meeting-assistant-skills/">Meeting Assistant Skills</a></li>
+<li><a href="../meeting-whiteboards/">Meeting Whiteboards</a></li>
+<li><a href="../live-guidance/">Live Guidance</a></li>
+<li><a href="../virtual-participant/">Virtual Participant</a></li>
+<li><a href="../configuration-guide/">Configuration Guide</a></li>
+<li><a href="../mcp-tools-reference/">MCP Tools Reference</a></li>
+</ul></div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/amazon-transcribe-live-meeting-assistant/meeting-whiteboards/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Meeting Whiteboards</span></span></a><a href="/amazon-transcribe-live-meeting-assistant/meeting-consent/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Meeting Consent</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>
