@@ -203,6 +203,19 @@ describe('typing addresses in the share dialog', () => {
     expect(api.calls[0].variables.input.MeetingRecipients).toBe('ana@example.com,ben@example.com');
   });
 
+  it('shares a meeting shared with nobody yet with an address only typed in the field', async () => {
+    api.answer = () => Promise.resolve({ data: { shareMeetings: { Result: 'Meetings shared successfully' } } });
+    renderDialog(vi.fn().mockResolvedValue([{ CallId: 'm1', SharedWith: '' }]));
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    await screen.findByText('None');
+    fireEvent.change(field(), { target: { value: 'ben@example.com' } });
+    const submit = screen.getByRole('button', { name: 'Submit' });
+    expect(submit.disabled).toBe(false);
+    fireEvent.click(submit);
+    await waitFor(() => expect(api.calls).toHaveLength(1));
+    expect(api.calls[0].variables.input.MeetingRecipients).toBe('ben@example.com');
+  });
+
   it('names an address that is not one and shares nothing, keeping it in the field to correct', async () => {
     await open();
     fireEvent.change(field(), { target: { value: 'ben@example.com, carl.example.com' } });

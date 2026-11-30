@@ -326,7 +326,10 @@ export const shareModal = (props) => {
                   disabled={
                     submit ||
                     !changed ||
-                    (currentRecipients.length === 0 && originalCount === 0 && newRecipients.length === 0)
+                    (currentRecipients.length === 0 &&
+                      originalCount === 0 &&
+                      newRecipients.length === 0 &&
+                      !addRecipients.trim())
                   }
                   onClick={handleSubmit}
                 >

@@ -345,7 +345,7 @@ The Authorized Account Email Domain setting controls who can self-register for a
 
 *Available since v0.2.5*
 
-Meeting sharing allows owners to give other users access to a meeting. A User a meeting is shared with can open it, follow it live with its Live panel, and change its summary, agenda, speaker names and preparation; sharing it further and deleting it stay with its owner and Admins, and the meeting page offers **Share** and **Delete meeting** to them alone. A Participant it is shared with reads it on their own page of it (see [Participant](#participant)).
+Meeting sharing gives other users access to a meeting. The Users it is shared with open it, follow it live with its Live panel, and change its summary, agenda, speaker names and preparation; sharing it further and deleting it stay with its owner and Admins, and the meeting page offers **Share** and **Delete meeting** to them alone. A Participant it is shared with reads it on their own page of it (see [Participant](#participant)).
 
 ### How to Share
 
