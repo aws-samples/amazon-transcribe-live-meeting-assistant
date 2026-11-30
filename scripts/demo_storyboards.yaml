@@ -45,1055 +45,1062 @@
 #   last_recorded  {date, version} of the most recent recording, or null.
 
 storyboards:
-- id: lma-overview
-  title: 'LMA: an AI teammate in your meetings'
-  source: 'Feature: the whole product, docs/INDEX.md'
-  audience: People evaluating LMA who have not used it yet
-  hook: Live Meeting Assistant joins your meetings as a teammate. It writes down who said what,
-    coaches you while the meeting is still running, checks the facts, answers your questions,
-    and hands you the summary and the follow-ups when it ends. Here it is in one customer meeting,
-    from the invitation to the follow-up.
-  persona: Admin
-  duration_target: '4:30'
-  fixtures:
-  - 'A live Google Meet: a board-room guest playing a scripted four-voice discovery workshop (Polly
-    voices), two silent attendees; VP launched from the pasted invitation (consent Notify, guidance
-    on)'
-  - An AI agent (Claude Code) connected to the hosted MCP server with an API key; its real run
-    replayed on a page
-  chapters:
-  - label: Invite LMA from the invitation
-    say: Lucas, at Fieldnote Analytics, is meeting a prospective customer, Tidewater Freight.
-      To bring LMA along, he pastes the meeting invitation. LMA reads the meeting's name, its
-      link and its agenda.
-    do:
-    - Paste Meeting Invite, paste the invitation, Parse Invitation
-  - label: Who is expected, and how consent works
-    say: He adds the customer's people to the participant list, chooses to notify everyone that
-      the meeting is recorded, and turns on live guidance. LMA joins Google Meet, Zoom, Microsoft
-      Teams, Webex and Amazon Chime the same way. Seconds later, LMA is in the call as a participant
-      everyone can see, next to Tidewater's board room, where four people share one microphone,
-      and two colleagues joining from their desks.
-    do:
-    - Add the expected participants; Meeting consent Notify; Live guidance On; tick the acknowledgement
-    - Join Now
-    - Show a guest's Google Meet window (a screenshot page)
-    - Open the meeting page
-    - Show the consent record
-  - label: Everyone is told
-    say: 'The moment it joins, LMA posts a notice in the meeting chat: who invited it, that the
-      meeting is recorded and transcribed, and how to object. Any objection stops recording. LMA
-      keeps the notice and every reply as the meeting''s consent record. On LMA''s meeting page,
-      the transcript appears as people speak. Four people share the board-room microphone. LMA
-      tells their voices apart and names them from their introductions, and anyone can correct
-      a name it misheard.'
-    do:
-    - 'Show the consent record on the meeting page: the notice as posted in the meeting chat'
-    - Open the meeting page
-    - Point at the "No owner for pulling" card
-    - Scroll the transcript
-  - label: Guidance while it still matters
-    say: 'While the meeting runs, the Live panel coaches Lucas: a follow-up nobody has taken on,
-      the detention invoices; a promise with no date; and a question worth asking now, the actual
-      budget figure. Margaret said EU rules let a driver drive eleven hours a day. LMA checked
-      that against the web and flags it as possibly inaccurate, headed by the correction: the
-      standard limit is nine hours, ten at most twice a week, with the sources it used.'
-    do:
-    - Point at the "Ask the approved budget" card
-    - Point at the "Possibly inaccurate" card
-    - Show more on the "Possibly inaccurate" card
-  - label: A playbook for this kind of meeting
-    say: 'LMA recognises a customer discovery meeting and suggests a playbook for it. Before applying
-      it, Lucas sees exactly what it sets up: two whiteboards, its own guidance checks, quick
-      actions, and what it can cost.'
-    do:
-    - Live tab
-    - Suggested playbook > Review
-  - label: Apply it
-    say: He applies it. LMA creates the playbook's two whiteboards at once, and the Live panel's
-      status line now names the playbook in use. The assistant fills them in from everything said
-      so far, and keeps them current as the meeting goes on. The call notes list the customer's
-      pain points, requirements, objections, budget and next steps, and a second board compares
-      the alternatives the customer has looked at.
-    do:
-    - Apply the playbook
-    - Update now
-  - label: Ask the assistant
-    say: 'And Lucas can ask the assistant anything about the meeting, without interrupting it,
-      in the chat at the bottom of the Live panel. Here he asks what Tidewater said about the
-      tools they have evaluated. The assistant reads the transcript and the whiteboards to answer.
-      In seconds it answers from the transcript: Northstar wanted to replace their whole transport
-      system, and Harbor Dispatch had a clunky driver app and no European hosting, which matters
-      because driver location is personal data.'
-    do:
-    - Scroll
-    - Whiteboard tab "Requirements and alternatives"
-    - 'Ask the assistant: "What did Tidewater say about the tools they have evaluated?"'
-    - Wait for the answer to finish streaming
-  - label: A summary that writes itself
-    say: 'When the meeting ends, the summary is ready within a minute: who attended, how Tidewater
-      works today, their pains, the competitors they looked at, decisions, and action items with
-      owners. Everything can be downloaded: the summary as PDF or Word, the transcript, the recordings,
-      the whiteboards, or a meeting pack of PDFs in one file.'
-    do:
-    - Open the meeting page on the Summary tab
-    - Scroll
-    - Download
-    - Download > Meeting pack
-    - Download the pack
-  - label: Share it
-    say: The customer's people on the participant list already have access. Lucas shares the meeting
-      with Aisha too, so she can read it, follow up, and ask the assistant about it. LMA is also
-      an MCP server. An AI agent can find this meeting, read its summary, and answer what the
-      customer needs and who owns each next step, with each user seeing only their own meetings.
-    do:
-    - Share with the colleague's account (a User)
-    - Show the AI agent's run against the MCP server, replayed on a page
-    - 'Show the AI agent''s run (replayed page): it lists meetings, reads the summary and answers'
-  closing: 'That is Live Meeting Assistant: it joins the meeting, coaches you while it runs, and
-    hands you the summary, the follow-ups and the answers afterwards, in your own AWS account.
-    The deep-dive videos show each part in detail.'
-  takeaways:
-  - LMA joins Zoom, Teams, Meet, Webex and Chime from a pasted invitation
-  - Everyone is told, and the consent record is kept
-  - Live guidance and fact checks while the meeting can still act on them
-  - Playbooks and whiteboards that fill themselves
-  - The summary, the follow-ups and answers, in LMA or your own AI agents
-  not_shown:
-  - Zoom, Teams, Webex and Chime joins (Google Meet only); the voice assistant; the Meet chat
-    view of the notice (shown in LMA's consent record)
-  docs: docs/quick-start-guide.md
-  category: Overview
-  last_recorded:
-    date: '2026-11-30'
-    version: 0.4.1.dev1
-- id: live-panel
-  title: Run a better meeting with the Live panel
-  source: 'Feature: docs/web-ui-guide.md (The Live panel) and docs/live-guidance.md'
-  audience: People who run meetings with LMA
-  hook: 'The Live panel is where LMA helps while a meeting is still going: what to ask now, what
-    has not been covered, and what is slipping, with the assistant one question away. Here it
-    is on a discovery workshop with a customer.'
-  persona: Admin
-  duration_target: '3:00'
-  fixtures:
-  - 'Live: the discovery workshop script replayed over Kinesis at 0.6x with a four-item checklist
-    (status line and checklist chapters)'
-  - The overview's finished Tidewater meeting for the card chapters (its five cards)
-  chapters:
-  - label: Everything at a glance
-    say: 'The panel sits beside the transcript. Its status line shows what is running for this
-      meeting: no playbook yet, whiteboards off, guidance on, and what the meeting has cost so
-      far. Each part opens its controls in place.'
-    do:
-    - Point at the status line
-  - label: The preparation, tracked as you go
-    say: 'Lucas prepared a checklist: four things he must learn on this call. While the meeting
-      is live, it folds into one line above the transcript, with how many are covered and what
-      is next. Opening it shows each item and its evidence.'
-    do:
-    - Point at the progress line
-  - label: Every card says what kind of help it is
-    say: 'In the first workshop with Tidewater, the panel filled with cards like these. Each is
-      labelled with what kind of help it is: a follow-up nobody owns, a promise with no date,
-      a risk to probe, a question worth asking now, and a fact check.'
-    do:
-    - Point at the "No owner for pulling" card
-    - Point at the "Ask the approved budget" card
-  - label: Ask the assistant about a card
-    say: Ask sends a card to the assistant. Lucas asks how to raise the budget question without
-      putting the customer on the spot.
-    do:
-    - Ask on a card
-    - 'Ask the assistant: "How could I ask this tactfully, in one sentence?"'
-  - label: An answer with the card's context
-    say: 'The assistant answers with the card in mind: to scope this right, could you share the
-      approved budget figure or range, and whether it covers the EU hosting and driver app work?
-      Whiteboard puts a card on a board: here, the follow-up nobody owns goes into a new panel,
-      so it is still in front of everyone at the end of the meeting.'
-    do:
-    - Point at the "No owner for pulling" card
-    - Whiteboard on a card
-  - label: Dismiss, and bring it back
-    say: A card that does not help can be dismissed. That only changes your own view, and Show
-      dismissed brings it back.
-    do:
-    - Point at the "Security and integration review" card
-    - Dismiss a card
-    - Open the card menu
-    - Show dismissed
-  - label: Mute it for yourself
-    say: Someone who would rather not see guidance can mute it for this meeting or every meeting.
-      Muting changes only what they see; guidance keeps running for everyone else.
-    do:
-    - Open the card menu
-  - label: Quick actions
-    say: Above the chat, quick actions ask the most useful questions in one step, and this meeting's
-      playbook adds its own. Lucas asks for the customer's needs so far.
-    do:
-    - Quick action "Next steps and owners"
-  - label: The answer
-    say: The answer gathers the customer's pains and requirements in their own words, each with
-      the time it was said, and points out that they have not yet said which requirements are
-      must-haves. On a laptop, the side navigation stays closed on meeting pages, so the transcript
-      and the panel get the room. The panel can be closed and opened again from the header, and
-      pressing the slash key jumps straight to the question box.
-    do:
-    - Wait for the answer to finish streaming
-    - Toggle ""
-    - Type / in the chat box, choose ""
-    - Toggle ""
-    - Type / in the chat box, choose ""
-  closing: 'That is the Live panel: guidance while there is still time to act on it, a checklist
-    tracked as you talk, and the assistant one question away. The Web UI Guide and the Live Guidance
-    guide in the LMA documentation have the details.'
-  takeaways:
-  - The status line shows and controls what runs for the meeting
-  - Your checklist is tracked live, in one line above the transcript
-  - 'Cards name the kind of help: questions, gaps, owners, dates, risks and fact checks'
-  - Send a card to the assistant or a whiteboard, or dismiss it for yourself
-  - Quick actions and the slash key keep the assistant one step away
-  not_shown:
-  - Time checks and Not yet covered cards (need a planned length or an agenda past its time);
-    the Digest
-  docs: docs/web-ui-guide.md#the-live-panel
-  category: Deep dives
-  last_recorded:
-    date: '2026-11-30'
-    version: 0.4.1.dev1
-- id: playbooks-and-whiteboards
-  title: Playbooks and whiteboards
-  source: 'Feature: docs/meeting-playbooks.md and docs/meeting-whiteboards.md'
-  audience: Teams setting LMA up for their kinds of meeting
-  hook: 'A playbook sets a meeting up for its kind of work: the whiteboards it needs, the guidance
-    checks that matter, and quick actions for the assistant. Then the assistant keeps those whiteboards
-    current while people talk, and anyone can add to them.'
-  persona: Admin
-  duration_target: '4:30'
-  fixtures:
-  - 'Live: the discovery workshop script replayed over Kinesis at 0.7x, shared with a second user
-    who edits a panel from her own browser'
-  - 'Finished: synthetic kit meetings architecture_review and sprint_planning replayed live with
-    their playbooks; the Architecture board''s diagram redrawn top to bottom at the owner''s request
-    before recording'
-  chapters:
-  - label: Suggested from the meeting's name
-    say: Lucas's discovery workshop with Tidewater Freight has just started. Its name mentions
-      customer discovery, so LMA suggests the Customer discovery playbook. Nothing is applied
-      until someone chooses it.
-    do:
-    - Suggested playbook > Review
-  - label: What it sets up, and what it costs
-    say: 'The dialog says exactly what applying it does: two whiteboards, call notes and a comparison
-      of the alternatives the customer mentions; its own guidance checks; three quick actions;
-      and the most it can cost this meeting. Lucas applies it. The whiteboards are made at once,
-      the Live panel''s status line names the playbook, and its quick actions appear above the
-      assistant chat.'
-    do:
-    - 'Scroll the playbook dialog: whiteboards, checks, quick actions and cost'
-    - Apply the playbook
-  - label: Whiteboards that keep up
-    say: 'A minute later the call notes are filling in, under the headings the playbook asked
-      for: pain points, requirements, objections, budget and timing, and next steps, each in the
-      customer''s own terms. They update again with every few minutes of conversation. Anyone
-      can ask the assistant for a board of their own. Lucas asks for Tidewater''s timeline: the
-      decision date, the pilot and the next steps.'
-    do:
-    - Scroll
-    - Whiteboard tab "Requirements and alternatives"
-    - 'Ask the assistant: "Make a new timeline whiteboard of Tidewater''s dates: the decision,
-      the pilot and the next steps we agreed."'
-  - label: It waits for the facts
-    say: 'It does not invent them: the call has not reached any dates yet, so it says so. A few
-      minutes later, once the decision date, the pilot and the next steps are agreed, Lucas asks
-      again. This time it makes the board, and a link under its answer opens it: a timeline of
-      what was agreed, Aisha''s written EU hosting details, the integration session with Kwame,
-      the proposed pilot at the Ohio depot, and the decision target at the end of February.'
-    do:
-    - Point at a whiteboard panel that is still empty
-    - Open the new whiteboard from the link under the answer
-  - label: Pin an answer
-    say: Any answer can go on a board too. Lucas asks for Tidewater's must-haves, and pins the
-      answer to the call notes as a panel of its own. The answer becomes a panel on the timeline
-      board, marked as Lucas's, so the assistant will not rewrite it.
-    do:
-    - Under an answer, Pin to whiteboard; choose the board
-    - Open the board and point at the new panel
-  - label: Two people, one board
-    say: Lucas shared the meeting with Aisha. She adds a line to the same panel from her own browser,
-      and it appears on Lucas's page as she saves it, marked with who edited it last. If the meeting
-      turns into something else, the playbook can be changed. Switching offers to delete the whiteboards
-      the old playbook made that only the assistant has written on; anything a person wrote is
-      kept.
-    do:
-    - As a colleague, edit a panel in another browser; point at Edited by on the first
-    - Change playbook
-    - Choose "Architecture review"
-    - Scroll the dialog
-    - Cancel
-  - label: An architecture review
-    say: Each playbook builds the boards its meeting needs. In an architecture review, the assistant
-      draws the design as it is described, with every component and the data flowing between them.
-      Its decision log records each decision with the reason given and the alternatives that were
-      rejected, and why.
-    do:
-    - Open Whiteboards
-    - Scroll
-    - Whiteboard tab "Decision log"
-    - Scroll
-  - label: Sprint planning
-    say: 'In sprint planning, it turns the stories the team commits to into a Gantt chart, with
-      each owner, the dates they said, and stories that wait on others starting after them. And
-      the sprint backlog holds each story as the product owner phrased it: as a user, I want something,
-      so that I get a benefit, with its estimate and owner.'
-    do:
-    - Open Whiteboards
-    - Whiteboard tab "Sprint plan"
-    - Scroll
-    - Whiteboard tab "Sprint backlog"
-    - Scroll
-  - label: Write your own playbook
-    say: 'Teams write their own playbooks on the Skills page. A requirements workshop playbook:
-      its name, when it applies, and the instructions the assistant follows in that meeting. Marking
-      the skill as a playbook adds the rest: the phrases that suggest it, a user stories whiteboard,
-      and the guidance checks to run, here questions to ask and fact checks. The preview shows
-      exactly what applying it will do.'
-    do:
-    - Open Skills > Create skill; make it a playbook
-    - Add whiteboards and guidance checks; show the preview; Save
-  closing: 'That is how playbooks and whiteboards work in LMA: the right boards and checks for
-    each kind of meeting, kept current by the assistant, and open to everyone working on it. The
-    Meeting Playbooks and Meeting Whiteboards guides in the LMA documentation have the details.'
-  takeaways:
-  - A playbook is suggested from the meeting's name and applied only when someone chooses it
-  - Its whiteboards fill themselves as people talk
-  - Ask for a board, or pin any answer to one
-  - Everyone the meeting is shared with can edit the same board, live
-  - Write your own playbooks on the Skills page
-  not_shown:
-  - Removing a playbook; a whiteboard's Versions; the Whiteboards PDF (in the after-the-meeting
-    video)
-  docs: docs/meeting-playbooks.md
-  category: Deep dives
-  last_recorded:
-    date: '2026-11-30'
-    version: 0.4.1.dev1
-- id: fact-checks
-  title: Fact checks and lookups
-  source: 'Feature: docs/live-guidance.md#fact-checks-and-lookups'
-  audience: People who quote figures in meetings, and their administrators
-  hook: When someone in a meeting quotes a price, a response time or a rule, LMA checks it against
-    your own documents and the web while the meeting is still running. If the sources disagree,
-    it tells you, with the correction and where it came from.
-  persona: Admin
-  duration_target: '3:30'
-  fixtures:
-  - Synthetic kit meeting fact_checks replayed live over Kinesis at 0.6x, with the four kit documents
-    in the stack's document knowledge base; web search configured
-  chapters:
-  - label: Choose where LMA looks
-    say: 'An administrator turns on fact checks and lookups in the Live guidance settings, and
-      chooses the sources: the deployment''s document knowledge base, past meetings, the web,
-      and any read-only tool on a connected MCP server.'
-    do:
-    - Go to "Fact checks"
-  - label: Add past meetings
-    say: Here we let fact checks also search past meetings. Only meetings that the owner and everyone
-      it is shared with can already read are searched.
-    do:
-    - 'Turn on "Fact checks and lookups: past meetings"'
-    - Save
-  - label: Limits that cap the cost
-    say: 'Limits keep research in check: how many claims one meeting may research, how many runs
-      a meeting and the whole deployment may make in a day, and how long one run may take. Here
-      is a support renewal call between Lumenfold and a customer. As the vendor quotes the plan''s
-      price and its response times, LMA notes each claim worth checking.'
-    do:
-    - 'Go to "Fact checks and lookups: claims and terms per meeting at most"'
-    - Open the meeting page
-    - Wait until the page shows "Gold plan"
-  - label: Possibly inaccurate, with the correction
-    say: 'Within a minute, a card arrives in the Live panel. It is headed by what the sources
-      say, not by the claim: Lumenfold''s own support plans give a different figure from the one
-      just quoted.'
-    do:
-    - Wait until the page shows "Possibly inaccurate"
-    - Point at the "Possibly inaccurate" card
-  - label: The claim, the sources, the confidence
-    say: Show more gives the words that were said and who said them, what the sources say, the
-      documents it found that in, and how confident LMA is.
-    do:
-    - Show more on the "Possibly inaccurate" card
-  - label: Every claim the documents contradict
-    say: 'As the call goes on, more arrive: the severity one response time, the offline job limit
-      in the new release, and PDF export, which the release notes say does not exist. Each is
-      a claim made a minute ago, while it can still be corrected on the call. Lookups are the
-      other half. Someone mentions RFC 114, and LMA explains it from the documents: the field
-      photo retention policy, four hundred days after a job closes.'
-    do:
-    - Collapse the sections
-    - Back to the top of the feed
-    - 'Point at the "Lookup: RFC 114" card'
-    - 'Show more on the "Lookup: RFC 114" card'
-  - label: From the web, too
-    say: Not every claim is in your documents. When someone says a cloud function can only run
-      for five minutes, LMA checks the web, and finds the limit is fifteen minutes.
-    do:
-    - Collapse the sections
-    - Point at the "Lambda timeout ceiling" card
-    - Show more on the "Lambda timeout ceiling" card
-  - label: Take it further
-    say: 'Any card can be taken further: Ask sends it to the meeting assistant, and Whiteboard
-      pins it to a whiteboard. Here we ask about the price.'
-    do:
-    - Collapse the sections
-    - Point at the "46,000 US dollars" card
-    - Ask on a card
-  - label: An answer that builds on the check
-    say: 'The card goes into the question. We ask what a two-year term would cost, and the assistant
-      works it out from the same document: forty-three thousand seven hundred dollars a year,
-      the list price less the five percent two-year discount, and it repeats that the forty-two
-      thousand quoted on the call does not match. Fact checks are billed model calls, and the
-      meeting shows what it has cost so far. This whole call, with seven guidance cards, its research
-      and the summary, came to under four cents.'
-    do:
-    - On the fact check card, Ask; wait for the assistant's answer in the chat
-    - Point at the status line's cost and the header's Est. cost
-  closing: 'That is fact checking in LMA: claims checked against your documents, past meetings
-    and the web while the meeting can still act on them, each with its correction and sources.
-    The Live Guidance guide in the LMA documentation has every setting.'
-  takeaways:
-  - Claims are checked against your documents, past meetings, MCP tools and the web
-  - Each card leads with the correction, then the quote, sources and confidence
-  - Lookups explain terms, products and tickets the room assumes you know
-  - Research is capped per meeting and per day, and its cost is shown
-  not_shown:
-  - MCP tools as a research source (none connected on this stack); Worth checking (none raised
-    in this run)
-  docs: docs/live-guidance.md#fact-checks-and-lookups
-  category: Deep dives
-  last_recorded:
-    date: '2026-11-30'
-    version: 0.4.1.dev1
-- id: meeting-assistant
-  title: Ask the meeting assistant
-  source: 'Feature: docs/meeting-assistant.md and docs/meeting-assistant-skills.md'
-  audience: Anyone who asks questions about their meetings
-  hook: Every LMA meeting has an assistant that has read everything said in it. Ask it while the
-    meeting runs or afterwards; let it search the web or your documents; and ask it from your
-    own AI agents too.
-  persona: Admin
-  duration_target: '3:00'
-  fixtures:
-  - The Tidewater workshop replayed live over Kinesis; the finished fact-checks meeting with its
-    documents in the knowledge base; the overview's finished Tidewater meeting
-  - An AI agent (Claude Code) connected to the hosted MCP server with an API key; its real run,
-    including a pending answer collected later, replayed on a page
-  chapters:
-  - label: Ask while the meeting runs
-    say: Lucas stepped out of the Tidewater workshop for a few minutes. Back at his desk, he asks
-      the assistant to catch him up.
-    do:
-    - In the Live panel chat, ask a question about the meeting; wait for the answer
-  - label: Caught up in seconds
-    say: 'It answers from the transcript so far: what was said while he was away, what was decided,
-      and what is still open, with the times it came up.'
-    do:
-    - Quick action CATCH ME UP; wait for the answer
-  - label: 'Beyond the meeting: the web'
-    say: The assistant can look beyond the meeting. Lucas asks it to search the web for what detention
-      typically costs carriers, to put Tidewater's sixty thousand dollars a quarter in context.
-      It answers with its sources.
-    do:
-    - '(Beyond the meeting: the web)'
-  - label: Your own documents
-    say: It searches your organization's documents too. In a renewal call with another customer,
-      Lucas asks what the support plan documents say about the Gold plan's response times.
-    do:
-    - Chat button FIND DOCS; wait for the answer with its sources
-  - label: Skills for the usual follow-ups
-    say: 'Back in the finished Tidewater meeting, skills handle the usual follow-up work. LMA
-      ships five: a follow-up email, decisions and actions, catch me up, next meeting prep, and
-      customer call notes. Lucas asks for the follow-up email.'
-    do:
-    - Type / in the chat box; choose the follow-up email skill; wait for the draft
-  - label: Prepare the next meeting
-    say: 'And he asks it to prepare him for the next meeting with Tidewater: what to bring, what
-      to ask, and what was promised.'
-    do:
-    - Type / in the chat box; choose next meeting prep; wait for the answer
-  - label: Each person's chat is their own
-    say: 'Aisha opens the same meeting. Lucas''s questions and answers are not in her chat: each
-      person''s conversation with the assistant is delivered only to them. She asks her own question.'
-    do:
-    - 'As a colleague the meeting is shared with, open the meeting: the chat holds only her own
-      questions'
-  - label: From your own AI agents
-    say: 'And LMA is an MCP server, so AI agents and MCP clients, such as Amazon Quick, can use
-      the assistant too. This agent asks it for the follow-up email. A long answer is not lost:
-      the agent is told it is pending, and collects it a moment later with a second call.'
-    do:
-    - Configuration > Hosted MCP Access tab; then show the AI agent's run (replayed page) asking
-      the meeting assistant
-  - label: It checks the draft, too
-    say: The agent then reviews the draft against the meeting, and points out what to fix before
-      sending.
-    do:
-    - Scroll the answer to the assistant's own check of the draft
-  closing: 'That is the meeting assistant: it has read the whole meeting, it reaches the web and
-    your documents, it knows the usual follow-up work, each person''s conversation stays their
-    own, and your agents can use it too. The Meeting Assistant and MCP Servers guides in the LMA
-    documentation have the details.'
-  takeaways:
-  - The assistant has read the whole meeting, live or finished
-  - It searches the web and your documents, and cites them
-  - 'Skills handle the usual follow-ups: emails, decisions, catch-up, next-meeting prep, call
-    notes'
-  - Each person's conversation with it is their own
-  - AI agents use it over MCP, collecting long answers when they are ready
-  not_shown:
-  - An external MCP server used as a tool (none installed on this stack); the decisions-and-actions
-    and customer-call-notes skills
-  docs: docs/meeting-assistant.md
-  category: Deep dives
-  last_recorded:
-    date: '2026-11-30'
-    version: 0.4.1.dev1
-- id: getting-lma-into-the-meeting
-  title: Getting LMA into your meeting
-  source: 'Feature: docs/virtual-participant.md and docs/meeting-sources.md'
-  audience: People who bring LMA to their meetings
-  hook: LMA can join your online meetings by itself as a Virtual Participant, now or at the time
-    the meeting starts, and you control it from the meeting's own chat. It can also capture a
-    meeting from your browser or a recording.
-  persona: Admin
-  duration_target: '3:00'
-  fixtures:
-  - A live Google Meet with open access and four scripted guests (meeting_guest), two of them
-    silent; the Virtual Participant launched from pasted invitations, one scheduled for the next
-    day
-  chapters:
-  - label: Schedule it from the invitation
-    say: Lucas pastes the invitation for next week's integration session with Tidewater. LMA reads
-      its name, link, date, time and agenda.
-    do:
-    - Paste Meeting Invite, paste the invitation, Parse Invitation
-  - label: Join at the meeting's start
-    say: Because the invitation has a time, he schedules the Virtual Participant for later. It
-      will join on its own a minute before the meeting starts.
-    do:
-    - Tick the acknowledgement; Schedule for Later
-  - label: Change it before it starts
-    say: 'Until five minutes before the meeting, its launch settings can still be changed: the
-      agenda, the participant list, consent, live guidance or the playbook. For a meeting that
-      is starting now, he pastes this week''s check-in invitation, lists who is expected, chooses
-      how participants are told about recording, and selects Join Now.'
-    do:
-    - Open the Virtual Participant "Tidewater integration session"
-    - Launch settings > Edit
-    - Open Virtual Participant
-    - Paste Meeting Invite, paste the invitation, Parse Invitation
-    - Add the expected participants; Meeting consent Notify; Live guidance On; tick the acknowledgement
-    - Join Now
-  - label: It joins and tells everyone
-    say: Within a minute it is in the meeting. Its page shows the status, the meeting's link,
-      who is expected and the meeting's own record in LMA.
-    do:
-    - 'Open #/virtual-participant/$VP;'
-  - label: Commands in the meeting chat
-    say: 'Anyone in the meeting can talk to it in the chat. LMA help lists the commands: ask the
-      meeting assistant a question, pause or resume the transcript, or ask it to leave.'
-    do:
-    - Show a guest's Google Meet window (a screenshot page)
-  - label: Pause and resume
-    say: Kwame asks it to pause. It confirms in the chat, and stops transcribing until someone
-      asks it to start again. LMA start resumes it, and the transcript carries on in the same
-      meeting.
-    do:
-    - Show a guest's Google Meet window (a screenshot page)
-    - Show a guest's Google Meet window (a screenshot page)
-  - label: Ask it to leave
-    say: LMA leave asks it to go. It says goodbye in the chat and leaves the meeting, and the
-      LMA meeting ends with it.
-    do:
-    - Show a guest's Google Meet window (a screenshot page)
-  - label: Join again
-    say: If it is needed again, Join again brings it back. Continue rejoins the same LMA meeting,
-      so the transcript, the guidance and the summary stay in one place. Start a new meeting makes
-      a separate one.
-    do:
-    - 'Open #/virtual-participant/$VP;'
-    - Select "Join again"
-  - label: Or capture it from your browser
-    say: LMA can also capture a meeting without joining it. Stream Audio combines your microphone
-      with the audio of the tab or window playing the meeting, and can record the shared screen
-      as video, with nothing to install. The Chrome extension adds a side panel to Zoom, Teams,
-      Meet, Webex and Chime meetings in the browser. It captures the meeting without adding anyone
-      to it, and names each speaker from the meeting's own display.
-    do:
-    - 'Open #/stream;'
-    - 'Open #/browser-extension;'
-  closing: 'That is how LMA gets into a meeting: a Virtual Participant scheduled from the invitation
-    or sent in now, controlled from the meeting chat, or capture from your own browser. The Virtual
-    Participant guide in the LMA documentation has every option.'
-  takeaways:
-  - A Virtual Participant joins from a pasted invitation, now or at the meeting's start
-  - Its launch settings can be changed until shortly before it joins
-  - 'Anyone in the meeting controls it from the chat: help, pause, start, leave'
-  - Join again continues the same LMA meeting
-  - Stream Audio and the Chrome extension capture a meeting from your browser
-  not_shown:
-  - Zoom, Teams, Webex and Chime joins (Google Meet only); the VNC live view and manual action;
-    the voice assistant
-  docs: docs/virtual-participant.md
-  category: Deep dives
-  last_recorded:
-    date: '2026-11-30'
-    version: 0.4.1.dev1
-- id: transcript-speakers-and-screen
-  title: Transcript, speakers and the shared screen
-  source: 'Feature: docs/transcription-and-translation.md, docs/microvm-asr.md and docs/meeting-video.md'
-  audience: People who read and correct transcripts
-  hook: 'Everything LMA does starts with the transcript: who said what, and what was on screen.
-    Here is how LMA hears a room full of people, names them, reads the slides someone presents,
-    and translates as it goes.'
-  persona: Admin
-  duration_target: '2:30'
-  fixtures:
-  - The discovery workshop script synthesized with four Polly voices on one channel and streamed
-    over the Stream Audio WebSocket, with the ASR MicroVM engine for streaming clients
-  - A meeting with synthetic slides streamed with video (integ-tests/desktop_video_probe.py)
-  chapters:
-  - label: Two speech engines
-    say: LMA has two speech engines, and an administrator chooses one for each kind of meeting.
-      Amazon Transcribe is the default. LMA's own engine runs open speech models on demand, one
-      per meeting, and returns the text and who spoke together. Here, streamed meetings use it.
-    do:
-    - 'Configuration > Transcription Engine: point at Amazon Transcribe and the ASR MicroVM engine
-      for each source'
-  - label: A room full of voices
-    say: This workshop was captured from one microphone in Tidewater's board room, with four people
-      talking. The transcript tells the four voices apart, and names three of them from the way
-      they introduced themselves.
-    do:
-    - Open the Live panel
-    - Toggle ""
-    - Scroll the transcript
-  - label: Name the rest
-    say: In the Speakers panel, each voice shows the words it was named from. Lucas corrects a
-      spelling, and names the fourth voice, Kwame, himself. The whole transcript updates, past
-      lines included.
-    do:
-    - Open Speakers
-    - Name a voice "Aisha Rahman"
-    - Name a voice "Kwame Asante"
-  - label: Read it in your language
-    say: Anyone can read the transcript in another language as it is spoken. Translate turns each
-      line into Spanish, keeping the speaker and the time; the original text stays as it was said.
-    do:
-    - Transcript tab
-    - Translate to Spanish
-  - label: What was on screen
-    say: When someone presents, LMA keeps a key frame each time the shared screen changes, gives
-      it a title, and reads its text, so a meeting can be searched by what was shown as well as
-      what was said. The slides can be exported as a PDF.
-    do:
-    - 'Screen share tab: scroll the key frames and their text'
-  - label: Ask about a slide
-    say: The assistant reads the slides too. Asked what the last slide said, it answers from the
-      screen, even though nobody read it out.
-    do:
-    - Ask the assistant about one slide; wait for the answer
-  closing: 'That is the transcript in LMA: two speech engines to choose from, every voice told
-    apart and named, slides captured and readable, and any line in the language you read best.
-    The Web UI Guide and the on-demand ASR guide in the LMA documentation have the details.'
-  takeaways:
-  - Choose Amazon Transcribe or LMA's own on-demand engine for each kind of meeting
-  - Voices sharing one microphone are told apart and named from their introductions
-  - Correct or add a name once, and the whole transcript updates
-  - Slides are captured as key frames, searchable and readable by the assistant
-  - Read any line in another language as it is spoken
-  not_shown:
-  - Voice enrollment (turned off on this stack); chat attachments (need a Virtual Participant
-    with attachment capture on)
-  docs: docs/transcription-and-translation.md
-  category: Deep dives
-  last_recorded:
-    date: '2026-11-30'
-    version: 0.4.1.dev1
-- id: after-the-meeting
-  title: 'After the meeting: summary, pack and email'
-  source: 'Feature: docs/transcript-summarization.md and docs/meeting-export.md'
-  audience: Anyone following up on a meeting
-  hook: 'When a meeting ends, LMA has already done the follow-up work: a summary in sections,
-    the files to send, an email draft for the participants, and the recording to go back to. Here
-    is Lucas''s discovery workshop with Tidewater Freight, a minute after it ended.'
-  persona: Admin
-  duration_target: '3:00'
-  fixtures:
-  - The overview's finished Tidewater meeting (Google Meet, recorded audio and video)
-  - The .eml draft the dialog saved, shown on a page that displays its recipients, subject, body
-    and attachments
-  chapters:
-  - label: A summary in sections
-    say: 'The summary is written in sections: an overview of who attended and what was said, the
-      action items with owners, the details, and everything shared in the meeting chat.'
-    do:
-    - Expand all sections
-    - Scroll
-  - label: Correct it in place
-    say: The summary is Lucas's to edit. The transcript heard Fieldnote as two words, so he corrects
-      the company's name and saves. The saved text is what every download and email uses.
-    do:
-    - Edit the summary
-    - Save the summary
-  - label: Every format, from one menu
-    say: 'The Download menu has every file the meeting produced: the summary as Word, PDF, a web
-      page, Markdown or text; the transcript; the recordings; the whiteboards as a PDF; and the
-      whole meeting as one archive.'
-    do:
-    - Download
-    - Download group "Summary"
-    - Download group "Transcript"
-  - label: Everything in one file
-    say: Everything dot zip gathers the summary, transcript, recordings, whiteboards, attachments
-      and the consent record into one archive, prepared on the server, with a link that stays
-      valid for an hour.
-    do:
-    - Download everything
-  - label: An email draft for the participants
-    say: 'Email participants writes the follow-up email for Lucas: the participants with email
-      addresses, optionally the people the meeting is shared with, and the PDFs to attach. Nothing
-      is sent from LMA; he gets a draft to send himself.'
-    do:
-    - Download
-    - Download group "Summary"
-    - Download "Email participants…"
-    - 'Email participants: open the draft'
-  - label: The draft, ready to send
-    say: The draft opens in a mail app ready to send, with the summary in the body and the PDFs
-      attached. Outlook opens it as a draft.
-    do:
-    - Show the email draft as a mail app opens it
-  - label: The recording, from any line
-    say: The recording plays from any line of the transcript. Each line's time is a link, the
-      bar shows the chapters, and the meeting's video can be watched instead of its audio.
-    do:
-    - Open the meeting page on the Summary tab
-    - Transcript tab
-    - Play the recording from a transcript line
-    - Pause the player
-    - Switch the player to video
-    - Pause the player
-  - label: How long it is all kept
-    say: 'And an administrator decides how long all of it is kept: days for meeting records and
-      transcripts, and whether the transcript or the recordings are deleted as soon as the summary
-      is written, so the summary may be all that remains.'
-    do:
-    - 'Configuration > Retention: show the settings for the transcript, recordings and summary'
-  closing: 'That is what LMA leaves you after a meeting: a summary you can correct, every file
-    in one menu, a draft email with the files attached, and the recording, kept only as long as
-    you choose. The Web UI Guide in the LMA documentation has the details.'
-  takeaways:
-  - The summary is ready within a minute of the meeting ending, in sections
-  - Edit it once; every download and email uses your text
-  - Every file in one menu, or everything in one archive
-  - An email draft for the participants, with the PDFs attached
-  - Recordings play from any line, and are kept only as long as you choose
-  not_shown:
-  - Opening the draft in Outlook (shown as the file's contents instead); the Meeting pack dialog
-    (in the overview)
-  docs: docs/transcript-summarization.md
-  category: Deep dives
-  last_recorded:
-    date: '2026-11-30'
-    version: 0.4.1.dev1
-- id: participants-and-sharing
-  title: Participants and sharing
-  source: 'Feature: docs/user-based-access-control.md (Participant, Meeting Sharing)'
-  audience: Meeting owners and the people they meet
-  hook: 'Every meeting has a participant list: the people expected at it. LMA uses it to share
-    the meeting with them, to invite them to consent, and to give them accounts of their own,
-    so the right people can read the meeting afterwards and nobody else can.'
-  persona: Admin
-  duration_target: '3:00'
-  fixtures:
-  - The overview's finished Tidewater meeting; accounts for a colleague (User), a customer contact
-    (Participant) and a second customer contact not on the list (Participant)
-  chapters:
-  - label: The people expected
-    say: 'Lucas''s workshop lists the two people from Tidewater, taken from the invitation. The
-      list shows who already has an LMA account: Margaret has a Participant account; Kwame has
-      none yet.'
-    do:
-    - 'Details tab > Participants: point at the list and each person''s LMA account'
-  - label: Add a colleague by account
-    say: He adds Aisha, his colleague, by typing the start of her name. LMA suggests matching
-      accounts, and adds her by her address until an administrator confirms the name her account
-      goes by.
-    do:
-    - Add participants
-  - label: Accounts for people without one
-    say: 'Kwame has no account, so Lucas creates one. A Participant account is for people who
-      take part in meetings without capturing them: they see only the meetings shared with them.'
-    do:
-    - Select "Create accounts for participants without one"
-    - In the dialog, select "Create accounts"
-  - label: Invite them to consent
-    say: 'He can also invite everyone on the list to give their consent before the next meeting:
-      one email with one link, sent from his own mail app.'
-    do:
-    - Select "Invite participants to consent"
-  - label: Shared automatically
-    say: 'Everyone on the list already has access: the meeting is shared with listed participants
-      as soon as it exists. Only the owner and administrators can share it further, or delete
-      it.'
-    do:
-    - Select "Share"
-  - label: What a shared colleague sees
-    say: 'Aisha sees the whole meeting: the summary, transcript, whiteboards and the Live panel,
-      and she can correct the summary or the speaker names. She cannot share it further or delete
-      it; her menu offers a link to the meeting instead.'
-    do:
-    - Open the More menu
-    - Choose "Copy link to this meeting"
-  - label: What a Participant sees
-    say: Margaret, from Tidewater, has a Participant account. Her Shared meetings page lists the
-      meetings she was on the list for, and nothing else.
-    do:
-    - Open "Customer discovery"
-  - label: Read, and ask about this meeting
-    say: She reads the summary and the transcript, and can ask the assistant about this meeting
-      only. Its answers are hers alone. She has no live tools, downloads or costs, and cannot
-      change anything.
-    do:
-    - Chat button "ACTIONS"
-  - label: Not on the list? Ask to be added
-    say: Sam, from Tidewater's IT team, was forwarded the consent link but is not on the list.
-      LMA tells him so, records nothing about him, and lets him ask the organizer to add him.
-    do:
-    - Ask to be added
-  closing: 'That is how LMA keeps a meeting with the right people: a participant list that shares
-    it, invites to consent and creates accounts, colleagues who can work on it, and participants
-    who can read it and nothing more. The User-based Access Control and User Management guides
-    in the LMA documentation have the details.'
-  takeaways:
-  - A meeting's participant list shares it with the people on it
-  - Add people by their LMA account, or create Participant accounts for them
-  - Invite everyone to consent with one email from your own mail app
-  - Shared users can work on a meeting; Participants can only read it and ask about it
-  - People not on the list can ask to be added
-  not_shown:
-  - The organizer acting on an ask-to-be-added request (not shown on the meeting page in this
-    build)
-  docs: docs/user-based-access-control.md#meeting-sharing
-  category: Deep dives
-  last_recorded:
-    date: '2026-11-30'
-    version: 0.4.1.dev1
-- id: consent-and-compliance
-  title: Meeting consent and compliance
-  source: 'Feature: docs/meeting-consent.md'
-  audience: Compliance, privacy and legal teams
-  hook: Before LMA records anyone, it can tell them, or ask them and wait. Every notice, reply,
-    objection and withdrawal is kept as the meeting's consent record. This video is for the people
-    who set those rules and have to show they were followed.
-  persona: Admin
-  duration_target: '5:00'
-  fixtures:
-  - A live Google Meet with open access and three scripted guests (meeting_guest) who type replies
-    in the chat; a Participant account for one of them, who gives consent in advance on My consents;
-    the Virtual Participant launched with opt-in for that meeting
-  chapters:
-  - label: Three modes, set by an administrator
-    say: 'An administrator chooses how meetings handle consent: off, notify everyone that the
-      meeting is recorded, or opt-in, where nothing is recorded until everyone agrees. The notice,
-      the phrases LMA reads as consent or as an objection, and whether a meeting may choose differently
-      are all set here. People can also agree before a meeting. Margaret, at Tidewater, has a
-      Participant account. On My consents she agrees to the meetings Lucas organizes, until a
-      date she chooses.'
-    do:
-    - 'Configuration > Meeting Consent: scroll through the mode, the notice texts, the consent
-      and objection phrases and Allow a different choice per meeting'
-    - giveStanding
-  - label: She reads exactly what she agrees to
-    say: She sees the exact text before agreeing. The record keeps her account, the time and that
-      text, and she can withdraw it at any time. LMA recognises her in a meeting by the name she
-      shows there. She adds the short name she sometimes uses.
-    do:
-    - agreeGive
-    - shortName
-  - label: An administrator confirms names
-    say: 'Names are used to recognise someone only once an administrator has confirmed them, in
-      User Management. Lucas sends LMA into the pilot review with Tidewater. Margaret and Kwame
-      are on the participant list, and for this meeting he chooses opt-in: wait until every participant
-      consents.'
-    do:
-    - confirmNames
-    - Open Virtual Participant
-    - Paste Meeting Invite, paste the invitation, Parse Invitation
-    - vpFormOptin
-    - Join Now
-  - label: Nothing is recorded until everyone agrees
-    say: LMA joins, and under opt-in it asks in the chat and records nothing until everyone present
-      has agreed. It knows who is on the participant list, and that Margaret agreed in advance.
-      In LMA, the meeting page says that transcription is paused until consent is recorded.
-    do:
-    - Show a guest's Google Meet window just after LMA joins
-    - 'Open the meeting page: the ''Transcription is paused until consent is recorded'' alert
-      and the header''s Opt-in · pending'
-  - label: Each reply is recorded
-    say: 'Kwame and Priya reply in the chat. LMA thanks each of them, keeps each reply on the
-      record, and says how many people it is still waiting for. Then Priya changes her mind. An
-      objection takes effect at once: LMA says that it has stopped, and tells her how to let it
-      continue.'
-    do:
-    - Two guests type 'LMA, I consent' in the meeting chat; show the Meet window with LMA's thank-you
-      replies
-    - One guest types 'LMA, I object'; show LMA's reply in the Meet chat
-  - label: The meeting page shows why
-    say: 'The meeting page shows why capture stopped: a participant objected. Each person''s latest
-      reply is the one that counts. Priya agrees again, and LMA is now waiting for one person.'
-    do:
-    - 'Open the meeting page: the ''a participant objected'' alert and Opt-in · objected'
-    - The same guest types 'LMA, I consent' again; show LMA's reply
-  - label: Recognised, and covered in advance
-    say: On Google Meet, LMA learns who is present from who speaks or writes in the chat. When
-      Margaret says good morning, LMA recognises her by her confirmed name, counts the consent
-      she gave in advance, and, with everyone present covered, starts recording. Margaret can
-      withdraw her consent at any time, even during the meeting. On My consents she withdraws
-      it.
-    do:
-    - The guest with consent given in advance writes in the chat; show LMA naming her as covered
-      and starting
-    - Go to "Your consents"
-    - textClick
-    - In the dialog, select "Withdraw"
-  - label: Capture stops again
-    say: 'Within seconds the meeting counts it as an objection from her, and LMA stops recording
-      again. Everything is kept as the meeting''s consent record: the mode, the notice as posted,
-      each participant''s latest reply, the consent given in advance, the objections and the withdrawal,
-      with screenshots of the chat as evidence and a timeline of every event.'
-    do:
-    - Show the Meet window with LMA's message that the consent was withdrawn and capture stopped
-    - Show the consent record
-  - label: Every consent in one place
-    say: Administrators see everyone's consents given in advance in one place, filter them, see
-      the exact text each person agreed to and the meetings that counted it, and export them as
-      a spreadsheet. For an erasure request, an administrator can delete a person's consent records
-      permanently. LMA first writes an audit entry of who deleted them, when and why, without
-      keeping the records themselves.
-    do:
-    - rowCheck
-    - Select "View details"
-    - Select "Export CSV"
-    - Select "Delete permanently"
-  closing: 'That is consent in LMA: notify or opt-in, consent given in advance, and objections
-    and withdrawals that stop capture at once, all kept as the meeting''s consent record. The
-    Meeting Consent guide in the LMA documentation has every setting.'
-  takeaways:
-  - Off, notify or opt-in, set by an administrator and chosen per meeting
-  - Consent given in advance counts once the person is recognised by a confirmed name
-  - Nothing is recorded under opt-in until everyone present has agreed
-  - One objection, or a withdrawal, stops capture at once
-  - Every notice, reply and withdrawal is kept as the meeting's consent record
-  not_shown:
-  - Spoken replies; owner attestation; consent with Stream Audio, the Chrome extension and the
-    Desktop Capture App; the consent link a meeting's organizer sends
-  docs: docs/meeting-consent.md
-  category: Deep dives
-  last_recorded:
-    date: '2026-11-30'
-    version: 0.4.1.dev1
-- id: configuration-and-admin
-  title: Configuration and administration
-  source: 'Feature: docs/configuration-guide.md and docs/user-management.md'
-  audience: Administrators
-  hook: 'Administrators run LMA from a few pages: every setting in one place, kept as named profiles
-    with presets for different kinds of meetings; the skills and playbooks the assistant uses;
-    its connections to other systems; and the people who can sign in.'
-  persona: Admin
-  duration_target: '3:00'
-  fixtures:
-  - A custom profile for the sales team, copied from the stack's testing profile, with live guidance
-    and whiteboard pacing at the shipped defaults
-  chapters:
-  - label: Profiles for different kinds of meetings
-    say: 'Settings are kept as profiles. LMA ships presets as managed profiles: standard, internal
-      meetings that notify participants, regulated meetings that require consent and keep no transcript,
-      and more. A team''s own profile, here the sales team''s, is the one active, and every meeting
-      uses it.'
-    do:
-    - 'Configuration > Configuration profiles: expand the list and point at each profile'
-  - label: See exactly how two profiles differ
-    say: 'Comparing two profiles shows only what differs, setting by setting: here, the regulated
-      preset redacts personal information, records no audio or video, deletes the transcript after
-      the summary, and rejects clients with no consent step.'
-    do:
-    - Select two profiles
-    - Select "Compare profiles"
-    - Select two profiles
-    - Compare
-  - label: 'Live guidance: how often, and how much'
-    say: Each feature's settings say what they cost. Live guidance runs at most every ninety seconds,
-      once ten new lines have been said, shows at most ten cards in ten minutes, and stops after
-      a hundred and twenty runs in a meeting. Each run is a billed model call, and the meeting
-      shows what it has cost.
-    do:
-    - Expand Live guidance
-    - Go to "Live guidance"
-    - Go to "Seconds between runs"
-    - 'Go to "Fact checks and lookups: claims and terms per meeting at most"'
-    - Expand Live guidance
-    - Go to "Live guidance"
-    - Go to "Seconds between runs"
-    - 'Go to "Fact checks and lookups: claims and terms per meeting at most"'
-    - Go to "Seconds between runs"
-    - 'Go to "Fact checks and lookups: claims and terms per meeting at most"'
-    - Expand Live guidance
-    - Go to "Live guidance"
-    - Go to "Seconds between runs"
-    - 'Go to "Fact checks and lookups: claims and terms per meeting at most"'
-  - label: Every save is a revision
-    say: Every save is kept as a revision, with who made it and why, so a change can be compared
-      with the one before it or rolled back.
-    do:
-    - Select "Revisions…"
-    - Revisions
-  - label: Skills and playbooks
-    say: The Skills page holds the assistant's skills, the shipped ones and a team's own, and
-      shows which of them are meeting playbooks. Skills can be imported and exported as SKILL
-      dot M D files.
-    do:
-    - Open Skills
-  - label: Connect other systems
-    say: MCP Servers connects the assistant to other systems, such as a CRM or a ticketing tool,
-      and gives agents and MCP clients their own way in to LMA, with a personal API key or OAuth.
-    do:
-    - Select "Hosted MCP Access"
-    - Tab "Hosted MCP Access"
-  - label: The people who sign in
-    say: 'User Management lists everyone who can sign in: their role, Admin, User or Participant,
-      the names they go by in meetings, and when they last signed in and were last active. Administrators
-      create accounts, change roles, and confirm the names LMA matches attendees by.'
-    do:
-    - Expand Live guidance
-    - Go to "Live guidance"
-    - Expand Configuration profiles
-  closing: 'That is administering LMA: profiles and presets for every kind of meeting, costs you
-    can see and cap, skills and connections for the assistant, and the people who can use it.
-    The Configuration Guide and User Management guide in the LMA documentation have the details.'
-  takeaways:
-  - Every setting in one place, kept as named profiles
-  - Presets for regulated, internal and external meetings, compared setting by setting
-  - Costs are stated next to the settings that cause them, and capped
-  - Every save is a revision you can compare or roll back
-  - Skills, MCP connections and user accounts managed alongside
-  not_shown:
-  - Editing and saving a setting (in the fact checks video); Meeting Cost Prices; the Troubleshooting
-    page
-  docs: docs/configuration-guide.md
-  category: Deep dives
-  last_recorded:
-    date: '2026-11-30'
-    version: 0.4.1.dev1
+  - id: lma-overview
+    title: 'LMA: an AI teammate in your meetings'
+    source: 'Feature: the whole product, docs/INDEX.md'
+    audience: People evaluating LMA who have not used it yet
+    hook: Live Meeting Assistant joins your meetings as a teammate. It writes down who said
+      what, coaches you while the meeting is still running, checks the facts, answers your
+      questions, and hands you the summary and the follow-ups when it ends. Here it is in
+      one customer meeting, from the invitation to the follow-up.
+    persona: Admin
+    duration_target: '4:30'
+    fixtures:
+      - 'A live Google Meet: a board-room guest playing a scripted four-voice discovery workshop
+        (Polly voices), two silent attendees; VP launched from the pasted invitation (consent
+        Notify, guidance on)'
+      - An AI agent (Claude Code) connected to the hosted MCP server with an API key; its
+        real run replayed on a page
+    chapters:
+      - label: Invite LMA from the invitation
+        say: Lucas, at Fieldnote Analytics, is meeting a prospective customer, Tidewater Freight.
+          To bring LMA along, he pastes the meeting invitation. LMA reads the meeting's name,
+          its link and its agenda.
+        do:
+          - Open Virtual Participant; choose Paste Meeting Invite
+          - Paste the meeting invitation into Meeting Invitation; choose Parse Invitation
+      - label: Who is expected, and how consent works
+        say: He adds the customer's people to the participant list, chooses to notify everyone
+          that the meeting is recorded, and turns on live guidance. LMA joins Google Meet,
+          Zoom, Microsoft Teams, Webex and Amazon Chime the same way. Seconds later, LMA is
+          in the call as a participant everyone can see, next to Tidewater's board room, where
+          four people share one microphone, and two colleagues joining from their desks.
+        do:
+          - In Participants, enter the customer's two people, one Name <email> per line
+          - 'Meeting consent: choose Notify; Live guidance: choose On'
+          - Tick the acknowledgement and choose Join Now
+          - Once it has joined, show a guest's Google Meet window with LMA among the participants
+      - label: Everyone is told
+        say: 'The moment it joins, LMA posts a notice in the meeting chat: who invited it,
+          that the meeting is recorded and transcribed, and how to object. Any objection stops
+          recording. LMA keeps the notice and every reply as the meeting''s consent record.
+          On LMA''s meeting page, the transcript appears as people speak. Four people share
+          the board-room microphone. LMA tells their voices apart and names them from their
+          introductions, and anyone can correct a name it misheard.'
+        do:
+          - 'Open the meeting page; Details tab > Consent: point at the notice as posted'
+          - 'Transcript tab: scroll slowly through the board room''s named voices'
+      - label: Guidance while it still matters
+        say: 'While the meeting runs, the Live panel coaches Lucas: a follow-up nobody has
+          taken on, the detention invoices; a promise with no date; and a question worth asking
+          now, the actual budget figure. Margaret said EU rules let a driver drive eleven
+          hours a day. LMA checked that against the web and flags it as possibly inaccurate,
+          headed by the correction: the standard limit is nine hours, ten at most twice a
+          week, with the sources it used.'
+        do:
+          - 'Live panel: point at the No owner, No due date and Question to ask cards in turn'
+          - Point at the Fact check card headed by the correction; choose Show more for the
+            quote and sources
+      - label: A playbook for this kind of meeting
+        say: 'LMA recognises a customer discovery meeting and suggests a playbook for it.
+          Before applying it, Lucas sees exactly what it sets up: two whiteboards, its own
+          guidance checks, quick actions, and what it can cost.'
+        do:
+          - 'Live tab: on Suggested: Customer discovery, choose Review'
+          - Let the dialog's whiteboards, checks, quick actions and cost stay on screen
+      - label: Apply it
+        say: He applies it. LMA creates the playbook's two whiteboards at once, and the Live
+          panel's status line now names the playbook in use. The assistant fills them in from
+          everything said so far, and keeps them current as the meeting goes on. The call
+          notes list the customer's pain points, requirements, objections, budget and next
+          steps, and a second board compares the alternatives the customer has looked at.
+        do:
+          - Choose Apply Customer discovery; point at the status line naming the playbook
+          - 'Whiteboards: choose Update now; scroll the call notes, then open the Requirements
+            and alternatives board'
+      - label: Ask the assistant
+        say: 'And Lucas can ask the assistant anything about the meeting, without interrupting
+          it, in the chat at the bottom of the Live panel. Here he asks what Tidewater said
+          about the tools they have evaluated. The assistant reads the transcript and the
+          whiteboards to answer. In seconds it answers from the transcript: Northstar wanted
+          to replace their whole transport system, and Harbor Dispatch had a clunky driver
+          app and no European hosting, which matters because driver location is personal data.'
+        do:
+          - 'In the Live panel chat, ask: What did Tidewater say about the tools they have
+            evaluated?'
+          - Wait for the answer to finish
+      - label: A summary that writes itself
+        say: 'When the meeting ends, the summary is ready within a minute: who attended, how
+          Tidewater works today, their pains, the competitors they looked at, decisions, and
+          action items with owners. Everything can be downloaded: the summary as PDF or Word,
+          the transcript, the recordings, the whiteboards, or a meeting pack of PDFs in one
+          file.'
+        do:
+          - After the meeting ends, open it on the Summary tab and scroll the sections
+          - Download > Meeting pack; choose the files and download
+      - label: Share it
+        say: The customer's people on the participant list already have access. Lucas shares
+          the meeting with Aisha too, so she can read it, follow up, and ask the assistant
+          about it. LMA is also an MCP server. An AI agent can find this meeting, read its
+          summary, and answer what the customer needs and who owns each next step, with each
+          user seeing only their own meetings.
+        do:
+          - 'Share: type the colleague''s address, choose it, Submit'
+          - 'Show the AI agent''s run against LMA''s MCP server, replayed on a page: it finds
+            the meeting, reads the summary and answers'
+    closing: 'That is Live Meeting Assistant: it joins the meeting, coaches you while it runs,
+      and hands you the summary, the follow-ups and the answers afterwards, in your own AWS
+      account. The deep-dive videos show each part in detail.'
+    takeaways:
+      - LMA joins Zoom, Teams, Meet, Webex and Chime from a pasted invitation
+      - Everyone is told, and the consent record is kept
+      - Live guidance and fact checks while the meeting can still act on them
+      - Playbooks and whiteboards that fill themselves
+      - The summary, the follow-ups and answers, in LMA or your own AI agents
+    not_shown:
+      - Zoom, Teams, Webex and Chime joins (Google Meet only); the voice assistant; the Meet
+        chat view of the notice (shown in LMA's consent record)
+    docs: docs/quick-start-guide.md
+    category: Overview
+    last_recorded:
+      date: 2026-11-30
+      version: 0.4.1.dev1
+
+  - id: live-panel
+    title: Run a better meeting with the Live panel
+    source: 'Feature: docs/web-ui-guide.md (The Live panel) and docs/live-guidance.md'
+    audience: People who run meetings with LMA
+    hook: 'The Live panel is where LMA helps while a meeting is still going: what to ask now,
+      what has not been covered, and what is slipping, with the assistant one question away.
+      Here it is on a discovery workshop with a customer.'
+    persona: Admin
+    duration_target: '3:00'
+    fixtures:
+      - 'Live: the discovery workshop script replayed over Kinesis at 0.6x with a four-item
+        checklist (status line and checklist chapters)'
+      - The overview's finished Tidewater meeting for the card chapters (its five cards)
+    chapters:
+      - label: Everything at a glance
+        say: 'The panel sits beside the transcript. Its status line shows what is running
+          for this meeting: no playbook yet, whiteboards off, guidance on, and what the meeting
+          has cost so far. Each part opens its controls in place.'
+        do:
+          - On a live meeting's page, point at the Live panel's status line; choose Guidance
+            on to show its control in place, then close it
+      - label: The preparation, tracked as you go
+        say: 'Lucas prepared a checklist: four things he must learn on this call. While the
+          meeting is live, it folds into one line above the transcript, with how many are
+          covered and what is next. Opening it shows each item and its evidence.'
+        do:
+          - Point at the Checklist line above the transcript (0 of 4 covered, the next item);
+            open it to show the items
+      - label: Every card says what kind of help it is
+        say: 'In the first workshop with Tidewater, the panel filled with cards like these.
+          Each is labelled with what kind of help it is: a follow-up nobody owns, a promise
+          with no date, a risk to probe, a question worth asking now, and a fact check.'
+        do:
+          - Point at the No owner card, then the Question to ask card
+      - label: Ask the assistant about a card
+        say: Ask sends a card to the assistant. Lucas asks how to raise the budget question
+          without putting the customer on the spot.
+        do:
+          - On the Question to ask card, choose Ask
+          - 'In the chat, add: How could I ask this tactfully, in one sentence? and Send'
+      - label: An answer with the card's context
+        say: 'The assistant answers with the card in mind: to scope this right, could you
+          share the approved budget figure or range, and whether it covers the EU hosting
+          and driver app work? Whiteboard puts a card on a board: here, the follow-up nobody
+          owns goes into a new panel, so it is still in front of everyone at the end of the
+          meeting.'
+        do:
+          - Wait for the answer; point at it
+          - On the No owner card, point at Whiteboard
+      - label: Dismiss, and bring it back
+        say: A card that does not help can be dismissed. That only changes your own view,
+          and Show dismissed brings it back.
+        do:
+          - Dismiss the Security and integration review card
+          - Guidance options > Show dismissed; choose Restore on the card
+      - label: Mute it for yourself
+        say: Someone who would rather not see guidance can mute it for this meeting or every
+          meeting. Muting changes only what they see; guidance keeps running for everyone
+          else.
+        do:
+          - Guidance options > Mute guidance on this meeting; then Guidance options > Show
+            guidance on this meeting
+      - label: Quick actions
+        say: Above the chat, quick actions ask the most useful questions in one step, and
+          this meeting's playbook adds its own. Lucas asks for the customer's needs so far.
+        do:
+          - In the quick-action row above the chat, choose Customer's needs
+      - label: The answer
+        say: The answer gathers the customer's pains and requirements in their own words,
+          each with the time it was said, and points out that they have not yet said which
+          requirements are must-haves. On a laptop, the side navigation stays closed on meeting
+          pages, so the transcript and the panel get the room. The panel can be closed and
+          opened again from the header, and pressing the slash key jumps straight to the question
+          box.
+        do:
+          - Wait for the answer to finish; scroll it
+          - Type / to focus the question box
+    closing: 'That is the Live panel: guidance while there is still time to act on it, a checklist
+      tracked as you talk, and the assistant one question away. The Web UI Guide and the Live
+      Guidance guide in the LMA documentation have the details.'
+    takeaways:
+      - The status line shows and controls what runs for the meeting
+      - Your checklist is tracked live, in one line above the transcript
+      - 'Cards name the kind of help: questions, gaps, owners, dates, risks and fact checks'
+      - Send a card to the assistant or a whiteboard, or dismiss it for yourself
+      - Quick actions and the slash key keep the assistant one step away
+    not_shown:
+      - Time checks and Not yet covered cards (need a planned length or an agenda past its
+        time); the Digest
+    docs: docs/web-ui-guide.md#the-live-panel
+    category: Deep dives
+    last_recorded:
+      date: 2026-11-30
+      version: 0.4.1.dev1
+
+  - id: playbooks-and-whiteboards
+    title: Playbooks and whiteboards
+    source: 'Feature: docs/meeting-playbooks.md and docs/meeting-whiteboards.md'
+    audience: Teams setting LMA up for their kinds of meeting
+    hook: 'A playbook sets a meeting up for its kind of work: the whiteboards it needs, the
+      guidance checks that matter, and quick actions for the assistant. Then the assistant
+      keeps those whiteboards current while people talk, and anyone can add to them.'
+    persona: Admin
+    duration_target: '4:30'
+    fixtures:
+      - 'Live: the discovery workshop script replayed over Kinesis at 0.7x, shared with a
+        second user who edits a panel from her own browser'
+      - 'Finished: synthetic kit meetings architecture_review and sprint_planning replayed
+        live with their playbooks; the Architecture board''s diagram redrawn top to bottom
+        at the owner''s request before recording'
+    chapters:
+      - label: Suggested from the meeting's name
+        say: Lucas's discovery workshop with Tidewater Freight has just started. Its name
+          mentions customer discovery, so LMA suggests the Customer discovery playbook. Nothing
+          is applied until someone chooses it.
+        do:
+          - 'Live tab: on Suggested: Customer discovery, choose Review'
+      - label: What it sets up, and what it costs
+        say: 'The dialog says exactly what applying it does: two whiteboards, call notes and
+          a comparison of the alternatives the customer mentions; its own guidance checks;
+          three quick actions; and the most it can cost this meeting. Lucas applies it. The
+          whiteboards are made at once, the Live panel''s status line names the playbook,
+          and its quick actions appear above the assistant chat.'
+        do:
+          - 'Scroll the dialog: whiteboards, guidance checks, quick actions and the cost'
+          - Choose Apply Customer discovery
+      - label: Whiteboards that keep up
+        say: 'A minute later the call notes are filling in, under the headings the playbook
+          asked for: pain points, requirements, objections, budget and timing, and next steps,
+          each in the customer''s own terms. They update again with every few minutes of conversation.
+          Anyone can ask the assistant for a board of their own. Lucas asks for Tidewater''s
+          timeline: the decision date, the pilot and the next steps.'
+        do:
+          - A minute later, scroll the call notes board; open the Requirements and alternatives
+            board
+          - In the Live panel chat, ask for a new timeline whiteboard of Tidewater's dates
+      - label: It waits for the facts
+        say: 'It does not invent them: the call has not reached any dates yet, so it says
+          so. A few minutes later, once the decision date, the pilot and the next steps are
+          agreed, Lucas asks again. This time it makes the board, and a link under its answer
+          opens it: a timeline of what was agreed, Aisha''s written EU hosting details, the
+          integration session with Kwame, the proposed pilot at the Ohio depot, and the decision
+          target at the end of February.'
+        do:
+          - 'Open the new board from the link under the answer: its panels say no dates have
+            been given yet'
+          - A few minutes later, show the same board filled in
+      - label: Pin an answer
+        say: Any answer can go on a board too. Lucas asks for Tidewater's must-haves, and
+          pins the answer to the new timeline board as a panel of its own. The answer becomes
+          a panel there, marked as Lucas's, so the assistant will not rewrite it.
+        do:
+          - 'Ask: In three short bullets, what are Tidewater''s must-have requirements?'
+          - Under the answer, Pin to whiteboard; choose the Tidewater dates board
+          - Scroll that board to the new Must-haves panel, marked as edited by Lucas
+      - label: Two people, one board
+        say: Lucas shared the meeting with Aisha. She adds a line to the same panel from her
+          own browser, and it appears on Lucas's page as she saves it, marked with who edited
+          it last. If the meeting turns into something else, the playbook can be changed.
+          Switching offers to delete the whiteboards the old playbook made that only the assistant
+          has written on; anything a person wrote is kept.
+        do:
+          - As the colleague, in a second browser, edit a line of a panel and save; on Lucas's
+            page point at Edited by
+          - 'Status line: Playbook > Change; choose Architecture review; scroll the dialog;
+            Cancel'
+      - label: An architecture review
+        say: Each playbook builds the boards its meeting needs. In an architecture review,
+          the assistant draws the design as it is described, with every component and the
+          data flowing between them. Its decision log records each decision with the reason
+          given and the alternatives that were rejected, and why.
+        do:
+          - Open a finished architecture review meeting's Live tab > Whiteboards; scroll the
+            diagram
+          - Open the Decision log board and scroll it
+      - label: Sprint planning
+        say: 'In sprint planning, it turns the stories the team commits to into a Gantt chart,
+          with each owner, the dates they said, and stories that wait on others starting after
+          them. And the sprint backlog holds each story as the product owner phrased it: as
+          a user, I want something, so that I get a benefit, with its estimate and owner.'
+        do:
+          - Open a finished sprint planning meeting's Whiteboards; open the Sprint plan board
+            (the Gantt chart)
+          - Open the Sprint backlog board and scroll the user stories
+      - label: Write your own playbook
+        say: 'Teams write their own playbooks on the Skills page. A requirements workshop
+          playbook: its name, when it applies, and the instructions the assistant follows
+          in that meeting. Marking the skill as a playbook adds the rest: the phrases that
+          suggest it, a user stories whiteboard, and the guidance checks to run, here questions
+          to ask and fact checks. The preview shows exactly what applying it will do.'
+        do:
+          - 'Skills > Create skill: fill Name, Display name, Description and Instructions'
+          - 'Add the playbook section: whiteboards from templates and guidance checks; show
+            the preview; Save'
+    closing: 'That is how playbooks and whiteboards work in LMA: the right boards and checks
+      for each kind of meeting, kept current by the assistant, and open to everyone working
+      on it. The Meeting Playbooks and Meeting Whiteboards guides in the LMA documentation
+      have the details.'
+    takeaways:
+      - A playbook is suggested from the meeting's name and applied only when someone chooses
+        it
+      - Its whiteboards fill themselves as people talk
+      - Ask for a board, or pin any answer to one
+      - Everyone the meeting is shared with can edit the same board, live
+      - Write your own playbooks on the Skills page
+    not_shown:
+      - Removing a playbook; a whiteboard's Versions; the Whiteboards PDF (in the after-the-meeting
+        video)
+    docs: docs/meeting-playbooks.md
+    category: Deep dives
+    last_recorded:
+      date: 2026-11-30
+      version: 0.4.1.dev1
+
+  - id: fact-checks
+    title: Fact checks and lookups
+    source: 'Feature: docs/live-guidance.md#fact-checks-and-lookups'
+    audience: People who quote figures in meetings, and their administrators
+    hook: When someone in a meeting quotes a price, a response time or a rule, LMA checks
+      it against your own documents and the web while the meeting is still running. If the
+      sources disagree, it tells you, with the correction and where it came from.
+    persona: Admin
+    duration_target: '3:30'
+    fixtures:
+      - Synthetic kit meeting fact_checks replayed live over Kinesis at 0.6x, with the four
+        kit documents in the stack's document knowledge base; web search configured
+    chapters:
+      - label: Choose where LMA looks
+        say: 'An administrator turns on fact checks and lookups in the Live guidance settings,
+          and chooses the sources: the deployment''s document knowledge base, past meetings,
+          the web, and any read-only tool on a connected MCP server.'
+        do:
+          - 'Configuration > Live guidance: scroll to Fact checks and lookups and its sources'
+      - label: Add past meetings
+        say: Here we let fact checks also search past meetings. Only meetings that the owner
+          and everyone it is shared with can already read are searched.
+        do:
+          - 'Turn on Fact checks and lookups: past meetings; Save changes; Save'
+      - label: Limits that cap the cost
+        say: 'Limits keep research in check: how many claims one meeting may research, how
+          many runs a meeting and the whole deployment may make in a day, and how long one
+          run may take. Here is a support renewal call between Lumenfold and a customer. As
+          the vendor quotes the plan''s price and its response times, LMA notes each claim
+          worth checking.'
+        do:
+          - 'Scroll to the limits: claims and terms per meeting, runs per meeting and per
+            day, run time'
+          - Open the live renewal call's meeting page; wait until the transcript reaches the
+            plan's price
+      - label: Possibly inaccurate, with the correction
+        say: 'Within a minute, a card arrives in the Live panel. It is headed by what the
+          sources say, not by the claim: Lumenfold''s own support plans give a different figure
+          from the one just quoted.'
+        do:
+          - Wait for the first Fact check card; point at its title, the correction
+      - label: The claim, the sources, the confidence
+        say: Show more gives the words that were said and who said them, what the sources
+          say, the documents it found that in, and how confident LMA is.
+        do:
+          - 'Choose Show more: the quote and speaker, what the sources say, the documents,
+            the confidence'
+      - label: Every claim the documents contradict
+        say: 'As the call goes on, more arrive: the severity one response time, the offline
+          job limit in the new release, and PDF export, which the release notes say does not
+          exist. Each is a claim made a minute ago, while it can still be corrected on the
+          call. Lookups are the other half. Someone mentions RFC 114, and LMA explains it
+          from the documents: the field photo retention policy, four hundred days after a
+          job closes.'
+        do:
+          - Show less; scroll the feed past the other fact checks
+          - 'Point at Lookup: RFC 114; choose Show more'
+      - label: From the web, too
+        say: Not every claim is in your documents. When someone says a cloud function can
+          only run for five minutes, LMA checks the web, and finds the limit is fifteen minutes.
+        do:
+          - Point at the card about the cloud function time limit; choose Show more for its
+            web sources
+      - label: Take it further
+        say: 'Any card can be taken further: Ask sends it to the meeting assistant, and Whiteboard
+          pins it to a whiteboard. Here we ask about the price.'
+        do:
+          - Show less; on the price card, choose Ask
+      - label: An answer that builds on the check
+        say: 'The card goes into the question. We ask what a two-year term would cost, and
+          the assistant works it out from the same document: forty-three thousand seven hundred
+          dollars a year, the list price less the five percent two-year discount, and it repeats
+          that the forty-two thousand quoted on the call does not match. Fact checks are billed
+          model calls, and the meeting shows what it has cost so far. This whole call, with
+          seven guidance cards, its research and the summary, came to under four cents.'
+        do:
+          - 'In the chat, add: What would a two-year term cost? and Send; wait for the answer'
+          - Point at the status line's research cost and the header's Est. cost
+    closing: 'That is fact checking in LMA: claims checked against your documents, past meetings
+      and the web while the meeting can still act on them, each with its correction and sources.
+      The Live Guidance guide in the LMA documentation has every setting.'
+    takeaways:
+      - Claims are checked against your documents, past meetings, MCP tools and the web
+      - Each card leads with the correction, then the quote, sources and confidence
+      - Lookups explain terms, products and tickets the room assumes you know
+      - Research is capped per meeting and per day, and its cost is shown
+    not_shown:
+      - MCP tools as a research source (none connected on this stack); Worth checking (none
+        raised in this run)
+    docs: docs/live-guidance.md#fact-checks-and-lookups
+    category: Deep dives
+    last_recorded:
+      date: 2026-11-30
+      version: 0.4.1.dev1
+
+  - id: meeting-assistant
+    title: Ask the meeting assistant
+    source: 'Feature: docs/meeting-assistant.md and docs/meeting-assistant-skills.md'
+    audience: Anyone who asks questions about their meetings
+    hook: Every LMA meeting has an assistant that has read everything said in it. Ask it while
+      the meeting runs or afterwards; let it search the web or your documents; and ask it
+      from your own AI agents too.
+    persona: Admin
+    duration_target: '3:00'
+    fixtures:
+      - The Tidewater workshop replayed live over Kinesis; the finished fact-checks meeting
+        with its documents in the knowledge base; the overview's finished Tidewater meeting
+      - An AI agent (Claude Code) connected to the hosted MCP server with an API key; its
+        real run, including a pending answer collected later, replayed on a page
+    chapters:
+      - label: Ask while the meeting runs
+        say: Lucas stepped out of the Tidewater workshop for a few minutes. Back at his desk,
+          he asks the assistant to catch him up.
+        do:
+          - On the live Tidewater meeting, in the Live panel chat, ask the assistant to catch
+            you up
+      - label: Caught up in seconds
+        say: 'It answers from the transcript so far: what was said while he was away, what
+          was decided, and what is still open, with the times it came up.'
+        do:
+          - Wait for the answer; scroll it
+      - label: 'Beyond the meeting: the web'
+        say: The assistant can look beyond the meeting. Lucas asks it to search the web for
+          what detention typically costs carriers, to put Tidewater's sixty thousand dollars
+          a quarter in context. It answers with its sources.
+        do:
+          - Ask the assistant to search the web for what detention typically costs carriers;
+            wait for the answer with its sources
+      - label: Your own documents
+        say: It searches your organization's documents too. In a renewal call with another
+          customer, Lucas asks what the support plan documents say about the Gold plan's response
+          times.
+        do:
+          - Open the renewal call's meeting; Live panel; ask what the support plan documents
+            say about the Gold plan; wait for the answer with its sources
+      - label: Skills for the usual follow-ups
+        say: 'Back in the finished Tidewater meeting, skills handle the usual follow-up work.
+          LMA ships five: a follow-up email, decisions and actions, catch me up, next meeting
+          prep, and customer call notes. Lucas asks for the follow-up email.'
+        do:
+          - Open the finished Tidewater meeting; in the chat, type / and choose the follow-up
+            email skill; Send; wait for the draft
+      - label: Prepare the next meeting
+        say: 'And he asks it to prepare him for the next meeting with Tidewater: what to bring,
+          what to ask, and what was promised.'
+        do:
+          - Ask the assistant to prepare you for the next meeting with Tidewater; wait for
+            the answer
+      - label: Each person's chat is their own
+        say: 'Aisha opens the same meeting. Lucas''s questions and answers are not in her
+          chat: each person''s conversation with the assistant is delivered only to them.
+          She asks her own question.'
+        do:
+          - 'As the colleague the meeting is shared with, open the same meeting: her chat
+            has none of Lucas''s questions; ask one of her own'
+      - label: From your own AI agents
+        say: 'And LMA is an MCP server, so AI agents and MCP clients, such as Amazon Quick,
+          can use the assistant too. This agent asks it for the follow-up email. A long answer
+          is not lost: the agent is told it is pending, and collects it a moment later with
+          a second call.'
+        do:
+          - MCP Servers > Hosted MCP Access tab
+          - 'Show the AI agent''s run against LMA''s MCP server, replayed on a page: it asks
+            the meeting assistant for the follow-up email'
+      - label: It checks the draft, too
+        say: The agent then reviews the draft against the meeting, and points out what to
+          fix before sending.
+        do:
+          - Scroll the run to the agent's review of the draft
+    closing: 'That is the meeting assistant: it has read the whole meeting, it reaches the
+      web and your documents, it knows the usual follow-up work, each person''s conversation
+      stays their own, and your agents can use it too. The Meeting Assistant and MCP Servers
+      guides in the LMA documentation have the details.'
+    takeaways:
+      - The assistant has read the whole meeting, live or finished
+      - It searches the web and your documents, and cites them
+      - 'Skills handle the usual follow-ups: emails, decisions, catch-up, next-meeting prep,
+        call notes'
+      - Each person's conversation with it is their own
+      - AI agents use it over MCP, collecting long answers when they are ready
+    not_shown:
+      - An external MCP server used as a tool (none installed on this stack); the decisions-and-actions
+        and customer-call-notes skills
+    docs: docs/meeting-assistant.md
+    category: Deep dives
+    last_recorded:
+      date: 2026-11-30
+      version: 0.4.1.dev1
+
+  - id: getting-lma-into-the-meeting
+    title: Getting LMA into your meeting
+    source: 'Feature: docs/virtual-participant.md and docs/meeting-sources.md'
+    audience: People who bring LMA to their meetings
+    hook: LMA can join your online meetings by itself as a Virtual Participant, now or at
+      the time the meeting starts, and you control it from the meeting's own chat. It can
+      also capture a meeting from your browser or a recording.
+    persona: Admin
+    duration_target: '3:00'
+    fixtures:
+      - A live Google Meet with open access and four scripted guests (meeting_guest), two
+        of them silent; the Virtual Participant launched from pasted invitations, one scheduled
+        for the next day
+    chapters:
+      - label: Schedule it from the invitation
+        say: Lucas pastes the invitation for next week's integration session with Tidewater.
+          LMA reads its name, link, date, time and agenda.
+        do:
+          - 'Virtual Participant > Paste Meeting Invite: paste an invitation with a date and
+            time; Parse Invitation'
+      - label: Join at the meeting's start
+        say: Because the invitation has a time, he schedules the Virtual Participant for later.
+          It will join on its own a minute before the meeting starts.
+        do:
+          - Tick the acknowledgement; Schedule for Later
+      - label: Change it before it starts
+        say: 'Until five minutes before the meeting, its launch settings can still be changed:
+          the agenda, the participant list, consent, live guidance or the playbook. For a
+          meeting that is starting now, he pastes this week''s check-in invitation, lists
+          who is expected, chooses how participants are told about recording, and selects
+          Join Now.'
+        do:
+          - Open the scheduled Virtual Participant; Launch settings > Edit; close the dialog
+          - Back on the list, Paste Meeting Invite for this week's meeting; add the participants,
+            Meeting consent Notify, Live guidance On; Join Now
+      - label: It joins and tells everyone
+        say: Within a minute it is in the meeting. Its page shows the status, the meeting's
+          link, who is expected and the meeting's own record in LMA.
+        do:
+          - Once it has joined, open its Virtual Participant page; scroll it
+      - label: Commands in the meeting chat
+        say: 'Anyone in the meeting can talk to it in the chat. LMA help lists the commands:
+          ask the meeting assistant a question, pause or resume the transcript, or ask it
+          to leave.'
+        do:
+          - A guest types LMA help in the Meet chat; show the guest's Meet window with the
+            reply
+      - label: Pause and resume
+        say: Kwame asks it to pause. It confirms in the chat, and stops transcribing until
+          someone asks it to start again. LMA start resumes it, and the transcript carries
+          on in the same meeting.
+        do:
+          - The guest types LMA pause; show the reply
+          - The guest types LMA start; show the reply
+      - label: Ask it to leave
+        say: LMA leave asks it to go. It says goodbye in the chat and leaves the meeting,
+          and the LMA meeting ends with it.
+        do:
+          - The guest types LMA leave; show the goodbye in the Meet chat
+      - label: Join again
+        say: If it is needed again, Join again brings it back. Continue rejoins the same LMA
+          meeting, so the transcript, the guidance and the summary stay in one place. Start
+          a new meeting makes a separate one.
+        do:
+          - Open the Virtual Participant's page; choose Join again; point at Continue meeting
+            and Start a new meeting; close the form
+      - label: Or capture it from your browser
+        say: LMA can also capture a meeting without joining it. Stream Audio combines your
+          microphone with the audio of the tab or window playing the meeting, and can record
+          the shared screen as video, with nothing to install. The Chrome extension adds a
+          side panel to Zoom, Teams, Meet, Webex and Chime meetings in the browser. It captures
+          the meeting without adding anyone to it, and names each speaker from the meeting's
+          own display.
+        do:
+          - Open Stream Audio/Video; scroll the page
+          - Open Chrome Extension
+    closing: 'That is how LMA gets into a meeting: a Virtual Participant scheduled from the
+      invitation or sent in now, controlled from the meeting chat, or capture from your own
+      browser. The Virtual Participant guide in the LMA documentation has every option.'
+    takeaways:
+      - A Virtual Participant joins from a pasted invitation, now or at the meeting's start
+      - Its launch settings can be changed until shortly before it joins
+      - 'Anyone in the meeting controls it from the chat: help, pause, start, leave'
+      - Join again continues the same LMA meeting
+      - Stream Audio and the Chrome extension capture a meeting from your browser
+    not_shown:
+      - Zoom, Teams, Webex and Chime joins (Google Meet only); the VNC live view and manual
+        action; the voice assistant
+    docs: docs/virtual-participant.md
+    category: Deep dives
+    last_recorded:
+      date: 2026-11-30
+      version: 0.4.1.dev1
+
+  - id: transcript-speakers-and-screen
+    title: Transcript, speakers and the shared screen
+    source: 'Feature: docs/transcription-and-translation.md, docs/microvm-asr.md and docs/meeting-video.md'
+    audience: People who read and correct transcripts
+    hook: 'Everything LMA does starts with the transcript: who said what, and what was on
+      screen. Here is how LMA hears a room full of people, names them, reads the slides someone
+      presents, and translates as it goes.'
+    persona: Admin
+    duration_target: '2:30'
+    fixtures:
+      - The discovery workshop script synthesized with four Polly voices on one channel and
+        streamed over the Stream Audio WebSocket, with the ASR MicroVM engine for streaming
+        clients
+      - A meeting with synthetic slides streamed with video (integ-tests/desktop_video_probe.py)
+    chapters:
+      - label: Two speech engines
+        say: LMA has two speech engines, and an administrator chooses one for each kind of
+          meeting. Amazon Transcribe is the default. LMA's own engine runs open speech models
+          on demand, one per meeting, and returns the text and who spoke together. Here, streamed
+          meetings use it.
+        do:
+          - 'Configuration > Transcription Engine: point at Amazon Transcribe and the ASR
+            MicroVM engine for each kind of meeting'
+      - label: A room full of voices
+        say: This workshop was captured from one microphone in Tidewater's board room, with
+          four people talking. The transcript tells the four voices apart, and names three
+          of them from the way they introduced themselves.
+        do:
+          - Open the board-room meeting; close the Live panel; scroll the transcript's named
+            voices
+      - label: Name the rest
+        say: In the Speakers panel, each voice shows the words it was named from. Lucas corrects
+          a spelling, and names the fourth voice, Kwame, himself. The whole transcript updates,
+          past lines included.
+        do:
+          - 'Details tab > Speakers: correct one voice''s spelling and name the unnamed voice'
+          - Back on the Transcript tab, point at the renamed lines
+      - label: Read it in your language
+        say: Anyone can read the transcript in another language as it is spoken. Translate
+          turns each line into Spanish, keeping the speaker and the time; the original text
+          stays as it was said.
+        do:
+          - 'Turn on Translate; Choose a language: Spanish'
+      - label: What was on screen
+        say: When someone presents, LMA keeps a key frame each time the shared screen changes,
+          gives it a title, and reads its text, so a meeting can be searched by what was shown
+          as well as what was said. The slides can be exported as a PDF.
+        do:
+          - Open the presentation meeting's Screen share tab; scroll the key frames, their
+            titles and text
+      - label: Ask about a slide
+        say: The assistant reads the slides too. Asked what the last slide said, it answers
+          from the screen, even though nobody read it out.
+        do:
+          - Ask the assistant what the last slide said; wait for the answer
+    closing: 'That is the transcript in LMA: two speech engines to choose from, every voice
+      told apart and named, slides captured and readable, and any line in the language you
+      read best. The Web UI Guide and the on-demand ASR guide in the LMA documentation have
+      the details.'
+    takeaways:
+      - Choose Amazon Transcribe or LMA's own on-demand engine for each kind of meeting
+      - Voices sharing one microphone are told apart and named from their introductions
+      - Correct or add a name once, and the whole transcript updates
+      - Slides are captured as key frames, searchable and readable by the assistant
+      - Read any line in another language as it is spoken
+    not_shown:
+      - Voice enrollment (turned off on this stack); chat attachments (need a Virtual Participant
+        with attachment capture on)
+    docs: docs/transcription-and-translation.md
+    category: Deep dives
+    last_recorded:
+      date: 2026-11-30
+      version: 0.4.1.dev1
+
+  - id: after-the-meeting
+    title: 'After the meeting: summary, pack and email'
+    source: 'Feature: docs/transcript-summarization.md and docs/meeting-export.md'
+    audience: Anyone following up on a meeting
+    hook: 'When a meeting ends, LMA has already done the follow-up work: a summary in sections,
+      the files to send, an email draft for the participants, and the recording to go back
+      to. Here is Lucas''s discovery workshop with Tidewater Freight, a minute after it ended.'
+    persona: Admin
+    duration_target: '3:00'
+    fixtures:
+      - The overview's finished Tidewater meeting (Google Meet, recorded audio and video)
+      - The .eml draft the dialog saved, shown on a page that displays its recipients, subject,
+        body and attachments
+    chapters:
+      - label: A summary in sections
+        say: 'The summary is written in sections: an overview of who attended and what was
+          said, the action items with owners, the details, and everything shared in the meeting
+          chat.'
+        do:
+          - Open the finished meeting on the Summary tab; Expand all; scroll the sections
+      - label: Correct it in place
+        say: The summary is Lucas's to edit. The transcript heard Fieldnote as two words,
+          so he corrects the company's name and saves. The saved text is what every download
+          and email uses.
+        do:
+          - Edit; correct the company's name in the text; Save summary
+      - label: Every format, from one menu
+        say: 'The Download menu has every file the meeting produced: the summary as Word,
+          PDF, a web page, Markdown or text; the transcript; the recordings; the whiteboards
+          as a PDF; and the whole meeting as one archive.'
+        do:
+          - 'Download: open the Summary group, then the Transcript group'
+      - label: Everything in one file
+        say: Everything dot zip gathers the summary, transcript, recordings, whiteboards,
+          attachments and the consent record into one archive, prepared on the server, with
+          a link that stays valid for an hour.
+        do:
+          - Download > Everything (.zip)
+      - label: An email draft for the participants
+        say: 'Email participants writes the follow-up email for Lucas: the participants with
+          email addresses, optionally the people the meeting is shared with, and the PDFs
+          to attach. Nothing is sent from LMA; he gets a draft to send himself.'
+        do:
+          - Download > Summary > Email participants…; Create email draft (.eml)
+      - label: The draft, ready to send
+        say: The draft opens in a mail app ready to send, with the summary in the body and
+          the PDFs attached. Outlook opens it as a draft.
+        do:
+          - 'Show the downloaded draft as a mail app opens it: the body and the attached PDFs'
+      - label: The recording, from any line
+        say: The recording plays from any line of the transcript. Each line's time is a link,
+          the bar shows the chapters, and the meeting's video can be watched instead of its
+          audio.
+        do:
+          - 'Transcript tab: choose a line''s time to play from it; Pause'
+          - Switch the player to Video; Pause
+      - label: How long it is all kept
+        say: 'And an administrator decides how long all of it is kept: days for meeting records
+          and transcripts, and whether the transcript or the recordings are deleted as soon
+          as the summary is written, so the summary may be all that remains.'
+        do:
+          - 'Configuration > Retention: point at the days kept and the delete-after-summary
+            settings'
+    closing: 'That is what LMA leaves you after a meeting: a summary you can correct, every
+      file in one menu, a draft email with the files attached, and the recording, kept only
+      as long as you choose. The Web UI Guide in the LMA documentation has the details.'
+    takeaways:
+      - The summary is ready within a minute of the meeting ending, in sections
+      - Edit it once; every download and email uses your text
+      - Every file in one menu, or everything in one archive
+      - An email draft for the participants, with the PDFs attached
+      - Recordings play from any line, and are kept only as long as you choose
+    not_shown:
+      - Opening the draft in Outlook (shown as the file's contents instead); the Meeting pack
+        dialog (in the overview)
+    docs: docs/transcript-summarization.md
+    category: Deep dives
+    last_recorded:
+      date: 2026-11-30
+      version: 0.4.1.dev1
+
+  - id: participants-and-sharing
+    title: Participants and sharing
+    source: 'Feature: docs/user-based-access-control.md (Participant, Meeting Sharing)'
+    audience: Meeting owners and the people they meet
+    hook: 'Every meeting has a participant list: the people expected at it. LMA uses it to
+      share the meeting with them, to invite them to consent, and to give them accounts of
+      their own, so the right people can read the meeting afterwards and nobody else can.'
+    persona: Admin
+    duration_target: '3:00'
+    fixtures:
+      - The overview's finished Tidewater meeting; accounts for a colleague (User), a customer
+        contact (Participant) and a second customer contact not on the list (Participant)
+    chapters:
+      - label: The people expected
+        say: 'Lucas''s workshop lists the two people from Tidewater, taken from the invitation.
+          The list shows who already has an LMA account: Margaret has a Participant account;
+          Kwame has none yet.'
+        do:
+          - 'Details tab > Participants: point at the list and each person''s LMA account'
+      - label: Add a colleague by account
+        say: He adds Aisha, his colleague, by typing the start of her name. LMA suggests matching
+          accounts, and adds her by her address until an administrator confirms the name her
+          account goes by.
+        do:
+          - Edit; in Find an LMA account to add, type the start of the colleague's name; choose
+            her; Save
+      - label: Accounts for people without one
+        say: 'Kwame has no account, so Lucas creates one. A Participant account is for people
+          who take part in meetings without capturing them: they see only the meetings shared
+          with them.'
+        do:
+          - Create accounts for participants without one; Create accounts
+      - label: Invite them to consent
+        say: 'He can also invite everyone on the list to give their consent before the next
+          meeting: one email with one link, sent from his own mail app.'
+        do:
+          - 'Invite participants to consent: point at the message and its link'
+      - label: Shared automatically
+        say: 'Everyone on the list already has access: the meeting is shared with listed participants
+          as soon as it exists. Only the owner and administrators can share it further, or
+          delete it.'
+        do:
+          - Point at Share, which only the owner and Admins have
+      - label: What a shared colleague sees
+        say: 'Aisha sees the whole meeting: the summary, transcript, whiteboards and the Live
+          panel, and she can correct the summary or the speaker names. She cannot share it
+          further or delete it; her menu offers a link to the meeting instead.'
+        do:
+          - Sign in as the colleague (a User) and open the meeting; More actions > Copy link
+            to this meeting
+      - label: What a Participant sees
+        say: Margaret, from Tidewater, has a Participant account. Her Shared meetings page
+          lists the meetings she was on the list for, and nothing else.
+        do:
+          - Sign in as the Participant; Shared meetings; open the meeting
+      - label: Read, and ask about this meeting
+        say: She reads the summary and the transcript, and can ask the assistant about this
+          meeting only. Its answers are hers alone. She has no live tools, downloads or costs,
+          and cannot change anything.
+        do:
+          - Scroll the summary and transcript; in Assistant, choose ACTIONS; wait for the
+            answer
+      - label: Not on the list? Ask to be added
+        say: Sam, from Tidewater's IT team, was forwarded the consent link but is not on the
+          list. LMA tells him so, records nothing about him, and lets him ask the organizer
+          to add him.
+        do:
+          - Sign in as someone not on the list; open the meeting's consent link; enter a name;
+            Ask to be added
+    closing: 'That is how LMA keeps a meeting with the right people: a participant list that
+      shares it, invites to consent and creates accounts, colleagues who can work on it, and
+      participants who can read it and nothing more. The User-based Access Control and User
+      Management guides in the LMA documentation have the details.'
+    takeaways:
+      - A meeting's participant list shares it with the people on it
+      - Add people by their LMA account, or create Participant accounts for them
+      - Invite everyone to consent with one email from your own mail app
+      - Shared users can work on a meeting; Participants can only read it and ask about it
+      - People not on the list can ask to be added
+    not_shown:
+      - The organizer acting on an ask-to-be-added request (not shown on the meeting page
+        in this build)
+    docs: docs/user-based-access-control.md#meeting-sharing
+    category: Deep dives
+    last_recorded:
+      date: 2026-11-30
+      version: 0.4.1.dev1
+
+  - id: consent-and-compliance
+    title: Meeting consent and compliance
+    source: 'Feature: docs/meeting-consent.md'
+    audience: Compliance, privacy and legal teams
+    hook: Before LMA records anyone, it can tell them, or ask them and wait. Every notice,
+      reply, objection and withdrawal is kept as the meeting's consent record. This video
+      is for the people who set those rules and have to show they were followed.
+    persona: Admin
+    duration_target: '5:00'
+    fixtures:
+      - A live Google Meet with open access and three scripted guests (meeting_guest) who
+        type replies in the chat; a Participant account for one of them, who gives consent
+        in advance on My consents; the Virtual Participant launched with opt-in for that meeting
+    chapters:
+      - label: Three modes, set by an administrator
+        say: 'An administrator chooses how meetings handle consent: off, notify everyone that
+          the meeting is recorded, or opt-in, where nothing is recorded until everyone agrees.
+          The notice, the phrases LMA reads as consent or as an objection, and whether a meeting
+          may choose differently are all set here. People can also agree before a meeting.
+          Margaret, at Tidewater, has a Participant account. On My consents she agrees to
+          the meetings Lucas organizes, until a date she chooses.'
+        do:
+          - 'Configuration > Meeting Consent: scroll through the mode, the notice texts, the
+            phrases and Allow a different choice per meeting'
+          - 'Sign in as the Participant; My consents: choose Meetings organized by one person,
+            until a date; type the organizer''s address; keep the date'
+      - label: She reads exactly what she agrees to
+        say: She sees the exact text before agreeing. The record keeps her account, the time
+          and that text, and she can withdraw it at any time. LMA recognises her in a meeting
+          by the name she shows there. She adds the short name she sometimes uses.
+        do:
+          - Point at You agree to; tick I have read this text and agree to it; Give consent
+          - Under Your names in meetings, add a short name; Save names
+      - label: An administrator confirms names
+        say: 'Names are used to recognise someone only once an administrator has confirmed
+          them, in User Management. Lucas sends LMA into the pilot review with Tidewater.
+          Margaret and Kwame are on the participant list, and for this meeting he chooses
+          opt-in: wait until every participant consents.'
+        do:
+          - 'Sign in as an Admin; User Management: select the Participant''s row; Confirm
+            names'
+          - 'Virtual Participant > Paste Meeting Invite; add the two participants; Meeting
+            consent: Opt-in: wait until every participant consents; tick the acknowledgement;
+            Join Now'
+      - label: Nothing is recorded until everyone agrees
+        say: LMA joins, and under opt-in it asks in the chat and records nothing until everyone
+          present has agreed. It knows who is on the participant list, and that Margaret agreed
+          in advance. In LMA, the meeting page says that transcription is paused until consent
+          is recorded.
+        do:
+          - Once it has joined, show a guest's Meet window
+          - 'Open the meeting page: the Transcription is paused until consent is recorded
+            alert and Opt-in · pending'
+      - label: Each reply is recorded
+        say: 'Kwame and Priya reply in the chat. LMA thanks each of them, keeps each reply
+          on the record, and says how many people it is still waiting for. Then Priya changes
+          her mind. An objection takes effect at once: LMA says that it has stopped, and tells
+          her how to let it continue.'
+        do:
+          - Two guests type LMA, I consent; show the Meet chat with LMA's replies
+          - One of them types LMA, I object; show LMA's reply
+      - label: The meeting page shows why
+        say: 'The meeting page shows why capture stopped: a participant objected. Each person''s
+          latest reply is the one that counts. Priya agrees again, and LMA is now waiting
+          for one person.'
+        do:
+          - 'Open the meeting page: the a participant objected alert and Opt-in · objected'
+          - The same guest types LMA, I consent; show LMA's reply
+      - label: Recognised, and covered in advance
+        say: On Google Meet, LMA learns who is present from who speaks or writes in the chat.
+          When Margaret says good morning, LMA recognises her by her confirmed name, counts
+          the consent she gave in advance, and, with everyone present covered, starts recording.
+          Margaret can withdraw her consent at any time, even during the meeting. On My consents
+          she withdraws it.
+        do:
+          - The guest with consent given in advance writes in the chat; show LMA naming her
+            as covered and starting
+          - 'Sign in as that Participant; My consents: on her consent, choose Withdraw; confirm
+            Withdraw'
+      - label: Capture stops again
+        say: 'Within seconds the meeting counts it as an objection from her, and LMA stops
+          recording again. Everything is kept as the meeting''s consent record: the mode,
+          the notice as posted, each participant''s latest reply, the consent given in advance,
+          the objections and the withdrawal, with screenshots of the chat as evidence and
+          a timeline of every event.'
+        do:
+          - Show the Meet chat with LMA's message that the consent was withdrawn
+          - 'Sign in as an Admin; open the meeting''s Details tab > Consent: scroll the participants,
+            evidence and Timeline'
+      - label: Every consent in one place
+        say: Administrators see everyone's consents given in advance in one place, filter
+          them, see the exact text each person agreed to and the meetings that counted it,
+          and export them as a spreadsheet. For an erasure request, an administrator can delete
+          a person's consent records permanently. LMA first writes an audit entry of who deleted
+          them, when and why, without keeping the records themselves.
+        do:
+          - 'My consents > All consents (admin): select the consent; View details; close;
+            Export CSV'
+          - 'Delete permanently: tick I understand this cannot be undone; Delete permanently;
+            point at the audit entry in the confirmation'
+    closing: 'That is consent in LMA: notify or opt-in, consent given in advance, and objections
+      and withdrawals that stop capture at once, all kept as the meeting''s consent record.
+      The Meeting Consent guide in the LMA documentation has every setting.'
+    takeaways:
+      - Off, notify or opt-in, set by an administrator and chosen per meeting
+      - Consent given in advance counts once the person is recognised by a confirmed name
+      - Nothing is recorded under opt-in until everyone present has agreed
+      - One objection, or a withdrawal, stops capture at once
+      - Every notice, reply and withdrawal is kept as the meeting's consent record
+    not_shown:
+      - Spoken replies; owner attestation; consent with Stream Audio, the Chrome extension
+        and the Desktop Capture App; the consent link a meeting's organizer sends
+    docs: docs/meeting-consent.md
+    category: Deep dives
+    last_recorded:
+      date: 2026-11-30
+      version: 0.4.1.dev1
+
+  - id: configuration-and-admin
+    title: Configuration and administration
+    source: 'Feature: docs/configuration-guide.md and docs/user-management.md'
+    audience: Administrators
+    hook: 'Administrators run LMA from a few pages: every setting in one place, kept as named
+      profiles with presets for different kinds of meetings; the skills and playbooks the
+      assistant uses; its connections to other systems; and the people who can sign in.'
+    persona: Admin
+    duration_target: '3:00'
+    fixtures:
+      - A custom profile for the sales team, copied from the stack's testing profile, with
+        live guidance and whiteboard pacing at the shipped defaults
+    chapters:
+      - label: Profiles for different kinds of meetings
+        say: 'Settings are kept as profiles. LMA ships presets as managed profiles: standard,
+          internal meetings that notify participants, regulated meetings that require consent
+          and keep no transcript, and more. A team''s own profile, here the sales team''s,
+          is the one active, and every meeting uses it.'
+        do:
+          - 'Configuration: expand Configuration profiles and point at the presets and a team''s
+            own profile'
+      - label: See exactly how two profiles differ
+        say: 'Comparing two profiles shows only what differs, setting by setting: here, the
+          regulated preset redacts personal information, records no audio or video, deletes
+          the transcript after the summary, and rejects clients with no consent step.'
+        do:
+          - Select the standard and regulated-consent-required profiles; Compare profiles;
+            scroll the differences
+      - label: 'Live guidance: how often, and how much'
+        say: Each feature's settings say what they cost. Live guidance runs at most every
+          ninety seconds, once ten new lines have been said, shows at most ten cards in ten
+          minutes, and stops after a hundred and twenty runs in a meeting. Each run is a billed
+          model call, and the meeting shows what it has cost.
+        do:
+          - Open the active profile's Live guidance section; scroll to Seconds between runs,
+            the card limits and the fact-check limits
+      - label: Every save is a revision
+        say: Every save is kept as a revision, with who made it and why, so a change can be
+          compared with the one before it or rolled back.
+        do:
+          - 'Revisions…: point at each revision''s author and comment'
+      - label: Skills and playbooks
+        say: The Skills page holds the assistant's skills, the shipped ones and a team's own,
+          and shows which of them are meeting playbooks. Skills can be imported and exported
+          as SKILL dot M D files.
+        do:
+          - 'Open Skills: point at the shipped skills, a team''s own skill and the playbook
+            column'
+      - label: Connect other systems
+        say: MCP Servers connects the assistant to other systems, such as a CRM or a ticketing
+          tool, and gives agents and MCP clients their own way in to LMA, with a personal
+          API key or OAuth.
+        do:
+          - Open MCP Servers; choose the Hosted MCP Access tab
+      - label: The people who sign in
+        say: 'User Management lists everyone who can sign in: their role, Admin, User or Participant,
+          the names they go by in meetings, and when they last signed in and were last active.
+          Administrators create accounts, change roles, and confirm the names LMA matches
+          attendees by.'
+        do:
+          - 'Open User Management: point at the roles, Names in meetings and Last sign-in
+            columns'
+    closing: 'That is administering LMA: profiles and presets for every kind of meeting, costs
+      you can see and cap, skills and connections for the assistant, and the people who can
+      use it. The Configuration Guide and User Management guide in the LMA documentation have
+      the details.'
+    takeaways:
+      - Every setting in one place, kept as named profiles
+      - Presets for regulated, internal and external meetings, compared setting by setting
+      - Costs are stated next to the settings that cause them, and capped
+      - Every save is a revision you can compare or roll back
+      - Skills, MCP connections and user accounts managed alongside
+    not_shown:
+      - Editing and saving a setting (in the fact checks video); Meeting Cost Prices; the
+        Troubleshooting page
+    docs: docs/configuration-guide.md
+    category: Deep dives
+    last_recorded:
+      date: 2026-11-30
+      version: 0.4.1.dev1
