@@ -1191,7 +1191,10 @@ if (typeof ResizeObserver === 'function') {
         if (suggestionsContainer.clientWidth !== laidOutWidth) layoutButtonRow();
     }).observe(suggestionsContainer);
 }
-window.addEventListener('resize', () => layoutButtonRow());
+window.addEventListener('resize', () => {
+    // A change of height alone (the divider above the chat dragged) leaves the row, and an open menu, as they are.
+    if (suggestionsContainer.clientWidth !== laidOutWidth) layoutButtonRow();
+});
 
 function renderSuggestionButtons(config) {
     chatButtons = chatButtonsFromConfig(config);

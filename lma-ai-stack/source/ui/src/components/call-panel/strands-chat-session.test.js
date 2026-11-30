@@ -328,6 +328,9 @@ describe("the playbook's quick actions in the row of chat buttons", () => {
       'TOPICS',
     ]);
     expect(frame.window.document.activeElement.textContent).toBe('SUMMARIZE');
+    // A resize that leaves the row's width as it was keeps the menu open.
+    frame.window.dispatchEvent(new frame.window.Event('resize'));
+    expect(menu.hidden).toBe(false);
     menu.querySelectorAll('[role="menuitem"]')[1].click();
     expect(chatRequests(frame)).toEqual(['What are the action items?']);
     expect(menu.hidden).toBe(true);
