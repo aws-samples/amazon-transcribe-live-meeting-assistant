@@ -24,16 +24,19 @@
  * recordings, the screen share, the chat attachments, and everything as one
  * .zip), Diagnose (the troubleshooting
  * agent's diagnosis of this meeting, for Admins; troubleshooting/DiagnoseButton.jsx)
- * and, under the "more" menu, Delete. Share and Delete are the meeting list's own
- * dialogs (common/meeting-controls.js).
+ * and, under the "more" menu, Copy link and Delete. Share and Delete are the
+ * meeting list's own dialogs (common/meeting-controls.js), offered to the
+ * meeting's owner and Admins only (`canManage`), the people the server lets
+ * share or delete it; a user it is shared with gets Download and Copy link.
  *
  * On a Participant's page (`participantMode`) the header shows the meeting and
  * the Assistant button only: Share, Download, Diagnose, Delete and the cost
  * estimate are the owner's.
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
 import {
+  Alert,
   Badge,
   Box,
   Button,
@@ -59,6 +62,13 @@ import MeetingDownloadMenu from './MeetingDownloadMenu';
 
 /** How many speakers are named in the header before the rest are counted. */
 export const MAX_SPEAKER_CHIPS = 6;
+/** How long the header says what a share did, and that the link was copied. */
+export const SHARE_NOTICE_MS = 8000;
+const LINK_COPIED_MS = 3000;
+
+/** The address of a meeting's page, to paste for someone it is shared with. */
+export const meetingLink = (callId, location = window.location) =>
+  `${location.origin}${location.pathname}#/calls/${encodeURIComponent(callId)}`;
 
 const Meta = ({ label, children, title = undefined }) => (
   <Box variant="span" fontSize="body-s">
@@ -142,13 +152,41 @@ const MeetingHeader = ({
   assistant = undefined,
   participantMode = false,
   signRecording = undefined,
+  canManage = true,
 }) => {
   // Not provided on a Participant's page.
   const { calls } = useCallsContext() || {};
   const consent = consentState?.consent || null;
   const consentInfo = consentSummary(consentState);
   const [deleteRequest, setDeleteRequest] = useState(0);
-  const controls = { calls, selectedItems: [item], loading: false, getCallDetailsFromCallIds };
+  // What the last share did, said under the header once its dialog has closed.
+  const [shareNotice, setShareNotice] = useState(null);
+  const [linkCopied, setLinkCopied] = useState(null);
+  useEffect(() => {
+    if (!shareNotice) return undefined;
+    const timer = setTimeout(() => setShareNotice(null), SHARE_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [shareNotice]);
+  useEffect(() => {
+    if (!linkCopied) return undefined;
+    const timer = setTimeout(() => setLinkCopied(null), LINK_COPIED_MS);
+    return () => clearTimeout(timer);
+  }, [linkCopied]);
+  const controls = {
+    calls,
+    selectedItems: [item],
+    loading: false,
+    getCallDetailsFromCallIds,
+    onShared: (text) => setShareNotice(text || 'The meeting was shared.'),
+  };
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(meetingLink(item.callId));
+      setLinkCopied({ type: 'success', text: 'Link copied' });
+    } catch (error) {
+      setLinkCopied({ type: 'error', text: 'The link could not be copied' });
+    }
+  };
 
   const title = meetingTitle(item.callId);
   const started = formatMeetingStart(item.initiationTimeStamp);
@@ -185,7 +223,9 @@ const MeetingHeader = ({
               {/* An array, not a fragment: the row spaces and wraps each of its
                   own items, and a fragment would make these one item. */}
               {!participantMode && [
-                <React.Fragment key="share">{shareModal({ ...controls, triggerText: 'Share' })}</React.Fragment>,
+                ...(canManage
+                  ? [<React.Fragment key="share">{shareModal({ ...controls, triggerText: 'Share' })}</React.Fragment>]
+                  : []),
                 <MeetingDownloadMenu
                   key="download"
                   item={item}
@@ -203,14 +243,29 @@ const MeetingHeader = ({
                   key="more"
                   variant="icon"
                   ariaLabel="More actions"
-                  items={[{ id: 'delete', text: 'Delete meeting', iconName: 'remove' }]}
+                  items={[
+                    { id: 'copy-link', text: 'Copy link to this meeting', iconName: 'copy' },
+                    ...(canManage ? [{ id: 'delete', text: 'Delete meeting', iconName: 'remove' }] : []),
+                  ]}
                   onItemClick={({ detail }) => {
+                    if (detail.id === 'copy-link') copyLink();
                     if (detail.id === 'delete') setDeleteRequest(Date.now());
                   }}
                 />,
-                <React.Fragment key="delete">
-                  {deleteModal({ ...controls, hideTrigger: true, openRequest: deleteRequest })}
-                </React.Fragment>,
+                ...(linkCopied
+                  ? [
+                      <Box key="copied" nativeAttributes={{ role: 'status' }} padding={{ top: 'xxs' }}>
+                        <StatusIndicator type={linkCopied.type}>{linkCopied.text}</StatusIndicator>
+                      </Box>,
+                    ]
+                  : []),
+                ...(canManage
+                  ? [
+                      <React.Fragment key="delete">
+                        {deleteModal({ ...controls, hideTrigger: true, openRequest: deleteRequest })}
+                      </React.Fragment>,
+                    ]
+                  : []),
               ]}
             </SpaceBetween>
           }
@@ -229,6 +284,11 @@ const MeetingHeader = ({
       }
     >
       <SpaceBetween size="s">
+        {shareNotice && (
+          <Alert type="success" dismissible onDismiss={() => setShareNotice(null)} data-testid="meeting-share-notice">
+            {shareNotice}
+          </Alert>
+        )}
         <SpaceBetween size="l" direction="horizontal" alignItems="center">
           <StatusIndicator type={item.recordingStatusIcon}>{item.recordingStatusLabel}</StatusIndicator>
           {started && (
@@ -371,6 +431,8 @@ MeetingHeader.propTypes = {
   }),
   /** A Participant's page: the meeting and the Assistant button, without the owner's actions. */
   participantMode: PropTypes.bool,
+  /** The meeting's owner or an Admin: Share and Delete meeting are offered. */
+  canManage: PropTypes.bool,
 };
 
 export default MeetingHeader;

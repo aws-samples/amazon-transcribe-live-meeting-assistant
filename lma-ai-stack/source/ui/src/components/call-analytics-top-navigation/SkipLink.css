@@ -1,0 +1,28 @@
+/* Off screen until the keyboard reaches it, then above the top navigation. */
+.lma-skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 2000;
+  padding: 8px 16px;
+  border: 2px solid #0972d3;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0972d3;
+  font: inherit;
+  font-weight: 700;
+  transform: translateY(-200%);
+}
+
+.lma-skip-link:focus,
+.lma-skip-link:focus-visible {
+  transform: none;
+  outline: 2px solid #0972d3;
+  outline-offset: 2px;
+}
+
+.awsui-dark-mode .lma-skip-link {
+  background: #161d26;
+  color: #42b4ff;
+  border-color: #42b4ff;
+}

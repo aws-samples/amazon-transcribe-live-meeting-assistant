@@ -122,6 +122,7 @@ import MeetingHeader from './MeetingHeader';
 import MeetingAttributes from './MeetingAttributes';
 import MeetingAssistantPanel from './MeetingAssistantPanel';
 import { chatConversationKey } from '../common/chat-conversation';
+import { isAssistantShortcut } from './assistant-shortcut';
 import useAssistantPanel from '../../hooks/use-assistant-panel';
 import { NodeSlot, useDetachedNode } from './NodeSlot';
 import { TAB_DETAILS, TAB_LIVE, TAB_SCREEN_SHARE, TAB_SUMMARY, TAB_TRANSCRIPT } from './meeting-tabs';
@@ -2290,6 +2291,18 @@ export const CallPanel = ({
     },
     [setAssistantOpen],
   );
+  // "/" when not typing puts the focus in the assistant's question box, opening
+  // the panel if it is closed (assistant-shortcut.js); only where there is a chat.
+  useEffect(() => {
+    if (!panelEnabled || !assistantEnabled) return undefined;
+    const onKeyDown = (event) => {
+      if (!isAssistantShortcut(event)) return;
+      event.preventDefault();
+      toggleAssistant(true);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [panelEnabled, assistantEnabled, toggleAssistant]);
   const closeAssistant = useCallback(
     ({ returnFocus = false } = {}) => {
       setAssistantOpen(false);
@@ -2355,6 +2368,9 @@ export const CallPanel = ({
   const [activeTab, setActiveTab] = useMeetingTab({
     inUrl: tabInUrl,
     isLive,
+    callId: item.callId,
+    // The meeting's own page, and a Participant's page of it.
+    summaryWhenEnded: tabInUrl || participantMode,
     hasKeyframes,
     hasLive: !participantMode,
   });
@@ -3569,6 +3585,8 @@ export const CallPanel = ({
             onSelectSpeaker={participantMode ? undefined : showSpeaker}
             participantMode={participantMode}
             signRecording={signRecording}
+            // Sharing and deleting the meeting are its owner's and Admins'.
+            canManage={!!isAdminUser || (!!user?.username && item.owner === user.username)}
             assistant={
               panelEnabled
                 ? {

@@ -46,7 +46,7 @@ vi.mock('../components/my-consents/MyConsentsPage', () => ({
 vi.mock('../components/my-consents/SignInLanding', () => ({ default: () => <div>sign-in landing</div> }));
 
 /* eslint-disable import/first */
-import ParticipantRoutes, { afterSignIn } from './ParticipantRoutes';
+import ParticipantRoutes, { afterSignIn, participantMeetingPath } from './ParticipantRoutes';
 import AuthRoutes from './AuthRoutes';
 /* eslint-enable import/first */
 
@@ -78,7 +78,11 @@ describe('a Participant', () => {
     expect(screen.getByText('sign-in landing')).toBeTruthy();
   });
 
-  it.each(routesFor(false).flatMap((route) => [route, `${route}/some-id`]))('is denied %s', (route) => {
+  // A meeting's own page, /calls/<id>, opens the Participant's page of it (tested below).
+  const denied = routesFor(false)
+    .flatMap((route) => [route, `${route}/some-id`])
+    .filter((route) => route !== '/calls/some-id');
+  it.each(denied)('is denied %s', (route) => {
     renderAt(route);
     expect(screen.getByText('Access denied')).toBeTruthy();
     expect(screen.queryByText(HOME_TEXT)).toBeNull();
@@ -128,6 +132,17 @@ describe('a Participant', () => {
     ['', '/calls', '//evil.example/x', 'https://evil.example', '/login', '/configuration/settings'].forEach(
       (redirect) => expect(afterSignIn(redirect)).toBe('/home'),
     );
+  });
+
+  it("opens the Participant's page of a meeting for a link to the meeting's own page", () => {
+    const id = encodeURIComponent('Weekly sync - 2026+11 #1');
+    renderAt(`/calls/${id}`);
+    expect(screen.getByText('participant: meeting Weekly sync - 2026+11 #1')).toBeTruthy();
+    expect(participantMeetingPath(`/calls/${id}`, '?tab=summary')).toBe(`/shared-meetings/${id}?tab=summary`);
+    expect(participantMeetingPath('/calls')).toBeNull();
+    expect(participantMeetingPath('/calls/query')).toBeNull();
+    expect(participantMeetingPath('/calls/a/b')).toBeNull();
+    expect(afterSignIn(`/calls/${id}?tab=summary`)).toBe(`/shared-meetings/${id}?tab=summary`);
   });
 
   it('is denied a path no route names', () => {

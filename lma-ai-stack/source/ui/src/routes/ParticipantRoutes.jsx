@@ -22,6 +22,7 @@ import SignInLanding from '../components/my-consents/SignInLanding';
 import { PARTICIPANT, roleMayOpen } from '../components/common/roles';
 import SignOutRedirect from './SignOutRedirect';
 import {
+  CALLS_PATH,
   HOME_PATH,
   LOGIN_PATH,
   LOGOUT_PATH,
@@ -38,6 +39,18 @@ const pathCallId = (rest) => {
   } catch (e) {
     return rest;
   }
+};
+
+/**
+ * A meeting's own address, `/calls/<id>` (the link its owner copies), as the
+ * Participant's page of the same meeting, `/shared-meetings/<id>`; null for any
+ * other path. The meeting id is kept as written, and the query with it.
+ */
+export const participantMeetingPath = (pathname, search = '') => {
+  if (typeof pathname !== 'string' || !pathname.startsWith(`${CALLS_PATH}/`)) return null;
+  const rest = pathname.slice(CALLS_PATH.length + 1);
+  if (!rest || rest === 'query' || rest.includes('/')) return null;
+  return `${SHARED_MEETINGS_PATH}/${rest}${search || ''}`;
 };
 
 // The page each path the Participant role may open shows; Access denied for
@@ -58,8 +71,11 @@ const pageFor = (pathname, setToolsOpen) => {
 };
 
 const ParticipantPage = () => {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const [toolsOpen, setToolsOpen] = useState(false);
+  // A link to a meeting's own page opens the Participant's page of it.
+  const meetingPath = participantMeetingPath(pathname, search);
+  if (meetingPath) return <Navigate to={meetingPath} replace />;
   const pageProps = { toolsOpen, setToolsOpen };
   if (pathname === MY_CONSENTS_PATH) {
     return (
@@ -81,12 +97,15 @@ const ParticipantPage = () => {
 
 /**
  * Where signing in leads: the page the sign-in link named (a meeting's consent
- * link, say) when the Participant role may open it, otherwise the home page.
- * Only a path within the app is followed.
+ * link, say) when the Participant role may open it, the Participant's page of a
+ * meeting whose own page it named, otherwise the home page. Only a path within
+ * the app is followed.
  */
 export const afterSignIn = (redirectParam) => {
   if (!redirectParam || !redirectParam.startsWith('/') || redirectParam.startsWith('//')) return HOME_PATH;
-  const pathname = redirectParam.split('?')[0];
+  const [pathname, query] = redirectParam.split('?');
+  const meetingPath = participantMeetingPath(pathname, query ? `?${query}` : '');
+  if (meetingPath) return meetingPath;
   return pathname !== LOGIN_PATH && roleMayOpen(PARTICIPANT, pathname) ? redirectParam : HOME_PATH;
 };
 
