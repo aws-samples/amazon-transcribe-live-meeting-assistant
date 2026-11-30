@@ -2513,3 +2513,56 @@ def test_the_nightly_turns_on_every_opt_in_case_it_would_otherwise_fail() -> Non
         }
     )
     assert not missing, missing
+
+
+# ── the note about the commit tested ──────────────────────────────────────
+
+import upstream_note  # noqa: E402  pylint: disable=wrong-import-position
+
+_NOW = 1_800_000_000.0
+_HOUR = 3600
+
+
+def test_a_current_commit_has_no_note() -> None:
+    assert upstream_note.lag_note("a" * 40, "a" * 40, [], tested_on_upstream=True, now=_NOW) == ""
+
+
+def test_commits_merged_within_the_lag_have_no_note() -> None:
+    times = [int(_NOW - 3 * _HOUR), int(_NOW - _HOUR)]
+    assert upstream_note.lag_note("a" * 40, "b" * 40, times, tested_on_upstream=True, now=_NOW) == ""
+
+
+def test_a_tested_commit_days_behind_is_named_with_the_count_and_age() -> None:
+    times = [int(_NOW - 7 * 24 * _HOUR)] + [int(_NOW - _HOUR)] * 124
+    note = upstream_note.lag_note("a" * 40, "b" * 40, times, tested_on_upstream=True, now=_NOW)
+    assert "aaaaaaaa" in note and "bbbbbbbb" in note
+    assert "125 commits ahead" in note
+    assert "7 days old" in note
+
+
+def test_a_tested_commit_off_the_public_develop_is_named() -> None:
+    note = upstream_note.lag_note("a" * 40, "b" * 40, [], tested_on_upstream=False, now=_NOW)
+    assert "not on the public develop" in note
+
+
+def test_an_unreadable_upstream_writes_an_empty_note(tmp_path: Path) -> None:
+    out = tmp_path / "upstream-note.txt"
+    with mock.patch.object(upstream_note, "read_upstream", return_value=None):
+        assert upstream_note.main(["--tested", "a" * 40, "--out", str(out)]) == 0
+    assert out.read_text() == ""
+
+
+def test_the_note_is_shown_under_the_counts(tmp_path: Path) -> None:
+    report = junit_summary.parse_report(_write(tmp_path, _PASSING_REPORT))
+    summary = junit_summary.build_summary(report, stack="lma-integtest1", note="⚠️ This run tested old code")
+    lines = summary.splitlines()
+    assert lines[0].startswith("Stack lma-integtest1")
+    assert lines[1] == "⚠️ This run tested old code"
+
+
+def test_the_report_job_writes_the_note_and_the_post_reads_it() -> None:
+    report = "\n".join(_job_lines("nightly_integ_report"))
+    assert "integ-tests/upstream_note.py" in report
+    assert "--out upstream-note.txt" in report
+    config = (Path(__file__).resolve().parents[1] / ".gitlab-ci.yml").read_text()
+    assert "--note upstream-note.txt" in config

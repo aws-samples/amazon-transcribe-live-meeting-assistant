@@ -70,6 +70,14 @@ When a shard nears its timeout, add a shard: raise `parallel:` on
 `nightly_integ_tests` and `NIGHTLY_TEST_SHARDS` and the file lists on
 `nightly_integ_report` together (a plumbing test checks they agree).
 
+**A night on an old commit says so.** The schedule runs this GitLab project's
+`develop`, which is brought up to date by push. `nightly_integ_report` runs
+`integ-tests/upstream_note.py`, which compares the tested commit with the
+public repository's `develop`; when that holds commits the tested one lacks and
+the oldest is more than a day old, the post carries a line naming the tested
+commit, how many commits it is behind and since when. Push `develop` to GitLab
+when you see it.
+
 **An overrun is still reported.** A GitLab job that reaches its `timeout` is
 killed outright and its `after_script`, which is where the Slack post is, never
 runs. So each job also sets `RUNNER_SCRIPT_TIMEOUT` at least five minutes below

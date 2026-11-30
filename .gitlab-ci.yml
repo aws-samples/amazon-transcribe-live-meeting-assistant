@@ -646,6 +646,7 @@ ai_mr_review:
     --region "$AWS_DEFAULT_REGION"
     --template-url "$LMA_TEMPLATE_URL"
     --cause failure-cause.txt
+    --note upstream-note.txt
     --agent-report $NIGHTLY_AGENT_REPORTS > slack-payload.json
   - |
     if [ "$NIGHTLY_POST_WHEN" = "never" ]; then
@@ -1073,6 +1074,9 @@ nightly_integ_report:
   script:
     - |
       FAILED=0
+      # Before the verdict, so the post can say when this run tested a commit
+      # the public repository's develop has long moved past (never fails).
+      python3 integ-tests/upstream_note.py --tested "$CI_COMMIT_SHA" --out upstream-note.txt || true
       for i in $(seq 1 "$NIGHTLY_TEST_SHARDS"); do
         STATUS=$(cat "shard-status-$i.txt" 2>/dev/null || echo "no status recorded")
         echo "shard $i/$NIGHTLY_TEST_SHARDS: $STATUS"

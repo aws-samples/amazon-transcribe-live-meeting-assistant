@@ -385,6 +385,7 @@ def build_summary(
     template_url: str | None = None,
     agent_report: str | None = None,
     cause: str | None = None,
+    note: str | None = None,
     max_chars: int = _DEFAULT_MAX_CHARS,
 ) -> str:
     """Compose the human-readable body of the notification."""
@@ -422,6 +423,10 @@ def build_summary(
         )
         for gap in report.gaps:
             lines.append(f"⚠️ Part of the suite has no result. {gap}")
+    if note and note.strip():
+        # About which commit was tested, so it applies whatever the report says.
+        lines.append(_capped(note.strip(), _MAX_CAUSE_CHARS))
+    if not report.problem:
         if template_url:
             # What was actually deployed and tested. Worth a line because the
             # nightly builds and deploys the commit before testing it, so "which
@@ -495,6 +500,7 @@ def build_payload(
     template_url: str | None = None,
     agent_report: str | None = None,
     cause: str | None = None,
+    note: str | None = None,
     max_chars: int = _DEFAULT_MAX_CHARS,
 ) -> dict[str, str]:
     """Build the flat, all-string object a Workflow Builder trigger accepts."""
@@ -526,6 +532,7 @@ def build_payload(
             template_url=template_url,
             agent_report=agent_report,
             cause=cause,
+            note=note,
             max_chars=max_chars,
         ),
     }
@@ -588,6 +595,14 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     args_parser.add_argument(
+        "--note",
+        default=None,
+        help=(
+            "Path to a line about the commit tested (upstream_note.py), shown "
+            "under the counts when the file exists and is non-empty."
+        ),
+    )
+    args_parser.add_argument(
         "--max-chars",
         type=int,
         default=_DEFAULT_MAX_CHARS,
@@ -606,6 +621,7 @@ def main(argv: list[str] | None = None) -> int:
         template_url=args.template_url,
         agent_report=_agent_reports(args.agent_report),
         cause=_read_optional(args.cause),
+        note=_read_optional(args.note),
         max_chars=args.max_chars,
     )
     json.dump(payload, sys.stdout)
