@@ -7924,6 +7924,15 @@ Resources:
             $util.error("A SharedWith entry cannot contain '[', ']' or ','", "BadRequest")
           #end
         #end
+        ## ListPK/ListSK name the meeting's own row in the meetings list, as
+        ## createCall writes it, and the row is written only if it is that
+        ## meeting's (its CallId) or is not there.
+        #set( $listPk = $util.defaultIfNull($ctx.args.input.ListPK, "") )
+        #set( $listSk = $util.defaultIfNull($ctx.args.input.ListSK, "") )
+        #if( !$listPk.startsWith("cls#") || !$listSk.startsWith("ts#")
+            || !$listSk.endsWith("#id#${!ctx.args.input.CallId}") )
+          $util.error("ListPK and ListSK must name the meeting's row in the meetings list", "ValidationError")
+        #end
         {
           "version": "2018-05-29",
           "operation": "TransactWriteItems",
@@ -7946,13 +7955,23 @@ Resources:
               "table": "${EventSourcingTable}",
               "operation": "UpdateItem",
               "key" : {
-                "PK": $util.dynamodb.toDynamoDBJson($ctx.args.input.ListPK),
-                "SK": $util.dynamodb.toDynamoDBJson($ctx.args.input.ListSK),
+                "PK": $util.dynamodb.toDynamoDBJson($listPk),
+                "SK": $util.dynamodb.toDynamoDBJson($listSk),
               },
               "update": {
-                "expression" : "SET SharedWith = :val", 
+                "expression" : "SET SharedWith = :val",
                 "expressionValues" : {
                     ":val" : $util.dynamodb.toDynamoDBJson($ctx.args.input.SharedWith)
+                },
+              },
+              "condition": {
+                "expression": "attribute_not_exists(#PK) OR #CallId = :callId",
+                "expressionNames": {
+                  "#PK": "PK",
+                  "#CallId": "CallId",
+                },
+                "expressionValues": {
+                  ":callId": $util.dynamodb.toDynamoDBJson($ctx.args.input.CallId),
                 },
               },
             },
@@ -7996,6 +8015,16 @@ Resources:
       # This VTL uses a local sub so it needs to be kept here
       RequestMappingTemplate: !Sub |-
         #set( $PK = "c#${!ctx.args.input.CallId}" )
+        ## ListPK/ListSK name the meeting's own row in the meetings list, as
+        ## createCall writes it: cls#<date>#s#<shard> / ts#<CreatedAt>#id#<CallId>.
+        ## The row is deleted only if it is that meeting's (its CallId), or is
+        ## already gone, which succeeds as deleting the record does.
+        #set( $listPk = $util.defaultIfNull($ctx.args.input.ListPK, "") )
+        #set( $listSk = $util.defaultIfNull($ctx.args.input.ListSK, "") )
+        #if( !$listPk.startsWith("cls#") || !$listSk.startsWith("ts#")
+            || !$listSk.endsWith("#id#${!ctx.args.input.CallId}") )
+          $util.error("ListPK and ListSK must name the meeting's row in the meetings list", "ValidationError")
+        #end
         {
           "version": "2018-05-29",
           "operation": "TransactWriteItems",
@@ -8012,8 +8041,18 @@ Resources:
               "table": "${EventSourcingTable}",
               "operation": "DeleteItem",
               "key" : {
-                "PK": $util.dynamodb.toDynamoDBJson($ctx.args.input.ListPK),
-                "SK": $util.dynamodb.toDynamoDBJson($ctx.args.input.ListSK),
+                "PK": $util.dynamodb.toDynamoDBJson($listPk),
+                "SK": $util.dynamodb.toDynamoDBJson($listSk),
+              },
+              "condition": {
+                "expression": "attribute_not_exists(#PK) OR #CallId = :callId",
+                "expressionNames": {
+                  "#PK": "PK",
+                  "#CallId": "CallId",
+                },
+                "expressionValues": {
+                  ":callId": $util.dynamodb.toDynamoDBJson($ctx.args.input.CallId),
+                },
               },
             },
           ],

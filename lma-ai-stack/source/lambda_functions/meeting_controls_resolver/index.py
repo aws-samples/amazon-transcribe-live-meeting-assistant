@@ -533,6 +533,20 @@ def share_meetings(calls, owner, recipients, context=None):
     }
 
 
+def _shared_list_row_key(call_id: str, item: Mapping[str, Any], call: Mapping[str, Any]) -> dict:
+    """The list row a share writes SharedWith on: the one createCall wrote for the meeting.
+
+    Its key comes from the meeting record's CreatedAt (auto_share.list_row_key),
+    as Meeting Sharing finds it. Only a record without a CreatedAt to derive it
+    from falls back to the caller's ListPK/ListSK, which share_meetings has
+    checked name a row of this meeting (_is_list_row_of).
+    """
+    own = auto_share.list_row_key(call_id, item.get("CreatedAt"))
+    if own is not None:
+        return {"PK": own["PK"], "SK": own["SK"]}
+    return {"PK": call["ListPK"], "SK": call["ListSK"]}
+
+
 def record_shares(calls, recipients: list) -> None:
     """Write the share dialog's sharing list on the meetings and their list rows, with markers.
 
@@ -563,7 +577,7 @@ def record_shares(calls, recipients: list) -> None:
                     item,
                     None,
                     list(recipients),
-                    {"PK": call["ListPK"], "SK": call["ListSK"]},
+                    _shared_list_row_key(call_id, item, call),
                     _new_fanout(item, recipients, removed),
                     list_row_must_exist=False,
                 )

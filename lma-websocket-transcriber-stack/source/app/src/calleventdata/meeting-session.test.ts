@@ -53,9 +53,18 @@ test('a START that adds to an existing meeting requires its owner or an Admin', 
 
 test('a caller with no verified identity may not add to an existing meeting', () => {
     const refused = decideMeetingAccess(ended(), undefined, undefined);
-    assert.equal(refused.kind === 'refuse' && refused.code, 'MEETING_NOT_OWNED');
+    assert.equal(refused.kind === 'refuse' && refused.code, 'CALLER_NOT_VERIFIED');
     const nameless = decideMeetingAccess(ended({ owner: '' }), { groups: [] }, undefined);
-    assert.equal(nameless.kind === 'refuse' && nameless.code, 'MEETING_NOT_OWNED');
+    assert.equal(nameless.kind === 'refuse' && nameless.code, 'CALLER_NOT_VERIFIED');
+    const namelessAdmin = decideMeetingAccess(ended(), { groups: ['Admin'] }, undefined);
+    assert.equal(namelessAdmin.kind === 'refuse' && namelessAdmin.code, 'CALLER_NOT_VERIFIED');
+});
+
+test('a new meeting is created only for a verified caller with a username', () => {
+    for (const caller of [undefined, { groups: [] }, { username: '', groups: [] }]) {
+        const access = decideMeetingAccess(null, caller, undefined);
+        assert.equal(access.kind === 'refuse' && access.code, 'CALLER_NOT_VERIFIED', JSON.stringify(caller));
+    }
 });
 
 test('a START for the session the meeting record allows captures it at the recorded offset', () => {
@@ -107,7 +116,13 @@ test('the owner check comes before any session check', () => {
 
 test('only a record that could not be read lets a held session resume', () => {
     assert.equal(mayResumeWhenRefused(meetingRefusal('MEETING_NOT_CHECKED')), true);
-    for (const code of ['MEETING_NOT_OWNED', 'MEETING_NOT_FOUND', 'SESSION_NOT_ALLOWED', 'TRANSCRIPT_DELETED'] as const) {
+    for (const code of [
+        'MEETING_NOT_OWNED',
+        'MEETING_NOT_FOUND',
+        'SESSION_NOT_ALLOWED',
+        'TRANSCRIPT_DELETED',
+        'CALLER_NOT_VERIFIED',
+    ] as const) {
         assert.equal(mayResumeWhenRefused(meetingRefusal(code)), false, code);
     }
     assert.equal(mayResumeWhenRefused({ kind: 'append', offsetSeconds: 0 }), false);

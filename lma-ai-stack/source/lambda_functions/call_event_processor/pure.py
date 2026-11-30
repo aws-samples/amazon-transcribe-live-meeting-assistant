@@ -636,3 +636,27 @@ def forget_language(call_id: str, language_code: str, noted: "Dict[str, set[str]
     seen = noted.get(call_id)
     if seen is not None:
         seen.discard(language_code)
+
+
+# The owner a meeting is created for when its START names nobody.
+SYSTEM_OWNER = "system@lma.aws"
+
+
+def meeting_owner(message: Dict[str, Any], owner_from_token: Callable[[Any], Optional[str]]) -> str:
+    """The user a START event creates its meeting for.
+
+    In order: the event's ``Owner``, which the WebSocket transcriber sets to the
+    caller whose access token it verified (only the stack's own IAM roles write
+    to the call data stream); else the username of the event's ``AccessToken``,
+    as ``owner_from_token`` verifies it; else ``AgentId``, which the Virtual
+    Participant and the upload processor set to the user they act for and send
+    without a token. ``owner_from_token`` is not called when ``Owner`` is set.
+    """
+    owner = message.get("Owner")
+    if isinstance(owner, str) and owner:
+        return owner
+    token_owner = owner_from_token(message.get("AccessToken"))
+    if isinstance(token_owner, str) and token_owner:
+        return token_owner
+    agent_id = message.get("AgentId")
+    return agent_id if isinstance(agent_id, str) and agent_id else SYSTEM_OWNER
