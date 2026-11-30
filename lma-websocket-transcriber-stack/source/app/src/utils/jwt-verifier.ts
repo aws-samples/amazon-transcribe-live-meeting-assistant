@@ -7,7 +7,6 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import { CognitoJwtVerifier } from 'aws-jwt-verify';
 import dotenv from 'dotenv';
 import { normalizeErrorForLogging } from './common';
-import { getClientIP } from './headers';
 import { describeRequest, redactTokenLike } from './log-redaction';
 import { claimedGroups, effectiveRole, mayUseTranscriber } from './roles';
 
@@ -124,11 +123,15 @@ export const jwtVerifier = async (
     reply: FastifyReply,
     verify: AccessTokenVerifier = verifyWithUserPool
 ) => {
-    const clientIP = getClientIP(request.headers as headersobj);
+    // The address the server resolved through its trustProxy setting, the one
+    // the request rate limit counts (see TRUSTED_PROXY_HOPS in request-auth.ts).
+    const clientIP = request.ip;
     // The bearer token may arrive in the query string as well as in a header, so
     // every log line below describes the request through describeRequest(): the
     // path with the query string dropped, plus an allowlist of header names.
-    const requestDescription = describeRequest(request);
+    // These lines are written at info level and above, so the whole
+    // X-Forwarded-For is left out; the debug line in request-auth.ts has it.
+    const requestDescription = describeRequest(request, { describeBriefly: true });
 
     const check = await checkBearer(authorizationOf(request), verify);
     if (!check.ok) {

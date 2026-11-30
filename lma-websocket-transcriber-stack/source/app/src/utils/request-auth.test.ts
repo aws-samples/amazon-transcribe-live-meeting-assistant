@@ -36,12 +36,15 @@ const stubVerify = async (token: string): Promise<Record<string, unknown>> => {
 const viaSocket = (headers: Record<string, string> = {}): Partial<IncomingMessage> =>
     ({ socket: { remoteAddress: '10.0.1.25' }, headers }) as unknown as Partial<IncomingMessage>;
 
-const buildServer = async (requestsPerMinute?: number): Promise<FastifyInstance> => {
+const buildServer = async (requestsPerMinute?: number, logLines?: string[]): Promise<FastifyInstance> => {
     const { registerRequestAuthentication, HEALTH_CHECK_PATH, trustProxy } = await import('./request-auth');
     const { getAuthenticatedCaller } = await import('./jwt-verifier');
     // Wired as index.ts wires it: the WebSocket plugin registered unawaited
     // before the hook, and the routes added once it has loaded.
-    const app = fastify({ logger: false, trustProxy });
+    const logger = logLines
+        ? { level: 'debug', stream: { write: (chunk: string) => logLines.push(chunk) } }
+        : false;
+    const app = fastify({ logger, trustProxy });
     app.register(websocket);
     registerRequestAuthentication(app, stubVerify, requestsPerMinute);
     await app.after();
@@ -229,6 +232,38 @@ test('the client is the address CloudFront forwarded, whatever the client put be
         assert.equal(response.statusCode, 429);
     } finally {
         await app.close();
+    }
+});
+
+test('the auth log names the address the server resolved', async () => {
+    const lines: string[] = [];
+    const app = await buildServer(undefined, lines);
+    try {
+        await app.inject({ method: 'GET', url: '/api/v1/ws', headers: upgradeFrom('203.0.113.40', '192.0.2.9') });
+        const authorized = await app.injectWS(
+            `/api/v1/ws?authorization=${encodeURIComponent(`Bearer ${VALID}`)}`,
+            viaSocket(forwardedFor('203.0.113.41', '192.0.2.10'))
+        );
+        authorized.terminate();
+    } finally {
+        await app.close();
+    }
+    const auth = lines
+        .map((line) => JSON.parse(line) as { level: number; msg: string })
+        .filter((record) => record.msg.startsWith('[AUTH]'));
+    const refused = auth.filter((record) => record.msg.includes('Returning 401'));
+    const opened = auth.filter((record) => record.msg.includes('Connection request authorized'));
+    assert.equal(refused.length, 1, JSON.stringify(auth));
+    assert.equal(opened.length, 1, JSON.stringify(auth));
+    for (const record of auth) {
+        assert.match(record.msg, /^\[AUTH\]: \[203\.0\.113\.4[01]\] - /, record.msg);
+    }
+    assert.match(refused[0].msg, /^\[AUTH\]: \[203\.0\.113\.40\] /);
+    assert.match(opened[0].msg, /^\[AUTH\]: \[203\.0\.113\.41\] /);
+    // Lines at info level (30) and above leave out the X-Forwarded-For entries
+    // the client sent; the debug line before verification keeps the header.
+    for (const record of auth.filter((r) => r.level >= 30)) {
+        assert.ok(!/192\.0\.2\./.test(record.msg), record.msg);
     }
 });
 

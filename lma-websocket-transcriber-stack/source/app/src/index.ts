@@ -46,7 +46,6 @@ import {
     createWavHeader,
     posixifyFilename,
     normalizeErrorForLogging,
-    getClientIP,
     resolveShouldRecordCall,
     describeRequest,
     stringifyCallMetaData,
@@ -292,7 +291,9 @@ server.after(() => {
             // the START frame names it.
             const logContext = { sessionId: randomUUID() };
             runWithLogContext(logContext, () => {
-                const clientIP = getClientIP(request.headers);
+                // The address the server resolved through trustProxy, the one
+                // the request rate limit counts.
+                const clientIP = request.ip;
                 server.log.debug(
                     `[NEW CONNECTION]: [${clientIP}] - Received new connection request @ /api/v1/ws. ${describeRequest(
                         request
@@ -669,7 +670,8 @@ const onTextMessage = async (
     if (!match) {
         server.log.error(
             `[AUTH]: [${clientIP}] - No Bearer token found in header or query string. ${describeRequest(
-                request
+                request,
+                { describeBriefly: true }
             )}`
         );
         pendingConsentFrames.drop(ws);

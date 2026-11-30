@@ -70,6 +70,53 @@ def test_required_output_present(outputs: dict[str, str], key: str) -> None:
 # 2. WebSocket transcriber — Fastify 5 (internet-facing runtime)
 # ────────────────────────────────────────────────────────────────────────────
 
+TRANSCRIBER_STACK_LOGICAL_ID = "WEBSOCKETTRANSCRIBERSTACK"
+TRANSCRIBER_TARGET_GROUP_LOGICAL_ID = "TranscribingWebsocketLoadBalancerListenerTargetGroup"
+
+
+def _transcriber_target_group_arn(client: LMAClient) -> str | None:
+    """The transcriber's target group, read from the transcriber's nested stack.
+
+    The target group carries no tags, so it is found through CloudFormation:
+    the main stack's ``WEBSOCKETTRANSCRIBERSTACK`` resource, then the target
+    group resources of that stack and any stack nested in it. The template's
+    logical ID is preferred; otherwise the one target group whose health check
+    path is ``/health/check``.
+    """
+    cfn = client.session.client("cloudformation", region_name=client.region)
+    elbv2 = client.session.client("elbv2", region_name=client.region)
+    try:
+        nested = cfn.describe_stack_resource(
+            StackName=client.stack_name, LogicalResourceId=TRANSCRIBER_STACK_LOGICAL_ID
+        )["StackResourceDetail"]["PhysicalResourceId"]
+    except cfn.exceptions.ClientError:
+        return None
+    pending, target_groups = [nested], {}
+    paginator = cfn.get_paginator("list_stack_resources")
+    while pending:
+        stack = pending.pop()
+        for page in paginator.paginate(StackName=stack):
+            for resource in page["StackResourceSummaries"]:
+                physical = resource.get("PhysicalResourceId")
+                if not physical:
+                    continue
+                if resource["ResourceType"] == "AWS::CloudFormation::Stack":
+                    pending.append(physical)
+                elif resource["ResourceType"] == "AWS::ElasticLoadBalancingV2::TargetGroup":
+                    target_groups[resource["LogicalResourceId"]] = physical
+    if TRANSCRIBER_TARGET_GROUP_LOGICAL_ID in target_groups:
+        return target_groups[TRANSCRIBER_TARGET_GROUP_LOGICAL_ID]
+    if not target_groups:
+        return None
+    described = elbv2.describe_target_groups(TargetGroupArns=list(target_groups.values()))
+    health_checked = [
+        tg["TargetGroupArn"]
+        for tg in described["TargetGroups"]
+        if tg.get("HealthCheckPath") == "/health/check"
+    ]
+    return health_checked[0] if len(health_checked) == 1 else None
+
+
 def test_transcriber_alb_targets_healthy(client: LMAClient) -> None:
     """The transcriber ALB target group reports at least one HEALTHY target.
 
@@ -78,30 +125,20 @@ def test_transcriber_alb_targets_healthy(client: LMAClient) -> None:
     ``/api/v1/ws``), so it can't be probed over the internet. The authoritative
     signal that the Fastify 5 server booted and is serving that route is the ALB
     marking its ECS target HEALTHY — a boot failure or crash loop leaves targets
-    ``unhealthy``/``draining`` or the group empty. We locate the transcriber
-    target group by its CloudFormation stack-name tag.
+    ``unhealthy``/``draining`` or the group empty. The target group is found
+    through the transcriber's nested stack (it has no tags to search by).
     """
     elbv2 = client.session.client("elbv2", region_name=client.region)
-    stack_lc = client.stack_name.lower()
-
-    matched_arn = None
-    paginator = elbv2.get_paginator("describe_target_groups")
-    for page in paginator.paginate():
-        for tg in page.get("TargetGroups", []):
-            if tg.get("HealthCheckPath") != "/health/check":
-                continue
-            arn = tg["TargetGroupArn"]
-            tags = elbv2.describe_tags(ResourceArns=[arn])["TagDescriptions"][0]["Tags"]
-            stack = next((t["Value"] for t in tags if t["Key"] == "aws:cloudformation:stack-name"), "")
-            if stack_lc in stack.lower():
-                matched_arn = arn
-                break
-        if matched_arn:
-            break
+    matched_arn = _transcriber_target_group_arn(client)
 
     if not matched_arn:
-        pytest.skip("no transcriber target group (/health/check) found for this stack")
+        pytest.skip("no transcriber target group found in this stack's transcriber nested stack")
 
+    target_group = elbv2.describe_target_groups(TargetGroupArns=[matched_arn])["TargetGroups"][0]
+    assert target_group.get("HealthCheckPath") == "/health/check", (
+        f"transcriber target group health check path is {target_group.get('HealthCheckPath')!r}, "
+        "expected '/health/check'"
+    )
     health = elbv2.describe_target_health(TargetGroupArn=matched_arn)
     states = [d["TargetHealth"]["State"] for d in health.get("TargetHealthDescriptions", [])]
     assert states, "transcriber target group has no registered targets (ECS task not attached)"
