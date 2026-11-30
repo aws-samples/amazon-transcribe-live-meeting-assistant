@@ -61,6 +61,7 @@ import json
 from typing import Any
 
 import boto3
+import failure_kind
 import live_meeting
 import pytest
 from kds_pipeline_probe import _event_sourcing_table
@@ -105,7 +106,7 @@ def meeting(region: str | None) -> LiveMeeting:
     try:
         return live_meeting.resolve(region)
     except live_meeting.LiveMeetingUnavailable as err:
-        pytest.fail(str(err), pytrace=False)
+        raise failure_kind.RunSetupGap(str(err)) from err
 
 
 @pytest.fixture(scope="module")

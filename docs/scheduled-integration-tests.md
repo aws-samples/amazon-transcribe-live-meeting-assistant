@@ -171,10 +171,12 @@ Four independent paths, so a red nightly cannot go unnoticed:
    When some failures are not LMA's own, the failures are listed in three
    groups, LMA's first: **LMA failures**; **run setup**, a test that
    `--no-skips` failed because the run lacks something it needs (a variable, a
-   secret, a dependency); and **third-party meeting platform**, a failure of a
-   test marked `external_meeting`. A night with no LMA failure says so in its
-   headline. The groups come from the `lma_failure_kind` property that
-   `integ-tests/conftest.py` writes into the JUnit report.
+   secret, a dependency), or a fixture that found its setup missing; and **the
+   Virtual Participant could not get into a third-party meeting**, which the
+   Google Meet test marks when every launch reached Meet and none got in. Any
+   other failure of a test that joins a real meeting is LMA's. A night whose
+   only failures are the last two kinds says so in its headline. The groups come
+   from the `lma_failure_kind` JUnit property (`integ-tests/failure_kind.py`).
 2. **Email.** GitLab's **scheduled-pipeline failure notification** goes to the
    owner of the schedule. This is on by default for scheduled pipelines; confirm
    the schedule's owner is a person who reads that mailbox, because the schedule

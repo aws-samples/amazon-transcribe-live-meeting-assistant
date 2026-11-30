@@ -121,13 +121,18 @@ class _Failure:
 _GROUP_HEADINGS = {
     "lma": "LMA failures:",
     "environment": "Run setup (a variable, secret or dependency the run lacks), not LMA:",
-    "external": "Third-party meeting platform, not LMA:",
+    "external": "Virtual Participant could not get into the third-party meeting (likely the platform):",
 }
+
+
+#: The JUnit property the kinds are read from: failure_kind.PROPERTY, which
+#: the tests write (failure_kind.py; this module needs no pytest to import).
+FAILURE_KIND_PROPERTY = "lma_failure_kind"
 
 
 def _group_of(case: ET.Element, message: str) -> str:
     for prop in case.iter("property"):
-        if prop.get("name") == "lma_failure_kind" and prop.get("value") in _GROUP_HEADINGS:
+        if prop.get("name") == FAILURE_KIND_PROPERTY and prop.get("value") in _GROUP_HEADINGS:
             return prop.get("value") or "lma"
     # A report written before the property existed still says why.
     if "skipped under --no-skips" in message:
@@ -560,10 +565,11 @@ def build_payload(
     else:
         headline, ok = "❌ FAILED", False
 
+    # Every failure is run setup or a meeting the VP could not get into.
+    if not ok and normalised not in ("canceled", "cancelled") and _only_outside_lma(report):
+        headline = "❌ FAILED (only run setup or a meeting join)"
     # A job that reports success while its report lists failures means the two
     # disagree; say so rather than posting a green headline over red detail.
-    if not ok and normalised not in ("canceled", "cancelled") and _only_outside_lma(report):
-        headline = "❌ FAILED (no LMA failure: run setup or meeting platform)"
     if ok and not report.problem and (report.failures or report.errors):
         headline = "⚠️ PASSED (report lists failures)"
     elif ok and not report.problem and report.gaps:

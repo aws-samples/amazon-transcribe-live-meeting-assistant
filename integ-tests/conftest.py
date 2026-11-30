@@ -22,6 +22,8 @@ import os
 
 import pytest
 
+import failure_kind
+
 from lma_sdk import LMAClient
 
 
@@ -98,10 +100,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 @pytest.hookimpl(hookwrapper=True)
-# `call` is unused but its name and position are fixed by pytest's hookspec.
-def pytest_runtest_makereport(  # pylint: disable=unused-argument
-    item: pytest.Item, call: pytest.CallInfo[None]
-):
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]):
     """Under ``--no-skips``, rewrite a skipped outcome into a failure.
 
     The opt-in tests skip themselves when their credentials or optional
@@ -121,17 +120,13 @@ def pytest_runtest_makereport(  # pylint: disable=unused-argument
         report.longrepr = (
             f"skipped under --no-skips, which this run forbids: {reason}"
         )
-        item.user_properties.append((FAILURE_KIND_PROPERTY, "environment"))
-    elif report.failed and item.get_closest_marker("external_meeting") is not None:
-        item.user_properties.append((FAILURE_KIND_PROPERTY, "external"))
-
-
-#: The JUnit property naming what kind of failure a failed case is (on the item:
-#: pytest writes a case's properties from its teardown report), read by
-#: junit_summary.py to group the night's failures: ``environment`` (the run
-#: lacked something the test needs: a variable, a secret, a dependency) or
-#: ``external`` (a test that joins a third-party meeting). Unset is LMA's own.
-FAILURE_KIND_PROPERTY = "lma_failure_kind"
+        failure_kind.mark(item, "environment")
+    elif report.failed and call.excinfo is not None and call.excinfo.errisinstance(failure_kind.RunSetupGap):
+        failure_kind.mark(item, "environment")
+    # The kind is set on the item, which pytest copies into each report as it
+    # makes it and writes to JUnit from the teardown report: a failure in the
+    # teardown phase itself is tagged too late and stays LMA's. See
+    # failure_kind.py for the kinds; a test marks ``external`` itself.
 
 
 def _is_deselected_by_marker(item: pytest.Item) -> bool:

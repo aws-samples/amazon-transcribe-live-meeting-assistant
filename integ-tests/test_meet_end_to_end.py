@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 import boto3
+import failure_kind
 import pytest
 from boto3.dynamodb.types import TypeDeserializer
 
@@ -107,7 +108,7 @@ def _event_table(session: boto3.session.Session, stack_name: str) -> str:
 
 @pytest.mark.external_meeting
 def test_vp_transcribes_speech_and_chat_from_a_google_meet(
-    client: LMAClient, stack_name: str, region: Optional[str]
+    client: LMAClient, stack_name: str, region: Optional[str], request: pytest.FixtureRequest
 ) -> None:
     meet_url = os.environ.get("LMA_TEST_MEET_URL", "").strip()
     if not meet_url:
@@ -175,6 +176,11 @@ def test_vp_transcribes_speech_and_chat_from_a_google_meet(
                 break
             client.vp.end(vp_id, reason="integ-test Google Meet retry")
             vp_id = None
+        if not meeting:
+            # Every launch reached Meet and none got in: Meet turning the VP
+            # away is the likely reading, so the post lists it apart. Any other
+            # failure of this test is LMA's.
+            failure_kind.mark(request.node, "external")
         assert meeting, (
             f"the Virtual Participant did not join the meeting in {VP_ATTEMPTS} attempts "
             f"(last: {state or 'still not ACTIVE after 7 minutes'})"

@@ -2597,7 +2597,7 @@ def test_failures_are_listed_lma_first_then_run_setup_then_platform(tmp_path: Pa
         summary.index("FAILED test_lma"),
         summary.index("Run setup"),
         summary.index("ERROR test_env"),
-        summary.index("Third-party meeting platform"),
+        summary.index("could not get into the third-party meeting"),
         summary.index("FAILED test_meet"),
     ]
     assert order == sorted(order), summary
@@ -2610,7 +2610,7 @@ def test_a_night_with_no_lma_failure_says_so_in_the_headline(tmp_path: Path) -> 
     )
     report = junit_summary.parse_report(_write(tmp_path, body))
     payload = junit_summary.build_payload(report, status="failed", job_url="", commit="abc")
-    assert "no LMA failure" in payload["status"]
+    assert "only run setup or a meeting join" in payload["status"]
 
 
 def test_a_night_with_an_lma_failure_keeps_the_plain_headline(tmp_path: Path) -> None:
@@ -2634,8 +2634,11 @@ def test_a_rewritten_skip_without_the_property_is_still_run_setup(tmp_path: Path
     assert env.group == "environment"
 
 
-def test_the_conftest_tags_rewritten_skips_and_external_meeting_failures(tmp_path: Path) -> None:
-    """Through the real conftest hook: the JUnit report carries the kinds."""
+def test_the_conftest_tags_run_setup_and_only_marked_meeting_joins(tmp_path: Path) -> None:
+    """Through the real conftest hook: the JUnit report carries the kinds.
+
+    An ``external_meeting`` test's failure is LMA's unless the test marks it.
+    """
     import subprocess  # pylint: disable=import-outside-toplevel
 
     here = Path(__file__).resolve().parent
@@ -2644,12 +2647,17 @@ def test_the_conftest_tags_rewritten_skips_and_external_meeting_failures(tmp_pat
     (tmp_path / "test_kinds.py").write_text(
         "import pytest\n\n"
         "@pytest.mark.skipif(True, reason='opt-in')\ndef test_env():\n    pass\n\n"
-        "@pytest.mark.external_meeting\ndef test_ext():\n    assert False\n\n"
+        "import failure_kind\n\n"
+        "@pytest.fixture\ndef gap():\n    raise failure_kind.RunSetupGap('no secret')\n\n"
+        "def test_gap(gap):\n    pass\n\n"
+        "@pytest.mark.external_meeting\ndef test_ext(request):\n"
+        "    failure_kind.mark(request.node, 'external')\n    assert False\n\n"
+        "@pytest.mark.external_meeting\ndef test_meeting_lma():\n    assert False\n\n"
         "def test_lma():\n    assert False\n"
     )
     xml = tmp_path / "r.xml"
     env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(here), os.environ.get("PYTHONPATH", "")])}
-    subprocess.run(
+    proc = subprocess.run(
         [
             sys.executable, "-m", "pytest", str(tmp_path), "--no-skips", "--stack-name", "x",
             f"--junit-xml={xml}", "-p", "no:cacheprovider", "--rootdir", str(tmp_path),
@@ -2662,4 +2670,10 @@ def test_the_conftest_tags_rewritten_skips_and_external_meeting_failures(tmp_pat
     )
     report = junit_summary.parse_report(xml)
     groups = {failure.name: failure.group for failure in report.detail}
-    assert groups == {"test_env": "environment", "test_ext": "external", "test_lma": "lma"}
+    assert groups == {
+        "test_env": "environment",
+        "test_gap": "environment",
+        "test_ext": "external",
+        "test_meeting_lma": "lma",
+        "test_lma": "lma",
+    }, proc.stdout + proc.stderr
