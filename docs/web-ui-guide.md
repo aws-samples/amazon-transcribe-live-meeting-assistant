@@ -270,7 +270,10 @@ recording that began before transcription can be longer than either.
   **SCREEN SHARE SUMMARY** and so on, one per prompt template) opens and closes
   on its own. The sections are listed in the
   [reading order](#summary-section-order) the downloads use. A line of links above them opens a section and moves to it, with
-  **Expand all** and **Collapse all** beside it. **SUMMARY** starts open and the
+  **Expand all** and **Collapse all** beside it; after the summary's own, the
+  line links the tab's other sections that the meeting has (**Chapters**,
+  **Agenda**, **Meeting context**, **Checklist** and **Meeting Sentiment
+  Analysis**), in the order they appear on the page. **SUMMARY** starts open and the
   others closed; the sections you open or close are remembered in your browser,
   by section name, for every meeting. A summary edited by hand is split into
   sections at its headings (a Markdown heading, or a bold line in capitals such
