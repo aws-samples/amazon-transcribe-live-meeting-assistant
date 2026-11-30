@@ -8,11 +8,11 @@ _Latest release: **v0.4.0**. See the [CHANGELOG](./CHANGELOG.md) for what's new,
 
 ## See it in action
 
-**Live Meeting Assistant: an AI teammate in your meetings** (about 8 minutes). LMA is invited to a meeting from a pasted invitation, posts its consent notice, names the voices in a shared room, answers questions in the meeting chat, and leaves a summary that tracks the agenda.
+**LMA: an AI teammate in your meetings** (about 5 minutes). One customer meeting from the invitation to the follow-up: LMA joins from a pasted invitation and tells everyone, names the voices sharing a board-room microphone, coaches with guidance and a fact check while the meeting runs, fills a playbook's whiteboards, answers questions, and hands over the summary and the follow-ups.
 
-https://github.com/user-attachments/assets/ccb1e079-3a9e-4e94-990a-c39043b659dd
+https://github.com/user-attachments/assets/27faaec4-77b4-4863-96e8-eb481f721b7a
 
-More demos, including meeting consent and compliance, an AI coach for a requirements workshop, and what's new in 0.4.0, are on the [Demo videos](./docs/demo-videos.md) page.
+A deep dive into each part of LMA, from the Live panel and playbooks to consent and administration, is on the [Demo videos](./docs/demo-videos.md) page.
 
 ## What it does
 
