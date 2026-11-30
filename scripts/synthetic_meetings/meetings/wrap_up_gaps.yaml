@@ -1,0 +1,99 @@
+# Fictional team and people. See ../README.md for what to test with it.
+title: Quillmark integration kickoff
+purpose: >-
+  An integration kickoff whose gaps all arrive in its last minute. Until the wrap-up every
+  action has an owner and a date. Then, in the last few turns, the meeting agrees to
+  schedule an integration session with no owner and no date, asks someone to send the API
+  documents without naming who, and closes without reaching two of its four agenda items.
+agenda: |
+  1. Scope of the first integration
+  2. Test environment access
+  3. Pricing for the second phase
+  4. Security questionnaire
+meeting_context: >-
+  Kickoff between Fernhollow Labs, a fictional software vendor, and Quillmark, a fictional
+  print-on-demand company, for connecting Quillmark's order system to Fernhollow's
+  scheduling API. Mara runs the meeting for Fernhollow.
+speakers:
+  - {name: Mara Lindqvist, channel: LOCAL, voice: Ruth}
+  - {name: Owen Achebe, channel: REMOTE, voice: Matthew}
+  - {name: Priya Natarajan, channel: REMOTE, voice: Joanna}
+  - {name: Felix Brandt, channel: REMOTE, voice: Kevin}
+script:
+  - speaker: Mara Lindqvist
+    text: >-
+      Thanks for joining. Four things on the agenda: the scope of the first integration,
+      access to the test environment, pricing for phase two and your security
+      questionnaire. Let us start with scope.
+  - speaker: Owen Achebe
+    text: >-
+      For the first integration we only need new print orders to create jobs in your
+      scheduler. Cancellations and reprints can wait for phase two.
+  - speaker: Priya Natarajan
+    text: >-
+      That keeps it small. On our side the order system already publishes an event for each
+      new order, so we would call your create job endpoint from that event.
+  - speaker: Felix Brandt
+    text: >-
+      The create job endpoint takes the product code, the quantity and the delivery date.
+      Does every order carry a delivery date?
+  - speaker: Owen Achebe
+    text: >-
+      Every order does, yes. Some carry a rush flag too, which moves the date earlier.
+  - speaker: Priya Natarajan
+    text: >-
+      And do our product codes match yours, or do we need a lookup table between the two
+      catalogues?
+  - speaker: Felix Brandt
+    text: >-
+      They match for the twelve standard products. Custom sizes use one generic code, which
+      is fine for the first integration.
+  - speaker: Felix Brandt
+    text: >-
+      Then we map the rush flag to the priority field. I will write up the field mapping and
+      send it to Priya by Wednesday.
+  - chat: Felix Brandt
+    text: "The create job endpoint is described in scheduling-api-overview.md in the shared folder"
+  - speaker: Priya Natarajan
+    text: >-
+      Thanks Felix. I will review it on Thursday and come back with any questions by Friday.
+  - speaker: Mara Lindqvist
+    text: >-
+      Good. So scope is new orders only, with the rush flag as priority. Next, the test
+      environment.
+  - speaker: Felix Brandt
+    text: >-
+      We have a sandbox with its own keys. I will create a sandbox account for Quillmark
+      today and email the keys to Owen tomorrow morning.
+  - speaker: Owen Achebe
+    text: >-
+      That works. Our developers can start against the sandbox on Monday.
+  - speaker: Priya Natarajan
+    text: >-
+      One limit to know about: our staging order system is only up during office hours, so
+      our tests against your sandbox will run between nine and five.
+  - speaker: Felix Brandt
+    text: >-
+      That is fine, the sandbox runs all the time, and it keeps thirty days of test jobs.
+  - speaker: Owen Achebe
+    text: >-
+      How many test jobs can we create a day? We would like to replay a week of real orders.
+  - speaker: Felix Brandt
+    text: >-
+      Up to ten thousand a day in the sandbox, so a week of your orders fits comfortably.
+  - speaker: Mara Lindqvist
+    text: >-
+      Great, so test access is sorted: Felix sets up the account today and sends the keys
+      tomorrow, and Quillmark starts on Monday.
+  - speaker: Priya Natarajan
+    text: >-
+      Before we wrap up, we will need a working session with both engineering teams to go
+      through the integration end to end. We should schedule that.
+  - speaker: Owen Achebe
+    text: >-
+      Yes, let us get the integration session in the diary. And someone should send us the
+      API documents before then, so our developers can read them first.
+  - speaker: Mara Lindqvist
+    text: >-
+      Agreed. We are out of time, so we will leave pricing for phase two and the security
+      questionnaire for another day. Thanks everyone.

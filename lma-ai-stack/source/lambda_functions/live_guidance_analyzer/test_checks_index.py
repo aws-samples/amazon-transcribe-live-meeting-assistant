@@ -417,13 +417,10 @@ def test_the_end_run_reads_the_last_minutes_no_run_read_and_researches_their_cla
     assert result["found"] == 1 and result["research"]["runs"] == 1
     end_call = state["bedrock"].calls[-1]
     assert "S1 [" in end_call["messages"][0]["content"][-1]["text"]
-    assert (
-        "the meeting has ended: report checks only"
-        in end_call["messages"][0]["content"][-1]["text"]
-    )
+    assert "<meeting_ended>" in end_call["messages"][0]["content"][-1]["text"]
     (item,) = facts(state)
     assert item["type"] == "lookup"
-    # No other guidance is published at the end, and the run is counted.
+    # The final pass had no guidance to give, and the run is counted.
     assert [p["type"] for p in state["published"]] == ["lookup"]
     assert state["dynamo"].rows["analyzer"]["RunCount"] == 2
 
@@ -674,13 +671,18 @@ def test_only_the_strands_meeting_assistant_is_sent_research():
     assert not pattern.search("")
 
 
-def test_the_end_run_does_nothing_without_a_queue_or_with_the_types_off(world):
-    world(answers=[answer()])
-    assert index.handler({"CallId": CALL_ID, "Trigger": "meeting-ended"}, None)["reason"] == (
-        "nothing waits for research"
+def test_the_end_run_researches_nothing_without_a_queue_or_with_the_types_off(world):
+    state = world(answers=[answer()])
+    result = index.handler({"CallId": CALL_ID, "Trigger": "meeting-ended"}, None)
+    assert result["final"]["ran"] is True and "research" not in result
+    assert state["requests"] == []
+    state = world(
+        answers=[answer()], settings={"factChecksEnabled": False, "lookupsEnabled": False}
     )
-    world(answers=[answer()], settings={"factChecksEnabled": False, "lookupsEnabled": False})
-    assert index.handler({"CallId": CALL_ID, "Trigger": "meeting-ended"}, None)["ran"] is False
+    result = index.handler({"CallId": CALL_ID, "Trigger": "meeting-ended"}, None)
+    assert "research" not in result and state["requests"] == []
+    schema = state["bedrock"].calls[0]["toolConfig"]["tools"][0]["toolSpec"]["inputSchema"]["json"]
+    assert "checks" not in schema["properties"]
 
 
 def test_a_full_queue_drops_the_rest_and_logs_why(world):
@@ -938,8 +940,11 @@ def test_the_end_run_follows_the_meetings_playbook(world):
     )
     state["dynamo"].meeting["Status"] = "ENDED"
     result = index.handler({"CallId": CALL_ID, "Trigger": "meeting-ended"}, None)
-    assert result == {"ran": False, "reason": "fact checks and lookups are off"}
-    assert state["bedrock"].calls == []
+    # The final pass runs the playbook's checks, which ask for no candidates.
+    assert "research" not in result and state["requests"] == []
+    (call,) = state["bedrock"].calls
+    schema = call["toolConfig"]["tools"][0]["toolSpec"]["inputSchema"]["json"]
+    assert "checks" not in schema["properties"]
 
 
 def test_fact_checks_share_the_cap_on_guidance_per_ten_minutes(world):

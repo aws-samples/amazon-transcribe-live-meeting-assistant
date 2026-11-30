@@ -83,7 +83,8 @@ Each item:
 - has a title of at most 80 characters and a body of at most 600;
 - names, in `refs`, the checklist item it is about (`checklist:<itemId>`) and
   the transcript segments it is based on (`segment:<segmentId>`), each one
-  something the run was shown;
+  something the run was shown; an item the [final pass](#at-the-meetings-end)
+  raised after the meeting ended also has `phase:after-meeting`;
 - has a **dedup key**, `<type>:checklist:<itemId>` or `<type>:topic:<subject>`,
   so a later run that says the same thing again updates the item in place
   rather than adding another, and a run that has nothing new to say publishes
@@ -173,6 +174,9 @@ first), each a compact card with **Ask** (the assistant) and
 **Whiteboard** (add it to one), its own buttons (**Mark covered**, **Copy question**, **Copy**)
 and **✕** to dismiss it (see
 [Guidance in the Live panel](web-ui-guide.md#guidance-in-the-live-panel)). The
+cards the [final pass](#at-the-meetings-end) raised once the meeting ended come
+first, under an **After the meeting** heading, with the cards from while it was
+in progress under **During the meeting**. The
 panel's status line says whether live guidance is on (**Guidance on** or
 **Guidance off**); selecting it opens, in place, the switch for the meeting,
 **Mute it for me on this meeting**, and a link to the **Live guidance** panel on
@@ -271,7 +275,8 @@ meeting with live guidance on can start a run. A run happens:
 - one at a time for each meeting: a run holds the meeting until it finishes,
   and any other run that would start meanwhile does not;
 - at most **Runs per meeting at most** (120 by default) times per meeting;
-- never after the meeting has ended or its transcript has been deleted.
+- once more when the meeting ends, the [final pass](#at-the-meetings-end), and
+  never after that, or once its transcript has been deleted.
 
 A run that fails is logged and skipped. It is not retried; the next run, an
 interval later, reads the meeting again.
@@ -292,6 +297,43 @@ ended up to two minutes before the last run's latest segment but was finalized
 after that run, such as a long utterance on another channel; the meeting's
 guidance state keeps the segments each run saw near its end, so no segment is
 read twice.
+
+### At the meeting's end
+
+Runs follow speech, at most one an interval, so the last minute or two of a
+meeting is often never read while it is in progress: what is raised at its
+wrap-up ("we'll schedule the integration session", "someone should send the
+documents", agenda items it ran out of time for) would get no card. So when a
+meeting ends, live guidance makes one **final pass**:
+
+- It reads the segments no run read, and is told that the meeting has ended:
+  a gap still open then stays open, so an action agreed in the last lines with
+  no owner or date is reported even though the conversation never moved on
+  from it, and it looks at the meeting as a whole, through the summary so far,
+  for agenda items and checklist topics never reached and for actions without
+  an owner or a date. It is not offered `time_check`.
+- It publishes only cards that were not raised before: a card whose dedup key
+  the meeting already has, even one withdrawn, is neither raised again nor
+  updated. Each card it publishes has the ref `phase:after-meeting`, and the
+  Live panel shows them under **After the meeting**.
+- It is a run like the others: it waits for a run still reading the meeting,
+  then runs whatever **Seconds between runs** says, and counts against **Runs
+  per meeting at most**, so a meeting that has used its runs gets none. Its
+  cards count toward **Guidance items per 10 minutes**, and below
+  **Confidence threshold** nothing is published. It may also mark checklist
+  items covered and withdraw the guidance about them, as any run does, and it
+  asks for fact check and lookup candidates where those are on (see
+  [At the meeting's end](#how-a-check-runs) under Fact checks and lookups).
+- It makes no model call for a meeting with live guidance off, one whose
+  transcript is deleted, one that never had enough said for a first run (**New
+  transcript segments a run needs**), or one with nothing unread, unless the
+  meeting has an agenda or an open checklist item and a run has read it before
+  (it then reads for the items never reached).
+
+The final pass is queued by the call event processor when the meeting ends,
+with the same invocation that researches what waits. Its log line is a run's,
+with the trigger `meeting-ended`, and `repeats=` counts the cards it left out
+because the meeting already had them.
 
 ## The digest
 
@@ -418,12 +460,12 @@ guidance stops asking for candidates for 15 minutes.
    reports what it found. The agent's instructions are fixed and no setting
    changes them. What the invocation has no time for waits for the next run.
 4. **At the meeting's end.** When the meeting ends, one more run is queued, as
-   the whiteboards' last run is. Runs follow speech, so a meeting's last minutes
-   may never have been read: this run reads them, in one model call that asks
-   for candidates only (no other guidance is published once the meeting is
-   over), and then researches whatever waits. Its findings are published as
-   usual, so the Live panel holds them for the people reviewing the meeting. It
-   makes no model call when nothing is left to read or research.
+   the whiteboards' last run is. Its [final pass](#at-the-meetings-end) reads
+   the meeting's last minutes, which may never have been read, and, in the same
+   model call as the rest of its guidance, asks for candidates in them; then
+   the run researches whatever waits. Its findings are published as usual, so
+   the Live panel holds them for the people reviewing the meeting. It makes no
+   model call when nothing is left to read or research.
 5. **Publishing.** A finding is published when its verdict is one that is
    shown, its confidence reaches **Fact checks and lookups: confidence
    threshold** (0.75 by default), and it cites at least one source the tools
@@ -461,8 +503,8 @@ then the research, which took about 5 to 10 seconds a batch on Claude Haiku
 
 Nothing is checked or published once the meeting's transcript has been deleted
 or live guidance has been turned off for it. Once the meeting has ended, no
-guidance run starts; its run at the end, and a research run already under way
-at END, still research and publish. Research is sent only to LMA's own Strands
+guidance run starts but its final pass; its run at the end, and a research run
+already under way at END, still research and publish. Research is sent only to LMA's own Strands
 meeting assistant (`STRANDS-<stack>-MeetingAssist`): a stack whose Agent Assist
 is another Lambda function asks for no candidates.
 
@@ -565,6 +607,9 @@ meeting runs less often than 40 times an hour, because a run waits for new
 segments. The function itself adds well under a cent an hour (about 40
 invocations of a few seconds at 512 MB), and the reads and writes a fraction of
 that. A digest is about 1,800 input and 500 output tokens on Claude Haiku 5.5.
+The [final pass](#at-the-meetings-end) at a meeting's end is one more run of
+the same kind, within **Runs per meeting at most**, and is billed to the
+meeting's **Live guidance** line like the others.
 
 These figures are from one recorded meeting; a meeting's own cost estimate shows
 what it actually used. To spend less, raise **Seconds between runs** or **New
@@ -644,7 +689,10 @@ when the meeting is deleted.
   shown to everyone who can see the meeting.
 - **It runs on speech.** What was said before a silence is read about one
   interval into it (the follow-up), and then nothing runs until speech resumes,
-  except at 60% and 90% of a meeting's planned length, when it is known.
+  except at 60% and 90% of a meeting's planned length, when it is known. What
+  was said in a meeting's last minutes is read when it ends, by the final pass,
+  whose cards are for the people following the meeting up rather than for the
+  meeting itself.
 - **It needs a few segments.** The first run starts once enough has been said,
   and a meeting that turned it on late is read from its most recent part,
   up to about 24,000 characters, with earlier parts known only from the summary.

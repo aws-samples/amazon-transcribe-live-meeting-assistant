@@ -328,6 +328,31 @@
   list-style: none;
 }
 
+/* "After the meeting" / "During the meeting": the heading of a group of cards. */
+.live-feed-phase {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #656871;
+}
+
+.live-feed-phase::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid #c6c6cd;
+}
+
+.live-card-list + .live-feed-phase {
+  margin-top: 4px;
+}
+
+.awsui-dark-mode .live-feed-phase::after {
+  border-top-color: #414d5c;
+}
+
 /* A card: its edge is the colour of its severity. */
 .live-card {
   padding: 6px 8px 6px 10px;
@@ -502,6 +527,7 @@
 .awsui-dark-mode .live-status-key,
 .awsui-dark-mode .live-feed-empty,
 .awsui-dark-mode .live-feed-hint,
+.awsui-dark-mode .live-feed-phase,
 .awsui-dark-mode .live-card-head {
   color: #a4a4ad;
 }

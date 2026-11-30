@@ -19,7 +19,9 @@
  * cards, and goes to the meeting's Live guidance setting. With no card to show
  * it says where live guidance is (off, waiting for enough of the meeting, or
  * listening and when it last read the meeting), and a meeting without a
- * playbook gets a one-line, dismissible hint to choose one.
+ * playbook gets a one-line, dismissible hint to choose one. The cards live
+ * guidance's final pass raised once the meeting ended are shown first, under
+ * "After the meeting", and the others then under "During the meeting".
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
@@ -39,7 +41,18 @@ import {
 import { FROM_GUIDANCE } from '../meeting-whiteboards/pin-to-whiteboard';
 import { DIGEST_FAILED_MESSAGE } from '../call-panel/LiveGuidancePanel';
 import { GUIDANCE_CATEGORY } from '../meeting-notifications/notification-views';
-import { ago, factCheckHeadline, isLongBody, kindLabel, severityClass, stableOrder } from './guidance-feed';
+import {
+  AFTER_MEETING_LABEL,
+  DURING_MEETING_LABEL,
+  ago,
+  byPhase,
+  factCheckHeadline,
+  isAfterMeeting,
+  isLongBody,
+  kindLabel,
+  severityClass,
+  stableOrder,
+} from './guidance-feed';
 
 const logger = new ConsoleLogger('GuidanceFeed');
 
@@ -103,6 +116,7 @@ export const GuidanceCard = ({ notification, dismissed = false, isNew = false, n
       data-testid="live-guidance-card"
       data-notification-id={notification.NotificationId}
       data-severity={notification.Severity}
+      data-after-meeting={isAfterMeeting(notification) ? 'true' : undefined}
     >
       <div className="live-card-head">
         <span className="live-card-kind">
@@ -298,6 +312,7 @@ const GuidanceFeed = ({
     [ordered, isMuted, showDismissed, dismissed],
   );
   const hiddenCount = items.filter((item) => dismissed.includes(item.NotificationId)).length;
+  const phases = useMemo(() => byPhase(shown), [shown]);
 
   // The first set of cards is what was there when the page opened; anything
   // added later arrived live.
@@ -443,20 +458,41 @@ const GuidanceFeed = ({
               )}
             </div>
           ) : (
-            <ul className="live-card-list">
-              {shown.map((notification) => (
-                <GuidanceCard
-                  key={notification.NotificationId}
-                  notification={notification}
-                  dismissed={dismissed.includes(notification.NotificationId)}
-                  isNew={isNew(notification.NotificationId)}
-                  now={now}
-                  onDismiss={dismiss}
-                  onRestore={restore}
-                  client={client}
-                />
-              ))}
-            </ul>
+            // The cards live guidance raised after the meeting, under their own
+            // heading, above the ones raised while it was in progress.
+            [
+              { id: 'after', label: AFTER_MEETING_LABEL, cards: phases.after },
+              { id: 'during', label: phases.after.length ? DURING_MEETING_LABEL : null, cards: phases.during },
+            ]
+              .filter((group) => group.cards.length > 0)
+              .map((group) => (
+                <React.Fragment key={group.id}>
+                  {group.label && (
+                    <div
+                      className="live-feed-phase"
+                      role="heading"
+                      aria-level={3}
+                      data-testid={`live-feed-phase-${group.id}`}
+                    >
+                      {group.label}
+                    </div>
+                  )}
+                  <ul className="live-card-list">
+                    {group.cards.map((notification) => (
+                      <GuidanceCard
+                        key={notification.NotificationId}
+                        notification={notification}
+                        dismissed={dismissed.includes(notification.NotificationId)}
+                        isNew={isNew(notification.NotificationId)}
+                        now={now}
+                        onDismiss={dismiss}
+                        onRestore={restore}
+                        client={client}
+                      />
+                    ))}
+                  </ul>
+                </React.Fragment>
+              ))
           )}
         </div>
       )}

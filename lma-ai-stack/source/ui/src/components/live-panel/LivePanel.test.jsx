@@ -18,8 +18,11 @@ import GuidanceFeed, { NO_PLAYBOOK_HINT_KEY, emptyFeedText, sinceText } from './
 import LiveStatusLine, { statusParts } from './LiveStatusLine';
 import LiveTabLabel from './LiveTabLabel';
 import {
+  AFTER_MEETING_REF,
   ago,
+  byPhase,
   factCheckHeadline,
+  isAfterMeeting,
   kindLabel,
   needsAttention,
   orderFeed,
@@ -108,6 +111,17 @@ describe('where each category is shown', () => {
 });
 
 describe('the guidance feed, as data', () => {
+  it('tells the cards raised after the meeting by their ref, and keeps each group in order', () => {
+    const after = notification('a', { Refs: ['checklist:x', AFTER_MEETING_REF] });
+    const during = notification('d', { Refs: ['segment:s1'] });
+    const other = notification('e', { Refs: null });
+    expect(isAfterMeeting(after)).toBe(true);
+    expect(isAfterMeeting(during)).toBe(false);
+    expect(isAfterMeeting(other)).toBe(false);
+    expect(byPhase([during, after, other])).toEqual({ after: [after], during: [during, other] });
+    expect(byPhase(undefined)).toEqual({ after: [], during: [] });
+  });
+
   it('shows urgent and warning cards from the last ten minutes first, then the rest newest first', () => {
     const items = [
       notification('old-warning', { Severity: 'WARNING', CreatedAt: at(30), UpdatedAt: at(30) }),
@@ -246,6 +260,41 @@ describe('GuidanceFeed', () => {
     expect(first.textContent).toContain('4 min ago');
     expect(within(second).getByRole('button', { name: 'Copy question' })).toBeTruthy();
     expect(screen.getByTestId('live-feed-count').textContent).toBe('2');
+  });
+
+  it('puts the cards raised after the meeting under their own heading, above the others', () => {
+    const items = [
+      notification('during', { Title: 'Raised live', CreatedAt: at(1), UpdatedAt: at(1) }),
+      notification('after', {
+        Type: 'action_missing_owner',
+        Title: 'Nobody owns the integration session',
+        Refs: ['segment:s1', AFTER_MEETING_REF],
+        CreatedAt: at(3),
+        UpdatedAt: at(3),
+      }),
+    ];
+    renderFeed({ notifications: notificationsOf(items), isLive: false });
+    const [first, second] = cards();
+    expect(within(first).getByRole('heading').textContent).toBe('Nobody owns the integration session');
+    expect(first.getAttribute('data-after-meeting')).toBe('true');
+    expect(second.getAttribute('data-after-meeting')).toBeNull();
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
+    expect(headings).toEqual(['After the meeting', 'During the meeting']);
+    expect(screen.getByTestId('live-feed-count').textContent).toBe('2');
+  });
+
+  it('shows no phase heading while no card was raised after the meeting', () => {
+    renderFeed({ notifications: notificationsOf([notification('a'), notification('b')]) });
+    expect(cards()).toHaveLength(2);
+    expect(screen.queryByTestId('live-feed-phase-after')).toBeNull();
+    expect(screen.queryByTestId('live-feed-phase-during')).toBeNull();
+  });
+
+  it('hides the cards raised after the meeting from a user who muted guidance', () => {
+    const items = [notification('after', { Refs: [AFTER_MEETING_REF] })];
+    renderFeed({ notifications: notificationsOf(items, { isMuted: () => true, mutedHere: ['guidance'] }) });
+    expect(cards()).toHaveLength(0);
+    expect(screen.queryByTestId('live-feed-phase-after')).toBeNull();
   });
 
   describe('the hint to choose a playbook', () => {
