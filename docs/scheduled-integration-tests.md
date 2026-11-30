@@ -167,6 +167,19 @@ Four independent paths, so a red nightly cannot go unnoticed:
    collapse to a tally. Parametrised checks collapse to one line with a count.
    The point of the list is to make a *missing* check visible: counts alone
    cannot show that the test you care about never ran.
+
+   When some failures are not LMA's own, the failures are listed in three
+   groups, LMA's first: **LMA failures**; **run setup**, a test that
+   `--no-skips` failed because the run lacks something it needs (a variable, a
+   secret, a dependency), or a fixture that found its setup missing; and **the
+   Virtual Participant could not get into a third-party meeting**, which the
+   Google Meet test marks only when every VP it launched ended (`ENDED` or
+   `COMPLETED`) without joining. A `FAILED` VP, one that never became active,
+   and any other failure of a test that joins a real meeting are LMA's. Each
+   heading carries its count, and a group the list's cap cuts off is still
+   named. A night whose
+   only failures are the last two kinds says so in its headline. The groups come
+   from the `lma_failure_kind` JUnit property (`integ-tests/failure_kind.py`).
 2. **Email.** GitLab's **scheduled-pipeline failure notification** goes to the
    owner of the schedule. This is on by default for scheduled pipelines; confirm
    the schedule's owner is a person who reads that mailbox, because the schedule

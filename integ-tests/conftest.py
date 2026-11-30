@@ -22,6 +22,8 @@ import os
 
 import pytest
 
+import failure_kind
+
 from lma_sdk import LMAClient
 
 
@@ -98,10 +100,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 @pytest.hookimpl(hookwrapper=True)
-# `call` is unused but its name and position are fixed by pytest's hookspec.
-def pytest_runtest_makereport(  # pylint: disable=unused-argument
-    item: pytest.Item, call: pytest.CallInfo[None]
-):
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]):
     """Under ``--no-skips``, rewrite a skipped outcome into a failure.
 
     The opt-in tests skip themselves when their credentials or optional
@@ -114,15 +113,20 @@ def pytest_runtest_makereport(  # pylint: disable=unused-argument
     so both the call and setup phases are handled.
     """
     outcome = yield
-    if not item.config.getoption("--no-skips"):
-        return
     report = outcome.get_result()
-    if report.skipped and not _is_deselected_by_marker(item):
+    if item.config.getoption("--no-skips") and report.skipped and not _is_deselected_by_marker(item):
         reason = getattr(report, "longrepr", None)
         report.outcome = "failed"
         report.longrepr = (
             f"skipped under --no-skips, which this run forbids: {reason}"
         )
+        failure_kind.mark(item, "environment")
+    elif report.failed and call.excinfo is not None and call.excinfo.errisinstance(failure_kind.RunSetupGap):
+        failure_kind.mark(item, "environment")
+    # The kind is set on the item, which pytest copies into each report as it
+    # makes it and writes to JUnit from the teardown report: a failure in the
+    # teardown phase itself is tagged too late and stays LMA's. See
+    # failure_kind.py for the kinds; a test marks ``external`` itself.
 
 
 def _is_deselected_by_marker(item: pytest.Item) -> bool:

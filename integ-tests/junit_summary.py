@@ -110,6 +110,34 @@ class _Failure:
     name: str
     kind: str  # "FAILED", "ERROR" or "SKIPPED"
     message: str
+    # "lma", "environment" or "external": the lma_failure_kind property
+    # (failure_kind.PROPERTY, written by failure_kind.mark), unset meaning LMA's own.
+    group: str = "lma"
+
+
+#: The headings the failures are listed under, in this order. LMA's own come
+#: first: they are the ones that say the branch is broken. The other two need
+#: someone to fix the run or wait out a platform, not the code.
+_GROUP_HEADINGS = {
+    "lma": "LMA failures:",
+    "environment": "Run setup (a variable, secret or dependency the run lacks), not LMA:",
+    "external": "Virtual Participant could not get into the third-party meeting (likely the platform):",
+}
+
+
+#: The JUnit property the kinds are read from: failure_kind.PROPERTY, which
+#: the tests write (failure_kind.py; this module needs no pytest to import).
+FAILURE_KIND_PROPERTY = "lma_failure_kind"
+
+
+def _group_of(case: ET.Element, message: str) -> str:
+    for prop in case.iter("property"):
+        if prop.get("name") == FAILURE_KIND_PROPERTY and prop.get("value") in _GROUP_HEADINGS:
+            return prop.get("value") or "lma"
+    # A report written before the property existed still says why.
+    if "skipped under --no-skips" in message:
+        return "environment"
+    return "lma"
 
 
 @dataclass
@@ -256,11 +284,13 @@ def parse_report(path: Path) -> _Report:
             for tag, kind in (("failure", "FAILED"), ("error", "ERROR"), ("skipped", "SKIPPED")):
                 for element in case.findall(tag):
                     outcome = kind.lower()
+                    message = _first_lines(_text_of(element))
                     report.detail.append(
                         _Failure(
                             name=name,
                             kind=kind,
-                            message=_first_lines(_text_of(element)),
+                            message=message,
+                            group=_group_of(case, message) if kind != "SKIPPED" else "lma",
                         )
                     )
             # Every case, not just the interesting ones: a reader wants to see
@@ -275,6 +305,23 @@ def parse_report(path: Path) -> _Report:
                 )
             )
     return report
+
+
+def _group_heading(group: str, count: int) -> str:
+    """A group's heading with its count: "LMA failures (3):"."""
+    text = _GROUP_HEADINGS[group]
+    return f"{text[:-1]} ({count}):"
+
+
+def _only_outside_lma(report: _Report) -> bool:
+    """Whether the report's failures are all run-setup or platform ones."""
+    failed = [failure for failure in report.detail if failure.kind != "SKIPPED"]
+    return (
+        not report.problem
+        and not report.gaps
+        and bool(failed)
+        and all(failure.group != "lma" for failure in failed)
+    )
 
 
 def merge_reports(reports: list[_Report]) -> _Report:
@@ -444,14 +491,34 @@ def build_summary(
             failure for failure in report.detail if failure.kind == "SKIPPED"
         ]
         if shown:
-            lines.append("")
-            for failure in shown[:_MAX_FAILURES_LISTED]:
+            # Grouped only when some failure is not LMA's own: a night whose
+            # every failure is LMA's reads as before.
+            grouped = any(failure.group != "lma" for failure in shown)
+            order = list(_GROUP_HEADINGS)
+            listed = sorted(shown, key=lambda failure: order.index(failure.group)) if grouped else shown
+            # Each heading carries its group's count, so a group cut by the cap
+            # below is still named, with its count, after the list.
+            counts = {group: sum(1 for f in shown if f.group == group) for group in order}
+            heading = None
+            for failure in listed[:_MAX_FAILURES_LISTED]:
+                if grouped and failure.group != heading:
+                    heading = failure.group
+                    lines.append("")
+                    lines.append(_group_heading(heading, counts[heading]))
+                elif heading is None and not grouped:
+                    heading = "lma"
+                    lines.append("")
                 lines.append(f"{failure.kind} {failure.name}")
                 if failure.message:
                     lines.append(f"    {failure.message}")
             remaining = len(shown) - _MAX_FAILURES_LISTED
             if remaining > 0:
                 lines.append(f"… and {remaining} more — see the JUnit report in the artifacts.")
+                if grouped:
+                    seen = {failure.group for failure in listed[:_MAX_FAILURES_LISTED]}
+                    for group in order:
+                        if counts[group] and group not in seen:
+                            lines.append(f"  (not listed) {_group_heading(group, counts[group])}")
 
         case_lines = _case_lines(report)
         if case_lines:
@@ -512,6 +579,9 @@ def build_payload(
     else:
         headline, ok = "❌ FAILED", False
 
+    # Every failure is run setup or a meeting the VP could not get into.
+    if not ok and normalised not in ("canceled", "cancelled") and _only_outside_lma(report):
+        headline = "❌ FAILED (only run setup or a meeting join)"
     # A job that reports success while its report lists failures means the two
     # disagree; say so rather than posting a green headline over red detail.
     if ok and not report.problem and (report.failures or report.errors):

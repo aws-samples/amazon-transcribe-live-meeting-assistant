@@ -23,7 +23,10 @@ Google Meet decides for itself whether to admit an anonymous guest, and it now
 and then turns one away whatever the guest does. When it turns the scripted
 guest away after its retries, the test skips (``external_meeting``) rather than
 failing the run, because that says nothing about LMA. The Virtual Participant's
-own join is LMA's code path and is asserted.
+own join is LMA's code path and is asserted. Its failure is listed apart, as the
+meeting platform's likely doing, only when every attempt ended ENDED or
+COMPLETED without joining; a FAILED row or an attempt that never reached ACTIVE
+stays LMA's.
 """
 
 from __future__ import annotations
@@ -37,6 +40,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 import boto3
+import failure_kind
 import pytest
 from boto3.dynamodb.types import TypeDeserializer
 
@@ -107,7 +111,7 @@ def _event_table(session: boto3.session.Session, stack_name: str) -> str:
 
 @pytest.mark.external_meeting
 def test_vp_transcribes_speech_and_chat_from_a_google_meet(
-    client: LMAClient, stack_name: str, region: Optional[str]
+    client: LMAClient, stack_name: str, region: Optional[str], request: pytest.FixtureRequest
 ) -> None:
     meet_url = os.environ.get("LMA_TEST_MEET_URL", "").strip()
     if not meet_url:
@@ -149,6 +153,7 @@ def test_vp_transcribes_speech_and_chat_from_a_google_meet(
         # VP reports by ending without joining. A second VP shows whether that
         # was Meet's passing refusal or LMA's join failing.
         meeting: Optional[str] = None
+        states: List[Optional[str]] = []
         for _ in range(VP_ATTEMPTS):
             launch = client.vp.create(
                 meeting_name="integ-test Google Meet end to end",
@@ -170,11 +175,20 @@ def test_vp_transcribes_speech_and_chat_from_a_google_meet(
                 return None
 
             state = _wait_for(joined, timeout=420)
+            states.append(state)
             if state == "joined":
                 meeting = client.vp.get(vp_id).CallId
                 break
             client.vp.end(vp_id, reason="integ-test Google Meet retry")
             vp_id = None
+        if not meeting and states and all(
+            state in ("left without joining (ENDED)", "left without joining (COMPLETED)")
+            for state in states
+        ):
+            # Every VP ended cleanly without getting in: Meet turning it away is
+            # the likely reading, so the post lists it apart. A FAILED row, a VP
+            # that never reached ACTIVE, and any other failure are LMA's.
+            failure_kind.mark(request.node, "external")
         assert meeting, (
             f"the Virtual Participant did not join the meeting in {VP_ATTEMPTS} attempts "
             f"(last: {state or 'still not ACTIVE after 7 minutes'})"

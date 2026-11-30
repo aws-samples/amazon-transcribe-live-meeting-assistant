@@ -2565,3 +2565,138 @@ def test_the_report_job_writes_the_note_and_the_post_reads_it() -> None:
     assert "--out upstream-note.txt" in report
     config = (Path(__file__).resolve().parents[1] / ".gitlab-ci.yml").read_text()
     assert "--note upstream-note.txt" in config
+
+
+# ── failures grouped by kind ──────────────────────────────────────────────
+
+_MIXED_REPORT = """<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+  <testsuite name="pytest" errors="1" failures="2" skipped="0" tests="4" time="60.0">
+    <testcase classname="t" name="test_ok" time="1.0"/>
+    <testcase classname="t" name="test_env" time="0.0">
+      <properties><property name="lma_failure_kind" value="environment"/></properties>
+      <error message="failed on setup with &quot;skipped under --no-skips, which this run forbids&quot;"/>
+    </testcase>
+    <testcase classname="t" name="test_meet" time="9.0">
+      <properties><property name="lma_failure_kind" value="external"/></properties>
+      <failure message="AssertionError: the VP did not join"/>
+    </testcase>
+    <testcase classname="t" name="test_lma" time="2.0">
+      <failure message="AssertionError: real"/>
+    </testcase>
+  </testsuite>
+</testsuites>
+"""
+
+
+def test_failures_are_listed_lma_first_then_run_setup_then_platform(tmp_path: Path) -> None:
+    report = junit_summary.parse_report(_write(tmp_path, _MIXED_REPORT))
+    summary = junit_summary.build_summary(report, stack="lma-integtest1", ok=False)
+    order = [
+        summary.index("LMA failures (1):"),
+        summary.index("FAILED test_lma"),
+        summary.index("Run setup"),
+        summary.index("ERROR test_env"),
+        summary.index("could not get into the third-party meeting"),
+        summary.index("FAILED test_meet"),
+    ]
+    assert order == sorted(order), summary
+
+
+def test_a_night_with_no_lma_failure_says_so_in_the_headline(tmp_path: Path) -> None:
+    body = _MIXED_REPORT.replace(
+        '<testcase classname="t" name="test_lma" time="2.0">\n      <failure message="AssertionError: real"/>\n    </testcase>',
+        '<testcase classname="t" name="test_lma" time="2.0"/>',
+    )
+    report = junit_summary.parse_report(_write(tmp_path, body))
+    payload = junit_summary.build_payload(report, status="failed", job_url="", commit="abc")
+    assert "only run setup or a meeting join" in payload["status"]
+
+
+def test_a_night_with_an_lma_failure_keeps_the_plain_headline(tmp_path: Path) -> None:
+    report = junit_summary.parse_report(_write(tmp_path, _MIXED_REPORT))
+    payload = junit_summary.build_payload(report, status="failed", job_url="", commit="abc")
+    assert payload["status"] == "❌ FAILED"
+
+
+def test_a_report_with_only_lma_failures_has_no_group_headings(tmp_path: Path) -> None:
+    report = junit_summary.parse_report(_write(tmp_path, _FAILING_REPORT))
+    summary = junit_summary.build_summary(report, stack="lma-integtest1", ok=False)
+    assert "LMA failures" not in summary
+
+
+def test_a_rewritten_skip_without_the_property_is_still_run_setup(tmp_path: Path) -> None:
+    body = _MIXED_REPORT.replace(
+        '<properties><property name="lma_failure_kind" value="environment"/></properties>', ""
+    )
+    report = junit_summary.parse_report(_write(tmp_path, body))
+    (env,) = [failure for failure in report.detail if failure.name == "test_env"]
+    assert env.group == "environment"
+
+
+def test_the_conftest_tags_run_setup_and_only_marked_meeting_joins(tmp_path: Path) -> None:
+    """Through the real conftest hook: the JUnit report carries the kinds.
+
+    An ``external_meeting`` test's failure is LMA's unless the test marks it.
+    """
+    import subprocess  # pylint: disable=import-outside-toplevel
+
+    here = Path(__file__).resolve().parent
+    for name in ("conftest.py", "pytest.ini"):
+        (tmp_path / name).write_text((here / name).read_text(encoding="utf-8"))
+    (tmp_path / "test_kinds.py").write_text(
+        "import pytest\n\n"
+        "@pytest.mark.skipif(True, reason='opt-in')\ndef test_env():\n    pass\n\n"
+        "import failure_kind\n\n"
+        "@pytest.fixture\ndef gap():\n    raise failure_kind.RunSetupGap('no secret')\n\n"
+        "def test_gap(gap):\n    pass\n\n"
+        "@pytest.mark.external_meeting\ndef test_ext(request):\n"
+        "    failure_kind.mark(request.node, 'external')\n    assert False\n\n"
+        "@pytest.mark.external_meeting\ndef test_meeting_lma():\n    assert False\n\n"
+        "def test_lma():\n    assert False\n"
+    )
+    xml = tmp_path / "r.xml"
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(here), os.environ.get("PYTHONPATH", "")])}
+    proc = subprocess.run(
+        [
+            sys.executable, "-m", "pytest", str(tmp_path), "--no-skips", "--stack-name", "x",
+            f"--junit-xml={xml}", "-p", "no:cacheprovider", "--rootdir", str(tmp_path),
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+        cwd=tmp_path,
+    )
+    report = junit_summary.parse_report(xml)
+    groups = {failure.name: failure.group for failure in report.detail}
+    assert groups == {
+        "test_env": "environment",
+        "test_gap": "environment",
+        "test_ext": "external",
+        "test_meeting_lma": "lma",
+        "test_lma": "lma",
+    }, proc.stdout + proc.stderr
+
+
+def test_a_group_cut_by_the_cap_is_still_named_with_its_count(tmp_path: Path) -> None:
+    cases = "".join(
+        f'<testcase classname="t" name="test_lma_{i}"><failure message="x"/></testcase>'
+        for i in range(junit_summary._MAX_FAILURES_LISTED + 2)  # pylint: disable=protected-access
+    )
+    cases += (
+        '<testcase classname="t" name="test_env"><properties>'
+        '<property name="lma_failure_kind" value="environment"/></properties>'
+        '<error message="skipped under --no-skips"/></testcase>'
+    )
+    body = f'<testsuites><testsuite name="p" tests="99" failures="99" errors="1">{cases}</testsuite></testsuites>'
+    report = junit_summary.parse_report(_write(tmp_path, body))
+    summary = junit_summary.build_summary(report, stack="s", ok=False)
+    assert "(not listed) Run setup" in summary and "(1):" in summary, summary
+
+
+def test_a_meet_vp_failure_is_marked_external_only_when_every_attempt_ended_cleanly() -> None:
+    source = (Path(__file__).resolve().parent / "test_meet_end_to_end.py").read_text()
+    guard = source.split('failure_kind.mark(request.node, "external")', 1)[0].rsplit("if not meeting", 1)[1]
+    assert '"left without joining (ENDED)"' in guard and '"left without joining (COMPLETED)"' in guard
+    assert "(FAILED)" not in guard
