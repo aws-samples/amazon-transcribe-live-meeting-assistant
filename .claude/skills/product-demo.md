@@ -206,8 +206,9 @@ it (or shared to it from the Admin account).
 Look in `scripts/demo_storyboards.yaml` first. If a storyboard already covers the
 request, offer to re-record it (updated for the current version) as one of the
 three proposals — a demo that exists for the previous release is the one most worth
-refreshing. Its first entry is a format example that has never been rehearsed;
-treat it as a proposal, not as a tested script.
+refreshing. Each entry's `last_recorded` says
+when it was last recorded and on which version; rehearse it again before recording,
+since the product may have changed since.
 
 ### A changelog section
 
