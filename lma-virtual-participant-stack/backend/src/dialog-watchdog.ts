@@ -16,9 +16,21 @@
  *                                  are in dialog-decision.ts.
  *   - CAPTCHA / LOGIN_REQUIRED / SSO_REDIRECT / BLOCKED → escalate via
  *                                  setManualActionRequired so the React UI
- *                                  shows the VNC takeover banner.
- *   - OTHER                       → leave alone (we don't auto-click
- *                                  anything we can't classify).
+ *                                  shows the VNC takeover banner. A sign-in
+ *                                  prompt that the handler reports also
+ *                                  offers a guest path (guestPathOffered) is
+ *                                  left to the handler, which takes it.
+ *   - OTHER                       → never clicked. Escalated only before
+ *                                  the VP is in the meeting, and only when
+ *                                  the model says a human is needed; once it
+ *                                  has joined, left alone (dialog-decision.ts).
+ *   - a removal or meeting-ended notice (classified BLOCKED or OTHER) → the
+ *                                  end of the meeting, never a manual action;
+ *                                  the handler is told through onMeetingOver.
+ *
+ * Once the meeting is over for the VP (meeting-phase.ts meetingOver: it has
+ * ended, or its teardown has begun), the watchdog stands down: it classifies
+ * nothing, and a classification already under way escalates nothing.
  *
  * Used by every platform handler (Zoom, Teams, Webex, Chime, Google Meet). The
  * platform-specific dialog selectors are passed in so we cover platform-
@@ -26,14 +38,15 @@
  * for Teams, etc.).
  */
 import { Page } from 'playwright-core';
+import { meetingJoined, meetingOver } from './meeting-phase.js';
 import {
     analyzeUnknownDialog,
     isResolverEnabled,
     readActionText,
     scrollIntoViewAndClick,
 } from './ai-dom-resolver.js';
-import { details } from './details.js';
-import { decideAfterClickFailure, decideDialogAction } from './dialog-decision.js';
+import { details, type ExitReasonCode } from './details.js';
+import { decideAfterClickFailure, decideDialogAction, recheckAfterDecision } from './dialog-decision.js';
 import { createLogger } from './logger.js';
 
 const log = createLogger('dialog-watchdog');
@@ -62,6 +75,19 @@ interface WatchdogOpts {
     quietChecksBeforeBackoff?: number;
     stableChecksRequired?: number;
     manualActionTimeoutSec?: number;
+    /**
+     * Told when, after the join, a dialog says the VP was removed or the
+     * meeting ended, so the handler can end as that exit. Optional: the
+     * handlers' own end detection sees the same end.
+     */
+    onMeetingOver?: (reason: Extract<ExitReasonCode, 'removed-from-meeting' | 'host-ended'>) => void;
+    /**
+     * Asked when a dialog is classified LOGIN_REQUIRED: does the page offer to
+     * join without signing in, which the handler chooses itself? When it says
+     * yes, the prompt is not raised as a manual action. Optional: without it,
+     * every sign-in prompt is raised.
+     */
+    guestPathOffered?: () => Promise<boolean>;
 }
 
 /**
@@ -100,6 +126,7 @@ export function startDialogWatchdog(page: Page, opts: WatchdogOpts): () => void 
     // One scan iteration. Returns true if a dialog was present this tick
     // (used to drive the adaptive cadence: any dialog → stay/return to fast).
     const tick = async (): Promise<boolean> => {
+        if (meetingOver()) return false;
         const dialogs = await page.evaluate((sels: string[]) => {
             const set = new Set<Element>();
             for (const s of sels) document.querySelectorAll(s).forEach((e) => set.add(e));
@@ -137,6 +164,11 @@ export function startDialogWatchdog(page: Page, opts: WatchdogOpts): () => void 
         log.info(`[dialog-watchdog ${opts.platform}] ${analysis.type}: ${analysis.message}`);
 
         const escalate = async (message: string): Promise<void> => {
+            // The classification takes seconds; the meeting may have ended meanwhile.
+            if (meetingOver()) {
+                log.info(`[dialog-watchdog ${opts.platform}] the meeting is over; not escalating ${analysis.type}`);
+                return;
+            }
             log.info(`[dialog-watchdog ${opts.platform}] escalating ${analysis.type}: ${message}`);
             if (!details.invite.virtualParticipantId) return;
             const { createStatusManager } = await import('./status-manager.js');
@@ -151,8 +183,30 @@ export function startDialogWatchdog(page: Page, opts: WatchdogOpts): () => void 
         const actionText = analysis.primaryActionSelector
             ? await readActionText(page, analysis.primaryActionSelector)
             : null;
-        const decision = decideDialogAction(analysis, opts.platform, actionText);
-        if (decision.kind === 'click') {
+        const guestPath =
+            analysis.type === 'LOGIN_REQUIRED' && opts.guestPathOffered
+                ? await opts.guestPathOffered().catch(() => false)
+                : false;
+        const decision = decideDialogAction(
+            analysis,
+            opts.platform,
+            actionText,
+            meetingJoined(),
+            meetingOver(),
+            guestPath,
+        );
+        if (recheckAfterDecision(decision, guestPath)) {
+            // Not remembered as handled: classified again on a later tick, and
+            // raised then if the prompt is still there without the guest path.
+            lastHandledHtml = '';
+            log.info(
+                `[dialog-watchdog ${opts.platform}] the sign-in prompt also offers to join as a guest; the handler takes that path, so no manual action`,
+            );
+        }
+        if (decision.kind === 'meeting-over') {
+            log.info(`[dialog-watchdog ${opts.platform}] the dialog ends the meeting (${decision.reason}); not a manual action`);
+            if (meetingJoined()) opts.onMeetingOver?.(decision.reason);
+        } else if (decision.kind === 'click') {
             const ok = await scrollIntoViewAndClick(page, decision.selector);
             if (ok) {
                 log.info(

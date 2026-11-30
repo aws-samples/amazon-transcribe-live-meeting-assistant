@@ -336,6 +336,24 @@ def test_shared_meetings_are_published_with_a_bracketed_list(client) -> None:
     assert output["Calls"] == ["c1"]
 
 
+def test_a_share_refused_on_a_changed_sharing_list_is_an_error_of_its_own_type(client) -> None:
+    # The meeting controls Lambda answers ErrorType when ExpectedSharedWith no longer holds.
+    result = {
+        "Calls": [],
+        "Result": "The sharing list changed; reopen to see the current list",
+        "ErrorType": "SharingListChanged",
+    }
+    response = client.evaluate_code(
+        runtime={"name": "APPSYNC_JS", "runtimeVersion": "1.0.0"},
+        code=(APPSYNC / "shareMeetings.js").read_text(encoding="utf-8"),
+        context=json.dumps({"result": result, "arguments": {}}),
+        function="response",
+    )
+    error = response.get("error") or {}
+    assert "The sharing list changed" in error.get("message", ""), response
+    assert "evaluationResult" not in response or not response["evaluationResult"], response
+
+
 def test_an_ended_virtual_participant_is_published_with_a_bracketed_list(client) -> None:
     body = {"id": "vp1", "Owner": OWNER, "SharedWith": SHAPES["comma-separated"], "status": "ENDED"}
     output = _evaluate_js(
@@ -579,10 +597,10 @@ def test_a_vnc_preview_toggle_is_recorded_for_the_meeting(client) -> None:
 
 
 def test_the_vnc_preview_pipeline_answers_with_the_recorded_event(client) -> None:
-    import yaml  # imported here so the module collects without PyYAML when skipped
-    from test_shared_with_access import TEMPLATE, _CfnLoader, _resolver_for
+    from ai_stack_templates import flattened
+    from test_shared_with_access import _resolver_for
 
-    resources = yaml.load(TEMPLATE.read_text(encoding="utf-8"), Loader=_CfnLoader)["Resources"]
+    resources = flattened()["Resources"]
     code = _resolver_for(resources, "Mutation", "toggleVNCPreview")["Code"]
     event = {"CallId": "c1", "Action": "open", "Success": True}
     response = client.evaluate_code(
@@ -593,6 +611,78 @@ def test_the_vnc_preview_pipeline_answers_with_the_recorded_event(client) -> Non
     )
     assert not response.get("error"), response
     assert json.loads(response["evaluationResult"]) == event
+
+
+def _chat_context(field: str, identity: dict, arguments: dict, result=None) -> dict:
+    context = {
+        "arguments": arguments,
+        "identity": identity,
+        "info": {
+            "fieldName": field,
+            "parentTypeName": "Subscription",
+            "selectionSetGraphQL": "",
+            "selectionSetList": ["MessageId"],
+            "variables": {},
+        },
+    }
+    if result is not None:
+        context["result"] = result
+    return context
+
+
+def _chat_filter(response: dict):
+    """The filter meetingAccess.js sets, which it also keeps in the stash; None
+    when it sets none."""
+    assert not response.get("error"), response
+    return json.loads(response.get("stash") or "{}").get("subscriptionFilter")
+
+
+CHAT_SUBSCRIPTION_ARGUMENTS = {
+    "onAddChatToken": {"CallId": "c1", "MessageId": "m1"},
+    "onSendChatMessage": {"CallId": "c1"},
+}
+
+
+@pytest.mark.parametrize("field", list(CHAT_SUBSCRIPTION_ARGUMENTS))
+@pytest.mark.parametrize("caller", ["owner", "listed", "admin"])
+def test_a_chat_subscription_delivers_only_the_callers_own_messages(
+    client, field: str, caller: str
+) -> None:
+    """Whoever may open the meeting, Admins included, receives only the chat
+    messages whose Requester is themselves, of the meeting (and message) named."""
+    identity = COGNITO[caller][0]
+    arguments = CHAT_SUBSCRIPTION_ARGUMENTS[field]
+    request = _evaluate_chat(client, "request", _chat_context(field, identity, arguments))
+    if caller == "admin":
+        rules = _chat_filter(request)
+    else:
+        assert _chat_filter(request) is None
+        meeting = {"PK": "c#c1", "SK": "c#c1", "Owner": OWNER, "SharedWith": SHAPES["bracketed"]}
+        response = _evaluate_chat(
+            client, "response", _chat_context(field, identity, arguments, meeting)
+        )
+        rules = _chat_filter(response)
+    expected = {"Requester": {"eq": identity["username"]}, "CallId": {"eq": "c1"}}
+    if "MessageId" in arguments:
+        expected["MessageId"] = {"eq": "m1"}
+    assert rules == expected
+
+
+def test_an_admin_chat_subscription_without_a_meeting_is_still_their_own(client) -> None:
+    identity = COGNITO["admin"][0]
+    request = _evaluate_chat(client, "request", _chat_context("onSendChatMessage", identity, {}))
+    assert _chat_filter(request) == {"Requester": {"eq": identity["username"]}}
+
+
+def test_a_vnc_preview_subscription_is_not_filtered_on_a_requester(client) -> None:
+    identity = COGNITO["owner"][0]
+    meeting = {"PK": "c#c1", "SK": "c#c1", "Owner": OWNER, "SharedWith": SHAPES["bracketed"]}
+    response = _evaluate_chat(
+        client,
+        "response",
+        _chat_context("onVNCPreviewToggle", identity, {"CallId": "c1"}, meeting),
+    )
+    assert _chat_filter(response) is None
 
 
 def test_a_chat_subscription_to_a_missing_meeting_is_refused(client) -> None:
@@ -615,15 +705,13 @@ def test_a_signed_in_chat_subscriber_names_the_meeting(client) -> None:
 def _inline(field: str, key: str) -> str:
     """The write's request or response template; for a pipeline, its last
     function's."""
-    import yaml  # imported here so the module collects without PyYAML when skipped
+    from ai_stack_templates import flattened
     from test_shared_with_access import (
-        TEMPLATE,
-        _CfnLoader,
         _request_template,
         _response_template,
     )
 
-    resources = yaml.load(TEMPLATE.read_text(encoding="utf-8"), Loader=_CfnLoader)["Resources"]
+    resources = flattened()["Resources"]
     if key == "RequestMappingTemplate":
         template = _request_template(resources, field)
     else:
@@ -825,10 +913,10 @@ def test_an_acknowledged_failure_answers_true(client) -> None:
 
 def _unshare_read(client, row) -> dict:
     """The stash the read function leaves for the write."""
-    import yaml  # imported here so the module collects without PyYAML when skipped
-    from test_shared_with_access import TEMPLATE, _CfnLoader
 
-    resources = yaml.load(TEMPLATE.read_text(encoding="utf-8"), Loader=_CfnLoader)["Resources"]
+    from ai_stack_templates import flattened
+
+    resources = flattened()["Resources"]
     function = resources["ReadVirtualParticipantSharingAppSyncFunction"]["Properties"]
     request = client.evaluate_mapping_template(
         template=function["RequestMappingTemplate"],
@@ -964,3 +1052,100 @@ def test_an_unshare_answers_with_the_entries_removed(client) -> None:
         },
     )
     assert json.loads(response["evaluationResult"]) == {"id": "vp1", "SharedWith": [LISTED]}
+
+
+# ── participantTranscriptSubscription.js: a Participant's live transcript ──
+
+PARTICIPANT = {"username": LISTED, "groups": ["Participant"]}
+SEGMENT_FIELDS = ["CallId", "SegmentId", "Transcript", "Channel", "Speaker", "IsPartial"]
+
+
+def _participant_subscription(client, identity: dict, meeting, selection=SEGMENT_FIELDS) -> dict:
+    return client.evaluate_code(
+        runtime={"name": "APPSYNC_JS", "runtimeVersion": "1.0.0"},
+        code=(APPSYNC / "participantTranscriptSubscription.js").read_text(encoding="utf-8"),
+        context=json.dumps(
+            {
+                "arguments": {"CallId": "c1"},
+                "identity": identity,
+                "result": meeting,
+                "info": {
+                    "fieldName": "onAddParticipantTranscriptSegment",
+                    "parentTypeName": "Subscription",
+                    "selectionSetGraphQL": "",
+                    "selectionSetList": selection,
+                    "variables": {},
+                },
+            }
+        ),
+        function="response",
+    )
+
+
+@pytest.mark.parametrize("shape", list(SHAPES))
+def test_a_participant_the_meeting_is_shared_with_may_follow_its_transcript(client, shape) -> None:
+    meeting = {"PK": "c#c1", "SK": "c#c1", "Owner": OWNER, "SharedWith": SHAPES[shape]}
+    response = _participant_subscription(client, PARTICIPANT, meeting)
+    assert not response.get("error"), response
+
+
+PARTICIPANT_REFUSALS = [
+    # Not shared with them.
+    (
+        {"username": "carol@example.com", "groups": ["Participant"]},
+        {"Owner": OWNER, "SharedWith": [LISTED]},
+    ),
+    # Owning the meeting is not enough for the role.
+    ({"username": OWNER, "groups": ["Participant"]}, {"Owner": OWNER, "SharedWith": [LISTED]}),
+    # Part of an entry is not an entry.
+    (
+        {"username": "ob@example.com", "groups": ["Participant"]},
+        {"Owner": OWNER, "SharedWith": f"[{LISTED}]"},
+    ),
+    # No meeting.
+    (PARTICIPANT, None),
+    # Another role.
+    ({"username": LISTED, "groups": ["User"]}, {"Owner": OWNER, "SharedWith": [LISTED]}),
+]
+
+
+@pytest.mark.parametrize("identity,meeting", PARTICIPANT_REFUSALS)
+def test_anyone_else_is_refused_a_participant_transcript(client, identity, meeting) -> None:
+    assert _participant_subscription(client, identity, meeting).get("error")
+
+
+@pytest.mark.parametrize("extra", ["SharedWith", "Owner", "Sentiment", "SentimentScore"])
+def test_a_selection_beyond_the_participant_fields_is_refused(client, extra) -> None:
+    meeting = {"Owner": OWNER, "SharedWith": [LISTED]}
+    response = _participant_subscription(client, PARTICIPANT, meeting, SEGMENT_FIELDS + [extra])
+    assert response.get("error"), response
+
+
+def test_the_participant_subscription_reads_the_meeting_it_names(client) -> None:
+    response = client.evaluate_code(
+        runtime={"name": "APPSYNC_JS", "runtimeVersion": "1.0.0"},
+        code=(APPSYNC / "participantTranscriptSubscription.js").read_text(encoding="utf-8"),
+        context=json.dumps({"arguments": {"CallId": "c1"}, "identity": PARTICIPANT}),
+        function="request",
+    )
+    assert json.loads(response["evaluationResult"]) == {
+        "operation": "GetItem",
+        "key": {"PK": {"S": "c#c1"}, "SK": {"S": "c#c1"}},
+        "consistentRead": True,
+    }
+
+
+def test_a_participant_follows_a_chat_answer_only_on_a_meeting_shared_with_them(client) -> None:
+    arguments = {"CallId": "c1", "MessageId": "m1"}
+    shared = {"Owner": OWNER, "SharedWith": [LISTED]}
+    owned = {"Owner": LISTED, "SharedWith": []}
+    user = {"username": LISTED, "groups": ["User"]}
+
+    def answered(identity, meeting) -> bool:
+        context = {"arguments": arguments, "identity": identity, "result": meeting}
+        return not _evaluate_chat(client, "response", context).get("error")
+
+    assert answered(PARTICIPANT, shared)
+    assert not answered(PARTICIPANT, owned)
+    # A User who owns the meeting is answered as before.
+    assert answered(user, owned)

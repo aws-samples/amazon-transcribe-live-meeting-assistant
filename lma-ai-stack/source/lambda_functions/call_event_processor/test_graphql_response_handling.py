@@ -37,6 +37,7 @@ the response reads are the pipeline's own.
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import re
 import sys
@@ -492,6 +493,36 @@ def test_a_transcript_hook_returning_an_older_channel_name_is_written_as_the_cur
     assert result["Channel"] == "REMOTE"
 
 
+def test_a_transcript_hook_is_not_sent_the_platform_participant_id(monkeypatch):
+    """The id stays on the segment the hook returns, and is never in its payload."""
+    sent = []
+
+    class Payload:
+        def __init__(self, body):
+            self.body = body
+
+        def read(self):
+            return json.dumps({**json.loads(self.body), "Transcript": "redacted"}).encode()
+
+    class HookClient:
+        def invoke(self, **kwargs):
+            sent.append(kwargs["Payload"])
+            return {"Payload": Payload(kwargs["Payload"])}
+
+    monkeypatch.setattr(cep, "LAMBDA_HOOK_CLIENT", HookClient(), raising=False)
+    monkeypatch.setattr(cep, "TRANSCRIPT_LAMBDA_HOOK_FUNCTION_ARN", "arn:hook", raising=False)
+    message = {
+        "Channel": "REMOTE",
+        "Transcript": "hi",
+        "IsPartial": False,
+        "PlatformParticipantId": "8:acs:0000-bo",
+    }
+    result = cep.invoke_transcript_lambda_hook(message)
+    assert "8:acs:0000-bo" not in sent[0]
+    assert result["Transcript"] == "redacted"
+    assert result["PlatformParticipantId"] == "8:acs:0000-bo"
+
+
 @pytest.mark.parametrize("shape", SCORES_NOTHING)
 def test_an_empty_segment_list_aggregates_to_an_empty_aggregation(shape, schema):
     """A list with nothing to score is a valid answer, and writing it is right."""
@@ -853,6 +884,16 @@ def process_event(session: Any, message: Dict[str, Any], monkeypatch) -> None:
             sentiment_analysis_args={},
         )
     )
+    # As the handler does once the batch is processed.
+    cep.queue_pending_live_runs()
+
+
+@pytest.fixture(autouse=True)
+def no_pending_live_runs():
+    """No test sees the runs another queued and did not invoke."""
+    cep.PENDING_LIVE_RUNS.clear()
+    yield
+    cep.PENDING_LIVE_RUNS.clear()
 
 
 def test_a_first_start_event_counts_one_meeting_started(schema, emitted, monkeypatch):
@@ -892,6 +933,58 @@ def test_a_start_event_creates_the_meeting_with_the_agenda_it_carries(schema, em
     assert 'AgendaSource: "scheduled"' in sent
     assert 'AgendaUpdatedBy: "someone@example.com"' in sent
     assert 'AgendaUpdatedAt: "2026-10-31T10:00:00.000Z"' in sent
+
+
+def test_a_start_event_creates_the_meeting_with_the_preparation_it_carries(
+    schema, emitted, monkeypatch
+):
+    """The labels, audience, meeting context and checklist a Virtual
+    Participant was started with reach createCall the way the agenda does:
+    through the fields CreateCallInput declares."""
+    created = {"createCall": {"CallId": "call-1", "Owner": "someone@example.com"}}
+    session = FakeSession(schema, created)
+    at = "2026-11-19T10:00:00.000Z"
+    process_event(
+        session,
+        {
+            "EventType": "START",
+            "CallId": "call-1",
+            "AgentId": "someone@example.com",
+            "Labels": [{"Key": "project", "Value": "website-relaunch"}],
+            "Audience": "external",
+            "MeetingMetadataUpdatedAt": at,
+            "MeetingContext": "# Goals",
+            "MeetingContextUpdatedBy": "someone@example.com",
+            "MeetingContextUpdatedAt": at,
+            "Checklist": [
+                {
+                    "ItemId": "q1",
+                    "Text": "Who owns the budget?",
+                    "Kind": "question",
+                    "Priority": "must",
+                    "Status": "open",
+                    "Evidence": [],
+                    "UpdatedBy": "someone@example.com",
+                    "UpdatedAt": at,
+                }
+            ],
+            "ChecklistUpdatedAt": at,
+            "Participants": [{"name": "Ana Lima", "email": "ana@example.com"}],
+            "ParticipantsUpdatedBy": "someone@example.com",
+            "ParticipantsUpdatedAt": at,
+        },
+        monkeypatch,
+    )
+    sent = print_ast(session.queries[0])
+    assert 'Participants: [{name: "Ana Lima", email: "ana@example.com"}]' in sent
+    assert 'ParticipantsUpdatedBy: "someone@example.com"' in sent
+    assert 'Labels: [{Key: "project", Value: "website-relaunch"}]' in sent
+    assert 'Audience: "external"' in sent
+    assert 'MeetingContext: "# Goals"' in sent
+    assert 'MeetingContextUpdatedBy: "someone@example.com"' in sent
+    assert 'ItemId: "q1"' in sent and 'Status: "open"' in sent and 'Priority: "must"' in sent
+    assert f'ChecklistUpdatedAt: "{at}"' in sent
+    assert f'MeetingMetadataUpdatedAt: "{at}"' in sent
 
 
 def test_a_start_event_without_an_agenda_creates_the_meeting_without_one(
@@ -1381,6 +1474,82 @@ def test_a_stored_summary_tells_the_transcript_deletion(
     ]
 
 
+def test_a_profiles_summary_is_stored_with_its_action_items_and_profile(
+    schema, emitted, deletion_function, monkeypatch
+):
+    session = QueuedSession(schema, [{"addCallSummaryText": {"CallId": "call-1"}}])
+    process_event(
+        session,
+        {
+            "EventType": "ADD_SUMMARY",
+            "CallId": "call-1",
+            "CallSummaryText": '{"SUMMARY": "ok"}',
+            "SummaryProfileUsed": "discovery-session",
+            "ActionItemsStatus": "generated",
+            "ActionItems": [{"Text": "Send the plan", "Owner": "Priya", "StartTime": 3.5}],
+        },
+        monkeypatch,
+    )
+    (sent,) = mutation_inputs(session, "addCallSummaryText")
+    assert print_ast(sent["ActionItems"]) == (
+        '[{Text: "Send the plan", Owner: "Priya", StartTime: 3.5}]'
+    )
+    state = json.loads(sent["CallSummaryState"])
+    assert state["profile"] == "discovery-session"
+    assert state["actionItems"] == "generated"
+    assert "SummaryProfileUsed" not in sent
+
+
+def test_a_default_summary_records_no_profile(schema, emitted, deletion_function, monkeypatch):
+    session = QueuedSession(schema, [{"addCallSummaryText": {"CallId": "call-1"}}])
+    process_event(
+        session,
+        {"EventType": "ADD_SUMMARY", "CallId": "call-1", "CallSummaryText": '{"SUMMARY": "ok"}'},
+        monkeypatch,
+    )
+    (sent,) = mutation_inputs(session, "addCallSummaryText")
+    state = json.loads(sent["CallSummaryState"])
+    assert set(state) == {"source", "status", "trigger", "updatedAt"}
+    assert "ActionItems" not in sent
+
+
+def test_a_summary_without_action_items_clears_the_ones_an_earlier_summary_left(
+    schema, emitted, deletion_function, monkeypatch
+):
+    session = QueuedSession(schema, [{"addCallSummaryText": {"CallId": "call-1"}}])
+    process_event(
+        session,
+        {
+            "EventType": "ADD_SUMMARY",
+            "CallId": "call-1",
+            "CallSummaryText": '{"SUMMARY": "ok"}',
+            "ActionItems": [],
+        },
+        monkeypatch,
+    )
+    (sent,) = mutation_inputs(session, "addCallSummaryText")
+    assert print_ast(sent["ActionItems"]) == "[]"
+
+
+def test_action_items_are_not_stored_without_their_summary(
+    schema, emitted, deletion_function, monkeypatch
+):
+    session = QueuedSession(schema, [{"addCallSummaryText": {"CallId": "call-1"}}])
+    process_event(
+        session,
+        {
+            "EventType": "ADD_SUMMARY",
+            "CallId": "call-1",
+            "CallSummaryText": "An error occurred.",
+            "ActionItems": [{"Text": "x"}],
+        },
+        monkeypatch,
+    )
+    (sent,) = mutation_inputs(session, "addCallSummaryText")
+    assert "ActionItems" not in sent
+    assert "profile" not in json.loads(sent["CallSummaryState"])
+
+
 def test_a_summary_is_stored_even_if_the_transcript_deletion_cannot_be_told(
     schema, emitted, monkeypatch
 ):
@@ -1512,6 +1681,265 @@ def test_only_the_not_stored_marker_counts_as_a_summary_not_stored():
     assert cep.was_summary_not_stored(cep.SUMMARY_NOT_STORED) is True
     for other in ({"ok": True}, cep.CALL_ALREADY_CREATED, {"addCallSummaryText": {}}, None):
         assert cep.was_summary_not_stored(other) is False, other
+
+
+# ── events for a meeting that is not stored ─────────────────────────────────
+#
+# A meeting can be deleted while its last events are still on the stream. Those
+# events can never be applied, and a record that raises holds its shard for the
+# other meetings on it, so a failure is dropped once a read confirms the meeting
+# record is gone -- but only for a meeting this batch does not create, whose
+# record may simply not be written yet.
+
+
+def _rejected(mutation: str) -> TransportQueryError:
+    """What gql raises when updateCall.request.vtl's condition rejects ``mutation``."""
+    return TransportQueryError(
+        "item put condition failure",
+        errors=[{"message": "item put condition failure", "path": [mutation]}],
+    )
+
+
+def apply_in_batch(
+    session: Any,
+    message: Dict[str, Any],
+    monkeypatch,
+    started: Any = frozenset(),
+    **switches: Any,
+) -> RecordingLambda:
+    """``run_with``, as the handler calls it: with the meetings the batch starts."""
+    real_run = cep.execute_process_event_api_mutation
+
+    async def in_batch(**kwargs: Any) -> Any:
+        return await real_run(**kwargs, calls_started_in_batch=started)
+
+    monkeypatch.setattr(cep, "execute_process_event_api_mutation", in_batch)
+    return run_with(session, message, monkeypatch, **switches)
+
+
+def _not_stored_lines() -> List[str]:
+    return [m for m in cep.LOGGER.at_level("INFO") if "for a meeting that is not stored" in m]
+
+
+def test_the_end_of_a_meeting_that_is_not_stored_is_dropped_without_retrying(
+    schema, emitted, monkeypatch
+):
+    """The status write is tried once, the meeting read again, and the record kept from failing."""
+    session = QueuedSession(
+        schema, [{"getCall": None}, _rejected("updateCallStatus"), {"getCall": None}]
+    )
+
+    apply_in_batch(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+
+    assert len(mutation_inputs(session, "updateCallStatus")) == 1
+    assert metric_names.MEETINGS_ENDED not in emitted.counts
+    assert len(_not_stored_lines()) == 1, cep.LOGGER.records
+
+
+def test_the_end_of_a_meeting_the_batch_starts_keeps_its_retries_and_fails(
+    schema, emitted, monkeypatch
+):
+    """Its START runs alongside it, so the record may not be written yet."""
+    session = QueuedSession(schema, [{"getCall": None}, _rejected("updateCallStatus")])
+
+    with pytest.raises(TransportQueryError):
+        apply_in_batch(
+            session, {"EventType": "END", "CallId": "call-1"}, monkeypatch, started={"call-1"}
+        )
+
+    assert len(mutation_inputs(session, "updateCallStatus")) == 4, "retried, then raised"
+    assert not _not_stored_lines()
+
+
+def test_without_the_batch_context_a_rejected_status_write_fails_as_before(
+    schema, emitted, monkeypatch
+):
+    session = QueuedSession(schema, [{"getCall": None}, _rejected("updateCallStatus")])
+
+    with pytest.raises(TransportQueryError):
+        apply_in_batch(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch, started=None)
+
+    assert len(mutation_inputs(session, "updateCallStatus")) == 4
+
+
+def test_a_status_write_rejected_for_a_stored_meeting_is_retried_and_succeeds(
+    schema, emitted, monkeypatch
+):
+    """The other half of the condition: the row's UpdatedAt is not older than the write.
+
+    A segment's aggregation, written with its writer's clock, can leave it so for
+    a moment. The meeting reads as stored, so the write alone is run again with
+    its retries, and the END closes the meeting as it did before.
+    """
+    stored = {"getCall": {"CallId": "call-1", "Status": "STARTED"}}
+    session = QueuedSession(
+        schema,
+        [
+            stored,
+            _rejected("updateCallStatus"),
+            stored,
+            {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}},
+        ],
+    )
+
+    apply_in_batch(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+
+    assert len(mutation_inputs(session, "updateCallStatus")) == 2
+    assert emitted.counts.get(metric_names.MEETINGS_ENDED) == 1
+    assert not _not_stored_lines()
+
+
+def test_a_status_write_still_rejected_for_a_stored_meeting_fails_the_record(
+    schema, emitted, monkeypatch
+):
+    """Retried as before, and reported when the retries run out; never dropped."""
+    stored = {"getCall": {"CallId": "call-1", "Status": "STARTED"}}
+    session = QueuedSession(
+        schema, [stored, _rejected("updateCallStatus"), stored, _rejected("updateCallStatus")]
+    )
+
+    with pytest.raises(TransportQueryError):
+        apply_in_batch(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+
+    assert len(mutation_inputs(session, "updateCallStatus")) == 1 + 4
+    assert metric_names.MEETINGS_ENDED not in emitted.counts
+    assert not _not_stored_lines()
+
+
+def test_a_rejected_write_is_retried_when_the_meeting_cannot_be_read(schema, emitted, monkeypatch):
+    """An unreadable meeting is not taken for a missing one: the write keeps its retries."""
+    unavailable = TransportQueryError(
+        "service unavailable", errors=[{"errorType": "ServiceUnavailable"}]
+    )
+    session = QueuedSession(
+        schema,
+        [
+            {"getCall": {"CallId": "call-1", "Status": "STARTED"}},
+            _rejected("updateCallStatus"),
+            unavailable,
+            unavailable,
+            unavailable,
+            unavailable,
+            {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}},
+        ],
+    )
+
+    apply_in_batch(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+
+    assert len(mutation_inputs(session, "updateCallStatus")) == 2
+    assert emitted.counts.get(metric_names.MEETINGS_ENDED) == 1
+
+
+def test_a_rejected_write_is_retried_for_a_meeting_without_a_status(schema, emitted, monkeypatch):
+    session = QueuedSession(
+        schema,
+        [
+            {"getCall": {"CallId": "call-1", "Status": "STARTED"}},
+            _rejected("updateCallStatus"),
+            {"getCall": {"CallId": "call-1"}},
+            {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}},
+        ],
+    )
+
+    apply_in_batch(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+
+    assert len(mutation_inputs(session, "updateCallStatus")) == 2
+
+
+def test_a_meeting_whose_absence_cannot_be_confirmed_is_not_dropped(schema, emitted, monkeypatch):
+    unavailable = TransportQueryError(
+        "service unavailable", errors=[{"errorType": "ServiceUnavailable"}]
+    )
+    # The read after the rejection finds no meeting; the confirmation read fails.
+    session = QueuedSession(
+        schema, [{"getCall": None}, _rejected("updateCallStatus"), {"getCall": None}, unavailable]
+    )
+
+    with pytest.raises(cep.MeetingNotUpdatedError):
+        apply_in_batch(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+
+    assert not _not_stored_lines()
+
+
+def test_the_absence_of_a_meeting_is_read_after_the_consistency_delay(schema, monkeypatch):
+    """getCall is an eventually consistent read; a just-created meeting must not read as gone."""
+    slept: List[float] = []
+
+    async def record_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr(asyncio, "sleep", record_sleep)
+    session = FakeSession(schema, {"getCall": None})
+
+    assert run(cep.is_meeting_not_stored("call-1", session)) is True
+    assert slept == [cep.NOT_STORED_CONFIRMATION_DELAY_SECONDS]
+    assert cep.NOT_STORED_CONFIRMATION_DELAY_SECONDS >= 1.0
+
+
+@pytest.mark.parametrize("answer", [{"getCall": {"CallId": "call-1"}}, {}, None, {"errors": []}])
+def test_only_a_null_meeting_reads_as_not_stored(schema, answer, monkeypatch):
+    async def instant(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(asyncio, "sleep", instant)
+    assert run(cep.is_meeting_not_stored("call-1", FakeSession(schema, answer))) is False
+
+
+@pytest.mark.parametrize(
+    "event_type, link_field, mutation",
+    [
+        ("ADD_S3_RECORDING_URL", "RecordingUrl", "updateRecordingUrl"),
+        ("ADD_S3_VIDEO_RECORDING_URL", "VideoRecordingUrl", "updateVideoRecordingUrl"),
+    ],
+)
+def test_a_recording_link_for_a_meeting_that_is_not_stored_is_dropped(
+    schema, emitted, event_type, link_field, mutation, monkeypatch
+):
+    """Tried once, and the transcript deletion is not told a recording was added."""
+    session = QueuedSession(schema, [{"getCall": None}, _rejected(mutation), {"getCall": None}])
+    message = {
+        "EventType": event_type,
+        "CallId": "call-1",
+        link_field: "https://bucket.s3.amazonaws.com/recording",
+    }
+
+    hook = apply_in_batch(
+        session, message, monkeypatch, TRANSCRIPT_DELETION_FUNCTION_ARN=DELETION_ARN
+    )
+
+    assert len(mutation_inputs(session, mutation)) == 1
+    assert hook.invocations == []
+    assert len(_not_stored_lines()) == 1, cep.LOGGER.records
+
+
+def test_a_segment_for_a_meeting_that_is_not_stored_is_dropped(schema, emitted, monkeypatch):
+    session = QueuedSession(schema, [{"getCall": None}])
+
+    apply_in_batch(session, dict(SEGMENT_EVENT), monkeypatch)
+
+    assert mutation_inputs(session, "addTranscriptSegment") == []
+    assert len(_not_stored_lines()) == 1, cep.LOGGER.records
+
+
+@pytest.mark.parametrize(
+    "message, started, expected",
+    [
+        ({"EventType": "END", "CallId": "call-1"}, frozenset(), True),
+        ({"eventType": "END", "callId": "call-1"}, frozenset(), True),
+        ({"EventType": "END", "CallId": "call-1"}, frozenset({"call-1"}), False),
+        ({"EventType": "END", "CallId": "call-1"}, None, False),
+        ({"EventType": "START", "CallId": "call-1"}, frozenset(), False),
+        ({"EventType": "STARTED", "CallId": "call-1"}, frozenset(), False),
+        ({"Metadata": json.dumps({"eventType": "START", "callId": "c"})}, frozenset(), False),
+        ({"EventType": "END"}, frozenset(), False),
+        ({"EventType": "END", "CallId": "c", "Metadata": "not json"}, frozenset(), False),
+    ],
+)
+def test_only_an_event_for_a_meeting_the_batch_does_not_start_may_be_dropped(
+    message, started, expected
+):
+    """A START, a meeting the batch creates, and an unreadable event are always reported."""
+    assert cep.may_drop_for_a_meeting_not_stored(message, started) is expected
 
 
 # ── the meeting's duration ───────────────────────────────────────────────────
@@ -2016,6 +2444,52 @@ def test_a_failed_summary_marks_the_summary_failed_and_stores_no_text(
     assert state["updatedAt"]
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Nothing to summarise: the meeting has no transcript",
+        "  nothing to summarise: the meeting has no transcript.  ",
+    ],
+)
+def test_a_meeting_with_nothing_to_summarise_marks_the_summary_empty_and_stores_no_text(
+    schema, emitted, monkeypatch, text
+):
+    """The summariser's answer for a meeting with no transcript is recorded as
+    its own outcome, not as a failure, and is not stored as the summary."""
+    session = QueuedSession(schema, [{"addCallSummaryText": {"CallId": "call-1"}}])
+    written = store_summary(
+        session,
+        {"EventType": "ADD_SUMMARY", "CallId": "call-1", "CallSummaryText": text},
+        monkeypatch,
+    )
+    assert written["CallSummaryText"] == ""
+    state = json.loads(written["CallSummaryState"])
+    assert state["status"] == "empty"
+    assert state["trigger"] == "meeting-end"
+    assert state["source"] == "generated"
+    assert state["message"] == "Nothing to summarise: the meeting has no transcript"
+    assert state["updatedAt"]
+
+
+def test_a_meeting_with_nothing_to_summarise_does_not_start_the_summary_deletion_delay(
+    schema, emitted, monkeypatch
+):
+    """No summary was written, so the transcript deletion is not told one was."""
+    session = QueuedSession(schema, [{"addCallSummaryText": {"CallId": "call-1"}}])
+    hook = run_with(
+        session,
+        {
+            "EventType": "ADD_SUMMARY",
+            "CallId": "call-1",
+            "CallSummaryText": "Nothing to summarise: the meeting has no transcript",
+        },
+        monkeypatch,
+        TRANSCRIPT_DELETION_FUNCTION_ARN="arn:aws:lambda:us-east-1:123456789012:function:deletion",
+        POST_CALL_SUMMARY_LAMBDA_HOOK_FUNCTION_ARN="",
+    )
+    assert hook.invocations == []
+
+
 def test_the_shared_update_template_writes_no_blank_value():
     """What a failed summary's write relies on to leave the stored text alone."""
     template = (SOURCE / "appsync" / "updateCall.request.vtl").read_text(encoding="utf-8")
@@ -2138,3 +2612,1018 @@ def test_get_call_details_returns_the_meetings_detected_languages(schema):
     details = run(cep.get_call_details(message={"CallId": "call-1"}, appsync_session=session))
     assert details["DetectedLanguages"] == ["en-US"]
     assert "DetectedLanguages" in print_ast(session.queries[0])
+
+
+# ── a rejoined meeting: a later capture session reopens it ──────────────────
+#
+# A rejoin (docs/virtual-participant.md#rejoin) allows a later session number on
+# the meeting record. That session's START finds the meeting already created,
+# and startCallSession makes it live again -- once. The END of the session then
+# finds the meeting open, so the end-of-meeting work runs again over the whole
+# transcript.
+
+ALREADY_EXISTS = TransportQueryError(
+    "Item already exists",
+    errors=[{"message": "Item already exists", "errorType": "DynamoDB"}],
+)
+SESSION_REFUSED = TransportQueryError(
+    "item put condition failure",
+    errors=[{"message": "item put condition failure", "errorType": "DynamoDB"}],
+)
+REOPENED = {"startCallSession": {"CallId": "call-1", "Status": "STARTED"}}
+# The meeting record as the rejoin left it: session 2 allowed, at 317 s.
+ALLOWED = {"getCall": {"CallId": "call-1", "SessionNumber": 2, "SessionOffsetSeconds": 317}}
+
+REJOINED_START = {
+    "EventType": "START",
+    "CallId": "call-1",
+    "AgentId": "someone@example.com",
+    "SessionNumber": 2,
+}
+
+
+def process_start_with_hook(session: Any, message: Dict[str, Any], monkeypatch) -> RecordingLambda:
+    """Runs a START event with a start-of-call hook configured; returns the hook."""
+    hook = RecordingLambda()
+    monkeypatch.setattr(cep, "START_OF_CALL_LAMBDA_HOOK_FUNCTION_ARN", "arn:hook", raising=False)
+    monkeypatch.setattr(cep, "LAMBDA_HOOK_CLIENT", hook, raising=False)
+    monkeypatch.setattr(cep, "SETTINGS", {}, raising=False)
+    run(
+        cep.execute_process_event_api_mutation(
+            message=message,
+            appsync_session=session,
+            agent_assist_args={},
+            sentiment_analysis_args={},
+        )
+    )
+    return hook
+
+
+def test_the_start_of_an_allowed_session_reopens_the_meeting_and_runs_the_hook_once(
+    schema, emitted, monkeypatch
+):
+    session = QueuedSession(schema, [ALREADY_EXISTS, ALLOWED, REOPENED])
+    hook = process_start_with_hook(session, dict(REJOINED_START), monkeypatch)
+
+    (sent,) = mutation_inputs(session, "startCallSession")
+    # With where the session starts, so it is listed in Call.Sessions.
+    assert sent == {"CallId": "call-1", "SessionNumber": "2", "SessionOffsetSeconds": "317"}
+    assert [json.loads(i["Payload"])["SessionNumber"] for i in hook.invocations] == [2]
+    assert metric_names.MEETINGS_STARTED not in emitted.counts, "it is the same meeting"
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {"getCall": {"CallId": "call-1", "SessionNumber": 3, "SessionOffsetSeconds": 900}},
+        {"getCall": {"CallId": "call-1", "SessionNumber": 2, "SessionOffsetSeconds": None}},
+        {"getCall": {"CallId": "call-1", "SessionNumber": 2, "SessionOffsetSeconds": "x"}},
+        {"getCall": None},
+    ],
+    ids=["another-session", "no-offset", "unusable-offset", "no-record"],
+)
+def test_a_session_starts_without_an_offset_the_record_does_not_give_for_it(
+    schema, emitted, record, monkeypatch
+):
+    """Another session's offset would put the session's recording at the wrong
+    place; without one the session still starts, only unlisted."""
+    session = QueuedSession(schema, [ALREADY_EXISTS, record, REOPENED])
+    process_start_with_hook(session, dict(REJOINED_START), monkeypatch)
+    assert mutation_inputs(session, "startCallSession") == [
+        {"CallId": "call-1", "SessionNumber": "2"}
+    ]
+
+
+def test_a_session_starts_when_its_offset_cannot_be_read(schema, emitted, monkeypatch):
+    unreadable = TransportQueryError("boom", errors=[{"message": "boom", "errorType": "Unknown"}])
+    monkeypatch.setattr(
+        cep, "execute_gql_query_with_retries", _without_retries(cep.execute_gql_query_with_retries)
+    )
+    session = QueuedSession(schema, [ALREADY_EXISTS, unreadable, REOPENED])
+    hook = process_start_with_hook(session, dict(REJOINED_START), monkeypatch)
+    assert mutation_inputs(session, "startCallSession") == [
+        {"CallId": "call-1", "SessionNumber": "2"}
+    ]
+    assert len(hook.invocations) == 1, "the session started"
+
+
+def test_a_session_start_against_an_older_schema_sends_no_offset(schema, emitted, monkeypatch):
+    """During a stack update the API can run a schema without the field."""
+    older = _schema_without(schema, "StartCallSessionInput", "SessionOffsetSeconds")
+    session = QueuedSession(older, [ALREADY_EXISTS, REOPENED])
+    process_start_with_hook(session, dict(REJOINED_START), monkeypatch)
+    assert mutation_inputs(session, "startCallSession") == [
+        {"CallId": "call-1", "SessionNumber": "2"}
+    ]
+    assert len(session.queries) == 2, "no read of the offset"
+
+
+# ── each recording link is stored with its capture session ──────────────────
+#
+# The meeting page's player plays each session's recording at the session's
+# place on the transcript timeline, so each link is stored beside its session.
+
+
+def _without_retries(execute: Any) -> Any:
+    async def once(*args: Any, **kwargs: Any) -> Any:
+        return await execute(*args, **{**kwargs, "max_retries": 0})
+
+    return once
+
+
+def _schema_without(schema: Any, type_name: str, field: str) -> Any:
+    text = SCHEMA_FILE.read_text(encoding="utf-8")
+    start = text.index(f"input {type_name} {{")
+    end = text.index("}", start)
+    block = text[start:end]
+    lines = [line for line in block.split("\n") if not line.strip().startswith(f"{field}:")]
+    older = text[:start] + "\n".join(lines) + text[end:]
+    assert older != text
+    return build_ast_schema(parse(APPSYNC_PRELUDE + older), assume_valid_sdl=True)
+
+
+RECORDING_EVENTS = {
+    "audio": ("ADD_S3_RECORDING_URL", "RecordingUrl", "updateRecordingUrl"),
+    "video": ("ADD_S3_VIDEO_RECORDING_URL", "VideoRecordingUrl", "updateVideoRecordingUrl"),
+}
+
+
+def _recording_event(kind: str, **extra: Any) -> Dict[str, Any]:
+    event_type, field, _ = RECORDING_EVENTS[kind]
+    return {"EventType": event_type, "CallId": "call-1", field: f"https://b/{kind}", **extra}
+
+
+@pytest.mark.parametrize("kind", sorted(RECORDING_EVENTS))
+def test_a_recording_link_is_stored_with_the_session_its_event_names(
+    schema, emitted, kind, monkeypatch
+):
+    _, field, mutation = RECORDING_EVENTS[kind]
+    session = QueuedSession(schema, [{mutation: {"CallId": "call-1"}}])
+    process_event(session, _recording_event(kind, SessionNumber=3), monkeypatch)
+    (sent,) = mutation_inputs(session, mutation)
+    assert sent[f"{field}Session"] == "3"
+    assert "SessionNumber" not in sent, "the meeting's SessionNumber is not the link's"
+    assert sent[field] == f"https://b/{kind}"
+    assert len(session.queries) == 1, "the event named its session; nothing was read"
+
+
+@pytest.mark.parametrize("kind", sorted(RECORDING_EVENTS))
+@pytest.mark.parametrize(
+    ("started", "expected"), [(None, "1"), (2, "2")], ids=["never-rejoined", "in-session-2"]
+)
+def test_a_recording_link_without_a_session_takes_the_meetings_current_one(
+    schema, emitted, kind, started, expected, monkeypatch
+):
+    _, field, mutation = RECORDING_EVENTS[kind]
+    meeting = {"getCall": {"CallId": "call-1", "Status": "ENDED", "SessionStartedNumber": started}}
+    session = QueuedSession(schema, [meeting, {mutation: {"CallId": "call-1"}}])
+    process_event(session, _recording_event(kind), monkeypatch)
+    (sent,) = mutation_inputs(session, mutation)
+    assert sent[f"{field}Session"] == expected
+
+
+@pytest.mark.parametrize("kind", sorted(RECORDING_EVENTS))
+def test_a_recording_link_of_a_meeting_that_cannot_be_read_is_stored_without_a_session(
+    schema, emitted, kind, monkeypatch
+):
+    _, field, mutation = RECORDING_EVENTS[kind]
+    session = QueuedSession(schema, [{"getCall": None}, {mutation: {"CallId": "call-1"}}])
+    process_event(session, _recording_event(kind), monkeypatch)
+    (sent,) = mutation_inputs(session, mutation)
+    assert f"{field}Session" not in sent
+    assert sent[field] == f"https://b/{kind}"
+
+
+@pytest.mark.parametrize("kind", sorted(RECORDING_EVENTS))
+def test_a_stored_recording_link_tells_the_deletion_function(
+    schema, emitted, kind, deletion_function, monkeypatch
+):
+    _, _, mutation = RECORDING_EVENTS[kind]
+    session = QueuedSession(schema, [{mutation: {"CallId": "call-1"}}])
+    process_event(session, _recording_event(kind, SessionNumber=1), monkeypatch)
+    assert _deletion_payloads(deletion_function) == [
+        {"CallId": "call-1", "Trigger": "recording-added"}
+    ]
+
+
+@pytest.mark.parametrize("kind", sorted(RECORDING_EVENTS))
+def test_a_failure_to_tell_the_deletion_function_of_a_recording_fails_the_record(
+    schema, emitted, kind, deletion_function, monkeypatch
+):
+    def refuse(**_kwargs: Any) -> Dict[str, Any]:
+        raise RuntimeError("throttled")
+
+    monkeypatch.setattr(deletion_function, "invoke", refuse)
+    _, _, mutation = RECORDING_EVENTS[kind]
+    session = QueuedSession(schema, [{mutation: {"CallId": "call-1"}}])
+    with pytest.raises(RuntimeError, match="throttled"):
+        process_event(session, _recording_event(kind, SessionNumber=1), monkeypatch)
+
+
+@pytest.mark.parametrize("kind", sorted(RECORDING_EVENTS))
+def test_a_recording_link_against_an_older_schema_names_no_session(
+    schema, emitted, kind, monkeypatch
+):
+    _, field, mutation = RECORDING_EVENTS[kind]
+    input_type = "UpdateRecordingUrlInput" if kind == "audio" else "UpdateVideoRecordingUrlInput"
+    older = _schema_without(schema, input_type, f"{field}Session")
+    session = QueuedSession(older, [{mutation: {"CallId": "call-1"}}])
+    process_event(session, _recording_event(kind, SessionNumber=2), monkeypatch)
+    (sent,) = mutation_inputs(session, mutation)
+    assert f"{field}Session" not in sent
+
+
+def test_a_redelivered_start_of_a_session_does_not_run_the_hook_again(schema, emitted, monkeypatch):
+    session = QueuedSession(schema, [ALREADY_EXISTS, ALLOWED, SESSION_REFUSED])
+    hook = process_start_with_hook(session, dict(REJOINED_START), monkeypatch)
+
+    assert len(mutation_inputs(session, "startCallSession")) == 1
+    assert hook.invocations == []
+    assert any("not started" in m for m in cep.LOGGER.at_level("INFO"))
+
+
+def test_a_start_naming_no_later_session_never_tries_to_reopen_the_meeting(
+    schema, emitted, monkeypatch
+):
+    session = QueuedSession(schema, [ALREADY_EXISTS])
+    message = {key: value for key, value in REJOINED_START.items() if key != "SessionNumber"}
+    hook = process_start_with_hook(session, message, monkeypatch)
+
+    assert mutation_inputs(session, "startCallSession") == []
+    assert hook.invocations == []
+
+
+def test_a_new_meeting_naming_a_session_is_created_without_a_reopen(schema, emitted, monkeypatch):
+    created = {"createCall": {"CallId": "call-1", "Owner": "someone@example.com"}}
+    session = QueuedSession(schema, [created])
+    hook = process_start_with_hook(session, dict(REJOINED_START), monkeypatch)
+
+    assert mutation_inputs(session, "startCallSession") == []
+    assert len(hook.invocations) == 1
+
+
+def test_the_end_of_a_reopened_session_runs_the_end_of_meeting_work_again(
+    schema, emitted, deletion_function, monkeypatch
+):
+    session = QueuedSession(
+        schema,
+        [
+            {"getCall": {"CallId": "call-1", "Status": "STARTED", "SessionStartedNumber": 2}},
+            {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}},
+        ],
+    )
+    process_event(
+        session, {"EventType": "END", "CallId": "call-1", "SessionNumber": 2}, monkeypatch
+    )
+    assert _deletion_payloads(deletion_function) == [
+        {"CallId": "call-1", "Trigger": "meeting-ended"}
+    ]
+    assert [i["Status"] for i in mutation_inputs(session, "updateCallStatus")] == ["ENDED"]
+    assert metric_names.MEETINGS_ENDED not in emitted.counts, "the meeting ended once already"
+
+
+def test_the_end_of_an_earlier_session_leaves_a_reopened_meeting_live(
+    schema, emitted, deletion_function, monkeypatch
+):
+    session = QueuedSession(
+        schema,
+        [{"getCall": {"CallId": "call-1", "Status": "STARTED", "SessionStartedNumber": 3}}],
+    )
+    process_event(
+        session, {"EventType": "END", "CallId": "call-1", "SessionNumber": 2}, monkeypatch
+    )
+    assert mutation_inputs(session, "updateCallStatus") == []
+    assert _deletion_payloads(deletion_function) == []
+
+
+def test_an_end_naming_no_session_still_ends_a_reopened_meeting(
+    schema, emitted, deletion_function, monkeypatch
+):
+    session = QueuedSession(
+        schema,
+        [
+            {"getCall": {"CallId": "call-1", "Status": "STARTED", "SessionStartedNumber": 2}},
+            {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}},
+        ],
+    )
+    process_event(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+    assert [i["Status"] for i in mutation_inputs(session, "updateCallStatus")] == ["ENDED"]
+
+
+def test_only_the_not_started_marker_counts_as_a_session_not_started():
+    assert cep.was_session_started(cep.SESSION_NOT_STARTED) is False
+    assert cep.was_session_started(REOPENED) is True
+    assert cep.was_session_started(None) is False
+
+
+# ── the transcript deletion of a rejoined meeting ───────────────────────────
+#
+# A pending deletion is cancelled only once the rejoined session has started.
+# A session that never starts -- the launch failed, or the Virtual Participant
+# was not admitted -- leaves the ended meeting and its deletion schedule alone.
+
+
+def _start_with_deletion(schema, responses, monkeypatch) -> List[Dict[str, Any]]:
+    monkeypatch.setattr(cep, "TRANSCRIPT_DELETION_FUNCTION_ARN", DELETION_ARN)
+    session = QueuedSession(schema, responses)
+    hook = process_start_with_hook(session, dict(REJOINED_START), monkeypatch)
+    return [
+        json.loads(invocation["Payload"])
+        for invocation in hook.invocations
+        if invocation["FunctionName"] == DELETION_ARN
+    ]
+
+
+def test_a_started_session_cancels_the_pending_transcript_deletion(schema, emitted, monkeypatch):
+    payloads = _start_with_deletion(schema, [ALREADY_EXISTS, ALLOWED, REOPENED], monkeypatch)
+    assert payloads == [{"CallId": "call-1", "Trigger": "meeting-reopened", "SessionNumber": 2}]
+
+
+def test_a_session_that_was_not_started_leaves_the_deletion_alone(schema, emitted, monkeypatch):
+    payloads = _start_with_deletion(schema, [ALREADY_EXISTS, ALLOWED, SESSION_REFUSED], monkeypatch)
+    assert payloads == []
+
+
+def test_a_failure_to_queue_the_cancel_does_not_fail_the_start(schema, emitted, monkeypatch):
+    class FailingForDeletion(RecordingLambda):
+        def invoke(self, **kwargs: Any) -> Dict[str, Any]:
+            if kwargs["FunctionName"] == DELETION_ARN:
+                raise RuntimeError("throttled")
+            return super().invoke(**kwargs)
+
+    hook = FailingForDeletion()
+    monkeypatch.setattr(cep, "TRANSCRIPT_DELETION_FUNCTION_ARN", DELETION_ARN)
+    monkeypatch.setattr(cep, "START_OF_CALL_LAMBDA_HOOK_FUNCTION_ARN", "arn:hook", raising=False)
+    monkeypatch.setattr(cep, "LAMBDA_HOOK_CLIENT", hook, raising=False)
+    monkeypatch.setattr(cep, "SETTINGS", {}, raising=False)
+    run(
+        cep.execute_process_event_api_mutation(
+            message=dict(REJOINED_START),
+            appsync_session=QueuedSession(schema, [ALREADY_EXISTS, ALLOWED, REOPENED]),
+            agent_assist_args={},
+            sentiment_analysis_args={},
+        )
+    )
+    assert any(
+        "could not tell the transcript deletion" in m for m in cep.LOGGER.at_level("EXCEPTION")
+    )
+    assert [i["FunctionName"] for i in hook.invocations] == ["arn:hook"]
+
+
+def test_the_end_of_a_session_that_never_started_leaves_the_deletion_alone(
+    schema, emitted, deletion_function, monkeypatch
+):
+    """The Virtual Participant was not admitted: no START for session 2 arrived,
+    so the meeting is still ENDED from session 1, with its deletion scheduled."""
+    session = QueuedSession(
+        schema,
+        [
+            {"getCall": {"CallId": "call-1", "Status": "ENDED", "SessionStartedNumber": None}},
+            {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}},
+        ],
+    )
+    process_event(
+        session, {"EventType": "END", "CallId": "call-1", "SessionNumber": 2}, monkeypatch
+    )
+    assert _deletion_payloads(deletion_function) == []
+    assert metric_names.MEETINGS_ENDED not in emitted.counts
+
+
+# ── a rejoined session that cannot reopen a meeting whose transcript is deleted ──
+#
+# A scheduled deletion that runs between the rejoin and the session's START makes
+# startCallSession refuse. The relaunched Virtual Participant is then ended, and
+# any segment that still arrives for the meeting is not written.
+
+DELETED_AT = "2026-11-18T11:00:00+00:00"
+REJOINED_START_WITH_VP = {**REJOINED_START, "VirtualParticipantId": "vp-1"}
+
+
+def _refused_start(schema, meeting, vp_row, monkeypatch) -> QueuedSession:
+    session = QueuedSession(
+        schema,
+        [
+            ALREADY_EXISTS,
+            ALLOWED,
+            SESSION_REFUSED,
+            {"getCall": {"CallId": "call-1", **meeting}},
+            {"getVirtualParticipant": vp_row},
+            {"endVirtualParticipant": {"id": "vp-1"}},
+            {"updateVirtualParticipant": {"id": "vp-1"}},
+        ],
+    )
+    process_start_with_hook(session, dict(REJOINED_START_WITH_VP), monkeypatch)
+    return session
+
+
+def test_a_session_refused_because_the_transcript_was_deleted_ends_its_virtual_participant(
+    schema, emitted, monkeypatch
+):
+    session = _refused_start(
+        schema,
+        {"TranscriptDeletedAt": DELETED_AT},
+        {"id": "vp-1", "CallId": "call-1", "sessionNumber": 2},
+        monkeypatch,
+    )
+    assert mutation_inputs(session, "endVirtualParticipant") == [
+        {"id": "vp-1", "endReason": cep.TRANSCRIPT_DELETED_END_REASON}
+    ]
+    assert mutation_inputs(session, "updateVirtualParticipant") == [
+        {"id": "vp-1", "errorMessage": cep.TRANSCRIPT_DELETED_END_REASON}
+    ]
+
+
+def test_a_redelivered_start_of_a_live_meeting_ends_no_virtual_participant(
+    schema, emitted, monkeypatch
+):
+    session = _refused_start(
+        schema, {}, {"id": "vp-1", "CallId": "call-1", "sessionNumber": 2}, monkeypatch
+    )
+    assert mutation_inputs(session, "endVirtualParticipant") == []
+
+
+@pytest.mark.parametrize(
+    "vp_row",
+    [
+        {"id": "vp-1", "CallId": "another-call", "sessionNumber": 2},
+        {"id": "vp-1", "CallId": "call-1", "sessionNumber": 3},
+        None,
+    ],
+)
+def test_only_the_virtual_participant_that_rejoined_as_this_session_is_ended(
+    schema, emitted, vp_row, monkeypatch
+):
+    session = _refused_start(schema, {"TranscriptDeletedAt": DELETED_AT}, vp_row, monkeypatch)
+    assert mutation_inputs(session, "endVirtualParticipant") == []
+
+
+def test_a_segment_for_a_meeting_whose_transcript_was_deleted_is_not_written(
+    schema, emitted, monkeypatch
+):
+    session = segment_session(schema, _meeting_record(TranscriptDeletedAt=DELETED_AT))
+    process_event(session, dict(SEGMENT_EVENT), monkeypatch)
+    assert mutation_inputs(session, "addTranscriptSegment") == []
+    assert mutation_inputs(session, "updateCallAggregation") == []
+    assert metric_names.TRANSCRIPT_SEGMENTS_WRITTEN not in emitted.counts
+
+
+def test_a_segment_for_a_meeting_with_its_transcript_is_written(schema, emitted, monkeypatch):
+    session = segment_session(schema, _meeting_record())
+    process_event(session, dict(SEGMENT_EVENT), monkeypatch)
+    assert len(mutation_inputs(session, "addTranscriptSegment")) == 1
+
+
+def test_a_late_end_of_the_first_session_leaves_a_rejoined_meeting_live(
+    schema, emitted, deletion_function, monkeypatch
+):
+    """The Virtual Participant names session 1 in its END too, so this is told apart."""
+    session = QueuedSession(
+        schema,
+        [{"getCall": {"CallId": "call-1", "Status": "STARTED", "SessionStartedNumber": 2}}],
+    )
+    process_event(
+        session, {"EventType": "END", "CallId": "call-1", "SessionNumber": 1}, monkeypatch
+    )
+    assert mutation_inputs(session, "updateCallStatus") == []
+    assert _deletion_payloads(deletion_function) == []
+
+
+class EchoingTranscriptHook:
+    """A transcript hook that hands each segment back unchanged, as a new dict."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def invoke(self, **kwargs: Any) -> Dict[str, Any]:
+        self.calls += 1
+        return {"Payload": io.BytesIO(kwargs["Payload"].encode("utf-8"))}
+
+
+def test_a_segment_of_a_deleted_transcript_is_dropped_with_a_transcript_hook_set(
+    schema, emitted, monkeypatch
+):
+    """The hook's answer replaces the segment with a new dict; the duration
+    update is still left out."""
+    hook = EchoingTranscriptHook()
+    session = segment_session(schema, _meeting_record(TranscriptDeletedAt=DELETED_AT))
+    run_with(
+        session,
+        dict(SEGMENT_EVENT),
+        monkeypatch,
+        TRANSCRIPT_LAMBDA_HOOK_FUNCTION_ARN="arn:transcript-hook",
+        LAMBDA_HOOK_CLIENT=hook,
+    )
+    assert hook.calls == 1, "the hook ran, so the segment is a dict of its own"
+    assert mutation_inputs(session, "addTranscriptSegment") == []
+    assert mutation_inputs(session, "updateCallAggregation") == []
+
+
+# ── live guidance ────────────────────────────────────────────────────────────
+
+GUIDANCE_ARN = "arn:aws:lambda:us-east-1:123456789012:function:stack-LiveGuidanceAnalyzer"
+
+
+class RecordingScheduler:
+    """EventBridge Scheduler: the follow-up schedules made."""
+
+    def __init__(self) -> None:
+        self.made: List[Dict[str, Any]] = []
+
+    def create_schedule(self, **kwargs: Any) -> Dict[str, Any]:
+        self.made.append(kwargs)
+        return {"ScheduleArn": f"arn:aws:scheduler:::schedule/{kwargs['Name']}"}
+
+
+FOLLOW_UP_GROUP = "stack-LivePassFollowUpScheduleGroup"
+FOLLOW_UP_ROLE = "arn:aws:iam::123456789012:role/stack-LivePassFollowUpSchedulerRole"
+
+
+@pytest.fixture
+def follow_ups(monkeypatch) -> RecordingScheduler:
+    scheduler = RecordingScheduler()
+    monkeypatch.setattr(cep, "scheduler_client", lambda: scheduler)
+    monkeypatch.setattr(cep, "FOLLOW_UP_SCHEDULE_GROUP", FOLLOW_UP_GROUP)
+    monkeypatch.setattr(cep, "FOLLOW_UP_SCHEDULER_ROLE_ARN", FOLLOW_UP_ROLE)
+    return scheduler
+
+
+def _follow_ups(scheduler: RecordingScheduler, function_arn: str) -> List[Dict[str, Any]]:
+    return [
+        json.loads(m["Target"]["Input"])
+        for m in scheduler.made
+        if m["Target"]["Arn"] == function_arn
+    ]
+
+
+@pytest.fixture
+def guidance_hook(monkeypatch, follow_ups) -> RecordingLambda:
+    hook = RecordingLambda()
+    monkeypatch.setattr(cep, "LIVE_GUIDANCE_ANALYZER_ARN", GUIDANCE_ARN)
+    monkeypatch.setattr(cep, "GUIDANCE_RUN_QUEUED", {})
+    monkeypatch.setattr(cep, "LAMBDA_HOOK_CLIENT", hook, raising=False)
+    monkeypatch.setattr(cep, "live_guidance_settings", lambda: (False, 90.0, True))
+    monkeypatch.setattr(cep, "live_guidance_min_segments", lambda: 2)
+    return hook
+
+
+def _guided(schema: Any, enabled: Any = True) -> QueuedSession:
+    meeting = {"CallId": "call-1", "Status": "STARTED"}
+    if enabled is not None:
+        meeting["GuidanceEnabled"] = enabled
+    return QueuedSession(
+        schema,
+        [
+            {"getCall": meeting},
+            SENTIMENT_RESPONSES["populated"],
+            {"addTranscriptSegment": {"CallId": "call-1", "SegmentId": "s1"}},
+        ],
+    )
+
+
+def _guidance_runs(hook: RecordingLambda) -> List[Dict[str, Any]]:
+    return [
+        json.loads(invocation["Payload"])
+        for invocation in hook.invocations
+        if invocation["FunctionName"] == GUIDANCE_ARN
+    ]
+
+
+def test_a_meeting_with_guidance_on_queues_a_run_at_most_every_interval(
+    schema, emitted, guidance_hook, follow_ups, monkeypatch
+):
+    """With two segments a run: the first segment alone queues no run, but a follow-up."""
+    now = {"t": 0.0}
+    monkeypatch.setattr(cep.time, "monotonic", lambda: now["t"])
+    for at, end in ((1000.0, 10.0), (1030.0, 20.0), (1095.0, 30.0), (1125.0, 40.0)):
+        now["t"] = at
+        process_event(_guided(schema), _segment(end), monkeypatch)
+    assert _guidance_runs(guidance_hook) == [
+        {"CallId": "call-1", "Trigger": "auto"},
+        {"CallId": "call-1", "Trigger": "auto"},
+    ]
+    assert all(i["InvocationType"] == "Event" for i in guidance_hook.invocations)
+    # At 1000 and 1095, each run an interval later unless a run comes first.
+    assert _follow_ups(follow_ups, GUIDANCE_ARN) == [
+        {"CallId": "call-1", "Trigger": "pause"},
+        {"CallId": "call-1", "Trigger": "pause"},
+    ]
+    assert {m["GroupName"] for m in follow_ups.made} == {FOLLOW_UP_GROUP}
+    assert {m["Target"]["RoleArn"] for m in follow_ups.made} == {FOLLOW_UP_ROLE}
+
+
+def test_a_failure_to_queue_a_follow_up_does_not_fail_the_segment(
+    schema, emitted, guidance_hook, follow_ups, monkeypatch
+):
+    def refuse(**_kwargs: Any) -> Dict[str, Any]:
+        raise RuntimeError("throttled")
+
+    monkeypatch.setattr(follow_ups, "create_schedule", refuse)
+    process_event(_guided(schema), _segment(10.0), monkeypatch)
+    assert emitted.counts.get(metric_names.TRANSCRIPT_SEGMENTS_WRITTEN) == 1
+
+
+def test_no_follow_up_is_made_without_its_schedule_group(
+    schema, emitted, guidance_hook, follow_ups, monkeypatch
+):
+    monkeypatch.setattr(cep, "FOLLOW_UP_SCHEDULE_GROUP", "")
+    process_event(_guided(schema), _segment(10.0), monkeypatch)
+    assert follow_ups.made == []
+
+
+def test_a_follow_up_runs_once_an_interval_from_now_and_deletes_itself():
+    from datetime import datetime, timezone  # noqa: PLC0415
+
+    now = datetime(2026, 11, 29, 10, 0, 0, tzinfo=timezone.utc)
+    schedule = cep.follow_up_schedule(GUIDANCE_ARN, "Sprint 42 planning", now, 90.0)
+    assert schedule["ScheduleExpression"] == "at(2026-11-29T10:01:35)"
+    # Never early: a fraction of a second rounds up.
+    later = cep.follow_up_schedule(GUIDANCE_ARN, "m", now.replace(microsecond=400000), 90.0)
+    assert later["ScheduleExpression"] == "at(2026-11-29T10:01:36)"
+    assert schedule["ScheduleExpressionTimezone"] == "UTC"
+    assert schedule["ActionAfterCompletion"] == "DELETE"
+    assert schedule["FlexibleTimeWindow"] == {"Mode": "OFF"}
+    assert schedule["Target"]["RetryPolicy"]["MaximumRetryAttempts"] == 0
+    assert json.loads(schedule["Target"]["Input"]) == {
+        "CallId": "Sprint 42 planning",
+        "Trigger": "pause",
+    }
+    # A schedule name: at most 64 of [0-9a-zA-Z-_.], one per pass, meeting and second.
+    name = schedule["Name"]
+    assert len(name) <= 64 and all(c.isalnum() or c in "-_." for c in name)
+    assert cep.follow_up_schedule(WHITEBOARDS_ARN, "Sprint 42 planning", now, 90.0)["Name"] != name
+    assert cep.follow_up_schedule(GUIDANCE_ARN, "Other meeting", now, 90.0)["Name"] != name
+
+
+def test_a_follow_up_made_twice_for_the_same_moment_is_one(
+    schema, emitted, guidance_hook, follow_ups, monkeypatch
+):
+    from botocore.exceptions import ClientError  # noqa: PLC0415
+
+    def conflict(**_kwargs: Any) -> Dict[str, Any]:
+        raise ClientError({"Error": {"Code": "ConflictException"}}, "CreateSchedule")
+
+    monkeypatch.setattr(follow_ups, "create_schedule", conflict)
+    cep.queue_follow_up(GUIDANCE_ARN, "call-1", 90.0)
+
+
+class GateTable:
+    """DynamoDB: the meetings' shared gate rows, with update_item's conditions."""
+
+    def __init__(self) -> None:
+        self.rows: Dict[Any, Dict[str, Any]] = {}
+        self.fail: Any = None
+
+    def update_item(self, **kwargs: Any) -> Dict[str, Any]:
+        if self.fail:
+            raise self.fail
+        from botocore.exceptions import ClientError  # noqa: PLC0415
+
+        key = (kwargs["Key"]["PK"]["S"], kwargs["Key"]["SK"]["S"])
+        row = self.rows.setdefault(key, {})
+        values = {k: float(v["N"]) for k, v in kwargs["ExpressionAttributeValues"].items()}
+        condition = kwargs.get("ConditionExpression")
+        held = {
+            None: True,
+            "attribute_not_exists(QueuedAt)": "QueuedAt" not in row,
+            "QueuedAt = :queued": row.get("QueuedAt") == values.get(":queued"),
+            "attribute_not_exists(FollowUpAt)": "FollowUpAt" not in row,
+            "FollowUpAt = :was": row.get("FollowUpAt") == values.get(":was"),
+        }[condition]
+        if not held:
+            raise ClientError({"Error": {"Code": "ConditionalCheckFailedException"}}, "UpdateItem")
+        update = kwargs["UpdateExpression"]
+        if "ADD Seen" in update:
+            row["Seen"] = row.get("Seen", 0) + 1
+            row["ExpiresAfter"] = values[":ttl"]
+        if "QueuedAt = :now" in update:
+            row["QueuedAt"] = values[":now"]
+            row.pop("FollowUpAt", None)
+        if "FollowUpAt = :at" in update:
+            row["FollowUpAt"] = values[":at"]
+        return {"Attributes": {k: {"N": repr(v)} for k, v in row.items()}}
+
+
+@pytest.fixture
+def gate_table(monkeypatch) -> GateTable:
+    table = GateTable()
+    monkeypatch.setattr(cep, "LIVE_PASS_GATE_TABLE_NAME", "stack-EventSourcingTable")
+    monkeypatch.setattr(cep, "gate_client", lambda: table)
+    return table
+
+
+def test_segments_processed_in_different_environments_queue_the_first_run_together(
+    schema, emitted, guidance_hook, follow_ups, gate_table, monkeypatch
+):
+    """The shared gate row counts every environment's segments: two here, then one there."""
+    now = {"t": 1000.0}
+    monkeypatch.setattr(cep.time, "time", lambda: now["t"])
+    process_event(_guided(schema), _segment(10.0), monkeypatch)
+    # Another environment: its own gate has seen nothing of the meeting.
+    monkeypatch.setattr(cep, "GUIDANCE_RUN_QUEUED", {})
+    now["t"] = 1020.0
+    process_event(_guided(schema), _segment(20.0), monkeypatch)
+    assert _guidance_runs(guidance_hook) == [{"CallId": "call-1", "Trigger": "auto"}]
+    assert _follow_ups(follow_ups, GUIDANCE_ARN) == [{"CallId": "call-1", "Trigger": "pause"}]
+    row = gate_table.rows[("gd#call-1", "gate")]
+    assert row["Seen"] == 2 and row["QueuedAt"] == 1020.0
+    # Two days on: the segment's own expiry, the transcript's, is later.
+    assert row["ExpiresAfter"] == 1020 + cep.LIVE_PASS_GATE_TTL_SECONDS
+    assert "FollowUpAt" not in row
+
+
+def test_a_run_is_invoked_once_the_batch_that_made_up_the_number_is_stored(
+    schema, emitted, guidance_hook, follow_ups, monkeypatch
+):
+    """The run reads the table: it is invoked after the batch's segments are written."""
+    monkeypatch.setattr(cep, "live_guidance_min_segments", lambda: 1)
+    for end in (10.0, 20.0):
+        run(
+            cep.execute_process_event_api_mutation(
+                message=_segment(end),
+                appsync_session=_guided(schema),
+                agent_assist_args={},
+                sentiment_analysis_args={},
+            )
+        )
+        monkeypatch.setattr(cep, "GUIDANCE_RUN_QUEUED", {})
+    assert _guidance_runs(guidance_hook) == []
+    # One run for the meeting, however many of the batch's segments queued it.
+    assert cep.queue_pending_live_runs() == 1
+    assert _guidance_runs(guidance_hook) == [{"CallId": "call-1", "Trigger": "auto"}]
+    assert cep.queue_pending_live_runs() == 0
+
+
+def test_a_run_another_environment_queued_first_is_not_queued_again(
+    schema, emitted, guidance_hook, follow_ups, gate_table, monkeypatch
+):
+    monkeypatch.setattr(cep.time, "time", lambda: 1000.0)
+    gate_table.rows[("gd#call-1", "gate")] = {"Seen": 1, "QueuedAt": 900.0, "FollowUpAt": 1090.0}
+    original = gate_table.update_item
+
+    def raced(**kwargs: Any) -> Dict[str, Any]:
+        answer = original(**kwargs)
+        if "ADD Seen" in kwargs["UpdateExpression"]:
+            gate_table.rows[("gd#call-1", "gate")]["QueuedAt"] = 999.0
+        return answer
+
+    monkeypatch.setattr(gate_table, "update_item", raced)
+    process_event(_guided(schema), _segment(10.0), monkeypatch)
+    assert _guidance_runs(guidance_hook) == []
+
+
+def test_a_gate_row_that_cannot_be_written_gates_in_this_environment(
+    schema, emitted, guidance_hook, follow_ups, gate_table, monkeypatch
+):
+    gate_table.fail = RuntimeError("throttled")
+    for end in (10.0, 20.0):
+        process_event(_guided(schema), _segment(end), monkeypatch)
+    assert _guidance_runs(guidance_hook) == [{"CallId": "call-1", "Trigger": "auto"}]
+    assert emitted.counts.get(metric_names.TRANSCRIPT_SEGMENTS_WRITTEN) == 2
+
+
+@pytest.mark.parametrize("enabled", [False, None])
+def test_with_guidance_off_no_run_is_queued(schema, emitted, guidance_hook, monkeypatch, enabled):
+    process_event(_guided(schema, enabled), _segment(10.0), monkeypatch)
+    assert _guidance_runs(guidance_hook) == []
+
+
+def test_a_partial_segment_queues_no_guidance_run(schema, emitted, guidance_hook, monkeypatch):
+    process_event(_guided(schema), _segment(10.0, partial=True), monkeypatch)
+    assert _guidance_runs(guidance_hook) == []
+
+
+def test_guidance_turned_off_for_the_deployment_queues_no_run(
+    schema, emitted, guidance_hook, monkeypatch
+):
+    monkeypatch.setattr(cep, "live_guidance_settings", lambda: (False, 90.0, False))
+    process_event(_guided(schema), _segment(10.0), monkeypatch)
+    assert _guidance_runs(guidance_hook) == []
+
+
+def test_a_failure_to_queue_a_guidance_run_does_not_fail_the_segment(
+    schema, emitted, guidance_hook, monkeypatch
+):
+    def refuse(**_kwargs: Any) -> Dict[str, Any]:
+        raise RuntimeError("throttled")
+
+    monkeypatch.setattr(guidance_hook, "invoke", refuse)
+    process_event(_guided(schema), _segment(10.0), monkeypatch)
+    assert emitted.counts.get(metric_names.TRANSCRIPT_SEGMENTS_WRITTEN) == 1
+
+
+@pytest.mark.parametrize(
+    "settings, event_value, expected",
+    [
+        ((False, 90.0, True), None, "GuidanceEnabled: false"),
+        ((True, 90.0, True), None, "GuidanceEnabled: true"),
+        ((True, 90.0, False), None, "GuidanceEnabled: false"),
+        ((False, 90.0, True), True, "GuidanceEnabled: true"),
+        ((True, 90.0, True), False, "GuidanceEnabled: false"),
+    ],
+)
+def test_a_new_meeting_gets_its_guidance_choice_else_the_deployments(
+    schema, emitted, monkeypatch, settings, event_value, expected
+):
+    monkeypatch.setattr(cep, "live_guidance_settings", lambda: settings)
+    created = {"createCall": {"CallId": "call-1", "Owner": "someone@example.com"}}
+    session = FakeSession(schema, created)
+    event = {"EventType": "START", "CallId": "call-1", "AgentId": "someone@example.com"}
+    if event_value is not None:
+        event["GuidanceEnabled"] = event_value
+    process_event(session, event, monkeypatch)
+    assert expected in print_ast(session.queries[0])
+
+
+# ── the whiteboards' assistant ───────────────────────────────────────────────
+
+WHITEBOARDS_ARN = "arn:aws:lambda:us-east-1:123456789012:function:stack-MeetingWhiteboards"
+
+
+@pytest.fixture
+def whiteboards_hook(monkeypatch, follow_ups) -> RecordingLambda:
+    hook = RecordingLambda()
+    monkeypatch.setattr(cep, "MEETING_WHITEBOARDS_ARN", WHITEBOARDS_ARN)
+    monkeypatch.setattr(cep, "WHITEBOARD_RUN_QUEUED", {})
+    monkeypatch.setattr(cep, "LAMBDA_HOOK_CLIENT", hook, raising=False)
+    monkeypatch.setattr(cep, "meeting_whiteboards_settings", lambda: (False, 180.0, True))
+    needed = {"playbook": None}
+
+    def min_segments(has_playbook: bool) -> int:
+        needed["playbook"] = has_playbook
+        return 1
+
+    monkeypatch.setattr(cep, "meeting_whiteboards_min_segments", min_segments)
+    hook.needed = needed
+    return hook
+
+
+def _with_whiteboards(schema: Any, enabled: Any = True, playbook: Any = None) -> QueuedSession:
+    meeting = {"CallId": "call-1", "Status": "STARTED"}
+    if enabled is not None:
+        meeting["WhiteboardsEnabled"] = enabled
+    if playbook is not None:
+        meeting["Playbook"] = playbook
+    return QueuedSession(
+        schema,
+        [
+            {"getCall": meeting},
+            SENTIMENT_RESPONSES["populated"],
+            {"addTranscriptSegment": {"CallId": "call-1", "SegmentId": "s1"}},
+        ],
+    )
+
+
+def _whiteboard_runs(hook: RecordingLambda) -> List[Dict[str, Any]]:
+    return [
+        json.loads(invocation["Payload"])
+        for invocation in hook.invocations
+        if invocation["FunctionName"] == WHITEBOARDS_ARN
+    ]
+
+
+def test_a_meeting_with_whiteboards_on_queues_a_run_at_most_every_interval(
+    schema, emitted, whiteboards_hook, follow_ups, monkeypatch
+):
+    now = {"t": 0.0}
+    monkeypatch.setattr(cep.time, "monotonic", lambda: now["t"])
+    for at, end in ((1000.0, 10.0), (1100.0, 20.0), (1185.0, 30.0)):
+        now["t"] = at
+        process_event(_with_whiteboards(schema), _segment(end), monkeypatch)
+    assert _whiteboard_runs(whiteboards_hook) == [
+        {"CallId": "call-1", "Trigger": "auto"},
+        {"CallId": "call-1", "Trigger": "auto"},
+    ]
+    assert all(i["InvocationType"] == "Event" for i in whiteboards_hook.invocations)
+    assert _follow_ups(follow_ups, WHITEBOARDS_ARN) == [{"CallId": "call-1", "Trigger": "pause"}]
+    assert whiteboards_hook.needed["playbook"] is False
+
+
+def test_whiteboard_runs_are_gated_on_their_own_row(
+    schema, emitted, whiteboards_hook, follow_ups, gate_table, monkeypatch
+):
+    monkeypatch.setattr(cep.time, "time", lambda: 1000.0)
+    process_event(_with_whiteboards(schema), _segment(10.0), monkeypatch)
+    assert _whiteboard_runs(whiteboards_hook) == [{"CallId": "call-1", "Trigger": "auto"}]
+    assert list(gate_table.rows) == [("wb#call-1", "gate")]
+
+
+def test_a_gate_row_never_outlives_the_transcript_it_counts(gate_table, monkeypatch):
+    monkeypatch.setattr(cep.time, "time", lambda: 1000.0)
+    cep.shared_live_run_gate("gd#", "call-1", 90.0, 10, expires=5000)
+    assert gate_table.rows[("gd#call-1", "gate")]["ExpiresAfter"] == 5000
+
+
+def test_a_playbook_meeting_s_whiteboards_need_its_early_segments(
+    schema, emitted, whiteboards_hook, monkeypatch
+):
+    process_event(
+        _with_whiteboards(schema, playbook={"SkillId": "sprint-planning"}),
+        _segment(10.0),
+        monkeypatch,
+    )
+    assert whiteboards_hook.needed["playbook"] is True
+
+
+def test_the_segments_a_whiteboard_run_needs_are_fewer_for_a_playbook(monkeypatch):
+    monkeypatch.setattr(cep, "read_setting", lambda *_a, **_k: {"minNewSegments": 15})
+    assert cep.meeting_whiteboards_min_segments(False) == 15
+    assert cep.meeting_whiteboards_min_segments(True) == 5
+    monkeypatch.setattr(cep, "read_setting", lambda *_a, **_k: {"minNewSegments": 3})
+    assert cep.meeting_whiteboards_min_segments(True) == 3
+
+
+@pytest.mark.parametrize("enabled", [False, None])
+def test_with_whiteboards_off_no_run_is_queued_for_a_segment(
+    schema, emitted, whiteboards_hook, monkeypatch, enabled
+):
+    process_event(_with_whiteboards(schema, enabled), _segment(10.0), monkeypatch)
+    assert _whiteboard_runs(whiteboards_hook) == []
+
+
+def test_a_partial_segment_queues_no_whiteboard_run(schema, emitted, whiteboards_hook, monkeypatch):
+    process_event(_with_whiteboards(schema), _segment(10.0, partial=True), monkeypatch)
+    assert _whiteboard_runs(whiteboards_hook) == []
+
+
+def test_whiteboards_turned_off_for_the_deployment_queue_no_run(
+    schema, emitted, whiteboards_hook, monkeypatch
+):
+    monkeypatch.setattr(cep, "meeting_whiteboards_settings", lambda: (False, 180.0, False))
+    process_event(_with_whiteboards(schema), _segment(10.0), monkeypatch)
+    assert _whiteboard_runs(whiteboards_hook) == []
+
+
+def test_a_meeting_that_ends_queues_live_guidances_run_at_the_end_once(
+    schema, emitted, guidance_hook, monkeypatch
+):
+    for status in ("STARTED", "ENDED"):
+        session = QueuedSession(
+            schema,
+            [
+                {"getCall": {"CallId": "call-1", "Status": status}},
+                {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}},
+            ],
+        )
+        process_event(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+    assert _guidance_runs(guidance_hook) == [{"CallId": "call-1", "Trigger": "meeting-ended"}]
+    assert all(i["InvocationType"] == "Event" for i in guidance_hook.invocations)
+
+
+def test_a_meeting_that_ends_queues_the_last_whiteboard_run_once(
+    schema, emitted, whiteboards_hook, monkeypatch
+):
+    for status in ("STARTED", "ENDED"):
+        session = QueuedSession(
+            schema,
+            [
+                {"getCall": {"CallId": "call-1", "Status": status}},
+                {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}},
+            ],
+        )
+        process_event(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+    assert _whiteboard_runs(whiteboards_hook) == [{"CallId": "call-1", "Trigger": "final"}]
+
+
+@pytest.mark.parametrize(
+    "settings, event_value, expected",
+    [
+        ((False, 180.0, True), None, "WhiteboardsEnabled: false"),
+        ((True, 180.0, True), None, "WhiteboardsEnabled: true"),
+        ((True, 180.0, False), None, "WhiteboardsEnabled: false"),
+        ((False, 180.0, True), True, "WhiteboardsEnabled: true"),
+        ((True, 180.0, True), False, "WhiteboardsEnabled: false"),
+    ],
+)
+def test_a_new_meeting_gets_its_whiteboards_choice_else_the_deployments(
+    schema, emitted, monkeypatch, settings, event_value, expected
+):
+    monkeypatch.setattr(cep, "meeting_whiteboards_settings", lambda: settings)
+    created = {"createCall": {"CallId": "call-1", "Owner": "someone@example.com"}}
+    session = FakeSession(schema, created)
+    event = {"EventType": "START", "CallId": "call-1", "AgentId": "someone@example.com"}
+    if event_value is not None:
+        event["WhiteboardsEnabled"] = event_value
+    process_event(session, event, monkeypatch)
+    assert expected in print_ast(session.queries[0])
+
+
+def test_a_start_event_with_an_empty_participant_list_creates_the_meeting_with_an_empty_list(
+    schema, emitted, monkeypatch
+):
+    """A Virtual Participant started with no one on its list sends an empty list:
+    the meeting is created, with an empty list rather than none at all."""
+    created = {"createCall": {"CallId": "call-1", "Owner": "someone@example.com"}}
+    session = FakeSession(schema, created)
+    process_event(
+        session,
+        {
+            "EventType": "START",
+            "CallId": "call-1",
+            "AgentId": "someone@example.com",
+            "Participants": [],
+        },
+        monkeypatch,
+    )
+    sent = print_ast(session.queries[0])
+    assert "Participants: []" in sent
+    assert emitted.counts.get(metric_names.MEETINGS_STARTED) == 1

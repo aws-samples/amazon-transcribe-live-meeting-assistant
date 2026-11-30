@@ -8,7 +8,9 @@ title: "Meeting Agenda"
 # Meeting Agenda
 
 A meeting in LMA can carry an **agenda**: a short list of the items the meeting
-is meant to cover. The agenda is stored on the meeting record beside the
+is meant to cover. Beside it, a meeting can carry labels, an audience, a meeting
+context and a checklist; see
+[Meeting Context, Labels, Audience and Checklist](meeting-context-and-checklist.md). The agenda is stored on the meeting record beside the
 transcript and the summary, so everyone who can open the meeting sees the same
 agenda, and every change to it reaches open meeting pages straight away.
 
@@ -36,7 +38,7 @@ An agenda is limited to 10,000 characters. Saving an empty agenda clears it.
 | Source | How |
 |---|---|
 | **The Virtual Participant form** (`scheduled`) | The **Create Virtual Participant** modal has an optional **Agenda** field. **Paste Meeting Invitation** fills it with the agenda the invitation lists, and leaves it as it was when the invitation lists none: the parser is told to extract an agenda, never to make one up from the title. |
-| **An MCP client** (`mcp`) | The `start_meeting_now` and `schedule_meeting` tools take an optional `agenda` argument — text with one item per line — so an agent such as Amazon Quick can pass the agenda from a calendar invite. See [Amazon Quick MCP setup](amazon-quick-mcp-setup.md#schedule_meeting). |
+| **An MCP client** (`mcp`) | The `start_meeting_now` and `schedule_meeting` tools take an optional `agenda` argument — text with one item per line — so an agent such as Amazon Quick can pass the agenda from a calendar invite. See [Amazon Quick MCP setup](amazon-quick-mcp-setup.md#schedule_meeting). The `get_meeting_agenda` and `update_meeting_agenda` tools read and replace a meeting's agenda, while it runs or after it has ended, and `update_scheduled_meeting` changes the agenda of a scheduled Virtual Participant until 5 minutes before it starts; the two that change it need an API key with the read-write scope ([MCP API Key Authentication](mcp-api-key-auth.md#tools-exposed)). |
 | **The meeting page** (`ui`) | The Agenda panel, below. |
 | **The transcript** (`derived`) | An agenda somebody stated in the meeting, read from the transcript automatically about five minutes in, or when **Derive agenda** is pressed. See [Deriving an agenda from the transcript](#deriving-an-agenda-from-the-transcript). |
 
@@ -45,7 +47,7 @@ started or scheduled. When the Virtual Participant starts, it reads the agenda
 back from its own record and sends it in the event that creates the meeting, so
 the meeting has its agenda from the moment it exists. Because the VP reads the
 agenda itself, it does not depend on how the VP was launched: a meeting started
-now (through the Step Functions state machine) and a scheduled one (through the
+now (through `startVirtualParticipant` and the launch state machine) and a scheduled one (through the
 scheduler Lambda that the Virtual Participant table's stream drives) both get it.
 
 A Virtual Participant that cannot read its agenda still joins and records the
@@ -57,7 +59,7 @@ meeting page at any time.
 The meeting page's **Summary** tab has an **Agenda** panel, beside the summary.
 It shows the items as a numbered list, with a badge for where the agenda came
 from and a line saying who last changed it and when, and under them the
-summary's agenda coverage once the summary has been written. A meeting with no
+summary's agenda coverage once the summary has been written, with each item marked by it (see **Coverage** below). A meeting with no
 agenda shows a single line, **Agenda: None**, with **Derive agenda** and **Add
 agenda** for those who can change it.
 
@@ -70,21 +72,28 @@ asks first); the automatic derivation pass writes only while a meeting has none.
 
 ### The agenda on the Transcript tab
 
-A meeting opens on its **Transcript** tab, which is where a live meeting is
-followed, so the agenda is shown there too, at the top of the tab above the
-transcript (and the player, after the meeting). It is a section that opens and
-closes, headed **Agenda** with the number of items, and holds the same numbered
-list with the same **Edit** and **Derive agenda** controls as the Summary tab's
-panel; a change made in either place shows in both.
+A live meeting is followed on its **Transcript** tab, so while it is live the
+agenda is shown there too, at the top of the tab above the transcript. It is a
+section that opens and closes, headed **Agenda** with the number of items, and
+holds the same numbered list with the same **Edit** and **Derive agenda**
+controls as the Summary tab's panel; a change made in either place shows in
+both.
 
-- **While the meeting is live** the section is open, so the items are in view
-  beside the transcript as it arrives.
-- **After the meeting** it is closed, and opens with a click. Opening or
-  closing it yourself holds for as long as the page stays on that meeting,
-  including when the meeting ends; choosing **Edit** opens it.
+- **While the meeting is live** the agenda is folded, with the checklist, into
+  one line above the transcript, so the newest transcript lines stay in view on
+  a laptop: *Agenda · 4 items · 1. Sprint goal*, or *2 of 4 covered · Next:
+  Risks* when the summary's coverage (below) pairs a line with each item.
+  Clicking it opens the section in full in its place; folding the section puts
+  the line back. Whether you keep it open is remembered for you in this
+  browser.
+- **After the meeting** it is no longer on the Transcript tab, also when the
+  meeting ends while the page is open: the agenda, with its coverage, is on the
+  **Summary** tab.
 - **Coverage**: once the summary has been written, each item is marked
   **Covered**, **Partly covered** or **Not covered**, read from the summary's
-  [AGENDA COVERAGE](#agenda-coverage-in-the-summary) section. Each line of
+  [AGENDA COVERAGE](#agenda-coverage-in-the-summary) section, beside the item
+  in the Summary tab's agenda (above the section's own text) and in the
+  progress of the line on the Transcript tab. Each line of
   that section is matched to the agenda item it names (ignoring case, the
   item's number and closing punctuation), or, for a line that gives no name, to
   the item whose number it gives, or else to the item in its position. The
@@ -99,8 +108,8 @@ panel; a change made in either place shows in both.
   Assist panel asks the assistant how the meeting is going against the agenda
   while it runs; see [Asking the assistant about the agenda](#asking-the-assistant-about-the-agenda).
 - **A meeting without an agenda** shows, while it is live and to those who can
-  change it, the one line **Agenda: None** with **Derive agenda** and **Add
-  agenda**. After the meeting, or for a viewer who cannot change it, the
+  change it, **Agenda · None · Add an agenda** in that line, which opens the
+  section with **Derive agenda** and **Add agenda**. After the meeting, or for a viewer who cannot change it, the
   Transcript tab shows nothing for it; the Summary tab still has the line.
 
 ## Deriving an agenda from the transcript
@@ -204,8 +213,9 @@ The same question can be asked three ways:
 - **The meeting chat** — `LMA ask what's left on the agenda?` A question typed
   in the meeting chat is answered from the current meeting's transcript and
   chat, its agenda and its shared screen only (unless **Meeting Assistant ›
-  In-meeting requests** on the Configuration page is Unrestricted; see
-  [In-meeting requests](meeting-assistant.md#in-meeting-requests)),
+  Participant use** on the Configuration page is Unrestricted or Selected
+  tools; see
+  [Participant use](meeting-assistant.md#participant-use)),
   and the answer is posted in the chat for
   everyone. **Guests may read the agenda of the meeting they are in** this way,
   just as they can ask about its transcript.

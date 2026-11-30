@@ -10,7 +10,10 @@ title: "Voice Enrollment (Speaker Recognition)"
 > **Status: Beta.** The **Enroll My Voice** page and its navigation entry are
 > marked Beta in the web UI. Enrolling and matching both require the
 > [ASR MicroVM speech engine](microvm-asr.md), which is deployed by default
-> (`EnableMicrovmAsr=true`) in Regions with AWS Lambda MicroVMs. Amazon Transcribe
+> (`EnableMicrovmAsr=true`) in Regions with AWS Lambda MicroVMs, built from a
+> model bundle that has a speaker model. **The default bundle has none**; see
+> [which model bundles support enrollment](#which-model-bundles-support-enrollment).
+> Amazon Transcribe
 > is the default transcription engine for every meeting source, so matching also
 > needs an admin to move the meeting sources it should apply to onto the ASR
 > MicroVM engine in the **Transcription Engine** section of the
@@ -39,6 +42,7 @@ title: "Voice Enrollment (Speaker Recognition)"
 - [The audit trail](#the-audit-trail)
 - [Who can enroll](#who-can-enroll)
 - [Enrolling a voice](#enrolling-a-voice)
+  - [Which model bundles support enrollment](#which-model-bundles-support-enrollment)
 - [How a match is used](#how-a-match-is-used)
   - [Which voices a meeting is given](#which-voices-a-meeting-is-given)
 - [Withdrawing consent](#withdrawing-consent)
@@ -147,8 +151,13 @@ re-recording* restores them. Plan a retention change accordingly: it asks every
 enrolled person to repeat the enrollment, so it is not a parameter to tune
 casually once people have enrolled.
 
-**Point-in-time recovery is on**, so the log can be restored to any moment in the
-retention window.
+**Point-in-time recovery is on** for the consent log, for 35 days, so the log can
+be restored to any moment in that window. The voice enrollment table's
+point-in-time recovery follows the `MeetingDataPointInTimeRecoveryDays` stack
+parameter (35 days by default), so a withdrawn or expired voiceprint stays
+restorable for that many days; set it to `0` for a withdrawal to leave no
+restorable copy. See
+[Point-in-time recovery of the DynamoDB tables](privacy-and-data-handling.md#point-in-time-recovery-of-the-dynamodb-tables).
 
 **Both tables survive stack deletion** (`DeletionPolicy: Retain`), and that cuts
 both ways, so it is worth being explicit. It means a stack deleted by accident,
@@ -163,17 +172,31 @@ which destroys the voiceprints and leaves only the log.
 
 Anyone with an account in the deployment can enroll their own voice, and nobody
 can enroll anybody else's. **Enroll My Voice** appears in the navigation for every
-user when `EnableVoiceEnrollment` is `true`.
+Admin and User when `EnableVoiceEnrollment` is `true`.
+
+A [Participant](user-based-access-control.md#participant) can enroll their own
+voice too, and delete it: **Voice enrollment** is in the navigation of every
+Participant when `EnableVoiceEnrollment` is `true` (the Participant's pages
+learn this from whether `voiceEnrollmentTerms` answers, since they do not read
+the deployment settings), and its page says when enrollment is not available in
+the deployment. That is all a Participant can do here, as for every role: read the
+terms, give consent, record the enrollment script, and withdraw consent, which
+deletes the voiceprint. They cannot revoke anybody else's, which only an Admin
+can do. The operations (`voiceEnrollmentTerms`, `grantVoiceConsent`,
+`enrolMyVoice`, `revokeVoiceConsent`) name all three roles, and each acts only on
+the caller's own enrollment.
 
 There is no administrative enrollment action, and that is a property of the
 design rather than a gap in the UI: a consent somebody else gives on your behalf
 is not consent. An admin can revoke on somebody's behalf — for a person who has
 left — which is recorded with the admin as the actor.
 
-**People without an account in the deployment cannot currently enroll.** The
-obvious use for this feature is the participant from another company or the
-contractor in a meeting room, and they are exactly who it does not yet serve,
-because enrolling would mean issuing them an account here. See
+**People without an account in the deployment cannot enroll.** The participant
+from another company or the contractor in a meeting room can enroll once they
+hold a Participant account, which a meeting's owner can create for the people
+on its participant list (see
+[Participant accounts for a meeting](user-management.md#participant-accounts-for-a-meeting)),
+and which gives them no access to meetings that are not shared with them. See
 [limits we hold deliberately](#limits-we-hold-deliberately).
 
 ## Enrolling a voice
@@ -189,7 +212,53 @@ a meeting uses, so **enrolling requires the ASR MicroVM engine to be deployed**
 (`EnableMicrovmAsr=true`, the default, in a Region with AWS Lambda MicroVMs): the
 embedding model lives in that image and Amazon Transcribe exposes no speaker
 embedding. In a deployment with enrollment on but that engine absent, the portal
-says so rather than telling somebody their recordings were unusable.
+says so as soon as it opens, before any consent is given or anything is
+recorded: it shows the terms with the reason, and both agreeing and recording
+are refused.
+
+### Which model bundles support enrollment
+
+The engine is not enough on its own: the [model bundle](microvm-asr.md#model-bundles)
+baked into its image has to carry a **speaker-embedding model** (`speakerModelId`
+in `lma-asr-microvm-stack/source/catalog.json`). Enrolling computes one embedding
+per recording with that model, and matching compares the embeddings of meeting
+speech against the stored voiceprints with it, so a bundle without one can do
+neither.
+
+| Supports enrollment and matching (TitaNet-small speaker model) | Does not (no speaker model) |
+|---|---|
+| `fastconformer-titanet-small` | `parakeet-tdt-v3-live-nemotron35-sortformer` (**the default**) |
+| `nemotron35-titanet-small` | `parakeet-tdt-v3-sortformer` |
+| `nemotron-titanet-small` | `parakeet-tdt-v2-sortformer` |
+| `parakeet-tdt-v3-titanet-small` | `parakeet-tdt-v3-live-sortformer` |
+| `parakeet-tdt-v2-titanet-small` | `parakeet-tdt-v3-live-kroko-sortformer` |
+| `qwen3-asr-titanet-small` | `fastconformer-transcription-only` |
+| `cohere-transcribe-titanet-small` | `qwen3-asr-transcription-only` |
+| `parakeet-tdt-v3-live-titanet-small` | |
+| `parakeet-tdt-v3-live-nemotron35-titanet-small` | |
+
+The `-sortformer` bundles, the default among them, label speakers with an
+end-to-end diarizer that works frame by frame and produces no per-utterance
+embedding, so they carry no speaker model. **With the default bundle, voice
+enrollment is therefore unavailable.** To use it, set `ModelBundle` in the
+`AsrDefaults` mapping of `lma-main.yaml` to one of the bundles in the left-hand
+column and update the stack; the closest to the default is
+`parakeet-tdt-v3-live-nemotron35-titanet-small`, which has the same ASR models
+with TitaNet-small in place of the Sortformer diarizer. Changing the bundle
+rebuilds the MicroVM image (about 20 minutes) and changes how every meeting on
+the ASR MicroVM engine is diarized, not only enrollment; see
+[Model bundles](microvm-asr.md#model-bundles).
+
+On a bundle without a speaker model, **Enroll My Voice** shows
+*"Voice enrollment needs an ASR model bundle with a speaker model; the active
+bundle `<id>` has none"*. It still displays the terms and still lets an enrolled
+person delete their voiceprint, but it does not accept a new consent or offer to
+record, so no consent row is written for an enrollment that cannot finish. The
+backend reads the bundle from the stack, so the check happens before any audio
+is recorded. Where the speaker model is not known to it (a direct development
+endpoint, or an AI stack deployed without the `AsrSpeakerModelId` parameter),
+the ASR MicroVM's own refusal to compute embeddings is reported with the same
+message.
 
 **The sample audio is not kept.** It is held in memory for the length of the
 request and never written to S3 or to a table. What persists is the centroid,
@@ -200,7 +269,7 @@ reconstruct the speech.
 
 Matching happens only in meetings the ASR MicroVM engine transcribes. Amazon
 Transcribe is the default engine for every meeting source, so an admin moves the
-sources that should be matched (Stream Audio, the Chrome extension and the Desktop
+sources that should be matched (Stream Audio/Video, the Chrome extension and the Desktop
 Capture app together, and Virtual Participants separately) onto the ASR MicroVM
 engine in the **Transcription Engine** section of the
 [Configuration page](configuration-guide.md). A meeting on Amazon Transcribe is
@@ -288,13 +357,13 @@ organisation that wants a shorter cycle can set one.
   voiceprint.
 - **No cross-deployment sharing.** A centroid stays in the account and table it
   was created in.
-- **People outside the deployment cannot enroll yet.** Enrolling requires an
-  account here, so the external participant and the contractor in a meeting
-  room — the people this feature is most useful for — are not served by it
-  today. Inviting them would mean issuing them credentials to this deployment,
-  which is a larger decision than enrollment, and it is deliberately not part
-  of this feature. Their voices are named the way they were before: by hand on
-  the Speakers panel, or from
+- **People outside the deployment enroll only with a Participant account.**
+  Enrolling requires an account here. The external participant and the
+  contractor in a meeting room can be given a
+  [Participant](user-based-access-control.md#participant) account, which reads
+  only the meetings shared with it; issuing one is a decision for the meeting's
+  owner or an Admin, not something enrollment does. Without one, their voices
+  are named the way they were before: by hand on the Speakers panel, or from
   [what they say in the meeting](transcription-and-translation.md#finding-the-names-automatically).
 - **A match is not yet distinguishable from a typed name.** See
   [how a match is used](#how-a-match-is-used).
@@ -311,10 +380,15 @@ Both enrolling and matching need the
 [ASR MicroVM engine](microvm-asr.md) (`EnableMicrovmAsr=true`, the default, in a
 Region with AWS Lambda MicroVMs), because that is
 the engine that computes speaker embeddings — one to build a voiceprint, the
-other to compare against it. Amazon Transcribe exposes none, so with enrollment
-on and that engine off the tables, the portal and the consent log all exist and
-work, and the step that would create a voiceprint reports that the engine is
-missing. With the engine deployed, matching still applies only to the meeting
+other to compare against it. Amazon Transcribe exposes none. The engine's model
+bundle also has to carry a speaker model, which the default bundle does not: see
+[which model bundles support enrollment](#which-model-bundles-support-enrollment).
+With enrollment on and either of those missing, the tables and the portal exist,
+but the portal shows the terms with the reason enrollment is unavailable, and
+`grantVoiceConsent` and `enrolMyVoice` both refuse with that reason, so no
+consent row is written and no voiceprint is created. An existing voiceprint can
+still be deleted.
+With the engine deployed, matching still applies only to the meeting
 sources an admin has moved onto it in the **Transcription Engine** section of
 the Configuration page; every source ships on Amazon Transcribe.
 

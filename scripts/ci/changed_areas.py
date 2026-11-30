@@ -75,16 +75,28 @@ AREAS: dict[str, str] = {
     "load_simulator": "load simulator and ASR benchmark (utilities/load-simulator)",
     "transcriber": "WebSocket transcriber stack",
     "browser_extension": "browser extension",
+    "extension_e2e_python": (
+        "the browser extension's Python end-to-end tests (lma-browser-extension-stack/e2e), "
+        "which ruff lints"
+    ),
+    "desktop_windows": "Desktop Capture App, Windows client",
+    "desktop_macos": "Desktop Capture App, macOS client",
     "websocket_client": "utilities/websocket-client sample client",
     "sdk_cli": "LMA SDK and CLI (lib/)",
     "templates": "CloudFormation templates",
     "config_stacks": "LLM template, chat button and Nova Sonic configuration stacks",
     "test_fixtures": "test-fixtures/ shared by the UI and the Python suites",
     "integ_plumbing": "integration-test machinery (integ-tests/)",
+    "security_tests": "live-stack security test tooling (scripts/security/: ZAP and the results set)",
     "pr_review": "advisory AI review harness (scripts/pr_review)",
     "agent_instructions": "CLAUDE.md, AGENTS.md and .claude/ at any depth (instructions)",
     "docs_site": "the docs site's build: its package files, scripts and Astro config",
-    "demo_recorder": "product demo recorder and its helpers",
+    "demo_recorder": "product demo recorder, its helpers and the synthetic meeting kit",
+    "solution_profile": (
+        "the solution profile, its vendored contract and its check, and every file the "
+        "profile names as evidence"
+    ),
+    "solution_profile_check": "the solution profile's check and build (scripts/solution_profile)",
     "python_tooling": "Python generators the AI stack static tests run",
     "ai_stack_tests": "AI stack static tests (lma-ai-stack/test)",
     "ai_stack_inputs": "files elsewhere that the AI stack static tests scan wholesale",
@@ -200,6 +212,14 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     (".clinerules", "agent_instructions"),
     # The review harness, README included: it is what the AI review runs.
     ("scripts/pr_review/**", "pr_review"),
+    # The solution profile, its vendored contract (READMEs included) and its check.
+    # Before documentation, so a change to the profile is never a docs-only change.
+    ("solution-profile/**", "solution_profile"),
+    ("scripts/solution_profile/**", ("solution_profile", "solution_profile_check")),
+    # The published security test snapshots, README included. Before documentation:
+    # the security tooling's tests hold every snapshot to the curator's guard, and a
+    # new snapshot is never a docs-only change.
+    ("security/test-results/**", "security_tests"),
     # --- documentation -------------------------------------------------------
     ("CHANGELOG.md", "docs"),
     ("CONTRIBUTING.md", "docs"),
@@ -261,16 +281,24 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     (f"{ASR}/lambda_functions/**", "lambdas"),
     (f"{ASR}/**", "asr"),
     ("lma-browser-extension-stack/template.yaml", ("browser_extension", "templates")),
+    (
+        "lma-browser-extension-stack/e2e/**/*.py",
+        ("browser_extension", "extension_e2e_python"),
+    ),
     ("lma-browser-extension-stack/**", "browser_extension"),
     ("utilities/websocket-client/**", "websocket_client"),
     # --- templates and configuration stacks ----------------------------------
     ("lma-main.yaml", "templates"),
     ("lma-vpc-stack/**", "templates"),
+    # The Cognito triggers' code, tested with the Lambda functions.
+    ("lma-cognito-stack/source/**", ("lambdas", "templates")),
     ("lma-cognito-stack/**", "templates"),
     ("lma-bedrockagent-stack/**", "templates"),
     ("lma-bedrockkb-stack/**", "templates"),
     ("iam-roles/**", "templates"),
     ("lma-desktop-capture-app-stack/template.yaml", "templates"),
+    ("lma-desktop-capture-app-stack/source/windows/**", "desktop_windows"),
+    ("lma-desktop-capture-app-stack/source/macos/**", "desktop_macos"),
     ("lma-llm-template-setup-stack/**", "config_stacks"),
     ("lma-chat-button-config-stack/**", "config_stacks"),
     ("lma-nova-sonic-config-stack/**", "config_stacks"),
@@ -278,21 +306,22 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     ("lib/**", "sdk_cli"),
     ("test-fixtures/**", "test_fixtures"),
     ("integ-tests/**", "integ_plumbing"),
+    ("scripts/security/**", "security_tests"),
     # --- demo recorder and tooling -------------------------------------------
     ("scripts/ux_recorder*.py", "demo_recorder"),
     ("scripts/ux_test_session.py", "demo_recorder"),
     ("scripts/demo_storyboards.yaml", "demo_recorder"),
     ("scripts/requirements-ux-recorder.txt", "demo_recorder"),
     ("scripts/meeting_guest/**", "demo_recorder"),
+    # The synthetic meeting kit; its tests are in scripts/tests with the recorder's.
+    ("scripts/synthetic_meetings/**", "demo_recorder"),
     ("scripts/tests/**", "demo_recorder"),
     ("scripts/cloudformation_parameters_doc.py", "python_tooling"),
     ("scripts/bedrock_inference_catalog.py", "python_tooling"),
     # --- tracked, but built or tested by nothing in this job -----------------
     # Each of these is a deliberate "nothing to run" rather than an unknown. The
-    # desktop capture app, the other utilities and the placeholder packages have no
-    # suite here; the SRT files feed the separate security-review job; the rest are
-    # developer scripts.
-    ("lma-desktop-capture-app-stack/**", "no_ci_coverage"),
+    # other utilities and the placeholder packages have no suite here; the SRT files
+    # feed the separate security-review job; the rest are developer scripts.
     ("utilities/load-simulator/**", "load_simulator"),
     ("utilities/**", "no_ci_coverage"),
     ("pypi-placeholder-packages/**", "no_ci_coverage"),
@@ -320,20 +349,93 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # The transcriber's tests compare its key-frame detector with the VP's copy and
     # read the consent defaults and schema it mirrors.
     (f"{VP}/backend/src/keyframe-detector.ts", "transcriber"),
+    # The extension's tests hold its copy of the page's screen video module to the
+    # original (panel-video.test.ts).
+    (f"{UI}/src/components/stream-audio/screen-video.js", "browser_extension"),
+    # The call event processor's tests hold its list of chat attachment types to
+    # the VP's.
+    (f"{VP}/backend/src/chat-attachments.ts", "lambdas"),
     (f"{FUNCTIONS}/configuration_seeder/defaults/**", ("transcriber", "vp")),
-    (f"{LAYERS}/configuration_layer/lma_config/schemas/**", "transcriber"),
+    # The VP's video recording rule holds its default to the shipped one
+    # (video-recording-rule.test.ts).
+    (f"{LAYERS}/configuration_layer/lma_config/setting_defaults.json", "vp"),
+    # The section schemas: read by the transcriber's tests, as above, and by the
+    # UI's configuration editor tests, which render every section from its schema
+    # and compile its patterns as JavaScript.
+    (f"{LAYERS}/configuration_layer/lma_config/schemas/**", ("transcriber", "ui")),
     # The VP unit tests read these UI components, the AI stack template, the
     # troubleshooting prompt and the VP doc's list of exit triggers.
     (f"{UI}/src/components/virtual-participant-layout/**", "vp"),
     (f"{UI}/src/components/configuration/inference-geography-cases.json", "vp"),
     ("lma-ai-stack/deployment/lma-ai-stack.yaml", ("vp", "lambdas", "vp_template")),
+    # The meeting whiteboards function's tests read the resolvers' template for the
+    # response template of the meeting playbook options (test_awsjson_encoding.py).
+    ("lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml", "lambdas"),
     ("lma-llm-template-setup-stack/**", "vp"),
+    # The UI's whiteboard model tests hold its templates and diagram types to the
+    # whiteboard rules (whiteboard-model.test.js).
+    (f"{LAYERS}/configuration_layer/lma_whiteboards/rules.py", "ui"),
+    # ...and its playbook model tests hold the playbook limits and names to the
+    # playbook rules (playbook-rules-parity.test.js).
+    (f"{LAYERS}/configuration_layer/lma_playbooks/rules.py", "ui"),
+    # The UI's chat bridge tests hold the Participant chat buttons to the shipped
+    # button prompts (use-strands-chat-bridge-participant.test.jsx).
+    ("lma-chat-button-config-stack/source/lambda_functions/ChatButtonConfig.json", "ui"),
+    # The summary Lambda's tests check that no shipped summary prompt uses the
+    # meeting context and checklist placeholders.
+    (
+        "lma-llm-template-setup-stack/source/lambda_functions/LLMPromptSummaryTemplate.json",
+        "lambdas",
+    ),
     ("docs/virtual-participant.md", "vp"),
+    # The meeting archive's tests validate the meeting export against its
+    # published schema.
+    ("docs/schemas/**", "lambdas"),
+    # ...and the VP stack's own template: the IntroMessage default
+    # (chat-commands.test.ts) and the MicroVM terminate-hook timeout
+    # (microvm-supervisor.test.ts).
+    (f"{VP}/template.yaml", "vp"),
     # The Lambda and layer tests read the UI's GraphQL subscriptions and its shared
     # helpers (speaker modes, channels, summary state) to keep the two sides equal.
     (f"{UI}/src/graphql/**", "lambdas"),
     (f"{UI}/src/components/common/**", "lambdas"),
-    # The ASR Lambdas' tests read the runtime's catalogue.
+    # The browser extension's Playwright smoke test checks that the extension id is
+    # the one the Cognito app client names as its sign-in callback.
+    ("lma-cognito-stack/deployment/lma-cognito-stack.yaml", "browser_extension"),
+    # ...and stages the manifest version with the SDK's publish mapping.
+    ("lib/lma_sdk/lma_sdk/_core/publish.py", "browser_extension"),
+    ("lib/lma_sdk/lma_sdk/operations/publish.py", "browser_extension"),
+    # The SDK's publish tests hold the build scripts the publisher runs to passing
+    # the target Region to sam, aws and their child processes (test_publish_region.py).
+    ("lma-ai-stack/Makefile", "sdk_cli"),
+    ("lma-ai-stack/deployment/build-s3-dist.sh", "sdk_cli"),
+    ("lma-websocket-transcriber-stack/deployment/build-s3-dist.sh", "sdk_cli"),
+    ("lma-meetingassist-setup-stack/publish.sh", "sdk_cli"),
+    ("lma-bedrockkb-stack/publish.sh", "sdk_cli"),
+    ("lma-bedrockagent-stack/publish.sh", "sdk_cli"),
+    # ...and package a copy of the ASR MicroVM stack, holding the image source
+    # paths to the Dockerfile's COPY sources (TestAsrMicrovmPackage).
+    (f"{ASR}/**", "sdk_cli"),
+    # The integration plumbing tests hold the Stream page probe's route to the UI's,
+    # and its slides to the transcriber's key frame detector.
+    (f"{UI}/src/routes/constants.js", "integ_plumbing"),
+    ("lma-websocket-transcriber-stack/source/app/src/videokeyframes.ts", "integ_plumbing"),
+    # ...and import the browser extension probe, which loads the extension's e2e helper.
+    ("lma-browser-extension-stack/e2e/extension_browser.py", "integ_plumbing"),
+    # The security tests' helper tests read the recording prefixes the access doc
+    # names, the key-frame resolver's folder rule, and the ignore rule for scratch/.
+    ("docs/user-based-access-control.md", "integ_plumbing"),
+    # The security tooling's tests hold SRT's setup to writing its placeholder AWS
+    # credentials only on CI runners (scripts/security/tests/test_srt_setup.py), and
+    # the assessment to running with SRT's scanner venv first on PATH (test_srt_run.py).
+    ("scripts/srt/setup.py", "security_tests"),
+    ("scripts/srt/run.py", "security_tests"),
+    (f"{FUNCTIONS}/video_keyframes_resolver/index.py", "integ_plumbing"),
+    (".gitignore", "integ_plumbing"),
+    # The skills manager's tests import every Amazon Quick skill in the skills pack.
+    ("amazon-quick-desktop-skills-pack/skills/**", "lambdas"),
+    # The ASR Lambdas' tests, and the voice-enrollment manager's, read the runtime's
+    # catalogue.
     (f"{ASR}/source/catalog.json", "lambdas"),
     (f"{ASR}/template.yaml", "lambdas"),
     # The VP static tests read these Lambdas, the schema and the Launch Stack table.
@@ -341,18 +443,119 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     (f"{FUNCTIONS}/vnc_edge_token/**", "vp_template"),
     (f"{FUNCTIONS}/edge_auth_deployer/**", "vp_template"),
     ("lma-ai-stack/source/appsync/schema.graphql", "vp_template"),
+    # The role matrix: the UI, transcriber and Lambda tests hold their copies of the
+    # role rule and their admitted roles to it, and the integration plumbing tests
+    # build the role access probe's calls from it and from the schema.
+    (
+        "lma-ai-stack/source/appsync/role-matrix.json",
+        ("ui", "transcriber", "lambdas", "integ_plumbing"),
+    ),
+    ("lma-ai-stack/source/appsync/schema.graphql", "integ_plumbing"),
+    # The Participant view resolver's tests hold its allowlist to the schema's
+    # Participant types and to the list of what a Participant is shown.
+    ("lma-ai-stack/source/appsync/schema.graphql", "lambdas"),
+    ("docs/user-based-access-control.md", "lambdas"),
     ("README.md", "vp_template"),
+    # The synthetic meeting kit's tests hold its START fields, channel names and
+    # WebSocket START frame to the schema, the configuration layer and the
+    # transcriber's CallMetaData (scripts/tests/test_synthetic_meetings.py).
+    ("lma-ai-stack/source/appsync/schema.graphql", "demo_recorder"),
+    (f"{LAYERS}/configuration_layer/lma_channels/__init__.py", "demo_recorder"),
+    (f"{TRANSCRIBER}/source/app/src/calleventdata/eventtypes.ts", "demo_recorder"),
+    # ...and its cleanup to the partitions the meeting delete removes.
+    (f"{FUNCTIONS}/meeting_controls_resolver/index.py", "demo_recorder"),
+    # ...and read the AI stack through the AI stack tests' helper, which inlines its
+    # nested templates.
+    ("lma-ai-stack/test/ai_stack_templates.py", "vp_template"),
     # lma-main.yaml is read by the ASR bundle check, the configuration seeder's
     # tests and the SDK's publish tests. (The demo recorder's session helper reads it
     # too; that step takes the whole `templates` area.)
     ("lma-main.yaml", ("asr", "lambdas", "sdk_cli")),
+    # The SDK's publish tests package the real browser extension stack and read the
+    # version tokens in these files.
+    ("lma-browser-extension-stack/public/manifest.json", "sdk_cli"),
+    ("lma-browser-extension-stack/package.json", "sdk_cli"),
+    ("lma-browser-extension-stack/template.yaml", "sdk_cli"),
     # The AI stack static tests scan every source file under utilities/ for
     # createVirtualParticipant selections (test_shared_with_access.py), and check the
     # anchors of every Markdown link into the parameters page in every *.md in the
     # repository (test_cloudformation_parameters_doc.py).
     ("utilities/**", "ai_stack_inputs"),
     ("**/*.md", "ai_stack_inputs"),
+    # The solution profile's cross-checks read the hosted MCP server's tool lists, the
+    # Virtual Participant platform table, the shipped configuration presets, the
+    # release Regions and the CHANGELOG (scripts/solution_profile/check.py,
+    # CROSS_CHECK_SOURCES). Every file the profile cites as evidence is added by
+    # evidence_paths() below.
+    (f"{FUNCTIONS}/mcp_analytics/index.py", "solution_profile"),
+    (f"{FUNCTIONS}/mcp_analytics/tool_definitions.py", "solution_profile"),
+    (f"{FUNCTIONS}/mcp_analytics/tools/platform_helper.py", "solution_profile"),
+    (f"{LAYERS}/configuration_layer/lma_config/presets/**", "solution_profile"),
+    ("aws-release.sh", "solution_profile"),
+    ("CHANGELOG.md", "solution_profile"),
+    ("VERSION", "solution_profile"),
 )
+
+#: The solution profile's files, whose ``evidence`` entries name repository paths.
+PROFILE_DIR = Path(__file__).resolve().parents[2] / "solution-profile"
+
+_EVIDENCE_FLOW = re.compile(r"^\s*(?:- )?evidence:\s*\[(.*)\]\s*$")
+_EVIDENCE_BLOCK = re.compile(r"^(\s*)(?:- )?evidence:\s*$")
+_BLOCK_ITEM = re.compile(r"^(\s*)- (\S+)\s*$")
+
+
+def read_evidence_paths(profile_dir: Path) -> frozenset[str] | None:
+    """Every repository path the profile cites as evidence, without its ``#anchor``.
+
+    A line reader for the two list forms the profile uses (``evidence: [a, b]`` and a
+    block list under ``evidence:``), because this script runs before any Python
+    package is installed and so cannot import PyYAML. ``test_changed_areas.py`` holds
+    it to a YAML parse of the real profile. ``None`` when the profile cannot be read,
+    which runs the profile's step for every change.
+    """
+    try:
+        files = sorted(profile_dir.glob("*.yaml"))
+        texts = [path.read_text(encoding="utf-8") for path in files]
+    except OSError:
+        return None
+    if not files:
+        return None
+    found: set[str] = set()
+    for text in texts:
+        lines = text.splitlines()
+        for i, line in enumerate(lines):
+            flow = _EVIDENCE_FLOW.match(line)
+            if flow:
+                found.update(v.strip().strip("'\"") for v in flow.group(1).split(",") if v.strip())
+                continue
+            block = _EVIDENCE_BLOCK.match(line)
+            if not block:
+                continue
+            for item_line in lines[i + 1 :]:
+                item = _BLOCK_ITEM.match(item_line)
+                if not item or len(item.group(1)) < len(block.group(1)):
+                    break
+                found.add(item.group(2).strip("'\""))
+    return frozenset(
+        entry.split("#", 1)[0].rstrip("/") for entry in found if not entry.startswith("https://")
+    )
+
+
+_EVIDENCE_CACHE: dict[Path, frozenset[str] | None] = {}
+
+
+def evidence_paths() -> frozenset[str] | None:
+    """:func:`read_evidence_paths` of this checkout's profile, read once."""
+    if PROFILE_DIR not in _EVIDENCE_CACHE:
+        _EVIDENCE_CACHE[PROFILE_DIR] = read_evidence_paths(PROFILE_DIR)
+    return _EVIDENCE_CACHE[PROFILE_DIR]
+
+
+def is_evidence(path: str, evidence: frozenset[str] | None) -> bool:
+    """Whether ``path`` is, or is inside, a path the profile cites as evidence."""
+    if evidence is None:
+        return True
+    return path in evidence or any(path.startswith(f"{entry}/") for entry in evidence)
 
 
 @dataclass(frozen=True)
@@ -378,6 +581,9 @@ STEPS: dict[str, Step] = {
         "pr_review",
         "demo_recorder",
         "python_tooling",
+        "solution_profile_check",
+        "extension_e2e_python",
+        "security_tests",
     ),
     "sdk_cli": _step(
         "LMA SDK and CLI unit tests", "sdk_cli", "templates", "config_stacks", "test_fixtures"
@@ -417,7 +623,10 @@ STEPS: dict[str, Step] = {
         "python_tooling",
         "docs",
     ),
-    "integ_plumbing": _step("Integration-test plumbing tests", "integ_plumbing", "sdk_cli"),
+    # Also runs the security tooling's tests (scripts/security/tests).
+    "integ_plumbing": _step(
+        "Integration-test plumbing tests", "integ_plumbing", "sdk_cli", "security_tests"
+    ),
     "asr": _step("ASR MicroVM runtime tests", "asr"),
     # It installs lib/lma_sdk, so an SDK change runs it too.
     "load_simulator": _step("Load simulator tests", "load_simulator", "sdk_cli"),
@@ -429,8 +638,31 @@ STEPS: dict[str, Step] = {
     "demo_recorder": _step(
         "Demo recorder tests", "demo_recorder", "agent_instructions", "docs", "templates"
     ),
+    # Seconds. Runs for the profile and its check, for the files its cross-checks
+    # read, and for any file the profile cites as evidence (a deleted or renamed
+    # evidence file, or a changed heading an evidence anchor names, fails it).
+    "solution_profile": _step("Solution profile check and tests", "solution_profile"),
     "transcriber": _step("WebSocket transcriber tests and smoke test", "transcriber"),
-    "browser_extension": _step("Browser extension tests and build", "browser_extension"),
+    "browser_extension": _step(
+        "Browser extension tests, build and browser smoke test", "browser_extension"
+    ),
+    # Separate jobs of the GitHub workflow, each gated as a whole; see
+    # GITHUB_ONLY_STEPS.
+    "desktop_windows": _step(
+        "Desktop Capture App: Windows build and self-test (GitHub job)", "desktop_windows"
+    ),
+    "desktop_macos": _step(
+        "Desktop Capture App: macOS build and self-test (GitHub job)", "desktop_macos"
+    ),
+}
+
+#: Steps the GitLab pipeline does not run, and why. Each is a job of its own in the
+#: GitHub workflow, on a hosted runner for an operating system GitLab has no runner
+#: for, and is gated as a whole by ``needs.select.outputs.<key>``. The GitLab job
+#: still receives a ``CI_RUN_<KEY>`` for each, and ignores it.
+GITHUB_ONLY_STEPS: dict[str, str] = {
+    "desktop_windows": "needs a Windows runner (windows-latest); GitLab has none",
+    "desktop_macos": "needs a macOS runner (macos-latest); GitLab has none",
 }
 
 
@@ -448,6 +680,8 @@ def areas_for(path: str) -> set[str]:
     for rule in EXTRA_RULES:
         if rule.matches(path):
             found.update(rule.areas)
+    if is_evidence(path, evidence_paths()):
+        found.add("solution_profile")
     return found
 
 

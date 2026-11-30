@@ -36,6 +36,18 @@ Who may do what:
                                 Lambda on one image and stores its result.
 =============================== ==================================================
 
+Consent given in advance (lma_consent.advance) reaches a meeting here. When a
+backend role -- the Virtual Participant -- lists who is present, each attendee
+with no reply on the record whose display name matches one person on the
+meeting's participant list -- the name the list gives them, or a name their LMA
+account goes by that an Admin set or confirmed (lma_consent.account_names) -- is
+looked up among that person's consents given in advance, and one that covers the
+meeting is recorded as their consent, source ``pre_meeting``, with the match's
+basis (``display_name``) and which of their names matched. When such a consent
+is withdrawn, the advance consent resolver invokes this function directly
+(``advanceConsentWithdrawn``), and a meeting in progress that counted it records
+an objection from that attendee.
+
 Every write is a read of the meeting row followed by an update conditional on
 the version of the consent record that was read, retried a few times, so two
 replies arriving together are both kept.
@@ -48,7 +60,10 @@ import json
 import logging
 import os
 import re
+import threading
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Callable, Dict, List, Literal, Mapping, Optional
@@ -66,6 +81,7 @@ from lma_config import (  # configuration layer
     ConfigurationTableNotConfigured,
     offered_settings,
 )
+from lma_consent import account_names, advance  # configuration layer
 from lma_consent import rules as consent  # configuration layer
 
 # pylint: enable=import-error
@@ -78,11 +94,17 @@ LOGGER.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 CLIENT_CONFIG = BotoCoreConfig(retries={"mode": "adaptive", "max_attempts": 3})
 REGION = os.environ.get("AWS_REGION", "us-east-1")
 EVENT_SOURCING_TABLE = os.environ.get("EVENT_SOURCING_TABLE", "")
+# Read for the meeting a Virtual Participant created, before its id is used to
+# count a consent given in advance through its link.
+VIRTUAL_PARTICIPANT_TABLE = os.environ.get("VIRTUAL_PARTICIPANT_TABLE", "")
 RECORDINGS_BUCKET = os.environ.get("RECORDINGS_BUCKET", "")
 EVIDENCE_PREFIX = os.environ.get("CONSENT_EVIDENCE_PREFIX", "lma-consent-evidence/")
 ADMIN_GROUP = os.environ.get("ADMIN_GROUP", "Admin")
 LINK_SECONDS = int(os.environ.get("LINK_SECONDS", "3600"))
 VERIFIER_FUNCTION = os.environ.get("VERIFIER_FUNCTION_NAME", "")
+#: The user pool, read for the account that holds each listed address and the
+#: names it goes by. Unset: only the participant list's names are matched.
+USER_POOL_ID = os.environ.get("USER_POOL_ID", "")
 
 #: Who a backend role's writes are attributed to when it names nobody.
 BACKEND_ATTRIBUTION = "LMA"
@@ -98,6 +120,7 @@ LAMBDA = boto3.client(
     "lambda",
     config=BotoCoreConfig(read_timeout=70, retries={"mode": "standard", "max_attempts": 1}),
 )
+COGNITO = boto3.client("cognito-idp", config=CLIENT_CONFIG)
 SERIALIZER = TypeSerializer()
 DESERIALIZER = TypeDeserializer()
 
@@ -202,6 +225,25 @@ def consent_settings() -> Dict[str, Any]:
     return consent.effective_settings(offered_settings(MEETING_CONSENT.name, values))
 
 
+def with_video_sentence(notice: str, settings: Mapping[str, Any], includes_video: bool) -> str:
+    """The notice, ending with the Meeting Consent video sentence when the meeting's video is recorded.
+
+    The sentence is part of the notice text the record keeps, so the record
+    says that the participants were told the video is recorded.
+    """
+    if not includes_video:
+        return notice
+    # A blank value is the shipped sentence, as every client reads it.
+    sentence = (
+        str(settings.get("videoNoticeText") or "").strip()
+        or consent.DEFAULT_SETTINGS["videoNoticeText"]
+    )
+    # The notice is shortened, not the sentence, so a long notice still ends
+    # with the whole sentence the record has to keep.
+    room = max(consent.MAX_NOTICE_LENGTH - len(sentence) - 1, 0)
+    return f"{(consent.clip(notice, room) or '').rstrip()} {sentence}".strip()
+
+
 def settings_out(settings: Mapping[str, Any]) -> Dict[str, Any]:
     """The ``MeetingConsentSettings`` GraphQL shape."""
     return {
@@ -209,6 +251,7 @@ def settings_out(settings: Mapping[str, Any]) -> Dict[str, Any]:
         "Rule": settings["consentRule"],
         "NotifyNoticeText": settings["notifyNoticeText"],
         "OptInNoticeText": settings["optInNoticeText"],
+        "VideoNoticeText": settings["videoNoticeText"],
         "ConsentPhrases": list(settings["consentPhrases"]),
         "ObjectionPhrases": list(settings["objectionPhrases"]),
         "AllowPerMeetingOverride": bool(settings["allowPerMeetingOverride"]),
@@ -310,13 +353,16 @@ def _meeting_key(call_id: str) -> Dict[str, Any]:
 
 
 def read_meeting(call_id: str) -> Optional[Dict[str, Any]]:
-    """The meeting row's owner, sharing and consent record, read consistently."""
+    """The meeting row's owner, sharing, consent, TranscriptDeletedAt, participant
+    list, labels and status, read consistently."""
     item = DYNAMODB.get_item(
         TableName=EVENT_SOURCING_TABLE,
         Key=_meeting_key(call_id),
         ConsistentRead=True,
-        ProjectionExpression="CallId, #o, SharedWith, #c",
-        ExpressionAttributeNames={"#o": "Owner", "#c": "Consent"},
+        ProjectionExpression=(
+            "CallId, #o, SharedWith, #c, TranscriptDeletedAt, Participants, Labels, #s"
+        ),
+        ExpressionAttributeNames={"#o": "Owner", "#c": "Consent", "#s": "Status"},
     ).get("Item")
     if not item:
         return None
@@ -599,12 +645,16 @@ def start_meeting_consent(caller: Mapping[str, Any], data: Mapping[str, Any]) ->
                 if mode == consent.MODE_OPT_IN
                 else settings["notifyNoticeText"]
             )
-            notice = consent.render_notice(
-                template,
-                lma_user=consent.clip(data.get("LmaUser"), consent.MAX_NAME_LENGTH) or "",
-                meeting=consent.clip(data.get("MeetingName"), consent.MAX_NAME_LENGTH) or "",
-                consent_phrase=(settings["consentPhrases"] or [""])[0],
-                objection_phrase=(settings["objectionPhrases"] or [""])[0],
+            notice = with_video_sentence(
+                consent.render_notice(
+                    template,
+                    lma_user=consent.clip(data.get("LmaUser"), consent.MAX_NAME_LENGTH) or "",
+                    meeting=consent.clip(data.get("MeetingName"), consent.MAX_NAME_LENGTH) or "",
+                    consent_phrase=(settings["consentPhrases"] or [""])[0],
+                    objection_phrase=(settings["objectionPhrases"] or [""])[0],
+                ),
+                settings,
+                data.get("IncludesVideo") is True,
             )
         started = {
             "Mode": mode,
@@ -689,8 +739,13 @@ def set_meeting_consent_participants(caller: Mapping[str, Any], data: Mapping[st
             present.append(clipped)
     if len(present) > consent.MAX_PARTICIPANTS:
         raise BadRequestError(f"at most {consent.MAX_PARTICIPANTS} participants can be listed")
+    reconciles = caller["is_backend"] and advance_consent_enabled()
+    vp_id = created_by(data.get("VirtualParticipantId"), call_id) if reconciles else ""
+    applied: Dict[str, List[str]] = {}
+    # Read once however often the write is retried.
+    names_of = memoized(listed_account_names)
 
-    def change(record, _meeting, access, _now):
+    def change(record, meeting, access, now):
         if not (access["owner"] or access["admin"] or access["backend"]):
             raise refuse(caller, call_id, "list participants")
         record = require_started(record)
@@ -699,9 +754,444 @@ def set_meeting_consent_participants(caller: Mapping[str, Any], data: Mapping[st
         seen_keys = {consent.normalize_name(name) for name in seen}
         seen += [name for name in present if consent.normalize_name(name) not in seen_keys]
         record["ParticipantsSeen"] = seen[: consent.MAX_PARTICIPANTS_SEEN]
+        applied.clear()
+        if reconciles and record.get("Mode") in (consent.MODE_NOTIFY, consent.MODE_OPT_IN):
+            events = reconcile_advance_consents(
+                record, meeting, present, vp_id, now, applied, names_of
+            )
+            if events:
+                record["Events"] = consent.compact_events(list(record.get("Events") or []) + events)
         return record
 
-    return write_consent(caller, call_id, change)
+    answer = write_consent(caller, call_id, change)
+    for consent_key, ids in applied.items():
+        note_applied(consent_key, ids, call_id)
+    return answer
+
+
+# ── consent given in advance ────────────────────────────────────────────────
+
+#: The most attendees looked up among consents given in advance in one write.
+MAX_ADVANCE_LOOKUPS = 50
+#: How long the user pool's answer for an address is reused by this function.
+ACCOUNT_CACHE_SECONDS = 300
+ACCOUNT_LOOKUP_WORKERS = 8
+#: The most addresses whose answer is kept at once, so a warm function's cache stays bounded.
+MAX_CACHED_ACCOUNTS = 5000
+#: Characters a user pool filter value cannot hold unescaped.
+FILTER_SPECIAL = ('"', "\\")
+_ACCOUNTS: Dict[str, tuple] = {}
+#: The lookups run on several threads; the cache is read and written under this.
+_ACCOUNTS_LOCK = threading.Lock()
+
+
+def memoized(function: Callable[[List[str]], Any]) -> Callable[[List[str]], Any]:
+    """``function`` answering each list of addresses once."""
+    answers: Dict[tuple, Any] = {}
+
+    def call(emails: List[str]) -> Any:
+        key = tuple(sorted(emails))
+        if key not in answers:
+            answers[key] = function(list(key))
+        return answers[key]
+
+    return call
+
+
+def _attributes(user: Mapping[str, Any]) -> Dict[str, Any]:
+    pairs = user.get("UserAttributes") or user.get("Attributes") or []
+    return {a["Name"]: a.get("Value") for a in pairs}
+
+
+def account_of(email: str) -> Optional[Dict[str, str]]:
+    """The enabled account that holds ``email`` as its verified address, or None.
+
+    Its Cognito ``sub`` and standard ``name``. Accounts made in LMA have the
+    address as their username; another is found by its email attribute. The
+    answer is reused for ACCOUNT_CACHE_SECONDS, so a meeting whose attendees
+    are listed again and again asks the user pool once in that time; an
+    account deleted or disabled meanwhile is seen as such once it expires.
+    """
+    with _ACCOUNTS_LOCK:
+        cached = _ACCOUNTS.get(email)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+    user: Optional[Mapping[str, Any]] = None
+    try:
+        user = COGNITO.admin_get_user(UserPoolId=USER_POOL_ID, Username=email)
+    except COGNITO.exceptions.UserNotFoundException:
+        if not any(special in email for special in FILTER_SPECIAL):
+            found = COGNITO.list_users(
+                UserPoolId=USER_POOL_ID, Filter=f'email = "{email}"', Limit=2
+            ).get("Users", [])
+            user = found[0] if len(found) == 1 else None
+    answer = None
+    if user and user.get("Enabled", True):
+        attributes = _attributes(user)
+        verified = str(attributes.get("email_verified")).lower() == "true"
+        if verified and (attributes.get("email") or "").strip().casefold() == email:
+            answer = {"sub": attributes.get("sub") or "", "name": attributes.get("name") or ""}
+    with _ACCOUNTS_LOCK:
+        if len(_ACCOUNTS) >= MAX_CACHED_ACCOUNTS:
+            moment = time.monotonic()
+            for key in [k for k, (expires, _) in list(_ACCOUNTS.items()) if expires <= moment]:
+                _ACCOUNTS.pop(key, None)
+            if len(_ACCOUNTS) >= MAX_CACHED_ACCOUNTS:
+                _ACCOUNTS.clear()
+        _ACCOUNTS[email] = (time.monotonic() + ACCOUNT_CACHE_SECONDS, answer)
+    return answer
+
+
+def listed_account_names(emails: List[str]) -> Optional[Dict[str, Dict[str, Any]]]:
+    """The account holding each listed address, by the address in lower case:
+    its Cognito ``sub`` and the names it goes by that count in a match.
+
+    Only for an address an account holds, and only the names kept for that
+    account that an Admin set or confirmed
+    (lma_consent.account_names.confirmed_account_names). Empty when the user
+    pool is not named: then no consent given in advance is counted, since none
+    can be tied to the account that holds its address now. None when the
+    accounts or their names cannot be read: nothing given in advance is
+    counted in that write, and the next listing tries again.
+    """
+    if not USER_POOL_ID or not emails:
+        return {}
+    try:
+        with ThreadPoolExecutor(max_workers=ACCOUNT_LOOKUP_WORKERS) as pool:
+            accounts = dict(zip(emails, pool.map(account_of, emails)))
+        held = [email for email, account in accounts.items() if account]
+        profiles = account_names.read_profiles(DYNAMODB, EVENT_SOURCING_TABLE, held) if held else {}
+    except (ClientError, BotoCoreError, account_names.NamesChanged):
+        LOGGER.warning("the accounts' names could not be read; consent given in advance waits")
+        return None
+    out: Dict[str, Dict[str, Any]] = {}
+    for email in held:
+        names = account_names.confirmed_account_names(profiles.get(email), accounts[email])
+        if names:
+            # The account's sub: only a consent that account gave counts.
+            out[email] = {**names, "sub": accounts[email]["sub"]}
+    return out
+
+
+def advance_consent_enabled() -> bool:
+    """Whether consent given in advance counts in meetings (Meeting Consent setting).
+
+    Settings that cannot be read count as off here: the participants are still
+    listed, and the attendees are asked in the meeting as without it.
+    """
+    try:
+        return bool(consent_settings().get("advanceConsentEnabled"))
+    except ConfigurationUnavailableError:
+        LOGGER.warning("consent given in advance is not counted: the settings could not be read")
+        return False
+
+
+def created_by(vp_id: Any, call_id: str) -> str:
+    """The Virtual Participant id, when its row says it created this meeting; else "".
+
+    A consent for one meeting given through a Virtual Participant's link counts
+    only for the meeting that Virtual Participant created, so the id sent with
+    the participants is used only when the row links it to this CallId.
+    """
+    vp_id = consent.clip(vp_id, 512)
+    if not vp_id or not VIRTUAL_PARTICIPANT_TABLE:
+        return ""
+    try:
+        item = DYNAMODB.get_item(
+            TableName=VIRTUAL_PARTICIPANT_TABLE,
+            Key={"id": {"S": vp_id}},
+            ProjectionExpression="CallId",
+        ).get("Item")
+    except (ClientError, BotoCoreError):
+        LOGGER.warning("could not read the Virtual Participant; its id is not used", exc_info=True)
+        return ""
+    linked = ((item or {}).get("CallId") or {}).get("S")
+    return vp_id if linked == call_id else ""
+
+
+def consents_of(email: str) -> List[Dict[str, Any]]:
+    """The consents given in advance kept under one address (PK pmc#<address>)."""
+    response = DYNAMODB.query(
+        TableName=EVENT_SOURCING_TABLE,
+        KeyConditionExpression="PK = :pk AND begins_with(SK, :ac)",
+        ExpressionAttributeValues={":pk": {"S": f"pmc#{email.casefold()}"}, ":ac": {"S": "ac#"}},
+        ScanIndexForward=False,
+        Limit=200,
+    )
+    return [
+        {key: _plain(DESERIALIZER.deserialize(value)) for key, value in item.items()}
+        for item in response.get("Items") or []
+    ]
+
+
+def reconcile_advance_consents(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    record: Mapping[str, Any],
+    meeting: Mapping[str, Any],
+    present: List[str],
+    vp_id: str,
+    now: str,
+    applied: Dict[str, List[str]],
+    names_of: Optional[Callable[[List[str]], Optional[Dict[str, Any]]]] = None,
+) -> List[Dict[str, Any]]:
+    """The consent events to add for attendees covered by a consent given in advance.
+
+    Only attendees with no event at all on the record are looked up, so a reply
+    made in the meeting is never followed by one from before it, and an
+    attendee is recorded once. Each is matched to the participant list by
+    display name (lma_consent.advance.match_listed), against the names the
+    list gives and those each listed address's account goes by
+    (``names_of``); a match whose listed address has a consent that covers
+    this meeting now is recorded as that person's consent, with the consent's
+    scope, times and text hash, the basis of the match and which of the
+    person's names matched. A consent counts only when the account that holds
+    the listed address now gave it (its ``Subject``). ``applied`` gets each
+    consent's key, so the consent can note this meeting, for a withdrawal to
+    reach it.
+
+    The match is made over everyone present and everyone already on the
+    record, not only the attendees looked up: a listed person goes by several
+    names, so an attendee showing one of them is not that person when someone
+    present or already recorded shows another. A consent already counted for
+    an attendee is not counted again for another.
+    """
+    events_so_far = [e for e in record.get("Events") or [] if isinstance(e, Mapping)]
+    replied = {consent.normalize_name(event.get("ParticipantName")) for event in events_so_far}
+    candidates = [name for name in present if consent.normalize_name(name) not in replied]
+    counted = {
+        str((event.get("PreMeeting") or {}).get("ConsentId"))
+        for event in events_so_far
+        if event.get("Source") == consent.SOURCE_PRE_MEETING
+        and isinstance(event.get("PreMeeting"), Mapping)
+    }
+    everyone = list(present) + [
+        str(event.get("ParticipantName"))
+        for event in events_so_far
+        if isinstance(event.get("ParticipantName"), str)
+    ]
+    listed = meeting.get("Participants") or []
+    accounts: Optional[Dict[str, Any]] = {}
+    if candidates and names_of is not None:
+        emails = {
+            str(p.get("email")).strip().casefold()
+            for p in listed
+            if isinstance(p, Mapping) and isinstance(p.get("email"), str) and p["email"].strip()
+        }
+        accounts = names_of(sorted(emails)[: consent.MAX_PARTICIPANTS])
+    if accounts is None:
+        # The accounts' names could not be read: a match on the list's names
+        # alone could be one the full rule refuses, so this write counts none.
+        return []
+    looked_up = {consent.normalize_name(name) for name in candidates}
+    # One entry per name as names are compared: an attendee present and on
+    # the record under one name, in two spellings, is one attendee.
+    shown: Dict[str, str] = {}
+    for name in everyone:
+        shown.setdefault(consent.normalize_name(name), name)
+    matches = {
+        name: person
+        for name, person in advance.match_listed(list(shown.values()), listed, accounts).items()
+        if consent.normalize_name(name) in looked_up
+    }
+    covering_meeting = {
+        "CallId": meeting.get("CallId"),
+        "VirtualParticipantId": vp_id,
+        "Owner": meeting.get("Owner"),
+        "Labels": meeting.get("Labels"),
+    }
+    at = advance.parse_time(now) or datetime.now(timezone.utc)
+    events: List[Dict[str, Any]] = []
+    for name, person in list(matches.items())[:MAX_ADVANCE_LOOKUPS]:
+        # Only a consent the account holding the address now gave counts: one
+        # an earlier account with the same address gave does not.
+        sub = (accounts.get(person["email"].strip().casefold()) or {}).get("sub")
+        if not sub:
+            continue
+        try:
+            given = [c for c in consents_of(person["email"]) if c.get("Subject") == sub]
+            found = advance.covering(given, covering_meeting, at)
+        except (ClientError, BotoCoreError):
+            LOGGER.exception("could not read consents given in advance; the attendee is asked")
+            continue
+        if not found:
+            continue
+        if counted & ({str(found.get("ConsentId"))} | set(found.get("Supersedes") or [])):
+            # Already counted for another attendee in this meeting.
+            continue
+        events.append(
+            {
+                "EventId": uuid.uuid4().hex[:16],
+                "ParticipantName": name,
+                "Decision": consent.DECISION_CONSENT,
+                "Source": consent.SOURCE_PRE_MEETING,
+                "Text": None,
+                "OccurredAt": found.get("GrantedAt") or now,
+                "RecordedAt": now,
+                "RecordedBy": BACKEND_ATTRIBUTION,
+                "PreMeeting": {
+                    "ConsentId": found.get("ConsentId"),
+                    "Scope": found.get("Scope"),
+                    "GrantedAt": found.get("GrantedAt"),
+                    "ValidUntil": found.get("ValidUntil"),
+                    "NoticeHash": found.get("NoticeHash"),
+                    "NoticeVersion": found.get("NoticeVersion"),
+                    "MatchBasis": consent.MATCH_DISPLAY_NAME,
+                    "MatchedNameSource": person.get("source") or account_names.SOURCE_LIST,
+                    "ListedName": consent.clip(person.get("name"), consent.MAX_NAME_LENGTH),
+                },
+            }
+        )
+        applied.setdefault(f"{found.get('PK')}|{found.get('SK')}", []).append(
+            str(found.get("ConsentId"))
+        )
+    if events:
+        LOGGER.info("%d attendee(s) covered by consent given in advance", len(events))
+    return events
+
+
+def note_applied(consent_key: str, _ids: List[str], call_id: str) -> None:
+    """Note on a consent given in advance that this meeting counted it, and when.
+
+    A withdrawal reads the meetings back (AppliedAt, CallId to time), the most
+    recently noted first, to record an objection in any of them still in
+    progress. Best effort: a meeting that is not noted keeps counting the
+    consent until it ends.
+    """
+    pk, _, sk = consent_key.partition("|")
+    if not pk.startswith("pmc#") or not sk:
+        return
+    key = {"PK": {"S": pk}, "SK": {"S": sk}}
+    at = {"S": now_iso()}
+    try:
+        try:
+            DYNAMODB.update_item(
+                TableName=EVENT_SOURCING_TABLE,
+                Key=key,
+                UpdateExpression="SET AppliedAt.#c = :t",
+                ConditionExpression="attribute_exists(PK) AND attribute_exists(AppliedAt)",
+                ExpressionAttributeNames={"#c": call_id},
+                ExpressionAttributeValues={":t": at},
+            )
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+                raise
+            # The first meeting to count it.
+            DYNAMODB.update_item(
+                TableName=EVENT_SOURCING_TABLE,
+                Key=key,
+                UpdateExpression="SET AppliedAt = :m",
+                ConditionExpression="attribute_exists(PK) AND attribute_not_exists(AppliedAt)",
+                ExpressionAttributeValues={":m": {"M": {call_id: at}}},
+            )
+    except (ClientError, BotoCoreError):
+        LOGGER.warning("could not note the meeting on a consent given in advance", exc_info=True)
+
+
+def advance_consent_withdrawn(data: Mapping[str, Any]) -> Dict[str, Any]:
+    """Record an objection for each attendee whose consent given in advance was withdrawn.
+
+    Invoked by the advance consent resolver, directly rather than through
+    AppSync, with the CallId of a meeting that counted the consent and the
+    consent's id. Only a meeting in progress (not ENDED) is changed, and only
+    for an attendee whose deciding reply is still that consent: one who has
+    replied in the meeting since is decided by that reply.
+    """
+    call_id = data.get("CallId")
+    consent_id = data.get("ConsentId")
+    if not isinstance(call_id, str) or not call_id or not isinstance(consent_id, str):
+        raise BadRequestError("CallId and ConsentId are required")
+    # The consent withdrawn and the earlier ones it replaced: the meeting may
+    # have counted any of them.
+    withdrawn_ids = {consent_id} | {
+        str(i) for i in data.get("ConsentIds") or [] if isinstance(i, str)
+    }
+    caller = {"username": "", "subject": "", "is_admin": False, "is_backend": True}
+    meeting = read_meeting(call_id)
+    if not meeting or meeting.get("Status") == "ENDED" or not meeting.get("Consent"):
+        return {"CallId": call_id, "Recorded": 0}
+    recorded = {"count": 0}
+
+    def change(record, _meeting, _access, now):
+        record = require_started(record)
+        deciding = consent.latest_replies(record.get("Events") or [])
+        events = []
+        for event in deciding.values():
+            pre = event.get("PreMeeting") if isinstance(event.get("PreMeeting"), Mapping) else {}
+            if (
+                event.get("Source") != consent.SOURCE_PRE_MEETING
+                or pre.get("ConsentId") not in withdrawn_ids
+            ):
+                continue
+            if event.get("Decision") != consent.DECISION_CONSENT:
+                continue
+            events.append(
+                {
+                    "EventId": uuid.uuid4().hex[:16],
+                    "ParticipantName": event.get("ParticipantName"),
+                    "Decision": consent.DECISION_OBJECTION,
+                    "Source": consent.SOURCE_PRE_MEETING,
+                    "Text": "Withdrew the consent given in advance",
+                    "OccurredAt": data.get("WithdrawnAt") or now,
+                    "RecordedAt": now,
+                    "RecordedBy": BACKEND_ATTRIBUTION,
+                    "PreMeeting": {
+                        "ConsentId": consent_id,
+                        "Withdrawn": True,
+                        "MatchBasis": pre.get("MatchBasis"),
+                        "MatchedNameSource": pre.get("MatchedNameSource"),
+                    },
+                }
+            )
+        recorded["count"] = len(events)
+        if not events:
+            raise NothingToRecord()
+        record["Events"] = consent.compact_events(list(record.get("Events") or []) + events)
+        return record
+
+    try:
+        write_consent(caller, call_id, change)
+    except NothingToRecord:
+        return {"CallId": call_id, "Recorded": 0}
+    LOGGER.info(
+        "consent given in advance withdrawn during %s: %d objection(s)", call_id, recorded["count"]
+    )
+    return {"CallId": call_id, "Recorded": recorded["count"]}
+
+
+class NothingToRecord(Exception):
+    """The meeting's record holds nothing the change applies to; nothing is written."""
+
+
+def reply_speaker_link(
+    caller: Mapping[str, Any],
+    data: Mapping[str, Any],
+    name: str,
+    source: str,
+    now: str,
+    meeting: Optional[Mapping[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """The ``SpeakerLink`` to store on a reply, or None.
+
+    Only a backend role -- the capture client that wrote the transcript line the
+    reply was read from -- can link a reply to its speaker. A link that does not
+    hold (see lma_consent.rules.speaker_link) is left off and logged; the reply
+    itself is always recorded, because a consent or an objection matters more
+    than knowing which transcript speaker gave it.
+    """
+    given = data.get("SpeakerLink")
+    if given is None:
+        return None
+    if not caller["is_backend"]:
+        LOGGER.info("SpeakerLink from a signed-in user ignored for %s", data.get("CallId"))
+        return None
+    link, why = consent.speaker_link(given, name, source, now, BACKEND_ATTRIBUTION)
+    if link is None:
+        LOGGER.warning("SpeakerLink not stored for %s: %s", data.get("CallId"), why)
+    elif "PlatformParticipantId" in link and (meeting or {}).get("TranscriptDeletedAt"):
+        # The segments that carried the id are gone (transcript_deletion), and
+        # the record keeps no copy of it.
+        LOGGER.info("SpeakerLink not stored for %s: the transcript was deleted", data.get("CallId"))
+        return None
+    return link
 
 
 def record_meeting_consent_event(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict:
@@ -714,7 +1204,7 @@ def record_meeting_consent_event(caller: Mapping[str, Any], data: Mapping[str, A
         # A signed-in user's entry is always their own, made on the page.
         source = "ui"
 
-    def change(record, _meeting, access, now):
+    def change(record, meeting, access, now):
         record = require_started(record)
         if not access["backend"] and decision == consent.DECISION_CONSENT:
             if not (access["owner"] or access["admin"]):
@@ -729,6 +1219,9 @@ def record_meeting_consent_event(caller: Mapping[str, Any], data: Mapping[str, A
             "RecordedAt": now,
             "RecordedBy": actor(caller),
         }
+        link = reply_speaker_link(caller, data, name, source, now, meeting)
+        if link is not None:
+            event["SpeakerLink"] = link
         record["Events"] = consent.compact_events(list(record.get("Events") or []) + [event])
         return record
 
@@ -919,7 +1412,14 @@ MUTATIONS = {
 
 
 def handler(event: Dict[str, Any], _context: Any) -> Dict[str, Any]:
-    """AppSync Lambda resolver entry point (meetingConsent.request.vtl payload)."""
+    """AppSync Lambda resolver entry point (meetingConsent.request.vtl payload).
+
+    Also invoked directly by the advance consent resolver, with
+    ``advanceConsentWithdrawn`` and no AppSync identity; only a role allowed to
+    invoke this function can send that.
+    """
+    if "advanceConsentWithdrawn" in event and "info" not in event:
+        return advance_consent_withdrawn(event.get("advanceConsentWithdrawn") or {})
     field = ((event.get("info") or {}).get("fieldName")) or ""
     arguments = event.get("arguments") or {}
     caller = caller_of(event)

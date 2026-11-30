@@ -8,6 +8,7 @@ import { generateClient } from 'aws-amplify/api';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Alert,
   Badge,
   Box,
   Button,
@@ -19,7 +20,9 @@ import {
   Input,
   Link,
   Modal,
+  Multiselect,
   Popover,
+  SegmentedControl,
   Select,
   SpaceBetween,
   StatusIndicator,
@@ -27,19 +30,20 @@ import {
   TextContent,
   Textarea,
   Toggle,
-  ToggleButton,
 } from '@cloudscape-design/components';
 import ReactMarkdown from 'react-markdown';
 import { TranslateClient } from '@aws-sdk/client-translate';
 import markdownRehypePlugins from '../common/markdown-plugins';
-import { getMarkdownSummary, getSummarySection, summarySections } from '../common/summary';
+import { getMarkdownSummary, getSummarySection, orderSummarySections, summarySections } from '../common/summary';
 import {
   SOURCE_MANUAL,
   STATUS_IDLE,
+  SUMMARY_EMPTY_TEXT,
   SUMMARY_IN_PROGRESS_TEXT,
   SUMMARY_OVERDUE_TEXT,
   isHandEdited,
   isRegenerating,
+  isSummaryEmpty,
   isSummaryInProgress,
   isSummaryOverdue,
   msUntilSummaryOverdue,
@@ -63,41 +67,94 @@ import SpeakerIdentitiesPanel from './SpeakerIdentitiesPanel';
 import SpeakerAssignmentModal from './SpeakerAssignmentModal';
 import TranscriptSpeakerChips from './TranscriptSpeakerChips';
 import AgendaPanel from './AgendaPanel';
+import ChecklistPanel from './ChecklistPanel';
+import LivePreparationStrip, {
+  agendaStripPart,
+  checklistStripPart,
+  LIVE_PREPARATION_OPEN_KEY,
+} from './LivePreparationStrip';
+import LiveGuidancePanel from './LiveGuidancePanel';
+import MeetingPlaybookPanel, { useMeetingPlaybook } from '../meeting-playbooks/MeetingPlaybookPanel';
+import { meetingPlaybook, quickActions } from '../meeting-playbooks/playbook-model';
+import GuidanceFeed from '../live-panel/GuidanceFeed';
+import LiveStatusLine, { statusParts } from '../live-panel/LiveStatusLine';
+import LiveTabLabel from '../live-panel/LiveTabLabel';
+import {
+  FROM_STATUS,
+  GuidanceStatusControl,
+  PlaybookStatusControl,
+  WhiteboardsStatusControl,
+} from '../live-panel/StatusControls';
+import '../live-panel/LivePanel.css';
+import './LiveLayout.css';
+import useJustChanged from '../../hooks/use-just-changed';
+import useLivePanelLayout from '../../hooks/use-live-panel-layout';
+import useGuidanceStatus from '../../hooks/use-guidance-status';
+import useMeetingNotifications from '../../hooks/use-meeting-notifications';
+import useMeetingNotificationsContext from '../../contexts/meeting-notifications';
+import { drawerView, livePanelView } from '../meeting-notifications/notification-views';
+import WhiteboardsTab, { useMeetingWhiteboards } from '../meeting-whiteboards';
+import PinToWhiteboardModal from '../meeting-whiteboards/PinToWhiteboardModal';
+import { PINNED_ANSWERS } from '../meeting-whiteboards/pin-to-whiteboard';
+import { ASSISTANT_UPDATED_BY } from '../meeting-whiteboards/whiteboard-model';
+import {
+  ADD_TO_WHITEBOARD,
+  ASK_ASSISTANT,
+  OPEN_WHITEBOARD,
+  requestMeetingAction,
+  useMeetingActions,
+} from '../common/meeting-actions';
+import MeetingContextPanel from './MeetingContextPanel';
+import MeetingLabels from './MeetingLabels';
+import MeetingParticipants from './MeetingParticipants';
+import { participantListRequests } from './participant-list-requests';
 import ConsentPanel from './ConsentPanel';
 import ConsentPauseAlert from './ConsentPauseAlert';
 import TranscriptionPauseAlert from './TranscriptionPauseAlert';
+import MeetingNotificationsInline from '../meeting-notifications/MeetingNotificationsInline';
 import CaptureContextPanel, { CONSENT_SETTING_ID } from './CaptureContextPanel';
-import { consentEnforced } from '../common/meeting-context';
+import { consentEnforced, hasRecordings } from '../common/meeting-context';
+import { meetingRecordingLinks } from '../common/recording-links';
 import TranscriptDeletionNotice from './TranscriptDeletionNotice';
+import RecordingDeletionNotice from './RecordingDeletionNotice';
 import useMeetingConsent from '../../hooks/use-meeting-consent';
-import CallCostPanel from './CallCostPanel';
+import CallCostPanel, { costSummaryText } from './CallCostPanel';
 import MeetingHeader from './MeetingHeader';
 import MeetingAttributes from './MeetingAttributes';
 import MeetingAssistantPanel from './MeetingAssistantPanel';
+import { chatConversationKey } from '../common/chat-conversation';
+import { isAssistantShortcut } from './assistant-shortcut';
 import useAssistantPanel from '../../hooks/use-assistant-panel';
 import { NodeSlot, useDetachedNode } from './NodeSlot';
-import { TAB_DETAILS, TAB_SCREEN_SHARE, TAB_SUMMARY, TAB_TRANSCRIPT } from './meeting-tabs';
+import { TAB_DETAILS, TAB_LIVE, TAB_SCREEN_SHARE, TAB_SUMMARY, TAB_TRANSCRIPT } from './meeting-tabs';
 import SummarySections from './SummarySections';
 import useMeetingTab from '../../hooks/use-meeting-tab';
+import useRememberedChoice from '../../hooks/use-remembered-choice';
 import useTranscriptTranslation from '../../hooks/use-transcript-translation';
 import useCallCost from '../../hooks/use-call-cost';
 
 import VideoTimeline from '../video-timeline';
 import MeetingChapters from '../meeting-chapters/MeetingChapters';
 import { chaptersFromSummary } from '../common/chapters';
-import { parseAgendaItems } from '../common/agenda';
+import { agendaCoverageStatuses, parseAgendaItems } from '../common/agenda';
 import { formatDurationClock, meetingDurationMillis, platformLabel } from '../common/meeting-header';
 import { frameIdSeconds, scrollTranscriptToTime } from '../common/video-keyframes';
 import {
   SEEK_STEP_SECONDS,
   chooseMeetingMedia,
-  clockFor,
   defaultMediaPreference,
   currentSegmentId,
+  nextSession,
+  playbackSessions,
   playerShortcut,
   recordingSecondsForFrame,
   sameAnchors,
+  sessionAnchors,
+  sessionAtTranscript,
+  sessionClock,
+  sessionLabel,
   toRecordingSeconds,
+  withinSession,
 } from '../meeting-player/playback-sync';
 import { usePlaybackSelector, usePlaybackStore } from '../meeting-player/playback-store';
 import MeetingPlayer from '../meeting-player';
@@ -106,11 +163,13 @@ import {
   rehypeMarkMatches,
   speakerFilterOptions,
   stepMatch,
+  TRANSCRIPT_VIEW_OPTIONS,
+  TRANSCRIPT_VIEWS,
   textMatches,
 } from '../common/transcript-search';
 import useSettingsContext from '../../contexts/settings';
 
-import { IN_PROGRESS_STATUS } from '../common/get-recording-status';
+import { DONE_STATUS, IN_PROGRESS_STATUS } from '../common/get-recording-status';
 import { InfoLink } from '../common/info-link';
 import { getWeightedSentimentLabel } from '../common/sentiment';
 
@@ -131,6 +190,12 @@ import useStrandsChatBridge from '../../hooks/use-strands-chat-bridge';
 import { isChatChannel, isSpeechChannel } from '../common/channels';
 import { meetingLanguages, segmentLanguageMark } from '../common/detected-languages';
 import ChatSegment from '../chat-segment/ChatSegment';
+import { ChatAttachmentsContext } from '../chat-segment/ChatAttachments';
+import useChatAttachments, { ATTACHMENT_NOTE } from '../../hooks/use-chat-attachments';
+import useSummaryProfiles from '../../hooks/use-summary-profiles';
+import ActionItemsTable from './ActionItemsTable';
+import { participantConsentState } from '../participant-meetings/participant-meeting';
+import { RegenerateDialog, SummaryProfileSetting } from './SummaryProfileControls';
 
 const client = generateClient();
 const logger = new ConsoleLogger('CallPanel');
@@ -141,21 +206,97 @@ const piiTypesSplitRegEx = new RegExp(`\\[(${COMPREHEND_PII_TYPES.join('|')})\\]
 const PAUSE_TO_MERGE_IN_SECONDS = 1;
 
 /**
- * The height of the transcript and of the assistant beside it: the viewport
- * less the page chrome above them (navigation, breadcrumbs, the meeting header,
- * the tabs and the transcript's own header), and never less than a readable
- * box. The transcript keeps its own scroll, rather than using the page's,
- * because following a live meeting means holding the newest line in view while
- * the reader can still scroll back, and that is a property of one scrolling
- * box; the assistant's frame needs a fixed height beside it in any case.
+ * The transcript's height before it has been measured (useFillWindowHeight):
+ * about the viewport less the page chrome above it, and never less than a
+ * readable box. The transcript keeps its own scroll, rather than using the
+ * page's, because following a live meeting means holding the newest line in
+ * view while the reader can still scroll back, and that is a property of one
+ * scrolling box.
  */
 const TRANSCRIPT_HEIGHT = 'max(360px, calc(100vh - 420px))';
+/**
+ * The transcript's box reaches down to the foot of the window from where it
+ * starts on the page, so its newest lines (at the foot of the box while the
+ * meeting is live) are in view without scrolling the page, on a laptop as on a
+ * large screen; never shorter than this. TRANSCRIPT_HEIGHT is its height until
+ * it has been measured.
+ */
+export const MIN_TRANSCRIPT_HEIGHT_PX = 200;
+const TRANSCRIPT_BOTTOM_GAP_PX = 16;
+
+/** The height that takes a box from where it starts on the page to the foot of the window. */
+export const fillWindowHeight = (pageTop, windowHeight) =>
+  Math.max(MIN_TRANSCRIPT_HEIGHT_PX, Math.round(windowHeight - pageTop - TRANSCRIPT_BOTTOM_GAP_PX));
+
+/** fillWindowHeight for a shown element, measured again as the page and the window change size. */
+const useFillWindowHeight = (ref, active) => {
+  const [height, setHeight] = useState(null);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!active || !element || typeof window === 'undefined') return undefined;
+    const measure = () => {
+      const box = element.getBoundingClientRect();
+      // A hidden tab has no layout to measure.
+      if (!box.width) return;
+      setHeight(fillWindowHeight(box.top + window.scrollY, window.innerHeight));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    // What lies above it changing size (the header's speakers arriving, the
+    // agenda opening) moves it, and the page's height changes with it.
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(document.body);
+    return () => {
+      window.removeEventListener('resize', measure);
+      observer?.disconnect();
+    };
+  }, [active]);
+  return height;
+};
 
 /** Below this width of the page, the assistant panel lies over the tabs instead of beside them. */
 export const ASSISTANT_OVERLAY_BELOW_PX = 900;
 /** The assistant panel's least height, and its distance from the top navigation and the window's foot. */
 const ASSISTANT_MIN_HEIGHT_PX = 420;
 const ASSISTANT_GAP_PX = 12;
+/** The class that keeps the row of tabs below the top navigation while the panel lies over the tabs. */
+export const STICKY_TABS_CLASS = 'meeting-tabs-sticky';
+
+/**
+ * The row of tabs (Cloudscape's tab header, which holds the tab list and its
+ * scroll buttons) made sticky while the panel lies over the tabs, and plain
+ * otherwise. Returns the row while it is sticky, else null.
+ */
+export const stickyTabRow = (tabList, overlays) => {
+  if (!tabList) return null;
+  // Cloudscape's own class for the row; should it change, the tab list's parent
+  // (the list alone, without its scroll buttons) is made sticky instead.
+  const row = tabList.closest('[class*="awsui_tabs-header_"]') || tabList.parentElement || tabList;
+  row.classList.toggle(STICKY_TABS_CLASS, Boolean(overlays));
+  return overlays ? row : null;
+};
+
+/**
+ * The bottom of the row of tabs where the page lays it out, in window
+ * coordinates: while the row is sticky (`tabRow`), the top of its container,
+ * which scrolls with the page, plus the row's height, rather than where the row
+ * is stuck; otherwise the tab list's own bottom.
+ */
+export const tabRowBottom = (tabList, tabRow, rowHeight) => {
+  const container = tabRow?.parentElement;
+  if (container) return container.getBoundingClientRect().top + rowHeight;
+  return tabList.getBoundingClientRect().bottom;
+};
+/** How long the status line's notice of a playbook applied from it stays: a full apply, and a partial one. */
+export const STATUS_NOTICE_MS = 4000;
+export const STATUS_NOTICE_WARNING_MS = 10000;
+/** How often the cost estimate is read again while the Live panel shows a meeting in progress. */
+const COST_REFRESH_MS = 120000;
+/** What the Live panel's status line leads to: the Live tab's sections, and the cost on the Details tab. */
+export const PLAYBOOK_SETTING_ID = 'meeting-playbook-setting';
+export const GUIDANCE_SETTING_ID = 'live-guidance-setting';
+export const WHITEBOARDS_SECTION_ID = 'meeting-whiteboards-section';
+export const COST_PANEL_ID = 'meeting-cost-estimate';
 
 /* eslint-disable react/prop-types, react/destructuring-assignment */
 /**
@@ -172,6 +313,20 @@ const REGENERATE_HANDOVER_MS = 30000;
 // Where the consent record is on the Details tab, for the links that open it.
 const CONSENT_RECORD_ID = 'meeting-consent-record';
 
+// The chat frame's key frames on a Participant's page: none are read, as the
+// key frames are the owner's (see participantMode on CallPanel).
+const NO_KEYFRAMES = async () => ({});
+
+// Where the Summary tab's other sections are, for the links above the summary.
+export const SUMMARY_TAB_SECTION_IDS = {
+  agenda: 'summary-tab-agenda',
+  chapters: 'summary-tab-chapters',
+  meetingContext: 'summary-tab-meeting-context',
+  checklist: 'summary-tab-checklist',
+  sentiment: 'summary-tab-sentiment',
+};
+const NO_PAGE_LINKS = [];
+
 const EDIT_AFTER_MEETING_REASON =
   'Available once the meeting has ended, so the end-of-meeting summary cannot replace your text.';
 
@@ -182,7 +337,18 @@ const GENERATING_REASON = 'Available once the summary being generated for this m
  * instead: the end-of-meeting summary on its way, a run that failed or is
  * overdue (with the way out, when the viewer can take it), or "Not available".
  */
-const SummaryBody = ({ callId, sections, keyframes, onKeyframeSelect, generating, overdue, failed, canRegenerate }) => {
+const SummaryBody = ({
+  callId,
+  sections,
+  keyframes,
+  onKeyframeSelect,
+  generating,
+  overdue,
+  failed,
+  empty,
+  canRegenerate,
+  pageLinks,
+}) => {
   if (!sections.length && generating) {
     return (
       <Box nativeAttributes={{ role: 'status', 'aria-live': 'polite' }}>
@@ -193,6 +359,11 @@ const SummaryBody = ({ callId, sections, keyframes, onKeyframeSelect, generating
       </Box>
     );
   }
+  // A statement about the meeting, not an error: nothing was said, typed or
+  // shown, so there is nothing to retry.
+  if (!sections.length && empty) {
+    return <Box color="text-body-secondary">{SUMMARY_EMPTY_TEXT}</Box>;
+  }
   if (!sections.length && (failed || overdue)) {
     return (
       <Box color="text-body-secondary">
@@ -202,7 +373,13 @@ const SummaryBody = ({ callId, sections, keyframes, onKeyframeSelect, generating
     );
   }
   return (
-    <SummarySections callId={callId} sections={sections} keyframes={keyframes} onKeyframeSelect={onKeyframeSelect} />
+    <SummarySections
+      callId={callId}
+      sections={sections}
+      keyframes={keyframes}
+      onKeyframeSelect={onKeyframeSelect}
+      pageLinks={pageLinks}
+    />
   );
 };
 
@@ -218,8 +395,16 @@ export const CallSummary = ({
   omitSections = [],
   keyframes = 'image',
   onKeyframeSelect = undefined,
+  summaryProfiles = undefined,
+  onSummaryProfileChange = undefined,
+  // The Summary tab's sections below the summary, linked from the line above
+  // the summary's own (see SummarySections).
+  pageLinks = NO_PAGE_LINKS,
 }) => {
   const summaryState = useMemo(() => parseSummaryState(item.callSummaryState), [item.callSummaryState]);
+  // With a profile to choose, Regenerate asks which one to write the summary with.
+  const [choosingProfile, setChoosingProfile] = useState(false);
+  const profileChoice = (summaryProfiles || []).length > 1;
   // Local, and deliberately not the only source of progress: a second browser
   // tab, or another user, learns that a run is going from the stored state.
   const [starting, setStarting] = useState(false);
@@ -248,6 +433,8 @@ export const CallSummary = ({
   const generating = !starting && isSummaryInProgress(summaryState);
   const overdue = !starting && isSummaryOverdue(summaryState);
   const failure = startError || regenerationFailure(summaryState);
+  // The last run found no transcript to summarise.
+  const empty = !starting && !failure && isSummaryEmpty(summaryState);
   const handEdited = isHandEdited(summaryState);
   // Editing waits until the meeting has ended, and then until its
   // end-of-meeting summary has been written. That write replaces the text
@@ -289,12 +476,13 @@ export const CallSummary = ({
     setStartError(null);
   }, [fingerprint]);
 
-  const startRegeneration = async () => {
+  const startRegeneration = async (summaryProfile = undefined) => {
     setConfirmReplace(false);
+    setChoosingProfile(false);
     setStartError(null);
     fingerprintAtStart.current = fingerprint;
     setStarting(true);
-    const result = await onRegenerate();
+    const result = summaryProfile ? await onRegenerate(summaryProfile) : await onRegenerate();
     if (!result?.Success) {
       // Said out loud rather than left as a stopped spinner: the commonest
       // refusals are "a run is already going" and "not permitted", and neither
@@ -305,6 +493,12 @@ export const CallSummary = ({
   };
 
   const handleRegenerateClick = () => {
+    // A profile to choose is asked for in one dialog, which also warns about a
+    // hand-edited summary.
+    if (profileChoice) {
+      setChoosingProfile(true);
+      return;
+    }
     // A hand-written summary is somebody's own work, and regenerating discards
     // it, so that case asks first. A generated one has nothing to lose.
     if (handEdited) {
@@ -339,9 +533,14 @@ export const CallSummary = ({
 
   // The meeting page shows some sections in their own place -- the chapters as
   // a list, the agenda coverage under the agenda -- and leaves them out here.
-  // The downloads are in the page header's Download menu.
+  // The rest are in the reading order every download uses
+  // (orderSummarySections). The downloads, which hold every section, are in
+  // the page header's Download menu.
   const omitKey = omitSections.join('|');
-  const sections = useMemo(() => summarySections(item.callSummaryText, omitSections), [item.callSummaryText, omitKey]);
+  const sections = useMemo(
+    () => orderSummarySections(summarySections(item.callSummaryText, omitSections)),
+    [item.callSummaryText, omitKey],
+  );
 
   return (
     <Container
@@ -355,6 +554,11 @@ export const CallSummary = ({
                   while the meeting ran); otherwise the body says it. */}
               {generating && sections.length > 0 && (
                 <StatusIndicator type="loading">{SUMMARY_IN_PROGRESS_TEXT}</StatusIndicator>
+              )}
+              {/* In the header only beside text already shown (a summary
+                  kept from before); otherwise the body says it. */}
+              {!regenerating && empty && sections.length > 0 && (
+                <StatusIndicator type="info">{SUMMARY_EMPTY_TEXT}</StatusIndicator>
               )}
               {!regenerating && overdue && !failure && (
                 <StatusIndicator type="warning">{SUMMARY_OVERDUE_TEXT}</StatusIndicator>
@@ -412,11 +616,30 @@ export const CallSummary = ({
               )}
             </SpaceBetween>
           }
+          description={
+            summaryProfiles ? (
+              <SummaryProfileSetting
+                value={item.summaryProfile}
+                profiles={summaryProfiles}
+                onChange={onSummaryProfileChange}
+                readOnly={readOnly}
+              />
+            ) : undefined
+          }
         >
           Meeting Summary
         </Header>
       }
     >
+      {choosingProfile && (
+        <RegenerateDialog
+          profiles={summaryProfiles}
+          initial={item.summaryProfile || 'default'}
+          handEdited={handEdited}
+          onCancel={() => setChoosingProfile(false)}
+          onConfirm={(profile) => startRegeneration(profile)}
+        />
+      )}
       {/* Mounted only while it is wanted: Cloudscape renders a Modal's footer
           even when it is not visible, so a permanently mounted one leaves a
           second "Regenerate" button in the page for a click to land on. */}
@@ -463,8 +686,16 @@ export const CallSummary = ({
           generating={generating}
           overdue={overdue && !regenerating}
           failed={Boolean(failure) && !regenerating}
+          empty={empty && !regenerating}
           canRegenerate={Boolean(onRegenerate) && !readOnly}
+          pageLinks={pageLinks}
         />
+      )}
+      {!editing && <ActionItemsTable items={item.actionItems} />}
+      {!editing && !regenerating && summaryState.actionItems === 'failed' && (
+        <Box variant="small" color="text-status-warning">
+          The action items could not be listed for this summary. Regenerate tries again.
+        </Box>
       )}
     </Container>
   );
@@ -938,8 +1169,9 @@ const findRow = (container, rowId) =>
 
 /**
  * Search and speaker filter for the transcript, above its lines. The search
- * marks the segments holding every word typed and steps through them; the
- * speaker chips limit the transcript to some speakers.
+ * marks the segments holding every word typed and steps through them; one
+ * multiselect limits the transcript to some speakers, and **Names** opens the
+ * speakers' names for naming them in place.
  */
 const TranscriptToolbar = ({
   query,
@@ -951,97 +1183,131 @@ const TranscriptToolbar = ({
   selectedSpeakers,
   onSpeakersChange,
   hasChat = false,
-  showChat = true,
-  onShowChatChange = () => {},
+  view = TRANSCRIPT_VIEWS.ALL,
+  onViewChange = () => {},
   editableSpeakers = null,
   onEditSpeaker = undefined,
   chipEntries = null,
   onSetSpeakerMode = undefined,
   onRenameVoices = undefined,
+  // The transcript's switches (Auto-scroll, Translate), at the end of the search's row.
+  controls = null,
 }) => {
   let countText = '';
   if (query.trim()) {
     countText = matchCount ? `${activeMatch + 1 > 0 ? activeMatch + 1 : 0} of ${matchCount}` : 'No matches';
   }
-  const toggleSpeaker = (name, pressed) =>
-    onSpeakersChange(pressed ? [...selectedSpeakers, name] : selectedSpeakers.filter((n) => n !== name));
   const canEdit = Boolean(onEditSpeaker && editableSpeakers?.size);
-  // The chips, grouped by platform name; one plain chip per name when the
-  // caller has not grouped them.
+  // The names, grouped by platform name; one plain chip per name when the
+  // caller has not grouped them. Shown on request (Names), for naming the
+  // speakers in place; the filter is the one multiselect on the row under the search.
   const entries = chipEntries ?? speakerNames.map((name) => ({ type: 'name', name, keys: [] }));
   const hasGroups = entries.some((entry) => entry.type === 'group');
+  const [namesOpen, setNamesOpen] = useState(false);
+  // With the chat shown alone, no spoken line is shown, so there is nothing to filter.
+  const filterable = speakerNames.length > 1 && view !== TRANSCRIPT_VIEWS.CHAT;
+  const offersNames = canEdit || hasGroups;
+  const speakerOptions = speakerNames.map((name) => ({ label: name, value: name }));
   return (
-    <div className="transcript-toolbar" data-testid="transcript-toolbar">
-      <div className="transcript-search">
-        <Input
-          type="search"
-          value={query}
-          placeholder="Search the transcript"
-          ariaLabel="Search the transcript"
-          onChange={({ detail }) => onQueryChange(detail.value)}
-          onKeyDown={({ detail }) => {
-            if (detail.key === 'Enter') onStep(detail.shiftKey ? -1 : 1);
-          }}
-        />
-        <Button
-          variant="icon"
-          iconName="angle-up"
-          ariaLabel="Previous match"
-          disabled={!matchCount}
-          onClick={() => onStep(-1)}
-        />
-        <Button
-          variant="icon"
-          iconName="angle-down"
-          ariaLabel="Next match"
-          disabled={!matchCount}
-          onClick={() => onStep(1)}
-        />
-        <span className="transcript-search-count" aria-live="polite" data-testid="transcript-search-count">
-          {countText}
-        </span>
-      </div>
-      {(speakerNames.length > 1 || hasChat || hasGroups || (canEdit && speakerNames.length > 0)) && (
-        <div className="transcript-speaker-filter" role="group" aria-label="Show speakers">
-          {(speakerNames.length > 1 || canEdit || hasGroups) && (
-            <>
-              {speakerNames.length > 1 && (
-                <ToggleButton
-                  pressed={!selectedSpeakers.length}
-                  onChange={() => onSpeakersChange([])}
-                  ariaLabel="All speakers"
-                >
-                  All
-                </ToggleButton>
-              )}
-              <TranscriptSpeakerChips
-                entries={entries}
-                filterable={speakerNames.length > 1}
-                selectedSpeakers={selectedSpeakers}
-                onToggleSpeaker={toggleSpeaker}
-                editableSpeakers={canEdit ? editableSpeakers : null}
-                onEditSpeaker={canEdit ? onEditSpeaker : undefined}
-                onSetMode={onSetSpeakerMode}
-                onRenameVoices={onRenameVoices}
-              />
-            </>
-          )}
-          {/* The meeting chat is shown or hidden on its own, whichever speakers are chosen. */}
-          {hasChat && (
-            <span className="transcript-chat-filter">
-              <ToggleButton
-                iconName="contact"
-                pressed={showChat}
-                onChange={({ detail }) => onShowChatChange(detail.pressed)}
-                ariaLabel="Chat messages"
+    <>
+      <div className="transcript-toolbar" data-testid="transcript-toolbar">
+        <div className="transcript-search">
+          <Input
+            type="search"
+            value={query}
+            placeholder="Search the transcript"
+            ariaLabel="Search the transcript"
+            onChange={({ detail }) => onQueryChange(detail.value)}
+            onKeyDown={({ detail }) => {
+              if (detail.key === 'Enter') onStep(detail.shiftKey ? -1 : 1);
+            }}
+          />
+          <Button
+            variant="icon"
+            iconName="angle-up"
+            ariaLabel="Previous match"
+            disabled={!matchCount}
+            onClick={() => onStep(-1)}
+          />
+          <Button
+            variant="icon"
+            iconName="angle-down"
+            ariaLabel="Next match"
+            disabled={!matchCount}
+            onClick={() => onStep(1)}
+          />
+          <span className="transcript-search-count" aria-live="polite" data-testid="transcript-search-count">
+            {countText}
+          </span>
+        </div>
+        {controls && <div className="transcript-toolbar-controls">{controls}</div>}
+        {(filterable || hasChat || offersNames) && (
+          <div className="transcript-speaker-filter" role="group" aria-label="Show speakers">
+            {filterable && (
+              <div className="transcript-speaker-select">
+                <Multiselect
+                  selectedOptions={speakerOptions.filter((option) => selectedSpeakers.includes(option.value))}
+                  options={speakerOptions}
+                  onChange={({ detail }) => onSpeakersChange(detail.selectedOptions.map((option) => option.value))}
+                  placeholder="All speakers"
+                  ariaLabel="Speakers to show"
+                  inlineTokens
+                  expandToViewport
+                  i18nStrings={{ tokenLimitShowMore: 'Show more', tokenLimitShowFewer: 'Show fewer' }}
+                  data-testid="transcript-speaker-select"
+                />
+              </div>
+            )}
+            {filterable && selectedSpeakers.length > 0 && (
+              <Button variant="inline-link" onClick={() => onSpeakersChange([])} ariaLabel="All speakers">
+                All
+              </Button>
+            )}
+            {offersNames && (
+              <Button
+                iconName="edit"
+                variant="normal"
+                ariaExpanded={namesOpen}
+                ariaLabel="Speaker names"
+                onClick={() => setNamesOpen((open) => !open)}
               >
-                Chat
-              </ToggleButton>
-            </span>
-          )}
+                Names
+              </Button>
+            )}
+            {/* The meeting chat is shown, hidden or shown alone, whichever speakers are chosen. */}
+            {hasChat && (
+              <span className="transcript-chat-filter">
+                <SegmentedControl
+                  label="Transcript lines"
+                  selectedId={view}
+                  onChange={({ detail }) => onViewChange(detail.selectedId)}
+                  options={TRANSCRIPT_VIEW_OPTIONS}
+                />
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+      {offersNames && namesOpen && (
+        <div
+          className="transcript-speaker-names"
+          role="group"
+          aria-label="Speaker names"
+          data-testid="transcript-speaker-names"
+        >
+          <TranscriptSpeakerChips
+            entries={entries}
+            filterable={false}
+            selectedSpeakers={selectedSpeakers}
+            onToggleSpeaker={() => undefined}
+            editableSpeakers={canEdit ? editableSpeakers : null}
+            onEditSpeaker={canEdit ? onEditSpeaker : undefined}
+            onSetMode={onSetSpeakerMode}
+            onRenameVoices={onRenameVoices}
+          />
         </div>
       )}
-    </div>
+    </>
   );
 };
 
@@ -1062,8 +1328,11 @@ const CallInProgressTranscript = ({
   playback = null,
   onSeek = null,
   onSaveSpeakerIdentities = undefined,
+  participantMode = false,
+  controls = null,
 }) => {
   const containerRef = useRef();
+  const transcriptHeight = useFillWindowHeight(containerRef, active);
   // The speaker whose chip opened the speaker modal, or null.
   const [editingSpeaker, setEditingSpeaker] = useState(null);
   const [turnByTurnSegments, setTurnByTurnSegments] = useState([]);
@@ -1071,7 +1340,8 @@ const CallInProgressTranscript = ({
   const [query, setQuery] = useState('');
   const [activeMatch, setActiveMatch] = useState(-1);
   const [selectedSpeakers, setSelectedSpeakers] = useState([]);
-  const [showChat, setShowChat] = useState(true);
+  // Which lines are shown: speech and chat (the default), speech only or chat only.
+  const [transcriptView, setTranscriptView] = useState(TRANSCRIPT_VIEWS.ALL);
   // Until when a scroll event is the page's own scrolling, not the reader's.
   const programmaticUntilRef = useRef(0);
 
@@ -1085,6 +1355,19 @@ const CallInProgressTranscript = ({
   const { callId } = item;
   const transcriptsForThisCallId = callTranscriptPerCallId[callId] || {};
   const transcriptChannels = Object.keys(transcriptsForThisCallId);
+
+  // The chat lines that name an attachment, and the attachments themselves,
+  // shown on their lines (ChatAttachments.jsx).
+  const chatSegments = transcriptsForThisCallId.MEETING_CHAT?.segments;
+  const segmentIdsWithAttachments = useMemo(
+    () =>
+      (chatSegments || [])
+        .filter((s) => typeof s?.transcript === 'string' && s.transcript.includes(ATTACHMENT_NOTE))
+        .map((s) => s.segmentId),
+    [chatSegments],
+  );
+  // Not read on a Participant's page: the chat attachments are the owner's.
+  const chatAttachments = useChatAttachments(participantMode ? null : callId, segmentIdsWithAttachments);
 
   const getSegments = () => {
     const currentTurnByTurnSegments = transcriptChannels
@@ -1200,6 +1483,8 @@ const CallInProgressTranscript = ({
     [selectedSpeakers, speakerNames],
   );
   const hasChat = useMemo(() => turnByTurnSegments.some((s) => isChatChannel(s.channel)), [turnByTurnSegments]);
+  // The view chosen, while there is chat to choose about; every line otherwise.
+  const view = hasChat ? transcriptView : TRANSCRIPT_VIEWS.ALL;
   // The voices each speaker's chip stands for: usually one, and several when
   // voices that were never merged were given the same name. A name given to a
   // single segment stands for no voice, so it is not edited from its chip.
@@ -1259,10 +1544,8 @@ const CallInProgressTranscript = ({
   const editingRows = editingKeys ? roster.filter((row) => editingKeys.has(row.key)) : [];
   const visibleSegments = useMemo(
     () =>
-      turnByTurnSegments.filter((s) =>
-        passesTranscriptFilter(s, { speakers: activeSpeakers, showChat }, isSpeechSegment),
-      ),
-    [turnByTurnSegments, activeSpeakers, showChat],
+      turnByTurnSegments.filter((s) => passesTranscriptFilter(s, { speakers: activeSpeakers, view }, isSpeechSegment)),
+    [turnByTurnSegments, activeSpeakers, view],
   );
   // Translated a bounded number of lines at a time, newest first while the
   // meeting runs and the lines on screen first after it (see
@@ -1423,6 +1706,8 @@ const CallInProgressTranscript = ({
     agentTranscript,
     translateOn,
     scrollTranscriptToBottom,
+    // A box made shorter or taller keeps the newest line at its foot.
+    transcriptHeight,
   ]);
 
   // An explicit move of the recording (a click on a line, a chapter, the seek
@@ -1468,7 +1753,7 @@ const CallInProgressTranscript = ({
   if (userHasScrolled && followPlayback) pausedNotice = 'Following the recording is paused';
 
   return (
-    <>
+    <ChatAttachmentsContext.Provider value={chatAttachments}>
       <TranscriptToolbar
         query={query}
         onQueryChange={setQuery}
@@ -1479,13 +1764,14 @@ const CallInProgressTranscript = ({
         selectedSpeakers={activeSpeakers}
         onSpeakersChange={setSelectedSpeakers}
         hasChat={hasChat}
-        showChat={showChat}
-        onShowChatChange={setShowChat}
+        view={view}
+        onViewChange={setTranscriptView}
         editableSpeakers={editableSpeakers}
         onEditSpeaker={editableSpeakers ? setEditingSpeaker : undefined}
         chipEntries={chipEntries}
         onSetSpeakerMode={canWriteSpeakers ? setSpeakerMode : undefined}
         onRenameVoices={canWriteSpeakers ? renameVoices : undefined}
+        controls={controls}
       />
       {editingRows.length > 0 && (
         <SpeakerAssignmentModal
@@ -1526,8 +1812,8 @@ const CallInProgressTranscript = ({
           data-testid="transcript-scroll"
           style={{
             overflowY: 'auto',
-            height: TRANSCRIPT_HEIGHT,
-            maxHeight: TRANSCRIPT_HEIGHT,
+            height: transcriptHeight ? `${transcriptHeight}px` : TRANSCRIPT_HEIGHT,
+            maxHeight: transcriptHeight ? `${transcriptHeight}px` : TRANSCRIPT_HEIGHT,
             paddingLeft: '10px',
             paddingTop: '5px',
             paddingRight: '10px',
@@ -1535,7 +1821,7 @@ const CallInProgressTranscript = ({
         >
           {visibleSegments.length === 0 && turnByTurnSegments.length > 0 && (
             <Box color="text-body-secondary" padding="s">
-              {!showChat && !activeSpeakers.length
+              {view === TRANSCRIPT_VIEWS.SPEECH && !activeSpeakers.length
                 ? 'No lines to show with the chat hidden.'
                 : 'No lines from the speakers chosen.'}
             </Box>
@@ -1566,7 +1852,7 @@ const CallInProgressTranscript = ({
           </ColumnLayout>
         </div>
       </div>
-    </>
+    </ChatAttachmentsContext.Provider>
   );
 };
 
@@ -1587,6 +1873,7 @@ const CallTranscriptContainer = ({
   playback = null,
   onSeek = null,
   onSaveSpeakerIdentities = undefined,
+  participantMode = false,
 }) => {
   // Auto-scroll follows the newest line while the meeting runs, and the line
   // being heard once it has ended and there is a recording to play; it is on
@@ -1615,47 +1902,19 @@ const CallTranscriptContainer = ({
   return (
     <div className="transcript-column">
       {player}
-      <Container
-        fitHeight="true"
-        disableContentPaddings
-        header={
-          <Header
-            variant="h4"
-            info={<InfoLink onFollow={() => setToolsOpen(true)} />}
-            actions={
-              // The transcript's downloads are in the page header's Download menu.
-              <SpaceBetween direction="horizontal" size="m" alignItems="center">
-                <Toggle
-                  onChange={({ detail }) => setAutoScroll(detail.checked)}
-                  checked={autoScroll}
-                  disabled={autoScrollDisabled}
-                >
-                  Auto-scroll
-                </Toggle>
-                <Toggle onChange={({ detail }) => setTranslateOn(detail.checked)} checked={translateOn}>
-                  Translate
-                </Toggle>
-                {translateOn && (
-                  <Select
-                    selectedOption={selectedLanguage}
-                    onChange={handleLanguageSelect}
-                    options={LANGUAGE_OPTIONS}
-                    placeholder="Choose a language"
-                    filteringType="auto"
-                    ariaLabel="Translation language"
-                    expandToViewport
-                  />
-                )}
-              </SpaceBetween>
-            }
-          >
-            Transcript
-          </Header>
-        }
-      >
+      {/* No heading of its own: the tab names it, and its switches are in the
+          toolbar's first row, which leaves the lines more of the window. */}
+      <Container fitHeight="true" disableContentPaddings>
+        <h2 className="meeting-assistant-visually-hidden">Transcript</h2>
         <TranscriptDeletionNotice
           deletedAt={item.transcriptDeletedAt}
           scheduledFor={item.transcriptDeletionScheduledFor}
+        />
+        <RecordingDeletionNotice
+          deletedAt={item.recordingsDeletedAt}
+          scheduledFor={item.recordingDeletionScheduledFor}
+          filesDeleted={item.recordingFilesDeleted ?? null}
+          hasRecordings={hasRecordings(item)}
         />
         <CallInProgressTranscript
           item={item}
@@ -1674,6 +1933,37 @@ const CallTranscriptContainer = ({
           playback={playback}
           onSeek={onSeek}
           onSaveSpeakerIdentities={onSaveSpeakerIdentities}
+          participantMode={participantMode}
+          controls={
+            // The transcript's downloads are in the page header's Download menu.
+            <SpaceBetween direction="horizontal" size="m" alignItems="center">
+              <Toggle
+                onChange={({ detail }) => setAutoScroll(detail.checked)}
+                checked={autoScroll}
+                disabled={autoScrollDisabled}
+              >
+                Auto-scroll
+              </Toggle>
+              {/* Translation calls Amazon Translate with the viewer's own
+                  identity pool credentials, for a Participant too: their
+                  role allows translation and nothing else. */}
+              <Toggle onChange={({ detail }) => setTranslateOn(detail.checked)} checked={translateOn}>
+                Translate
+              </Toggle>
+              {translateOn && (
+                <Select
+                  selectedOption={selectedLanguage}
+                  onChange={handleLanguageSelect}
+                  options={LANGUAGE_OPTIONS}
+                  placeholder="Choose a language"
+                  filteringType="auto"
+                  ariaLabel="Translation language"
+                  expandToViewport
+                />
+              )}
+              <InfoLink onFollow={() => setToolsOpen(true)} />
+            </SpaceBetween>
+          }
         />
       </Container>
     </div>
@@ -1782,15 +2072,43 @@ export const CallPanel = ({
   tabInUrl = false,
   assistantDefaultOpen = undefined,
   onRefreshMeeting = undefined,
+  // Where the page has no Notifications drawer (an embedded meeting page), the
+  // meeting's notifications are shown above the tabs instead.
+  notificationsInline = false,
+  // A Participant's read-only page of a meeting shared with them
+  // (participant-meetings/ParticipantMeetingPage.jsx). The page is this one,
+  // with the meeting, its transcript and its recordings read by the
+  // Participant operations and passed in, and with nothing that reads or
+  // changes the owner's material: no other query or subscription is made, and
+  // the owner's panels and controls are not rendered. See
+  // docs/user-based-access-control.md#participant.
+  participantMode = false,
+  // With participantMode: { consent, participantNames, signRecording } --
+  // the consent record as the Participant view returns it, the names on the
+  // meeting's participant list, and the function that gives the player a
+  // playable link for a recording (the server signs them).
+  participantMeeting = null,
 }) => {
   const { currentCredentials, user } = useAppContext();
   const { isAdmin: isAdminUser } = useUserGroups();
+  // The meeting as the owner's queries and subscriptions name it; null on a
+  // Participant's page, which turns each of them off.
+  const ownerCallId = participantMode ? null : item.callId;
+  // Playable links to the meeting's recordings, which the server signs after
+  // checking that the reader can open the meeting: the Participant view's
+  // reader on a Participant's page, getMeetingRecordingLinks otherwise. One
+  // reader for the player, the Details tab's file links and the Download menu.
+  const ownerRecordings = useMemo(() => (ownerCallId ? meetingRecordingLinks(ownerCallId) : null), [ownerCallId]);
+  const signRecording = participantMeeting?.signRecording || ownerRecordings?.sign;
 
-  const { settings } = useSettingsContext();
+  // Neither context is provided on a Participant's page.
+  const { settings } = useSettingsContext() || {};
   const [collapseSentiment, setCollapseSentiment] = useState(false);
 
   const enableSentimentAnalysis = settings?.IsSentimentAnalysisEnabled === 'true';
 
+  // None of the writers is offered on a Participant's page.
+  const callsContext = useCallsContext();
   const {
     sendUpdateSpeakerIdentities,
     sendResolveSpeakerNames,
@@ -1798,7 +2116,9 @@ export const CallPanel = ({
     sendRegenerateCallSummary,
     sendUpdateCallAgenda,
     sendDeriveCallAgenda,
-  } = useCallsContext();
+    sendUpdateMeetingPreparation,
+    sendRequestMeetingDigest,
+  } = (participantMode ? null : callsContext) || {};
   // Memoised on the raw string: created in the component body it would be a new
   // object identity every render, and it is a dependency of the effect that
   // rebuilds the entire transcript element list.
@@ -1820,8 +2140,12 @@ export const CallPanel = ({
     });
 
   const regenerateCallSummaryForItem = useCallback(
-    () => sendRegenerateCallSummary(item.callId),
+    (summaryProfile) => sendRegenerateCallSummary(item.callId, summaryProfile),
     [item.callId, sendRegenerateCallSummary],
+  );
+  // The summary profiles the meeting's summary panel offers.
+  const summaryProfiles = useSummaryProfiles(
+    !participantMode && Boolean(sendRegenerateCallSummary || sendUpdateMeetingPreparation),
   );
 
   // Presentation only -- it greys out controls the write would reject anyway.
@@ -1830,12 +2154,19 @@ export const CallPanel = ({
   // transcript's inline rename, the summary controls and the Agenda panel so
   // all four agree.
   const speakerNamesReadOnly =
-    !isAdminUser && item.owner !== user?.username && !isSharedWith(item.sharedWith, user?.username);
+    participantMode ||
+    (!isAdminUser && item.owner !== user?.username && !isSharedWith(item.sharedWith, user?.username));
 
   // The consent record, for the Consent panel and the summary downloads. Read
   // with its own query, which signs the evidence links, and kept current by
   // its own subscription.
-  const meetingConsent = useMeetingConsent(item.callId);
+  // On a Participant's page, the record the Participant view returned.
+  const ownerConsent = useMeetingConsent(ownerCallId);
+  const participantConsent = participantMeeting?.consent;
+  const meetingConsent = useMemo(
+    () => (participantMode ? participantConsentState(participantConsent) : ownerConsent),
+    [participantMode, participantConsent, ownerConsent],
+  );
 
   /**
    * Apply a rename made from a transcript segment.
@@ -1905,17 +2236,44 @@ export const CallPanel = ({
   );
 
   const isLive = item.recordingStatusLabel === IN_PROGRESS_STATUS;
+  // Which of the agenda and the checklist are open in full on the Transcript
+  // tab while a meeting is live (LivePreparationStrip); folded until opened.
+  const [preparationOpen, setPreparationOpen] = useRememberedChoice(LIVE_PREPARATION_OPEN_KEY, user?.username, {});
+  // Opening a part, or folding its section, replaces the control that had the
+  // focus, so the focus follows: to the section's header, or back to the part.
+  const [preparationFocus, setPreparationFocus] = useState(null);
+  const setPreparationPart = useCallback(
+    (part, open) => {
+      setPreparationOpen((previous) => ({ ...(previous || {}), [part]: open }));
+      setPreparationFocus({ part, open, at: Date.now() });
+    },
+    [setPreparationOpen],
+  );
+  useEffect(() => {
+    if (!preparationFocus) return;
+    const { part, open } = preparationFocus;
+    const target = open
+      ? document.querySelector(`[data-testid="${part}-collapsible"] [aria-expanded]`)
+      : document.querySelector(`[data-testid="live-preparation-strip"] [data-part="${part}"]`);
+    target?.focus();
+  }, [preparationFocus]);
 
-  // The meeting assistant, in a panel beside the tabs on every tab
-  // (MeetingAssistantPanel). Whether it is open is remembered per user, and a
-  // live meeting opens with it open the first time (use-assistant-panel.js).
+  // The Live panel, beside the tabs on every tab (MeetingAssistantPanel with
+  // the live-panel/ parts): for the people running the meeting (its owner,
+  // the users it is shared with and Admins), the meeting's status line and
+  // guidance feed above the assistant chat; on a Participant's page, the chat
+  // alone, as before. Whether it is open is remembered per user, and a live
+  // meeting opens with it open the first time (use-assistant-panel.js). See
+  // docs/web-ui-guide.md#the-live-panel.
   // Read here rather than once at load, so a test can set the flag.
   const assistantEnabled = import.meta.env.VITE_ENABLE_AGENT_ASSIST === 'true';
+  const livePanelEnabled = !participantMode;
+  const panelEnabled = assistantEnabled || livePanelEnabled;
   // Whether the panel lies over the tabs (a narrow page) rather than beside
   // them; null until the page has been measured (see the layout effect below).
   const [assistantOverlays, setAssistantOverlays] = useState(null);
   const assistant = useAssistantPanel({
-    enabled: assistantEnabled,
+    enabled: panelEnabled,
     callId: item.callId,
     isLive,
     username: user?.username,
@@ -1923,18 +2281,30 @@ export const CallPanel = ({
     besideTabs: assistantOverlays === null ? null : !assistantOverlays,
   });
   const setAssistantOpen = assistant.setOpen;
+  const livePanelLayout = useLivePanelLayout({ username: user?.username });
+  // Whether a question has been asked in this meeting's chat on this page: the
+  // guidance has most of the panel until then.
+  const [chatUsed, setChatUsed] = useState(false);
+  useEffect(() => setChatUsed(false), [item.callId]);
+  const onQuestion = useCallback(() => setChatUsed(true), []);
   // A new value each time the viewer opens the panel: the focus goes into the composer.
   const [assistantFocusRequest, setAssistantFocusRequest] = useState(0);
-  // An answer finished while the panel was closed; shown on the header button.
+  // An answer finished, or guidance arrived, while the panel was closed; shown
+  // on the header button.
   const [assistantUnread, setAssistantUnread] = useState(false);
+  const [guidanceUnread, setGuidanceUnread] = useState(false);
   const assistantOpenRef = useRef(assistant.open);
   assistantOpenRef.current = assistant.open;
   const assistantButtonRef = useRef(null);
   useEffect(() => {
-    if (assistant.open) setAssistantUnread(false);
+    if (assistant.open) {
+      setAssistantUnread(false);
+      setGuidanceUnread(false);
+    }
   }, [assistant.open]);
   useEffect(() => {
     setAssistantUnread(false);
+    setGuidanceUnread(false);
   }, [item.callId]);
   const toggleAssistant = useCallback(
     (open) => {
@@ -1943,6 +2313,18 @@ export const CallPanel = ({
     },
     [setAssistantOpen],
   );
+  // "/" when not typing puts the focus in the assistant's question box, opening
+  // the panel if it is closed (assistant-shortcut.js); only where there is a chat.
+  useEffect(() => {
+    if (!panelEnabled || !assistantEnabled) return undefined;
+    const onKeyDown = (event) => {
+      if (!isAssistantShortcut(event)) return;
+      event.preventDefault();
+      toggleAssistant(true);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [panelEnabled, assistantEnabled, toggleAssistant]);
   const closeAssistant = useCallback(
     ({ returnFocus = false } = {}) => {
       setAssistantOpen(false);
@@ -1954,10 +2336,45 @@ export const CallPanel = ({
     if (!assistantOpenRef.current) setAssistantUnread(true);
   }, []);
 
+  // The meeting's notifications: guidance for the Live panel, the rest for the
+  // Notifications drawer or, on a page without it, the section above the tabs
+  // (notification-views.js). The meetings layout reads them for its drawer
+  // and shares that copy; a page outside it (an embed, the meeting list's
+  // preview) reads them here. None on a Participant's page.
+  const notificationsContext = useMeetingNotificationsContext();
+  const layoutNotifications =
+    notificationsContext && ownerCallId && notificationsContext.callId === ownerCallId
+      ? notificationsContext.notifications
+      : null;
+  const ownNotifications = useMeetingNotifications(livePanelEnabled && !layoutNotifications ? ownerCallId : null);
+  const meetingNotifications = layoutNotifications || ownNotifications;
+  const liveNotifications = livePanelView(meetingNotifications);
+  const otherNotifications = drawerView(meetingNotifications);
+  // The requests to be added to the participant list, which the Participants
+  // section shows its owner and Admins (participant-list-requests.js).
+  const listRequests = useMemo(
+    () => participantListRequests(meetingNotifications?.items),
+    [meetingNotifications?.items],
+  );
+  const seenGuidanceArrivals = useRef(0);
+  useEffect(() => {
+    seenGuidanceArrivals.current = 0;
+  }, [item.callId]);
+  useEffect(() => {
+    if (liveNotifications.liveArrivals > seenGuidanceArrivals.current && !assistantOpenRef.current) {
+      setGuidanceUnread(true);
+    }
+    seenGuidanceArrivals.current = liveNotifications.liveArrivals;
+  }, [liveNotifications.liveArrivals]);
+
   // Answers the meeting assistant chat frame, and its requests for frames of
   // the shared screen; the embeddable chat panel uses the same two hooks.
-  useStrandsChatBridge(item.callId, { onAnswerComplete });
-  useChatKeyframeLinks(item.callId);
+  // The meeting playbook's quick actions, first in the chat's row of buttons at
+  // the composer, for the people running the meeting (docs/meeting-playbooks.md).
+  const playbook = participantMode ? null : meetingPlaybook(item);
+  const playbookQuickActions = useMemo(() => quickActions(playbook), [playbook]);
+  useStrandsChatBridge(item.callId, { onAnswerComplete, onQuestion });
+  useChatKeyframeLinks(item.callId, participantMode ? NO_KEYFRAMES : undefined);
 
   // Whether the Virtual Participant's live view is shown, at the top of the
   // Transcript tab. Opened and closed from the assistant's settings menu and
@@ -1971,7 +2388,109 @@ export const CallPanel = ({
     setKeyframes({ count: 0, more: false, loaded: false });
   }, [item.callId]);
   const hasKeyframes = keyframes.count > 0;
-  const [activeTab, setActiveTab] = useMeetingTab({ inUrl: tabInUrl, isLive, hasKeyframes });
+  // The meeting's whiteboards, kept current by their own subscription; held
+  // here so the Live panel's status line can count them and change their
+  // switch. See docs/meeting-whiteboards.md.
+  const whiteboards = useMeetingWhiteboards(ownerCallId);
+  // No Live tab on a Participant's page: a link to it opens the default tab.
+  const [activeTab, setActiveTab] = useMeetingTab({
+    inUrl: tabInUrl,
+    isLive,
+    callId: item.callId,
+    // The meeting's own page, and a Participant's page of it.
+    summaryWhenEnded: tabInUrl || participantMode,
+    hasKeyframes,
+    hasLive: !participantMode,
+  });
+  // The whiteboards' assistant switch, one for the Live tab and the status
+  // line: a change made on the page is shown from the moment it is stored, and
+  // the meeting's own value is followed again once it moves.
+  const [boardsChosen, setBoardsChosen] = useState(undefined);
+  const [boardsSwitchError, setBoardsSwitchError] = useState(null);
+  useEffect(() => {
+    setBoardsChosen(undefined);
+    setBoardsSwitchError(null);
+  }, [item.whiteboardsEnabled, item.callId]);
+  const boardsAssistantOn = Boolean(
+    boardsChosen ??
+      (typeof item.whiteboardsEnabled === 'boolean' ? item.whiteboardsEnabled : whiteboards.whiteboardsEnabled),
+  );
+  const setBoardsAssistant = whiteboards.setAssistantEnabled;
+  const toggleBoardsAssistant = useCallback(
+    async (checked) => {
+      const message = await setBoardsAssistant(checked);
+      if (!message) setBoardsChosen(checked);
+      setBoardsSwitchError(message || null);
+      return message;
+    },
+    [setBoardsAssistant],
+  );
+
+  // The links between the assistant, the guidance cards and the whiteboards
+  // (common/meeting-actions.js): ask the assistant about something on the
+  // page, add something to a whiteboard, show a whiteboard. Each is the
+  // signed-in user's own request, so the server's rules apply to it.
+  const canChangeWhiteboards = !participantMode && !speakerNamesReadOnly && whiteboards.writable;
+  const [assistantContext, setAssistantContext] = useState(null);
+  const [pinRequest, setPinRequest] = useState(null);
+  // The whiteboard the viewer last looked at or added to in this meeting: the
+  // one Add to whiteboard offers first.
+  const [lastWhiteboardId, setLastWhiteboardId] = useState(null);
+  const [whiteboardSelect, setWhiteboardSelect] = useState(null);
+  const [whiteboardNotice, setWhiteboardNotice] = useState(null);
+  useEffect(() => {
+    setAssistantContext(null);
+    setPinRequest(null);
+    setLastWhiteboardId(null);
+    setWhiteboardSelect(null);
+    setWhiteboardNotice(null);
+  }, [item.callId]);
+  const askAssistant = useCallback(
+    ({ label, text, question }) => {
+      if (!text) return;
+      toggleAssistant(true);
+      setAssistantContext({ label, text, question });
+    },
+    [toggleAssistant],
+  );
+  const openWhiteboard = useCallback(
+    ({ whiteboardId, panelId }) => {
+      setActiveTab(TAB_LIVE);
+      // A new object each time (`at`), so asking for the same whiteboard again shows it again.
+      setWhiteboardSelect({ whiteboardId, panelId, at: Date.now() });
+      // On a narrow page the assistant lies over the tabs.
+      if (assistantOverlays) setAssistantOpen(false);
+    },
+    [setActiveTab, assistantOverlays, setAssistantOpen],
+  );
+  useMeetingActions(ownerCallId, {
+    [ASK_ASSISTANT]: assistantEnabled ? askAssistant : null,
+    [ADD_TO_WHITEBOARD]: canChangeWhiteboards
+      ? ({ title, text, panelTitle }) =>
+          setPinRequest({
+            text: title && text !== title ? `**${title}**\n\n${text}` : text,
+            title: panelTitle || title,
+            heading: 'Add to whiteboard',
+          })
+      : null,
+    [OPEN_WHITEBOARD]: participantMode ? null : openWhiteboard,
+  });
+  const onPinAnswer = useCallback(
+    ({ text }) => setPinRequest({ text, title: PINNED_ANSWERS, heading: 'Pin the answer to a whiteboard' }),
+    [],
+  );
+  const onAskAboutPanel = useCallback(
+    (board, panel) =>
+      requestMeetingAction(ownerCallId, ASK_ASSISTANT, {
+        label: `Whiteboard panel "${panel.Title}" (${board.Title})`,
+        text: (panel.Content || '').trim() || '(This panel is empty.)',
+        question:
+          panel.Kind === 'mermaid'
+            ? 'Explain this diagram, and tell me what the meeting said that it is missing.'
+            : 'Summarize this panel, and tell me what the meeting said that it is missing.',
+      }),
+    [ownerCallId],
+  );
   // Opening the live view also opens the tab it is on, wherever it was asked for.
   const setVncPreview = useCallback(
     (show) => {
@@ -1999,21 +2518,49 @@ export const CallPanel = ({
   const [clockAnchors, setClockAnchors] = useState([]);
   // The viewer's own choice of recording; null until they make one.
   const [chosenMedia, setChosenMedia] = useState(null);
+  // A continued meeting is recorded in one file per capture session, each at
+  // its session's place on the transcript's timeline (playbackSessions). The
+  // player plays one session's recording at a time: the first, until the
+  // viewer chooses another or plays on, or a seek lands in another session.
+  // A meeting never continued is one session at 0.
+  const [chosenSession, setChosenSession] = useState(null);
   useEffect(() => {
     setClockAnchors([]);
     setChosenMedia(null);
+    setChosenSession(null);
   }, [item.callId]);
+  const sessions = useMemo(
+    () => playbackSessions(item),
+    [
+      item.recordingUrl,
+      item.videoRecordingUrl,
+      item.recordingUrls,
+      item.recordingUrlSessions,
+      item.videoRecordingUrls,
+      item.videoRecordingUrlSessions,
+      item.sessions,
+      item.sessionNumber,
+      item.sessionOffsetSeconds,
+      item.sessionStartedNumber,
+    ],
+  );
+  const session = sessions.find((s) => s.number === chosenSession) || sessions[0];
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const anchorsOfSession = useMemo(() => sessionAnchors(session, clockAnchors), [session, clockAnchors]);
   // Without a choice, a Virtual Participant's video with no key frames to
   // line it up gives way to the audio recording (defaultMediaPreference).
   const mediaDefault = defaultMediaPreference({
-    hasBoth: Boolean(item.recordingUrl && item.videoRecordingUrl),
+    hasBoth: Boolean(session?.recordingUrl && session?.videoRecordingUrl),
     isVirtualParticipant: Boolean(meetingVp),
     framesLoaded: keyframes.loaded,
-    hasAnchors: clockAnchors.length > 0,
+    hasAnchors: anchorsOfSession.length > 0,
   });
   const media = chooseMeetingMedia({
-    recordingUrl: item.recordingUrl,
-    videoRecordingUrl: item.videoRecordingUrl,
+    recordingUrl: session?.recordingUrl,
+    videoRecordingUrl: session?.videoRecordingUrl,
     isLive,
     prefer: chosenMedia || mediaDefault.prefer,
   });
@@ -2026,18 +2573,30 @@ export const CallPanel = ({
   const onClockAnchors = useCallback((anchors) => {
     setClockAnchors((previous) => (sameAnchors(previous, anchors) ? previous : anchors));
   }, []);
-  const clock = useMemo(() => clockFor(mediaKind, clockAnchors), [mediaKind, clockAnchors]);
+  const clock = useMemo(() => sessionClock(mediaKind, session, clockAnchors), [mediaKind, session, clockAnchors]);
   const clockRef = useRef(clock);
   clockRef.current = clock;
+  // Set by a request that changes the recording, and carried out once the new
+  // one is shown (see the effect on media?.url below).
+  const pendingSwitchRef = useRef(null);
 
   /**
    * Move the player to a time on the transcript's clock (or to a key frame's
-   * own place in the video recording), and play from there when `play`.
+   * own place in the video recording), and play from there when `play`. A
+   * time in another capture session's part of the transcript switches to that
+   * session's recording first.
    */
   const seekPlayer = useCallback(
     ({ transcriptSeconds = null, frame = null, play = false }) => {
       const player = playerRef.current;
       if (!player || !mediaKind) return;
+      const at = frame ? Number(frame.Timestamp) : transcriptSeconds;
+      const target = sessionAtTranscript(sessionsRef.current, at);
+      if (target && sessionRef.current && target.number !== sessionRef.current.number) {
+        pendingSwitchRef.current = { seconds: at, frame, playing: play };
+        setChosenSession(target.number);
+        return;
+      }
       const seconds = frame
         ? recordingSecondsForFrame(frame, { kind: mediaKind, clock: clockRef.current })
         : toRecordingSeconds(clockRef.current, transcriptSeconds);
@@ -2145,26 +2704,30 @@ export const CallPanel = ({
     [seekPlayer],
   );
   // The Details tab's "Play" on a recording: the Transcript tab, playing that
-  // recording from where the player is.
-  // A change of recording -- chosen, or the default settling -- keeps the
-  // place. Read here, while rendering: the player resets the position when
-  // its recording changes, and its effects run before this component's.
-  const pendingSwitchRef = useRef(null);
+  // recording from where the player is. `sessionNumber` names one capture
+  // session's recording, of a meeting with more than one, which is played
+  // from the session's start.
   const playOnTranscriptTab = useCallback(
-    (kind) => {
+    (kind, sessionNumber = null) => {
       setActiveTab(TAB_TRANSCRIPT);
+      const target = sessionsRef.current.find((s) => s.number === sessionNumber);
       const state = playback.get();
-      const seconds = state.engaged ? state.seconds : 0;
-      if (kind && kind !== mediaKind) {
-        // Played once the other recording has loaded, from the same place.
+      const where = state.engaged ? state.seconds : 0;
+      const seconds = target ? target.offset : where;
+      if ((target && target.number !== sessionRef.current?.number) || (kind && kind !== mediaKind)) {
+        // Played once the other recording has loaded.
         pendingSwitchRef.current = { seconds, playing: true };
-        setChosenMedia(kind);
+        if (target) setChosenSession(target.number);
+        if (kind) setChosenMedia(kind);
         return;
       }
       playerRef.current?.seek(toRecordingSeconds(clockRef.current, seconds), { play: true });
     },
     [setActiveTab, playback, mediaKind],
   );
+  // A change of recording -- chosen, or the default settling -- keeps the
+  // place. Read here, while rendering: the player resets the position when
+  // its recording changes, and its effects run before this component's.
   const shownMediaRef = useRef({ callId: item.callId, url: media?.url });
   if (shownMediaRef.current.url !== media?.url) {
     const { seconds, playing, engaged } = playback.get();
@@ -2179,8 +2742,47 @@ export const CallPanel = ({
   useEffect(() => {
     const pending = pendingSwitchRef.current;
     pendingSwitchRef.current = null;
-    if (pending) seekPlayer({ transcriptSeconds: pending.seconds, play: pending.playing });
+    if (pending) seekPlayer({ transcriptSeconds: pending.seconds, frame: pending.frame, play: pending.playing });
   }, [media?.url]);
+
+  // The session selector: that session's recording, from its start, playing
+  // if the player was.
+  const selectSession = useCallback(
+    (id) => {
+      const target = sessionsRef.current.find((s) => String(s.number) === id);
+      if (!target || target.number === sessionRef.current?.number) return;
+      pendingSwitchRef.current = { seconds: target.offset, playing: playback.get().playing };
+      setChosenSession(target.number);
+    },
+    [playback],
+  );
+  // A session's recording played to its end: on to the next session's.
+  const playNextSession = useCallback(() => {
+    const next = nextSession(sessionsRef.current, sessionRef.current);
+    if (!next) return;
+    pendingSwitchRef.current = { seconds: next.offset, playing: true };
+    setChosenSession(next.number);
+  }, []);
+  const attributeSessions = useMemo(
+    () =>
+      sessions.length > 1
+        ? sessions.map((s, i) => ({ ...s, label: sessionLabel(sessions, s), name: `session ${i + 1}` }))
+        : [],
+    [sessions],
+  );
+  const sessionOptions = useMemo(
+    () => sessions.map((s) => ({ id: String(s.number), label: sessionLabel(sessions, s) })),
+    [sessions],
+  );
+  // The seek bar marks what falls within the recording being played.
+  const sessionChapters = useMemo(
+    () => withinSession(chapters, session, (chapter) => chapter.seconds),
+    [chapters, session],
+  );
+  const sessionScreenShares = useMemo(
+    () => withinSession(screenShares, session, (share) => share.Timestamp),
+    [screenShares, session],
+  );
 
   // Nothing plays out of sight: leaving the Transcript tab pauses the player.
   useEffect(() => {
@@ -2212,7 +2814,7 @@ export const CallPanel = ({
   // Fetch Virtual Participant data for this call
   useEffect(() => {
     const fetchVPData = async () => {
-      if (!item.callId) return;
+      if (!ownerCallId) return;
 
       try {
         setLoadingVP(true);
@@ -2231,7 +2833,7 @@ export const CallPanel = ({
     };
 
     fetchVPData();
-  }, [item.callId]);
+  }, [ownerCallId]);
 
   // Subscribe to VP updates
   useEffect(() => {
@@ -2256,7 +2858,7 @@ export const CallPanel = ({
 
   // Subscribe to VNC preview control from agent
   useEffect(() => {
-    if (!item.callId) return undefined;
+    if (!ownerCallId) return undefined;
 
     const subscription = client
       .graphql({
@@ -2270,7 +2872,7 @@ export const CallPanel = ({
           }
         }
       `,
-        variables: { callId: item.callId },
+        variables: { callId: ownerCallId },
       })
       .subscribe({
         next: (message) => {
@@ -2291,7 +2893,7 @@ export const CallPanel = ({
     return () => {
       subscription.unsubscribe();
     };
-  }, [item.callId]);
+  }, [ownerCallId]);
 
   // The header's figures. The length is read from the transcript as well as
   // from the stored value (see meetingDurationMillis), and the downloads carry
@@ -2333,7 +2935,9 @@ export const CallPanel = ({
   // The consent record is shown on the Details tab when consent was enforced
   // for the meeting (or could not be read); the header's indicator and the
   // paused-transcription alert open it, or the consent setting when it was off.
-  const showConsentRecordPanel = Boolean(meetingConsent.error) || consentEnforced(meetingConsent.consent?.Mode);
+  const showConsentRecordPanel = participantMode
+    ? Boolean(meetingConsent.consent)
+    : Boolean(meetingConsent.error) || consentEnforced(meetingConsent.consent?.Mode);
   const [consentScrollRequest, setConsentScrollRequest] = useState(null);
   const showConsent = useCallback(() => {
     setActiveTab(TAB_DETAILS);
@@ -2348,9 +2952,71 @@ export const CallPanel = ({
     setConsentScrollRequest(null);
   }, [consentScrollRequest, activeTab, showConsentRecordPanel]);
   const cost = useCallCost(
-    item.callId,
+    ownerCallId,
     `${item.recordingStatusLabel || ''}|${(item.callSummaryText || '').length}|${item.callSummaryState || ''}`,
   );
+  // Live guidance's status for the Live panel's feed and the Live tab: the
+  // checks it runs and when it last read the meeting (docs/live-guidance.md).
+  const guidanceStatus = useGuidanceStatus(ownerCallId, {
+    active: isLive && item.guidanceEnabled === true,
+    refreshKey: `${item.guidanceEnabled === true}|${playbook?.SkillId || ''}`,
+  });
+  // While the meeting is in progress the estimate grows with each run of live
+  // guidance and the whiteboards' assistant: read again every two minutes
+  // while the Live panel shows it.
+  const refreshCost = cost.refresh;
+  useEffect(() => {
+    if (!isLive || !ownerCallId || !assistant.open) return undefined;
+    const timer = setInterval(refreshCost, COST_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [isLive, ownerCallId, assistant.open, refreshCost]);
+
+  // Which part of the status line has its control open in place.
+  const [statusOpen, setStatusOpen] = useState(null);
+  useEffect(() => setStatusOpen(null), [item.callId]);
+  // What a playbook chosen from the status line did, said under the line for a
+  // few seconds (STATUS_NOTICE_MS) rather than over the guidance, and the
+  // focus put back on the line's playbook part.
+  const [statusNoticeAt, setStatusNoticeAt] = useState(null);
+  const [statusFocus, setStatusFocus] = useState(null);
+  useEffect(() => setStatusNoticeAt(null), [item.callId]);
+
+  // A control the Live panel's status line or feed points to: its tab is
+  // shown and the control is scrolled into view and marked for a moment.
+  const [controlRequest, setControlRequest] = useState(null);
+  const showControl = useCallback(
+    (tab, elementId) => {
+      setActiveTab(tab);
+      setControlRequest({ elementId, tab, at: Date.now() });
+      // On a narrow page the panel lies over the tabs.
+      if (assistantOverlays) setAssistantOpen(false, { remember: false });
+    },
+    [setActiveTab, assistantOverlays, setAssistantOpen],
+  );
+  useEffect(() => {
+    if (!controlRequest || activeTab !== controlRequest.tab) return undefined;
+    const target = document.getElementById(controlRequest.elementId);
+    setControlRequest(null);
+    if (!target) return undefined;
+    target.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    target.classList.add('live-control-highlight');
+    const timer = setTimeout(() => target.classList.remove('live-control-highlight'), 2000);
+    return () => clearTimeout(timer);
+  }, [controlRequest, activeTab]);
+
+  // What the Live panel's status line says.
+  const updatingBoards =
+    isLive && boardsAssistantOn ? whiteboards.items.filter((board) => board.AssistantUpdates !== false).length : 0;
+  // A moment after the assistant changed a whiteboard while the page was open,
+  // the Live tab's live mark pulses.
+  const latestAssistantUpdate = whiteboards.items
+    .filter((board) => board.UpdatedBy === ASSISTANT_UPDATED_BY)
+    .reduce((latest, board) => (board.UpdatedAt > latest ? board.UpdatedAt : latest), '');
+  const boardsJustUpdated = useJustChanged(latestAssistantUpdate, item.callId);
+  // The part of the status line that has no control of its own leads to it.
+  const onStatusSelect = (part) => {
+    if (part === 'cost') showControl(TAB_DETAILS, COST_PANEL_ID);
+  };
 
   // The summary's sections that the Summary tab shows in their own place: the
   // chapters as the clickable list, and the agenda coverage under the agenda.
@@ -2377,20 +3043,222 @@ export const CallPanel = ({
   // eslint-disable-next-line react/jsx-props-no-spreading
   const agendaPanel = <AgendaPanel {...agendaProps} />;
 
-  // The agenda again at the top of the Transcript tab, where a live meeting is
-  // followed: a section that opens and closes, open while the meeting is live
-  // and closed after it. A meeting without an agenda shows the one line with
-  // Add agenda while it is live and the viewer can change it, and nothing
-  // otherwise (the Summary tab keeps that line).
+  // The agenda again at the top of the Transcript tab while the meeting is
+  // live, where it is followed: one part of the one-line LivePreparationStrip,
+  // with the checklist, which opens in full from there (which of them are open
+  // is remembered for the user). A meeting without an agenda shows the part
+  // when the viewer can change it. Once the meeting is over the agenda is on
+  // the Summary tab only, beside the summary's coverage of it.
   const canChangeAgenda = !speakerNamesReadOnly && Boolean(sendUpdateCallAgenda || sendDeriveCallAgenda);
+  const showTranscriptAgenda = isLive && (agendaItems.length > 0 || canChangeAgenda);
+  const agendaOpenLive = isLive && preparationOpen?.agenda === true;
   const transcriptAgenda =
-    agendaItems.length > 0 || (isLive && canChangeAgenda) ? (
-      // eslint-disable-next-line react/jsx-props-no-spreading
-      <AgendaPanel {...agendaProps} collapsible defaultExpanded={isLive} />
+    showTranscriptAgenda && agendaOpenLive ? (
+      <AgendaPanel
+        // eslint-disable-next-line react/jsx-props-no-spreading
+        {...agendaProps}
+        // Opened from the strip, an empty agenda is a section that folds back into it.
+        compactWhenEmpty={false}
+        collapsible
+        expanded
+        onExpandedChange={(open) => setPreparationPart('agenda', open)}
+      />
     ) : null;
 
+  // The meeting's preparation: labels and audience, meeting context and
+  // checklist. Editable by the people who can change the agenda, and each part
+  // is hidden when it is empty and the viewer cannot change it. See
+  // docs/meeting-context-and-checklist.md.
+  const savePreparation = sendUpdateMeetingPreparation
+    ? (kind, input) => sendUpdateMeetingPreparation(item.callId, kind, input)
+    : undefined;
+  const meetingLabels = (
+    <MeetingLabels
+      item={item}
+      readOnly={speakerNamesReadOnly}
+      onSaveLabels={savePreparation ? (labels) => savePreparation('labels', { Labels: labels }) : undefined}
+      onSaveAudience={savePreparation ? (audience) => savePreparation('audience', { Audience: audience }) : undefined}
+    />
+  );
+  const contextPanel = (
+    <MeetingContextPanel
+      item={item}
+      readOnly={speakerNamesReadOnly}
+      onSave={savePreparation ? (text) => savePreparation('meetingContext', { MeetingContext: text }) : undefined}
+    />
+  );
+  const checklistProps = {
+    item,
+    readOnly: speakerNamesReadOnly,
+    onSaveList: savePreparation
+      ? (definitions, reset) => savePreparation('checklist', { Checklist: definitions, ResetStatuses: reset })
+      : undefined,
+    onUpdateItem: savePreparation
+      ? (itemId, change) => savePreparation('checklistItem', { ItemId: itemId, ...change })
+      : undefined,
+    // Evidence is a time in the meeting: open the transcript there.
+    onShowTime: (seconds) => showInTranscript(seconds, { reveal: true }),
+  };
+  const hasChecklist = Array.isArray(item.checklist) && item.checklist.length > 0;
+  // Live guidance, on the Live tab. See docs/live-guidance.md.
+  const toggleGuidance = savePreparation
+    ? (enabled) => savePreparation('guidance', { GuidanceEnabled: enabled })
+    : undefined;
+  const liveGuidancePanel = (
+    <LiveGuidancePanel
+      item={item}
+      readOnly={speakerNamesReadOnly}
+      isLive={isLive}
+      onToggle={toggleGuidance}
+      onRequestDigest={sendRequestMeetingDigest ? () => sendRequestMeetingDigest(item.callId) : undefined}
+      notifications={liveNotifications}
+      playbook={playbook}
+      status={guidanceStatus.status}
+      isAdmin={!!isAdminUser}
+    />
+  );
+  // The meeting playbook, chosen by the meeting's owner or an Admin; others who
+  // can see the meeting see which one it runs. One choosing for the Live tab's
+  // panel and the status line, whose dialogs are rendered below; a change
+  // made from the status line opens its popover again to say what it did.
+  // See docs/meeting-playbooks.md.
+  const canChoosePlaybook =
+    !participantMode &&
+    Boolean(savePreparation) &&
+    (!!isAdminUser || (!!user?.username && item.owner === user.username));
+  const playbookControl = useMeetingPlaybook({
+    item,
+    isLive,
+    canChoose: canChoosePlaybook,
+    onApply: (input) => savePreparation('playbook', input),
+    onApplied: (from) => {
+      if (from === FROM_STATUS) {
+        setStatusNoticeAt(Date.now());
+        setStatusFocus({ id: 'playbook', at: Date.now() });
+      }
+    },
+  });
+  const statusNoticeType = statusNoticeAt ? playbookControl.notice?.type : null;
+  useEffect(() => {
+    if (!statusNoticeAt) return undefined;
+    const timer = setTimeout(
+      () => setStatusNoticeAt(null),
+      statusNoticeType === 'success' ? STATUS_NOTICE_MS : STATUS_NOTICE_WARNING_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [statusNoticeAt, statusNoticeType]);
+  const liveStatus = statusParts({
+    playbookName: playbook?.SkillId ? playbook.DisplayName || playbook.Name || '' : '',
+    canChoosePlaybook,
+    boards: whiteboards.items.length,
+    updatingBoards,
+    boardsAssistantOn,
+    canChangeBoards: canChangeWhiteboards && whiteboards.assistantAvailable,
+    guidanceEnabled: item.guidanceEnabled === true,
+    isLive,
+    costText: cost.estimate?.RecordCount ? costSummaryText(cost, { short: true }) : '',
+  });
+  // Each part's control, opened in place under the status line.
+  const renderStatusControl = (part, { close }) => {
+    if (part === 'playbook') {
+      return (
+        <PlaybookStatusControl
+          control={playbookControl}
+          onShowOnTab={() => showControl(TAB_LIVE, PLAYBOOK_SETTING_ID)}
+          close={close}
+        />
+      );
+    }
+    if (part === 'guidance') {
+      return (
+        <GuidanceStatusControl
+          enabled={item.guidanceEnabled === true}
+          isLive={isLive}
+          readOnly={speakerNamesReadOnly}
+          onToggle={toggleGuidance}
+          notifications={liveNotifications}
+          onShowOnTab={() => showControl(TAB_LIVE, GUIDANCE_SETTING_ID)}
+          close={close}
+        />
+      );
+    }
+    if (part === 'whiteboards') {
+      return (
+        <WhiteboardsStatusControl
+          count={whiteboards.items.length}
+          assistantOn={boardsAssistantOn}
+          canChange={canChangeWhiteboards}
+          available={whiteboards.assistantAvailable}
+          isLive={isLive}
+          onToggle={toggleBoardsAssistant}
+          error={boardsSwitchError}
+          onShowOnTab={() => showControl(TAB_LIVE, WHITEBOARDS_SECTION_ID)}
+          close={close}
+        />
+      );
+    }
+    return null;
+  };
+  // eslint-disable-next-line react/jsx-props-no-spreading
+  const checklistPanel = <ChecklistPanel {...checklistProps} />;
+  // The checklist again at the top of the Transcript tab while the meeting is
+  // live, as the agenda is, and on the Summary tab only once it is over.
+  const canChangeChecklist = !speakerNamesReadOnly && Boolean(savePreparation);
+  const showTranscriptChecklist = isLive && (hasChecklist || canChangeChecklist);
+  const checklistOpenLive = isLive && preparationOpen?.checklist === true;
+  const transcriptChecklist =
+    showTranscriptChecklist && checklistOpenLive ? (
+      <ChecklistPanel
+        // eslint-disable-next-line react/jsx-props-no-spreading
+        {...checklistProps}
+        collapsible
+        expanded
+        onExpandedChange={(open) => setPreparationPart('checklist', open)}
+      />
+    ) : null;
+  // The folded parts while the meeting is live: a Participant's page has no checklist.
+  const preparationStripParts = isLive
+    ? [
+        ...(showTranscriptAgenda && !agendaOpenLive
+          ? [
+              agendaStripPart({
+                items: agendaItems,
+                statuses: agendaCoverageStatuses(agendaProps.coverage, agendaItems),
+                canChange: canChangeAgenda,
+              }),
+            ]
+          : []),
+        ...(!participantMode && showTranscriptChecklist && !checklistOpenLive
+          ? [checklistStripPart({ items: (item.checklist || []).filter(Boolean), canChange: canChangeChecklist })]
+          : []),
+      ]
+    : [];
+
+  // The owner's preparation panels: not on a Participant's page.
+  const ownerPanels = !participantMode;
+  // The links to the tab's sections below the summary, in the order they
+  // appear, and only for those it shows (each panel's own rule for rendering
+  // nothing, repeated here). An empty agenda is a line above the summary, in
+  // view beside the links, and has none.
+  const sectionTarget = (key, content) => (
+    <div id={SUMMARY_TAB_SECTION_IDS[key]} className="summary-tab-target" tabIndex={-1}>
+      {content}
+    </div>
+  );
+  const pageLink = (key, label) => ({ label, targetId: SUMMARY_TAB_SECTION_IDS[key] });
+  const hasMeetingContext = typeof item.meetingContext === 'string' && Boolean(item.meetingContext.trim());
+  const showContextPanel = ownerPanels && (hasMeetingContext || (Boolean(savePreparation) && !speakerNamesReadOnly));
+  const showChecklistPanel = ownerPanels && ((item.checklist || []).filter(Boolean).length > 0 || canChangeChecklist);
+  const summaryPageLinks = [
+    ...(sideColumn && chapters.length ? [pageLink('chapters', 'Chapters')] : []),
+    ...(agendaItems.length ? [pageLink('agenda', 'Agenda')] : []),
+    ...(showContextPanel ? [pageLink('meetingContext', 'Meeting context')] : []),
+    ...(showChecklistPanel ? [pageLink('checklist', 'Checklist')] : []),
+    ...(enableSentimentAnalysis ? [pageLink('sentiment', 'Meeting Sentiment Analysis')] : []),
+  ];
   const summaryTab = (
     <SpaceBetween size="l">
+      {ownerPanels && meetingLabels}
       {!agendaItems.length && agendaPanel}
       <Grid
         gridDefinition={
@@ -2410,26 +3278,42 @@ export const CallPanel = ({
           // The slides the summary names are shown as their thumbnails, read
           // once their section is opened; a click shows one on the Screen
           // share tab when the meeting has one, and otherwise opens it full size.
-          keyframes="image"
+          // A Participant reads no key frames: the slides are named as text.
+          keyframes={participantMode ? 'text' : 'image'}
           onKeyframeSelect={hasKeyframes ? showKeyframe : undefined}
+          summaryProfiles={participantMode ? undefined : summaryProfiles}
+          onSummaryProfileChange={
+            savePreparation
+              ? (name) => savePreparation('summaryProfile', { SummaryProfile: name === 'default' ? null : name })
+              : undefined
+          }
+          pageLinks={summaryPageLinks}
         />
         {sideColumn && (
           <SpaceBetween size="l">
-            <MeetingChapters chapters={chapters} onSelect={selectChapter} canPlayRecording={canPlayRecording} />
-            {agendaItems.length > 0 && agendaPanel}
+            {chapters.length > 0 &&
+              sectionTarget(
+                'chapters',
+                <MeetingChapters chapters={chapters} onSelect={selectChapter} canPlayRecording={canPlayRecording} />,
+              )}
+            {agendaItems.length > 0 && sectionTarget('agenda', agendaPanel)}
           </SpaceBetween>
         )}
       </Grid>
-      {enableSentimentAnalysis && (
-        <Grid gridDefinition={[{ colspan: 12 }]}>
-          <CallStatsContainer
-            item={item}
-            callTranscriptPerCallId={callTranscriptPerCallId}
-            collapseSentiment={collapseSentiment}
-            setCollapseSentiment={setCollapseSentiment}
-          />
-        </Grid>
-      )}
+      {showContextPanel && sectionTarget('meetingContext', contextPanel)}
+      {showChecklistPanel && sectionTarget('checklist', checklistPanel)}
+      {enableSentimentAnalysis &&
+        sectionTarget(
+          'sentiment',
+          <Grid gridDefinition={[{ colspan: 12 }]}>
+            <CallStatsContainer
+              item={item}
+              callTranscriptPerCallId={callTranscriptPerCallId}
+              collapseSentiment={collapseSentiment}
+              setCollapseSentiment={setCollapseSentiment}
+            />
+          </Grid>,
+        )}
     </SpaceBetween>
   );
 
@@ -2450,7 +3334,11 @@ export const CallPanel = ({
           showHeader
         />
       )}
+      <LivePreparationStrip parts={preparationStripParts} onOpen={(part) => setPreparationPart(part, true)} />
       {transcriptAgenda}
+      {/* The playbook and live guidance are in the Live panel's status line while
+          the meeting is followed here, with their panels on the Live tab. */}
+      {ownerPanels && transcriptChecklist}
       <CallTranscriptContainer
         item={item}
         player={
@@ -2460,12 +3348,17 @@ export const CallPanel = ({
               kind={media.kind}
               url={media.url}
               clock={clock}
-              chapters={chapters}
-              screenShares={screenShares}
+              chapters={sessionChapters}
+              screenShares={sessionScreenShares}
               store={playback}
               alternative={media.alternative}
               onSwitch={setChosenMedia}
               hint={audioDefaultReason}
+              sessions={sessionOptions}
+              sessionId={session ? String(session.number) : null}
+              onSessionChange={selectSession}
+              onEnded={playNextSession}
+              sign={signRecording}
             />
           ) : null
         }
@@ -2481,11 +3374,42 @@ export const CallPanel = ({
         readOnly={speakerNamesReadOnly}
         scrollRequest={transcriptScrollRequest}
         active={activeTab === TAB_TRANSCRIPT}
+        participantMode={participantMode}
       />
     </SpaceBetween>
   );
 
-  const details = (
+  // A Participant's Details tab: the names on the participant list and the
+  // consent record, which is all of the meeting's details they are sent.
+  const participantNames = participantMeeting?.participantNames || [];
+  const participantDetails = (
+    <SpaceBetween size="l">
+      <Container header={<Header variant="h4">Participants</Header>}>
+        {participantNames.length > 0 ? (
+          <ul aria-label="Participants">
+            {participantNames.map((name) => (
+              <li key={name}>{name}</li>
+            ))}
+          </ul>
+        ) : (
+          <Box color="text-status-inactive">The meeting has no participant list.</Box>
+        )}
+      </Container>
+      {showConsentRecordPanel ? (
+        <div id={CONSENT_RECORD_ID}>
+          <ConsentPanel state={meetingConsent} />
+        </div>
+      ) : (
+        <Container header={<Header variant="h4">Consent</Header>}>
+          <Box color="text-status-inactive">No consent was asked for in this meeting.</Box>
+        </Container>
+      )}
+    </SpaceBetween>
+  );
+
+  const details = participantMode ? (
+    participantDetails
+  ) : (
     <SpaceBetween size="l">
       <MeetingAttributes
         item={item}
@@ -2493,6 +3417,8 @@ export const CallPanel = ({
         platform={platform}
         onPlay={canPlayRecording ? playOnTranscriptTab : undefined}
         audioDefaultReason={audioDefaultReason}
+        sessions={attributeSessions}
+        sign={signRecording}
       />
       <CaptureContextPanel
         item={item}
@@ -2502,6 +3428,22 @@ export const CallPanel = ({
         languages={meetingLanguages(item.detectedLanguages, transcriptSegmentsForCall)}
         consentState={meetingConsent}
         onShowConsentRecord={showConsentRecordPanel ? showConsent : undefined}
+      />
+      {/* The participant list: names for everyone who can see the meeting;
+          account status, accounts and changes for its owner and Admins only
+          (not the people it is shared with). */}
+      <MeetingParticipants
+        participants={item.participants}
+        callId={item.callId}
+        canManage={!!isAdminUser || (!!user?.username && item.owner === user.username)}
+        isOwner={!!user?.username && item.owner === user.username}
+        owner={item.owner}
+        requests={listRequests}
+        onSave={
+          savePreparation
+            ? (participants) => savePreparation('participants', { Participants: participants })
+            : undefined
+        }
       />
       <SpeakerIdentitiesPanel
         item={item}
@@ -2525,16 +3467,55 @@ export const CallPanel = ({
           />
         </div>
       )}
-      <CallCostPanel callId={item.callId} state={cost} />
+      <div id={COST_PANEL_ID}>
+        <CallCostPanel callId={item.callId} state={cost} />
+      </div>
     </SpaceBetween>
   );
 
+  // The Live tab: running the meeting, from the top its playbook, live
+  // guidance and whiteboards. The status line in the Live panel opens the
+  // same controls in place.
+  const liveTab = (
+    <SpaceBetween size="l">
+      <div id={PLAYBOOK_SETTING_ID}>
+        <MeetingPlaybookPanel control={playbookControl} />
+      </div>
+      <div id={GUIDANCE_SETTING_ID}>{liveGuidancePanel}</div>
+      <div id={WHITEBOARDS_SECTION_ID}>
+        <WhiteboardsTab
+          whiteboards={whiteboards}
+          selectRequest={whiteboardSelect}
+          onAskAboutPanel={assistantEnabled ? onAskAboutPanel : undefined}
+          readOnly={speakerNamesReadOnly}
+          assistantEnabled={boardsAssistantOn}
+          onToggleAssistant={toggleBoardsAssistant}
+          meetingEnded={item.recordingStatusLabel === DONE_STATUS}
+          onSelect={setLastWhiteboardId}
+          visible={activeTab === TAB_LIVE}
+        />
+      </div>
+    </SpaceBetween>
+  );
   // Every tab stays mounted while another is shown ('eager'): switching tabs
   // keeps the transcript's translations and scroll position, a summary or
   // agenda being edited, and the assistant's conversation.
+  // No Live tab on a Participant's page; no Screen share tab either, as
+  // no key frames are read there (hasKeyframes stays false).
+  const liveTabs = participantMode
+    ? []
+    : [
+        {
+          id: TAB_LIVE,
+          label: <LiveTabLabel updating={updatingBoards > 0} justUpdated={boardsJustUpdated} />,
+          content: liveTab,
+          contentRenderStrategy: 'eager',
+        },
+      ];
   const tabs = [
     { id: TAB_SUMMARY, label: 'Summary', content: summaryTab, contentRenderStrategy: 'eager' },
     { id: TAB_TRANSCRIPT, label: 'Transcript', content: transcript, contentRenderStrategy: 'eager' },
+    ...liveTabs,
     ...(hasKeyframes
       ? [
           {
@@ -2548,45 +3529,84 @@ export const CallPanel = ({
     { id: TAB_DETAILS, label: 'Details', content: details, contentRenderStrategy: 'eager' },
   ];
 
-  // The assistant panel's place: a column beside the tabs, or, where the page
-  // is narrower than ASSISTANT_OVERLAY_BELOW_PX (a phone, the meeting list's
-  // split panel at the side, a narrow embed), over the right of the tabs.
-  // Measured on the page's own width rather than the window's, because the
-  // same page is shown full width, in the split panel and in embeds. Sticky
-  // below the application's top navigation, as the player is, and as tall as
-  // the window leaves below where it starts on the page, so the composer at
-  // its foot is in view without scrolling. Measured again when the page, the
-  // header above it (speaker names arriving) or the window change size.
-  // Measured before the first paint, because with no choice made the width
-  // decides whether the panel starts open.
+  // The Live panel's place: a column beside the tabs, or, where the page is
+  // narrower than ASSISTANT_OVERLAY_BELOW_PX (a phone, the meeting list's
+  // split panel at the side, a narrow embed), over the right of the tabs'
+  // content, below their row. Measured on the page's own width rather than the
+  // window's, because the same page is shown full width, in the split panel
+  // and in embeds. Sticky below the application's top navigation, as the
+  // player is, and as tall as the window leaves below its top as it is now, so
+  // the composer at its foot is in view without scrolling and the panel fills
+  // the window once it sticks. Measured again when the page is scrolled, and
+  // when the page, the header above it (speaker names arriving) or the window
+  // change size. Measured before the first paint, because with no choice made
+  // the width decides whether the panel starts open.
   const bodyRef = useRef(null);
   const headerRef = useRef(null);
   useLayoutEffect(() => {
     const body = bodyRef.current;
-    if (!body || !assistantEnabled) return undefined;
+    if (!body || !panelEnabled) return undefined;
     const nav = document.getElementById('top-navigation');
     const measure = () => {
       const navHeight = nav ? nav.offsetHeight : 0;
-      const pageTop = body.getBoundingClientRect().top + window.scrollY;
-      const top = Math.max(pageTop, navHeight + ASSISTANT_GAP_PX);
-      setAssistantOverlays(body.clientWidth > 0 && body.clientWidth < ASSISTANT_OVERLAY_BELOW_PX);
-      body.style.setProperty('--meeting-assistant-top', `${navHeight}px`);
+      const bodyBox = body.getBoundingClientRect();
+      const overlays = body.clientWidth > 0 && body.clientWidth < ASSISTANT_OVERLAY_BELOW_PX;
+      const tabList = body.querySelector('[role="tablist"]');
+      // Lying over the tabs, the row of tabs sticks below the top navigation as
+      // the page scrolls, and the panel below the row, so the tabs are never
+      // under the top navigation or the panel.
+      const tabRow = stickyTabRow(tabList, overlays);
+      const rowHeight = tabRow ? tabRow.getBoundingClientRect().height : 0;
+      const stuckAt = navHeight + rowHeight;
+      // And the panel starts below the row where the row is in the page, not
+      // where it is stuck: measured from the row's container, which scrolls.
+      const offset = overlays && tabList ? Math.max(0, tabRowBottom(tabList, tabRow, rowHeight) - bodyBox.top + 8) : 0;
+      // Where the panel's top is in the window now: where it starts on the page,
+      // or, once the page is scrolled past that, just below the top navigation
+      // (and the row of tabs), where it sticks. So the panel fills the window
+      // below it either way.
+      const top = Math.max(bodyBox.top + offset, stuckAt + ASSISTANT_GAP_PX);
+      setAssistantOverlays(overlays);
+      body.style.setProperty('--meeting-tabs-top', `${navHeight}px`);
+      // What sticks below the navigation inside the page (the player) sticks below the row.
+      body.style.setProperty('--meeting-tabs-row', `${Math.round(rowHeight)}px`);
+      body.style.setProperty('--meeting-assistant-top', `${stuckAt}px`);
+      body.style.setProperty('--live-panel-offset', `${Math.round(offset)}px`);
+      // Lying over the tabs, it also ends where the tab's content ends: a sticky
+      // panel cannot pass the end of the page's content, so a taller one would
+      // be pushed up over the row of tabs at the foot of the page. A tab shorter
+      // than the panel's least height still gets that height, and the page grows.
+      const main = overlays ? body.querySelector('.meeting-main') : null;
+      const room = main ? main.getBoundingClientRect().bottom - top : Infinity;
       body.style.setProperty(
         '--meeting-assistant-height',
-        `${Math.max(ASSISTANT_MIN_HEIGHT_PX, window.innerHeight - top - ASSISTANT_GAP_PX)}px`,
+        `${Math.max(ASSISTANT_MIN_HEIGHT_PX, Math.min(window.innerHeight - top - ASSISTANT_GAP_PX, room))}px`,
       );
     };
     measure();
     window.addEventListener('resize', measure);
+    let frame = null;
+    const onScroll = () => {
+      if (frame !== null) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = null;
+        measure();
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     observer?.observe(body);
     if (headerRef.current) observer?.observe(headerRef.current);
     if (nav) observer?.observe(nav);
     return () => {
       window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', onScroll);
+      if (frame !== null) window.cancelAnimationFrame(frame);
       observer?.disconnect();
+      // No panel, no sticky row of tabs.
+      stickyTabRow(body.querySelector('[role="tablist"]'), false);
     };
-  }, [assistantEnabled]);
+  }, [panelEnabled]);
 
   const bodyClass = [
     'meeting-body',
@@ -2609,15 +3629,26 @@ export const CallPanel = ({
             consentState={meetingConsent}
             onShowConsent={showConsent}
             callTranscriptPerCallId={callTranscriptPerCallId}
+            keyframeCount={keyframes.count}
+            chapters={chapters}
+            whiteboards={whiteboards.items}
+            whiteboardsWritable={whiteboards.writable}
             getCallDetailsFromCallIds={getCallDetailsFromCallIds}
             setToolsOpen={setToolsOpen}
-            onShowSpeakers={speakerNamesReadOnly ? undefined : () => setActiveTab(TAB_DETAILS)}
-            onSelectSpeaker={showSpeaker}
+            onShowSpeakers={speakerNamesReadOnly ? undefined : () => showSpeaker(null)}
+            // The Speakers panel is not on a Participant's page.
+            onSelectSpeaker={participantMode ? undefined : showSpeaker}
+            participantMode={participantMode}
+            signRecording={signRecording}
+            // Sharing and deleting the meeting are its owner's and Admins'.
+            canManage={!!isAdminUser || (!!user?.username && item.owner === user.username)}
             assistant={
-              assistantEnabled
+              panelEnabled
                 ? {
                     open: assistant.open,
-                    unread: assistantUnread,
+                    unread: assistantUnread || guidanceUnread,
+                    unreadText: guidanceUnread && !assistantUnread ? ', new guidance' : ', new answer',
+                    label: livePanelEnabled ? 'Live panel' : 'Assistant',
                     onToggle: toggleAssistant,
                     buttonRef: assistantButtonRef,
                   }
@@ -2632,12 +3663,62 @@ export const CallPanel = ({
           onShowRecord={showConsentRecordPanel ? showConsent : undefined}
         />
         <TranscriptionPauseAlert isLive={isLive} transcriptionPause={item.transcriptionPause} />
-        <div ref={bodyRef} className={bodyClass}>
+        {notificationsInline && livePanelEnabled && <MeetingNotificationsInline notifications={otherNotifications} />}
+        {whiteboardNotice && (
+          <Alert
+            type="success"
+            dismissible
+            onDismiss={() => setWhiteboardNotice(null)}
+            action={
+              activeTab === TAB_LIVE ? null : (
+                <Button
+                  onClick={() => {
+                    openWhiteboard(whiteboardNotice);
+                    setWhiteboardNotice(null);
+                  }}
+                >
+                  Open whiteboard
+                </Button>
+              )
+            }
+          >
+            {whiteboardNotice.text}
+          </Alert>
+        )}
+        {playbookControl.dialogs}
+        {pinRequest && (
+          <PinToWhiteboardModal
+            whiteboards={whiteboards}
+            text={pinRequest.text}
+            title={pinRequest.title}
+            heading={pinRequest.heading}
+            defaultWhiteboardId={lastWhiteboardId}
+            onDismiss={() => setPinRequest(null)}
+            onDone={(board, panelTitle) => {
+              setPinRequest(null);
+              if (board?.WhiteboardId) setLastWhiteboardId(board.WhiteboardId);
+              const panel = (board?.Panels || []).find((p) => p.Title === panelTitle);
+              setWhiteboardNotice({
+                text: `Added to "${board?.Title}"${panelTitle ? `, in the panel "${panelTitle}"` : ''}.`,
+                whiteboardId: board?.WhiteboardId,
+                panelId: panel?.PanelId,
+              });
+              // Shown on the Live tab now, or when it is next opened, so the
+              // tab and the next addition offer the whiteboard just added to.
+              setWhiteboardSelect({ whiteboardId: board?.WhiteboardId, panelId: panel?.PanelId, at: Date.now() });
+            }}
+          />
+        )}
+        <div ref={bodyRef} className={bodyClass} style={{ '--live-panel-width': livePanelLayout.widthCss }}>
           <div className="meeting-main">
             <Tabs
               tabs={tabs}
               activeTabId={activeTab}
-              onChange={({ detail }) => setActiveTab(detail.activeTabId)}
+              onChange={({ detail }) => {
+                setActiveTab(detail.activeTabId);
+                // Lying over the tabs, the panel makes way for the tab chosen.
+                if (assistantOverlays && assistant.open) setAssistantOpen(false, { remember: false });
+              }}
               ariaLabel="Meeting"
             />
           </div>
@@ -2653,10 +3734,72 @@ export const CallPanel = ({
               setShowVNCPreview={setVncPreview}
               vpData={vpData}
               loadingVP={loadingVP}
+              participantMode={participantMode}
+              contextRequest={assistantContext}
+              onPinAnswer={canChangeWhiteboards ? onPinAnswer : undefined}
+              onOpenWhiteboard={participantMode ? undefined : (whiteboardId) => openWhiteboard({ whiteboardId })}
+              chatEnabled={assistantEnabled}
+              conversationKey={chatConversationKey(user?.username, item.callId)}
+              // The Live panel's parts, for the people running the meeting.
+              // eslint-disable-next-line react/jsx-props-no-spreading
+              {...(livePanelEnabled
+                ? {
+                    title: 'Live panel',
+                    live: isLive,
+                    statusLine: (
+                      <LiveStatusLine
+                        parts={liveStatus}
+                        onSelect={onStatusSelect}
+                        openId={statusOpen}
+                        onOpenChange={setStatusOpen}
+                        notice={
+                          statusNoticeAt && playbookControl.notice
+                            ? { ...playbookControl.notice, at: statusNoticeAt }
+                            : null
+                        }
+                        focusRequest={statusFocus}
+                        renderControl={renderStatusControl}
+                      />
+                    ),
+                    feed: (
+                      <GuidanceFeed
+                        // Another meeting is another feed: what was there before it opened is not new.
+                        key={item.callId}
+                        notifications={liveNotifications}
+                        folded={livePanelLayout.feedFolded}
+                        onFold={livePanelLayout.setFeedFolded}
+                        guidanceEnabled={item.guidanceEnabled === true}
+                        isLive={isLive}
+                        onDigest={
+                          sendRequestMeetingDigest && !speakerNamesReadOnly
+                            ? () => sendRequestMeetingDigest(item.callId)
+                            : undefined
+                        }
+                        onShowSetting={() => showControl(TAB_LIVE, GUIDANCE_SETTING_ID)}
+                        status={guidanceStatus.status}
+                        onChoosePlaybook={
+                          canChoosePlaybook ? () => showControl(TAB_LIVE, PLAYBOOK_SETTING_ID) : undefined
+                        }
+                        onTurnOn={
+                          savePreparation && !speakerNamesReadOnly
+                            ? () => savePreparation('guidance', { GuidanceEnabled: true })
+                            : undefined
+                        }
+                      />
+                    ),
+                    feedShare: livePanelLayout.feedFolded ? 1 : livePanelLayout.feedShareFor(chatUsed),
+                    onFeedShare: livePanelLayout.feedFolded ? undefined : livePanelLayout.setFeedShare,
+                    quickActions: playbookQuickActions,
+                    quickActionsLabel: playbook?.DisplayName || playbook?.Name || '',
+                    onResize: assistantOverlays ? undefined : livePanelLayout.setWidth,
+                  }
+                : // A Participant's page: the chat alone, named as its header button is.
+                  { title: 'Assistant' })}
             />
           )}
         </div>
         {timelineNode &&
+          !participantMode &&
           createPortal(
             <VideoTimeline
               key={item.callId}

@@ -15,6 +15,11 @@ input AddTranscriptSegmentInput {
 	SentimentWeighted: Float
 	# See TranscriptSegment.LanguageCode.
 	LanguageCode: String
+	# The meeting platform's id for the participant the row is named after,
+	# written by a Virtual Participant on the joins whose platform gives one
+	# (docs/meeting-consent.md#which-speaker-gave-a-reply). Stored on the
+	# segment only; not a field of TranscriptSegment, so never read back.
+	PlatformParticipantId: String
 	Owner: String
 	SharedWith: String
 }
@@ -48,6 +53,20 @@ type Call implements DynamoDbBase @aws_cognito_user_pools
 	Status: CallStatus
 	RecordingUrl: String
 	VideoRecordingUrl: String
+	# Every recording link the meeting has been given, oldest first, written
+	# beside RecordingUrl and VideoRecordingUrl (which name the latest). A
+	# meeting continued by a Virtual Participant rejoin has one file per
+	# session; deleting the meeting deletes every one. Absent on a meeting
+	# recorded before they were kept.
+	RecordingUrls: [String]
+	VideoRecordingUrls: [String]
+	# The capture session each link in RecordingUrls and VideoRecordingUrls was
+	# recorded in, at the same index; null where the writer did not know it.
+	# Written with the link, in the same update. Absent, or shorter than the
+	# link list, on a meeting recorded by a pre-release build of the rejoin
+	# feature; the meeting page then pairs them only where it can.
+	RecordingUrlSessions: [Int]
+	VideoRecordingUrlSessions: [Int]
 	TotalConversationDurationMillis: Float
 	AgentId: String
 	Metadatajson: String
@@ -84,6 +103,73 @@ type Call implements DynamoDbBase @aws_cognito_user_pools
 	# backend -- and when.
 	AgendaUpdatedBy: String
 	AgendaUpdatedAt: AWSDateTime
+	# The meeting's preparation, beside its agenda: key/value labels, its
+	# audience, a briefing for the assistant and the summary, and the items it
+	# should cover. Set when a Virtual Participant creates the meeting (from the
+	# values it was started or scheduled with) and through updateCallLabels,
+	# updateCallAudience, updateCallMeetingContext, updateCallChecklist and
+	# updateCallChecklistItem, which hold a signed-in caller to the
+	# updateCallAgenda access rule. Never posted to the meeting chat or spoken by
+	# LMA on its own. See docs/meeting-context-and-checklist.md.
+	# At most 20. Key [a-z0-9][a-z0-9._-]{0,62}, unique; Value at most 256
+	# characters. [] once cleared.
+	Labels: [CallLabel]
+	# "internal", "external", or absent (unspecified, the default).
+	Audience: String
+	# When Labels or Audience last changed.
+	MeetingMetadataUpdatedAt: AWSDateTime
+	# Markdown, at most 20,000 characters, with who last set it and when.
+	MeetingContext: String
+	MeetingContextUpdatedBy: String
+	MeetingContextUpdatedAt: AWSDateTime
+	# At most 100 items, and at most 128 KB stored.
+	Checklist: [ChecklistItem]
+	ChecklistUpdatedAt: AWSDateTime
+	# The summary profile the meeting is summarised with: a name from the
+	# summary_profiles configuration section, or absent for the default (the
+	# Transcript Summary prompts). Set when a Virtual Participant creates the
+	# meeting and through updateCallSummaryProfile. The profile that wrote the
+	# stored summary is CallSummaryState's "profile", which a regeneration can
+	# choose differently. See docs/transcript-summarization.md#summary-profiles.
+	SummaryProfile: String
+	# The action items listed with the stored summary, when the profile that
+	# wrote it lists structured action items; [] when a later summary did not.
+	ActionItems: [ActionItem]
+	# Whether live guidance reads this meeting while it is in progress, updating
+	# its checklist and publishing guidance notifications to its owner and the
+	# users it is shared with. Set when the meeting is created (from the Virtual
+	# Participant's choice, else the deployment's Meeting Assistant › Live
+	# guidance › On for new meetings) and through updateCallGuidance. See
+	# docs/live-guidance.md.
+	GuidanceEnabled: Boolean
+	# Whether the assistant keeps the meeting's whiteboards up to date while it
+	# is in progress. Absent or false, nothing runs; whiteboards can still be made
+	# and edited by hand. Changed through updateCallWhiteboards. See
+	# docs/meeting-whiteboards.md.
+	WhiteboardsEnabled: Boolean
+	# The meeting playbook applied to the meeting: the skill it is, the
+	# whiteboards it made, the live guidance checks it chose, its quick actions,
+	# and what was on before it, so that removing it puts that back. Null when no
+	# playbook is applied. Changed through applyMeetingPlaybook; see
+	# docs/meeting-playbooks.md.
+	Playbook: CallPlaybook
+	# When Playbook was last changed, so a page tells a removed playbook from an
+	# update that did not select it.
+	PlaybookUpdatedAt: AWSDateTime
+	# The meeting platform a Virtual Participant joined (Zoom, Teams, Chime,
+	# Webex, Google Meet), written when it creates the meeting. Absent for
+	# other capture sources and for meetings created before it was recorded.
+	MeetingPlatform: String
+	# The people expected at the meeting, each a name and an email address
+	# (at most 100, an address listed once, compared ignoring case). Set when a
+	# Virtual Participant creates the meeting (from the list it was started or
+	# scheduled with) and through updateCallParticipants, which only the
+	# meeting's owner or an Admin may call; [] once cleared. Whether each
+	# person has an LMA account is answered by getMeetingParticipantAccounts.
+	# See docs/virtual-participant.md#participant-list.
+	Participants: [MeetingParticipant]
+	ParticipantsUpdatedBy: String
+	ParticipantsUpdatedAt: AWSDateTime
 	# The meeting's consent record: the mode and rule it runs in, its status,
 	# whether it may be recorded and transcribed now, and the notices, replies,
 	# attestation and evidence behind that. Absent on a meeting whose consent was
@@ -100,12 +186,20 @@ type Call implements DynamoDbBase @aws_cognito_user_pools
 	TranscriptDeletedAt: AWSDateTime
 	TranscriptSegmentsDeleted: Int
 	TranscriptFilesDeleted: Int
+	# The same for the meeting's audio and video recordings, while the Retention
+	# section deletes recordings after the summary: when they are due to be
+	# deleted, when they were (the first time), and how many recording files
+	# were removed in all. The recording links are removed with the files, and
+	# a recording stored afterwards is deleted when it arrives.
+	RecordingDeletionScheduledFor: AWSDateTime
+	RecordingsDeletedAt: AWSDateTime
+	RecordingFilesDeleted: Int
 	# How the meeting was captured and transcribed, written when it starts (and
 	# again if the engine changes, see updateCaptureContext). Absent on a meeting
 	# started before these fields existed. See
 	# docs/websocket-streaming-api.md#capture-context.
-	# CaptureSource: VIRTUAL_PARTICIPANT, STREAM_AUDIO (the Stream Audio page and
-	# its embeddable component), BROWSER_EXTENSION, DESKTOP_APP, UPLOAD, or API
+	# CaptureSource: VIRTUAL_PARTICIPANT, STREAM_AUDIO (the Stream Audio/Video page and
+	# the Stream Audio embed), BROWSER_EXTENSION, DESKTOP_APP, UPLOAD, or API
 	# (any other client of the streaming API, or one that did not say).
 	CaptureSource: String
 	# TRANSCRIBE (Amazon Transcribe) or MICROVM_ASR (the on-demand ASR MicroVM).
@@ -136,8 +230,39 @@ type Call implements DynamoDbBase @aws_cognito_user_pools
 	# paused and the meeting is live. Consent withholding capture is not
 	# recorded here; see Consent.
 	TranscriptionPause: String
+	# Capture sessions. A meeting is captured in one session unless its owner
+	# or an Admin rejoins it with its Virtual Participant (rejoinVirtualParticipant)
+	# or continues it from a streaming client (reopenMeeting), which reopens it
+	# and appends a further session. SessionNumber is the latest session allowed
+	# (absent: 1), SessionOffsetSeconds where that session starts on the
+	# transcript timeline, and ReopenedAt and ReopenedBy when and by whom it was
+	# allowed. SessionStartedNumber and SessionStartedAt are written by
+	# startCallSession when that session's START event reopens the meeting. See
+	# docs/virtual-participant.md#rejoin and
+	# docs/desktop-capture-app.md#continue-an-existing-meeting.
+	SessionNumber: Int
+	SessionOffsetSeconds: Float
+	ReopenedAt: AWSDateTime
+	ReopenedBy: String
+	SessionStartedNumber: Int
+	SessionStartedAt: AWSDateTime
+	# Every capture session after the first that has started, oldest first, with
+	# where it starts on the transcript timeline: appended by startCallSession.
+	# The first session starts at 0 and is not listed. The meeting page's player
+	# reads it, with the recording lists above, to play each session's recording
+	# at its place on the timeline.
+	Sessions: [CallSession]
 	Owner: String
 	SharedWith: String
+}
+
+# One capture session of a meeting (Call.Sessions).
+type CallSession @aws_cognito_user_pools
+@aws_iam {
+	SessionNumber: Int!
+	# Where the session starts on the meeting's transcript timeline, in seconds.
+	OffsetSeconds: Float
+	StartedAt: AWSDateTime
 }
 
 type CallList @aws_cognito_user_pools
@@ -203,6 +328,25 @@ input CreateCallInput {
 	AgendaSource: String
 	AgendaUpdatedBy: String
 	AgendaUpdatedAt: AWSDateTime
+	# The same for the meeting's preparation; see these fields on Call.
+	Labels: [CallLabelInput]
+	Audience: String
+	MeetingMetadataUpdatedAt: AWSDateTime
+	MeetingContext: String
+	MeetingContextUpdatedBy: String
+	MeetingContextUpdatedAt: AWSDateTime
+	Checklist: [ChecklistItemStateInput]
+	ChecklistUpdatedAt: AWSDateTime
+	SummaryProfile: String
+	# Absent, the call event processor sets it from the deployment's setting.
+	GuidanceEnabled: Boolean
+	# The same, for the whiteboards' assistant.
+	WhiteboardsEnabled: Boolean
+	MeetingPlatform: String
+	# The participant list a Virtual Participant was started or scheduled with.
+	Participants: [MeetingParticipantInput]
+	ParticipantsUpdatedBy: String
+	ParticipantsUpdatedAt: AWSDateTime
 	# How the meeting is captured and transcribed; see these fields on Call.
 	CaptureSource: String
 	TranscriptionEngine: String
@@ -220,6 +364,11 @@ input ShareMeetingsItem {
 	CallId: ID!
 	ListPK: ID!
 	ListSK: ID!
+	# The meeting's sharing list as the caller read it. When given, the meeting
+	# is shared only if its list is still this one; otherwise the request fails
+	# with errorType SharingListChanged and no meeting is changed (meetings are
+	# saved 50 at a time; the groups saved before the refused one are kept).
+	ExpectedSharedWith: [String]
 }
 
 input ShareMeetingsInput {
@@ -295,72 +444,208 @@ interface DynamoDbBase {
 	ExpiresAfter: AWSTimestamp
 }
 
+# Roles. Every field of Query, Mutation and Subscription names who may call it:
+# @aws_cognito_user_pools(cognito_groups: [...]) lists the signed-in roles
+# (Admin, User, Participant), and @aws_iam admits backend roles signing with
+# SigV4. A user in no Cognito group is a User: the user pool's pre token
+# generation trigger puts exactly one of the three role names in every token's
+# cognito:groups claim. Each of the three types is @aws_iam itself, so a field
+# that names no role is refused to every signed-in caller. The roles of each
+# field are kept in appsync/role-matrix.json, and test_role_matrix.py holds this
+# schema to it. See docs/user-based-access-control.md.
 type Mutation @aws_iam {
-	createCall(input: CreateCallInput!): CreateCallOutput
-	updateCallStatus(input: UpdateCallStatusInput!): Call
-	updateCallAggregation(input: UpdateCallAggregationInput!): Call
-	updateRecordingUrl(input: UpdateRecordingUrlInput!): Call
-	updateVideoRecordingUrl(input: UpdateVideoRecordingUrlInput!): Call
+	createCall(input: CreateCallInput!): CreateCallOutput @aws_iam
+	updateCallStatus(input: UpdateCallStatusInput!): Call @aws_iam
+	updateCallAggregation(input: UpdateCallAggregationInput!): Call @aws_iam
+	updateRecordingUrl(input: UpdateRecordingUrlInput!): Call @aws_iam
+	updateVideoRecordingUrl(input: UpdateVideoRecordingUrlInput!): Call @aws_iam
 	# Sets the capture context fields of Call after the meeting started: written
 	# when the engine that transcribes it is not the one its START named, as
 	# when the MicroVM could not start and Amazon Transcribe took over.
-	updateCaptureContext(input: UpdateCaptureContextInput!): Call
+	updateCaptureContext(input: UpdateCaptureContextInput!): Call @aws_iam
 	# Sets Call.TranscriptionPause: written by the call event processor for an
 	# UPDATE_TRANSCRIPTION_PAUSE event from a Virtual Participant.
-	updateTranscriptionPause(input: UpdateTranscriptionPauseInput!): Call
+	updateTranscriptionPause(input: UpdateTranscriptionPauseInput!): Call @aws_iam
+	# Written by the call event processor for the START event of a session a
+	# rejoin allowed (Call.SessionNumber): the meeting is live again, under the
+	# same CallId. Refused for any other session number, so a redelivered START
+	# changes nothing. IAM only, like the other pipeline writes.
+	startCallSession(input: StartCallSessionInput!): Call @aws_iam
 	# Appends one language to Call.DetectedLanguages when the meeting does not
 	# list it yet; written by the call event processor for the first segment it
 	# sees in that language. A language already listed fails the write's
 	# condition, which the processor treats as done.
-	addCallDetectedLanguage(input: AddCallDetectedLanguageInput!): Call
-	updateAgent(input: UpdateAgentInput!): Call
-	updateSpeakerIdentities(input: UpdateSpeakerIdentitiesInput!): Call @aws_cognito_user_pools @aws_iam
-	resolveSpeakerNames(input: ResolveSpeakerNamesInput!): ResolveSpeakerNamesOutput @aws_cognito_user_pools @aws_iam
-	updateCallSummaryText(input: UpdateCallSummaryTextInput!): Call @aws_cognito_user_pools @aws_iam
-	updateCallAgenda(input: UpdateCallAgendaInput!): Call @aws_cognito_user_pools @aws_iam
-	deriveCallAgenda(input: DeriveCallAgendaInput!): DeriveCallAgendaOutput @aws_cognito_user_pools @aws_iam
+	addCallDetectedLanguage(input: AddCallDetectedLanguageInput!): Call @aws_iam
+	updateAgent(input: UpdateAgentInput!): Call @aws_iam
+	updateSpeakerIdentities(input: UpdateSpeakerIdentitiesInput!): Call @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	resolveSpeakerNames(input: ResolveSpeakerNamesInput!): ResolveSpeakerNamesOutput @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	updateCallSummaryText(input: UpdateCallSummaryTextInput!): Call @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	updateCallAgenda(input: UpdateCallAgendaInput!): Call @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	deriveCallAgenda(input: DeriveCallAgendaInput!): DeriveCallAgendaOutput @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# The meeting's preparation; see docs/meeting-context-and-checklist.md.
+	updateCallMeetingContext(input: UpdateCallMeetingContextInput!): Call @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	updateCallChecklist(input: UpdateCallChecklistInput!): Call @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	updateCallChecklistItem(input: UpdateCallChecklistItemInput!): Call @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	updateCallLabels(input: UpdateCallLabelsInput!): Call @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	updateCallAudience(input: UpdateCallAudienceInput!): Call @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# Sets or clears the meeting's summary profile, on the updateCallAgenda access
+	# rule. A name the configuration does not hold is refused.
+	updateCallSummaryProfile(input: UpdateCallSummaryProfileInput!): Call @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# Turns live guidance on or off for the meeting, on the updateCallAgenda
+	# access rule. See docs/live-guidance.md.
+	updateCallGuidance(input: UpdateCallGuidanceInput!): Call @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# Replaces the meeting's participant list. For the meeting's owner and
+	# Admins only (not the users it is shared with), and backend roles with IAM.
+	# Named by VirtualParticipantId (its owner or an Admin), it changes the list
+	# of the meeting the Virtual Participant created, and answers that meeting;
+	# until the meeting exists it changes the Virtual Participant's own list
+	# and answers null.
+	# Not published to onUpdateCall. See docs/virtual-participant.md#participant-list.
+	updateCallParticipants(input: UpdateCallParticipantsInput!): Call @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# A short digest of the meeting so far, published to its notifications as a
+	# guidance item of type meeting_digest and returned. On the updateCallAgenda
+	# access rule; one model call, billed to the meeting.
+	requestMeetingDigest(CallId: ID!): MeetingDigestResult @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
 	# The meeting consent record (Call.Consent). One Lambda resolver applies the
 	# access rule of each; see the Meeting consent section below and
 	# docs/meeting-consent.md.
-	startMeetingConsent(input: StartMeetingConsentInput!): MeetingConsentUpdate @aws_cognito_user_pools @aws_iam
-	recordMeetingConsentNotice(input: RecordMeetingConsentNoticeInput!): MeetingConsentUpdate @aws_cognito_user_pools @aws_iam
-	setMeetingConsentParticipants(input: SetMeetingConsentParticipantsInput!): MeetingConsentUpdate @aws_cognito_user_pools @aws_iam
-	recordMeetingConsentEvent(input: RecordMeetingConsentEventInput!): MeetingConsentUpdate @aws_cognito_user_pools @aws_iam
-	attestMeetingConsent(input: AttestMeetingConsentInput!): MeetingConsentUpdate @aws_cognito_user_pools @aws_iam
-	addMeetingConsentEvidence(input: AddMeetingConsentEvidenceInput!): MeetingConsentUpdate @aws_cognito_user_pools @aws_iam
-	verifyMeetingConsentEvidence(input: VerifyMeetingConsentEvidenceInput!): MeetingConsentUpdate @aws_cognito_user_pools @aws_iam
-	regenerateCallSummary(input: RegenerateCallSummaryInput!): RegenerateCallSummaryOutput @aws_cognito_user_pools @aws_iam
+	startMeetingConsent(input: StartMeetingConsentInput!): MeetingConsentUpdate @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	recordMeetingConsentNotice(input: RecordMeetingConsentNoticeInput!): MeetingConsentUpdate @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	setMeetingConsentParticipants(input: SetMeetingConsentParticipantsInput!): MeetingConsentUpdate @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	recordMeetingConsentEvent(input: RecordMeetingConsentEventInput!): MeetingConsentUpdate @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	attestMeetingConsent(input: AttestMeetingConsentInput!): MeetingConsentUpdate @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	addMeetingConsentEvidence(input: AddMeetingConsentEvidenceInput!): MeetingConsentUpdate @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	verifyMeetingConsentEvidence(input: VerifyMeetingConsentEvidenceInput!): MeetingConsentUpdate @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	regenerateCallSummary(input: RegenerateCallSummaryInput!): RegenerateCallSummaryOutput @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# A meeting's whiteboards, answered by the meeting whiteboards resolver on
+	# the updateCallAgenda access rule (an Admin, the meeting's owner, a user it
+	# is shared with, or a backend role). Each answer is published to
+	# onMeetingWhiteboard. A change names the version it was made from
+	# (BaseVersion) and is refused if the whiteboard has moved on. See
+	# docs/meeting-whiteboards.md.
+	createMeetingWhiteboard(input: CreateMeetingWhiteboardInput!): MeetingWhiteboard @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	updateMeetingWhiteboard(input: UpdateMeetingWhiteboardInput!): MeetingWhiteboard @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	deleteMeetingWhiteboard(input: DeleteMeetingWhiteboardInput!): MeetingWhiteboard @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# Turns the assistant's updates of the meeting's whiteboards on or off.
+	updateCallWhiteboards(input: UpdateCallWhiteboardsInput!): Call @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# Applies a meeting playbook to a meeting, switches it to another, or
+	# removes it (SkillId null): creates the playbook's whiteboards, turns on
+	# the live guidance checks and the whiteboard updates it names, and records
+	# its quick actions on the meeting. For the meeting's owner and Admins. See
+	# docs/meeting-playbooks.md.
+	applyMeetingPlaybook(input: ApplyMeetingPlaybookInput!): Call @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# Updates the meeting's whiteboards from the transcript now, rather than at
+	# the next run. One model call, billed to the meeting, within the meeting's
+	# runs at most.
+	requestWhiteboardUpdate(CallId: ID!): WhiteboardUpdateResult @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# Starts building a ZIP archive of the meeting's files and returns at once;
+	# the archive is read with getMeetingArchive. Answered to the callers getCall
+	# answers. See docs/web-ui-guide.md.
+	prepareMeetingArchive(CallId: ID!, Contents: MeetingArchiveContents): MeetingArchive @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
 	# Starts a diagnosis by the troubleshooting agent and returns at once; the
 	# answer is read with getTroubleshootingJob. For the Admin group, and
 	# re-checked in the resolver Lambda. See docs/troubleshooting-agent.md.
 	startTroubleshooting(input: StartTroubleshootingInput!): TroubleshootingJob @aws_cognito_user_pools(cognito_groups: ["Admin"])
-	grantVoiceConsent: VoiceEnrollmentResult @aws_cognito_user_pools
-	enrolMyVoice(input: EnrolMyVoiceInput!): VoiceEnrollmentResult @aws_cognito_user_pools
-	revokeVoiceConsent(input: RevokeVoiceConsentInput): VoiceEnrollmentResult @aws_cognito_user_pools
-	addCallSummaryText(input: AddCallSummaryTextInput!): Call
-	addTranscriptSegment(input: AddTranscriptSegmentInput!): TranscriptSegment
+	grantVoiceConsent: VoiceEnrollmentResult @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"])
+	enrolMyVoice(input: EnrolMyVoiceInput!): VoiceEnrollmentResult @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"])
+	revokeVoiceConsent(input: RevokeVoiceConsentInput): VoiceEnrollmentResult @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"])
+	# Consent given in advance, by the signed-in person for themselves
+	# (advance_consent_resolver). Giving needs the NoticeHash
+	# getAdvanceConsentInvitation returned for the same choice and, when a
+	# meeting is named, the caller on its participant list; with no meeting
+	# named it is a standing consent ("organizer" or "deployment"). Asking to
+	# be added is for someone not on the meeting's participant list, and is
+	# shown in LMA to the people who see the meeting's participant list. See
+	# docs/meeting-consent.md#consent-given-in-advance.
+	giveAdvanceConsent(input: GiveAdvanceConsentInput!): AdvanceConsent @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"])
+	withdrawAdvanceConsent(input: WithdrawAdvanceConsentInput!): AdvanceConsent @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"])
+	askToBeAddedToMeeting(input: AskToBeAddedToMeetingInput!): AskToBeAddedToMeetingOutput @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"])
+	# The caller's own display name and short names, by which a meeting's
+	# attendees are matched to them on its participant list
+	# (advance_consent_resolver). Replaces the names kept before; with neither,
+	# they are removed. See docs/meeting-consent.md#the-match-is-by-display-name.
+	updateMyAccountNames(input: UpdateMyAccountNamesInput!): AccountNames @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"])
+	# Admins only (advance_consent_resolver): withdraw one person's consent given
+	# in advance on their behalf, with the same effect as their own withdrawal,
+	# recorded as withdrawn by the Admin; and permanently remove a person's
+	# consents (some or all), withdrawing those in force first, keeping an audit
+	# entry without their content. See
+	# docs/meeting-consent.md#administering-consents-given-in-advance.
+	withdrawAdvanceConsentAsAdmin(input: WithdrawAdvanceConsentAsAdminInput!): AdminAdvanceConsent @aws_cognito_user_pools(cognito_groups: ["Admin"])
+	deleteAdvanceConsentRecords(input: DeleteAdvanceConsentRecordsInput!): DeleteAdvanceConsentRecordsOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
+	addCallSummaryText(input: AddCallSummaryTextInput!): Call @aws_iam
+	addTranscriptSegment(input: AddTranscriptSegmentInput!): TranscriptSegment @aws_iam
 	# Written by the call event processor for an ADD_VIDEO_KEYFRAME event; IAM only,
 	# like addTranscriptSegment. See docs/meeting-video.md.
-	addVideoKeyframe(input: AddVideoKeyframeInput!): VideoKeyframe
-	deleteCall(input: DeleteCallInput!): DeleteCallOutput
-	shareCall(input: ShareCallInput!): ShareCallOutput
-	unshareCall(input: UnshareCallInput!): UnshareCallOutput
-	deleteTranscriptSegment(input: DeleteTranscriptSegmentInput!): DeleteTranscriptSegmentOutput
-	shareTranscriptSegment(input: ShareTranscriptSegmentInput!): ShareTranscriptSegmentOutput
-    shareMeetings(input: ShareMeetingsInput!): ShareMeetingsOutput @aws_cognito_user_pools
-	deleteMeetings(input: DeleteMeetingsInput!): DeleteMeetingsOutput @aws_cognito_user_pools
-	createUploadMeeting(input: CreateUploadMeetingInput!): CreateUploadMeetingOutput @aws_cognito_user_pools
-	createVirtualParticipant(input: CreateVirtualParticipantInput!): VirtualParticipant @aws_cognito_user_pools @aws_iam
-	updateVirtualParticipant(input: UpdateVirtualParticipantInput!): VirtualParticipant @aws_cognito_user_pools @aws_iam
+	addVideoKeyframe(input: AddVideoKeyframeInput!): VideoKeyframe @aws_iam
+	# Stores a notification on a meeting for the people who can see it, and
+	# publishes it to onMeetingNotification. IAM only: a backend publishes it,
+	# through lma_notifications.publish_meeting_notification. The resolver reads
+	# the meeting and puts its current Owner and SharedWith on the published
+	# message; the publisher does not name recipients, and the stored row holds
+	# none. A second publish with the same Category and DedupKey updates the
+	# notification it made. See docs/meeting-notifications.md.
+	publishMeetingNotification(input: PublishMeetingNotificationInput!): MeetingNotification @aws_iam
+	# The signed-in user's own view of one meeting's notifications: the ones
+	# they dismissed and the categories they muted there. Changes only their own
+	# view; anyone getCall answers for the meeting may keep one.
+	updateMyMeetingNotificationState(input: UpdateMyMeetingNotificationStateInput!): MeetingNotificationState @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	# The signed-in user's categories muted on every meeting.
+	updateMyNotificationPreferences(input: UpdateMyNotificationPreferencesInput!): NotificationPreferences @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	# Written by the call event processor for an ADD_CHAT_ATTACHMENT event; IAM
+	# only, like addTranscriptSegment. See docs/virtual-participant.md.
+	addChatAttachment(input: AddChatAttachmentInput!): ChatAttachment @aws_iam
+	deleteCall(input: DeleteCallInput!): DeleteCallOutput @aws_iam
+	shareCall(input: ShareCallInput!): ShareCallOutput @aws_iam
+	unshareCall(input: UnshareCallInput!): UnshareCallOutput @aws_iam
+	deleteTranscriptSegment(input: DeleteTranscriptSegmentInput!): DeleteTranscriptSegmentOutput @aws_iam
+	shareTranscriptSegment(input: ShareTranscriptSegmentInput!): ShareTranscriptSegmentOutput @aws_iam
+    shareMeetings(input: ShareMeetingsInput!): ShareMeetingsOutput @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	deleteMeetings(input: DeleteMeetingsInput!): DeleteMeetingsOutput @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	createUploadMeeting(input: CreateUploadMeetingInput!): CreateUploadMeetingOutput @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	createVirtualParticipant(input: CreateVirtualParticipantInput!): VirtualParticipant @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	updateVirtualParticipant(input: UpdateVirtualParticipantInput!): VirtualParticipant @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
 	# Change the launch settings of a Virtual Participant that is scheduled and
 	# has not started, while the meeting is at least 5 minutes away. Its owner,
 	# Admins and backend roles may; the launch schedule follows the change.
-	updateScheduledVirtualParticipant(input: UpdateScheduledVirtualParticipantInput!): VirtualParticipant @aws_cognito_user_pools @aws_iam
-	endVirtualParticipant(input: EndVirtualParticipantInput!): VirtualParticipant @aws_cognito_user_pools @aws_iam
-	deleteVirtualParticipants(input: DeleteVirtualParticipantsInput!): DeleteVirtualParticipantsOutput @aws_cognito_user_pools @aws_iam
-	shareVirtualParticipant(input: ShareVirtualParticipantInput!): ShareVirtualParticipantOutput @aws_cognito_user_pools @aws_iam
-	unshareVirtualParticipant(input: UnshareVirtualParticipantInput!): UnshareVirtualParticipantOutput @aws_cognito_user_pools @aws_iam
-	sendChatMessage(input: SendChatMessageInput!): SendChatMessageOutput @aws_cognito_user_pools
+	updateScheduledVirtualParticipant(input: UpdateScheduledVirtualParticipantInput!): VirtualParticipant @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	endVirtualParticipant(input: EndVirtualParticipantInput!): VirtualParticipant @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# Start now: launch a Virtual Participant createVirtualParticipant wrote with
+	# status INITIALIZING, once. For its owner and Admins. The launch is built on
+	# the server from the row and the signed-in caller: the meeting is the row's
+	# owner's, and the browser profile and stored Zoom account are the owner's.
+	# A scheduled Virtual Participant is launched at its meeting time instead.
+	startVirtualParticipant(input: StartVirtualParticipantInput!): VirtualParticipant @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	# Relaunch a Virtual Participant that has left its meeting into the same
+	# online meeting, appending to the same LMA meeting (the CallId on its row),
+	# which is reopened if it has ended. For the meeting's owner and Admins, and
+	# with IAM for a backend role (the lma CLI and SDK). See
+	# docs/virtual-participant.md#rejoin.
+	rejoinVirtualParticipant(input: RejoinVirtualParticipantInput!): VirtualParticipant @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# Join again as a new meeting: create and launch a new Virtual Participant,
+	# owned by the caller, from an existing one's meeting details as the form
+	# gives them. When the platform and meeting ID are the source's and no
+	# password is given, the source's stored meeting password is used. For the
+	# source's owner and Admins. See docs/virtual-participant.md#join-again.
+	joinAgainVirtualParticipant(input: JoinAgainVirtualParticipantInput!): VirtualParticipant @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	# Allow one more capture session on an existing meeting, for a streaming
+	# client that is to continue it under the same CallId. For the meeting's
+	# owner and Admins; refused for a meeting that is still being captured or
+	# whose transcript has been deleted. Answers with the session number the
+	# client names in its START frame (sessionNumber) and where the session
+	# starts on the transcript timeline. The meeting is reopened when that
+	# session's START event arrives. See
+	# docs/desktop-capture-app.md#continue-an-existing-meeting. With IAM, for a
+	# backend role (the lma CLI and SDK), as rejoinVirtualParticipant.
+	reopenMeeting(input: ReopenMeetingInput!): ReopenMeetingOutput @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	deleteVirtualParticipants(input: DeleteVirtualParticipantsInput!): DeleteVirtualParticipantsOutput @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	shareVirtualParticipant(input: ShareVirtualParticipantInput!): ShareVirtualParticipantOutput @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	unshareVirtualParticipant(input: UnshareVirtualParticipantInput!): UnshareVirtualParticipantOutput @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# The meeting assistant chat of a meeting's page. Answered for a caller who
+	# may read the meeting: an Admin, its owner or someone it is shared with. A
+	# Participant's question is answered with the tools approved for Participant
+	# use, from the shared meeting only, and is not added to its transcript.
+	sendChatMessage(input: SendChatMessageInput!): SendChatMessageOutput @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"])
 	addChatToken(input: AddChatTokenInput!): ChatToken @aws_iam
 	# The four configuration records below are account-wide: one stored item drives
 	# every meeting in the deployment. Writing them is an administrator operation,
@@ -386,22 +671,43 @@ type Mutation @aws_iam {
 	createConfigurationProfile(input: CreateConfigurationProfileInput!): ConfigurationProfileOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	deleteConfigurationProfile(input: ConfigurationProfileNameInput!): ConfigurationProfileOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	activateConfigurationProfile(input: ConfigurationProfileNameInput!): ConfigurationProfileOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
-	toggleVNCPreview(input: ToggleVNCPreviewInput!): VNCPreviewControl @aws_cognito_user_pools @aws_iam
-	createMicrovmVncToken(vpId: ID!): MicrovmVncToken @aws_cognito_user_pools
+	toggleVNCPreview(input: ToggleVNCPreviewInput!): VNCPreviewControl @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	createMicrovmVncToken(vpId: ID!): MicrovmVncToken @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 	installMCPServer(input: InstallMCPServerInput!): InstallMCPServerOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	uninstallMCPServer(serverId: ID!): UninstallMCPServerOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	updateMCPServer(input: UpdateMCPServerInput!): UpdateMCPServerOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
+	updateMCPServerCredentials(input: UpdateMCPServerCredentialsInput!): UpdateMCPServerOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
+	importMCPServerLibrary(library: AWSJSON!): ImportMCPServerLibraryOutput @aws_cognito_user_pools(cognito_groups: ["Admin"]) @aws_iam
+	createSkill(input: SkillInput!): SkillOutput @aws_cognito_user_pools(cognito_groups: ["Admin"]) @aws_iam
+	updateSkill(skillId: ID!, input: SkillInput!): SkillOutput @aws_cognito_user_pools(cognito_groups: ["Admin"]) @aws_iam
+	deleteSkill(skillId: ID!): SkillOutput @aws_cognito_user_pools(cognito_groups: ["Admin"]) @aws_iam
+	importSkill(fileName: String!, content: String!, encoding: String, overwrite: Boolean): ImportSkillOutput @aws_cognito_user_pools(cognito_groups: ["Admin"]) @aws_iam
+	importSkillLibrary(library: AWSJSON!): ImportSkillLibraryOutput @aws_cognito_user_pools(cognito_groups: ["Admin"]) @aws_iam
 	initOAuthFlow(input: InitOAuthFlowInput!): InitOAuthFlowOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	handleOAuthCallback(input: OAuthCallbackInput!): OAuthCallbackOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
-	generateMCPApiKey: GenerateMCPApiKeyOutput @aws_cognito_user_pools
-	revokeMCPApiKey(keyPrefix: String!): Boolean @aws_cognito_user_pools
+	# scope is "read" (the default) or "read-write"; see type MCPApiKey.
+	generateMCPApiKey(scope: String): GenerateMCPApiKeyOutput @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	revokeMCPApiKey(keyPrefix: String!): Boolean @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 	createUser(input: CreateUserInput!): User @aws_cognito_user_pools(cognito_groups: ["Admin"])
+	# Moves a user to another role. Refused for the caller's own account and for
+	# the last Admin. Takes effect at the user's next sign-in or token refresh.
+	setUserRole(input: SetUserRoleInput!): User @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	deleteUser(input: DeleteUserInput!): DeleteUserOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
-	setMyZoomCredentials(input: SetZoomCredentialsInput!): ZoomCredentialsStatus @aws_cognito_user_pools
-	deleteMyZoomCredentials: Boolean @aws_cognito_user_pools
-	deleteMyChromeProfile(platform: String): Boolean @aws_cognito_user_pools
-	acknowledgeVPFailure(virtualParticipantId: ID!): Boolean @aws_cognito_user_pools
-	createVncEdgeToken(vpId: ID!): VncEdgeToken @aws_cognito_user_pools
+	# Sets any user's display name and short names in meetings (Admin only). The
+	# names are then confirmed: they count when attendees are matched to consent
+	# given in advance; so is the user pool name when no display name is kept.
+	setUserAccountNames(input: SetUserAccountNamesInput!): User @aws_cognito_user_pools(cognito_groups: ["Admin"])
+	# Creates Participant accounts, and only Participant accounts, for people on
+	# a meeting's (or a Virtual Participant's) participant list who have no
+	# account. For the meeting's owner and Admins; each address must be on the
+	# list. Cognito sends each new account its invitation. See
+	# docs/user-management.md#participant-accounts-for-a-meeting.
+	createParticipantAccounts(input: CreateParticipantAccountsInput!): CreateParticipantAccountsOutput @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	setMyZoomCredentials(input: SetZoomCredentialsInput!): ZoomCredentialsStatus @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	deleteMyZoomCredentials: Boolean @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	deleteMyChromeProfile(platform: String): Boolean @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	acknowledgeVPFailure(virtualParticipantId: ID!): Boolean @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	createVncEdgeToken(vpId: ID!): VncEdgeToken @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 }
 
 type OverallSentiment @aws_cognito_user_pools
@@ -420,16 +726,25 @@ input OverallSentimentInput {
 	CALLER: Float
 }
 
-type Query @aws_cognito_user_pools
-@aws_iam {
-	getCall(CallId: ID!): Call
+type Query @aws_iam {
+	getCall(CallId: ID!): Call @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# Signed links to the meeting's audio and video recordings, one per stored
+	# link (every capture session), each valid for fifteen minutes; how the web UI
+	# plays and downloads them. Answered to the callers getCall answers (an Admin,
+	# the owner, a user the meeting is shared with) by
+	# participant_meeting_resolver, which reads the recordings from the meeting
+	# record. An Admin gets an empty list for a meeting that does not exist.
+	getMeetingRecordingLinks(CallId: ID!): [MeetingRecordingLink] @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	# The summary profiles a meeting can name, default first, for the forms that
+	# choose one. Names, labels and descriptions only; no prompts.
+	listSummaryProfiles: [SummaryProfileOption] @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
 	# What the enrollment portal shows its visitor about their own enrollment,
 	# including the terms text whose hash is stored with a consent.
-	voiceEnrollmentTerms: VoiceEnrollmentState @aws_cognito_user_pools
+	voiceEnrollmentTerms: VoiceEnrollmentState @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"])
 	# A meeting's segments a page at a time: pass each page's nextToken back
 	# until it is null. A page can hold no segments and still carry a nextToken.
-	getTranscriptSegments(callId: ID!, isPartial: Boolean, nextToken: String): TranscriptSegmentList
-	getTranscriptSegmentsWithSentiment(callId: ID!, nextToken: String): TranscriptSegmentsWithSentimentList
+	getTranscriptSegments(callId: ID!, isPartial: Boolean, nextToken: String): TranscriptSegmentList @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	getTranscriptSegmentsWithSentiment(callId: ID!, nextToken: String): TranscriptSegmentsWithSentimentList @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
 	# The meeting's key frames in time order, a page at a time, with short-lived
 	# signed links to their images. Answered to the callers getCall answers: the
 	# meeting's owner, the people it is shared with, admins and backend roles.
@@ -438,30 +753,63 @@ type Query @aws_cognito_user_pools
 	# it limit, nextToken and afterFrameId are not used. frameIds returns up to
 	# 100 frames, in the order named, each once, leaving out any that do not
 	# exist, likewise without the paging arguments.
-	getVideoKeyframes(callId: ID!, limit: Int, nextToken: String, afterFrameId: ID, frameId: ID, frameIds: [ID]): VideoKeyframeList
+	getVideoKeyframes(callId: ID!, limit: Int, nextToken: String, afterFrameId: ID, frameId: ID, frameIds: [ID]): VideoKeyframeList @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# A meeting's chat attachments in time order, with signed links to their
+	# content, valid for an hour. Answered to the callers getCall answers.
+	# attachmentId returns just that attachment, with fresh links.
+	getChatAttachments(callId: ID!, attachmentId: ID, nextToken: String): ChatAttachmentList @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
 	# The meeting's consent record with hour-long signed links to its evidence
 	# images, whether it may be recorded and transcribed now, and the
 	# deployment's consent settings. Answered to the callers getCall answers.
-	getMeetingConsent(CallId: ID!): MeetingConsentState
+	getMeetingConsent(CallId: ID!): MeetingConsentState @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# An archive prepareMeetingArchive started, for the caller who started it
+	# (or an Admin): its status and, once READY, a link valid for an hour.
+	getMeetingArchive(CallId: ID!, ArchiveId: ID!): MeetingArchive @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# A meeting's notifications in the order they were first published (newest
+	# first with NewestFirst), a page at a time. Category keeps one category;
+	# Since keeps those created or updated at or after it. Answered to the
+	# callers getCall answers, decided from the meeting as it is now.
+	listMeetingNotifications(CallId: ID!, Category: String, Since: AWSDateTime, Limit: Int, NextToken: String, NewestFirst: Boolean): MeetingNotificationPage @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# The signed-in user's view of one meeting's notifications.
+	getMyMeetingNotificationState(CallId: ID!): MeetingNotificationState @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	# The signed-in user's categories muted on every meeting.
+	getMyNotificationPreferences: NotificationPreferences @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	# A meeting's whiteboards, in the order they were made, with the panels of
+	# each; one whiteboard, or one earlier version of it (Version); and the
+	# versions of one, newest first. Answered to the callers getCall answers.
+	listMeetingWhiteboards(CallId: ID!): MeetingWhiteboardList @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# The meeting playbooks a meeting can run, each with what applying it turns
+	# on and an estimate of what that may cost; the ones a title, agenda or
+	# invitation suggest; the profile's default; and, with a CallId the caller
+	# can see, the playbook the meeting runs. An object (AWSJSON); see
+	# docs/meeting-playbooks.md.
+	meetingPlaybookOptions(CallId: ID, Title: String, Agenda: String, Invitation: String): AWSJSON @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	getMeetingWhiteboard(CallId: ID!, WhiteboardId: ID!, Version: Int): MeetingWhiteboard @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	listMeetingWhiteboardVersions(CallId: ID!, WhiteboardId: ID!, Limit: Int, NextToken: String): MeetingWhiteboardVersionPage @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
 	# The deployment's consent mode and rule, and whether a meeting may choose a
 	# less strict one, for the Create Virtual Participant form to show which
-	# choices apply. Read by every signed-in user, before any meeting exists.
-	getMeetingConsentDefaults: MeetingConsentDefaults @aws_cognito_user_pools
-	listCallsDateRange(startDateTime: AWSDateTime!, endDateTime: AWSDateTime!, limit: Int, nextToken: String): CallList
-	getCallCount(startDateTime: AWSDateTime!, endDateTime: AWSDateTime!): CallCount
-    queryKnowledgeBase(input: String!, sessionId: String): String
-	listVirtualParticipants: [VirtualParticipant] @aws_cognito_user_pools @aws_iam
-	getVirtualParticipant(id: ID!): VirtualParticipant @aws_cognito_user_pools @aws_iam
-	parseMeetingInvitation(invitationText: String!): String @aws_cognito_user_pools @aws_iam
+	# choices apply. Read by every Admin and User, before any meeting exists.
+	getMeetingConsentDefaults: MeetingConsentDefaults @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	# Whether Meeting Recording > Record Virtual Participant meeting video is on,
+	# for the Create Virtual Participant form, which disables its Record meeting
+	# video switch when it is off. Null when the setting could not be read. Read
+	# by every Admin and User, before any meeting exists.
+	getVirtualParticipantVideoRecording: Boolean @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	listCallsDateRange(startDateTime: AWSDateTime!, endDateTime: AWSDateTime!, limit: Int, nextToken: String): CallList @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	getCallCount(startDateTime: AWSDateTime!, endDateTime: AWSDateTime!): CallCount @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+    queryKnowledgeBase(input: String!, sessionId: String): String @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	listVirtualParticipants: [VirtualParticipant] @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	getVirtualParticipant(id: ID!): VirtualParticipant @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	parseMeetingInvitation(invitationText: String!): String @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
 	# Read by the Meeting Assist chat panel for whoever is viewing the meeting, to
-	# render the quick-action buttons, so every signed-in user reads it.
-	getChatButtonConfig(ChatButtonConfigId: ID!): ChatButtonConfig @aws_cognito_user_pools @aws_iam
+	# render the quick-action buttons, so every Admin and User reads it.
+	getChatButtonConfig(ChatButtonConfigId: ID!): ChatButtonConfig @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
 	getNovaSonicConfig(NovaSonicConfigId: ID!): NovaSonicConfig @aws_cognito_user_pools(cognito_groups: ["Admin"]) @aws_iam
-	# Read by the Stream Audio and Upload Audio forms for whoever is starting a
+	# Read by the Stream Audio/Video and Upload Audio forms for whoever is starting a
 	# meeting -- the capture sample rate and the speaker-count field depend on which
-	# engine is selected -- so every signed-in user reads it. The Virtual Participant
+	# engine is selected -- so every Admin and User reads it. The Virtual Participant
 	# task role reads it with SigV4, which is what @aws_iam is here for.
-	getAsrConfig(AsrConfigId: ID!): AsrConfig @aws_cognito_user_pools @aws_iam
+	getAsrConfig(AsrConfigId: ID!): AsrConfig @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
 	# Cognito user pools only, unlike its siblings above: the resolver behind
 	# this field decides from the caller's group membership, which a request
 	# signed with IAM credentials does not carry, so the declaration here
@@ -470,7 +818,12 @@ type Query @aws_cognito_user_pools
 	# The itemised cost estimate of one meeting, computed when read. Answered to
 	# the callers getCall answers -- an Admin, the owner, anyone the meeting is
 	# shared with, or a backend role with IAM -- and checked in the resolver.
-	getCallCost(CallId: ID!): CallCost @aws_cognito_user_pools @aws_iam
+	getCallCost(CallId: ID!): CallCost @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	# Live guidance for one meeting, as its page shows it: on or off, the checks it
+	# runs and where they come from, and when a run last read the meeting. Answered
+	# to an Admin, the owner and anyone the meeting is shared with, checked in the
+	# resolver. See docs/live-guidance.md.
+	meetingGuidanceStatus(CallId: ID!): MeetingGuidanceStatus @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 	# One diagnosis started with startTroubleshooting, for the Admin who started it.
 	getTroubleshootingJob(JobId: ID!): TroubleshootingJob @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	# The price table behind those estimates, for the Admin who edits it.
@@ -485,12 +838,54 @@ type Query @aws_cognito_user_pools
 	# Every profile and the baseline, without their bodies.
 	listConfigurationProfiles: ConfigurationProfileList @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	diffConfigurationRevisions(Profile: String, FromRevision: Int!, ToRevision: Int!): ConfigurationRevisionDiff @aws_cognito_user_pools(cognito_groups: ["Admin"])
-	listInstalledMCPServers: [MCPServer] @aws_cognito_user_pools
-	getMCPServer(serverId: ID!): MCPServer @aws_cognito_user_pools
-	listMCPApiKeys: [MCPApiKey] @aws_cognito_user_pools
+	listInstalledMCPServers: [MCPServer] @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	getMCPServer(serverId: ID!): MCPServer @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	exportMCPServerLibrary: AWSJSON @aws_cognito_user_pools(cognito_groups: ["Admin"]) @aws_iam
+	listSkills: [Skill] @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	getSkill(skillId: ID!): Skill @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	exportSkill(skillId: ID!, format: String): AWSJSON @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	exportSkillLibrary: AWSJSON @aws_cognito_user_pools(cognito_groups: ["Admin"]) @aws_iam
+	listMCPApiKeys: [MCPApiKey] @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 	listUsers: UserList @aws_cognito_user_pools(cognito_groups: ["Admin"])
-	getMyZoomCredentialsStatus: ZoomCredentialsStatus @aws_cognito_user_pools
-	getMyChromeProfileStatus(platform: String): ChromeProfileStatus @aws_cognito_user_pools
+	# Whether each person on a meeting's participant list (CallId), or on a
+	# Virtual Participant's before it has created its meeting
+	# (VirtualParticipantId), has an LMA account, and its role. For the
+	# meeting's owner and Admins; nothing else about the accounts is returned.
+	getMeetingParticipantAccounts(CallId: ID, VirtualParticipantId: ID): [MeetingParticipantAccount] @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	# The participant list's account search: at most 10 accounts whose display
+	# name, short name or email address starts with text (at least 3
+	# characters, ignoring case and spacing), each with its display name and
+	# address only. A User searches at most 200 times a day. See
+	# docs/virtual-participant.md#adding-a-person-who-has-an-lma-account.
+	searchAccounts(text: String!): [AccountMatch] @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	getMyZoomCredentialsStatus: ZoomCredentialsStatus @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	getMyChromeProfileStatus(platform: String): ChromeProfileStatus @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	# A Participant's read-only view of the meetings shared with them
+	# (participant_meeting_resolver): the list, one meeting, its transcript a
+	# page at a time, and signed links to its recordings. Each answers only a
+	# meeting whose SharedWith names the caller.
+	listParticipantMeetings(startDateTime: AWSDateTime, endDateTime: AWSDateTime, limit: Int, nextToken: String): ParticipantMeetingList @aws_cognito_user_pools(cognito_groups: ["Participant"])
+	getParticipantMeeting(CallId: ID!): ParticipantMeeting @aws_cognito_user_pools(cognito_groups: ["Participant"])
+	getParticipantMeetingTranscript(CallId: ID!, nextToken: String): ParticipantTranscriptPage @aws_cognito_user_pools(cognito_groups: ["Participant"])
+	getParticipantMeetingRecordings(CallId: ID!): [ParticipantMeetingRecording] @aws_cognito_user_pools(cognito_groups: ["Participant"])
+	# Consent given in advance (advance_consent_resolver): the signed-in
+	# person's own consents, and a meeting's consent page as they see it.
+	# Each acts on the caller's own records only, by the email address the user
+	# pool holds for them. See docs/meeting-consent.md#consent-given-in-advance.
+	listMyAdvanceConsents: AdvanceConsentList @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"])
+	# The meeting is named by CallId, or by VirtualParticipantId for a Virtual
+	# Participant that may not have created it yet (exactly one). Scope,
+	# ValidUntil (YYYY-MM-DD) and LabelKey choose the consent whose text is
+	# returned. Someone not on the meeting's participant list is told only that.
+	# With no meeting named and Scope "organizer" (Organizer, the address typed,
+	# and optionally LabelKey and LabelValue) or "deployment", the text of that
+	# standing consent is returned, and nothing about any meeting.
+	getAdvanceConsentInvitation(CallId: ID, VirtualParticipantId: ID, Scope: String, ValidUntil: String, LabelKey: String, Organizer: String, LabelValue: String): AdvanceConsentInvitation @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"])
+	# Admins only: every consent given in advance, newest first, a page at a
+	# time (Limit at most 100; NextToken from the page before). Person is the
+	# start of the address; Scope "meeting", "organizer" or "deployment"; State
+	# "active", "expired" or "withdrawn"; ExpiringBefore a date, YYYY-MM-DD.
+	listAllAdvanceConsents(Person: String, Scope: String, State: String, ExpiringBefore: String, Limit: Int, NextToken: String): AdminAdvanceConsentPage @aws_cognito_user_pools(cognito_groups: ["Admin"])
 }
 
 type ZoomCredentialsStatus @aws_cognito_user_pools {
@@ -529,21 +924,63 @@ type VirtualParticipant @aws_cognito_user_pools @aws_iam {
 	# Persisted on the VP row only for SCHEDULED meetings: the launching
 	# user's Cognito sub (so the VPScheduler Lambda can pass LMA_USER_SUB to
 	# the eventually-launched ECS task) and a flag/duplicate sub indicating
-	# whether to fetch the user's Zoom credentials at launch time. Immediate
-	# meetings carry these via the Step Functions state-machine input rather
-	# than persisting them.
+	# whether to fetch the user's Zoom credentials at launch time. For a
+	# signed-in caller both are the caller's own sub; a backend role names the
+	# sub of the owner it acts for. An immediate meeting's launch
+	# (startVirtualParticipant) takes the owner's sub from the signed-in caller.
 	userSub: String
 	userZoomSub: String
 	# Whether the VP should capture meeting video (screen recording) in addition
 	# to audio. Defaults to true; persisted on the row so the VPScheduler Lambda
 	# can plumb ENABLE_VIDEO_RECORDING to scheduled launches.
 	enableVideoRecording: Boolean
+	# Why the meeting's video is not recorded although enableVideoRecording asked
+	# for it: "configuration" (Meeting Recording > Record Virtual Participant
+	# meeting video is off) or "deployment" (the EnableVideoRecording stack
+	# parameter is false). Written by createVirtualParticipant from the setting
+	# when the row is created, and by the VP container when it starts, which
+	# removes it when nothing stops the video. Absent when the video is recorded
+	# or the launch did not ask for it.
+	videoRecordingOffReason: String
 	# The agenda given when the VP was started or scheduled, and where it came
 	# from ("scheduled" from the LMA form, "mcp" from an MCP client). Read by the
 	# VP container when it starts, which puts it on the meeting record it creates;
 	# neither launch path has to carry it.
 	agenda: String
 	agendaSource: String
+	# The meeting's preparation given when the VP was started or scheduled,
+	# checked by the meeting preparation resolver: labels, audience, meeting
+	# context and checklist (as definitions). Read by the VP container when it
+	# starts, like the agenda, which puts them on the meeting record it creates.
+	# See docs/meeting-context-and-checklist.md.
+	labels: [CallLabel]
+	audience: String
+	meetingContext: String
+	checklist: [ChecklistItemDefinition]
+	# The summary profile the meeting it creates is summarised with; absent for
+	# the default. Put on the meeting like the inputs above.
+	summaryProfile: String
+	# Whether live guidance is on for the meeting it creates; absent, the
+	# deployment's setting decides. Put on the meeting like the inputs above.
+	guidanceEnabled: Boolean
+	# The meeting playbook applied to the meeting it creates: a skill id, or
+	# "none" for no playbook; absent, the configuration profile's default
+	# playbook, if it names one. See docs/meeting-playbooks.md.
+	playbook: String
+	# The people the meeting is to be shared with once the VP creates it, as
+	# comma-separated email addresses. Only the meetingSharedWith input sets it,
+	# and it does not share the Virtual Participant itself (that is SharedWith).
+	# Read by the VP container when it starts, which puts it on the meeting
+	# record it creates as the meeting's SharedWith.
+	meetingSharedWith: String
+	# The participant list given when the VP was started or scheduled, checked
+	# by the meeting preparation resolver. Read by the VP container when it
+	# starts, which puts it on the meeting record it creates as Participants.
+	participants: [MeetingParticipant]
+	# People not on that list who asked, from the meeting's consent link, to be
+	# added (askToBeAddedToMeeting; at most 20). Shown to the owner on the
+	# Virtual Participant's page.
+	participantListRequests: [ParticipantListRequest]
 	# The meeting consent mode and opt-in rule chosen for this meeting when the
 	# VP was started or scheduled; absent means the deployment's (see
 	# docs/meeting-consent.md). Read by the VP container when it starts, like
@@ -607,6 +1044,14 @@ type VirtualParticipant @aws_cognito_user_pools @aws_iam {
 	# instead of having the VNC connection drop the moment the failure
 	# is set.
 	userAcknowledgedFailure: Boolean
+	# Written by rejoinVirtualParticipant: the meeting's capture session this
+	# Virtual Participant runs (absent: 1, its first), where that session starts
+	# on the meeting's transcript timeline, in seconds, and when and by whom it
+	# was rejoined. The container reads the first two when it starts.
+	sessionNumber: Int
+	sessionTimeOffset: Float
+	rejoinedAt: AWSDateTime
+	rejoinedBy: String
 }
 
 input CreateVirtualParticipantInput {
@@ -623,22 +1068,47 @@ input CreateVirtualParticipantInput {
 	# When the caller is a Cognito user the resolver ignores this field and
 	# trusts $ctx.identity.username as before.
 	owner: String
-	# Persisted on the VP row for SCHEDULED meetings only, so the
-	# VPScheduler Lambda can pass LMA_USER_SUB / ZOOM_CREDENTIALS_SECRET_NAME
-	# to the launched ECS task at meeting time. Immediate (non-scheduled)
-	# meetings plumb these through the Step Functions input directly and
-	# don't need to persist them on the row.
+	# Persisted on the VP row for SCHEDULED meetings, so the VPScheduler
+	# Lambda can pass LMA_USER_SUB / ZOOM_CREDENTIALS_SECRET_NAME to the
+	# launched Virtual Participant at meeting time. Non-empty asks for them to
+	# be recorded: a signed-in caller's row records the caller's own sub,
+	# whatever value is given; a backend role's records the value it names.
 	userSub: String
 	userZoomSub: String
-	# Per-VP screen-recording toggle (default true). Persisted on the row so
-	# scheduled launches can read it; immediate launches also pass it via the
-	# Step Functions input.
+	# Per-VP screen-recording toggle (default true). Persisted on the row, from
+	# which both the scheduled launch and startVirtualParticipant read it.
 	enableVideoRecording: Boolean
 	# Optional meeting agenda, one item per line (at most 10,000 characters).
 	# Persisted on the row for both immediate and scheduled meetings; the
 	# resolver records its source as "mcp" for an IAM caller and "scheduled"
 	# for a signed-in user.
 	agenda: String
+	# Optional meeting preparation, with the limits of the Call fields of the
+	# same names: labels, audience ("internal" or "external"), meeting context
+	# (Markdown) and checklist. Persisted on the row and put on the meeting
+	# when the VP creates it.
+	labels: [CallLabelInput!]
+	audience: String
+	meetingContext: String
+	checklist: [ChecklistItemInput!]
+	# Optional summary profile name for the meeting; sent empty on an edit,
+	# removes it, so the meeting uses the default.
+	summaryProfile: String
+	# Optional: live guidance on (true) or off (false) for the meeting; left
+	# out, or sent as null on an edit, the deployment's setting decides.
+	guidanceEnabled: Boolean
+	# Optional: the meeting playbook for the meeting, a skill id, or "none";
+	# left out, or sent as null on an edit, the profile's default playbook.
+	playbook: String
+	# Optional: email addresses the meeting is shared with when the VP creates
+	# it (at most 50). Stored on the row as meetingSharedWith; the Virtual
+	# Participant itself is not shared.
+	meetingSharedWith: [String!]
+	# Optional: the people expected at the meeting, as Call.Participants holds
+	# them (at most 100). Stored on the row and put on the meeting when the VP
+	# creates it. With Meeting Sharing on (the default), the meeting is
+	# shared with each person listed; see docs/user-based-access-control.md.
+	participants: [MeetingParticipantInput!]
 	# Optional meeting consent choice for this meeting: "off", "notify" or
 	# "opt_in", and for opt_in "each_participant" or "owner_attests". Omitted,
 	# the deployment's. The deployment's rule on a per-meeting choice is
@@ -675,6 +1145,8 @@ input UpdateVirtualParticipantInput {
 	errorMessage: String
 	endTrigger: String
 	joinMethod: String
+	# "configuration" or "deployment"; see VirtualParticipant.videoRecordingOffReason.
+	videoRecordingOffReason: String
 	userAcknowledgedFailure: Boolean
 	# Clear flags. An omitted field means "leave this attribute as it is", so
 	# clearing an attribute needs a signal of its own. Setting one of these to
@@ -682,6 +1154,7 @@ input UpdateVirtualParticipantInput {
 	# over a value supplied for the same attribute in the same call.
 	clearErrorMessage: Boolean
 	clearManualAction: Boolean
+	clearVideoRecordingOffReason: Boolean
 }
 
 # The launch settings of a scheduled Virtual Participant, as the Create
@@ -700,6 +1173,25 @@ input UpdateScheduledVirtualParticipantInput {
 	scheduledTimeZone: String
 	# Sent empty, removes the agenda.
 	agenda: String
+	# Sent empty (an empty list or text), each removes that input.
+	labels: [CallLabelInput!]
+	audience: String
+	meetingContext: String
+	checklist: [ChecklistItemInput!]
+	# Optional summary profile name for the meeting; sent empty on an edit,
+	# removes it, so the meeting uses the default.
+	summaryProfile: String
+	# Optional: live guidance on (true) or off (false) for the meeting; left
+	# out, or sent as null on an edit, the deployment's setting decides.
+	guidanceEnabled: Boolean
+	# Optional: the meeting playbook for the meeting, a skill id, or "none";
+	# left out, or sent as null on an edit, the profile's default playbook.
+	playbook: String
+	# Replaces who the meeting is shared with when the VP creates it; sent
+	# empty, removes it.
+	meetingSharedWith: [String!]
+	# Replaces the participant list; sent empty, removes it.
+	participants: [MeetingParticipantInput!]
 	# Sent empty, removes the meeting consent choice, so the deployment's applies.
 	consentMode: String
 	consentRule: String
@@ -707,6 +1199,64 @@ input UpdateScheduledVirtualParticipantInput {
 	# Join a Zoom meeting with the stored Zoom account of the user who
 	# scheduled it, or as a guest.
 	useStoredZoomAccount: Boolean
+}
+
+input StartVirtualParticipantInput {
+	id: ID!
+}
+
+input RejoinVirtualParticipantInput {
+	id: ID!
+}
+
+# The Create Virtual Participant form's values, for a new Virtual Participant
+# started from the source one (joinAgainVirtualParticipant). The fields are
+# those of CreateVirtualParticipantInput the form sends, under the same rules;
+# the status, owner and launching user's sub are the server's.
+input JoinAgainVirtualParticipantInput {
+	sourceVpId: ID!
+	meetingName: String!
+	meetingPlatform: String!
+	meetingId: String!
+	# A typed password, which is always used. Omitted or empty, the source's
+	# stored password is used when the platform and meeting ID are the source's.
+	meetingPassword: String
+	# Given, the Virtual Participant is scheduled for this time; omitted, it is
+	# launched now.
+	meetingTime: AWSTimestamp
+	scheduledTimeZone: String
+	enableVideoRecording: Boolean
+	agenda: String
+	# The meeting preparation, as on CreateVirtualParticipantInput.
+	labels: [CallLabelInput!]
+	audience: String
+	meetingContext: String
+	checklist: [ChecklistItemInput!]
+	# Optional summary profile name for the meeting; sent empty on an edit,
+	# removes it, so the meeting uses the default.
+	summaryProfile: String
+	# Optional: live guidance on (true) or off (false) for the meeting; left
+	# out, or sent as null on an edit, the deployment's setting decides.
+	guidanceEnabled: Boolean
+	# Optional: the meeting playbook for the meeting, a skill id, or "none";
+	# left out, or sent as null on an edit, the profile's default playbook.
+	playbook: String
+	consentMode: String
+	consentRule: String
+	useStoredZoomAccount: Boolean
+	# The participant list, as on CreateVirtualParticipantInput.
+	participants: [MeetingParticipantInput!]
+}
+
+input ReopenMeetingInput {
+	CallId: ID!
+}
+
+type ReopenMeetingOutput @aws_cognito_user_pools @aws_iam {
+	CallId: ID!
+	SessionNumber: Int!
+	SessionOffsetSeconds: Float!
+	ReopenedAt: AWSDateTime
 }
 
 input EndVirtualParticipantInput {
@@ -816,35 +1366,54 @@ input SentimentScoreInput {
 	Mixed: Float!
 }
 
-type Subscription {
+type Subscription @aws_iam {
 	onCreateCall: CreateCallOutput
-		@aws_subscribe(mutations: ["createCall"])
+		@aws_subscribe(mutations: ["createCall"]) @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 	onUpdateCall(CallId: ID): Call
-		@aws_subscribe(mutations: ["updateCallStatus","updateCallAggregation","updateRecordingUrl","updateVideoRecordingUrl","updateAgent", "updateTranscriptionPause", "updateSpeakerIdentities", "updateCallSummaryText", "updateCallAgenda", "addCallSummaryText", "addCallDetectedLanguage"])
+		@aws_subscribe(mutations: ["updateCallStatus", "updateCallAggregation", "updateRecordingUrl", "updateVideoRecordingUrl", "updateAgent", "updateTranscriptionPause", "updateSpeakerIdentities", "updateCallSummaryText", "updateCallAgenda", "updateCallMeetingContext", "updateCallChecklist", "updateCallChecklistItem", "updateCallLabels", "updateCallAudience", "updateCallSummaryProfile", "updateCallGuidance", "updateCallWhiteboards", "applyMeetingPlaybook", "addCallSummaryText", "addCallDetectedLanguage", "startCallSession"]) @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 	onAddTranscriptSegment(CallId: ID, Channel: String): TranscriptSegment
-		@aws_subscribe(mutations: ["addTranscriptSegment"])
+		@aws_subscribe(mutations: ["addTranscriptSegment"]) @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 	onAddVideoKeyframe(CallId: ID): VideoKeyframe
-		@aws_subscribe(mutations: ["addVideoKeyframe"])
+		@aws_subscribe(mutations: ["addVideoKeyframe"]) @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	# Filtered on Owner and SharedWith by subscription.js, as the meeting's own
+	# messages are. Without CallId, every meeting the subscriber may see.
+	onMeetingNotification(CallId: ID): MeetingNotification
+		@aws_subscribe(mutations: ["publishMeetingNotification"]) @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	# Every change to a meeting's whiteboards, filtered on Owner and SharedWith
+	# by subscription.js. A deleted whiteboard arrives with Deleted true.
+	onMeetingWhiteboard(CallId: ID): MeetingWhiteboard
+		@aws_subscribe(mutations: ["createMeetingWhiteboard", "updateMeetingWhiteboard", "deleteMeetingWhiteboard"]) @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 	# Every change to a meeting's consent record. A subscriber that needs the
 	# evidence links reads getMeetingConsent again on each message.
 	onUpdateMeetingConsent(CallId: ID): MeetingConsentUpdate
-		@aws_subscribe(mutations: ["startMeetingConsent", "recordMeetingConsentNotice", "setMeetingConsentParticipants", "recordMeetingConsentEvent", "attestMeetingConsent", "addMeetingConsentEvidence", "verifyMeetingConsentEvidence"])
+		@aws_subscribe(mutations: ["startMeetingConsent", "recordMeetingConsentNotice", "setMeetingConsentParticipants", "recordMeetingConsentEvent", "attestMeetingConsent", "addMeetingConsentEvidence", "verifyMeetingConsentEvidence"]) @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	# A meeting assistant chat question and its answer reach the person who
+	# asked it only (the message's Requester), whoever else may open the
+	# meeting; see meetingAccess.js.
 	onSendChatMessage(CallId: ID): SendChatMessageOutput
-		@aws_subscribe(mutations: ["sendChatMessage"])
+		@aws_subscribe(mutations: ["sendChatMessage"]) @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 	onAddChatToken(CallId: ID!, MessageId: ID!): ChatToken
-		@aws_subscribe(mutations: ["addChatToken"])
+		@aws_subscribe(mutations: ["addChatToken"]) @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"])
 	onShareMeetings: ShareMeetingsOutput
-		@aws_subscribe(mutations: ["shareMeetings"])
+		@aws_subscribe(mutations: ["shareMeetings"]) @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 	onDeleteCall: DeleteCallOutput
-		@aws_subscribe(mutations: ["deleteCall"])
+		@aws_subscribe(mutations: ["deleteCall"]) @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 	onUnshareCall: UnshareCallOutput
-		@aws_subscribe(mutations: ["unshareCall"])
+		@aws_subscribe(mutations: ["unshareCall"]) @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 	onCreateVirtualParticipant: VirtualParticipant
-		@aws_subscribe(mutations: ["createVirtualParticipant"])
+		@aws_subscribe(mutations: ["createVirtualParticipant", "joinAgainVirtualParticipant"]) @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 	onUpdateVirtualParticipant: VirtualParticipant
-		@aws_subscribe(mutations: ["updateVirtualParticipant", "endVirtualParticipant"])
+		@aws_subscribe(mutations: ["updateVirtualParticipant", "endVirtualParticipant", "rejoinVirtualParticipant"]) @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 	onVNCPreviewToggle(CallId: ID!): VNCPreviewControl
-		@aws_subscribe(mutations: ["toggleVNCPreview"])
+		@aws_subscribe(mutations: ["toggleVNCPreview"]) @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	# The live transcript of a meeting shared with a Participant
+	# (participantTranscriptSubscription.js): what is said and typed in the
+	# meeting chat, not the meeting assistant's answers. Admitted only while the
+	# meeting is shared with the caller, each message checked against the
+	# sharing list it is published with, and only for a selection of the fields
+	# ParticipantTranscriptSegment has.
+	onAddParticipantTranscriptSegment(CallId: ID!): TranscriptSegment
+		@aws_subscribe(mutations: ["addTranscriptSegment"]) @aws_cognito_user_pools(cognito_groups: ["Participant"])
 }
 
 type TranscriptSegment implements DynamoDbBase @aws_cognito_user_pools
@@ -926,8 +1495,9 @@ type VideoKeyframe implements DynamoDbBase @aws_cognito_user_pools
 	ThumbnailUrl: String!
 	Width: Int
 	Height: Int
-	# What took the frame: VIRTUAL_PARTICIPANT, or DESKTOP_CAPTURE for the
-	# desktop capture app's video.
+	# What took the frame: VIRTUAL_PARTICIPANT; DESKTOP_CAPTURE for the
+	# Desktop Capture App's video; STREAM_AUDIO for the Stream Audio/Video
+	# page's; BROWSER_EXTENSION for the browser extension's.
 	Source: String
 	# Whether the meeting platform showed a screen share when the frame was
 	# taken; absent where the platform gives no such signal.
@@ -978,6 +1548,234 @@ input AddVideoKeyframeInput {
 	Owner: String
 	SharedWith: String
 }
+
+# How prominently a meeting notification is shown.
+enum NotificationSeverity {
+	INFO
+	SUGGESTION
+	WARNING
+	URGENT
+}
+
+# What a notification's button does when it is pressed.
+enum NotificationActionKind {
+	MUTATION
+	COPY
+}
+
+# A button on a notification. For COPY, Payload is {"text": "..."}, copied to
+# the clipboard. For MUTATION, Payload is {"action": "<name>", "args": {...}},
+# naming an action from a fixed list that the publish resolver and the UI both
+# hold; the UI runs that action's own operation as the signed-in user. Payload
+# is never an operation itself.
+type NotificationAction @aws_cognito_user_pools @aws_iam {
+	Label: String!
+	Kind: NotificationActionKind!
+	Payload: String!
+}
+
+input NotificationActionInput {
+	Label: String!
+	Kind: NotificationActionKind!
+	Payload: String!
+}
+
+# A notification on a meeting, for its owner and the people it is shared with,
+# shown in LMA only: never posted to the meeting's chat or spoken. Stored under
+# the meeting (PK "nt#<CallId>", SK "n#<CreatedAt>#<NotificationId>") with no
+# recipient list; who may read it is decided from the meeting each time. Owner
+# and SharedWith are set on the published message only, from the meeting as it
+# was when it was published. See docs/meeting-notifications.md.
+type MeetingNotification @aws_cognito_user_pools @aws_iam {
+	CallId: ID!
+	NotificationId: ID!
+	# "guidance", or another lower-case name of up to 32 characters.
+	Category: String!
+	# A free name within the category, such as "ask_question".
+	Type: String!
+	Severity: NotificationSeverity!
+	Title: String
+	# Markdown.
+	Body: String
+	# Opaque references, such as "segment:<segmentId>", kept as given.
+	Refs: [String]
+	DedupKey: String
+	Actions: [NotificationAction]
+	# Who published it: "mcp", or the publishing feature's name.
+	Source: String!
+	# The user it was published on behalf of, when there is one.
+	CreatedBy: String
+	CreatedAt: AWSDateTime!
+	UpdatedAt: AWSDateTime!
+	# 1 when first published; one more on each update through DedupKey.
+	Revision: Int!
+	# After this the page stops showing it; it stays stored until the meeting,
+	# or for guidance the transcript, is deleted.
+	ExpiresAt: AWSDateTime
+	# True when the publish created it, false when it updated one. Set on the
+	# publish answer only.
+	Created: Boolean
+	# Set on the published message only, from the meeting.
+	Owner: String
+	SharedWith: String
+}
+
+type MeetingNotificationPage @aws_cognito_user_pools @aws_iam {
+	Items: [MeetingNotification]
+	NextToken: String
+}
+
+input PublishMeetingNotificationInput {
+	CallId: ID!
+	Category: String!
+	Type: String!
+	Severity: NotificationSeverity!
+	Title: String
+	Body: String
+	Refs: [String]
+	DedupKey: String
+	Actions: [NotificationActionInput]
+	Source: String!
+	CreatedBy: String
+	ExpiresAt: AWSDateTime
+	# The row's expiry (DynamoDB TTL); never later than the meeting's.
+	ExpiresAfter: AWSTimestamp
+}
+
+# One user's view of one meeting's notifications.
+type MeetingNotificationState @aws_cognito_user_pools {
+	CallId: ID!
+	Dismissed: [ID]
+	MutedCategories: [String]
+}
+
+# Dismiss and Restore cannot both be given, nor Mute and Unmute.
+input UpdateMyMeetingNotificationStateInput {
+	CallId: ID!
+	Dismiss: [ID]
+	Restore: [ID]
+	Mute: [String]
+	Unmute: [String]
+}
+
+# One user's categories muted on every meeting.
+type NotificationPreferences @aws_cognito_user_pools {
+	MutedCategories: [String]
+}
+
+# Mute and Unmute cannot both be given.
+input UpdateMyNotificationPreferencesInput {
+	Mute: [String]
+	Unmute: [String]
+}
+
+# An image or file shared in the meeting chat, beside the chat message that
+# carried it (SegmentId). Stored under the meeting (PK "att#<CallId>") with the
+# transcript's retention and the meeting's Owner and SharedWith, and deleted
+# with the transcript. See docs/virtual-participant.md.
+type ChatAttachment implements DynamoDbBase @aws_cognito_user_pools
+@aws_iam {
+	PK: ID!
+	SK: ID!
+	CreatedAt: AWSDateTime!
+	UpdatedAt: AWSDateTime
+	ExpiresAfter: AWSTimestamp
+	CallId: ID!
+	# Zero-padded milliseconds on the transcript timeline plus a suffix.
+	AttachmentId: ID!
+	# The MEETING_CHAT segment of the message that carried it.
+	SegmentId: ID!
+	# Seconds on the transcript timeline: the chat segment's StartTime.
+	Timestamp: Float!
+	# IMAGE or DOCUMENT.
+	Kind: String!
+	FileName: String!
+	# The meeting platform the Virtual Participant read it from.
+	Platform: String
+	# STORED, or NOT_STORED when only its name was recorded.
+	Status: String!
+	# Why it was not stored: NOT_DOWNLOADABLE, TOO_LARGE, TYPE_NOT_ALLOWED or
+	# UNAVAILABLE.
+	NotStoredReason: String
+	# The type read from its content; only on a stored attachment.
+	ContentType: String
+	Size: Float
+	# The object key in the recordings bucket; only on a stored attachment.
+	S3Key: String
+	# Whether it is to get an AI title and summary.
+	Summarize: Boolean
+	# The AI title and summary, once read: a few words, and a sentence or two.
+	Title: String
+	Summary: String
+	# DONE, FAILED or SKIPPED once the title and summary have been tried;
+	# absent until then.
+	SummaryState: String
+	Owner: String
+	SharedWith: String
+	# Filled in only by getChatAttachments. DownloadUrl serves the content as a
+	# download; PreviewUrl, for a PNG, JPEG, GIF or WebP image only, serves it
+	# inline for a thumbnail. Both are valid for an hour.
+	DownloadUrl: String
+	PreviewUrl: String
+}
+
+# EXPORT is the meeting export alone, one JSON file linked for ten minutes
+# (docs/meeting-export.md); EVERYTHING also holds it as meeting-export.json.
+# (AppSync's schema parser refuses a comment between enum values, so this one
+# sits above the enum.)
+enum MeetingArchiveContents {
+	EVERYTHING
+	KEY_FRAMES
+	CHAT_ATTACHMENTS
+	EXPORT
+}
+
+enum MeetingArchiveStatus {
+	PREPARING
+	READY
+	FAILED
+}
+
+type MeetingArchive @aws_cognito_user_pools
+@aws_iam {
+	CallId: ID!
+	ArchiveId: ID!
+	Contents: MeetingArchiveContents
+	Status: MeetingArchiveStatus
+	FileName: String
+	Size: Float
+	DownloadUrl: String
+	Message: String
+	CreatedAt: AWSDateTime
+	UpdatedAt: AWSDateTime
+}
+
+type ChatAttachmentList @aws_cognito_user_pools
+@aws_iam {
+	ChatAttachments: [ChatAttachment]
+	nextToken: String
+}
+
+input AddChatAttachmentInput {
+	CallId: ID!
+	AttachmentId: ID!
+	SegmentId: ID!
+	Timestamp: Float!
+	Kind: String!
+	FileName: String!
+	Platform: String
+	Status: String!
+	NotStoredReason: String
+	ContentType: String
+	Size: Float
+	S3Key: String
+	Summarize: Boolean
+	CreatedAt: AWSDateTime
+	ExpiresAfter: AWSTimestamp
+	Owner: String
+	SharedWith: String
+}
+
 input UpdateAgentInput {
 	CallId: ID!
 	AgentId: String!
@@ -998,6 +1796,8 @@ input AddCallSummaryTextInput {
 	# The end-of-meeting run's outcome, written with its text. Same shape as
 	# Call.CallSummaryState.
 	CallSummaryState: String
+	# The action items listed with the summary, when its profile lists them.
+	ActionItems: [ActionItemInput]
 }
 
 input UpdateCallAggregationInput {
@@ -1027,6 +1827,9 @@ input UpdateRecordingUrlInput {
 	UpdatedAt: AWSDateTime
 	Owner: String
 	SharedWith: String
+	# The capture session the recording belongs to, appended to
+	# Call.RecordingUrlSessions beside the link.
+	RecordingUrlSession: Int
 }
 
 input UpdateVideoRecordingUrlInput {
@@ -1035,11 +1838,23 @@ input UpdateVideoRecordingUrlInput {
 	UpdatedAt: AWSDateTime
 	Owner: String
 	SharedWith: String
+	# The capture session the recording belongs to, appended to
+	# Call.VideoRecordingUrlSessions beside the link.
+	VideoRecordingUrlSession: Int
 }
 
 input AddCallDetectedLanguageInput {
 	CallId: ID!
 	LanguageCode: String!
+}
+
+input StartCallSessionInput {
+	CallId: ID!
+	SessionNumber: Int!
+	# Where the session starts on the transcript timeline, as the rejoin that
+	# allowed it recorded (Call.SessionOffsetSeconds). Given, the
+	# session is appended to Call.Sessions.
+	SessionOffsetSeconds: Float
 }
 
 input UpdateTranscriptionPauseInput {
@@ -1084,6 +1899,11 @@ type VoiceEnrollmentState @aws_cognito_user_pools {
 	# The exact text the enrollee is shown and whose hash is stored with their
 	# consent, so a stored consent proves what it was given to.
 	Terms: String
+	# False when this deployment cannot compute a voiceprint: no on-demand
+	# speech engine, or an ASR model bundle with no speaker model. The reason
+	# says which, and the portal shows it instead of offering to record.
+	EnrollmentAvailable: Boolean
+	EnrollmentUnavailableReason: String
 }
 
 type VoiceEnrollmentResult @aws_cognito_user_pools {
@@ -1122,6 +1942,29 @@ input UpdateSpeakerIdentitiesInput {
 # with -- and each enforces it rather than relying on the client.
 # ----------------------------------------------------------------------------
 
+# One action item of a summary (Call.ActionItems). Owner is a name as said
+# in the meeting, never inferred; DueDate is YYYY-MM-DD when a date was said,
+# and DueText how it was said. StartTime is seconds on the transcript
+# timeline, and SegmentId the segment at that time.
+type ActionItem @aws_cognito_user_pools
+@aws_iam {
+	Text: String!
+	Owner: String
+	DueDate: String
+	DueText: String
+	StartTime: Float
+	SegmentId: String
+}
+
+input ActionItemInput {
+	Text: String!
+	Owner: String
+	DueDate: String
+	DueText: String
+	StartTime: Float
+	SegmentId: String
+}
+
 input UpdateCallSummaryTextInput {
 	CallId: ID!
 	# The summary text to store. Optional so the same mutation can record a state
@@ -1130,6 +1973,9 @@ input UpdateCallSummaryTextInput {
 	# one of CallSummaryText and CallSummaryState must be supplied.
 	CallSummaryText: String
 	CallSummaryState: String
+	# The action items listed with this summary text; only with
+	# CallSummaryText. An empty list clears them.
+	ActionItems: [ActionItemInput]
 }
 
 # ----------------------------------------------------------------------------
@@ -1159,6 +2005,235 @@ input UpdateCallAgendaInput {
 
 input DeriveCallAgendaInput {
 	CallId: ID!
+}
+
+# ----------------------------------------------------------------------------
+# Meeting preparation: labels, audience, meeting context and checklist
+#
+# Written by the meeting preparation resolver Lambda, which holds a signed-in
+# caller to the updateCallAgenda rule -- Admin, the meeting's owner, or a user it
+# has been shared with -- and restates it in the write's DynamoDB condition. See
+# docs/meeting-context-and-checklist.md.
+# ----------------------------------------------------------------------------
+
+type CallLabel @aws_cognito_user_pools
+@aws_iam {
+	Key: String!
+	Value: String!
+}
+
+type ChecklistEvidence @aws_cognito_user_pools
+@aws_iam {
+	# The transcript segment the evidence is in.
+	SegmentId: String
+	# Seconds from the meeting's start.
+	StartTime: Float
+	# At most 300 characters, verbatim from the transcript. Removed when the
+	# transcript is deleted under retention; SegmentId and StartTime are kept.
+	Quote: String
+}
+
+type ChecklistItem @aws_cognito_user_pools
+@aws_iam {
+	# Caller-supplied and stable: [A-Za-z0-9._:-]{1,64}, unique in the meeting.
+	ItemId: String!
+	# At most 500 characters.
+	Text: String!
+	# question, topic, risk, confirm, decision or action.
+	Kind: String!
+	# must, should (the default) or could.
+	Priority: String
+	# An opaque reference of the caller's, at most 256 characters, returned
+	# unchanged.
+	Source: String
+	# open (the default), covered, partial, deferred or not_applicable.
+	Status: String!
+	# Who set the status: "user" or "assistant". The assistant never changes a
+	# status a user set.
+	StatusSource: String
+	# At most 5 entries, the newest kept.
+	Evidence: [ChecklistEvidence]
+	# At most 1000 characters.
+	Note: String
+	UpdatedBy: String
+	UpdatedAt: AWSDateTime
+}
+
+# A checklist item as it is defined before the meeting: what a Virtual
+# Participant is started or scheduled with. Every item starts open when the
+# Virtual Participant creates the meeting.
+type ChecklistItemDefinition @aws_cognito_user_pools
+@aws_iam {
+	ItemId: String!
+	Text: String!
+	Kind: String!
+	Priority: String
+	Source: String
+}
+
+input CallLabelInput {
+	Key: String!
+	Value: String!
+}
+
+# One person on a meeting's participant list. The name may be empty.
+type MeetingParticipant @aws_cognito_user_pools
+@aws_iam {
+	name: String
+	email: String!
+}
+
+input MeetingParticipantInput {
+	name: String
+	email: String!
+}
+
+# The meeting is named by exactly one of CallId and VirtualParticipantId.
+input UpdateCallParticipantsInput {
+	CallId: ID
+	VirtualParticipantId: ID
+	# The whole list; [] clears it.
+	Participants: [MeetingParticipantInput!]!
+	# For a backend role: who the change is recorded as made by. A signed-in
+	# user's change is always recorded as theirs.
+	UpdatedBy: String
+}
+
+input ChecklistEvidenceInput {
+	SegmentId: String
+	StartTime: Float
+	Quote: String
+}
+
+# A checklist item as a caller defines it. Its status, evidence and note are
+# changed through updateCallChecklistItem.
+input ChecklistItemInput {
+	ItemId: String!
+	Text: String!
+	Kind: String!
+	Priority: String
+	Source: String
+}
+
+# A whole checklist item, as the Virtual Participant puts it on the meeting it
+# creates (CreateCallInput.Checklist).
+input ChecklistItemStateInput {
+	ItemId: String!
+	Text: String!
+	Kind: String!
+	Priority: String
+	Source: String
+	Status: String!
+	StatusSource: String
+	Evidence: [ChecklistEvidenceInput]
+	Note: String
+	UpdatedBy: String
+	UpdatedAt: AWSDateTime
+}
+
+input UpdateCallMeetingContextInput {
+	CallId: ID!
+	# Markdown, at most 20,000 characters. An empty string clears it.
+	MeetingContext: String!
+	# Backend roles only: the label the change is attributed to. A signed-in
+	# user's change is attributed to their username, whatever is sent here.
+	UpdatedBy: String
+}
+
+input UpdateCallChecklistInput {
+	CallId: ID!
+	# The whole list, in order (an empty list clears it). An item whose ItemId
+	# is already present keeps its Status, StatusSource, Evidence and Note.
+	Checklist: [ChecklistItemInput!]!
+	# Start every item again as open, with no evidence or note.
+	ResetStatuses: Boolean
+	# Backend roles only, which must supply it, as on updateCallChecklistItem.
+	# An "assistant" replace that would reset, leave out or change an item
+	# whose status a user set is refused (StatusSetByUser).
+	StatusSource: String
+	# Backend roles only, as in UpdateCallMeetingContextInput.
+	UpdatedBy: String
+}
+
+input UpdateCallChecklistItemInput {
+	CallId: ID!
+	ItemId: String!
+	Status: String
+	# An empty string clears the note.
+	Note: String
+	# Replaces the item's evidence.
+	Evidence: [ChecklistEvidenceInput!]
+	# Added after the item's evidence. Either way the newest 5 entries are kept.
+	AddEvidence: [ChecklistEvidenceInput!]
+	# Backend roles only, which must supply it: "user" for a change made for a
+	# person, "assistant" for one the assistant decided. A signed-in user's
+	# change is always "user".
+	StatusSource: String
+	# Backend roles only, as in UpdateCallMeetingContextInput.
+	UpdatedBy: String
+}
+
+input UpdateCallGuidanceInput {
+	CallId: ID!
+	GuidanceEnabled: Boolean!
+}
+
+type MeetingGuidanceStatus @aws_cognito_user_pools {
+	CallId: ID!
+	# False when an administrator has turned live guidance off for the deployment.
+	Available: Boolean!
+	# The meeting's GuidanceEnabled.
+	Enabled: Boolean!
+	# Where Checks come from: "playbook" (the meeting's playbook), "default"
+	# (the default checks of a meeting without one) or "playbook_defaults" (the
+	# default checks, as the meeting's playbook names none this deployment runs).
+	ChecksFrom: String!
+	# The guidance types the meeting's runs look for, fact checks and lookups
+	# included when they are on for it.
+	Checks: [String!]!
+	# When a run last read the meeting; null before the first.
+	LastRunAt: AWSDateTime
+	RunCount: Int!
+	# The deployment's New transcript segments a run needs and Seconds between runs.
+	MinNewSegments: Int!
+	IntervalSeconds: Int!
+}
+
+type MeetingDigestResult @aws_cognito_user_pools
+@aws_iam {
+	Success: Boolean!
+	# Why there is no digest, or where it was published.
+	Message: String
+	# The digest, Markdown.
+	Text: String
+	# The notification it was published as.
+	NotificationId: String
+}
+
+input UpdateCallSummaryProfileInput {
+	CallId: ID!
+	# A profile name; null, empty or "default" clears it.
+	SummaryProfile: String
+}
+
+type SummaryProfileOption @aws_cognito_user_pools
+@aws_iam {
+	Name: String!
+	Label: String!
+	Description: String
+	StructuredActionItems: Boolean
+}
+
+input UpdateCallLabelsInput {
+	CallId: ID!
+	# Replaces the labels; an empty list clears them.
+	Labels: [CallLabelInput!]!
+}
+
+input UpdateCallAudienceInput {
+	CallId: ID!
+	# "internal" or "external"; null or empty clears it.
+	Audience: String
 }
 
 # ----------------------------------------------------------------------------
@@ -1222,7 +2297,10 @@ type MeetingConsentEvent @aws_cognito_user_pools
 	ParticipantName: String
 	# "consent" or "objection".
 	Decision: String
-	# "chat", "voice", "ui" (entered by a signed-in user) or "attestation".
+	# "chat", "voice", "ui" (entered by a signed-in user), "attestation", or
+	# "pre_meeting" (a consent given in advance, counted for an attendee matched
+	# to the participant list, or the objection recorded when it is withdrawn
+	# during the meeting).
 	Source: String
 	# What was said or typed, when the capture client sent it.
 	Text: String
@@ -1230,6 +2308,51 @@ type MeetingConsentEvent @aws_cognito_user_pools
 	RecordedAt: AWSDateTime
 	# The signed-in user who entered it, or "LMA" for a backend role.
 	RecordedBy: String
+	# The transcript speaker who gave the reply, when it was linked to one
+	# as it was recorded. Null otherwise. See docs/meeting-consent.md.
+	SpeakerLink: MeetingConsentSpeakerLink
+	# For source "pre_meeting": the consent given in advance and how the
+	# attendee was matched to the participant list. Null otherwise.
+	PreMeeting: MeetingConsentPreMeeting
+}
+
+# A consent given in advance as a meeting counted it. See
+# docs/meeting-consent.md#consent-given-in-advance.
+type MeetingConsentPreMeeting @aws_cognito_user_pools
+@aws_iam {
+	ConsentId: String
+	# "meeting", "organizer" or "deployment".
+	Scope: String
+	GrantedAt: AWSDateTime
+	ValidUntil: AWSDateTime
+	# The SHA-256 of the text the person agreed to, and its wording version.
+	NoticeHash: String
+	NoticeVersion: String
+	# How the attendee was matched to the participant list: "display_name".
+	MatchBasis: String
+	# Which of the person's names the attendee's display name was: "list" (the
+	# name their list entry gives), "display_name" (their LMA account's display
+	# name) or "short_name" (one of their account's short names).
+	MatchedNameSource: String
+	# The name the participant list gives the person matched.
+	ListedName: String
+	# True on the objection recorded when the consent was withdrawn.
+	Withdrawn: Boolean
+}
+
+type MeetingConsentSpeakerLink @aws_cognito_user_pools
+@aws_iam {
+	# "same_segment": the reply is that speaker's own line of the transcript.
+	# "platform_identity": a chat reply whose sender the meeting platform gave
+	# the same participant id as that speaker's lines (the id is not given).
+	Basis: String
+	# The line, for same_segment: its segment id. Channel and Speaker are the
+	# speaker as the transcript stores them, for either basis.
+	SegmentId: String
+	Channel: String
+	Speaker: String
+	LinkedAt: AWSDateTime
+	LinkedBy: String
 }
 
 type MeetingConsentAttestation @aws_cognito_user_pools
@@ -1325,6 +2448,8 @@ type MeetingConsentSettings @aws_cognito_user_pools
 	Rule: String
 	NotifyNoticeText: String
 	OptInNoticeText: String
+	# Added to the notice when the meeting's video is recorded.
+	VideoNoticeText: String
 	ConsentPhrases: [String]
 	ObjectionPhrases: [String]
 	AllowPerMeetingOverride: Boolean
@@ -1372,6 +2497,9 @@ input StartMeetingConsentInput {
 	# filled the same way. Refused when the deployment does not allow a
 	# per-meeting choice.
 	NoticeText: String
+	# true when the meeting's video is recorded: the notice then ends with the
+	# deployment's Meeting Consent video sentence (videoNoticeText).
+	IncludesVideo: Boolean
 }
 
 input RecordMeetingConsentNoticeInput {
@@ -1389,6 +2517,10 @@ input SetMeetingConsentParticipantsInput {
 	# Everyone present now, by display name, leaving out LMA's own participant.
 	# Replaces the previous list.
 	Participants: [String!]!
+	# For a backend role: the Virtual Participant listing them, so that a
+	# consent given in advance through its consent link is counted for the
+	# meeting it created.
+	VirtualParticipantId: ID
 }
 
 input RecordMeetingConsentEventInput {
@@ -1401,6 +2533,22 @@ input RecordMeetingConsentEventInput {
 	Source: String
 	Text: String
 	OccurredAt: AWSDateTime
+	# Backend roles: for a reply said aloud, the transcript line it was read
+	# from; for a chat reply, the speaker its sender's platform id was last
+	# written with. Not stored when it does not hold.
+	SpeakerLink: MeetingConsentSpeakerLinkInput
+}
+
+input MeetingConsentSpeakerLinkInput {
+	# "same_segment" when omitted: SegmentId is the line the reply was read
+	# from. "platform_identity", for a chat reply: PlatformParticipantId is
+	# the sender's id on the meeting platform, and Channel and Speaker the
+	# speaker last written with it.
+	Basis: String
+	SegmentId: String
+	PlatformParticipantId: String
+	Channel: String!
+	Speaker: String!
 }
 
 input AttestMeetingConsentInput {
@@ -1448,6 +2596,9 @@ type DeriveCallAgendaOutput @aws_cognito_user_pools
 
 input RegenerateCallSummaryInput {
 	CallId: ID!
+	# The summary profile to write this summary with; omitted, the meeting's
+	# SummaryProfile. The meeting's SummaryProfile is not changed.
+	SummaryProfile: String
 }
 
 type RegenerateCallSummaryOutput @aws_cognito_user_pools
@@ -1537,6 +2688,9 @@ type SendChatMessageOutput @aws_cognito_user_pools @aws_iam {
 	Status: String!
 	CallId: ID!
 	Response: String
+	# The signed-in user who asked (their Cognito username), set by the
+	# resolver. onSendChatMessage delivers the message to them only.
+	Requester: String
 }
 
 input AddChatTokenInput {
@@ -1546,6 +2700,10 @@ input AddChatTokenInput {
 	IsComplete: Boolean!
 	Sequence: Int!
 	ThinkingStep: ThinkingStepDataInput
+	# The user who asked the question being answered, as sendChatMessage
+	# returned it. onAddChatToken delivers the token to them only, so a token
+	# published without one reaches no subscriber.
+	Requester: String
 }
 
 input ThinkingStepDataInput {
@@ -1565,6 +2723,7 @@ type ChatToken @aws_cognito_user_pools @aws_iam {
 	Sequence: Int!
 	Timestamp: AWSDateTime!
 	ThinkingStep: ThinkingStepData
+	Requester: String
 }
 
 type ThinkingStepData @aws_cognito_user_pools @aws_iam {
@@ -1582,7 +2741,7 @@ type ThinkingStepData @aws_cognito_user_pools @aws_iam {
 # has always answered: one record's "N#Label" buttons, plus its Version -- the
 # only key that is not a button, and the one the Edit Chat Buttons dialog sends
 # back as ExpectedVersion when it saves. Nothing recording who saved the record
-# is in it, because every signed-in user reads this field.
+# is in it, because every Admin and User reads this field.
 type ChatButtonConfig @aws_cognito_user_pools @aws_iam {
 	ChatButtonConfigId: ID!
 }
@@ -1899,10 +3058,27 @@ type ConfigurationProfileSummary @aws_cognito_user_pools {
 	Origin: String
 	PublishedRevision: Int
 	FullCopy: Boolean
+	# For the active profile: who made it the active one, and when, from the
+	# active-profile pointer.
+	ActivatedBy: String
+	ActivatedAt: String
+}
+
+# One entry of the profile log: a profile activated or deleted.
+type ConfigurationProfileEvent @aws_cognito_user_pools {
+	# "activate" or "delete".
+	Action: String!
+	Profile: String!
+	By: String
+	At: String
+	# For an activation, the profile that was active before it.
+	Previous: String
 }
 
 type ConfigurationProfileList @aws_cognito_user_pools {
 	Profiles: [ConfigurationProfileSummary]
+	# The profile log, newest first: who activated or deleted which profile.
+	Events: [ConfigurationProfileEvent]
 }
 
 # An estimate of what one meeting cost, built from metering records written
@@ -2075,7 +3251,13 @@ input ToggleVNCPreviewInput {
 # AuthConfig is write-only: it is supplied through InstallMCPServerInput and is
 # read at runtime straight from DynamoDB by the meeting-assist function, so it is
 # deliberately absent from this type. HasAuthConfig reports whether a server has
-# stored credentials without exposing them.
+# stored credentials without exposing them. CredentialsRequired is set on a
+# server imported from an MCP server library whose credentials have not been
+# entered on this deployment; the meeting assistant does not load it until they
+# are (updateMCPServerCredentials), and RequiredAuthType names what is needed.
+# ImportedAuthSettings holds, for such a server, the settings the library kept
+# for its form (header and variable names, OAuth client settings), never a
+# credential.
 type MCPServer @aws_cognito_user_pools @aws_iam {
 	ServerId: ID!
 	AccountId: String!
@@ -2092,6 +3274,31 @@ type MCPServer @aws_cognito_user_pools @aws_iam {
 	BuildId: String
 	ErrorMessage: String
 	ServerUrl: String
+	Description: String
+	CredentialsRequired: Boolean
+	RequiredAuthType: String
+	ImportedAuthSettings: AWSJSON
+}
+
+input UpdateMCPServerCredentialsInput {
+	ServerId: ID!
+	AuthConfig: AWSJSON!
+}
+
+# What an MCP server library import did with each server it lists. Action is
+# created, updated, skipped or failed.
+type ImportMCPServerLibraryServer @aws_cognito_user_pools @aws_iam {
+	Name: String!
+	ServerId: String
+	Action: String!
+	CredentialsRequired: Boolean
+	Message: String
+}
+
+type ImportMCPServerLibraryOutput @aws_cognito_user_pools @aws_iam {
+	Success: Boolean!
+	Message: String
+	Servers: [ImportMCPServerLibraryServer]
 }
 
 input InstallMCPServerInput {
@@ -2129,6 +3336,88 @@ type UpdateMCPServerOutput @aws_cognito_user_pools @aws_iam {
 	Success: Boolean!
 	Message: String
 	BuildId: String
+}
+
+# Meeting assistant skills (skills_manager). A skill is an administrator's
+# guidance for the meeting assistant: a name (lowercase letters, digits and
+# hyphens), a description the assistant chooses it by, Markdown instructions,
+# and text reference files. listSkills leaves out Instructions and each file's
+# Content; getSkill returns them. Metadata holds the front-matter fields kept
+# from an imported file (trigger, icon, inputs, license, compatibility,
+# metadata). exportSkill returns {format, fileName, encoding, content}, the
+# content of a zip in base64. importSkill reads a SKILL.md, an Amazon Quick
+# skill .md, or a zip of a skill folder (encoding base64), and lists in Skipped
+# the files a skill does not hold.
+type Skill @aws_cognito_user_pools @aws_iam {
+	SkillId: ID!
+	Name: String!
+	DisplayName: String
+	Description: String!
+	Instructions: String
+	Files: [SkillFile]
+	Metadata: AWSJSON
+	SourceFormat: String
+	CreatedAt: AWSDateTime
+	CreatedBy: String
+	UpdatedAt: AWSDateTime
+	UpdatedBy: String
+}
+
+type SkillFile @aws_cognito_user_pools @aws_iam {
+	Path: String!
+	Content: String
+	Size: Int
+}
+
+input SkillFileInput {
+	Path: String!
+	Content: String!
+}
+
+input SkillInput {
+	Name: String!
+	DisplayName: String
+	Description: String!
+	Instructions: String!
+	Files: [SkillFileInput]
+	Metadata: AWSJSON
+}
+
+type SkillOutput @aws_cognito_user_pools @aws_iam {
+	SkillId: ID
+	Success: Boolean!
+	Message: String
+	Skill: Skill
+}
+
+type SkippedSkillFile @aws_cognito_user_pools @aws_iam {
+	Path: String!
+	Reason: String!
+}
+
+type ImportSkillOutput @aws_cognito_user_pools @aws_iam {
+	Success: Boolean!
+	Message: String
+	SkillId: ID
+	Name: String
+	Action: String
+	Skipped: [SkippedSkillFile]
+	Notes: [String]
+}
+
+# What a skill library import did with each skill it lists. Action is created,
+# updated, unchanged (already stored as listed, so not written), skipped or failed.
+type ImportSkillLibrarySkill @aws_cognito_user_pools @aws_iam {
+	Name: String!
+	SkillId: ID
+	Action: String!
+	Message: String
+}
+
+type ImportSkillLibraryOutput @aws_cognito_user_pools @aws_iam {
+	Success: Boolean!
+	Message: String
+	Skills: [ImportSkillLibrarySkill]
 }
 
 # OAuth 2.1 Flow Types
@@ -2170,44 +3459,706 @@ type MCPApiKey @aws_cognito_user_pools {
 	keyPrefix: String!
 	createdAt: String!
 	enabled: Boolean!
+	# "read": the hosted MCP server answers the key only for the tools that
+	# change nothing. "read-write": every tool. "legacy": a key created before
+	# keys had a scope, answered for the server's original tools and the tools
+	# that change nothing.
+	scope: String
+	# When the key last authorized a request, recorded by the MCP API key
+	# authorizer at most once per 15 minutes. Null when no use is recorded.
+	lastUsedAt: AWSDateTime
 }
 
 type GenerateMCPApiKeyOutput @aws_cognito_user_pools {
 	keyValue: String!
 	keyPrefix: String!
 	createdAt: String!
+	scope: String
 }
 
 # User Management (Admin-only)
 type User @aws_cognito_user_pools {
 	username: String!
 	email: String
+	# "Admin", "User" or "Participant".
 	role: String!
 	status: String
 	enabled: Boolean
 	createdAt: AWSDateTime
+	# The user's last interactive sign-in, recorded by the Cognito stack's
+	# PostAuthentication trigger. Null when none has been recorded (the user
+	# has not signed in since the trigger was deployed) or the time could not
+	# be read; UserList.lastSignInAvailable tells the two apart.
+	lastSignInAt: AWSDateTime
+	# The user's last activity: the latest sign-in or token renewal (recorded
+	# by the pre token generation trigger) or MCP API key use (recorded by the
+	# key authorizer), each written at most once per 15 minutes. Null as for
+	# lastSignInAt.
+	lastActiveAt: AWSDateTime
+	# The user pool's standard name attribute, when set and a valid display name:
+	# the display name in meetings of an account that has none of its own.
+	accountName: String
+	# The names the account goes by in meetings, kept in LMA. See
+	# docs/meeting-consent.md#the-match-is-by-display-name.
+	displayName: String
+	shortNames: [String]
+	# The account's names no Admin has set or confirmed. They help others find
+	# the account, and do not count when attendees are matched to consent given
+	# in advance. Answered by listUsers, createUser and setUserAccountNames.
+	unconfirmedNames: [String]
 }
 
 type UserList @aws_cognito_user_pools {
 	users: [User]
+	# False when the sign-in times could not be read, so a null lastSignInAt
+	# or lastActiveAt does not mean "not recorded".
+	lastSignInAvailable: Boolean
 }
 
 input CreateUserInput {
 	email: String!
 	role: String!
+	# Optional: a meeting's CallId or a Virtual Participant's id. The invitation
+	# then names that meeting and links to its consent page, and the address is
+	# added to the meeting's participant list if it is not on it.
+	inviteToMeeting: String
+	# Optional: the names the account goes by in meetings. displayName at most
+	# 100 characters; shortNames at most 5, each at most 50.
+	displayName: String
+	shortNames: [String!]
+}
+
+input SetUserAccountNamesInput {
+	username: String!
+	# Both replace the names kept before; with neither, they are removed.
+	displayName: String
+	shortNames: [String!]
+	# Confirm names: displayName, shortNames and accountName are the names the
+	# Admin saw, and are confirmed only if they are still the ones kept (otherwise
+	# an error asks to read them again); nothing is changed.
+	confirmOnly: Boolean
+	# The user pool name the Admin saw (null for none): with no displayName, the
+	# names are refused when it is no longer the account's. A client should send
+	# it; without it, the user pool name the account has when saved is confirmed.
+	accountName: String
+}
+
+# An account the participant list's search found: its display name (null when
+# it has none), its email address, and whether that display name is confirmed
+# by an Admin (it then counts in a match), nothing else.
+type AccountMatch @aws_cognito_user_pools {
+	name: String
+	email: String!
+	nameConfirmed: Boolean
 }
 
 input DeleteUserInput {
 	username: String!
+	# Also permanently remove the consents the account gave in advance (after
+	# withdrawing those in force); otherwise they are withdrawn and kept.
+	deleteConsentRecords: Boolean
+}
+
+# role is "Admin", "User" or "Participant".
+input SetUserRoleInput {
+	username: String!
+	role: String!
 }
 
 type DeleteUserOutput @aws_cognito_user_pools {
 	username: String!
 	success: Boolean!
+	# With deleteConsentRecords, how many consent records were removed.
+	consentRecordsDeleted: Int
+}
+
+# A person on a meeting's participant list, as that list names them, and
+# whether they have an LMA account: "none", the account's role ("Admin",
+# "User" or "Participant"), or "unknown" when the user pool kept throttling the
+# lookup (reading the list again checks it again).
+type MeetingParticipantAccount @aws_cognito_user_pools {
+	name: String
+	email: String!
+	account: String!
+}
+
+# The meeting is named by CallId, or by VirtualParticipantId for a Virtual
+# Participant that has not created its meeting yet (exactly one of the two).
+# emails omitted: everyone on the list without an account.
+input CreateParticipantAccountsInput {
+	CallId: ID
+	VirtualParticipantId: ID
+	emails: [String!]
+}
+
+# What happened for one address: "created" (a Participant account, invited by
+# email), "exists" (an account was already there; nothing changed),
+# "domain_not_allowed" (outside AllowedSignUpEmailDomain), "limit_reached"
+# (the daily limit on accounts created this way; nothing was tried) or
+# "failed" (message says why).
+type ParticipantAccountResult @aws_cognito_user_pools {
+	email: String!
+	outcome: String!
+	message: String
+}
+
+type CreateParticipantAccountsOutput @aws_cognito_user_pools {
+	results: [ParticipantAccountResult]
+	created: Int
+	# How many more accounts the caller may create this way today (UTC); null
+	# for an Admin, who has no such limit.
+	remainingToday: Int
+}
+
+# ── Meeting whiteboards ─────────────────────────────────────────────────────
+# Named panels the assistant keeps up to date during a meeting and the people
+# who can see the meeting can edit. Stored under PK "wb#<CallId>"; derived from
+# the transcript, so deleted with it. See docs/meeting-whiteboards.md.
+
+type WhiteboardPanel @aws_cognito_user_pools @aws_iam {
+	PanelId: ID!
+	Title: String!
+	# "markdown" or "mermaid" (a restricted subset of Mermaid).
+	Kind: String!
+	Content: String
+	# "user" (a person wrote or changed it; the assistant never changes it) or
+	# "assistant" (the assistant may rewrite it).
+	Source: String!
+	UpdatedBy: String
+	UpdatedAt: AWSDateTime
+}
+
+type MeetingWhiteboard @aws_cognito_user_pools @aws_iam {
+	CallId: ID!
+	WhiteboardId: ID!
+	Title: String!
+	# The template it was made from, one of lma_whiteboards.rules.TEMPLATES
+	# (decisions, process, architecture, comparison, timeline, gantt,
+	# user_stories, raci, risks, decision_log, retrospective or blank).
+	Template: String
+	# What the assistant should keep on this whiteboard, at most 1000 characters.
+	Instructions: String
+	# Whether the assistant updates this whiteboard's panels.
+	AssistantUpdates: Boolean
+	Panels: [WhiteboardPanel]
+	# One more with every change. An earlier version is read with
+	# getMeetingWhiteboard(Version).
+	Version: Int!
+	CreatedBy: String
+	CreatedAt: AWSDateTime
+	UpdatedBy: String
+	UpdatedAt: AWSDateTime
+	# On a version read with getMeetingWhiteboard(Version) and in
+	# listMeetingWhiteboardVersions: who made it ("user" or "assistant") and the
+	# panels it changed.
+	Source: String
+	ChangedPanels: [ID]
+	# True on deleteMeetingWhiteboard's answer.
+	Deleted: Boolean
+	# The meeting's, on the mutations' answers, for the subscription filter.
+	Owner: String
+	SharedWith: String
+}
+
+type MeetingWhiteboardList @aws_cognito_user_pools @aws_iam {
+	CallId: ID!
+	Items: [MeetingWhiteboard]
+	# The meeting's own switch, and the deployment's limits, for the page.
+	WhiteboardsEnabled: Boolean
+	AssistantAvailable: Boolean
+	MaxWhiteboards: Int
+	# False once the meeting's transcript is deleted: whiteboards follow it.
+	Writable: Boolean
+}
+
+type MeetingWhiteboardVersionPage @aws_cognito_user_pools @aws_iam {
+	Items: [MeetingWhiteboard]
+	NextToken: String
+}
+
+type WhiteboardUpdateResult @aws_cognito_user_pools @aws_iam {
+	Success: Boolean!
+	Message: String
+	# How many whiteboards the run changed.
+	Updated: Int
+}
+
+input WhiteboardPanelInput {
+	# Absent for a new panel.
+	PanelId: ID
+	Title: String!
+	Kind: String
+	Content: String
+	# "assistant" hands the panel to the assistant; absent, a panel the change
+	# alters becomes the caller's.
+	Source: String
+}
+
+input CreateMeetingWhiteboardInput {
+	CallId: ID!
+	Title: String
+	Template: String
+	Instructions: String
+	AssistantUpdates: Boolean
+	# Absent, the template's panels.
+	Panels: [WhiteboardPanelInput]
+	# Backend roles only: "user" when acting for a person, or "assistant".
+	Source: String
+	UpdatedBy: String
+}
+
+input UpdateMeetingWhiteboardInput {
+	CallId: ID!
+	WhiteboardId: ID!
+	# The version the change was made from.
+	BaseVersion: Int!
+	Title: String
+	Instructions: String
+	AssistantUpdates: Boolean
+	# The whole new list of panels, in order. Absent leaves them as they are.
+	Panels: [WhiteboardPanelInput]
+	# Brings back this earlier version's title and panels, instead of the above.
+	RestoreVersion: Int
+	# Adds text to the panel of this title, instead of the above: at the end of
+	# the whiteboard's Markdown panel with that title, or as a new panel when it
+	# has none. Made on the whiteboard as it is when the change arrives, so
+	# BaseVersion is not checked; concurrent additions land in one panel.
+	AppendToPanel: WhiteboardAppendInput
+	# Backend roles only, as on CreateMeetingWhiteboardInput.
+	Source: String
+	UpdatedBy: String
+}
+
+input WhiteboardAppendInput {
+	Title: String!
+	Content: String!
+	# The panel the sender chose, preferred while the whiteboard has it.
+	PanelId: ID
+	# Keeps a panel the assistant keeps the assistant's (it may reword it).
+	KeepWithAssistant: Boolean
+}
+
+input DeleteMeetingWhiteboardInput {
+	CallId: ID!
+	WhiteboardId: ID!
+}
+
+input UpdateCallWhiteboardsInput {
+	CallId: ID!
+	WhiteboardsEnabled: Boolean!
+}
+
+# The meeting playbook a meeting runs (Call.Playbook). See
+# docs/meeting-playbooks.md.
+type CallPlaybook @aws_cognito_user_pools @aws_iam {
+	# The playbook's skill; absent when the one asked for (Requested) no longer
+	# existed and none was applied.
+	SkillId: String
+	Name: String
+	DisplayName: String
+	Requested: String
+	AppliedAt: AWSDateTime
+	AppliedBy: String
+	# chosen (on the meeting page or over the API), virtual-participant, or
+	# profile-default.
+	Origin: String
+	Guidance: CallPlaybookGuidance
+	QuickActions: [CallPlaybookQuickAction]
+	Whiteboards: [CallPlaybookWhiteboard]
+	# What was left out or did not run, in a sentence each.
+	Notes: [String]
+	# What the playbook names that the meeting did not get, a short phrase
+	# each ("the whiteboard “Decision log” was not made"); empty when it was
+	# applied in full.
+	Shortfalls: [String]
+	# The meeting's switches before its first playbook, put back when the last
+	# one is removed.
+	Previous: CallPlaybookSwitches
+}
+
+type CallPlaybookGuidance @aws_cognito_user_pools @aws_iam {
+	# The live guidance types the meeting publishes while the playbook applies.
+	Checks: [String]
+	# quiet, balanced or assertive: the confidence an item needs.
+	Assertiveness: String
+	MaxItemsPer10Min: Int
+}
+
+type CallPlaybookQuickAction @aws_cognito_user_pools @aws_iam {
+	Label: String
+	Prompt: String
+}
+
+type CallPlaybookWhiteboard @aws_cognito_user_pools @aws_iam {
+	WhiteboardId: String
+	Title: String
+	Template: String
+	# True when the meeting already had this whiteboard and the playbook kept it.
+	Reused: Boolean
+}
+
+type CallPlaybookSwitches @aws_cognito_user_pools @aws_iam {
+	GuidanceEnabled: Boolean
+	WhiteboardsEnabled: Boolean
+}
+
+input ApplyMeetingPlaybookInput {
+	CallId: ID!
+	# The playbook's skill id. Null or empty removes the meeting's playbook.
+	SkillId: ID
+	# When the meeting's playbook is removed or switched: also delete the
+	# whiteboards it made that only the assistant has written on. Left out, they are kept.
+	DeleteWhiteboards: Boolean
+	# For a backend caller only: why the playbook is applied
+	# ("virtual-participant" or "profile-default") and whom to record.
+	Origin: String
+	UpdatedBy: String
+	# The meeting's PlaybookUpdatedAt that the caller's view was read with,
+	# "" when the meeting had none. When given, the change is refused
+	# with a message naming who changed it and when, unless the meeting's is
+	# still that one. The meeting page always sends it.
+	ExpectedPlaybookUpdatedAt: String
 }
 
 schema {
 	query: Query
 	mutation: Mutation
 	subscription: Subscription
+}
+
+# ----------------------------------------------------------------------------
+# A Participant's read-only view of a meeting shared with them
+# (participant_meeting_resolver). Types of their own rather than Call and
+# TranscriptSegment, so that a field those gain later reaches a Participant
+# only when it is added here as well. What is shown and what is not is listed
+# in docs/user-based-access-control.md#participant.
+# ----------------------------------------------------------------------------
+
+type ParticipantMeeting @aws_cognito_user_pools {
+	CallId: ID!
+	CreatedAt: AWSDateTime
+	UpdatedAt: AWSDateTime
+	Status: CallStatus
+	TotalConversationDurationMillis: Float
+	# The meeting's owner, who shared it.
+	Owner: String
+	MeetingPlatform: String
+	Agenda: String
+	CallSummaryText: String
+	# CallSummaryState's status: "running", "failed", "idle" or absent.
+	SummaryStatus: String
+	ActionItems: [ActionItem]
+	# The speaker name map the transcript's speakers are resolved with, as the
+	# meeting record's SpeakerIdentities holds it, without the attendee
+	# candidates, the rejected names or the naming pass's bookkeeping.
+	SpeakerIdentities: String
+	# The name given for the other participants (Call.CustomerPhoneNumber).
+	OtherParticipantsName: String
+	# The names on the meeting's participant list; never their addresses.
+	ParticipantNames: [String]
+	Consent: ParticipantMeetingConsent
+	HasAudioRecording: Boolean
+	HasVideoRecording: Boolean
+	Sessions: [CallSession]
+	TranscriptDeletedAt: AWSDateTime
+	RecordingsDeletedAt: AWSDateTime
+}
+
+type ParticipantMeetingList @aws_cognito_user_pools {
+	Meetings: [ParticipantMeeting]
+	nextToken: String
+}
+
+# The meeting's consent record: its mode, status, notice and replies. Not its
+# attestation statement, evidence or status history.
+type ParticipantMeetingConsent @aws_cognito_user_pools {
+	Mode: String
+	Rule: String
+	Status: String
+	CaptureAllowed: Boolean
+	NoticeText: String
+	NoticePostedAt: AWSDateTime
+	UpdatedAt: AWSDateTime
+	Replies: [ParticipantConsentReply]
+}
+
+type ParticipantConsentReply @aws_cognito_user_pools {
+	ParticipantName: String
+	# "consent" or "objection".
+	Decision: String
+	# "chat", "voice", "ui" or "attestation".
+	Source: String
+	OccurredAt: AWSDateTime
+}
+
+type ParticipantTranscriptSegment @aws_cognito_user_pools {
+	CallId: ID!
+	SegmentId: ID!
+	StartTime: Float
+	EndTime: Float
+	Transcript: String
+	IsPartial: Boolean
+	Channel: Channel
+	Speaker: String
+	LanguageCode: String
+	CreatedAt: AWSDateTime
+}
+
+type ParticipantTranscriptPage @aws_cognito_user_pools {
+	Segments: [ParticipantTranscriptSegment]
+	nextToken: String
+}
+
+# A link to one recording of the meeting, signed for fifteen minutes.
+type ParticipantMeetingRecording @aws_cognito_user_pools {
+	# "AUDIO" or "VIDEO".
+	Kind: String!
+	# The capture session it was recorded in, when the meeting record says.
+	SessionNumber: Int
+	Url: String!
+	ExpiresInSeconds: Int
+}
+
+# A link to one recording of a meeting (getMeetingRecordingLinks), signed for
+# fifteen minutes.
+type MeetingRecordingLink @aws_cognito_user_pools {
+	# "AUDIO" or "VIDEO".
+	Kind: String!
+	# The capture session it was recorded in, when the meeting record says.
+	SessionNumber: Int
+	# The stored link it plays, as Call.RecordingUrl(s) or
+	# Call.VideoRecordingUrl(s) holds it.
+	RecordingUrl: String!
+	# The signed link.
+	Url: String!
+	ExpiresInSeconds: Int
+}
+
+# ----------------------------------------------------------------------------
+# Consent given in advance (advance_consent_resolver). A person's own consent
+# to a meeting, or to the meetings one organizer holds until a date, given
+# before the meeting from its consent page. Never the device it was given
+# from, even where the deployment keeps that with it. See
+# docs/meeting-consent.md#consent-given-in-advance.
+# ----------------------------------------------------------------------------
+
+type AdvanceConsent @aws_cognito_user_pools {
+	ConsentId: ID!
+	# "meeting", "organizer" or "deployment" (every meeting on the deployment).
+	Scope: String!
+	# The meeting of a "meeting" consent: its CallId, and the Virtual
+	# Participant it was given through, either or both.
+	CallId: String
+	VirtualParticipantId: String
+	# The meeting the consent page was opened for, as it was named then; none
+	# for a standing consent given with no meeting named.
+	MeetingName: String
+	# The meeting's owner in LMA, or the address typed for a standing consent
+	# given with no meeting named; an "organizer" consent covers their meetings.
+	Organizer: String
+	# An "organizer" consent limited to the meetings with this label.
+	LabelKey: String
+	LabelValue: String
+	GrantedAt: AWSDateTime!
+	ValidUntil: AWSDateTime!
+	WithdrawnAt: AWSDateTime
+	# "withdrawn", "replaced" by a later consent for the same thing,
+	# "account_deleted", "withdrawn_by_admin" on the person's behalf, or
+	# "erased" (withdrawn as an Admin's erasure began).
+	WithdrawnReason: String
+	# The note an Admin gave when withdrawing it on the person's behalf.
+	WithdrawnNote: String
+	# The exact text agreed to, its SHA-256 in hex, and the version of the
+	# configured wording it came from.
+	NoticeText: String!
+	NoticeHash: String!
+	NoticeVersion: String!
+	# "pre_meeting".
+	Source: String!
+	Email: String!
+	# "active", "withdrawn" or "expired".
+	Status: String!
+	# Whether the sign-in device's details were kept with it (the Meeting
+	# Consent setting); the details themselves are never returned.
+	DeviceDetailsKept: Boolean
+}
+
+# A consent given in advance as an Admin sees it: the consent, the Admin who
+# withdrew it on the person's behalf, the display name of the account that
+# gave it, the earlier consents it replaced and the meetings that counted it.
+type AdminAdvanceConsent @aws_cognito_user_pools {
+	ConsentId: ID!
+	Scope: String!
+	CallId: String
+	VirtualParticipantId: String
+	MeetingName: String
+	Organizer: String
+	LabelKey: String
+	LabelValue: String
+	GrantedAt: AWSDateTime!
+	ValidUntil: AWSDateTime!
+	WithdrawnAt: AWSDateTime
+	WithdrawnReason: String
+	WithdrawnNote: String
+	WithdrawnBy: String
+	NoticeText: String!
+	NoticeHash: String!
+	NoticeVersion: String!
+	Source: String!
+	Email: String!
+	Status: String!
+	DeviceDetailsKept: Boolean
+	DisplayName: String
+	Supersedes: [String]
+	CountedIn: [AdvanceConsentMeeting]
+}
+
+# A meeting that counted a consent given in advance, and when it noted it.
+type AdvanceConsentMeeting @aws_cognito_user_pools {
+	CallId: String!
+	At: AWSDateTime
+}
+
+type AdminAdvanceConsentPage @aws_cognito_user_pools {
+	Consents: [AdminAdvanceConsent]
+	# Null on the last page.
+	NextToken: String
+}
+
+input WithdrawAdvanceConsentAsAdminInput {
+	Email: String!
+	ConsentId: ID!
+	# Optional, at most 500 characters; shown to the person on My consents.
+	Note: String
+}
+
+# The consents named by ConsentIds, or every consent under the address with
+# AllForPerson (exactly one of the two).
+input DeleteAdvanceConsentRecordsInput {
+	Email: String!
+	ConsentIds: [ID!]
+	AllForPerson: Boolean
+}
+
+type DeleteAdvanceConsentRecordsOutput @aws_cognito_user_pools {
+	Deleted: Int!
+	# How many were in force, and were withdrawn first.
+	Withdrawn: Int!
+	ConsentIds: [String]
+	# The audit entry written for the erasure.
+	AuditId: String!
+	# True when more consents are kept under the address than one erasure
+	# reads; erasing again removes the next ones.
+	MoreRemain: Boolean
+	# True when the consents were removed but the person's names in meetings or
+	# requests to be added could not all be removed with them.
+	NamesAndRequestsIncomplete: Boolean
+}
+
+type AdvanceConsentList @aws_cognito_user_pools {
+	Consents: [AdvanceConsent]
+	# Whether the deployment takes consent given in advance, and for how many
+	# days at most.
+	Enabled: Boolean
+	MaxDays: Int
+	# The address the consents are kept under: the caller's, as the user pool holds it.
+	Email: String
+	# The names the caller goes by in meetings.
+	Names: AccountNames
+}
+
+# The names an account goes by in meetings, by which a meeting's attendees are
+# matched to its participant list. AccountName is the user pool's standard name
+# attribute, the display name when DisplayName is not set. UnconfirmedNames are
+# those of them no Admin has set or confirmed, which do not count in a match.
+type AccountNames @aws_cognito_user_pools {
+	DisplayName: String
+	ShortNames: [String]
+	AccountName: String
+	UnconfirmedNames: [String]
+	UpdatedAt: AWSDateTime
+}
+
+# DisplayName at most 100 characters; ShortNames at most 5, each at most 50.
+# Trimmed; control characters, < and > are refused; repeats are kept once.
+input UpdateMyAccountNamesInput {
+	DisplayName: String
+	ShortNames: [String!]
+}
+
+type AdvanceConsentInvitation @aws_cognito_user_pools {
+	# Whether the caller's email address is on the meeting's participant list.
+	# When it is not and a meeting is named, only Listed, Requested, Enabled
+	# and Email are returned. With no meeting named (a standing consent),
+	# Listed is false and the consent's fields and ActiveConsents are returned.
+	Listed: Boolean!
+	# Whether the caller has asked to be added to the list (in the last 30 days).
+	Requested: Boolean
+	Enabled: Boolean!
+	Email: String
+	# The name the list gives the caller.
+	ListedName: String
+	CallId: String
+	VirtualParticipantId: String
+	MeetingName: String
+	Organizer: String
+	ScheduledFor: AWSDateTime
+	# The meeting's labels, which an "organizer" consent may be limited to.
+	Labels: [CallLabel]
+	# The consent the arguments chose, with the exact text it would be given
+	# with and that text's hash, which giveAdvanceConsent must send back.
+	Scope: String
+	ValidUntil: AWSDateTime
+	LabelKey: String
+	LabelValue: String
+	NoticeText: String
+	NoticeHash: String
+	MaxDays: Int
+	# The caller's consents in force that cover this meeting, or, with no
+	# meeting named, those in force for the same scope.
+	ActiveConsents: [AdvanceConsent]
+}
+
+input GiveAdvanceConsentInput {
+	# The meeting, by one of these; with neither, a standing consent.
+	CallId: ID
+	VirtualParticipantId: ID
+	# "meeting" (the default) or "organizer" with a meeting named;
+	# "organizer" or "deployment" with none.
+	Scope: String
+	# YYYY-MM-DD, required for "organizer" and "deployment": at most the
+	# Meeting Consent setting's number of days ahead (365 at most).
+	ValidUntil: String
+	LabelKey: String
+	# With no meeting named: the organizer's email address, for "organizer",
+	# and the label's value, with LabelKey.
+	Organizer: String
+	LabelValue: String
+	NoticeHash: String!
+}
+
+input WithdrawAdvanceConsentInput {
+	ConsentId: ID!
+}
+
+input AskToBeAddedToMeetingInput {
+	CallId: ID
+	VirtualParticipantId: ID
+	# The name to show the owner beside the caller's email address.
+	Name: String
+}
+
+type AskToBeAddedToMeetingOutput @aws_cognito_user_pools {
+	Requested: Boolean!
+	# The caller is already on the list; nothing was asked.
+	Listed: Boolean!
+}
+
+# A signed-in person not on a Virtual Participant's participant list who asked
+# to be added, from its consent link. Shown to the owner on the Virtual
+# Participant's page.
+type ParticipantListRequest @aws_cognito_user_pools @aws_iam {
+	name: String
+	email: String!
+	requestedAt: AWSDateTime
 }

@@ -24,7 +24,17 @@ import resolveSpeakerNames from '../graphql/queries/resolveSpeakerNames';
 import updateCallSummaryText from '../graphql/queries/updateCallSummaryText';
 import regenerateCallSummary from '../graphql/queries/regenerateCallSummary';
 import updateCallAgenda from '../graphql/queries/updateCallAgenda';
+import updateCallMeetingContext from '../graphql/queries/updateCallMeetingContext';
+import updateCallChecklist from '../graphql/queries/updateCallChecklist';
+import updateCallChecklistItem from '../graphql/queries/updateCallChecklistItem';
+import updateCallLabels from '../graphql/queries/updateCallLabels';
+import updateCallAudience from '../graphql/queries/updateCallAudience';
+import updateCallSummaryProfile from '../graphql/queries/updateCallSummaryProfile';
 import deriveCallAgenda from '../graphql/queries/deriveCallAgenda';
+import updateCallGuidance from '../graphql/queries/updateCallGuidance';
+import updateCallParticipants from '../graphql/queries/updateCallParticipants';
+import applyMeetingPlaybook from '../graphql/queries/applyMeetingPlaybook';
+import requestMeetingDigest from '../graphql/queries/requestMeetingDigest';
 
 import { DEFAULT_DATE_RANGE_HOURS, hoursToDateRange } from '../components/call-list/calls-table-config';
 import { serializeSummaryState } from '../components/common/summary-state';
@@ -38,8 +48,44 @@ const client = generateClient();
  * AppSync reports that as errorType "ExecutionTimeout" with the message
  * "Execution timed out."; both are checked, since the type is not always set.
  */
+/** The meeting preparation mutations, by the name the panels send them under. */
+export const PREPARATION_MUTATIONS = {
+  meetingContext: ['updateCallMeetingContext', updateCallMeetingContext],
+  checklist: ['updateCallChecklist', updateCallChecklist],
+  checklistItem: ['updateCallChecklistItem', updateCallChecklistItem],
+  labels: ['updateCallLabels', updateCallLabels],
+  audience: ['updateCallAudience', updateCallAudience],
+  summaryProfile: ['updateCallSummaryProfile', updateCallSummaryProfile],
+  // Live guidance on or off for the meeting (docs/live-guidance.md).
+  guidance: ['updateCallGuidance', updateCallGuidance],
+  // The participant list (docs/virtual-participant.md#participant-list).
+  participants: ['updateCallParticipants', updateCallParticipants],
+  // The meeting playbook: apply, switch or remove (docs/meeting-playbooks.md).
+  playbook: ['applyMeetingPlaybook', applyMeetingPlaybook],
+};
+
+/** The server's own words for a refused write, which name the limit that was broken. */
+export const preparationErrorMessage = (error) => {
+  const message = (error?.errors || []).map((e) => e?.message).find(Boolean) || error?.message || '';
+  if (/unauthorized/i.test(message)) return 'You do not have permission to change this meeting.';
+  return message || 'The change could not be saved. Please try again.';
+};
+
 export const isRequestTimeout = (error) =>
   (error?.errors || []).some((e) => /timeout/i.test(e?.errorType || '') || /timed out/i.test(e?.message || ''));
+
+/**
+ * The meetings of a listCallsDateRange page, each with the list row's key as
+ * ListPK/ListSK (the delete and share payloads name it).
+ *
+ * An entry with no Status has no meeting record behind it: createCall stores
+ * Status on the record, never on the list row, and the resolver overlays the
+ * record onto the row. Such an entry cannot be opened, so it is not listed. The
+ * resolver already leaves these out; this keeps the list right against one that
+ * does not.
+ */
+export const listedMeetings = (page) =>
+  (page || []).filter((c) => c?.CallId && c.Status).map((c) => ({ ...c, ListPK: c.PK, ListSK: c.SK }));
 
 /**
  * A meeting as it reads after an update: the update's fields, with the ones only
@@ -64,7 +110,10 @@ export const isRequestTimeout = (error) =>
  * every agenda write sets that timestamp, so an incoming call without one came
  * from a mutation that did not select the agenda, while one with it is
  * authoritative for all four fields -- including an agenda that was cleared,
- * which a per-field `||` would resurrect.
+ * which a per-field `||` would resurrect. The meeting preparation is kept the
+ * same way, as three units: the labels and audience (MeetingMetadataUpdatedAt),
+ * the meeting context (MeetingContextUpdatedAt) and the checklist
+ * (ChecklistUpdatedAt). The list query carries the first and not the others.
  */
 export const mergeCallUpdate = (existing, call) => ({
   ...call,
@@ -78,6 +127,9 @@ export const mergeCallUpdate = (existing, call) => ({
   TranscriptDeletedAt: call.TranscriptDeletedAt || existing?.TranscriptDeletedAt,
   TranscriptSegmentsDeleted: call.TranscriptSegmentsDeleted ?? existing?.TranscriptSegmentsDeleted,
   TranscriptFilesDeleted: call.TranscriptFilesDeleted ?? existing?.TranscriptFilesDeleted,
+  RecordingDeletionScheduledFor: call.RecordingDeletionScheduledFor || existing?.RecordingDeletionScheduledFor,
+  RecordingsDeletedAt: call.RecordingsDeletedAt || existing?.RecordingsDeletedAt,
+  RecordingFilesDeleted: call.RecordingFilesDeleted ?? existing?.RecordingFilesDeleted,
   ExpiresAfter: call.ExpiresAfter ?? existing?.ExpiresAfter,
   // Recorded when the meeting starts and selected only by getCall.
   CaptureSource: call.CaptureSource || existing?.CaptureSource,
@@ -93,6 +145,21 @@ export const mergeCallUpdate = (existing, call) => ({
   // onUpdateCall); the pipeline's other updates leave it out. Every write is
   // the whole value, a resume included, so it is never cleared to empty.
   TranscriptionPause: call.TranscriptionPause || existing?.TranscriptionPause,
+  // Selected by getCall and by the writes the meeting page and the Lambdas
+  // make, but not by the Kinesis pipeline's updates or the list query, so an
+  // update without it keeps the value. Every write of it is true or false.
+  GuidanceEnabled: call.GuidanceEnabled ?? existing?.GuidanceEnabled,
+  // Selected by getCall, onUpdateCall and updateCallWhiteboards; every other
+  // write published to onUpdateCall arrives with it null, which is not a change.
+  WhiteboardsEnabled: call.WhiteboardsEnabled ?? existing?.WhiteboardsEnabled,
+  // Only getCall and updateCallParticipants select the participant list.
+  Participants: call.Participants ?? existing?.Participants,
+  // The meeting playbook: an update that names when it changed is the value, a
+  // removed playbook (null) included; any other keeps the stored one.
+  Playbook: call.PlaybookUpdatedAt ? call.Playbook ?? null : existing?.Playbook ?? call.Playbook ?? null,
+  PlaybookUpdatedAt: call.PlaybookUpdatedAt || existing?.PlaybookUpdatedAt,
+  ParticipantsUpdatedBy: call.ParticipantsUpdatedBy ?? existing?.ParticipantsUpdatedBy,
+  ParticipantsUpdatedAt: call.ParticipantsUpdatedAt ?? existing?.ParticipantsUpdatedAt,
   ...(call.AgendaUpdatedAt
     ? {}
     : {
@@ -101,6 +168,23 @@ export const mergeCallUpdate = (existing, call) => ({
         AgendaUpdatedBy: existing?.AgendaUpdatedBy,
         AgendaUpdatedAt: existing?.AgendaUpdatedAt,
       }),
+  ...(call.MeetingMetadataUpdatedAt
+    ? {}
+    : {
+        Labels: existing?.Labels,
+        Audience: existing?.Audience,
+        MeetingMetadataUpdatedAt: existing?.MeetingMetadataUpdatedAt,
+      }),
+  ...(call.MeetingContextUpdatedAt
+    ? {}
+    : {
+        MeetingContext: existing?.MeetingContext,
+        MeetingContextUpdatedBy: existing?.MeetingContextUpdatedBy,
+        MeetingContextUpdatedAt: existing?.MeetingContextUpdatedAt,
+      }),
+  ...(call.ChecklistUpdatedAt
+    ? {}
+    : { Checklist: existing?.Checklist, ChecklistUpdatedAt: existing?.ChecklistUpdatedAt }),
 });
 
 /**
@@ -162,6 +246,33 @@ export const mapTranscriptSegmentValue = (transcriptSegmentValue) => {
   };
 };
 
+/**
+ * Whether a meeting created at createdAtIso belongs in the meeting list's
+ * window: { startDateIso, endDateIso }, with `hours` when it is a "Last N
+ * hours" window.
+ *
+ * A "Last N hours" window ends now, not when it was chosen: its endDateIso is
+ * the time the page loaded it, and every meeting started since is in it. Only
+ * a custom window has a fixed end. A meeting with no CreatedAt, or a window
+ * with no bounds, is in the window.
+ */
+export const withinDateRange = (createdAtIso, range) => {
+  if (!createdAtIso) return true;
+  const { startDateIso, endDateIso, hours } = range || {};
+  if (!startDateIso || !endDateIso) return true;
+  const t = new Date(createdAtIso).getTime();
+  if (t < new Date(startDateIso).getTime()) return false;
+  // Open-ended, so a CreatedAt a little ahead of this browser's clock is in it too.
+  return Boolean(hours) || t <= new Date(endDateIso).getTime();
+};
+
+/**
+ * The end the meeting list and count queries read a window to: now for a
+ * "Last N hours" window, so a reload of the list (Refresh) keeps the meetings
+ * started since the window was chosen; a custom window's own end otherwise.
+ */
+export const queryEndIso = (range, now = new Date()) => (range?.hours ? now.toISOString() : range?.endDateIso);
+
 const logger = new ConsoleLogger('useCallsGraphQlApi');
 
 // Matches the `limit` used server-side by the ListCallsGsiResolver.  One
@@ -176,7 +287,9 @@ const MAX_PAGES_PER_LOAD = 20;
 const SUMMARY_REFRESH_DELAY_MS = 5000;
 
 const useCallsGraphQlApi = ({ initialDateRange } = {}) => {
-  // dateRange is { startDateIso, endDateIso } — the active meeting-list window.
+  // dateRange is { startDateIso, endDateIso }, plus `hours` for a "Last N
+  // hours" window (open at its end; see withinDateRange) — the active
+  // meeting-list window.
   const [dateRange, setDateRange] = useState(initialDateRange || hoursToDateRange(DEFAULT_DATE_RANGE_HOURS));
   // Mirror of dateRange held in a ref so subscription callbacks (which close
   // over an old dateRange otherwise) always see the latest value.
@@ -200,17 +313,11 @@ const useCallsGraphQlApi = ({ initialDateRange } = {}) => {
   const { setErrorMessage } = useAppContext();
 
   /**
-   * Returns true iff a call (identified by CreatedAt) falls within the
-   * currently active dateRange.  Used by subscription handlers to drop
+   * Whether a call (identified by CreatedAt) falls within the currently active
+   * dateRange; see withinDateRange. Used by subscription handlers to drop
    * out-of-range events so the UI list stays consistent.
    */
-  const isWithinActiveRange = (createdAtIso) => {
-    if (!createdAtIso) return true; // permissive on missing data
-    const { startDateIso, endDateIso } = dateRangeRef.current || {};
-    if (!startDateIso || !endDateIso) return true;
-    const t = new Date(createdAtIso).getTime();
-    return t >= new Date(startDateIso).getTime() && t <= new Date(endDateIso).getTime();
-  };
+  const isWithinActiveRange = (createdAtIso) => withinDateRange(createdAtIso, dateRangeRef.current);
 
   /**
    * Replace calls in state with freshly fetched ones, keeping the fields an
@@ -431,13 +538,13 @@ const useCallsGraphQlApi = ({ initialDateRange } = {}) => {
    * (RBAC-filtered server-side).  Runs in parallel with loadCallsForDateRange
    * so the header can show the total even before the full list is paginated.
    */
-  const loadCallCountForDateRange = async (activeRange) => {
+  const loadCallCountForDateRange = async (activeRange, endDateTime) => {
     const { startDateIso, endDateIso } = activeRange || {};
     if (!startDateIso || !endDateIso) return;
     try {
       const response = await client.graphql({
         query: getCallCount,
-        variables: { startDateTime: startDateIso, endDateTime: endDateIso },
+        variables: { startDateTime: startDateIso, endDateTime: endDateTime || endDateIso },
       });
       // Abort if the user changed the range while we were waiting
       if (
@@ -475,15 +582,18 @@ const useCallsGraphQlApi = ({ initialDateRange } = {}) => {
       // the range while we're still paginating, stop early so we don't
       // populate the list with calls from a stale window.
       const activeRange = dateRange;
+      // One end for every page of this load (and the count), so the pages
+      // follow on from each other.
+      const endDateTime = queryEndIso(activeRange);
       // Fire-and-forget the count query in parallel with the list query.
-      loadCallCountForDateRange(activeRange);
+      loadCallCountForDateRange(activeRange, endDateTime);
       do {
         // eslint-disable-next-line no-await-in-loop
         const response = await client.graphql({
           query: listCallsDateRange,
           variables: {
             startDateTime: activeRange.startDateIso,
-            endDateTime: activeRange.endDateIso,
+            endDateTime,
             limit: LIST_PAGE_SIZE,
             nextToken,
           },
@@ -497,8 +607,9 @@ const useCallsGraphQlApi = ({ initialDateRange } = {}) => {
           logger.debug('date range changed during pagination — aborting');
           return;
         }
-        page.forEach((c) => collected.push({ ...c, ListPK: c.PK, ListSK: c.SK }));
-        setCallsDeduped(page.map((c) => ({ ...c, ListPK: c.PK, ListSK: c.SK })));
+        const listed = listedMeetings(page);
+        collected.push(...listed);
+        setCallsDeduped(listed);
         nextToken = response?.data?.listCallsDateRange?.nextToken || null;
         pages += 1;
       } while (nextToken && pages < MAX_PAGES_PER_LOAD);
@@ -730,6 +841,34 @@ const useCallsGraphQlApi = ({ initialDateRange } = {}) => {
   };
 
   /**
+   * Store part of a meeting's preparation: its labels, audience, meeting
+   * context, checklist or one checklist item (`kind`, one of
+   * PREPARATION_MUTATIONS). `input` is the mutation's input without CallId.
+   *
+   * Not optimistic: the server checks every limit and decides the merge of a
+   * replaced checklist and who an item's status is from, so the page shows
+   * what it stored. The answer is merged at once (the subscription brings the
+   * same to every other open page). Returns `{ ok, message }`, where a refusal
+   * carries the server's message for the panel to show.
+   */
+  const sendUpdateMeetingPreparation = useCallback(async (callId, kind, input) => {
+    const [field, query] = PREPARATION_MUTATIONS[kind] || [];
+    if (!query) return { ok: false, message: `unknown change ${kind}` };
+    try {
+      const response = await client.graphql({ query, variables: { input: { CallId: callId, ...input } } });
+      const stored = response?.data?.[field];
+      if (stored) {
+        setCalls((currentCalls) => currentCalls.map((c) => (c.CallId === callId ? mergeCallUpdate(c, stored) : c)));
+      }
+      // The stored meeting as the mutation answered it, for a caller that reports on it.
+      return { ok: true, message: '', stored: stored || null };
+    } catch (error) {
+      logger.error(`failed to save the meeting ${kind}`, error);
+      return { ok: false, message: preparationErrorMessage(error) };
+    }
+  }, []);
+
+  /**
    * Ask the backend to read a meeting's transcript for a stated agenda.
    *
    * Nothing is patched into state here: a found agenda is stored through
@@ -752,17 +891,35 @@ const useCallsGraphQlApi = ({ initialDateRange } = {}) => {
   }, []);
 
   /**
+   * Ask live guidance for a digest of the meeting so far, which it publishes to
+   * the meeting's notifications. Returns the backend's answer; a request that
+   * failed or that AppSync stopped waiting for answers `{ Success: false,
+   * Failed: true }`, since the digest may still arrive in the notifications.
+   */
+  const sendRequestMeetingDigest = useCallback(async (callId) => {
+    try {
+      const response = await client.graphql({ query: requestMeetingDigest, variables: { CallId: callId } });
+      return response?.data?.requestMeetingDigest ?? { Success: false, Failed: true };
+    } catch (error) {
+      logger.error('failed to request a meeting digest', error);
+      return { Success: false, Failed: true };
+    }
+  }, []);
+
+  /**
    * Ask the backend to summarise a meeting again.
    *
    * Nothing is patched into state here: the run outlives the request, and the
    * new summary arrives through onUpdateCall like an end-of-meeting one does.
    * Returns the backend's own answer so the caller can say what happened.
+   * `summaryProfile` writes this summary with that profile; omitted, the
+   * meeting's own.
    */
-  const sendRegenerateCallSummary = useCallback(async (callId) => {
+  const sendRegenerateCallSummary = useCallback(async (callId, summaryProfile = undefined) => {
     try {
       const response = await client.graphql({
         query: regenerateCallSummary,
-        variables: { input: { CallId: callId } },
+        variables: { input: { CallId: callId, ...(summaryProfile ? { SummaryProfile: summaryProfile } : {}) } },
       });
       return response?.data?.regenerateCallSummary ?? { Success: false, Message: 'no answer from the server' };
     } catch (error) {
@@ -783,6 +940,8 @@ const useCallsGraphQlApi = ({ initialDateRange } = {}) => {
     sendRegenerateCallSummary,
     sendUpdateCallAgenda,
     sendDeriveCallAgenda,
+    sendUpdateMeetingPreparation,
+    sendRequestMeetingDigest,
     setIsCallsListLoading,
     setLiveTranscriptCallId,
     // New date-range-based API (replaces setPeriodsToLoad/periodsToLoad)

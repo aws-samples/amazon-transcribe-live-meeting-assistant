@@ -113,10 +113,14 @@ key the price table is looked up by.
 | Transcription | `lambda-microvm/arm64` | `vcpuSeconds`, `gbSeconds` | WebSocket transcriber, Virtual Participant | When the [MicroVM ASR engine](microvm-asr.md) transcribed the meeting: the MicroVM's configured memory (reported by the launcher; 8 GiB for every bundle today) and its vCPUs at 2 GiB per vCPU, multiplied by the time from the launch request to release. |
 | Summary | `bedrock/<model id>` | `inputTokens`, `outputTokens`, cache units | Meeting summary Lambda | The `usage` block of each Converse call — one per summary section. On a Claude model, when two or more sections share the transcript prefix and it reaches the model's minimum cacheable length, the first section that quotes it records it as `cacheWriteInputTokens` and the sections after it that quote it the same way as `cacheReadInputTokens`; see [Prompt Caching](transcript-summarization.md#prompt-caching). A regeneration runs every section again and is recorded again. |
 | SpeakerNaming | `bedrock/<model id>` | as above | Speaker name resolver | Each naming pass's model call. |
+| LiveGuidance | `bedrock/<model id>` | as above | Live guidance analyzer | The model call of each live guidance run on a meeting that has it on, and of each digest asked for with **Digest so far** or `request_meeting_digest`. See [Live Guidance](live-guidance.md#cost). |
+| GuidanceResearch | `bedrock/<model id>` | as above | Strands meeting assistant | The tokens the Strands SDK accumulated over every model call of one research run of live guidance's [fact checks and lookups](live-guidance.md#fact-checks-and-lookups), shown as **Live guidance fact checks and lookups**. Finding the candidates is part of the run's own LiveGuidance call. See [Live Guidance](live-guidance.md#the-cost-of-fact-checks-and-lookups). |
+| MeetingWhiteboards | `bedrock/<model id>` | as above | Meeting whiteboards function | The model call of each run of the whiteboards' assistant on a meeting that has it on, including **Update now** and the run at the meeting's end. Whiteboards made by hand make none. See [Meeting Whiteboards](meeting-whiteboards.md#cost). |
 | AgendaDerivation | `bedrock/<model id>` | as above | Agenda deriver | The model call of each pass that read the transcript for a stated agenda: the automatic one, at most once per meeting, and each press of **Derive agenda**. See [Meeting Agenda](meeting-agenda.md#deriving-an-agenda-from-the-transcript). |
 | MeetingAssistant | `bedrock/<model id>` | as above | Strands meeting assistant | The tokens the Strands SDK accumulated over every model call one answer took (an answer that uses tools is several calls), whether asked from the chat panel, by wake phrase or by the voice assistant. When the answer looked at the shared screen, a second record counts the `images` sent; they are billed as the input tokens already counted, so the count is shown and not priced. See [Meeting Video and Key Frames](meeting-video.md#asking-the-assistant-about-the-shared-screen). |
 | ConsentVerification | `bedrock/<model id>` | as above | Consent evidence verifier | The model call of each check of a consent evidence screenshot. See [Meeting Consent](meeting-consent.md#checking-evidence-with-a-vision-model). |
 | SlideText | `bedrock/<model id>` | as above | Key frame text extractor | The tokens of reading the text of each key frame of the shared screen, once per frame. See [Meeting Video and Key Frames](meeting-video.md#slide-text). |
+| ChatAttachments | `bedrock/<model id>` | as above | Chat attachment summarizer | The model call that gives each stored chat attachment its title and summary, once per attachment, while **AI titles and summaries for chat attachments** is on. See [Virtual Participant](virtual-participant.md#chat-attachments). |
 | VoiceAssistant | `bedrock/amazon.nova-2-sonic-v1:0` | `speechInputTokens`, `speechOutputTokens`, `textInputTokens`, `textOutputTokens` | Virtual Participant | The deltas of Nova Sonic's own `usageEvent`s, written every five minutes and when the assistant stops. Recorded in the region Nova Sonic ran in, which `AmazonNovaSonicRegion` can make different from the stack's. |
 | VirtualParticipant | `fargate/x86_64`, `fargate/arm64` | `vcpuSeconds`, `gbSeconds` | Virtual Participant | The task's vCPU and memory (from the ECS task metadata endpoint) multiplied by how long the process ran, with Fargate's one-minute minimum. Image pull and task start-up before the process starts are not included. |
 | VirtualParticipant | `lambda-microvm/arm64` | `vcpuSeconds`, `gbSeconds` | Virtual Participant | The MicroVM image's 4 GiB (2 vCPUs) multiplied by how long the process ran. |
@@ -390,8 +394,9 @@ include:
   Data Streams, LMA's own Lambda functions, S3 storage of recordings, and CloudWatch
   Logs.
 - Amazon Bedrock Knowledge Base queries made by the meeting assistant's document and
-  meeting-history tools (RetrieveAndGenerate does not report token usage), and the
-  vector store behind them.
+  meeting-history tools (RetrieveAndGenerate does not report token usage), whether for
+  an answer or for a live guidance fact check or lookup, and the vector store behind
+  them.
 - Amazon Bedrock Guardrails and Amazon Translate (live translation in the browser).
 - The short Nova Sonic clip the voice assistant renders once at start-up to
   acknowledge tool calls.

@@ -12,9 +12,10 @@ Quick products:
 | **Amazon Quick Suite** | Web app (Enterprise tier) | OAuth 3LO via Cognito | Multi-user organizations using Quick Suite for chat, dashboards, and connectors |
 | **Amazon Quick Desktop** | Native macOS / Windows app | API key (Bearer) | Individual users wanting scheduled agents and a personal knowledge graph |
 
-Both expose the same seven LMA tools (search, transcript, summary, list,
-schedule, start-now, VP status). Pick the path below that matches the product
-you're connecting.
+The API key path (Quick Desktop) exposes 29 LMA tools (search, transcript,
+summary, list, schedule, start-now, VP status, and the tools that prepare,
+follow and close a meeting); the OAuth path (Quick Suite) exposes the seven
+original ones for now. Pick the path below that matches the product you're connecting.
 
 > **Looking for ways to use LMA from Quick Desktop?** Once you've completed
 > the Quick Desktop setup below, see
@@ -64,19 +65,57 @@ auth path Quick uses.
 
 ## Available LMA Tools
 
-Both auth paths expose the same set of tools. Read-only tools are annotated
-with `readOnlyHint: true` so MCP clients (including Quick Desktop scheduled
-agents) classify them correctly.
+The API key path exposes all 29 tools below; the OAuth path exposes the seven
+original ones for now (the first seven rows, without the meeting preparation
+arguments of `schedule_meeting` and `start_meeting_now`; its `list_meetings`
+has no `labels` or `audience` filter either). Read-only tools are
+annotated with `readOnlyHint: true` so MCP clients (including Quick
+Desktop scheduled agents) classify them correctly; every tool also declares
+`destructiveHint` and `idempotentHint`.
 
 | Tool | Read-only | Description |
 |---|---|---|
 | `search_lma_meetings` | ✅ | Semantic search across meeting transcripts and summaries |
-| `get_meeting_transcript` | ✅ | Full transcript in `text`, `json`, or `srt` format |
+| `list_meetings` | ✅ | Filter by date range, status, labels, audience, or changed or ended since a time |
 | `get_meeting_summary` | ✅ | AI-generated summary with action items and topics |
-| `list_meetings` | ✅ | Filter by date range, participant, or status |
+| `get_meeting_transcript` | ✅ | Full transcript in `text` or `srt` format, or page by page (`json`, with `nextToken`), also while the meeting runs |
+| `get_meeting_record` | ✅ | The parts of a meeting's record named in `include`, with time-limited download links |
+| `get_meeting_cost` | ✅ | The meeting's itemised cost estimate |
+| `get_meeting_agenda` | ✅ | The meeting's agenda |
+| `get_meeting_context` | ✅ | The meeting context (a briefing for the assistant and the summary) |
+| `get_meeting_checklist` | ✅ | The meeting's checklist, with each item's status |
+| `get_meeting_consent` | ✅ | The consent record, without its evidence images |
 | `get_virtual_participant_status` | ✅ | Poll VP status (joining, active, manual-action-required, failed) |
-| `schedule_meeting` | — | Schedule a future meeting with the LMA virtual participant |
-| `start_meeting_now` | — | Start an immediate meeting with the LMA virtual participant |
+| `list_virtual_participants` | ✅ | The Virtual Participants you can see |
+| `list_meeting_guidance` | ✅ | The guidance notes pushed to a meeting |
+| `list_meeting_notifications` | ✅ | The notifications shown on a meeting's page |
+| `schedule_meeting` | — | Schedule a future meeting with the LMA virtual participant, optionally with labels, audience, context, a checklist and people to share it with |
+| `start_meeting_now` | — | Start an immediate meeting with the LMA virtual participant, with the same options |
+| `update_scheduled_meeting` | — | Change a scheduled Virtual Participant until 5 minutes before it starts |
+| `update_meeting_agenda` | — | Replace the meeting's agenda |
+| `set_meeting_context` | — | Replace the meeting context |
+| `set_meeting_checklist` | — | Replace the checklist |
+| `update_checklist_item` | — | Set one checklist item's status or note |
+| `update_meeting_metadata` | — | Replace the labels and/or set the audience |
+| `share_meeting` | — | Share the meeting with people, or stop sharing it |
+| `push_meeting_guidance` | — | Show a note on the meeting page |
+| `ask_meeting_assistant` | — | Ask the meeting assistant about one meeting |
+| `get_meeting_assistant_answer` | ✅ | The answer to a question `ask_meeting_assistant` returned as pending |
+| `regenerate_meeting_summary` | — | Generate the summary again |
+| `end_meeting` | — | End the meeting's Virtual Participant |
+| `end_virtual_participant` | — | End a Virtual Participant, or cancel a scheduled one |
+| `delete_meeting` | — | Permanently delete a meeting (needs `confirm`) |
+
+On the API key path (Quick Desktop) a key with the **Read only** scope is
+offered, and answered for, the read-only tools only; the others need a **Read
+and write** key. A key created before keys had scopes is listed as **Legacy
+(original tools)** and keeps the seven original tools (`search_lma_meetings`,
+`get_meeting_transcript`, `get_meeting_summary`, `list_meetings`,
+`get_virtual_participant_status`, `schedule_meeting` and `start_meeting_now`)
+and the read-only tools. See
+[MCP API Key Authentication › Tools exposed](mcp-api-key-auth.md#tools-exposed)
+and, for example requests and answers, the
+[MCP Tools Reference](mcp-tools-reference.md).
 
 All tool responses include a `meetingUrl` and (where applicable) a
 `virtualParticipantUrl` deep-link back into the LMA web UI for quick drill-down
@@ -113,7 +152,7 @@ Cognito as the identity provider:
 > identity is answered with `403 Unable to determine the calling user` instead
 > of being served. If you see that response on this path, use the per-user API
 > key endpoint described in [Path B](#path-b-quick-desktop-api-key) — it carries
-> the user's identity on every request and exposes the same seven tools. See
+> the user's identity on every request and exposes the full tool set. See
 > [MCP API Key Authentication › Connecting with a User Identity](mcp-api-key-auth.md#connecting-with-a-user-identity).
 
 ## Step 1: Gather LMA MCP Server Configuration
@@ -127,11 +166,29 @@ Cognito as the identity provider:
 |---|---|
 | `MCPServerEndpoint` | OAuth-protected MCP server URL (BedrockAgentCore Gateway) |
 | `MCPServerClientId` | OAuth Client ID |
-| `MCPServerClientSecret` | OAuth Client Secret (sensitive — store securely) |
+| `MCPServerClientSecretCommand` | The AWS CLI command that prints the OAuth Client Secret (see below) |
+| `MCPServerUserPoolId` | The Cognito user pool the client belongs to |
 | `MCPServerTokenURL` | Cognito OAuth token endpoint |
 | `MCPServerAuthorizationURL` | Cognito OAuth authorization endpoint |
 
 > These outputs only appear when the stack was deployed with `EnableMCP=true`.
+
+5. Read the OAuth Client Secret from Amazon Cognito. It is not a stack output, so
+   only someone allowed to describe the user pool's app clients
+   (`cognito-idp:DescribeUserPoolClient`) can read it. Either:
+   - run the command in `MCPServerClientSecretCommand` with the AWS CLI, which
+     prints the secret:
+     ```bash
+     aws cognito-idp describe-user-pool-client --region <region> \
+       --user-pool-id <MCPServerUserPoolId> --client-id <MCPServerClientId> \
+       --query UserPoolClient.ClientSecret --output text
+     ```
+   - or, in the **Amazon Cognito** console, open the user pool named by
+     `MCPServerUserPoolId`, choose **App clients**, open the app client whose
+     **Client ID** is `MCPServerClientId`, and choose **Show client secret**.
+
+   Treat the secret as sensitive: paste it into Quick Suite and do not store it
+   anywhere else.
 
 Also copy `MCPServerApiKeyEndpoint` while you are on this tab. That is the
 per-user API key endpoint, and it is the route to use if tool calls through
@@ -174,7 +231,7 @@ per-user API key endpoint, and it is the route to use if tool calls through
    > LMA's Cognito does not support Dynamic Client Registration (DCR).
 3. Enter:
    - **Client ID**: `MCPServerClientId`
-   - **Client Secret**: `MCPServerClientSecret`
+   - **Client Secret**: the secret from Step 1, item 5
    - **Token URL**: `MCPServerTokenURL`
    - **Auth URL**: `MCPServerAuthorizationURL`
    - **Redirect URL**: use Quick Suite's callback URL (provided by Quick Suite)
@@ -245,7 +302,11 @@ architecture.
 
 1. Open your LMA web UI
 2. Navigate to **Settings → MCP Servers Configuration**
-3. In the **Hosted MCP Access** section at the top, click **Generate API Key**
+3. In the **Hosted MCP Access** section at the top, choose the key's **Scope**:
+   **Read only** (the default) for agents that only read meetings, or **Read and
+   write** if Quick Desktop should also start, schedule or end Virtual
+   Participants and use the other tools that change something (see
+   [Key scopes](mcp-api-key-auth.md#key-scopes)). Then click **Generate API Key**
 4. Copy the key (format `lma_xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`) —
    **it's shown once only**
 5. Note the **MCP API Endpoint URL** displayed on the same page (this maps
@@ -265,7 +326,8 @@ architecture.
      - **Value**: your API key from Step 1
 6. Click **Connect**
 
-Quick Desktop will discover the seven LMA tools and confirm the connection.
+Quick Desktop will discover the LMA tools its key's scope allows (29 with a
+**Read and write** key) and confirm the connection.
 
 > **Note**: Quick Desktop authenticates the API-key path with a custom
 > `x-api-key` header rather than a Bearer-token field. LMA's MCP API Gateway
@@ -317,12 +379,29 @@ Common parameters for the most-used tools.
 
 - `query` (required) — natural-language query
 - `maxResults` — default 10
-- `startDate` / `endDate` — optional ISO 8601
+- `startDate` / `endDate` — optional ISO 8601 date (`2026-11-01`) or date and
+  time (`2026-11-01T09:00:00Z`); they bound the search by when each meeting was
+  created. A date alone covers the whole day in UTC, and a time without an
+  offset is read as UTC. A value that is not a date is refused, naming the
+  argument, and so is a `startDate` later than the `endDate`, naming both. A
+  start and end on the same day are accepted, since an end given as a date alone
+  covers that whole day.
+
+  The dates are matched against the creation time that the summary step writes
+  into each meeting's knowledge base metadata (`CreatedAtEpochSeconds`). Meetings
+  summarized before that key was added have no such value, so a search given
+  either date does not find them; a search without dates still does. To make an
+  older meeting findable by date, press **Regenerate** on its summary, which
+  writes its knowledge base files again; the next knowledge base sync (every 15
+  minutes) picks them up. LMA does not rewrite the older files for you.
 
 ### `get_meeting_transcript`
 
 - `meetingId` (required) — the meeting `CallId`
 - `format` — `text` (default), `json`, or `srt`
+- `nextToken`, `maxSegments` (default 500, at most 2000), `includeAssistant` —
+  with `format: json` the transcript is returned page by page, also while the
+  meeting runs; see [Reading a Transcript Page by Page](mcp-api-key-auth.md#reading-a-transcript-page-by-page)
 
 ### `get_meeting_summary`
 
@@ -333,9 +412,40 @@ Common parameters for the most-used tools.
 ### `list_meetings`
 
 - `startDate` / `endDate` — ISO 8601
-- `participant` — filter by name
-- `status` — `ENDED`, `IN_PROGRESS`, or `ALL` (default)
-- `limit` — default 20
+- `participant` — matches a name in a participant list stored on the meeting
+  record, which LMA itself does not write, so it matches no meeting LMA recorded
+- `status` — `ALL` (default), `IN_PROGRESS` (meetings that are running: `STARTED`
+  or `TRANSCRIBING`), `STARTED`, `TRANSCRIBING`, `ERRORED`, or `ENDED`. The value
+  is not case sensitive, and a blank value means `ALL`; any other value is refused
+  with the list of accepted ones
+- `limit` — a whole number from 1 to 1,000, default 20 (a number such as `20.0`
+  or the text `"20"` is accepted; a larger number is read as 1,000, a smaller one
+  as 1, and anything that is not a whole number is refused with "limit must be an
+  integer"). A call never looks at more than 1,000 meetings, so it cannot return
+  more
+- `labels` — an object of label key to value; only meetings with every one of
+  them are listed. `audience` — `internal` or `external`
+- `updatedSince` / `endedSince` — ISO 8601; meetings changed, or ended, at or
+  after that time. See [MCP Tools Reference › list_meetings](mcp-tools-reference.md#list_meetings)
+  for how they relate to the date range
+
+You see the meetings you own and the ones shared with you (an Admin sees every
+meeting), as on the meeting page. Your access and `status` are applied while the
+meetings are read, so `limit` counts only the meetings you can see that match:
+other people's newer meetings, or a `status` that fits an older meeting, no
+longer leave the list short or empty. At most 1,000 of the most recent meetings
+in the date range are looked at: a call that filters, as every call by a
+non-admin does, reads at least one page of 100 meetings, and up to ten pages
+(1,000) when few of them match. The first read of each page asks only for the few
+fields the filters need, which makes the response smaller; DynamoDB still reads
+whole items, so the read capacity used is that of the meetings read. When that
+limit ends the search with older meetings still in the range, the answer carries
+`truncated: true` and a `note` saying that older matching meetings may not be
+listed; narrow the date range to see them. If some meetings could not be read,
+the `note` says so ("Some meetings could not be read; try again."), and if the
+search itself stopped early because the date index could not be read, it says
+"The search could not be completed; try again." The sentences are joined when
+more than one applies. `truncated` and `note` are absent otherwise.
 
 ### `schedule_meeting`
 
@@ -349,6 +459,16 @@ Common parameters for the most-used tools.
 - `agenda` (optional) — the meeting agenda, one item per line, for example the
   agenda from the calendar invite. It is stored on the meeting record when the
   meeting starts; see [Meeting Agenda](meeting-agenda.md)
+- `labels`, `audience`, `context`, `checklist`, `shareWith` (optional) — the
+  meeting's preparation and the people to share it with once it starts; see
+  [MCP Tools Reference › schedule_meeting](mcp-tools-reference.md#schedule_meeting)
+- `participants` (optional) — the invite's attendees, each `{name, email}`, put
+  on the meeting as its [participant list](virtual-participant.md#participant-list)
+  (with the deployment's Meeting Sharing setting on, the default, the meeting
+  is shared, read-only, with each person listed)
+- The answer's `meetingId` is the LMA meeting, `null` until the Virtual
+  Participant has started it; the meeting ID or link given here is
+  `platformMeetingId`
 
 ### `start_meeting_now`
 
@@ -356,7 +476,8 @@ Common parameters for the most-used tools.
   `schedule_meeting`
 - `useStoredZoomCredentials` — default `true`; when the user has stored Zoom
   credentials in LMA, the VP signs in with them rather than joining as a guest
-- `agenda` (optional) — as for `schedule_meeting`
+- `agenda`, `labels`, `audience`, `context`, `checklist`, `shareWith`,
+  `participants` (optional) — as for `schedule_meeting`
 
 ### `get_virtual_participant_status`
 
@@ -519,8 +640,8 @@ headers.
 
 ## Security Best Practices
 
-- **Protect secrets** — never commit `MCPServerClientSecret` or LMA API keys
-  to version control
+- **Protect secrets** — never commit the MCP app client's secret or LMA API
+  keys to version control
 - **HTTPS only** — both OAuth and MCP transport must be HTTPS
 - **Rotate** — periodically rotate Cognito client secrets and API keys
 - **Limit scope** — keep OAuth scopes at `openid email profile` (LMA default)

@@ -34,6 +34,7 @@ export const START_REFUSALS = new Set([
   'CONSENT_NOT_CONFIRMED',
   'CONSENT_RULE_UNSUPPORTED',
   'MEETING_NOT_OWNED',
+  'CALLER_NOT_VERIFIED',
 ]);
 
 /**
@@ -85,7 +86,7 @@ export const consentPayload = (settings, step, { lmaUser, meetingName, noticeTex
   lmaUser,
   meetingName,
   ...(step.statement?.trim() ? { statement: step.statement.trim() } : {}),
-  client: 'Stream Audio',
+  client: 'Stream Audio/Video',
 });
 
 /** A JSON frame from the transcriber, or null for anything else (binary, unparseable). */

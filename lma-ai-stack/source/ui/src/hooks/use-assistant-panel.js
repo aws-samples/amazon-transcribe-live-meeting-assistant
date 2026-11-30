@@ -31,7 +31,21 @@ export const SEEN_LIVE_STORAGE_KEY = 'lma-meeting-assistant-seen-live';
 /** How many live meetings are remembered as seen; older ones are forgotten first. */
 export const MAX_SEEN_LIVE = 100;
 
-const keyFor = (prefix, username) => `${prefix}:${username || ''}`;
+/** A key for one user's choice in this browser; the Live panel's layout uses the same form. */
+export const keyFor = (prefix, username) => `${prefix}:${username || ''}`;
+
+/**
+ * This browser's localStorage, or null where reading it is refused (storage
+ * blocked for the site, or for a frame that embeds it): the choices that use it
+ * then last for the page only.
+ */
+export const browserLocalStorage = () => {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+};
 
 const read = (storage, key) => {
   try {
@@ -60,18 +74,18 @@ const seenLiveMeetings = (storage, username) => {
 };
 
 /** The remembered choice: true, false, or null when the user has never made one. */
-export const storedAssistantOpen = (username, storage = window.localStorage) => {
+export const storedAssistantOpen = (username, storage = browserLocalStorage()) => {
   const value = read(storage, keyFor(OPEN_STORAGE_KEY, username));
   if (value === 'true') return true;
   if (value === 'false') return false;
   return null;
 };
 
-export const storeAssistantOpen = (username, open, storage = window.localStorage) =>
+export const storeAssistantOpen = (username, open, storage = browserLocalStorage()) =>
   write(storage, keyFor(OPEN_STORAGE_KEY, username), open ? 'true' : 'false');
 
 /** Records that this user has seen a live meeting, so it opens with the panel open only the first time. */
-export const rememberLiveMeeting = (username, callId, storage = window.localStorage) => {
+export const rememberLiveMeeting = (username, callId, storage = browserLocalStorage()) => {
   if (!callId) return;
   const seen = seenLiveMeetings(storage, username).filter((id) => id !== callId);
   seen.push(callId);
@@ -83,7 +97,7 @@ export const rememberLiveMeeting = (username, callId, storage = window.localStor
  * seen before, otherwise the remembered choice, and null when there is none
  * (see resolveAssistantOpen).
  */
-export const initialAssistantOpen = ({ callId, isLive, username, storage = window.localStorage }) => {
+export const initialAssistantOpen = ({ callId, isLive, username, storage = browserLocalStorage() }) => {
   if (isLive && callId && !seenLiveMeetings(storage, username).includes(callId)) return true;
   return storedAssistantOpen(username, storage);
 };

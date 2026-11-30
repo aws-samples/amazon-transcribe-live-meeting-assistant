@@ -15,7 +15,14 @@ export const listUsers = /* GraphQL */ `
         status
         enabled
         createdAt
+        lastSignInAt
+        lastActiveAt
+        accountName
+        displayName
+        shortNames
+        unconfirmedNames
       }
+      lastSignInAvailable
     }
   }
 `;
@@ -23,6 +30,57 @@ export const listUsers = /* GraphQL */ `
 export const createUser = /* GraphQL */ `
   mutation CreateUser($input: CreateUserInput!) {
     createUser(input: $input) {
+      username
+      email
+      role
+      status
+      enabled
+      createdAt
+      displayName
+      shortNames
+    }
+  }
+`;
+
+// A user's names in meetings, set by an Admin.
+export const setUserAccountNames = /* GraphQL */ `
+  mutation SetUserAccountNames($input: SetUserAccountNamesInput!) {
+    setUserAccountNames(input: $input) {
+      username
+      email
+      accountName
+      displayName
+      shortNames
+      unconfirmedNames
+    }
+  }
+`;
+
+// The meetings the Create user form offers to invite the person to: the
+// Virtual Participants the Admin can see, and the meetings of the last days.
+export const listInvitableMeetings = /* GraphQL */ `
+  query ListInvitableMeetings($startDateTime: AWSDateTime!, $endDateTime: AWSDateTime!) {
+    listVirtualParticipants {
+      id
+      CallId
+      meetingName
+      status
+      scheduledFor
+      createdAt
+    }
+    listCallsDateRange(startDateTime: $startDateTime, endDateTime: $endDateTime, limit: 50) {
+      Calls {
+        CallId
+        CreatedAt
+        Status
+      }
+    }
+  }
+`;
+
+export const setUserRole = /* GraphQL */ `
+  mutation SetUserRole($input: SetUserRoleInput!) {
+    setUserRole(input: $input) {
       username
       email
       role
@@ -38,6 +96,7 @@ export const deleteUser = /* GraphQL */ `
     deleteUser(input: $input) {
       username
       success
+      consentRecordsDeleted
     }
   }
 `;

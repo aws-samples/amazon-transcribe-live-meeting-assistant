@@ -7,6 +7,9 @@
 it is the stack that takes longest to deploy and roll back. The equivalent tests
 for the Virtual Participant template have repeatedly caught deploy-blocking
 mistakes in seconds; this is the same idea applied to the larger template.
+The tests read it with its nested templates' resources inlined
+(`ai_stack_templates.flattened`), so they hold for the deployed stack whichever
+file a resource is written in.
 
 Two kinds of assertion, kept visibly apart:
 
@@ -31,8 +34,8 @@ from pathlib import Path
 
 import pytest
 import yaml
+from ai_stack_templates import TEMPLATE, all_template_paths, flattened
 
-TEMPLATE = Path(__file__).resolve().parents[1] / "deployment" / "lma-ai-stack.yaml"
 MAIN_TEMPLATE = Path(__file__).resolve().parents[2] / "lma-main.yaml"
 
 # Substituted by CloudFormation rather than declared in the template.
@@ -73,12 +76,14 @@ _CfnLoader.add_multi_constructor("!", _intrinsic)
 
 @pytest.fixture(scope="module")
 def template() -> dict:
-    return yaml.load(TEMPLATE.read_text(), Loader=_CfnLoader)
+    """The AI stack with its nested templates' resources inlined; see ai_stack_templates."""
+    return flattened()
 
 
 @pytest.fixture(scope="module")
 def raw() -> str:
-    return TEMPLATE.read_text()
+    """Every AI stack template file's text, so a ratchet counts all of them."""
+    return "\n".join(path.read_text() for path in all_template_paths())
 
 
 @pytest.fixture(scope="module")
@@ -812,9 +817,9 @@ def test_iam_roles_carry_the_permissions_boundary_conditional(resources: dict):
         for name, resource in roles.items()
         if "PermissionsBoundary" not in resource.get("Properties", {})
     }
-    assert len(without) == 29, (
+    assert len(without) == 21, (
         f"{len(without)} of {len(roles)} IAM roles do not reference "
-        f"PermissionsBoundaryArn, expected 29. If a role was added, give it the "
+        f"PermissionsBoundaryArn, expected 21. If a role was added, give it the "
         f"`!If [HasPermissionsBoundary, ...]` block; if one was fixed, lower this "
         f"number and update docs/cloudformation-service-role.md. Roles: "
         f"{sorted(without)}"
@@ -838,14 +843,36 @@ def test_partition_and_endpoint_literals_do_not_increase(raw: str):
             arn_literals += 1
         if "amazonaws.com" in line and "URLSuffix" not in line:
             endpoint_literals += 1
-    assert arn_literals <= 88, (
-        f"{arn_literals} lines hardcode 'arn:aws:' (was 88). Use "
+    assert arn_literals <= 65, (
+        f"{arn_literals} lines hardcode 'arn:aws:' (was 65). Use "
         f'!Sub "arn:${{AWS::Partition}}:..." instead.'
     )
-    assert endpoint_literals <= 84, (
-        f"{endpoint_literals} lines hardcode 'amazonaws.com' (was 84). Use "
+    assert endpoint_literals <= 63, (
+        f"{endpoint_literals} lines hardcode 'amazonaws.com' (was 63). Use "
         f'!Sub "service.${{AWS::URLSuffix}}" instead.'
     )
+
+
+VP_ENHANCEMENTS = TEMPLATE.parent / "virtual-participant-enhancements.yaml"
+
+
+def test_the_vp_enhancements_template_hardcodes_no_partition_or_endpoint():
+    """A template no stack nests (only the Makefile's ``CFN_TEMPLATES`` lint list
+    names it), so the AI stack's ratchet does not read it; it is held to none at all.
+
+    A service principal such as ``lambda.amazonaws.com`` is the same in every
+    partition, so only those lines may name ``amazonaws.com``.
+    """
+    offending = [
+        line.strip()
+        for line in VP_ENHANCEMENTS.read_text().splitlines()
+        if not line.strip().startswith("#")
+        and (
+            "arn:aws:" in line
+            or ("amazonaws.com" in line and not line.strip().startswith("Service:"))
+        )
+    ]
+    assert offending == [], offending
 
 
 # AppSync's Velocity parser rejects a method call made directly on a list
@@ -855,7 +882,7 @@ def test_partition_and_endpoint_literals_do_not_increase(raw: str):
 _LIST_LITERAL_CALL = re.compile(r"\]\s*\.\s*[A-Za-z_]+\s*\(")
 
 
-@pytest.mark.parametrize("path", [TEMPLATE, MAIN_TEMPLATE])
+@pytest.mark.parametrize("path", [*all_template_paths(), MAIN_TEMPLATE])
 def test_no_velocity_method_call_on_a_list_literal(path: Path):
     offenders = [
         f"{path.name}:{number}: {line.strip()}"

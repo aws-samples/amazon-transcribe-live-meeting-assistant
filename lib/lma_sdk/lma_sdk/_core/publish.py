@@ -202,6 +202,78 @@ def _check_node_version() -> str | None:
     return None
 
 
+# Chrome accepts a manifest `version` of one to four dot-separated integers,
+# each from 0 to 65535 with no leading zeros, and compares versions numerically
+# component by component, treating a missing component as 0. LMA's ./VERSION
+# follows PEP 440 (`0.4.1.dev1`, `0.4.1rc1`, `0.4.1`), so the extension gets a
+# mapped `version` and the full string in `version_name`, which Chrome displays.
+#
+# The fourth component encodes the release phase, in PEP 440 order:
+#
+#   X.Y.Z.devN  -> X.Y.Z.N            (N from 0 to 9999)
+#   X.Y.ZaN     -> X.Y.Z.(10000 + N)
+#   X.Y.ZbN     -> X.Y.Z.(20000 + N)
+#   X.Y.ZrcN    -> X.Y.Z.(30000 + N)
+#   X.Y.Z       -> X.Y.Z.65535
+#
+# A release therefore sorts above every dev, alpha, beta and rc build of the
+# same X.Y.Z, so Chrome will update a pre-release install to the release; and
+# every build of X.Y.Z sorts below any build of a later X.Y.Z. A release cannot
+# keep a bare `X.Y.Z`: Chrome reads it as X.Y.Z.0, below X.Y.Z.devN. The
+# separator before the phase may be `.`, `-`, `_` or nothing, as PEP 440 allows.
+# A plain fourth integer (`X.Y.Z.N`, used by some past dev builds) is treated as
+# a dev build number.
+CHROME_EXTENSION_RELEASE_BUILD = 65535
+CHROME_EXTENSION_PHASE_BASE = {"dev": 0, "a": 10000, "b": 20000, "rc": 30000}
+CHROME_EXTENSION_PHASE_SPAN = 10000
+_PHASE_ALIASES = {"dev": "dev", "a": "a", "alpha": "a", "b": "b", "beta": "b", "rc": "rc", "c": "rc"}
+_LMA_VERSION_RE = re.compile(
+    r"^(\d+)\.(\d+)\.(\d+)"
+    r"(?:[._-]?(?P<phase>dev|alpha|beta|rc|a|b|c)(?P<phase_n>\d*)|\.(?P<plain_n>\d+))?$",
+    re.IGNORECASE,
+)
+
+
+def chrome_extension_version(version: str) -> str:
+    """Map an LMA version string to a valid Chrome extension manifest `version`.
+
+    See the comment above for the scheme. Raises LMAPublishError for a version it
+    cannot map, so a publish stops instead of shipping an extension Chrome rejects.
+    """
+    match = _LMA_VERSION_RE.match(version.strip())
+    if not match:
+        raise LMAPublishError(
+            f"Cannot derive a Chrome extension version from '{version}'. Expected X.Y.Z, "
+            "optionally followed by devN, aN, bN, rcN or a fourth integer."
+        )
+    major, minor, patch = (int(match.group(i)) for i in (1, 2, 3))
+    if match.group("phase"):
+        phase = _PHASE_ALIASES[match.group("phase").lower()]
+        number = int(match.group("phase_n") or 0)
+    elif match.group("plain_n") is not None:
+        phase, number = "dev", int(match.group("plain_n"))
+    else:
+        phase, number = None, 0
+
+    if phase is None:
+        build = CHROME_EXTENSION_RELEASE_BUILD
+    else:
+        if number >= CHROME_EXTENSION_PHASE_SPAN:
+            raise LMAPublishError(
+                f"Cannot derive a Chrome extension version from '{version}': the {phase} "
+                f"number must be below {CHROME_EXTENSION_PHASE_SPAN}."
+            )
+        build = CHROME_EXTENSION_PHASE_BASE[phase] + number
+
+    parts = (major, minor, patch, build)
+    if any(part > 65535 for part in parts):
+        raise LMAPublishError(
+            f"Cannot derive a Chrome extension version from '{version}': each component "
+            "must be at most 65535."
+        )
+    return ".".join(str(part) for part in parts)
+
+
 def _compare_versions(v1: str, v2: str) -> int:
     """Compare two version strings. Returns -1, 0, or 1."""
     parts1 = [int(x) for x in v1.split(".")]
@@ -287,6 +359,99 @@ def _calculate_dir_hash(directory: str | Path) -> str:
         except OSError:
             pass
 
+    return hasher.hexdigest()[:16]
+
+
+# What the ASR MicroVM image build reads from lma-asr-microvm-stack/source/: the
+# Dockerfile, the source of each of its COPY instructions, and catalog.json, which
+# the AsrImageSource custom resource reads from the same zip to write model.env.
+# Only these paths are zipped and hashed into the image source key. That key is
+# what re-runs AsrImageSource and so rebuilds the image, so a change elsewhere in
+# source/ (tests, requirements-dev.txt, pyproject.toml, the calibration and smoke
+# scripts) publishes the same key and leaves the image alone.
+# TestAsrMicrovmPackage checks this tuple against the Dockerfile's COPY sources.
+ASR_IMAGE_SOURCE_PATHS: tuple[str, ...] = (
+    "Dockerfile",
+    "catalog.json",
+    "model.env",
+    "scripts/fetch_model.py",
+    "asr_protocol",
+    "asr_server",
+    "asr_microvm",
+)
+
+# AsrImageSource's own code decides what model.env the image is built with, so it
+# is part of the image key too. Its tests are not.
+ASR_IMAGE_RESOLVER_DIR = "lambda_functions/asr_image_source"
+
+_PACKAGE_SKIP_DIRS = frozenset(
+    {
+        "node_modules",
+        "build",
+        "dist",
+        ".git",
+        "__pycache__",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".venv",
+    }
+)
+
+
+def _walk_files(root: Path) -> list[Path]:
+    """Every file under ``root`` outside the packaging skip directories, sorted."""
+    found = []
+    for dirpath, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in _PACKAGE_SKIP_DIRS]
+        found.extend(Path(dirpath) / fname for fname in files)
+    return sorted(found)
+
+
+def _is_test_file(path: Path) -> bool:
+    return path.name in {"conftest.py", "pytest.ini"} or (
+        path.name.startswith("test_") and path.suffix == ".py"
+    )
+
+
+def _asr_image_source_files(source_dir: Path) -> list[Path]:
+    """The files under ``source_dir`` that go into the ASR image source zip."""
+    files: list[Path] = []
+    for rel in ASR_IMAGE_SOURCE_PATHS:
+        path = source_dir / rel
+        if path.is_file():
+            files.append(path)
+        elif path.is_dir():
+            files.extend(_walk_files(path))
+        else:
+            raise LMAPublishError(f"ASR MicroVM image input not found: {path}")
+    return sorted(files)
+
+
+def _hash_files(hasher: Any, root: Path, files: list[Path]) -> None:
+    for fpath in files:
+        hasher.update(f"{root.name}/{fpath.relative_to(root).as_posix()}\0".encode())
+        hasher.update(fpath.read_bytes())
+        hasher.update(b"\0")
+
+
+def _files_hash(root: Path, files: list[Path]) -> str:
+    """Hash of exactly the files a zip is written from, so its name follows its contents."""
+    hasher = hashlib.sha256()
+    _hash_files(hasher, root, files)
+    return hasher.hexdigest()[:16]
+
+
+def _asr_image_hash(stack_dir: Path, source_dir: Path) -> str:
+    """Hash of everything that determines the ASR MicroVM image a deploy builds."""
+    resolver_dir = stack_dir / ASR_IMAGE_RESOLVER_DIR
+    if not resolver_dir.is_dir():
+        raise LMAPublishError(f"ASR Lambda directory not found: {resolver_dir}")
+    hasher = hashlib.sha256()
+    for root, files in (
+        (source_dir, _asr_image_source_files(source_dir)),
+        (resolver_dir, [p for p in _walk_files(resolver_dir) if not _is_test_file(p)]),
+    ):
+        _hash_files(hasher, root, files)
     return hasher.hexdigest()[:16]
 
 
@@ -488,14 +653,23 @@ class Publisher:
 
     def __init__(self, client: LMAClient) -> None:
         self._client = client
+        # The Region being published to. publish() sets it from
+        # PublishConfig.region, so the S3 and CloudFormation clients, the
+        # artifact URLs and the packaging subprocesses all use the same Region
+        # whatever the client's session, profile or environment default is.
+        self._region: str | None = None
+
+    @property
+    def _target_region(self) -> str:
+        return self._region or self._client.region
 
     @property
     def _s3(self):
-        return self._client.session.client("s3", region_name=self._client.region)
+        return self._client.session.client("s3", region_name=self._target_region)
 
     @property
     def _cfn(self):
-        return self._client.session.client("cloudformation", region_name=self._client.region)
+        return self._client.session.client("cloudformation", region_name=self._target_region)
 
     def publish(
         self,
@@ -534,6 +708,7 @@ class Publisher:
         prefix = config.prefix.rstrip("/")
         prefix_and_version = f"{prefix}/{version}"
         region = config.region
+        self._region = region
 
         # Check prerequisites
         if progress_callback:
@@ -906,35 +1081,24 @@ class Publisher:
         only a URI, so a subdirectory cannot be pointed at. The stack's custom
         resource rewrites this zip per deployment with the selected model, so what
         is published here is the model-agnostic build context.
+
+        The zip holds only ASR_IMAGE_SOURCE_PATHS and is named by
+        _asr_image_hash, so its key changes only when the image would. Each
+        Lambda zip is named by the hash of the files it holds.
         """
         stack_dir = project_dir / stack_def.name
-        content_hash = _calculate_dir_hash(stack_dir)
-        # .venv matters here: the ASR runtime's test virtualenv lives inside
-        # source/, and zipping it would bloat the image build context by ~100 MB.
-        skip_dirs = {
-            "node_modules",
-            "build",
-            "dist",
-            ".git",
-            "__pycache__",
-            ".pytest_cache",
-            ".ruff_cache",
-            ".venv",
-        }
 
-        def zip_tree(root: Path, zip_path: Path) -> None:
+        def zip_files(root: Path, files: list[Path], zip_path: Path) -> None:
             with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-                for dirpath, dirs, files in os.walk(root):
-                    dirs[:] = [d for d in dirs if d not in skip_dirs]
-                    for fname in files:
-                        fpath = Path(dirpath) / fname
-                        zf.write(fpath, fpath.relative_to(root))
+                for fpath in files:
+                    zf.write(fpath, fpath.relative_to(root))
 
         source_dir = stack_dir / stack_def.source_dir
         if not source_dir.is_dir():
             raise LMAPublishError(f"ASR MicroVM source directory not found: {source_dir}")
-        source_zip = tmpdir / f"asr-microvm-src-{content_hash}.zip"
-        zip_tree(source_dir, source_zip)
+        image_hash = _asr_image_hash(stack_dir, source_dir)
+        source_zip = tmpdir / f"asr-microvm-src-{image_hash}.zip"
+        zip_files(source_dir, _asr_image_source_files(source_dir), source_zip)
         source_key = f"{prefix_and_version}/{stack_def.name}/{source_zip.name}"
         logger.info("Uploading %s to s3://%s/%s", source_zip.name, bucket, source_key)
         self._s3.upload_file(str(source_zip), bucket, source_key)
@@ -947,8 +1111,10 @@ class Publisher:
             function_dir = stack_dir / "lambda_functions" / function_name
             if not function_dir.is_dir():
                 raise LMAPublishError(f"ASR Lambda directory not found: {function_dir}")
-            function_zip = tmpdir / f"{function_name.replace('_', '-')}-{content_hash}.zip"
-            zip_tree(function_dir, function_zip)
+            function_files = _walk_files(function_dir)
+            function_hash = _files_hash(function_dir, function_files)
+            function_zip = tmpdir / f"{function_name.replace('_', '-')}-{function_hash}.zip"
+            zip_files(function_dir, function_files, function_zip)
             key = f"{prefix_and_version}/{stack_def.name}/{function_zip.name}"
             logger.info("Uploading %s to s3://%s/%s", function_zip.name, bucket, key)
             self._s3.upload_file(str(function_zip), bucket, key)
@@ -982,13 +1148,21 @@ class Publisher:
         skip_dirs = {"node_modules", "build", "dist", ".git", "__pycache__"}
         shutil.copytree(stack_dir, temp_stack_dir, ignore=shutil.ignore_patterns(*skip_dirs))
 
-        # Replace <VERSION_TOKEN> in key files
+        # Replace the version tokens in key files. The manifest's `version` takes
+        # <CHROME_VERSION_TOKEN>, because Chrome accepts only dotted integers there
+        # (see chrome_extension_version); its `version_name` takes the full version.
+        replacements = {
+            "<CHROME_VERSION_TOKEN>": chrome_extension_version(version),
+            "<VERSION_TOKEN>": version,
+        }
         token_files = ["package.json", "public/manifest.json", "template.yaml"]
         for rel_path in token_files:
             fpath = temp_stack_dir / rel_path
             if fpath.exists():
                 content = fpath.read_text()
-                fpath.write_text(content.replace("<VERSION_TOKEN>", version))
+                for token, value in replacements.items():
+                    content = content.replace(token, value)
+                fpath.write_text(content)
 
         # Create zip from token-replaced copy
         zip_path = tmpdir / zip_filename
@@ -1118,7 +1292,7 @@ class Publisher:
             "--s3-prefix", s3_prefix,
             "--region", region,
         ]
-        self._run_command(cmd, cwd=str(work_dir), desc=f"cfn package {stack_def.name}")
+        self._run_command(cmd, cwd=str(work_dir), desc=f"cfn package {stack_def.name}", region=region)
 
         # Upload packaged template
         s3_template_key = f"{prefix_and_version}/{stack_def.name}/template.yaml"
@@ -1140,7 +1314,7 @@ class Publisher:
 
         script.chmod(0o755)
         cmd = [str(script), bucket, prefix_and_version, region]
-        self._run_command(cmd, cwd=str(stack_dir), desc=f"delegate {stack_def.name}")
+        self._run_command(cmd, cwd=str(stack_dir), desc=f"delegate {stack_def.name}", region=region)
 
         return {"message": f"Delegated to {stack_def.delegate_script}"}
 
@@ -1163,7 +1337,7 @@ class Publisher:
         script.chmod(0o755)
         s3_prefix = f"{prefix_and_version}/{stack_def.name}"
         cmd = [str(script), bucket_basename, s3_prefix, version, region]
-        self._run_command(cmd, cwd=str(deployment_dir), desc=f"build {stack_def.name}")
+        self._run_command(cmd, cwd=str(deployment_dir), desc=f"build {stack_def.name}", region=region)
 
         return {"message": f"Built via {stack_def.build_script}"}
 
@@ -1197,7 +1371,7 @@ class Publisher:
             "--s3-prefix", s3_prefix,
             "--region", region,
         ]
-        self._run_command(cmd, cwd=str(deployment_dir), desc=f"cfn package {stack_def.name}")
+        self._run_command(cmd, cwd=str(deployment_dir), desc=f"cfn package {stack_def.name}", region=region)
 
         _inject_source_hash(output_file, stack_def.hash_template_field, content_hash)
 
@@ -1303,8 +1477,15 @@ class Publisher:
         cwd: str | None = None,
         desc: str = "",
         timeout: int = 1200,
+        region: str | None = None,
     ) -> subprocess.CompletedProcess:
         """Run a shell command, raising LMAPublishError on failure.
+
+        When ``region`` is given, AWS_REGION and AWS_DEFAULT_REGION are set to
+        it in the child's environment, so the AWS CLI, SAM CLI and any SDK the
+        build scripts run use the target Region rather than the caller's
+        environment or profile default (SAM CLI, for one, writes the Region it
+        resolves into the nested TemplateURLs it packages).
 
         Automatically sets DOCKER_DEFAULT_PLATFORM=linux/amd64 on Apple Silicon
         Macs to ensure Lambda-compatible container builds.
@@ -1313,8 +1494,11 @@ class Publisher:
 
         logger.info("Running: %s (cwd=%s)", " ".join(cmd), cwd)
 
-        # On Apple Silicon (arm64) Macs, Lambda containers need linux/amd64
         env = os.environ.copy()
+        if region:
+            env["AWS_REGION"] = region
+            env["AWS_DEFAULT_REGION"] = region
+        # On Apple Silicon (arm64) Macs, Lambda containers need linux/amd64
         if _platform.system() == "Darwin" and _platform.machine() == "arm64":
             env.setdefault("DOCKER_DEFAULT_PLATFORM", "linux/amd64")
             # Also set SAM CLI to use container for correct architecture

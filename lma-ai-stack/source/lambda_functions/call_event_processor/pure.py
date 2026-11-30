@@ -212,6 +212,52 @@ def merge_dicts(d1: Dict[Any, Any], d2: Dict[Any, Any]) -> Dict[Any, Any]:
     return new_dict
 
 
+def normalize_event_keys(message: Dict[str, Any]) -> Dict[str, Any]:
+    """A decoded Kinesis payload with UpperCamelCase keys and its Metadata merged in.
+
+    What the call event processor's dispatch does first to every event, kept here
+    so that anything else reading an event's CallId or EventType reads them the
+    way the dispatch does. Raises ``ValueError`` (a ``json.JSONDecodeError``) when
+    ``Metadata`` is a string that is not JSON, as the dispatch always has.
+    """
+    message = convert_keys_to_uppercamelcase(message)
+    metadata_str = message.get("Metadata", None)
+    if metadata_str is not None:
+        metadata = convert_keys_to_uppercamelcase(json.loads(metadata_str))
+        message = merge_dicts(message, metadata)
+    return message
+
+
+# The event types that create a meeting record (the dispatch maps both to START).
+START_EVENT_TYPES = frozenset({"START", "STARTED"})
+
+
+def call_ids_started_in(payloads: List[Any]) -> frozenset:
+    """The CallIds of the meetings a START record in this Kinesis batch creates.
+
+    Every producer writes a meeting's records with its CallId as the partition
+    key, so they reach the processor in order. A meeting whose START is not in
+    the batch therefore had its START processed by an earlier invocation, and a
+    meeting record missing now is not one still being created. One whose START
+    is in the batch is: the batch's records are processed concurrently, so a
+    later event of that meeting can run before its record exists. A payload that
+    cannot be read as an event is skipped; at worst a meeting is left out of the
+    set, which only means its events are treated as they always have been.
+    """
+    started = set()
+    for payload in payloads:
+        if not isinstance(payload, dict):
+            continue
+        try:
+            event = normalize_event_keys(payload)
+        except (TypeError, ValueError, AttributeError, IndexError):
+            continue
+        call_id = event.get("CallId")
+        if event.get("EventType") in START_EVENT_TYPES and isinstance(call_id, str) and call_id:
+            started.add(call_id)
+    return frozenset(started)
+
+
 def agenda_derivation_due(
     call_id: Optional[str],
     end_time: Any,
@@ -234,6 +280,221 @@ def agenda_derivation_due(
         return float(end_time) >= after_seconds
     except (TypeError, ValueError):
         return False
+
+
+#: The least time between two live guidance runs; the setting's schema minimum.
+GUIDANCE_MIN_INTERVAL_SECONDS = 60.0
+#: The shipped Seconds between runs, used when the setting cannot be read.
+GUIDANCE_DEFAULT_INTERVAL_SECONDS = 90.0
+
+
+def guidance_settings(raw: Any) -> "tuple[bool, float, bool]":
+    """Meeting Assistant › Live guidance, as the processor needs it.
+
+    Whether a new meeting starts with live guidance on, the seconds between
+    runs (never under the schema's minimum), and whether live guidance is
+    available at all (its runs-per-meeting cap is not 0).
+    """
+    raw = raw if isinstance(raw, dict) else {}
+    try:
+        interval = float(raw.get("intervalSeconds", GUIDANCE_DEFAULT_INTERVAL_SECONDS))
+    except (TypeError, ValueError):
+        interval = GUIDANCE_DEFAULT_INTERVAL_SECONDS
+    if interval != interval:  # NaN
+        interval = GUIDANCE_DEFAULT_INTERVAL_SECONDS
+    try:
+        available = int(raw.get("maxRunsPerMeeting", 1)) > 0
+    except (TypeError, ValueError):
+        available = True
+    return (
+        raw.get("defaultEnabled") is True,
+        max(GUIDANCE_MIN_INTERVAL_SECONDS, interval),
+        available,
+    )
+
+
+#: The shipped Seconds between whiteboard runs, used when the setting cannot be read.
+WHITEBOARD_DEFAULT_INTERVAL_SECONDS = 180.0
+
+
+def whiteboard_settings(raw: Any) -> "tuple[bool, float, bool]":
+    """Meeting Assistant › Whiteboards, as the processor needs it: whether a new
+    meeting starts with the assistant's updates on, the seconds between runs
+    (never under the schema's minimum), and whether they are available at all
+    (the runs-per-meeting cap is not 0). Read as guidance_settings reads its own.
+    """
+    raw = raw if isinstance(raw, dict) else {}
+    try:
+        interval = float(raw.get("intervalSeconds", WHITEBOARD_DEFAULT_INTERVAL_SECONDS))
+    except (TypeError, ValueError):
+        interval = WHITEBOARD_DEFAULT_INTERVAL_SECONDS
+    if interval != interval:  # NaN
+        interval = WHITEBOARD_DEFAULT_INTERVAL_SECONDS
+    try:
+        available = int(raw.get("maxRunsPerMeeting", 1)) > 0
+    except (TypeError, ValueError):
+        available = True
+    return (
+        raw.get("defaultEnabled") is True,
+        max(GUIDANCE_MIN_INTERVAL_SECONDS, interval),
+        available,
+    )
+
+
+#: What a finished speech segment queues for a meeting's periodic pass (live_run_gate).
+QUEUE_RUN = "run"
+QUEUE_FOLLOW_UP = "follow-up"
+#: The shipped New transcript segments a live guidance run needs.
+GUIDANCE_DEFAULT_MIN_SEGMENTS = 10
+#: The shipped New transcript segments a whiteboard run needs, and what a
+#: meeting running a playbook needs for its first runs (meeting_whiteboards'
+#: PLAYBOOK_EARLY_RUN_SEGMENTS).
+WHITEBOARD_DEFAULT_MIN_SEGMENTS = 15
+WHITEBOARD_PLAYBOOK_MIN_SEGMENTS = 5
+#: The most meetings one execution environment keeps a gate for.
+MAX_GATES = 5000
+
+
+def min_segments_setting(raw: Any, default: int) -> int:
+    """A section's New transcript segments a run needs, at least 1."""
+    raw = raw if isinstance(raw, dict) else {}
+    try:
+        value = int(raw.get("minNewSegments", default))
+    except (TypeError, ValueError):
+        value = default
+    # The analyzer's bounds for the setting.
+    return min(500, max(1, value))
+
+
+class RunGate:  # pylint: disable=too-few-public-methods
+    """What one execution environment knows of a meeting's periodic pass.
+
+    ``last_queued``: when it last queued a run, or None. ``unread``: finished
+    speech segments it has seen since. ``follow_up_at``: when the follow-up
+    queued for those segments arrives, or None.
+    """
+
+    __slots__ = ("last_queued", "unread", "follow_up_at")
+
+    def __init__(self) -> None:
+        self.last_queued: Optional[float] = None
+        self.unread = 0
+        self.follow_up_at: Optional[float] = None
+
+
+def live_run_gate(
+    call_id: Optional[str],
+    now: float,
+    interval_seconds: float,
+    min_segments: int,
+    gates: "Dict[str, RunGate]",
+) -> Optional[str]:
+    """What a meeting's finished speech segment queues: a run, a follow-up, or nothing.
+
+    A run (QUEUE_RUN) is queued once ``min_segments`` segments have been seen
+    since the last run this environment queued, and at most once every
+    ``interval_seconds``; so a meeting's first run waits for something to read
+    rather than starting on its first segment and then holding the next one
+    back for an interval. Until a run is queued, the first unread segment
+    queues one follow-up (QUEUE_FOLLOW_UP), delivered ``interval_seconds``
+    later, which runs on whatever is unread then: what was said before a pause
+    is read about an interval later instead of waiting for more speech or the
+    meeting's end.
+
+    Only this environment's view: the pass's own conditional claim on the
+    meeting is what holds the interval and the runs-per-meeting cap across
+    environments, so a follow-up that finds a recent run, or nothing new,
+    stops after that write. Bounded as the claim is: at most one follow-up per
+    interval per meeting here.
+    """
+    if not call_id:
+        return None
+    gate = gates.get(call_id)
+    if gate is None:
+        if len(gates) >= MAX_GATES:
+            gates.clear()
+        gate = gates[call_id] = RunGate()
+    gate.unread += 1
+    due = gate.last_queued is None or now - gate.last_queued >= interval_seconds
+    if due and gate.unread >= max(1, int(min_segments)):
+        gate.last_queued = now
+        gate.unread = 0
+        gate.follow_up_at = None
+        return QUEUE_RUN
+    if gate.follow_up_at is None or now >= gate.follow_up_at:
+        gate.follow_up_at = now + interval_seconds
+        return QUEUE_FOLLOW_UP
+    return None
+
+
+class SharedGateStep(NamedTuple):
+    """What a meeting's shared gate row queues, and the conditional write that takes it.
+
+    ``values`` are plain numbers, for the caller to type for DynamoDB. The
+    condition holds only while the row is as it was read, so of the execution
+    environments that read the same row, one queues.
+    """
+
+    decision: str
+    update: str
+    condition: str
+    values: Dict[str, float]
+
+
+def _gate_number(value: Any) -> Optional[float]:
+    try:
+        return None if value is None else float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def shared_gate_step(
+    row: Dict[str, Any], now: float, interval_seconds: float, min_segments: int
+) -> Optional[SharedGateStep]:
+    """What a meeting's finished speech segment queues, from the meeting's shared gate row.
+
+    The rule is live_run_gate's, over counts every execution environment
+    shares, and over what the runs themselves read. ``row`` is the row after
+    this segment was counted:
+
+    * ``Seen``, the meeting's finished speech segments, counted here;
+    * ``ReadSeen`` and ``RunAt``, the count when the last run that counted
+      claimed the meeting and when it began, written by that run (lma_live_pass),
+      a follow-up after a pause included; a run that found too few new segments
+      writes only what it read, so it neither restarts the interval nor leaves
+      the segments an earlier run read counted as unread;
+    * ``QueuedAt``, when a run was last queued here, which the run clears as it
+      finishes: until then, or for an interval if it never does, no other run is
+      queued;
+    * ``FollowUpAt``, when the follow-up last queued arrives.
+
+    A meeting's segments reach whichever environment is free, so a count kept in
+    one environment can stay short of ``min_segments`` while the meeting has said
+    far more; and an environment cannot see what a follow-up read.
+    """
+    seen = _gate_number(row.get("Seen")) or 0.0
+    read = _gate_number(row.get("ReadSeen")) or 0.0
+    run_at = _gate_number(row.get("RunAt"))
+    queued_at = _gate_number(row.get("QueuedAt"))
+    follow_up_at = _gate_number(row.get("FollowUpAt"))
+    due = (run_at is None or now - run_at >= interval_seconds) and (
+        queued_at is None or now - queued_at >= interval_seconds
+    )
+    if due and seen - read >= max(1, int(min_segments)):
+        values: Dict[str, float] = {":now": now}
+        condition = "attribute_not_exists(QueuedAt)"
+        if queued_at is not None:
+            condition = "QueuedAt = :queued"
+            values[":queued"] = queued_at
+        return SharedGateStep(QUEUE_RUN, "SET QueuedAt = :now REMOVE FollowUpAt", condition, values)
+    if follow_up_at is None or now >= follow_up_at:
+        values = {":at": now + interval_seconds}
+        condition = "attribute_not_exists(FollowUpAt)"
+        if follow_up_at is not None:
+            condition = "FollowUpAt = :was"
+            values[":was"] = follow_up_at
+        return SharedGateStep(QUEUE_FOLLOW_UP, "SET FollowUpAt = :at", condition, values)
+    return None
 
 
 def apply_meeting_access(segment: Dict[str, Any], meeting: Dict[str, Any]) -> None:
@@ -274,6 +535,28 @@ def capture_context_fields(message: Dict[str, Any]) -> Dict[str, str]:
         for field in CAPTURE_CONTEXT_FIELDS
         if isinstance(message.get(field), str) and message[field].strip()
     }
+
+
+def session_number_of(record: Any, key: str = "SessionNumber") -> int:
+    """The capture session that ``record[key]`` names.
+
+    A meeting has one session unless it is rejoined (docs/virtual-participant.md#rejoin).
+    A Virtual Participant names its session in every START and END, the first
+    session's included. Events from streaming clients, the stale-meeting reaper
+    and older VP releases name none, which is read as session 1. A meeting
+    record carries ``SessionStartedNumber`` once a later session has started.
+    A number below 2 is the first session too, and a bool is not read as a number.
+    """
+    if not isinstance(record, dict):
+        return 1
+    value = record.get(key)
+    if isinstance(value, bool):
+        return 1
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return 1
+    return number if number > 1 else 1
 
 
 #: Longest chat sender name stored in Call.TranscriptionPause.
@@ -353,3 +636,27 @@ def forget_language(call_id: str, language_code: str, noted: "Dict[str, set[str]
     seen = noted.get(call_id)
     if seen is not None:
         seen.discard(language_code)
+
+
+# The owner a meeting is created for when its START names nobody.
+SYSTEM_OWNER = "system@lma.aws"
+
+
+def meeting_owner(message: Dict[str, Any], owner_from_token: Callable[[Any], Optional[str]]) -> str:
+    """The user a START event creates its meeting for.
+
+    In order: the event's ``Owner``, which the WebSocket transcriber sets to the
+    caller whose access token it verified (only the stack's own IAM roles write
+    to the call data stream); else the username of the event's ``AccessToken``,
+    as ``owner_from_token`` verifies it; else ``AgentId``, which the Virtual
+    Participant and the upload processor set to the user they act for and send
+    without a token. ``owner_from_token`` is not called when ``Owner`` is set.
+    """
+    owner = message.get("Owner")
+    if isinstance(owner, str) and owner:
+        return owner
+    token_owner = owner_from_token(message.get("AccessToken"))
+    if isinstance(token_owner, str) and token_owner:
+        return token_owner
+    agent_id = message.get("AgentId")
+    return agent_id if isinstance(agent_id, str) and agent_id else SYSTEM_OWNER

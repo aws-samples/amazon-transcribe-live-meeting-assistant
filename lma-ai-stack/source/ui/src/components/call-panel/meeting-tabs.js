@@ -11,33 +11,45 @@
 
 export const TAB_SUMMARY = 'summary';
 export const TAB_TRANSCRIPT = 'transcript';
+/** Running the meeting: its playbook, live guidance and whiteboards. */
+export const TAB_LIVE = 'live';
 export const TAB_SCREEN_SHARE = 'screen-share';
 export const TAB_DETAILS = 'details';
+
+/** The Live tab's label. */
+export const LIVE_TAB_LABEL = 'Live';
 
 /** The query parameter that holds the tab: `#/calls/<Meeting ID>?tab=summary`. */
 export const TAB_PARAM = 'tab';
 
 /**
  * The tab a meeting opens on when the link names none, or names one it does
- * not have. The transcript, for a meeting that is running and for one that has
- * ended: it is what most visits are for, and what a live meeting is watched on.
+ * not have: the transcript while the meeting is running, which is what a live
+ * meeting is followed on, and the summary once it has ended, which is what a
+ * visit after the meeting is mostly for. useMeetingTab decides it once, as the
+ * page opens on a meeting, so a meeting that ends while it is watched stays on
+ * the tab shown.
  */
-// eslint-disable-next-line no-unused-vars
-export const defaultTab = ({ isLive = false } = {}) => TAB_TRANSCRIPT;
+export const defaultTab = ({ isLive = false } = {}) => (isLive ? TAB_TRANSCRIPT : TAB_SUMMARY);
 
-/** The tabs a meeting has, in order. Screen share only for a meeting with key frames. */
-export const availableTabs = ({ hasKeyframes = false } = {}) => [
+/**
+ * The tabs a meeting has, in order. Live for everyone but a Participant (a
+ * whiteboard can be made by hand on any meeting, and the playbook and live
+ * guidance are shown after it ends); Screen share only for one with key frames.
+ */
+export const availableTabs = ({ hasKeyframes = false, hasLive = true } = {}) => [
   TAB_SUMMARY,
   TAB_TRANSCRIPT,
+  ...(hasLive ? [TAB_LIVE] : []),
   ...(hasKeyframes ? [TAB_SCREEN_SHARE] : []),
   TAB_DETAILS,
 ];
 
 // Tabs by the names they had before, so a link saved then opens the same tab.
-const RENAMED_TABS = { overview: TAB_SUMMARY };
+const RENAMED_TABS = { overview: TAB_SUMMARY, whiteboards: TAB_LIVE };
 
 /** The tab to show for a requested one: it, when the meeting has it, and otherwise the default. */
-export const resolveTab = (requested, { isLive = false, hasKeyframes = false } = {}) => {
+export const resolveTab = (requested, { isLive = false, hasKeyframes = false, hasLive = true } = {}) => {
   const tab = RENAMED_TABS[requested] || requested;
-  return availableTabs({ hasKeyframes }).includes(tab) ? tab : defaultTab({ isLive });
+  return availableTabs({ hasKeyframes, hasLive }).includes(tab) ? tab : defaultTab({ isLive });
 };

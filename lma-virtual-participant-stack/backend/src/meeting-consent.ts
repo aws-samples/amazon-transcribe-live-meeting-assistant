@@ -60,11 +60,12 @@ import {
     strictness,
 } from './consent-matcher.js';
 import { ConsentRoster, UNIDENTIFIED_PARTICIPANT, onParticipantSeen } from './consent-roster.js';
-import type { ConsentApi, ConsentRecord, RecordEventInput, ReplySource } from './consent-api.js';
+import type { ConsentApi, ConsentEvent, ConsentRecord, RecordEventInput, ReplySource } from './consent-api.js';
 import { ConsentApiError } from './consent-api.js';
 import { consentEvidenceKey, EvidenceShot } from './consent-evidence.js';
 import { consentHelpActive, consentHelpLineFor, setConsentHelpActive } from './consent-help.js';
-import { onSpokenUtterance } from './spoken-replies.js';
+import { onSpokenUtterance, type UtteranceLine } from './spoken-replies.js';
+import { platformId, platformSpeakerFor } from './platform-speakers.js';
 import { createLogger } from './logger.js';
 
 const log = createLogger('meeting-consent');
@@ -76,6 +77,8 @@ export interface ConsentSettings {
     rule: ConsentRule;
     notifyNoticeText: string;
     optInNoticeText: string;
+    /** Added to the notice when this VP records the meeting's video (Meeting Consent › videoNoticeText). */
+    videoNoticeText: string;
     consentPhrases: string[];
     objectionPhrases: string[];
     allowPerMeetingOverride: boolean;
@@ -97,6 +100,7 @@ export const DEFAULT_CONSENT_SETTINGS: ConsentSettings = {
     optInNoticeText:
         '{LMA_USER} would like to record and transcribe this meeting ({meeting}) with Live Meeting Assistant. ' +
         'Nothing is recorded or transcribed until everyone has agreed.',
+    videoNoticeText: 'Video of the meeting, including shared screens and any visible camera feeds, is also recorded.',
     consentPhrases: ['I consent', 'I agree', 'I accept'],
     objectionPhrases: [
         'I object',
@@ -131,6 +135,7 @@ export function effectiveConsentSettings(values: Record<string, unknown> | null 
         rule: isConsentRule(v.consentRule) ? v.consentRule : DEFAULT_CONSENT_SETTINGS.rule,
         notifyNoticeText: text('notifyNoticeText', DEFAULT_CONSENT_SETTINGS.notifyNoticeText),
         optInNoticeText: text('optInNoticeText', DEFAULT_CONSENT_SETTINGS.optInNoticeText),
+        videoNoticeText: text('videoNoticeText', DEFAULT_CONSENT_SETTINGS.videoNoticeText).trim(),
         consentPhrases: phrases('consentPhrases', DEFAULT_CONSENT_SETTINGS.consentPhrases),
         objectionPhrases: phrases('objectionPhrases', DEFAULT_CONSENT_SETTINGS.objectionPhrases),
         allowPerMeetingOverride:
@@ -255,6 +260,12 @@ export interface ConsentFlowDeps {
     markJoined?: () => Promise<void>;
     upload: (key: string, body: Buffer) => Promise<void>;
     callId: () => string;
+    /**
+     * Whether this VP records the meeting's video (its Record meeting video
+     * toggle). The notice then ends with the deployment's video sentence, as
+     * posted and as recorded on the meeting's consent record.
+     */
+    videoRecorded?: () => boolean;
     lmaUser: string;
     meetingName: string;
     ownIdentities: string[];
@@ -268,6 +279,8 @@ export interface ConsentFlowDeps {
     startAttempts?: number;
     startRetryMs?: number;
     noticeRepostMs?: number;
+    /** Shortest wait after a join before the notice is posted again (3 s); tests shorten it. */
+    noticeRepostMinMs?: number;
     /** How long after a notice that could not be posted it is tried again; 30 s by default. */
     noticeRetryMs?: number;
 }
@@ -378,7 +391,8 @@ export class MeetingConsentFlow {
     private noticePosted = false;
 
     /** A notice that could not be posted, to be tried again; null when none is waiting. */
-    private noticeRetry: { notice: string; record: boolean; attempts: number; lastAttemptAt: number } | null = null;
+    private noticeRetry: { notice: string; record: boolean; leadIn: string; attempts: number; lastAttemptAt: number } | null =
+        null;
 
     /** A notice is being posted now, so another is not started alongside it. */
     private noticeInFlight = false;
@@ -406,6 +420,8 @@ export class MeetingConsentFlow {
     private leaving = false;
 
     private readonly posted = new Set<string>();
+    /** The attendees covered by a consent given in advance whom a posted line has named. */
+    private readonly announcedAdvance = new Set<string>();
 
     private readonly pendingEvents: RecordEventInput[] = [];
 
@@ -548,7 +564,7 @@ export class MeetingConsentFlow {
             this.deps.capture.hold();
         }
         this.stopTimers.push(onParticipantSeen((name) => this.noteSpeaker(name)));
-        this.stopTimers.push(onSpokenUtterance((heard) => void this.handleSpeech(heard.speaker, heard.text)));
+        this.stopTimers.push(onSpokenUtterance((heard) => void this.handleSpeech(heard.speaker, heard.text, heard.line)));
         return { holdCapture: hold, deferVideo: hold };
     }
 
@@ -677,7 +693,13 @@ export class MeetingConsentFlow {
                 requested = { ...this.plan.requested };
             }
             try {
-                const record = await this.api.start({ ...requested, LmaUser: this.deps.lmaUser, MeetingName: this.deps.meetingName });
+                const record = await this.api.start({
+                    ...requested,
+                    LmaUser: this.deps.lmaUser,
+                    MeetingName: this.deps.meetingName,
+                    // Sent only when true, so the input is unchanged for a VP recording no video.
+                    ...(this.recordsVideo() ? { IncludesVideo: true } : {}),
+                });
                 this.started = true;
                 await this.afterStart(record);
                 return true;
@@ -802,15 +824,25 @@ export class MeetingConsentFlow {
         this.stop();
     }
 
-    /** The notice rendered here, for when the API cannot be reached. */
+    private recordsVideo(): boolean {
+        return this.deps.videoRecorded?.() === true;
+    }
+
+    /**
+     * The notice rendered here, for when the API cannot be reached: as the API
+     * renders it, with the video sentence after it when this VP records video.
+     */
     private localNotice(): string {
         const template = this.plan.mode === 'opt_in' ? this.settings.optInNoticeText : this.settings.notifyNoticeText;
-        return renderNotice(template, {
+        const notice = renderNotice(template, {
             lmaUser: this.deps.lmaUser,
             meeting: this.deps.meetingName,
             consentPhrase: this.settings.consentPhrases[0],
             objectionPhrase: this.settings.objectionPhrases[0],
         });
+        return this.recordsVideo() && this.settings.videoNoticeText
+            ? `${notice} ${this.settings.videoNoticeText}`
+            : notice;
     }
 
     /**
@@ -820,7 +852,7 @@ export class MeetingConsentFlow {
      * the record is granted once it is, so a notice nobody could see must not
      * be. One that was not posted is tried again by retryNoticeIfDue.
      */
-    private async postNotice(notice: string, record: boolean): Promise<void> {
+    private async postNotice(notice: string, record: boolean, leadIn: string = ''): Promise<void> {
         if (this.stopped || this.chatOff) return;
         if (this.noticeInFlight) {
             if (record) this.noticeRecordWanted = true;
@@ -828,14 +860,16 @@ export class MeetingConsentFlow {
         }
         this.noticeInFlight = true;
         try {
-            await this.postNoticeNow(notice, record);
+            await this.postNoticeNow(notice, record, leadIn);
         } finally {
             this.noticeInFlight = false;
         }
     }
 
-    private async postNoticeNow(notice: string, record: boolean): Promise<void> {
-        const messages = noticeChatMessages(notice);
+    private async postNoticeNow(notice: string, record: boolean, leadIn: string = ''): Promise<void> {
+        // A lead-in (why the notice is posted again) starts the notice's first
+        // message, and is split with it, so it does not add a message of its own.
+        const messages = noticeChatMessages(leadIn ? `${leadIn} ${notice}` : notice);
         if (this.plan.mode === 'opt_in' && this.plan.rule === 'owner_attests') {
             messages.push(`Recording starts when ${this.deps.lmaUser} confirms in LMA that everyone has agreed.`);
         }
@@ -843,6 +877,14 @@ export class MeetingConsentFlow {
         // replies in different places; this VP reads the chat, and listens
         // where the deployment says to.
         messages.push(this.replyLine());
+        // The notice is always posted; it also names the attendees whose
+        // consent is on record, given in advance, so the others know who is
+        // still asked and anyone can object.
+        const covered = coveredInAdvance(this.record);
+        if (covered.length > 0) {
+            messages.push(advanceConsentLine(covered, this.firstPhrases()[1]));
+            for (const name of covered) this.announcedAdvance.add(normalizeParticipantName(name));
+        }
         if (this.held && this.noticePosted && this.eachParticipant) {
             messages.push('Recording and transcription are paused until everyone present has consented.');
         }
@@ -865,7 +907,7 @@ export class MeetingConsentFlow {
                 );
                 return;
             }
-            this.noticeRetry = { notice, record: toRecord, attempts, lastAttemptAt: this.clock() };
+            this.noticeRetry = { notice, record: toRecord, leadIn, attempts, lastAttemptAt: this.clock() };
             log.warn(
                 `[consent] the notice could not be posted in the chat (attempt ${attempts}); ` +
                     `it is not recorded as posted, and is tried again in ${Math.round(this.noticeRetryMs / 1000)} s`,
@@ -894,7 +936,7 @@ export class MeetingConsentFlow {
         log.info(`[consent] posting the notice again (attempt ${pending.attempts + 1})`);
         // Recorded only once consent has started: callApi does nothing before,
         // and afterStart records a notice posted before it.
-        await this.postNotice(pending.notice, pending.record);
+        await this.postNotice(pending.notice, pending.record, pending.leadIn);
     }
 
     /** The deployment's first consent and objection phrases, as the reply instructions give them. */
@@ -991,6 +1033,7 @@ export class MeetingConsentFlow {
             this.localDecisions.set(normalizeParticipantName(event.ParticipantName), 'objection');
         }
 
+        await this.announceAdvanceConsents();
         await this.setGate(record.CaptureAllowed === true, record);
 
         for (const event of fresh) {
@@ -998,11 +1041,36 @@ export class MeetingConsentFlow {
             // page's Consent section or through the API.
             const name = event.ParticipantName || 'A participant';
             log.always(`[consent] objection recorded for ${JSON.stringify(name)} (source ${event.Source})`);
-            await this.say([`An objection for ${name} was recorded in LMA. Live Meeting Assistant has stopped recording and transcribing.`]);
+            await this.say([
+                event.Source === 'pre_meeting'
+                    ? `${name} withdrew the consent they gave in advance. Live Meeting Assistant has stopped recording and transcribing.`
+                    : `An objection for ${name} was recorded in LMA. Live Meeting Assistant has stopped recording and transcribing.`,
+            ]);
             this.queueEvidence(`after an objection for ${name} was recorded in LMA`, false);
         }
         if (record.Status === 'granted' && previous?.Status !== 'granted' && this.noticePosted) {
             this.queueEvidence(grantEvidenceNote(record, this.plan.mode));
+        }
+    }
+
+    /**
+     * Posts, and records as a notice, the line naming the attendees newly
+     * covered by a consent given in advance, once the notice is in the chat. A
+     * notice posted later names every attendee covered then.
+     */
+    private async announceAdvanceConsents(): Promise<void> {
+        if (!this.noticePosted || this.noticeInFlight || this.stopped || this.chatOff) return;
+        const fresh = coveredInAdvance(this.record).filter(
+            (name) => !this.announcedAdvance.has(normalizeParticipantName(name)),
+        );
+        if (fresh.length === 0) return;
+        const line = advanceConsentLine(fresh, this.firstPhrases()[1]);
+        log.always(`[consent] ${fresh.length} attendee(s) covered by consent given in advance`);
+        // Named once the line is in the chat; a line that could not be posted
+        // is tried again with the next record, or carried by the next notice.
+        if (await this.say([line])) {
+            for (const name of fresh) this.announcedAdvance.add(normalizeParticipantName(name));
+            void this.callApi((api) => api.recordNotice(line));
         }
     }
 
@@ -1133,8 +1201,13 @@ export class MeetingConsentFlow {
      * commands, the dismissal command included; no dismissal command is a
      * reply (classifyChatReply), so the order only matters for a message such
      * as "LMA, stop recording", which is an objection and not a dismissal.
+     *
+     * `senderId` is the sender's platform participant id, on the joins whose
+     * platform gives the same id with the active speaker (Teams through Azure
+     * Communication Services, the Zoom Meeting SDK). A reply is linked to the
+     * transcript speaker last written with that id (platformIdentityLinkFor).
      */
-    async handleChat(sender: string | null, text: string | null): Promise<boolean> {
+    async handleChat(sender: string | null, text: string | null, senderId?: string | number | null): Promise<boolean> {
         if (!this.active || this.offChoicePending || !text || !text.trim()) return false;
         if (this.isOwnMessage(text) || this.roster.isOwnIdentity(sender)) return false;
         // A sender shown only as a placeholder ("Unknown") is nobody this flow
@@ -1157,7 +1230,7 @@ export class MeetingConsentFlow {
         }
         const decision = classifyChatReply(text, this.settings.consentPhrases, this.settings.objectionPhrases);
         if (!decision) return false;
-        await this.onDecision(sender, decision, text, 'chat');
+        await this.onDecision(sender, decision, text, 'chat', undefined, platformId(senderId ?? undefined));
         return true;
     }
 
@@ -1172,7 +1245,7 @@ export class MeetingConsentFlow {
      * An objection stops capture before this returns, so the caller can rely
      * on nothing after it being captured.
      */
-    handleSpeech(speaker: string | null, text: string | null): ConsentDecision | null {
+    handleSpeech(speaker: string | null, text: string | null, line?: UtteranceLine): ConsentDecision | null {
         if (!this.active || this.offChoicePending || !this.readsSpokenReplies || !text || !text.trim()) return null;
         // The VP's own voice (its voice assistant) is never a reply.
         if (this.roster.isOwnIdentity(speaker)) return null;
@@ -1181,7 +1254,7 @@ export class MeetingConsentFlow {
         if (speaker && this.roster.noteSeen(speaker)) this.scheduleRosterSync();
         const decision = classifySpokenReply(text, this.settings.consentPhrases, this.settings.objectionPhrases);
         if (!decision) return null;
-        this.onDecision(speaker, decision, text, 'voice').catch((error) =>
+        this.onDecision(speaker, decision, text, 'voice', line).catch((error) =>
             log.error('[consent] a spoken reply could not be handled:', error),
         );
         return decision;
@@ -1191,7 +1264,14 @@ export class MeetingConsentFlow {
      * A reply read in the chat or heard. Nothing in it awaits before an
      * objection has stopped capture.
      */
-    private async onDecision(sender: string | null, decision: ConsentDecision, text: string, source: ReplySource): Promise<void> {
+    private async onDecision(
+        sender: string | null,
+        decision: ConsentDecision,
+        text: string,
+        source: ReplySource,
+        line?: UtteranceLine,
+        senderId?: string,
+    ): Promise<void> {
         // Some chat observers report one message twice; the second is dropped.
         const duplicateKey = `${source}|${normalizeParticipantName(sender)}|${normalizeReplyText(text)}`;
         const seenAt = this.recentReplies.get(duplicateKey);
@@ -1217,7 +1297,7 @@ export class MeetingConsentFlow {
             // stands for; it is neither counted nor recorded as consent.
             if (decision === 'consent') return;
         }
-        await this.onReply(named ?? UNKNOWN_SENDER, decision, text, source);
+        await this.onReply(named ?? UNKNOWN_SENDER, decision, text, source, named ? line : undefined, named ? senderId : undefined);
     }
 
     private unattributedConsentLine(source: ReplySource): string {
@@ -1264,7 +1344,14 @@ export class MeetingConsentFlow {
         return 'Live Meeting Assistant cannot start until consent is given.';
     }
 
-    private async onReply(name: string, decision: ConsentDecision, text: string, source: ReplySource): Promise<void> {
+    private async onReply(
+        name: string,
+        decision: ConsentDecision,
+        text: string,
+        source: ReplySource,
+        line?: UtteranceLine,
+        senderId?: string,
+    ): Promise<void> {
         const key = normalizeParticipantName(name);
         const occurredAt = new Date(this.clock()).toISOString();
         const event: RecordEventInput = {
@@ -1274,6 +1361,16 @@ export class MeetingConsentFlow {
             OccurredAt: occurredAt,
             Source: source,
         };
+        const link =
+            source === 'voice' ? speakerLinkFor(line, key) : source === 'chat' ? platformIdentityLinkFor(senderId) : undefined;
+        if (source === 'chat') {
+            // Whether the platform gave a sender id and whether it linked the
+            // reply, never the id itself: what a live check of a join reads.
+            log.info(
+                `[consent] chat reply: sender id ${senderId ? 'present' : 'absent'}, ${link ? 'linked to a transcript speaker' : 'not linked'}`,
+            );
+        }
+        if (link) event.SpeakerLink = link;
         if (decision === 'objection') {
             if (this.isEchoedObjection(key, source)) {
                 log.info(`[consent] an objection ${source === 'voice' ? 'heard' : 'in the chat'} repeats one already acted on; not acted on again`);
@@ -1456,8 +1553,15 @@ export class MeetingConsentFlow {
         this.noticeRepostTimer = setTimeout(() => {
             this.noticeRepostTimer = null;
             if (this.stopped || !this.record?.NoticeText) return;
-            void this.postNotice(this.record.NoticeText, true);
-        }, Math.max(wait, 3000));
+            // The newcomers are accounted for either way: by this repost, or by a
+            // notice that is still being posted (postNotice skips this one then),
+            // which reaches the chat while they are in the meeting. Without a
+            // notice in the chat yet, this is the first one to reach it, and
+            // says nothing about being resent.
+            const joined = this.roster.takeJoined();
+            const leadIn = this.noticeInFlight || !this.noticePosted ? '' : repostLeadIn(joined);
+            void this.postNotice(this.record.NoticeText, true, leadIn);
+        }, Math.max(wait, this.deps.noticeRepostMinMs ?? 3000));
     }
 
     /** One read of the record, for what changed elsewhere (an attestation, an objection on the page). */
@@ -1561,15 +1665,66 @@ function latestReason(record: ConsentRecord): string {
     return history.length ? history[history.length - 1].Reason || record.Status || '' : record.Status || '';
 }
 
-/** Each participant's latest reply on the record, attestations left out (lma_consent.latest_decisions). */
-export function latestDecisions(record: ConsentRecord): Map<string, string> {
-    const latest = new Map<string, string>();
+/**
+ * Each participant's deciding reply on the record, attestations left out
+ * (lma_consent.latest_replies): the latest one, except that a consent given in
+ * advance (source pre_meeting) decides only for a participant with no other
+ * reply, so whatever they say in the meeting, an objection above all, decides
+ * instead.
+ */
+export function decidingReplies(record: ConsentRecord): Map<string, ConsentEvent> {
+    const latest = new Map<string, ConsentEvent>();
+    const advance = new Map<string, ConsentEvent>();
     for (const event of record.Events ?? []) {
         if (event.Source === 'attestation') continue;
         const name = normalizeParticipantName(event.ParticipantName);
-        if (name && (event.Decision === 'consent' || event.Decision === 'objection')) latest.set(name, event.Decision);
+        if (!name || (event.Decision !== 'consent' && event.Decision !== 'objection')) continue;
+        if (event.Source === 'pre_meeting' && event.Decision === 'consent') advance.set(name, event);
+        else latest.set(name, event);
     }
+    for (const [name, event] of advance) if (!latest.has(name)) latest.set(name, event);
     return latest;
+}
+
+/** Each participant's deciding reply's decision (decidingReplies). */
+export function latestDecisions(record: ConsentRecord): Map<string, string> {
+    const latest = new Map<string, string>();
+    for (const [name, event] of decidingReplies(record)) latest.set(name, event.Decision as string);
+    return latest;
+}
+
+/**
+ * The participants present whose consent on record is one they gave in
+ * advance, by the names the record lists them under (display names).
+ */
+export function coveredInAdvance(record: ConsentRecord | null): string[] {
+    if (!record) return [];
+    const deciding = decidingReplies(record);
+    return (record.Participants ?? []).filter((name) => {
+        const event = deciding.get(normalizeParticipantName(name));
+        return event?.Source === 'pre_meeting' && event.Decision === 'consent';
+    });
+}
+
+/** How many attendees covered in advance the line names before it counts the rest. */
+const ADVANCE_LINE_NAMES = 10;
+
+/**
+ * The line posted with the notice that says which attendees already have
+ * consent on record, given in advance, by display name only, and that anyone
+ * can still object.
+ */
+export function advanceConsentLine(names: string[], objectionPhrase: string): string {
+    const cleaned = names
+        .map((name) => name.replace(/\s+/g, ' ').trim().slice(0, LEAD_IN_NAME_LENGTH).trim())
+        .filter((name) => name.length > 0);
+    const shown = cleaned.slice(0, ADVANCE_LINE_NAMES);
+    const others = cleaned.length - shown.length;
+    let who: string;
+    if (others > 0) who = `${shown.join(', ')} and ${others} other${others === 1 ? '' : 's'}`;
+    else if (shown.length === 1) who = shown[0];
+    else who = `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
+    return `Consent given in advance is on record for ${who}. Anyone can still object: "LMA, ${objectionPhrase}".`;
 }
 
 /**
@@ -1602,6 +1757,45 @@ export function grantEvidenceNote(record: ConsentRecord, mode: PlannedMode): str
     return 'when consent was granted';
 }
 
+const VOICE_LABEL = /\s*\(spk_\d+\)$/;
+
+/**
+ * The link of a spoken reply to the transcript line it was read from, or none.
+ *
+ * Only when the line's speaker as stored, without the speech engine's voice
+ * label, is the reply's participant (`key`, normalised as replies are): the
+ * reply and the line were attributed together, so a line named after anybody
+ * else -- an Amazon Transcribe result whose rows were named over a narrower
+ * span than the reply, a placeholder -- is no evidence of who replied, and the
+ * reply is recorded unlinked. The resolver applies the same rule.
+ */
+export function speakerLinkFor(
+    line: UtteranceLine | undefined,
+    key: string,
+): RecordEventInput['SpeakerLink'] | undefined {
+    if (!line || !line.segmentId || !key) return undefined;
+    const speaker = line.speaker.trim();
+    if (!speaker || normalizeParticipantName(speaker.replace(VOICE_LABEL, '').slice(0, 100)) !== key) return undefined;
+    return { SegmentId: line.segmentId, Channel: line.channel, Speaker: speaker };
+}
+
+/**
+ * The link of a chat reply to the transcript speaker who sent it, or none.
+ *
+ * By the platform's own participant id alone (basis `platform_identity`):
+ * the speaker most recently written with the chat sender's id, when a row of
+ * speech has carried it and that speaker's rows carried no other id
+ * (platform-speakers.ts). Names are not compared. Only Teams through Azure
+ * Communication Services and the Zoom Meeting SDK give a sender id; every
+ * other join's chat replies are recorded unlinked. While capture is held
+ * (opt-in, before consent) no row is written, so a reply then is unlinked.
+ */
+export function platformIdentityLinkFor(senderId: string | undefined): RecordEventInput['SpeakerLink'] | undefined {
+    const found = platformSpeakerFor(senderId);
+    if (!senderId || !found) return undefined;
+    return { Basis: 'platform_identity', PlatformParticipantId: senderId, Channel: found.channel, Speaker: found.speaker };
+}
+
 /** Whether a display name reads as one of the participant list's placeholders, or the unknown sender. */
 export function isPlaceholderName(name: string): boolean {
     return normalizeParticipantName(name).startsWith(normalizeParticipantName(UNIDENTIFIED_PARTICIPANT));
@@ -1621,4 +1815,31 @@ export function describeWaiting(names: string[]): string {
     if (unnamed > 0) parts.push(`${unnamed} unidentified participant${unnamed === 1 ? '' : 's'}`);
     if (parts.length <= 1) return parts[0] || 'the participants present';
     return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+/** Longest display name a re-posted notice's lead-in repeats. */
+const LEAD_IN_NAME_LENGTH = 60;
+
+/** How many newcomers a re-posted notice's lead-in names before it counts the rest. */
+const LEAD_IN_NAMES = 3;
+
+/**
+ * The line a notice posted again because somebody joined starts with, so the
+ * people already in the meeting can tell it is for the newcomers and not a
+ * second request to them. Names the newcomers where the platform's list gave
+ * their names (`names`, in the order they joined), and says only that somebody
+ * new was detected where it gave a count alone.
+ */
+export function repostLeadIn(names: string[]): string {
+    const cleaned = names
+        .map((name) => name.replace(/\s+/g, ' ').trim().slice(0, LEAD_IN_NAME_LENGTH).trim())
+        .filter((name) => name.length > 0);
+    if (cleaned.length === 0) return 'New participant(s) detected - resending the consent notice.';
+    const shown = cleaned.slice(0, LEAD_IN_NAMES);
+    const others = cleaned.length - shown.length;
+    let who: string;
+    if (others > 0) who = `${shown.join(', ')} and ${others} other${others === 1 ? '' : 's'}`;
+    else if (shown.length === 1) who = shown[0];
+    else who = `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
+    return `${who} joined - resending the consent notice.`;
 }

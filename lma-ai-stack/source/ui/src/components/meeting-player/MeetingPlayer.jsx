@@ -18,24 +18,29 @@
  * mute and (for video) full screen. Each has an accessible name; the seek bar
  * is a native range input, so it is operable from the keyboard as it is.
  *
+ * A meeting continued in more than one capture session has a recording per
+ * session; the page passes the one to play, its clock, and `sessions` for a
+ * selector between them (with `sessionId` and `onSessionChange`), and is told
+ * through `onEnded` when a recording plays to its end, to go on to the next.
+ *
  * The page drives it through `controllerRef`: `seek(recordingSeconds, { play })`,
  * `toggle()`, `pause()` and `nudge(seconds)`. A request made before the
  * recording's metadata has loaded is kept and applied once it has. Where it
  * is, on the transcript's clock, is published to `store` for the transcript
  * to follow.
  *
- * The recording is a private S3 object, read through a link signed with the
- * viewer's credentials. A signed link expires, and a long recording outlives
- * it (the player keeps fetching ranges as it plays), so a failed load signs
- * the link again and carries on from the same place, at most once a minute.
+ * The recording is a private S3 object, read through a link the server signs
+ * for a few minutes after checking that the viewer can open the meeting:
+ * `sign(url)` asks for it (common/recording-links.js). A long recording
+ * outlives the link (the player keeps fetching ranges as it plays), so a
+ * failed load asks for a fresh link and carries on from the same place, at
+ * most once a minute.
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
 import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { Box, Button, ButtonDropdown, SegmentedControl, SpaceBetween, Spinner } from '@cloudscape-design/components';
 
-import useAppContext from '../../contexts/app';
-import generateS3PresignedUrl from '../common/generate-s3-presigned-url';
 import {
   IDENTITY_CLOCK,
   chapterAt,
@@ -62,9 +67,12 @@ const MeetingPlayer = ({
   alternative = null,
   onSwitch = undefined,
   hint = null,
-  sign = generateS3PresignedUrl,
+  sessions = [],
+  sessionId = null,
+  onSessionChange = undefined,
+  onEnded = undefined,
+  sign,
 }) => {
-  const { currentCredentials } = useAppContext();
   const mediaRef = useRef(null);
   const frameRef = useRef(null);
   const [signedUrl, setSignedUrl] = useState(null);
@@ -82,16 +90,15 @@ const MeetingPlayer = ({
   const lastSignRef = useRef(0);
   const engagedRef = useRef(false);
   const seekCountRef = useRef(0);
-  const credentialsRef = useRef(currentCredentials);
-  credentialsRef.current = currentCredentials;
   const clockRef = useRef(clock);
   clockRef.current = clock;
   // True from a change of recording until the new one's metadata has loaded:
   // a seek asked for in between is for the new recording, not the old one.
   const loadingRef = useRef(true);
 
-  // Signed once per recording. Not again when the session's credentials are
-  // refreshed: a new link reloads the element and loses the place.
+  // Asked for once per recording, and again only when the link stops working
+  // (onError): a new link reloads the element and loses the place. `sign`
+  // must keep its identity across renders for the same reason.
   useEffect(() => {
     let current = true;
     setSignedUrl(null);
@@ -102,7 +109,7 @@ const MeetingPlayer = ({
     loadingRef.current = true;
     if (store) store.reset();
     if (!url) return undefined;
-    sign(url, credentialsRef.current)
+    sign(url)
       .then((signed) => {
         if (current) setSignedUrl(signed);
       })
@@ -212,7 +219,7 @@ const MeetingPlayer = ({
     lastSignRef.current = Date.now();
     resumeRef.current = media ? { seconds: media.currentTime, play: playing } : null;
     loadingRef.current = true;
-    sign(url, credentialsRef.current)
+    sign(url, { fresh: true })
       .then(setSignedUrl)
       .catch(() => setFailed(true));
   };
@@ -228,6 +235,11 @@ const MeetingPlayer = ({
     const media = mediaRef.current;
     setPlaying(Boolean(media && !media.paused && !media.ended));
     publish();
+  };
+
+  const onMediaEnded = () => {
+    onPlayState();
+    if (onEnded) onEnded();
   };
 
   // Sticky below the application's top navigation, which is sticky itself;
@@ -300,7 +312,7 @@ const MeetingPlayer = ({
     onSeeked: onTimeUpdate,
     onPlay: onPlayState,
     onPause: onPlayState,
-    onEnded: onPlayState,
+    onEnded: onMediaEnded,
     onError,
     'aria-label': label,
   };
@@ -410,6 +422,17 @@ const MeetingPlayer = ({
         )}
       </div>
       <SpaceBetween direction="horizontal" size="xs" alignItems="center">
+        {sessions.length > 1 && onSessionChange && (
+          // One recording per capture session; the transcript holds them all.
+          <span data-testid="meeting-player-sessions">
+            <SegmentedControl
+              label="Capture session to play"
+              selectedId={sessionId}
+              onChange={({ detail }) => onSessionChange(detail.selectedId)}
+              options={sessions.map((session) => ({ id: session.id, text: session.label }))}
+            />
+          </span>
+        )}
         {alternative && onSwitch && (
           <SegmentedControl
             label="Recording to play"
@@ -480,7 +503,14 @@ MeetingPlayer.propTypes = {
   // Why this recording is the one playing, when that is not the obvious one.
   hint: PropTypes.string,
   onSwitch: PropTypes.func,
-  sign: PropTypes.func,
+  /** The meeting's capture sessions that have a recording: { id, label }, in order. */
+  sessions: PropTypes.arrayOf(PropTypes.shape({ id: PropTypes.string, label: PropTypes.string })),
+  sessionId: PropTypes.string,
+  onSessionChange: PropTypes.func,
+  /** The recording has played to its end. */
+  onEnded: PropTypes.func,
+  // Gives a playable link for `url`: sign(url, { fresh }) -> Promise<string>.
+  sign: PropTypes.func.isRequired,
 };
 
 export default MeetingPlayer;

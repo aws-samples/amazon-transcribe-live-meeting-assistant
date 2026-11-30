@@ -26,6 +26,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from ai_stack_templates import flattened
 
 AI_STACK = Path(__file__).resolve().parents[1]
 REPO = AI_STACK.parent
@@ -60,11 +61,12 @@ _CfnLoader.add_multi_constructor("!", _intrinsic)
 
 @pytest.fixture(scope="module")
 def resources() -> dict:
-    return yaml.load(TEMPLATE.read_text(encoding="utf-8"), Loader=_CfnLoader)["Resources"]
+    # The AI stack with its nested templates' resources inlined; see ai_stack_templates.
+    return flattened()["Resources"]
 
 
 def _create_response(resources: dict) -> str:
-    return resources["CreateVirtualParticipantResolver"]["Properties"]["ResponseMappingTemplate"]
+    return resources["CreateVirtualParticipantAppSyncFunction"]["Properties"]["ResponseMappingTemplate"]
 
 
 # ── text ────────────────────────────────────────────────────────────────────
@@ -95,6 +97,24 @@ def test_the_create_answer_drops_the_password(resources: dict) -> None:
 
 def test_the_end_answer_drops_the_password() -> None:
     assert "body.meetingPassword = null;" in (APPSYNC / "endVirtualParticipant.js").read_text()
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["endVirtualParticipant", "rejoinVirtualParticipant", "joinAgainVirtualParticipant"],
+)
+def test_each_lambda_answered_mutation_drops_the_password(resources: dict, field: str) -> None:
+    """The Virtual Participant manager Lambda answers these with the row; the
+    resolver code that nulls the password is the one that relays the answer.
+    joinAgainVirtualParticipant's row can hold a copied password."""
+    (props,) = [
+        r["Properties"]
+        for r in resources.values()
+        if r.get("Type") == "AWS::AppSync::Resolver"
+        and r["Properties"].get("TypeName") == "Mutation"
+        and r["Properties"].get("FieldName") == field
+    ]
+    assert props["CodeS3Location"].endswith("/endVirtualParticipant.js")
 
 
 def test_no_graphql_client_in_the_repository_reads_the_password() -> None:

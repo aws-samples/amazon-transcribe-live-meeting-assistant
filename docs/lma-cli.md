@@ -52,7 +52,7 @@ lma publish --public
 | `--source-dir PATH` | Path to LMA project root (default: `.`) |
 | `--bucket-basename TEXT` | S3 bucket basename (auto-generated from account ID if omitted) |
 | `--prefix TEXT` | S3 key prefix (default: `lma`) |
-| `--region TEXT` | AWS region (default: from AWS CLI profile) |
+| `--region TEXT` | AWS Region to publish to (default: `AWS_DEFAULT_REGION`, then the AWS CLI profile). The artifact bucket, every packaged template URL, and the AWS and SAM CLI commands the build runs all use this Region; see [Region resolution](#region-resolution) |
 | `--public` | Make artifacts publicly readable |
 | `--force` | Force full rebuild (delete checksums) |
 | `--version TEXT` | Override version string |
@@ -96,6 +96,7 @@ lma deploy --stack-name MyLMA --template-file /tmp/lma-main.yaml --wait
 | Option | Description |
 |--------|-------------|
 | `--stack-name TEXT` | CloudFormation stack name (default: LMA) |
+| `--region TEXT` | AWS Region to deploy to (default: `AWS_DEFAULT_REGION`, then the AWS CLI profile). With `--from-code`, the build publishes to this Region too; see [Region resolution](#region-resolution) |
 | `--admin-email TEXT` | Admin user email (required for new stacks) |
 | `--from-code DIRECTORY` | Build and publish from local source before deploying |
 | `--template-url TEXT` | S3 URL for CloudFormation template |
@@ -202,6 +203,9 @@ lma vp get --id <vp-id>
 # End a running VP
 lma vp end --id <vp-id> --reason "Manual cleanup"
 
+# Send a VP that has left back into the same meeting (a further capture session)
+lma vp rejoin --id <vp-id>
+
 # List all VPs visible to the calling IAM principal
 lma vp list
 lma vp list --json
@@ -229,6 +233,17 @@ lma vp list --json
 | `--wait / --no-wait` | Poll until the VP leaves `INITIALIZING` (default: `--wait`) |
 | `--timeout FLOAT` | Max seconds to wait for launch (default: 120) |
 
+**`lma vp rejoin`** sends a Virtual Participant that has left (`ENDED`,
+`COMPLETED` or `FAILED`) back into the same online meeting, adding to the same
+LMA meeting as a further capture session, as **Join again → Continue meeting**
+does on the Virtual Participant page (see
+[Rejoin](virtual-participant.md#rejoin)). It prints the row's new status, the
+meeting ID, the session number and where the session starts on the transcript
+timeline. The launch joins as a guest, without its owner's saved browser
+profile, unless the Virtual Participant was scheduled by its owner. The server's refusal (the Virtual Participant has not left, never
+started a meeting, or the meeting's transcript was deleted) is printed, and the
+command exits with status 1.
+
 #### Launching a VP for an LMA user (`--as-user`)
 
 Without `--as-user`, a VP launched from the CLI belongs to no LMA user. Its row is owned by your IAM principal, so in the Web UI only members of the Admin group see it, and the VP starts with a fresh browser profile and joins Zoom meetings as a guest. Meetings that only admit signed-in Zoom users therefore stop at Zoom's sign-in prompt.
@@ -250,6 +265,172 @@ lma vp create --name "Weekly sync" --platform ZOOM --id 1234567890 \
 If the Secrets Manager check is not permitted, the CLI logs a warning and the VP joins without signing in to Zoom; with `--zoom-credentials` it fails instead. These permissions let the caller launch a VP for any user in the pool, so grant them to principals that administer LMA.
 
 > The underlying SDK methods are documented under [`client.vp`](lma-sdk.md#clientvp--virtual-participant-operations).
+
+### `lma meetings` — Meeting Operations
+
+```bash
+# Allow one more capture session on an existing meeting
+lma meetings reopen --id "Weekly sync - 2026-11-19-10:00:00.000"
+lma meetings reopen --id "https://<web UI>/#/calls/Weekly%20sync%20-%202026-11-19-10%3A00%3A00.000" --json
+```
+
+**`lma meetings reopen`** calls the `reopenMeeting` mutation, which allows one
+more capture session on a meeting that exists and is not being captured, even
+one shown as **Done**. `--id` is the meeting ID or the link to the meeting's
+page. It prints the session number and where the session starts on the
+transcript timeline; a streaming client then continues the meeting by streaming
+with the meeting ID as its `callId` and that number as `sessionNumber` in its
+START frame (see
+[Continuing an existing meeting](websocket-streaming-api.md#continuing-an-existing-meeting)).
+The meeting stays as it is until that session's START arrives. While a session
+allowed in the last 15 minutes has not started, a repeat `lma meetings reopen`
+by the same caller prints the same session number, and a reopen by another
+caller, or a Virtual Participant rejoin, is refused (`MeetingInProgress`);
+after that the session is taken as abandoned and the next reopen allows the
+next number.
+A refusal is printed with its type (`MeetingNotFound`, `Unauthorized`,
+`TranscriptDeleted`, `MeetingInProgress`, `MeetingChanged` or `BadRequest`),
+and the command exits with status 1. Options: `--stack-name`, `--region`,
+`--json`; a `--stack-name` or `--region` given before `meetings` is used over
+`LMA_STACK_NAME` and `AWS_DEFAULT_REGION` in the environment, as for
+[`lma meetings delete`](#lma-meetings-delete--delete-meetings-by-label).
+
+`lma vp rejoin` and `lma meetings reopen` call mutations that accept IAM
+callers only when they sign with an **assumed role** (an SSO or role profile,
+or a role on an instance or in CI); with an IAM user's access keys the server
+refuses them. A role is accepted as a backend role, which may rejoin any
+Virtual Participant and reopen any meeting, as it may end any Virtual
+Participant; the meeting records the role's ARN as who reopened it.
+
+### `lma meetings delete` — Delete Meetings by Label
+
+Deletes every meeting that carries the given [labels](meeting-context-and-checklist.md),
+for example all the meetings of one engagement when it ends. It is a **dry run
+by default**: it lists the meetings it would delete and changes nothing.
+
+```bash
+# List what would be deleted
+lma meetings delete --label engagement=acme --user-name jdoe@example.com
+
+# Delete it
+lma meetings delete --label engagement=acme --user-name jdoe@example.com --confirm
+
+# Every label has to match
+lma meetings delete --label engagement=acme --label phase=discovery \
+                    --user-name admin@example.com --confirm
+```
+
+| Option | Description |
+|--------|-------------|
+| `--label KEY=VALUE` | A label the meetings carry. Repeat it to require several; a meeting has to carry every one, with the same value. Required |
+| `--user-name TEXT` | The LMA user to act for, by email or Cognito user name (env `LMA_USER_NAME`). If the user is in the Admin group, the selection is every user's matching meetings; otherwise only the matching meetings they own. Required |
+| `--confirm` | Delete the meetings. Without it nothing is deleted |
+| `--json` | Print the result as JSON |
+
+Each meeting is deleted on its own through the same per-meeting delete path as
+the meetings list and the meeting page (the meeting controls function's
+`deleteMeetings`), which checks again that the user owns the meeting or is an
+Admin. So everything that deleting a meeting removes goes with it: the meeting
+record and summary, the transcript, key frames, recordings, chat attachments,
+consent record and evidence, notifications, meeting archives and Virtual
+Participant records. See
+[Deleting a meeting](privacy-and-data-handling.md#deleting-a-meeting) for the
+full list and for the copies it does not reach, such as the DynamoDB tables'
+point-in-time recovery (`MeetingDataPointInTimeRecoveryDays`, 35 days by default).
+
+A meeting that is still in progress (`STARTED` or `TRANSCRIBING`) is never
+deleted: it is listed as skipped, and the command can be run again after it
+ends. A meeting the delete path does not delete is named with the reason, the
+rest are still deleted, and the command prints the final count (*Deleted 4 of
+5 meeting(s) from stack LMA in us-east-1; 1 failed*) and exits with status 1.
+
+Its first line names the stack, Region and AWS account it acts on, in the dry
+run and with `--confirm`, and `--json` includes them as `stack`, `region` and
+`account`; check them before confirming. A `--stack-name` or `--region` given
+before `meetings` (`lma --stack-name LMA-team meetings delete ...`) is used over
+`LMA_STACK_NAME` and `AWS_DEFAULT_REGION` in the environment; one given after
+`delete` is used over both. The meetings are found by
+reading every meeting's list entry, with no date limit, so a large deployment
+takes longer to search.
+
+The command acts with your AWS credentials, which are what allow it at all;
+`--user-name` decides whose meetings are selected. It needs:
+
+| Action | Resource | Used for |
+|--------|----------|----------|
+| `cloudformation:DescribeStackResource` | The LMA stack and its AI stack | Finding the meetings table |
+| `cognito-idp:AdminGetUser`, `cognito-idp:ListUsers`, `cognito-idp:AdminListGroupsForUser` | The LMA user pool | Looking up the user and whether they are an Admin |
+| `dynamodb:Query`, `dynamodb:BatchGetItem` | The meetings table and its `TypeDateIndex` | Finding the meetings and their labels |
+| `lambda:InvokeFunction` | `<stack-name>-MeetingControlsLambda` | Deleting, with `--confirm` only |
+
+It is not offered as an MCP tool.
+
+> The underlying SDK methods are documented under [`client.meetings`](lma-sdk.md#clientmeetings--meetings-by-label).
+
+### `lma users list` — List Users for an Access Review
+
+Lists every user of the stack's Cognito user pool with their email, role
+(`Admin`, `User` or `Participant`), Cognito status, whether the account is enabled, when it was
+created, when the user last signed in and when they were last active, for a
+periodic user access review.
+
+```bash
+# A table in the terminal
+lma users list
+
+# A CSV file to attach to the review
+lma users list --format csv --output lma-users.csv
+
+# JSON, with the stack, Region, account, user pool and time of the export
+lma --stack-name LMA-team users list --format json > lma-users.json
+```
+
+| Option | Description |
+|--------|-------------|
+| `--format table\|json\|csv` | Output format (default `table`) |
+| `--output PATH`, `-o` | Write the `json` or `csv` output to this file instead of standard output |
+| `--stack-name`, `--region` | The stack and Region, as for [`lma meetings delete`](#lma-meetings-delete--delete-meetings-by-label) |
+
+The CSV columns are `email`, `username`, `role`, `status`, `enabled`
+(`true`/`false`), `created_at`, `last_sign_in_at` and `last_active_at`; times
+are ISO 8601 in UTC. The table has the same information, with a **Last active**
+column beside **Last sign-in**.
+
+The last sign-in is the user's last **interactive** sign-in, which the Cognito
+stack's PostAuthentication trigger records: a session the web UI renews with a
+refresh token does not update it. See
+[Last sign-in](user-management.md#last-sign-in) for exactly what is recorded. A
+user with no recorded sign-in (none since the feature was deployed) shows
+`Not recorded` in the table and the CSV, and `null` in JSON. If the times cannot
+be read at all (a stack not yet updated to a version that records them, or a
+missing permission), every user shows `Unavailable` (`null` in JSON, with
+`last_sign_in_available: false` and `last_sign_in_unavailable_reason`), a warning
+saying why is printed on standard error, and the users are still listed.
+
+The last active time is the user's latest sign-in, token renewal (about hourly
+while a client such as the web UI is open) or use of their MCP API key, each
+recorded at most once every 15 minutes, so it is accurate to within about an hour
+for a signed-in client and 15 minutes for an API key. See
+[Last active](user-management.md#last-active) for what is and is not counted. It
+shows `Not recorded`, `Unavailable` or `null` in the same cases as the last
+sign-in; a user active only through an API key can have a last active time and no
+last sign-in.
+
+The command acts with your AWS credentials, not as an LMA user, so it does not
+need membership of the `Admin` group, but it needs:
+
+| Action | Resource | Used for |
+|--------|----------|----------|
+| `cloudformation:DescribeStacks` | The LMA stack | Finding the user pool in the stack's outputs |
+| `cloudformation:DescribeStackResource` | The LMA stack and its Cognito stack (`COGNITOSTACK`) | Finding the sign-in table, `UserSignInTable` |
+| `cognito-idp:ListUsers`, `cognito-idp:ListUsersInGroup` | The LMA user pool | Listing the users and the members of the `Admin` group |
+| `dynamodb:BatchGetItem` | The sign-in table | Reading the last sign-in and last active times |
+| `kms:Decrypt` | The stack's customer-managed key, through DynamoDB | Reading the encrypted table, where the key policy leaves that to IAM |
+
+The account in the output comes from `sts:GetCallerIdentity`. If the sign-in
+table cannot be read, the users are still listed, with the times `Unavailable`.
+
+> The underlying SDK method is documented under [`client.users`](lma-sdk.md#clientusers--users-for-an-access-review).
 
 ### `lma load` — Load Simulator (plugin)
 
@@ -301,6 +482,19 @@ lma --profile prod outputs                     # Use specific AWS profile
 lma --stack-name MyLMA status                  # Override stack name
 lma -v publish --source-dir . --region us-east-1  # Verbose logging
 ```
+
+### Region resolution
+
+A command's Region is, in order: a `--region` given on the command line, after
+the subcommand or before it (`lma --region us-east-1 deploy ...`); then
+`AWS_DEFAULT_REGION`; then the Region of the AWS CLI profile (`--profile` or
+`AWS_PROFILE`). `lma publish` and `lma deploy --from-code` build everything in
+the Region chosen this way: the S3 and CloudFormation clients, the artifact
+bucket (`<bucket-basename>-<region>`), every packaged template URL, and the
+`aws`, `sam` and stack build scripts they run, which are given that Region with
+`--region` and in `AWS_REGION` and `AWS_DEFAULT_REGION`. A profile or
+environment whose default Region differs from `--region` therefore does not
+change where artifacts are published.
 
 ## Environment Variables
 

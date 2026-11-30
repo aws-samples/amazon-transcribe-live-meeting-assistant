@@ -15,10 +15,10 @@ asserted here rather than only at the call sites:
   return no text at all. Reading block zero either stores the model's working as
   the answer or raises, depending on the block's keys.
 
-The module is duplicated verbatim into six deployment packages across two
-CloudFormation stacks, because each is zipped on its own and there is no layer
-they share. ``test_every_package_ships_the_same_compat_module`` is what keeps the
-copies honest; the rest of the file tests the canonical one.
+The module is duplicated verbatim into every deployment package that uses it,
+across two CloudFormation stacks, because each is zipped on its own and there is
+no layer they share. ``test_every_package_ships_the_same_compat_module`` is what
+keeps the copies honest; the rest of the file tests the canonical one.
 """
 
 from __future__ import annotations
@@ -38,7 +38,10 @@ COMPAT_COPIES = (
     LAMBDA_FUNCTIONS / "meeting_invitation_parser" / "bedrock_compat.py",
     LAMBDA_FUNCTIONS / "speaker_name_resolver" / "bedrock_compat.py",
     LAMBDA_FUNCTIONS / "agenda_deriver" / "bedrock_compat.py",
+    LAMBDA_FUNCTIONS / "live_guidance_analyzer" / "bedrock_compat.py",
+    LAMBDA_FUNCTIONS / "meeting_whiteboards" / "bedrock_compat.py",
     LAMBDA_FUNCTIONS / "keyframe_text_extractor" / "bedrock_compat.py",
+    LAMBDA_FUNCTIONS / "chat_attachment_summarizer" / "bedrock_compat.py",
     REPO / "lma-meetingassist-setup-stack" / "src" / "bedrock_compat.py",
 )
 
@@ -60,9 +63,9 @@ def compat():
 
 
 def test_every_package_ships_the_same_compat_module() -> None:
-    """Six packages carry this file; editing one and not the others is the risk.
+    """Every package in COMPAT_COPIES carries this file; editing one and not the others is the risk.
 
-    The five Lambda directories are zipped separately by SAM and the meeting
+    The Lambda directories are zipped separately by SAM and the meeting
     assist copy belongs to a different CloudFormation stack, so none of them can
     import a shared one. Only this test would notice a divergence: each copy is
     exercised by its own package's tests, which would all still pass.
@@ -76,8 +79,20 @@ def test_every_package_ships_the_same_compat_module() -> None:
         )
 
 
+def test_every_copy_in_the_repository_is_compared() -> None:
+    """A new package that copies the file is added to COMPAT_COPIES, so it is compared too."""
+    found = {
+        *LAMBDA_FUNCTIONS.glob("*/bedrock_compat.py"),
+        *(REPO / "lma-meetingassist-setup-stack").rglob("bedrock_compat.py"),
+    }
+    found = {
+        path for path in found if "node_modules" not in path.parts and ".aws-sam" not in path.parts
+    }
+    assert found == set(COMPAT_COPIES)
+
+
 def test_the_compat_module_has_no_third_party_imports(compat) -> None:
-    """It has to import cleanly in six packages with six different requirements."""
+    """It has to import cleanly in every package that ships it, each with its own requirements."""
     source = COMPAT_COPIES[0].read_text()
     imports = {
         line.split()[1].split(".")[0]

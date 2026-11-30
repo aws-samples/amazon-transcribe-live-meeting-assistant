@@ -34,6 +34,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from ai_stack_templates import flattened
 
 AI_STACK = Path(__file__).resolve().parents[1]
 TEMPLATE = AI_STACK / "deployment" / "lma-ai-stack.yaml"
@@ -59,8 +60,8 @@ PUBLISHING_TEMPLATES = [
     "addVideoKeyframe.response.vtl",
     "updateVirtualParticipant.response.vtl",
 ]
-PUBLISHING_JS = ["shareMeetings.js", "endVirtualParticipant.js"]
-ENTRIES_JS = [*PUBLISHING_JS, "meetingAccess.js"]
+PUBLISHING_JS = ["shareMeetings.js", "endVirtualParticipant.js", "notificationPublishWrite.js"]
+ENTRIES_JS = [*PUBLISHING_JS, "meetingAccess.js", "participantTranscriptSubscription.js"]
 WRITE_TEMPLATES = [
     "updateSpeakerIdentities.request.vtl",
     "updateCallSummaryText.request.vtl",
@@ -86,7 +87,8 @@ _CfnLoader.add_multi_constructor("!", _intrinsic)
 
 @pytest.fixture(scope="module")
 def resources() -> dict:
-    return yaml.load(TEMPLATE.read_text(encoding="utf-8"), Loader=_CfnLoader)["Resources"]
+    # The AI stack with its nested templates' resources inlined; see ai_stack_templates.
+    return flattened()["Resources"]
 
 
 def _read(name: str) -> str:
@@ -318,7 +320,8 @@ def test_the_write_condition_restates_each_finding() -> None:
 
 def _subscriptions(schema: str) -> dict:
     """Subscription field -> the mutations it is subscribed to."""
-    body = schema[schema.index("type Subscription {") :]
+    # The header may carry type-level directives (type Subscription @aws_iam {).
+    body = schema[re.search(r"type Subscription\b[^{]*\{", schema).start() :]
     body = body[: body.index("\n}")]
     out = {}
     for match in re.finditer(
@@ -380,7 +383,10 @@ def test_every_mutation_a_filtered_subscription_receives_publishes_shared_with(
             if mutation == "createVirtualParticipant":
                 # A new row is shared with nobody, so its message reaches the
                 # owner and Admins alone.
-                request = props["RequestMappingTemplate"]
+                # A pipeline; its write is CreateVirtualParticipantAppSyncFunction.
+                request = resources["CreateVirtualParticipantAppSyncFunction"]["Properties"][
+                    "RequestMappingTemplate"
+                ]
                 if isinstance(request, dict):
                     request = request["Fn::Sub"]
                 assert '$util.qr($input.put("SharedWith", ""))' in request
@@ -502,6 +508,48 @@ def test_a_subscription_without_shared_with_reads_the_meeting_it_names(
         "meeting.Owner === username || sharedWithEntries(meeting.SharedWith).includes(username)"
         in code
     )
+
+
+def _type_fields(schema: str, kind: str, name: str) -> list:
+    body = re.search(rf"^{kind} {name}\b[^{{]*{{(.*?)^}}", schema, re.M | re.S).group(1)
+    return re.findall(r"^\s*(\w+)\s*[:(]", body, re.M)
+
+
+def test_chat_messages_carry_the_person_who_asked() -> None:
+    schema = SCHEMA.read_text(encoding="utf-8")
+    for kind, name in (
+        ("type", "SendChatMessageOutput"),
+        ("input", "AddChatTokenInput"),
+        ("type", "ChatToken"),
+    ):
+        assert "Requester" in _type_fields(schema, kind, name), name
+    assert "Requester: input.Requester || null" in _read("addChatToken.js")
+
+
+def test_chat_subscriptions_are_filtered_on_the_callers_own_username() -> None:
+    code = _read("meetingAccess.js")
+    assert "const CHAT_SUBSCRIPTIONS = ['onSendChatMessage', 'onAddChatToken'];" in code
+    assert "const filter = { Requester: { eq: username } };" in code
+    # Set for an Admin as well, before the early return that skips the meeting read.
+    admin = code.index("if (isAdmin(ctx.identity)) {")
+    assert code.index("setChatFilter(ctx);", admin) < code.index("runtime.earlyReturn(null);", admin)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "lma-meetingassist-setup-stack/src/strands_meeting_assist_function.py",
+        "lma-meetingassist-setup-stack/src/troubleshooting_agent_function.py",
+        "lma-ai-stack/source/ui/src/hooks/use-strands-chat-bridge.js",
+    ],
+)
+def test_every_chat_publisher_selects_the_requester(path: str) -> None:
+    """AppSync filters a published message on the fields its mutation selected
+    (measured), so a publisher that does not select Requester reaches nobody."""
+    text = (REPO / path).read_text(encoding="utf-8")
+    field = "addChatToken(input: $input)" if "addChatToken(input" in text else "sendChatMessage(input: $input)"
+    selection = text[text.index(field) : text.index("}", text.index(field))]
+    assert "Requester" in selection.split(), path
 
 
 def test_a_vnc_preview_toggle_is_written_after_the_meeting_access_check(resources: dict) -> None:
@@ -649,16 +697,20 @@ SKIPPED_PARTS = {"node_modules", "dist", "build", ".aws-sam"}
 
 
 def _create_vp_selections() -> list:
-    """(path, selection set) of every createVirtualParticipant mutation the
-    repository sends. A subscription message carries only the fields the
-    mutation selected, and the onCreateVirtualParticipant filter reads Owner."""
+    """(path, selection set) of every createVirtualParticipant and
+    joinAgainVirtualParticipant mutation the repository sends. A subscription
+    message carries only the fields the mutation selected, and the
+    onCreateVirtualParticipant filter reads Owner."""
     found = []
     for directory in ("lma-ai-stack/source", "lib", "lma-virtual-participant-stack", "utilities"):
         for path in (REPO / directory).rglob("*"):
             if path.suffix not in SOURCE_SUFFIXES or SKIPPED_PARTS & set(path.parts):
                 continue
             text = path.read_text(encoding="utf-8", errors="ignore")
-            for match in re.finditer(r"createVirtualParticipant\(input: \$\w+\)\s*\{", text):
+            for match in re.finditer(
+                r"(?:createVirtualParticipant|joinAgainVirtualParticipant)\(input: \$\w+\)\s*\{",
+                text,
+            ):
                 depth, end = 1, match.end()
                 while depth:
                     depth += {"{": 1, "}": -1}.get(text[end], 0)
@@ -674,6 +726,7 @@ def test_every_virtual_participant_create_selects_owner_and_shared_with() -> Non
         "lma-ai-stack/source/lambda_functions/mcp_analytics/tools/schedule_meeting.py",
         "lma-ai-stack/source/lambda_functions/mcp_analytics/tools/start_meeting_now.py",
         "lma-ai-stack/source/ui/src/components/virtual-participant-layout/VirtualParticipantList.jsx",
+        "lma-ai-stack/source/ui/src/components/virtual-participant-layout/join-again.js",
         "lib/lma_sdk/lma_sdk/operations/virtual_participant.py",
     ):
         assert expected in paths, expected
@@ -687,13 +740,20 @@ def test_every_virtual_participant_create_selects_owner_and_shared_with() -> Non
 LAMBDA_FUNCTIONS = AI_STACK / "source" / "lambda_functions"
 PYTHON_READERS = [
     "agenda_deriver/index.py",
+    "live_guidance_analyzer/index.py",
     "call_cost_resolver/index.py",
+    "chat_attachments_resolver/index.py",
     "list_calls_gsi_resolver/index.py",
     "mcp_analytics/tools/get_virtual_participant_status.py",
+    "meeting_archive/index.py",
     "meeting_consent_resolver/index.py",
+    "meeting_preparation_resolver/index.py",
+    "meeting_whiteboards/index.py",
     "meeting_controls_resolver/index.py",
     "microvm_vnc_token/vp_access.py",
+    "participant_meeting_resolver/index.py",
     "speaker_name_resolver/index.py",
+    "strands_chat_interface/lambda_function.py",
     "summary_regenerator/index.py",
     "troubleshooting_resolver/index.py",
     "video_keyframes_resolver/index.py",

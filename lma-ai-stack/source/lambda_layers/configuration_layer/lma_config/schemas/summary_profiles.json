@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lma:configuration/summary_profiles",
+  "title": "Summary profiles",
+  "description": "Named sets of summary sections a meeting can be summarized with instead of the Transcript Summary prompts.",
+  "sectionLabel": "Summary Profiles",
+  "appliesText": "A saved change applies to summaries generated within about five minutes of the save; Regenerate on a meeting page uses it at once.",
+  "order": 1,
+  "collapsible": true,
+  "defaultExpanded": false,
+  "mergeStrategy": "merge",
+  "keyLabel": "Profile name",
+  "listLabel": "Summary profiles",
+  "itemLabel": "Summary profile",
+  "type": "object",
+  "maxProperties": 50,
+  "propertyNames": {
+    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+  },
+  "patternProperties": {
+    "^[a-z0-9][a-z0-9-]{0,62}$": {
+      "type": "object",
+      "title": "Summary profile",
+      "properties": {
+        "label": {
+          "order": 0,
+          "type": "string",
+          "title": "Label",
+          "description": "The name people see when they choose the profile.",
+          "maxLength": 80
+        },
+        "description": {
+          "order": 1,
+          "type": "string",
+          "title": "Description",
+          "description": "What kind of meeting the profile is for.",
+          "maxLength": 500,
+          "format": "textarea",
+          "rows": 2
+        },
+        "structuredActionItems": {
+          "order": 2,
+          "type": "boolean",
+          "title": "Structured action items",
+          "description": "List action items with owner and due date as a table on the meeting page (one extra model call)."
+        },
+        "prompts": {
+          "order": 3,
+          "type": "object",
+          "title": "Summary sections",
+          "description": "The summary sections; use {transcript} or {timed_transcript} for the transcript.",
+          "numberedKeys": true,
+          "keyLabel": "Section title",
+          "listLabel": "Summary sections",
+          "itemLabel": "Summary section",
+          "disabledValue": "NONE",
+          "patternProperties": {
+            "^[0-9]+#.+$": {
+              "type": "string",
+              "title": "Prompt",
+              "description": "Use {transcript} or {timed_transcript} where the meeting transcript goes.",
+              "format": "textarea",
+              "rows": 8
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

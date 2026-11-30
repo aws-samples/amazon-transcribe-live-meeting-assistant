@@ -7,9 +7,35 @@ import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
 
-const { fetchAllTranscriptSegments, isRequestTimeout, mapTranscriptSegmentValue, mergeCallUpdate } = await import(
-  './use-calls-graphql-api'
-);
+const { fetchAllTranscriptSegments, isRequestTimeout, listedMeetings, mapTranscriptSegmentValue, mergeCallUpdate } =
+  await import('./use-calls-graphql-api');
+
+describe('listedMeetings', () => {
+  const listRow = (callId) => ({
+    PK: 'cls#2026-11-29#s#03',
+    SK: `ts#2026-11-29T13:05:00Z#id#${callId}`,
+    CallId: callId,
+    CreatedAt: '2026-11-29T13:05:00Z',
+    Owner: 'owner@example.com',
+  });
+
+  it('lists a meeting with its record, keyed by its list row', () => {
+    const [meeting] = listedMeetings([{ ...listRow('m1'), Status: 'ENDED' }]);
+    expect(meeting.CallId).toBe('m1');
+    expect(meeting.ListPK).toBe('cls#2026-11-29#s#03');
+    expect(meeting.ListSK).toBe('ts#2026-11-29T13:05:00Z#id#m1');
+  });
+
+  it('leaves out a list row that has no meeting record behind it', () => {
+    const listed = listedMeetings([{ ...listRow('m1'), Status: 'STARTED' }, listRow('gone'), null]);
+    expect(listed.map((c) => c.CallId)).toEqual(['m1']);
+  });
+
+  it('answers an empty list for a page with no meetings', () => {
+    expect(listedMeetings(undefined)).toEqual([]);
+    expect(listedMeetings([])).toEqual([]);
+  });
+});
 
 describe('isRequestTimeout', () => {
   it("recognises AppSync's execution timeout", () => {
@@ -93,6 +119,27 @@ describe('mergeCallUpdate', () => {
     expect(
       mergeCallUpdate(withLanguages, { CallId: 'c1', DetectedLanguages: ['en-US', 'es-US'] }).DetectedLanguages,
     ).toEqual(['en-US', 'es-US']);
+  });
+
+  it('keeps live guidance through an update that does not select it, and takes a change', () => {
+    const on = { ...recorded, GuidanceEnabled: true };
+    expect(mergeCallUpdate(on, { CallId: 'c1', Status: 'TRANSCRIBING' }).GuidanceEnabled).toBe(true);
+    expect(mergeCallUpdate(on, { CallId: 'c1', GuidanceEnabled: false }).GuidanceEnabled).toBe(false);
+  });
+
+  it('keeps the participant list through an update that does not select it, and takes a cleared one', () => {
+    const listed = {
+      CallId: 'c1',
+      Participants: [{ name: 'Ana', email: 'ana@example.com' }],
+      ParticipantsUpdatedBy: 'owner@example.com',
+      ParticipantsUpdatedAt: '2026-11-25T10:00:00Z',
+    };
+    const kept = mergeCallUpdate(listed, { CallId: 'c1', Status: 'STARTED' });
+    expect(kept.Participants).toEqual(listed.Participants);
+    expect(kept.ParticipantsUpdatedAt).toBe('2026-11-25T10:00:00Z');
+    const cleared = mergeCallUpdate(listed, { CallId: 'c1', Participants: [], ParticipantsUpdatedAt: 'later' });
+    expect(cleared.Participants).toEqual([]);
+    expect(cleared.ParticipantsUpdatedAt).toBe('later');
   });
 
   it('takes a capture field the update does carry', () => {

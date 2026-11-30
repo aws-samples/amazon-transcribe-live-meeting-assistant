@@ -32,7 +32,7 @@ LMA is deployed as a set of 11 nested CloudFormation stacks providing a fully se
 
 ## Processing Flow
 
-1. **User starts meeting** via the Stream Audio tab or by launching a Virtual Participant.
+1. **User starts meeting** via the Stream Audio/Video tab or by launching a Virtual Participant.
 2. A **secure WebSocket connection** is established to the Fargate-based WebSocket server.
 3. **Two-channel audio** is streamed to Amazon Transcribe.
 4. **Transcription results** are written to a Kinesis Data Stream in real time.
@@ -40,12 +40,13 @@ LMA is deployed as a set of 11 nested CloudFormation stacks providing a fully se
 6. **Results are persisted** to DynamoDB via AppSync mutations.
 7. **Real-time updates** are pushed to the UI via AppSync GraphQL subscriptions.
 8. **End-to-end latency** is typically a few seconds.
+9. **Meeting lifecycle events** (Meeting Started, Meeting Ended, Summary Ready, Virtual Participant Status Changed) are published to the stack's own EventBridge bus, `<stack name>-meeting-events`, for other systems to subscribe to with a rule. They carry identifiers and states only. See [Meeting Lifecycle Events](meeting-events.md).
 
 ## Nested Stack Structure
 
 | Stack | Purpose |
 |-------|---------|
-| lma-ai-stack | Core stack: Lambda functions, AppSync API, DynamoDB, Cognito, CloudFront UI |
+| lma-ai-stack | Core stack: Lambda functions, AppSync API, DynamoDB, Cognito, CloudFront UI. Nests `lma-ai-lambda-resolvers` (the Lambda functions behind AppSync data sources) and, when `EnableMeetingEvents` is `true`, `lma-ai-meeting-events` (the Virtual Participant status event publisher) |
 | lma-websocket-transcriber-stack | WebSocket server on ECS Fargate with Application Load Balancer |
 | lma-virtual-participant-stack | VP ECS tasks and Step Functions scheduler |
 | lma-vpc-stack | VPC, public/private subnets (2 AZs), NAT gateway, security groups |
@@ -83,10 +84,12 @@ same key.
 
 Each role that reads or writes the bucket or the stream is granted the key only
 through that service (`kms:ViaService` for Amazon S3 or Kinesis). The web UI's
-Cognito identity-pool role, which signs playback URLs for recordings, is granted
-`kms:Decrypt` only, through Amazon S3, and only for objects of the recordings
-bucket. The transcript knowledge base's service role is granted `kms:Decrypt`
-through Amazon S3.
+Cognito identity-pool roles are granted neither the key nor the bucket: the web
+UI plays and downloads recordings through links the server issues after checking
+that the user can open the meeting (see
+[Recording Playback](user-based-access-control.md#recording-playback)). The
+transcript knowledge base's service role is granted `kms:Decrypt` through Amazon
+S3.
 
 When you update an existing stack:
 
@@ -154,7 +157,7 @@ stack creates) rather than from an injected environment, so the launcher writes
 the resolved values into the `vpConfig` attribute of that participant's item and
 the container reads them from there and applies them to its environment before
 starting. That table is encrypted with the deployment's customer-managed key and
-has point-in-time recovery enabled, each item expires by TTL on `expiresAt`
+has point-in-time recovery as `MeetingDataPointInTimeRecoveryDays` sets it, each item expires by TTL on `expiresAt`
 roughly nine hours after the launch, and the Virtual Participant's own task role
 can read items in it.
 
@@ -393,16 +396,87 @@ The MCP API Gateway includes the following security controls regardless of WAF e
 | **Execution Logging** | API Gateway execution logs (authorizer decisions, integration telemetry) at INFO level |
 | **Throttling** | Rate limiting at 100 req/sec with burst limit of 50 |
 | **Metrics** | CloudWatch metrics enabled for monitoring |
+| **Response headers** | Every response, from the MCP function or from API Gateway itself (a refused key, throttling), carries `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `X-Content-Type-Options: nosniff` and `Cross-Origin-Resource-Policy: same-origin` |
 
 ## CloudFront CDN
 
 - Configurable **price class**: PriceClass_100 (North America and Europe), PriceClass_200 (adds Asia, Africa, Middle East), or PriceClass_All (all edge locations)
 - Optional **geographic restrictions** via ISO 3166-1 alpha-2 country codes to limit access by region
 
+### Response headers
+
+The web UI's distribution adds these headers to every response, through the
+response headers policy `SecurityHeadersPolicy` in
+`lma-ai-stack/deployment/lma-ai-stack.yaml`:
+
+| Header | Value |
+|--------|-------|
+| `Content-Security-Policy` | The sources the web UI uses, by name (below) |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` |
+| `X-Content-Type-Options` | `nosniff` |
+| `X-Frame-Options` | `DENY`, when `AllowedEmbedOrigins` is empty (the default); not sent when it lists origins |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` |
+| `Permissions-Policy` | `camera`, `microphone` and `display-capture` for the web UI's own origin, for Stream Audio/Video; `geolocation`, `payment`, `usb`, `serial`, `hid`, `bluetooth` and `midi` for no origin |
+| `Cross-Origin-Resource-Policy` | `same-origin` |
+| `Server` | `CloudFront` (the policy removes the origin's own `Server` header, and CloudFront sends its own) |
+
+The Content-Security-Policy allows:
+
+| Directive | Sources |
+|-----------|---------|
+| `default-src`, `frame-src`, `form-action` | `'self'` |
+| `frame-ancestors` | `'self'`, followed by the origins in the stack parameter `AllowedEmbedOrigins`, if any |
+| `script-src` | `'self'`. Every script is a file on the distribution, and none needs `eval`. |
+| `style-src` | `'self' 'unsafe-inline'`. The stylesheets are files on the distribution; the diagram, math and PDF libraries add style elements and attributes as they render. |
+| `img-src` | `'self'`, `data:`, `blob:`, and the recordings bucket in both URL forms its presigned links use, `https://<bucket>.s3.<region>.<suffix>` and `https://s3.<region>.<suffix>/<bucket>/`: every picture the app shows (key frames, chat attachment previews, consent evidence) is in that bucket, so pictures load from no other bucket or host |
+| `media-src` | `'self'`, `blob:`, and the deployment's regional S3 endpoint in both URL forms, `https://*.s3.<region>.<suffix>` and `https://s3.<region>.<suffix>`, for presigned links to recordings and video |
+| `font-src` | `'self' data:` |
+| `worker-src` | `'self' blob:` |
+| `connect-src` | `'self'`; the stack's AppSync GraphQL host (`https://`) and real-time host (`wss://`); `cognito-idp`, `cognito-identity`, `ssm` and `translate` in the stack's Region (a Virtual Participant is launched through AppSync, so no Step Functions host is named); the regional S3 endpoint as above; `https://registry.modelcontextprotocol.io` for the MCP Servers page; `wss://*.cloudfront.net` for the WebSocket transcriber, which has its own CloudFront distribution; and `wss://*.lambda-microvm.<region>.on.aws` for the Virtual Participant's live view when `VPLaunchType=MICROVM` |
+| `object-src`, `base-uri` | `'none'` |
+
+`frame-ancestors` names the origins whose pages may show the web UI in a frame.
+With the stack parameter `AllowedEmbedOrigins` empty, the default, it is
+`frame-ancestors 'self'` and the distribution also sends `X-Frame-Options: DENY`,
+so only the web UI's own origin may frame its pages. To show the
+[embeddable components](embeddable-components.md#allowing-your-application-to-frame-lma)
+in your own application, set `AllowedEmbedOrigins` to a comma-separated list of
+`https://` origins (a host, an optional port, no path; a host may start with `*.`
+to match its subdomains; prefer exact hosts where other sites are served under
+the same domain). The directive then becomes `frame-ancestors 'self'`
+followed by those origins, and `X-Frame-Options` is not sent, because it cannot
+name a list of origins and a browser that understands `frame-ancestors` ignores
+it. The parameter is limited to 600 characters, which keeps the whole policy
+within CloudFront's limit on the header's length.
+
+`Permissions-Policy` is the same whatever `AllowedEmbedOrigins` says. Its
+allowlist names the origins of the web UI's page and of the frames the web UI
+embeds; inside another origin's iframe the web UI's page is still `self`, and
+the embedding page grants the microphone, camera and screen capture through the
+iframe's `allow` attribute.
+
+`Cross-Origin-Opener-Policy` is not sent. The MCP server OAuth sign-in and an
+embedded component opened as a popup (see
+[Embeddable Components](embeddable-components.md)) post their result to the
+window that opened them, and a browser removes that link when the popup loads a
+page that sends the header. Every page of the web UI is the same document, so
+the header cannot be sent on the other pages alone.
+
+If you customise the web UI to load a script, style, font, picture or media
+file from another origin, or to call another service from the browser, add the
+origin to the matching directive in `SecurityHeadersPolicy`. The browser
+refuses anything the policy does not allow, and the refusal appears only in the
+browser's developer console, not in any log in your account. For the same
+reason the policy names the AWS services the browser calls; a change to the UI
+that constructs another AWS SDK client fails
+`lma-ai-stack/test/test_web_ui_response_headers.py` until its service is added.
+
 ## IAM
 
 - **Least-privilege policies** for all IAM roles created by the stack
+- Of the roles the stack creates, only the call event processor's, the summary regenerator's and the Virtual Participant status publisher's are granted `events:PutEvents` on the meeting event bus: on that bus alone, with the `events:source` condition key set to `lma` (see [Meeting Lifecycle Events](meeting-events.md#the-event-bus))
 - Optional **permissions boundary** via the `InstallationPermissionsBoundaryArn` parameter, applied to all roles created during installation
+- The Virtual Participant's task role, which is also its MicroVM execution role, may read one thing from the VirtualParticipant table: a `GetItem` of a record's `id` and `meetingPassword`, limited with the `dynamodb:Attributes` and `dynamodb:Select` condition keys. The Virtual Participant reads its meeting password that way when it starts, and no launch request carries the password (see [How the VP gets the meeting password](virtual-participant.md#how-the-vp-gets-the-meeting-password))
 
 ## Observability
 
@@ -423,8 +497,9 @@ parameters set the retention periods; each is described in the
 |-----------|---------|--------------|
 | `MeetingRecordExpirationInDays` | 90 | The DynamoDB time to live of meeting records (with their summaries and consent records), usage records and Virtual Participant records. An Admin can shorten it, and not lengthen it, for meeting and usage records on the Configuration page ([Retention](configuration-guide.md#retention-settings-the-stack-limits)) |
 | `TranscriptionExpirationInDays` | 90 | The DynamoDB time to live of transcript segments and key-frame items, shortened the same way, and the S3 lifecycle rules on transcript and summary files, key-frame images and consent evidence images |
-| `AudioRecordingExpirationInDays` | 90 | The S3 lifecycle rules on audio and video recordings |
+| `AudioRecordingExpirationInDays` | 90 | The S3 lifecycle rules on audio and video recordings. **Retention › Delete the recordings after the summary** deletes a meeting's recordings sooner ([Transcript and Recording Deletion After the Summary](transcript-deletion.md)) |
 | `CloudWatchLogsExpirationInDays` | 90 | The retention of the stack's CloudWatch log groups |
+| `MeetingDataPointInTimeRecoveryDays` | 35 | The point-in-time recovery window of the DynamoDB tables that hold meeting content; 0 turns it off. See [Point-in-time recovery of the DynamoDB tables](privacy-and-data-handling.md#point-in-time-recovery-of-the-dynamodb-tables) |
 | `VPSchedulerStateMachineLogsExpirationInDays` | 7 | The retention of the scheduled Virtual Participant state machine's log group |
 | `EnableDataRetentionOnDelete` | `true` | Whether the DynamoDB tables, S3 buckets and KMS key are kept when the stack is deleted; see [Cleanup](cleanup.md#retained-resources) |
 

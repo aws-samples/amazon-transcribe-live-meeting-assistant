@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from ai_stack_templates import flattened
 
 AI_STACK = Path(__file__).resolve().parents[1]
 TEMPLATE = AI_STACK / "deployment" / "lma-ai-stack.yaml"
@@ -63,7 +64,8 @@ _CfnLoader.add_multi_constructor("!", _intrinsic)
 
 @pytest.fixture(scope="module")
 def resources() -> dict:
-    return yaml.load(TEMPLATE.read_text(encoding="utf-8"), Loader=_CfnLoader)["Resources"]
+    # The AI stack with its nested templates' resources inlined; see ai_stack_templates.
+    return flattened()["Resources"]
 
 
 @pytest.fixture(scope="module")
@@ -78,7 +80,7 @@ def _block(sdl: str, header: str) -> str:
 
 def _create_template(resources: dict) -> str:
     # An !Sub, for the record's expiry (MeetingRecordExpirationInDays).
-    request = resources["CreateVirtualParticipantResolver"]["Properties"]["RequestMappingTemplate"]
+    request = resources["CreateVirtualParticipantAppSyncFunction"]["Properties"]["RequestMappingTemplate"]
     return request["Fn::Sub"] if isinstance(request, dict) else request
 
 
@@ -203,6 +205,104 @@ def test_create_stores_the_time_zone_and_a_false_zoom_choice(appsync, resources:
     # The instant as an ISO date-time, which the page and the status card read.
     assert stored["scheduledFor"] == {"S": "2026-09-01T21:45:00Z"}
     assert stored["useStoredZoomAccount"] == {"BOOL": False}
+
+
+def _scheduled_with_subs(sub: str) -> dict:
+    return {
+        "input": {
+            "meetingName": "Weekly sync",
+            "meetingPlatform": "ZOOM",
+            "meetingId": "123",
+            "status": "SCHEDULED",
+            "meetingTime": 1788299100,
+            "isScheduled": True,
+            "userSub": sub,
+            "userZoomSub": sub,
+        }
+    }
+
+
+@evaluated
+def test_create_stores_the_signed_in_callers_own_sub(appsync, resources: dict) -> None:
+    # The scheduler launches with the row's subs (the browser profile and the
+    # stored Zoom account), so a signed-in caller's row holds their own.
+    response = _evaluate(
+        appsync,
+        _create_template(resources),
+        {"arguments": _scheduled_with_subs("sub-someone-else"), "identity": SIGNED_IN},
+    )
+    assert not response.get("error"), response.get("error")
+    stored = json.loads(response["evaluationResult"])["attributeValues"]
+    assert stored["userSub"] == {"S": "sub-1"}
+    assert stored["userZoomSub"] == {"S": "sub-1"}
+    assert stored["Owner"] == {"S": "owner@example.com"}
+
+
+@evaluated
+def test_create_stores_no_sub_the_signed_in_caller_did_not_ask_for(appsync, resources: dict) -> None:
+    response = _evaluate(
+        appsync,
+        _create_template(resources),
+        {"arguments": _scheduled_with_subs(""), "identity": SIGNED_IN},
+    )
+    assert not response.get("error"), response.get("error")
+    stored = json.loads(response["evaluationResult"])["attributeValues"]
+    assert "userSub" not in stored and "userZoomSub" not in stored
+
+
+@evaluated
+def test_create_stores_the_sub_a_backend_role_names_for_the_owner(appsync, resources: dict) -> None:
+    backend = {
+        "userArn": "arn:aws:sts::123456789012:assumed-role/LMA-MCPServerAnalytics/s",
+        "username": "AROAEXAMPLE:s",
+    }
+    arguments = _scheduled_with_subs("sub-owner")
+    arguments["input"]["owner"] = "owner@example.com"
+    response = _evaluate(
+        appsync, _create_template(resources), {"arguments": arguments, "identity": backend}
+    )
+    assert not response.get("error"), response.get("error")
+    stored = json.loads(response["evaluationResult"])["attributeValues"]
+    assert stored["userSub"] == {"S": "sub-owner"}
+    assert stored["Owner"] == {"S": "owner@example.com"}
+
+
+def _start_now() -> dict:
+    return {
+        "input": {
+            "meetingName": "Weekly sync",
+            "meetingPlatform": "ZOOM",
+            "meetingId": "123",
+            "status": "INITIALIZING",
+            "owner": "owner@example.com",
+        }
+    }
+
+
+@evaluated
+def test_a_backend_roles_start_now_row_is_recorded_as_launched(appsync, resources: dict) -> None:
+    # The SDK, CLI and MCP tools start the launch themselves.
+    backend = {
+        "userArn": "arn:aws:sts::123456789012:assumed-role/LMA-MCPServerAnalytics/s",
+        "username": "AROAEXAMPLE:s",
+    }
+    response = _evaluate(
+        appsync, _create_template(resources), {"arguments": _start_now(), "identity": backend}
+    )
+    assert not response.get("error"), response.get("error")
+    stored = json.loads(response["evaluationResult"])["attributeValues"]
+    assert "launchRequestedAt" in stored
+
+
+@evaluated
+def test_a_signed_in_callers_start_now_row_waits_for_start(appsync, resources: dict) -> None:
+    # The web UI's row is launched by startVirtualParticipant, once.
+    response = _evaluate(
+        appsync, _create_template(resources), {"arguments": _start_now(), "identity": SIGNED_IN}
+    )
+    assert not response.get("error"), response.get("error")
+    stored = json.loads(response["evaluationResult"])["attributeValues"]
+    assert "launchRequestedAt" not in stored
 
 
 @evaluated

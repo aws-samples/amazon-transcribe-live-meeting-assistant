@@ -33,6 +33,13 @@ so what gets reported is chosen as follows:
   payload, so the skip is durably recorded and the record can be replayed
   deliberately. The mapping's ``DestinationConfig.OnFailure`` does not cover
   these, because the invocation that skipped them succeeded.
+* **Records for a meeting that is no longer stored are not reported.** An event
+  for a deleted meeting fails identically on every redelivery, for the same
+  reason as an undecodable record. The event processor confirms the meeting is
+  gone and drops the record itself (``execute_process_event_api_mutation``), so
+  it reaches this module as a success. To do that safely it needs to know which
+  meetings this batch creates, which this processor passes it as
+  ``calls_started_in_batch`` when built with a ``started_calls_fn``.
 * **Failures that cannot be attributed to one record are reported as the whole
   batch.** If the batch handler itself raised, or the AppSync session could not
   be opened, the earliest record in the batch is reported so the entire batch is
@@ -42,7 +49,7 @@ so what gets reported is chosen as follows:
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import AbstractSet, Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 # third-party imports from Lambda layer
 from aws_lambda_powertools import Logger
@@ -236,8 +243,21 @@ class SequenceTrackingBatchProcessor(TranscriptBatchProcessor):
     mapping.
     """
 
-    def __init__(self, *args, **kwargs):
+    # The per-batch bookkeeping above is one attribute per fact it records.
+    # pylint: disable=too-many-instance-attributes
+
+    def __init__(
+        self,
+        *args,
+        started_calls_fn: Optional[Callable[[List[Any]], AbstractSet[str]]] = None,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
+        # Reads the CallIds a batch's START records create from its decoded
+        # payloads. When given, each record's mutation is passed the result as
+        # ``calls_started_in_batch``; see the module's failure policy.
+        self._started_calls_fn = started_calls_fn
+        self._calls_started_in_batch: Optional[AbstractSet[str]] = None
         self._batch_sequence_numbers: List[str] = []
         # (decoded payload, sequence number) for every record that decoded, so a
         # failing mutation can be matched back to its record by object identity.
@@ -269,6 +289,11 @@ class SequenceTrackingBatchProcessor(TranscriptBatchProcessor):
             if message["status"] == "success"
         ]
 
+        if self._started_calls_fn is not None:
+            self._calls_started_in_batch = self._started_calls_fn(
+                [decoded for decoded, _sequence_number in self._decoded_records]
+            )
+
         decode_failures = self._kds_batch_processor.response().get("batchItemFailures", [])
         self._discarded_sequence_numbers = [
             str(failure["itemIdentifier"])
@@ -294,6 +319,8 @@ class SequenceTrackingBatchProcessor(TranscriptBatchProcessor):
         return result
 
     async def _tracked_api_mutation(self, **kwargs):
+        if self._calls_started_in_batch is not None:
+            kwargs["calls_started_in_batch"] = self._calls_started_in_batch
         try:
             return await self._wrapped_api_mutation_fn(**kwargs)
         except Exception:

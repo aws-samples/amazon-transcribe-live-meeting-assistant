@@ -16,9 +16,11 @@ import {
   BROWSER_EXTENSION_PATH,
   DESKTOP_CAPTURE_APP_PATH,
   MCP_SERVERS_PATH,
+  SKILLS_PATH,
   USER_MANAGEMENT_PATH,
   CONFIGURATION_PATH,
   VOICE_ENROLLMENT_PATH,
+  MY_CONSENTS_PATH,
   TROUBLESHOOTING_PATH,
   DEFAULT_PATH,
 } from '../../routes/constants';
@@ -47,7 +49,7 @@ export const generateNavigationItems = (settings, isAdmin) => {
         },
         {
           type: 'link',
-          text: 'Stream Audio (Mic+Browser)',
+          text: 'Stream Audio/Video (Mic+Browser)',
           href: `#${STREAM_AUDIO_PATH}`,
           external: true,
         },
@@ -87,6 +89,10 @@ export const generateNavigationItems = (settings, isAdmin) => {
     });
   }
 
+  // Each person's own consents given in advance, whatever their role: an
+  // in-app page in the standard layout, opened in the same tab.
+  navigationItems.push({ type: 'link', text: 'My consents', href: `#${MY_CONSENTS_PATH}` });
+
   // Add Configuration section (admin only)
   if (isAdmin) {
     // Questions about the deployment, answered by the troubleshooting agent.
@@ -118,6 +124,13 @@ export const generateNavigationItems = (settings, isAdmin) => {
           type: 'link',
           text: 'MCP Servers',
           href: `#${MCP_SERVERS_PATH}`,
+        },
+        // The meeting assistant's skills: instructions an administrator writes
+        // for particular kinds of request.
+        {
+          type: 'link',
+          text: 'Skills',
+          href: `#${SKILLS_PATH}`,
         },
         {
           type: 'link',

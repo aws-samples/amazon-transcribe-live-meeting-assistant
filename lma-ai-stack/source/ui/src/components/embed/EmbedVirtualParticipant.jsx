@@ -27,7 +27,12 @@ import {
 import useSettingsContext from '../../contexts/settings';
 import { CallsContext } from '../../contexts/calls';
 import useCallsGraphQlApi from '../../hooks/use-calls-graphql-api';
-import mapCallsAttributes, { adoptMeetingCopy, agendaChanged } from '../common/map-call-attributes';
+import mapCallsAttributes, {
+  adoptMeetingCopy,
+  agendaChanged,
+  preparationChanged,
+  switchesChanged,
+} from '../common/map-call-attributes';
 import { IN_PROGRESS_STATUS } from '../common/get-recording-status';
 import { CallPanel } from '../call-panel/CallPanel';
 
@@ -137,6 +142,8 @@ const EmbedVirtualParticipant = ({ params, sendToParent }) => {
     sendRegenerateCallSummary,
     sendUpdateCallAgenda,
     sendDeriveCallAgenda,
+    sendUpdateMeetingPreparation,
+    sendRequestMeetingDigest,
     setLiveTranscriptCallId,
     isCallsListLoading,
     setIsCallsListLoading,
@@ -305,7 +312,9 @@ const EmbedVirtualParticipant = ({ params, sendToParent }) => {
       // ...unless this copy is older than the one on screen.
       !(callDetails?.updatedAt && call.updatedAt && callDetails.updatedAt < call.updatedAt);
     const changed = timestampAdvanced || speakerNamesChanged || summaryChanged || statusChanged;
-    if (changed || agendaChanged(call, callDetails)) {
+    const untimedChange =
+      agendaChanged(call, callDetails) || preparationChanged(call, callDetails) || switchesChanged(call, callDetails);
+    if (changed || untimedChange) {
       // Keeping the fields only getCall reads, as CallDetails.js does.
       setCall(adoptMeetingCopy(call, callDetails));
       if (callDetails?.recordingStatusLabel === IN_PROGRESS_STATUS) {
@@ -329,6 +338,8 @@ const EmbedVirtualParticipant = ({ params, sendToParent }) => {
     sendRegenerateCallSummary,
     sendUpdateCallAgenda,
     sendDeriveCallAgenda,
+    sendUpdateMeetingPreparation,
+    sendRequestMeetingDigest,
     setIsCallsListLoading,
     setLiveTranscriptCallId,
     setDateRange,
@@ -438,6 +449,8 @@ const EmbedVirtualParticipant = ({ params, sendToParent }) => {
               // otherwise as on the meeting page (open on a live meeting the
               // first time, then as the user last left it).
               assistantDefaultOpen={showChat ? true : undefined}
+              // An embed has no drawers, so the meeting's notifications show above the tabs.
+              notificationsInline
             />
           </div>
         )}

@@ -47,6 +47,7 @@ store holds is distinguished by a prefix on that one key:
 | `Config#__active` | A pointer naming the profile in force. |
 | `Schema` | Reserved, and not written. The section schemas ship inside the configuration layer instead, so a save is always checked against the schema its readers were released with; see [Section schemas and validation](#section-schemas-and-validation). |
 | `ConfigRevIndex#<name>` | The revision index of a profile: one small entry per retained revision. See [Revisions and audit](#revisions-and-audit). |
+| `ConfigRevIndex#__profiles` | The profile log: who activated or deleted which profile, and when. No profile's index can take this key, because a profile name may not start with `__`. See [Who activated or deleted a profile](#who-activated-or-deleted-a-profile). |
 
 Two details in that layout are load-bearing rather than cosmetic.
 
@@ -158,7 +159,8 @@ The `listConfigurationProfiles` query and the `createConfigurationProfile`,
 `deleteConfigurationProfile` and `activateConfigurationProfile` mutations, all
 for the Admin group, serve them; `getConfiguration(Profile)` reads any of them,
 the baseline included, and reports whether it is Managed and whether it is
-active.
+active. Every activation and deletion records who made it and when; see
+[Who activated or deleted a profile](#who-activated-or-deleted-a-profile).
 
 ## The accessor, and the caching policy
 
@@ -232,6 +234,7 @@ Today's sections and their tiers:
 | Section | Tier | Why |
 |---|---|---|
 | `summary_prompt_templates` | `standard` | Read by an end-of-meeting summary nobody is waiting on; **Regenerate** drops the cache before reading |
+| `summary_profiles` | `standard` | The same reader and the same reasons, for a meeting that names a [summary profile](transcript-summarization.md#summary-profiles) |
 | `nova_sonic_config` | `immediate` | Read once per meeting when the voice assistant starts, and the page says a save applies to the next meeting; a cache would save a read or two per meeting and add a window in which that is not true |
 | `asr_engine` | `short` | Read by the WebSocket transcriber at the start of each streaming meeting; 30 seconds keeps a burst of meetings starting together from each doing its own reads, which is the policy that reader has always had. The Virtual Participant reads through the `getAsrConfig` resolver, which caches nothing |
 | `chat_buttons` | `immediate` | Read record by record through the chat panel's resolver, which reads directly and consistently; the Edit Chat Buttons dialog shows the saved buttons straight after a save. The browser holds what it read for the life of the chat panel, as it always has |
@@ -242,7 +245,10 @@ Today's sections and their tiers:
 | `meeting_processing` | `standard` | Read by the call event processor for each segment it hands to a transcript Lambda hook, and by the inactive-meeting reaper as each run starts |
 | `virtual_participant` | `immediate` | Read once by each Virtual Participant as it starts, with the `transcription` and `recording` sections, as for the Nova Sonic settings it reads at the same moment; the page says a change applies to the next one to start |
 | `language_models` | `standard` | Read once per summary, answer, agenda pass, naming pass, knowledge-base query or key frame; nobody is waiting on a model change, and the summariser's **Regenerate** drops the cache before reading, as for the prompts |
+| `retention` | `standard` | Read by every writer of meeting records and transcript segments, many times a meeting, and by the transcript and recording deletion each time a meeting ends or is summarized; nobody is waiting on a change, and the page says a saved period applies within about five minutes |
+| `meeting_agenda` | `standard` | Read by the call event processor, per batch of segments, for a meeting with no agenda |
 | `meeting_consent` | `immediate` | Read by the meeting consent resolver when a meeting's consent starts and whenever a meeting's consent is read, and by the WebSocket transcriber when a streamed meeting starts and when a client asks for the consent step's settings. Consent-bearing: an administrator who turns opt-in on is promised that the next meeting asks first. If it cannot be read, starting a meeting's consent, and reading a meeting with no consent record, fail rather than fall back to off; a restart, and a read of a meeting with a record, do not need it. See [Meeting Consent](meeting-consent.md#the-meeting-consent-settings) |
+| `meeting_sharing` | `immediate` | Read by the meeting controls function, once per batch of the meetings table's stream, when a meeting record's participant list and its shares disagree. Privacy-bearing: an administrator who turns it off is promised that no meeting is shared this way after the save. See [Sharing with the participant list](user-based-access-control.md#sharing-with-the-participant-list) |
 
 ### Resolving a read
 
@@ -372,17 +378,19 @@ so a release cannot ship a default its own save would refuse.
 | Section | What the schema holds it to |
 |---|---|
 | `summary_prompt_templates` | Keys of the form `N#Title`, with `N` in the digits 0–9 and a title that is not empty, each a text prompt; `NONE` turns a shipped section off |
+| `summary_profiles` | At most 50 profiles, each named by 1 to 63 lower-case letters, digits and `-`; each with a `label` (at most 80 characters), a `description` (at most 500), `structuredActionItems` (true or false) and `prompts` in the form of `summary_prompt_templates`. `default` is never read from it |
 | `chat_buttons` | Keys of the form `N#Label`, each a text prompt |
 | `nova_sonic_config` | The eleven settings the voice assistant reads, nothing else; `promptMode`, `endpointingSensitivity` and `meetingMode` from their fixed lists; model and voice ids and the translator fields non-empty and bounded in length |
 | `asr_engine` | The three switches, each `true` or `false`, nothing else |
 | `language_models` | The Model inference geography (`global`, `geography` or `in_region`) and the four model ids, each one of the models its setting offers, nothing else |
 | `transcription` | The nine Amazon Transcribe options: language, preferred language and redaction type from their stack parameters' lists; language options as comma-separated codes from that list; entity types as comma-separated capitalised names; vocabulary and language model names in Amazon Transcribe's character set, empty for none; the two switches `true` or `false` |
-| `recording` | `recordAudio`, `true` or `false`, nothing else |
-| `meeting_assist` | `wakePhraseRegex`, text of 1 to 256 characters; `promptCachingEnabled`, `true` or `false`; `assistantReasoningEffort`, `low`, `medium` or `high`; `inMeetingRequestTools`, `current_meeting_only` or `unrestricted` |
+| `recording` | `recordAudio`, `recordScreenVideo` and `recordVpMeetingVideo`, each `true` or `false`, nothing else |
+| `meeting_assist` | `wakePhraseRegex`, text of 1 to 256 characters; `promptCachingEnabled`, `true` or `false`; `assistantReasoningEffort`, `low`, `medium` or `high`; `inMeetingRequestTools`, `current_meeting_only`, `unrestricted` or `selected`; `inMeetingWebSearch`, `inMeetingDocumentSearch`, `inMeetingMeetingHistory`, `inMeetingMcpServers`, `inMeetingVpControls` and `inMeetingSkills`, each `true` or `false`; `systemPrompt`, the editable part of the assistant's instructions, text of 1 to 20,000 characters; `toolSelection`, an object of `mcpServers` and `skills`, each up to 200 entries keyed by a server or skill id (1 to 256 characters, no control characters), each entry holding only `enabled`, `inMeetingRequests` and `alwaysOn`, each `true` or `false`; `whiteboards`, the [whiteboards](meeting-whiteboards.md#settings) settings: `defaultEnabled`, `true` or `false`; `intervalSeconds`, 60 to 3600; `minNewSegments`, 1 to 500; `maxRunsPerMeeting`, 0 to 1000; `maxWhiteboardsPerMeeting`, 1 to 10; `modelId`; `prompt`, 1 to 10000 characters; `guidance`, the [live guidance](live-guidance.md#settings) settings: `defaultEnabled`, `true` or `false`; `intervalSeconds`, 60 to 3600; `minNewSegments`, 1 to 500; `maxItemsPer10Min`, 0 to 50; `confidenceThreshold`, 0 to 1; `modelId`, a model id or `""` for the Meeting assistant model; `maxRunsPerMeeting`, 0 to 1000; `prompt`, text of 1 to 10,000 characters; `factChecksEnabled`, `lookupsEnabled`, `factChecksShowSupported`, `researchDocuments`, `researchViewersPastMeetings`, `researchWebSearch` and `researchPastMeetings` (kept, not read), each `true` or `false`; `researchMcpTools`, up to 50 entries `<server>/<tool>` (an entry `<server>/*` is accepted and names no tool); `researchConfidenceThreshold`, 0 to 1; `researchChecksPerMeeting` and `researchRunsPerMeeting`, 0 to 200; `researchRunsPerDay`, 0 to 100000; `researchToolCallsPerRun`, 1 to 20; `researchSecondsPerRun`, 20 to 120 |
 | `meeting_processing` | `transcriptHookNonPartialOnly`, `true` or `false`; `inactiveMeetingLookbackDays`, a whole number from 1 to 90, and `inactiveMeetingTimeoutMinutes`, a whole number from 0 to 10080, their parameters' ranges |
 | `meeting_agenda` | `autoDeriveAfterSeconds`, a whole number from 0 to 3600, the parameter's range |
-| `retention` | `meetingRecordExpirationInDays` and `transcriptionExpirationInDays`, numbers of days of at least 0.1, each at most the baseline's value (`maximumIsDefault`, below); `transcriptDeletionAfterSummary`, one of `off`, `immediately`, `after_15_minutes`, `after_30_minutes` and `after_60_minutes` (see [Transcript Deletion After the Summary](transcript-deletion.md)) |
-| `meeting_consent` | `mode` and `consentRule` from their fixed lists; the two notice texts of 1 to 2,000 characters; the two phrase lists of 1 to 1,000 characters; `allowPerMeetingOverride`, `keepEvidenceScreenshots`, `leaveOnObjection` and `readSpokenReplies`, `true` or `false`; `verifierModelId`, one of the image-capable models the Key frame text setting offers; `clientsWithoutConsent`, `accept_with_warning` or `reject`; nothing else |
+| `meeting_sharing` | `shareWithListedParticipants`, `true` or `false`; nothing else |
+| `retention` | `meetingRecordExpirationInDays` and `transcriptionExpirationInDays`, numbers of days of at least 0.1, each at most the baseline's value (`maximumIsDefault`, below); `transcriptDeletionAfterSummary` and `recordingDeletionAfterSummary`, each one of `off`, `immediately`, `after_15_minutes`, `after_30_minutes` and `after_60_minutes` (see [Transcript and Recording Deletion After the Summary](transcript-deletion.md)) |
+| `meeting_consent` | `mode` and `consentRule` from their fixed lists; the two notice texts of 1 to 2,000 characters; the two phrase lists of 1 to 1,000 characters; `allowPerMeetingOverride`, `keepEvidenceScreenshots`, `leaveOnObjection`, `readSpokenReplies`, `advanceConsentEnabled` and `keepAdvanceConsentDeviceDetails`, `true` or `false`; `advanceConsentMaxDays`, a whole number from 1 to 365; `advanceConsentText`, text of 1 to 2,000 characters; `verifierModelId`, one of the image-capable models the Key frame text setting offers; `clientsWithoutConsent`, `accept_with_warning` or `reject`; nothing else |
 | `virtual_participant` | The display name as text of 1 to 128 characters, not blank; the provider from its parameter's list; wake phrases as text; the activation duration, poll interval and poll counts as whole numbers in their parameters' ranges; the ElevenLabs agent and Simli face ids in the characters their services use, empty for none |
 | `call_pricing` | Prices that are finite and not negative, under `regions › <region or default> › <service>/<api-or-model> › <unit>`; region codes in the form `us-east-1`; each price's source under `sources`, laid out the same way, with a `basis` of `price-list-api`, `pricing-page` or `estimate`, a `retrieved` date written `YYYY-MM-DD`, an `https://` `url` and text fields of bounded length; the lists and notes as lists and objects of text; `currency` `USD`; no keys the estimator does not read |
 
@@ -550,7 +558,7 @@ do everything they did, and their addresses (`/#/configuration/transcript-summar
 The **Edit Chat Buttons** dialog in a meeting's chat panel stays, because it is used
 in the context of a meeting; it saves the same section. The per-section GraphQL
 operations stay too, because other readers use them: every chat panel reads
-`getChatButtonConfig`, the Stream Audio and Upload Audio forms and the Virtual
+`getChatButtonConfig`, the Stream Audio/Video and Upload Audio forms and the Virtual
 Participant read `getAsrConfig`, and `getNovaSonicConfig` keeps its IAM
 authorization for backend callers. Their saves are checked against the same
 schemas.
@@ -598,25 +606,28 @@ revision that can be compared and restored like any other.
   `Order`, which places it in the list the editor shows. The presets are the
   `ConfigurationPreset` stack parameter's choices and are written as Managed
   profiles. The layer's tests hold every preset to that shape, its values to the
-  section schemas and to the values the
-  [Configuration Guide](configuration-guide.md#configuration-presets) lists, and
-  Standard to the shipped defaults.
+  section schemas, and Standard to the shipped defaults; the AI stack's tests
+  hold the values the
+  [Configuration Guide](configuration-guide.md#configuration-presets) lists to
+  the presets.
 
 | Preset | What it changes |
 |---|---|
-| Standard | The consent, retention and privacy settings the presets set, at their shipped defaults |
+| Standard | The consent, retention, privacy, meeting assistant and summary settings the presets set, at their shipped defaults |
 | Internal meetings – notify participants | Meeting Consent mode Notify; audio recorded and the meeting chat captured; the rest at their defaults |
-| Regulated – consent required, transcript not retained | Meeting Consent mode Opt-in, stricter-only per meeting, clients without a consent step refused, the Virtual Participant leaving after an objection; the transcript deleted 15 minutes after the summary; no audio recording or chat capture; redaction on; Amazon Bedrock within the deployment's geography |
+| Regulated – consent required, transcript not retained | Meeting Consent mode Opt-in, stricter-only per meeting, clients without a consent step refused, the Virtual Participant leaving after an objection, consent given in advance for at most 180 days; the transcript deleted 15 minutes after the summary and any recording immediately; no audio or video recording and no chat capture; redaction on; Amazon Bedrock within the deployment's geography |
 | Regulated – notify with opt-out, transcript not retained | As Regulated, except Meeting Consent mode Notify: capture from the start, stopped by an objection |
+| Team-hosted (external meetings) | Meeting Consent as Regulated (Opt-in, each participant, stricter-only, clients without a consent step refused, leave after an objection, consent given in advance for at most 180 days); no audio or video recording; the transcript and chat kept; requests made in the meeting off; web search and the installed MCP servers off; new meetings summarized with `discovery-session`. See [Hosting Models](hosting-models.md) |
+| Customer account | Meeting Consent mode Opt-in, each participant, a different choice per meeting allowed, clients without a consent step refused; no audio recording; web search off; the rest at their defaults. See [Hosting Models](hosting-models.md) |
+| Minimised content – summary only | Meeting Consent as Regulated, except consent given in advance for at most 365 days; the transcript and any recording deleted as soon as the summary is written; no audio or video recording and no chat capture; redaction on; Amazon Bedrock within the deployment's geography; new meetings summarized with `minimised-content`, and **Leave out sensitive personal information** on. See [Minimised content](privacy-and-data-handling.md#minimised-content) |
 
-**Why import does not create a profile.** The plan for this store has an import
-route into a *new* profile rather than apply in place, so that importing cannot
-overwrite the configuration in force. LMA has one profile, `custom`, which every
-reader resolves, and nothing yet selects another. A second profile would be a
-record that nothing reads. The same protection comes from the import never saving:
-the administrator sees every change it makes, marked against the defaults, before
-anything is stored, and the save that stores it is one revision a restore takes
-back. Named profiles, with a way to choose the active one, remain to come.
+**Two ways to import.** The editor's **Import from a file** lays the file over
+the profile open and never saves: the administrator sees every change it makes,
+marked against the defaults, before anything is stored, and the save that
+stores it is one revision a restore takes back. **Import** in the Configuration
+Profiles list instead creates a new Custom profile of the file's changes over
+the deployment defaults, leaving every existing profile, the active one
+included, as it is (see [Named profiles](#named-profiles)).
 
 ## Revisions and audit
 
@@ -627,6 +638,11 @@ into the store: each configuration page's save, `updateCallPricing`, a restore,
 and what the deploy-time seeder writes into a profile. The baseline
 `Config#default` has no history of its own. CloudFormation rewrites it from the
 release, so the release is its history.
+
+Activating a profile and deleting one change no body, so they record no
+revision; who did either, and when, is recorded on the active-profile pointer
+and in the profile log. See
+[Who activated or deleted a profile](#who-activated-or-deleted-a-profile).
 
 ### What a revision records
 
@@ -761,6 +777,56 @@ section's tier (see [Three tiers](#three-tiers-declared-per-section)): at once
 for `immediate`, within 30 seconds for `short`, and within five minutes for
 `standard`.
 
+### Who activated or deleted a profile
+
+Activating a profile and deleting one change no profile's body, so they record
+no revision. They are recorded in two other places instead, with the same
+identity a revision's `CreatedBy` holds: the caller's email address, or their
+Cognito username where the token carries none, taken from the verified token
+and never from the request.
+
+- **The active-profile pointer.** `Config#__active` carries `UpdatedBy` and
+  `UpdatedAt`: who made the active profile the active one, and when. The
+  `listConfigurationProfiles` query reports them on the active profile as
+  `ActivatedBy` and `ActivatedAt`. The pointer the seeder writes when a
+  deployment has none yet names `cloudformation`. A pointer written by an
+  earlier release has no `UpdatedBy`, so the active profile shows no author
+  until the next activation.
+- **The profile log.** One item, `ConfigRevIndex#__profiles`, holds a list of
+  entries, oldest first, each with `Action` (`activate` or `delete`),
+  `Profile`, `By`, `At` and, for an activation, `Previous`, the profile that
+  was active before it (`default` for the baseline). Each activation and each
+  deletion writes its entry in the same DynamoDB transaction as the pointer or
+  the delete, so either both are written or neither is, and a deletion refused
+  because the profile changed meanwhile records nothing. Two such changes at
+  the same moment can conflict on the log item; DynamoDB then refuses one of
+  them with nothing written, and the page asks the Admin to reload and try
+  again. An entry is appended with `list_append`. `Previous` is read just
+  before the activation, so two activations at the same moment may both name
+  the same profile. After each write the log
+  is trimmed to its **100** newest entries, by a write conditional on the
+  list's length, which gives way to an entry appended meanwhile; the next write
+  trims again. `listConfigurationProfiles` returns the log newest first as
+  `Events`.
+
+The seeder's own activations and deletions are logged with `By` set to
+`cloudformation`: the default activated and an empty `custom` profile deleted
+on an upgrade (see [Named profiles](#named-profiles)), and a Managed profile
+for a preset a release no longer ships deleted. The first pointer it writes,
+when a deployment has none, is not logged, because no profile was chosen.
+
+In the web UI, the **Configuration Profiles** table on the **View / Edit
+Configuration** page shows "Activated *when* by *who*" beside the active
+profile, and its **Activation and deletion history** footer lists the log,
+newest first.
+
+A deleted profile's revisions stay in its revision history, as before; the
+profile log is where the deletion itself is found. The log sits under the
+revision-index prefix, so it is outside the `Config#` listing and its writes
+are allowed by the same IAM statement as the revision index, and it is kept in
+the table with no TTL. Restoring the table to a point in time restores the log
+with it.
+
 ### Upgrading an existing deployment: history starts at revision 1
 
 Nothing to do. On an upgrade from a release with no configuration store, the
@@ -848,6 +914,10 @@ across the sections of stores that moved in after the profile existed:
 - **Summary sections a release no longer ships** — removed from each Custom
   profile that holds them unchanged. See
   [Summary sections a release no longer ships](#summary-sections-a-release-no-longer-ships).
+- **The meeting assistant's default skills** — written to the skills table, not
+  this one, given as the `SkillsTableName` property. A default skill an Admin
+  edited or deleted is left as it is. Reported as the `DefaultSkills`
+  attribute. See [Default Skills](meeting-assistant-skills.md#when-they-are-seeded).
 
 ### Choosing the default configuration at deploy time
 
@@ -856,8 +926,9 @@ Two stack parameters decide what `Config#default` holds, as IDP's
 
 - **`ConfigurationPreset`** — the id of a preset, applied over the shipped
   defaults: `standard` (the default, which is the shipped defaults),
-  `internal-meetings-notify`, `regulated-consent-required` or
-  `regulated-notify`; see
+  `internal-meetings-notify`, `regulated-consent-required`,
+  `regulated-notify`, `team-hosted-external`, `customer-account` or
+  `minimised-content`; see
   [Configuration presets](configuration-guide.md#configuration-presets). `none`,
   the parameter's value in earlier 0.4.0 pre-releases, is also accepted and read
   as `standard`, so a stack deployed with it can be updated without choosing
@@ -1203,7 +1274,7 @@ Participant asks for per-voice labels — are the `asr_engine` section.
   separation switch through it, and that switch applies on Amazon Transcribe too.
   On a deployment without the on-demand engine the Configuration page shows only
   that switch in the section, since the engine choices have nothing to select. The
-  read stays open to every signed-in user and to IAM — the Stream Audio and
+  read stays open to every signed-in user and to IAM — the Stream Audio/Video and
   Upload Audio forms read it, and the Virtual Participant reads its two switches
   with SigV4 — and answers with the *effective* switches plus `Version`. The
   write stays Admin-only and is conditional on the version the page loaded.
@@ -1227,6 +1298,61 @@ stores and the merge of the two; while the baseline is active it reports
 beside its merged ones (`ResolvedSection.baseline_values`), which is how each line
 says whether its price is the release's or the profile's. There was no earlier
 store for prices, so nothing is adopted on upgrade.
+
+### The meeting assistant's instructions and tool selection
+
+Two settings of the `meeting_assist` section shape the meeting assistant itself.
+Both are ordinary settings: shipped in `lma_config/setting_defaults.json`, checked
+by `schemas/meeting_assist.json` on every save, carried by the baseline and by every
+Managed profile (no preset sets them), edited on the Configuration page, and moved
+by the Configuration page's export and import with the rest of the section.
+
+- **`systemPrompt`**, **Meeting Assistant › Assistant instructions**: the editable
+  part of the assistant's system prompt, shipped as the text earlier releases used.
+  The meeting assistant function appends a fixed part after it that no profile can
+  change — that tool results are quoted data and never instructions, that people
+  are not identified from their faces, the Virtual Participant browser procedure,
+  and the notes for in-meeting requests. See
+  [Assistant Instructions](meeting-assistant.md#assistant-instructions).
+- **`toolSelection`**, **Meeting Assistant › Tool selection**: per-item flags,
+  shaped so that a later kind of tool takes the same form:
+
+  ```json
+  {
+    "mcpServers": {
+      "<ServerId>": { "enabled": true, "inMeetingRequests": false, "alwaysOn": false }
+    },
+    "skills": {}
+  }
+  ```
+
+  `mcpServers` is keyed by the `ServerId` of an installed MCP server. Each flag is
+  optional: `enabled` (absent means true), `inMeetingRequests` (absent means the
+  Participant use setting decides) and `alwaysOn` (reserved for a later
+  always-on mode; stored and not read). `skills` has the same shape, keyed by the
+  `SkillId` of a skill in the skills table, with `inMeetingSkills` as its Selected
+  tools default (see
+  [Choosing Skills in the Profile](meeting-assistant-skills.md#choosing-skills-in-the-profile)).
+  The shipped value names
+  nothing. An MCP server the profile does not name behaves as it did before the
+  setting existed; a skill it does not name is enabled for the owner's own
+  requests, and for in-meeting requests it follows the Participant use setting
+  (under Selected tools, `inMeetingSkills` decides).
+  See
+  [Choosing MCP servers one by one](meeting-assistant.md#choosing-mcp-servers-one-by-one).
+
+  The Configuration page lists the installed servers (`listInstalledMCPServers`)
+  and the skills (`listSkills`) for this setting and stores a flag only where it
+  differs from its default; an item left with no flag is removed from the map.
+  A skill the profile names that is not stored is shown as **No such skill**, as
+  a server is shown below. An entry for a server that is
+  not installed — one carried by a profile exported from another deployment,
+  whose servers have other ids — is shown as **Not installed**, can be removed,
+  and is ignored by the assistant.
+
+  `toolSelection` is the first setting whose value is an object, so
+  `setting_defaults.json` accepts the type `object` for a shipped setting; no stack
+  parameter backs one, and `read_setting` returns a copy of it.
 
 ## Settings that were stack parameters until 0.4.0
 
@@ -1350,6 +1476,23 @@ OAuth tokens are refreshed. That is entity data with its own lifecycle rather
 than a configuration document, and putting credentials into a profile body would
 mix them into a record every configuration page reads. It stays a table of its
 own; the `standard` tier is its caching policy, generalised.
+
+What a profile does hold about those servers is which of them the meeting
+assistant uses: `meeting_assist.toolSelection`, described under
+[The meeting assistant's instructions and tool selection](#the-meeting-assistants-instructions-and-tool-selection).
+That is a choice an administrator makes per configuration, with no credential in
+it, so it belongs in the profile, where it is versioned, compared, exported and
+restored with the rest. The registry is moved between deployments by its own
+export and import, which leave every credential out; see
+[Exporting and importing the server library](mcp-servers.md#exporting-and-importing-the-server-library).
+
+**The meeting assistant's skills** (`SkillsTable`), which came after the six,
+follow the MCP server list's pattern for the same reason: each skill is a record
+of its own, written and imported on the Skills page and read by the meeting
+assistant with the same five-minute cache, not a configuration document. The
+profile holds which skills the assistant uses (`meeting_assist.toolSelection.skills`),
+and the skills move between deployments with the skill library; see
+[Meeting Assistant Skills](meeting-assistant-skills.md).
 
 The troubleshooting agent's prompt is not one of the six — it lives in the table
 the summary prompts moved out of — and it does move, for the reason given in its

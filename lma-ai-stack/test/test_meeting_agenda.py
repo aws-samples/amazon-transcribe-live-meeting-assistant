@@ -19,10 +19,9 @@ import json
 from pathlib import Path
 
 import pytest
-import yaml
+from ai_stack_templates import flattened
 
 AI_STACK = Path(__file__).resolve().parents[1]
-TEMPLATE = AI_STACK / "deployment" / "lma-ai-stack.yaml"
 APPSYNC = AI_STACK / "source" / "appsync"
 SCHEMA = APPSYNC / "schema.graphql"
 AGENDA_VTL = APPSYNC / "updateCallAgenda.request.vtl"
@@ -41,25 +40,10 @@ CALL_FIELDS = (
 AGENDA_FIELDS = ("Agenda", "AgendaSource", "AgendaUpdatedBy", "AgendaUpdatedAt")
 
 
-class _CfnLoader(yaml.SafeLoader):
-    """YAML loader that tolerates CloudFormation short-form intrinsics."""
-
-
-def _intrinsic(loader: yaml.Loader, tag_suffix: str, node: yaml.Node):  # noqa: ANN202
-    name = f"Fn::{tag_suffix}" if tag_suffix != "Ref" else "Ref"
-    if isinstance(node, yaml.ScalarNode):
-        return {name: loader.construct_scalar(node)}
-    if isinstance(node, yaml.SequenceNode):
-        return {name: loader.construct_sequence(node, deep=True)}
-    return {name: loader.construct_mapping(node, deep=True)}
-
-
-_CfnLoader.add_multi_constructor("!", _intrinsic)
-
-
 @pytest.fixture(scope="module")
 def resources() -> dict:
-    return yaml.load(TEMPLATE.read_text(encoding="utf-8"), Loader=_CfnLoader)["Resources"]
+    """The AI stack's resources, its nested templates' included; see ai_stack_templates."""
+    return flattened()["Resources"]
 
 
 @pytest.fixture(scope="module")
@@ -92,8 +76,9 @@ def test_the_agenda_mutation_is_reachable_by_signed_in_users_and_backend_roles(
     line = next(line for line in schema_sdl.splitlines() if "updateCallAgenda(" in line)
     assert "@aws_cognito_user_pools" in line
     assert "@aws_iam" in line
-    # No group argument: access is per meeting, decided in the template.
-    assert "cognito_groups" not in line
+    # Every Admin and User (role-matrix.json); access is then per meeting,
+    # decided in the template.
+    assert 'cognito_groups: ["Admin", "User"]' in line
 
 
 def test_an_agenda_write_is_published_to_the_meeting_subscription(schema_sdl: str) -> None:
@@ -222,7 +207,7 @@ def test_the_vp_row_declares_its_agenda(schema_sdl: str) -> None:
 
 def _create_vp_template(resources: dict) -> str:
     # An !Sub, for the record's expiry (MeetingRecordExpirationInDays).
-    request = resources["CreateVirtualParticipantResolver"]["Properties"]["RequestMappingTemplate"]
+    request = resources["CreateVirtualParticipantAppSyncFunction"]["Properties"]["RequestMappingTemplate"]
     return request["Fn::Sub"] if isinstance(request, dict) else request
 
 
@@ -242,14 +227,19 @@ def test_the_vp_reads_its_agenda_from_its_row_and_sends_it_in_start() -> None:
     status_manager = (VP_SRC / "status-manager.ts").read_text(encoding="utf-8")
     stream = (VP_SRC / "kinesis-stream.ts").read_text(encoding="utf-8")
     index = (VP_SRC / "index.ts").read_text(encoding="utf-8")
-    getter = status_manager[status_manager.index("async getAgenda()") :]
-    getter = getter[: getter.index("\n  }\n")]
-    assert "agenda\n            agendaSource" in getter
+    # One read of the row at startup, shared with the CallId and session.
+    fields = status_manager[status_manager.index("STARTUP_FIELDS = `") :]
+    fields = fields[: fields.index("`;")]
+    assert "agenda\n            agendaSource" in fields
+    session = status_manager[status_manager.index("async getCallSession()") :]
+    session = session[: session.index("\n  }\n")]
+    assert "STARTUP_FIELDS" in session and "this.meetingInputs = this.meetingInputsFrom(" in session
     start = stream[stream.index("async sendStartMeeting()") :]
     start = start[: start.index("await this.sendRecord(record);")]
     assert "...agendaStartFields(this.agenda, details.lmaUser)," in start
     # Read before the meeting starts, where the CallId is linked.
-    assert "setAgenda(await statusManager.getAgenda());" in index
+    assert "const meetingInputs = await statusManager.getMeetingInputs();" in index
+    assert "agendaStream.setAgenda(meetingInputs.agenda);" in index
 
 
 def test_the_scheduling_form_sends_the_agenda() -> None:
@@ -298,7 +288,20 @@ def test_both_mcp_endpoints_offer_the_agenda_argument(resources: dict, tool: str
     assert api_key["properties"]["agenda"]["type"] == "string"
     assert "agenda" not in gateway.get("Required", [])
     assert "agenda" not in api_key.get("required", [])
-    assert set(gateway["Properties"]) == set(api_key["properties"])
+    # The meeting preparation arguments are the API key endpoint's alone
+    # (test_mcp_tool_schemas.py GATEWAY_WITHOUT).
+    preparation = {
+        "labels",
+        "audience",
+        "context",
+        "checklist",
+        "shareWith",
+        "summaryProfile",
+        "guidance",
+        "participants",
+        "playbook",
+    }
+    assert set(gateway["Properties"]) == set(api_key["properties"]) - preparation
 
 
 @pytest.mark.parametrize("tool", ["start_meeting_now", "schedule_meeting"])

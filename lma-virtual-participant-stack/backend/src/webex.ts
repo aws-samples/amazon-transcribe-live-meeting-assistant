@@ -1,5 +1,6 @@
 import { spawn } from 'child_process';
 import { Page, Frame } from 'playwright-core';
+import { LEAVE_PLANS, leaveByClicking } from './meeting-leave.js';
 import { details, matchesEndCommand, matchesChatCommand, exitMessagesFor, ExitInfo, MeetingInitOptions } from './details.js';
 import { recordTranscriptionPause } from './transcription-pause.js';
 import { transcriptionService } from './scribe.js';
@@ -15,6 +16,7 @@ import { attachMeetingConsent, meetingConsent } from './consent-runtime.js';
 import { toolbarPanels } from './consent-evidence.js';
 import { parseChatQuestion, startChatAnswer } from './chat-ask.js';
 import { meetingChat } from './meeting-chat-runtime.js';
+import type { ChatAudience } from './meeting-chat.js';
 import { chatAddressing } from './chat-addressing.js';
 import { simliAvatar } from './simli-avatar.js';
 import { findElementWithFallback } from './ai-dom-resolver.js';
@@ -22,6 +24,16 @@ import { gotoMeetingPage, MEETING_HOST_PATTERNS } from './meeting-navigation.js'
 import { startDialogWatchdog } from './dialog-watchdog.js';
 import { clickWithDomFallback, humanClick, POSITIONAL_CLICK_TIMEOUT_MS } from './prejoin-actions.js';
 import { createLogger } from './logger.js';
+import {
+    decideWebexEnd,
+    WEBEX_END_PHRASES,
+    WEBEX_END_POLL_MS,
+    WEBEX_IN_MEETING_CONTROLS,
+    WEBEX_PARTICIPANT_TEXT_SELECTORS,
+    webexEndReason,
+    type WebexEndState,
+} from './end-signals.js';
+import { participantsActiveWithin } from './meeting-liveness.js';
 
 const log = createLogger('webex');
 
@@ -166,6 +178,19 @@ export const WEBEX_CHAT_SELECTORS: WebexChatSelectors = {
     rows: '.activity-item, div[class^="style-chat-msg-container"]',
 };
 
+/**
+ * Who a Webex chat message went to, for the chat commands: private when the
+ * row marks it so ("Privately", "Private message", "direct message"), and
+ * everyone otherwise. Webex shows a private message only by such a mark (the
+ * marks are not yet confirmed in a live meeting), so a row without one is read
+ * as sent to everyone; leaving every unmarked row unread would leave Webex with
+ * no chat commands. The meeting chat capture, which leaves Webex out, still
+ * reports an unmarked row as `recipient=unknown`.
+ */
+export function webexChatAudience(privateMark: boolean | undefined): ChatAudience {
+    return privateMark ? 'direct' : 'everyone';
+}
+
 export default class Webex {
     private readonly iframe = '#unified-webclient-iframe';
     private endRequested: Promise<ExitInfo>;
@@ -266,6 +291,14 @@ export default class Webex {
             log.warn('sendMessages failed (non-fatal — VP remains in meeting):', e);
             return false;
         }
+    }
+
+    /**
+     * Leave the meeting with the platform's own Leave control, so the meeting
+     * stops listing the VP before the browser closes (meeting-leave.ts).
+     */
+    public async leaveMeeting(page: Page): Promise<boolean> {
+        return leaveByClicking(page, LEAVE_PLANS.WEBEX);
     }
 
     public async initialize(page: Page, opts: MeetingInitOptions = {}): Promise<ExitInfo> {
@@ -889,8 +922,9 @@ export default class Webex {
             }
             // Which LMA VP the message is for, when there are several
             // (chat-addressing.ts). One for another VP, or the bare "LMA" with
-            // several here, is observed for the diagnostics only.
-            const route = chatAddressing.route(message, sender);
+            // several here, is observed for the diagnostics only. One the row
+            // marks as private is not acted on at all (webexChatAudience).
+            const route = chatAddressing.route(message, sender, webexChatAudience(privateMark));
             if (!route.act) {
                 meetingChat.observe({
                     platform: 'webex',
@@ -982,6 +1016,8 @@ export default class Webex {
                     sender,
                     id: messageId,
                     links,
+                    // Not webexChatAudience: an unmarked row is reported as
+                    // recipient=unknown here, on purpose (see that function).
                     audience: privateMark ? 'direct' : undefined,
                 });
             }
@@ -1195,49 +1231,78 @@ export default class Webex {
         log.info('Waiting for meeting end.');
         let exitInfo: ExitInfo = { reason: 'unknown' };
         try {
-            // Detect Webex's own meeting-end UI by watching the iframe text.
-            // The detected substring distinguishes "meeting ended" (host) from
-            // "you have left the meeting" / "disconnected" (page-closed-ish).
-            const meetingEndDetected = new Promise<ExitInfo>(async (resolve) => {
-                await page.exposeFunction('meetingEndDetected', (matched: string) => {
-                    const text = matched.toLowerCase();
-                    const reason: ExitInfo['reason'] =
-                        text.includes('disconnected') || text.includes('left the meeting')
-                            ? 'page-closed'
-                            : 'host-ended';
-                    resolve({ reason, trigger: `webex-text:${matched}` });
-                });
-                await frame.evaluate(() => {
-                    const PHRASES = [
-                        'meeting has ended',
-                        'this meeting has ended',
-                        'meeting ended',
-                        'you have left the meeting',
-                        'meeting disconnected',
-                    ];
-                    const matchPhrase = (text: string) => PHRASES.find((p) => text.includes(p)) || null;
-                    const observer = new MutationObserver(() => {
-                        const bodyText = document.body?.textContent?.toLowerCase() || '';
-                        const hit = matchPhrase(bodyText);
-                        if (hit) {
-                            (window as any).meetingEndDetected(hit);
-                            observer.disconnect();
-                        }
-                    });
-                    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-                    const initial = matchPhrase((document.body?.textContent || '').toLowerCase());
-                    if (initial) {
-                        (window as any).meetingEndDetected(initial);
-                        observer.disconnect();
+            // Detect Webex's own meeting-end UI from the iframe text. The
+            // detected phrase distinguishes "meeting ended" (host) from "you
+            // have left the meeting" / "disconnected" (page-closed-ish).
+            //
+            // Text in chat messages, captions and transcripts is not read, and
+            // the phrase ends the meeting only once the in-meeting controls are
+            // gone, so a participant writing or saying "meeting ended" does not
+            // end it (#1148). decideWebexEnd (end-signals.ts) also ends it when
+            // the phrase stays with a control still visible and no participant
+            // has been active within the liveness window.
+            const endState: WebexEndState = { phraseSince: null };
+            let endPoll: ReturnType<typeof setInterval> | null = null;
+            const meetingEndDetected = new Promise<ExitInfo>((resolve) => {
+                let reading = false;
+                endPoll = setInterval(async () => {
+                    if (reading) return;
+                    if (page.isClosed()) {
+                        if (endPoll) clearInterval(endPoll);
+                        return;
                     }
-                });
+                    reading = true;
+                    try {
+                        const result = await frame
+                            .evaluate(
+                                ({ phrases, participantText, controls }: { phrases: string[]; participantText: string[]; controls: string[] }) => {
+                                    const excluded = participantText.join(', ');
+                                    let text = '';
+                                    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+                                    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                                        const parent = node.parentElement;
+                                        if (parent && parent.closest(excluded)) continue;
+                                        text += ` ${node.textContent || ''}`;
+                                    }
+                                    const lower = text.toLowerCase();
+                                    const phrase = phrases.find((p) => lower.includes(p)) || null;
+                                    const controlsVisible = controls.some((sel) =>
+                                        Array.from(document.querySelectorAll(sel)).some((el) => {
+                                            const r = (el as HTMLElement).getBoundingClientRect();
+                                            return r.width > 0 && r.height > 0;
+                                        }),
+                                    );
+                                    return { phrase, controlsVisible };
+                                },
+                                {
+                                    phrases: [...WEBEX_END_PHRASES],
+                                    participantText: [...WEBEX_PARTICIPANT_TEXT_SELECTORS],
+                                    controls: [...WEBEX_IN_MEETING_CONTROLS],
+                                },
+                            )
+                            .catch(() => null);
+                        if (!result) return;
+                        const matched = decideWebexEnd(result, endState, participantsActiveWithin());
+                        if (matched) {
+                            if (endPoll) clearInterval(endPoll);
+                            log.info(`[webex-end] end text "${matched}" (in-meeting controls visible: ${result.controlsVisible}); the meeting has ended.`);
+                            resolve({ reason: webexEndReason(matched), trigger: `webex-text:${matched}` });
+                        }
+                    } finally {
+                        reading = false;
+                    }
+                }, WEBEX_END_POLL_MS);
             });
 
             const meetingTimeout = new Promise<ExitInfo>((resolve) =>
                 setTimeout(() => resolve({ reason: 'meeting-timeout', trigger: 'meetingTimeout' }), details.meetingTimeout),
             );
 
-            exitInfo = await Promise.race([this.endRequested, meetingEndDetected, meetingTimeout]);
+            try {
+                exitInfo = await Promise.race([this.endRequested, meetingEndDetected, meetingTimeout]);
+            } finally {
+                if (endPoll) clearInterval(endPoll);
+            }
         } catch (error) {
             log.error('Meeting ended with error:', error);
             exitInfo = { reason: 'unknown', trigger: `error:${error instanceof Error ? error.message : String(error)}` };

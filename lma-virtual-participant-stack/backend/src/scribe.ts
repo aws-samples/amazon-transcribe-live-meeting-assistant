@@ -1,6 +1,7 @@
 // First, so the Configuration page's values are in the environment before this
 // module reads it at import: see stack-settings.ts.
 import './stack-settings.js';
+import { noteParticipantActivity } from './meeting-liveness.js';
 import {
     TranscribeStreamingClient,
     StartStreamTranscriptionCommand,
@@ -11,6 +12,9 @@ import { createWriteStream } from 'fs';
 import { details } from './details.js';
 import {
     sendAddTranscriptSegment,
+    meetingSegmentId,
+    prepareTranscriptSegments,
+    sendPreparedTranscriptSegments,
     sendAsrTranscriptSegment,
     sendStartMeeting,
     sendEndMeeting,
@@ -33,7 +37,7 @@ import { PartialNameHold } from './partial-name-hold.js';
 import { SpeakerFusion } from './speaker-fusion.js';
 import { recordedAudio } from './recorded-audio.js';
 import { noteParticipantSeen } from './consent-roster.js';
-import { noteSpokenUtterance } from './spoken-replies.js';
+import { noteSpokenUtterance, singleSpeakerLine, type UtteranceLine } from './spoken-replies.js';
 import type { HeardResult, ListenerEngines, ListeningSession } from './consent-listener.js';
 import { agentSpeakingDetector } from './agent-speaking-detector.js';
 import { configuredWakePhrases, foldWakeSpellings, isStopTalkingRequest } from './stop-request.js';
@@ -523,6 +527,11 @@ export class TranscriptionService {
         // Transcribe rows are named from the same roster timeline as the
         // engine's, by each word's span on the meeting timeline.
         kinesisStreamManager.setRosterLookup((start, end) => this.rosterNameFor(start, end));
+        // A row of speech carries the platform's id for the participant it is
+        // named after, where the join gives one (platform-speakers.ts).
+        kinesisStreamManager.setPlatformIdLookup((start, end, speaker) =>
+            this.rosterTimeline.platformIdFor(start, end, speaker, rosterLagSeconds()),
+        );
         // And their voice labels' evidence from what the platform actually
         // showed, exactly as the engine's rows count it.
         kinesisStreamManager.setRosterCoverage((start, end) => this.rosterCoverageFor(start, end));
@@ -959,7 +968,7 @@ export class TranscriptionService {
                 // is one: it is this meeting's, and its listening session is closing.
                 const pending = this.pendingLease;
                 this.pendingLease = null;
-                const acquired = pending ?? (await acquireLease(callId)) ?? null;
+                const acquired = pending ?? (await acquireLease(callId, kinesisStreamManager.sessionNumber)) ?? null;
                 if (acquired && this.isTranscribing) {
                     this.microvmLease = acquired;
                 }
@@ -1109,8 +1118,16 @@ export class TranscriptionService {
             // the row is named after (without the voice id, which is no name).
             // An objection stops capture at once; this row, the objection's own
             // words said while capture was on, still closes the row its
-            // partials opened.
-            noteSpokenUtterance({ speaker: attribution.name, text: segment.text });
+            // partials opened. The row is the reply's own line of the
+            // transcript, named as it is stored, so a reply read from it is
+            // linked to the row's speaker.
+            noteSpokenUtterance({
+                speaker: attribution.name,
+                text: segment.text,
+                line: singleSpeakerLine([
+                    { segmentId: meetingSegmentId(segment.segmentId), channel: REMOTE_CHANNEL, speaker: speaker ?? '' },
+                ]),
+            });
         }
         this.trackSegmentSend(sendAsrTranscriptSegment({
             channel: REMOTE_CHANNEL,
@@ -1261,6 +1278,9 @@ export class TranscriptionService {
         
         if (transcript) {
             log.debug(`📝 Transcribed: "${transcript}" (IsPartial: ${isPartial})`);
+            // Speech on the participants' channel: the meeting is live
+            // (meeting-liveness.ts). The voice assistant's own channel is not.
+            if (!isPartial && result.ChannelId !== 'ch_1') noteParticipantActivity('participant speech');
         }
         
         // Detect wake phrase in partials to pre-warm the voice agent connection
@@ -1507,15 +1527,29 @@ export class TranscriptionService {
         return currentParticipantSpeaker;
     }
 
-    /** One final participant result of the live Amazon Transcribe stream, for the consent flow. */
-    private noteSpokenResult(result: any, sessionOffsetSeconds: number, fallbackSpeaker: string): void {
+    /**
+     * One final participant result of the live Amazon Transcribe stream, for
+     * the consent flow, with the lines it is written as. A result split
+     * between speakers is linked to none of them (singleSpeakerLine), and the
+     * consent flow links one only when its speaker is the reply's.
+     */
+    private noteSpokenResult(
+        result: any,
+        sessionOffsetSeconds: number,
+        fallbackSpeaker: string,
+        lines: readonly UtteranceLine[] = [],
+    ): void {
         const text = result.Alternatives?.[0]?.Transcript || '';
         if (!text.trim()) {
             return;
         }
         const start = sessionOffsetSeconds + (result.StartTime ?? 0);
         const end = sessionOffsetSeconds + (result.EndTime ?? result.StartTime ?? 0);
-        noteSpokenUtterance({ speaker: this.rosterNameFor(start, end) ?? fallbackSpeaker, text });
+        noteSpokenUtterance({
+            speaker: this.rosterNameFor(start, end) ?? fallbackSpeaker,
+            text,
+            line: singleSpeakerLine(lines),
+        });
     }
 
     // ─── Listening for spoken consent replies ────────────────────────────────
@@ -1573,7 +1607,7 @@ export class TranscriptionService {
             if (current || this.meetingOver) {
                 return { lease: current, acquiredHere: false };
             }
-            const acquired = (await acquireLease(callId)) ?? null;
+            const acquired = (await acquireLease(callId, kinesisStreamManager.sessionNumber)) ?? null;
             this.pendingLease = acquired;
             return { lease: acquired, acquiredHere: acquired !== null };
         });
@@ -1755,7 +1789,13 @@ export class TranscriptionService {
         }
     }
 
-    async speakerChange(speaker: string): Promise<void> {
+    /**
+     * The platform shows `speaker` as the active speaker. `platformId` is the
+     * platform's own id for them, from the same report, on the joins whose
+     * platform gives one (Teams through Azure Communication Services, the Zoom
+     * Meeting SDK); it is carried on the rows named after them.
+     */
+    async speakerChange(speaker: string, platformId?: string | null): Promise<void> {
         // Update global current speaker
         currentSpeaker = speaker;
         if (speaker && speaker !== 'none' && !isOwnIdentity(speaker, this.ownIdentities())) {
@@ -1764,9 +1804,13 @@ export class TranscriptionService {
 
         const timestamp = Date.now();
         details.speakers.push({ name: speaker, timestamp });
-        this.rosterTimeline.record(this.rosterClockSeconds(), speaker);
+        this.rosterTimeline.record(this.rosterClockSeconds(), speaker, platformId);
         // Who is present, for the meeting consent flow's participant list.
         noteParticipantSeen(speaker);
+        // Somebody other than the VP is speaking: the meeting is live (meeting-liveness.ts).
+        if (speaker && speaker !== 'none' && !isOwnIdentity(speaker, this.ownIdentities())) {
+            noteParticipantActivity('active speaker');
+        }
         
         const formattedTime = this.formatTimestamp(timestamp);
         log.info(`[${formattedTime}] Speaker changed to: ${speaker}`);
@@ -2106,18 +2150,25 @@ export class TranscriptionService {
                     // while the assistant speaks, and its rows are named after
                     // the latest participant rather than the VP.
                     const speaker = stereo ? currentParticipantSpeaker : currentSpeaker;
+                    // Built before the consent flow reads the result, so a
+                    // reply can be linked to the line it is written as. A
+                    // result that cannot be built is still read for a reply.
+                    let prepared: ReturnType<typeof prepareTranscriptSegments> | null = null;
+                    let prepareError: unknown = null;
+                    try {
+                        prepared = prepareTranscriptSegments(speaker, result, sessionOffsetSeconds);
+                    } catch (error) {
+                        prepareError = error;
+                    }
                     if (!result.IsPartial) {
                         // A spoken consent reply or objection. An objection
                         // stops capture at once; this result, its own words
                         // said while capture was on, still closes its row.
-                        this.noteSpokenResult(result, sessionOffsetSeconds, speaker);
+                        this.noteSpokenResult(result, sessionOffsetSeconds, speaker, prepared?.lines ?? []);
                     }
                     try {
-                        const segMaxEndTime = await sendAddTranscriptSegment(
-                            speaker,
-                            result,
-                            sessionOffsetSeconds,
-                        );
+                        if (!prepared) throw prepareError;
+                        const segMaxEndTime = await sendPreparedTranscriptSegments(prepared);
                         if (segMaxEndTime > observedMaxEndTime) {
                             observedMaxEndTime = segMaxEndTime;
                         }

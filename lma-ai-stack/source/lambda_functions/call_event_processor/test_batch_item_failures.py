@@ -299,5 +299,59 @@ def test_nothing_is_sent_when_no_records_were_discarded() -> None:
     assert sqs.messages == []
 
 
+# ---------------------------------------------------------------------------
+# The meetings a batch starts, as each record's mutation is told them
+# ---------------------------------------------------------------------------
+
+
+def _tracking_processor(calls_started: Any) -> Any:
+    """A processor past decoding, built without the layer's base class.
+
+    The base class here is a stub, so the state ``handle_event`` would leave is
+    set directly; what is under test is only what each record's mutation is
+    called with. Driven end to end in ``test_partial_batch_processing.py``.
+    """
+    processor = batch_item_failures.SequenceTrackingBatchProcessor.__new__(
+        batch_item_failures.SequenceTrackingBatchProcessor
+    )
+    received: List[Dict[str, Any]] = []
+
+    async def mutation(**kwargs: Any) -> Dict[str, bool]:
+        received.append(kwargs)
+        return {"ok": True}
+
+    processor._wrapped_api_mutation_fn = mutation  # noqa: SLF001
+    processor._calls_started_in_batch = calls_started  # noqa: SLF001
+    processor._decoded_records = []  # noqa: SLF001
+    processor._retryable_sequence_numbers = []  # noqa: SLF001
+    processor._has_unattributed_failure = False  # noqa: SLF001
+    processor.received = received
+    return processor
+
+
+def _run(coroutine: Any) -> Any:
+    import asyncio  # noqa: PLC0415 - only these tests run a coroutine
+
+    return asyncio.run(coroutine)
+
+
+def test_each_record_is_told_the_meetings_its_batch_starts() -> None:
+    processor = _tracking_processor(frozenset({"call-1"}))
+
+    _run(processor._tracked_api_mutation(message={"CallId": "call-2"}))  # noqa: SLF001
+
+    assert processor.received == [
+        {"message": {"CallId": "call-2"}, "calls_started_in_batch": frozenset({"call-1"})}
+    ]
+
+
+def test_without_a_started_calls_function_nothing_extra_is_passed() -> None:
+    processor = _tracking_processor(None)
+
+    _run(processor._tracked_api_mutation(message={"CallId": "call-2"}))  # noqa: SLF001
+
+    assert processor.received == [{"message": {"CallId": "call-2"}}]
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))

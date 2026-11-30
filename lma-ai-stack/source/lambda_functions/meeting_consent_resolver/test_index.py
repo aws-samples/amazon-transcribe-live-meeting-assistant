@@ -256,6 +256,45 @@ def test_starting_uses_the_deployment_default_and_renders_the_notice(dynamo, mon
     assert result["Owner"] == OWNER and result["SharedWith"] == [SHARED]
 
 
+def test_a_meeting_recording_video_has_the_video_sentence_in_its_notice(
+    dynamo, monkeypatch
+) -> None:
+    settings(monkeypatch, mode="notify", videoNoticeText="Video is recorded too.")
+    record = call(
+        "startMeetingConsent", BACKEND, LmaUser="Ana", MeetingName="Sync", IncludesVideo=True
+    )["Consent"]
+    assert record["NoticeText"].startswith("Ana is using Live Meeting Assistant")
+    assert record["NoticeText"].endswith(" Video is recorded too.")
+
+
+def test_a_meeting_without_video_has_no_video_sentence(dynamo, monkeypatch) -> None:
+    settings(monkeypatch, mode="notify")
+    record = call("startMeetingConsent", BACKEND, LmaUser="Ana", IncludesVideo=False)["Consent"]
+    assert "also recorded" not in record["NoticeText"]
+
+
+def test_the_shipped_video_sentence_is_used_when_none_is_saved(dynamo, monkeypatch) -> None:
+    settings(monkeypatch, mode="opt_in", consentRule="owner_attests")
+    record = call("startMeetingConsent", BACKEND, LmaUser="Ana", IncludesVideo=True)["Consent"]
+    assert record["NoticeText"].endswith(
+        "Video of the meeting, including shared screens and any visible camera feeds, "
+        "is also recorded."
+    )
+
+
+def test_a_blank_video_sentence_is_the_shipped_one(dynamo, monkeypatch) -> None:
+    settings(monkeypatch, mode="notify", videoNoticeText="   ")
+    record = call("startMeetingConsent", BACKEND, LmaUser="Ana", IncludesVideo=True)["Consent"]
+    assert record["NoticeText"].endswith(index.consent.DEFAULT_SETTINGS["videoNoticeText"])
+
+
+def test_a_long_notice_keeps_the_whole_video_sentence(dynamo, monkeypatch) -> None:
+    settings(monkeypatch, mode="notify", notifyNoticeText="x" * 2000, videoNoticeText="Video too.")
+    record = call("startMeetingConsent", BACKEND, IncludesVideo=True)["Consent"]
+    assert record["NoticeText"].endswith(" Video too.")
+    assert len(record["NoticeText"]) <= index.consent.MAX_NOTICE_LENGTH
+
+
 def test_a_shared_user_cannot_start_or_change_it(dynamo) -> None:
     with pytest.raises(index.ForbiddenError):
         call("startMeetingConsent", user(SHARED), Mode="off")
@@ -338,6 +377,134 @@ def test_each_participant_flow_end_to_end(dynamo) -> None:
     call("setMeetingConsentParticipants", BACKEND, Participants=["Ana", "Bo", "Cy"])
     assert dynamo.consent()["CaptureAllowed"] is False
     assert dynamo.consent()["ParticipantsSeen"] == ["Ana", "Bo", "Cy"]
+
+
+LINE = {"SegmentId": "s2-vp-REMOTE-r1-g0-s4", "Channel": "REMOTE", "Speaker": "Bo Chen (spk_0)"}
+
+
+def test_a_spoken_reply_is_stored_with_the_line_it_was_read_from(dynamo) -> None:
+    call("startMeetingConsent", BACKEND, Mode="opt_in", Rule="each_participant")
+    result = call(
+        "recordMeetingConsentEvent",
+        BACKEND,
+        ParticipantName="Bo Chen",
+        Decision="consent",
+        Source="voice",
+        SpeakerLink=LINE,
+    )
+    (event,) = result["Consent"]["Events"]
+    assert event["SpeakerLink"] == {
+        **LINE,
+        "Basis": "same_segment",
+        "LinkedAt": event["RecordedAt"],
+        "LinkedBy": "LMA",
+    }
+
+
+@pytest.mark.parametrize(
+    "identity, name, source",
+    [
+        # Only the capture client that wrote the line links a reply to it.
+        (user(OWNER), "Bo Chen", "voice"),
+        # A chat reply is not a line of speech.
+        (BACKEND, "Bo Chen", "chat"),
+        # The line is somebody else's.
+        (BACKEND, "Ana Silva", "voice"),
+    ],
+)
+def test_a_reply_whose_link_does_not_hold_is_recorded_without_it(
+    dynamo, identity, name, source
+) -> None:
+    call("startMeetingConsent", BACKEND, Mode="notify")
+    decision = "objection"
+    result = call(
+        "recordMeetingConsentEvent",
+        identity,
+        ParticipantName=name,
+        Decision=decision,
+        Source=source,
+        SpeakerLink=LINE,
+    )
+    (event,) = result["Consent"]["Events"]
+    assert event["ParticipantName"] == name and event["Decision"] == decision
+    assert "SpeakerLink" not in event
+    assert result["Consent"]["Status"] == "objected"
+
+
+BY_ID = {
+    "Basis": "platform_identity",
+    "PlatformParticipantId": "8:acs:0000-bo",
+    "Channel": "REMOTE",
+    "Speaker": "Bo Chen (spk_0)",
+}
+
+
+def test_a_chat_reply_is_stored_with_its_sender_s_platform_link(dynamo) -> None:
+    call("startMeetingConsent", BACKEND, Mode="notify")
+    result = call(
+        "recordMeetingConsentEvent",
+        BACKEND,
+        ParticipantName="Bo (guest)",
+        Decision="objection",
+        Source="chat",
+        SpeakerLink=BY_ID,
+    )
+    (event,) = result["Consent"]["Events"]
+    assert event["SpeakerLink"] == {**BY_ID, "LinkedAt": event["RecordedAt"], "LinkedBy": "LMA"}
+
+
+@pytest.mark.parametrize(
+    "identity, source, link",
+    [
+        # Only the capture client links a reply.
+        (user(OWNER), "chat", BY_ID),
+        # A reply said aloud is not linked by a chat sender's id.
+        (BACKEND, "voice", BY_ID),
+        ({**BACKEND}, "chat", {**BY_ID, "PlatformParticipantId": ""}),
+        ({**BACKEND}, "chat", {**BY_ID, "Basis": "display_name"}),
+    ],
+)
+def test_a_chat_reply_whose_platform_link_does_not_hold_is_recorded_without_it(
+    dynamo, identity, source, link
+) -> None:
+    call("startMeetingConsent", BACKEND, Mode="notify")
+    result = call(
+        "recordMeetingConsentEvent",
+        identity,
+        ParticipantName="Bo Chen",
+        Decision="objection",
+        Source=source,
+        SpeakerLink=link,
+    )
+    (event,) = result["Consent"]["Events"]
+    assert "SpeakerLink" not in event
+    assert result["Consent"]["Status"] == "objected"
+
+
+def test_no_platform_id_is_stored_once_the_transcript_is_deleted(dynamo) -> None:
+    call("startMeetingConsent", BACKEND, Mode="notify")
+    dynamo.items[CALL_ID]["TranscriptDeletedAt"] = SER.serialize("2026-11-04T00:00:00Z")
+    result = call(
+        "recordMeetingConsentEvent",
+        BACKEND,
+        ParticipantName="Bo Chen",
+        Decision="objection",
+        Source="chat",
+        SpeakerLink=BY_ID,
+    )
+    (event,) = result["Consent"]["Events"]
+    assert "SpeakerLink" not in event
+    assert "8:acs:0000-bo" not in json.dumps(dynamo.consent())
+    # A spoken reply's link holds no platform id, and is stored as before.
+    result = call(
+        "recordMeetingConsentEvent",
+        BACKEND,
+        ParticipantName="Bo Chen",
+        Decision="objection",
+        Source="voice",
+        SpeakerLink=LINE,
+    )
+    assert result["Consent"]["Events"][-1]["SpeakerLink"]["Basis"] == "same_segment"
 
 
 def test_a_shared_user_cannot_change_who_is_present(dynamo) -> None:

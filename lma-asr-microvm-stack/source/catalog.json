@@ -180,6 +180,21 @@
       "notes": "Every word labelled from the diarizer's frame activity, so short turns and overlaps keep their own speaker. Up to eight speakers per channel. Not yet run live."
     },
     {
+      "id": "parakeet-tdt-v2-sortformer",
+      "name": "Parakeet TDT 0.6B v2 offline (full precision) + Nemotron 3 Diarization (CC-BY-4.0 + OpenMDW-1.1)",
+      "status": "experimental",
+      "modelId": "parakeet-tdt-0.6b-v2",
+      "vadModelId": "silero-vad-v5",
+      "speakerModelId": "none",
+      "segmentationModelId": "none",
+      "diarizerModelId": "nemotron-3-diarization-int8",
+      "minSegmentMs": 2500,
+      "baselineMemoryMiB": 8192,
+      "redistributable": true,
+      "licenceSummary": "CC-BY-4.0 (ASR) + OpenMDW-1.1 (diarization) + MIT (VAD)",
+      "notes": "English only. On clean English headset audio it was more accurate than the default bundle on both channels and within about 0.2 points of Amazon Transcribe on the microphone channel, about 1 point behind it on the meeting channel. No live preview, so a row appears when its utterance ends. It ran live at 3.0 cores, under the 4-vCPU baseline, so a MicroVM costs the baseline: about $0.50 per audio hour at us-east-1 prices. Every word labelled by Nemotron 3 Diarization, up to eight speakers per channel."
+    },
+    {
       "id": "parakeet-tdt-v3-live-sortformer",
       "name": "Parakeet TDT 0.6B v3 offline with a FastConformer live preview + Nemotron 3 Diarization (CC-BY-4.0 + OpenMDW-1.1)",
       "status": "experimental",
@@ -210,6 +225,22 @@
       "previewModelId": "nemotron-3.5-asr-streaming-0.6b-560ms-int8",
       "licenceSummary": "CC-BY-4.0 (ASR) + OpenMDW-1.1 (preview ASR) + OpenMDW-1.1 (diarization) + MIT (VAD)",
       "notes": "Default. Two-pass with a punctuated Nemotron 3.5 preview; Parakeet's finals labelled per word by the diarizer. Heaviest bundle: watch CPU with two sessions. Ran live on 2026-09-28 and 2026-09-30 with two sessions and kept up."
+    },
+    {
+      "id": "parakeet-tdt-v3-live-kroko-sortformer",
+      "name": "Parakeet TDT 0.6B v3 offline with a Kroko live preview + Nemotron 3 Diarization (CC-BY-4.0 + CC-BY-SA + OpenMDW-1.1)",
+      "status": "experimental",
+      "modelId": "parakeet-tdt-0.6b-v3",
+      "vadModelId": "silero-vad-v5",
+      "speakerModelId": "none",
+      "segmentationModelId": "none",
+      "diarizerModelId": "nemotron-3-diarization-int8",
+      "minSegmentMs": 2500,
+      "baselineMemoryMiB": 8192,
+      "redistributable": false,
+      "previewModelId": "kroko-streaming-en-2025-08-06",
+      "licenceSummary": "CC-BY-4.0 (ASR) + CC-BY-SA, version not stated by the publisher (preview ASR) + OpenMDW-1.1 (diarization) + MIT (VAD)",
+      "notes": "English only, because the Kroko preview is. The default bundle with a lighter live preview: on clean English headset audio the preview's word error rate was about a half to a third of the default's Nemotron 3.5 preview, at about a sixth of its CPU per session, while finals still come from Parakeet v3. That lowers the bill only when the default would run above the 4-vCPU baseline; at or below it the MicroVM costs the same. Not the default: its preview carries a share-alike licence, and the weights are downloaded at image build, not shipped in this repository."
     }
   ],
   "models": [
@@ -291,6 +322,45 @@
       "approxDownloadMb": 475,
       "provenanceVerified": "2026-09-21",
       "note": "Emits punctuation and casing; multilingual. Live runs on 2026-09-22 showed eight or nine merged or dropped words per two minutes and a real-time factor of 0.6-0.9 for one session on a 4-core host. Open ASR Leaderboard average WER 8.72 (rank 46, 2026-09), the weakest ASR model in this catalog. Languages are the base languages of the 32 locales NVIDIA's model card lists as transcription-ready or broad-coverage (2026-11-10; nb is the card's nb-NO); its adaptation-ready locales need fine-tuning and are not listed. As a preview in the default bundle on 2026-11-10 it worked without a configured language in es-ES, es-US, fr-FR, de-DE, it-IT, pt-BR and nl-NL, at 12-31% word error rate against 16% for English; forcing a language on it lowered accuracy on mixed-language speech, so none is set."
+    },
+    {
+      "id": "kroko-streaming-en-2025-08-06",
+      "name": "Kroko ASR streaming zipformer, English (2025-08-06, CC-BY-SA)",
+      "engine": "streaming",
+      "archive": "files",
+      "files": {
+        "encoder": {
+          "path": "encoder.onnx",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06/resolve/572aaf4e2e0c603c3fc2a574d096e755a178faa1/encoder.onnx",
+          "sha256": "d4881c57449d581e0770fd53fa66c2fdc6cd167d92ece7c715e603defc96d9d4"
+        },
+        "decoder": {
+          "path": "decoder.onnx",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06/resolve/572aaf4e2e0c603c3fc2a574d096e755a178faa1/decoder.onnx",
+          "sha256": "455ba38466fce8d5a57e7db68a323b684079ca4d9e1dd93a740d9b2429aae3b1"
+        },
+        "joiner": {
+          "path": "joiner.onnx",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06/resolve/572aaf4e2e0c603c3fc2a574d096e755a178faa1/joiner.onnx",
+          "sha256": "d406f616736350e2a7df3e39398b78eb2fc1a2ca6973a19d3853fa3227e25b52"
+        },
+        "tokens": {
+          "path": "tokens.txt",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06/resolve/572aaf4e2e0c603c3fc2a574d096e755a178faa1/tokens.txt",
+          "sha256": "396dbeb5f4858875690716084f54e90d339679d0ba3e6b5b584f3d7589254d2d"
+        }
+      },
+      "sampleRate": 16000,
+      "languages": [
+        "en"
+      ],
+      "license": "CC-BY-SA",
+      "licenseUrl": "https://huggingface.co/Banafo/Kroko-ASR",
+      "sherpaOnnx": "1.13.4",
+      "onnxruntime": "1.27.0",
+      "approxDownloadMb": 71,
+      "provenanceVerified": "2026-11-11",
+      "note": "Banafo's Kroko community model for English, exported to sherpa-onnx by its maintainer and fetched file by file pinned to commit 572aaf4. The publisher describes its community models as CC-BY-SA without naming a version, and its Hugging Face metadata gives no further licence text. A streaming zipformer transducer, used here only as a live preview. On clean AMI headset meetings (IS1009b/c/d, close-talk, no crosstalk) it scored 7.9-10.9% word error rate on the microphone channel and 10.0-14.3% on the meeting channel through the streaming engine, against 20.2-33.1% for the Nemotron 3.5 preview and 16-21% for the FastConformer 480 ms preview, at a real-time factor of 0.07-0.12 on one core against 0.61-1.10 and 0.16-0.30. No warm-up WAV: the export's sample clip is 24 kHz, so the image warms with a synthetic tone."
     },
     {
       "id": "nemotron-streaming-en-0.6b-560ms-int8",
@@ -449,6 +519,55 @@
       "provenanceVerified": "2026-11-07",
       "requiresVad": true,
       "note": "OFFLINE, not streaming: it is driven by the accurate engine, which segments audio with Silero VAD and decodes each closed utterance. That trades latency for accuracy - there is no interim text DURING an utterance, only when it ends - so it suits accuracy-first use more than a live meeting view. Chosen over Whisper (also permissive) because TDT is a transducer and reports token timestamps: turn splitting and live cutting both need word timings, and sherpa's Whisper export provides none, which would silently reduce diarization to one speaker per VAD segment. The int8 export is fetched file by file from the sherpa-onnx maintainer's Hugging Face repository pinned to commit 2bda32e (2025-08-16), so each checksum names a fixed revision. No warm-up WAV: the export's sample clips are not 16 kHz, so the image warms with a synthetic tone. Languages are the 25 European languages of NVIDIA's model card (2026-11-10); the model identifies the spoken language itself, so no language is configured and none is reported back. On synthetic single-speaker clips on 2026-11-10 its final text scored 0-6% word error rate in es-ES, es-US, fr-FR, de-DE, it-IT, pt-BR and nl-NL, and followed a mid-utterance switch from English to Spanish."
+    },
+    {
+      "id": "parakeet-tdt-0.6b-v2",
+      "name": "NVIDIA Parakeet TDT 0.6B v2 (offline, full precision, CC-BY-4.0)",
+      "engine": "accurate",
+      "archive": "files",
+      "files": {
+        "encoder": {
+          "path": "encoder.onnx",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2/resolve/86891485dd8ad7cb28cb1aade45c3e23d0197c30/encoder.onnx",
+          "sha256": "7ce8d2b3f45fcd3b553d3b7a188436db7748c271081cc004f28bf76f3df01893"
+        },
+        "encoder_data": {
+          "path": "encoder.weights",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2/resolve/86891485dd8ad7cb28cb1aade45c3e23d0197c30/encoder.weights",
+          "sha256": "90cd4bb6c9b60496d49be9bec3a844f4e9bf22c62a45ea93f391cc00f9a47cfe"
+        },
+        "decoder": {
+          "path": "decoder.onnx",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2/resolve/86891485dd8ad7cb28cb1aade45c3e23d0197c30/decoder.onnx",
+          "sha256": "0140d12782ccf550a9709f03a52c2782b3c54d045f47ce14af39c713ab42de7f"
+        },
+        "joiner": {
+          "path": "joiner.onnx",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2/resolve/86891485dd8ad7cb28cb1aade45c3e23d0197c30/joiner.onnx",
+          "sha256": "a9e57e488cd1016cbefd51f60712896af6590e3f61ff466a540e085bbd6af59e"
+        },
+        "tokens": {
+          "path": "tokens.txt",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2/resolve/86891485dd8ad7cb28cb1aade45c3e23d0197c30/tokens.txt",
+          "sha256": "ec182b70dd42113aff6c5372c75cac58c952443eb22322f57bbd7f53977d497d"
+        }
+      },
+      "warmWav": {
+        "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2/resolve/86891485dd8ad7cb28cb1aade45c3e23d0197c30/test_wavs/0.wav",
+        "sha256": "5fceacff0315d49cb59fcc505bcecf1ed5f2f35c2897b1e65a59f30e5d922150"
+      },
+      "sampleRate": 16000,
+      "languages": [
+        "en"
+      ],
+      "license": "CC-BY-4.0",
+      "licenseUrl": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2",
+      "sherpaOnnx": "1.13.4",
+      "onnxruntime": "1.27.0",
+      "approxDownloadMb": 2420,
+      "provenanceVerified": "2026-11-16",
+      "requiresVad": true,
+      "note": "English only. The full-precision export of Parakeet TDT 0.6B v2 by the sherpa-onnx maintainer, fetched file by file pinned to commit 8689148; the encoder keeps its weights in encoder.weights, whose name the graph records. warmWav is the export's 16 kHz sample clip, the same clip the int8 entry uses. In parakeet-tdt-v2-sortformer, live on a dev stack on 2026-11-17 with three clean AMI headset meetings (IS1009b/c/d, close-talk, no crosstalk), it scored 5.4-6.1% word error rate on the microphone channel and 6.1-8.0% on the meeting channel, against 5.2-5.9% and 5.1-6.8% for Amazon Transcribe and 6.2-7.2% and 6.7-7.5% for the default bundle. That MicroVM averaged 3.0 cores, under its 4-vCPU baseline, with about 3.0 GB resident."
     },
     {
       "id": "parakeet-tdt-0.6b-v2-int8",

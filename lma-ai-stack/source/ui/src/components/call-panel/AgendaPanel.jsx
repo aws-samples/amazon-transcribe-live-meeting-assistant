@@ -18,14 +18,15 @@
  * to edit or show. The summary's AGENDA COVERAGE section (`coverage`) is shown
  * under the items it is about.
  *
- * On the Transcript tab the same panel is `collapsible`: a section that opens
- * and closes, open by default while the meeting is live (`defaultExpanded`)
- * and closed after it, until the viewer opens or closes it. There the
+ * On the Transcript tab of a live meeting the same panel is `collapsible`: a
+ * section that opens and closes, which the page folds into one line with the
+ * checklist (LivePreparationStrip) and opens from there (`expanded`); left to
+ * itself, it is closed until the viewer opens it (`defaultExpanded`). There the
  * coverage is shown as a status beside each item (Covered, Partly covered,
  * Not covered) when the section pairs one line with each item, rather than
- * as its text.
+ * as its text. Once the meeting has ended the page shows it on the Summary tab only.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Badge,
@@ -98,13 +99,36 @@ const AgendaPanel = ({
   coverage = null,
   collapsible = false,
   defaultExpanded = false,
+  // Open or closed as the page says (`expanded`), which is told of the
+  // viewer's change (`onExpandedChange`); the panel's own choice otherwise.
+  expanded: expandedProp = undefined,
+  onExpandedChange = undefined,
 }) => {
   // The viewer's own choice of open or closed; null until they make one.
   const [expandedChoice, setExpandedChoice] = useState(null);
+  const lastControlled = useRef(null);
   useEffect(() => {
     setExpandedChoice(null);
+    // Another meeting does not inherit the page's choice for this one.
+    lastControlled.current = null;
   }, [item.callId]);
-  const expanded = expandedChoice ?? defaultExpanded;
+  const controlled = typeof expandedProp === 'boolean';
+  // Given back to the panel (the meeting ended while it was shown), it keeps the
+  // page's last choice rather than falling back to its default.
+  useEffect(() => {
+    if (controlled) lastControlled.current = expandedProp;
+    else if (lastControlled.current !== null) {
+      setExpandedChoice(lastControlled.current);
+      lastControlled.current = null;
+    }
+  }, [controlled, expandedProp]);
+  const expanded = controlled ? expandedProp : expandedChoice ?? lastControlled.current ?? defaultExpanded;
+  const setExpanded = (open) => {
+    // Told only of a change, so opening what is already open (Edit) moves nothing.
+    if (controlled) {
+      if (open !== expandedProp) onExpandedChange?.(open);
+    } else setExpandedChoice(open);
+  };
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
@@ -129,7 +153,7 @@ const AgendaPanel = ({
     setDraft(item.agenda || '');
     setConfirmReplace(false);
     setEditing(true);
-    setExpandedChoice(true);
+    setExpanded(true);
   };
 
   const save = async (text) => {
@@ -161,7 +185,7 @@ const AgendaPanel = ({
     // asks first. A derived one has nothing to lose, and neither does none.
     if (items.length && item.agendaSource !== 'derived') {
       setConfirmReplace(true);
-      setExpandedChoice(true);
+      setExpanded(true);
       return;
     }
     derive();
@@ -217,8 +241,9 @@ const AgendaPanel = ({
     );
   }
 
-  // Beside each item on the Transcript tab, how far the meeting got with it.
-  const statuses = collapsible && !editing ? agendaCoverageStatuses(coverage, items) : null;
+  // Beside each item, how far the meeting got with it: on the Summary tab, where
+  // the agenda of an ended meeting is, above the coverage's own text.
+  const statuses = !editing ? agendaCoverageStatuses(coverage, items) : null;
 
   const body = (
     <SpaceBetween size="s">
@@ -292,7 +317,7 @@ const AgendaPanel = ({
           headerCounter={items.length ? `(${items.length})` : undefined}
           headerActions={actions}
           expanded={expanded}
-          onChange={({ detail }) => setExpandedChoice(detail.expanded)}
+          onChange={({ detail }) => setExpanded(detail.expanded)}
         >
           {body}
         </ExpandableSection>

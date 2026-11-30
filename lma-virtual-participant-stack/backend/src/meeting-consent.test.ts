@@ -33,7 +33,14 @@ import {
     effectiveConsentSettings,
     grantEvidenceNote,
     planConsent,
+    repostLeadIn,
+    speakerLinkFor,
+    UNKNOWN_SENDER,
+    advanceConsentLine,
+    coveredInAdvance,
+    latestDecisions,
 } from './meeting-consent.js';
+import { notePlatformSpeaker, resetPlatformSpeakers } from './platform-speakers.js';
 import { normalizeParticipantName, renderNotice } from './consent-matcher.js';
 import { noteParticipantSeen, UNIDENTIFIED_PARTICIPANT } from './consent-roster.js';
 import { ConsentListener, HeardResult, ListenerEngines } from './consent-listener.js';
@@ -106,7 +113,7 @@ class FakeApi implements ConsentApi {
                     meeting: input.MeetingName ?? '',
                     consentPhrase: 'I consent',
                     objectionPhrase: 'I object',
-                }),
+                }) + (input.IncludesVideo ? ` ${DEFAULT_CONSENT_SETTINGS.videoNoticeText}` : ''),
             Participants: [],
             Events: [],
             Evidence: [],
@@ -212,6 +219,7 @@ async function harness(options: {
     onSleep?: () => void;
     chat?: string[];
     readRoster?: () => Promise<string[] | null>;
+    noticeRepostMinMs?: number;
     sendersHidden?: boolean;
     /** Called when the flow starts or stops listening for spoken replies. */
     listen?: (on: boolean) => void;
@@ -222,6 +230,8 @@ async function harness(options: {
     /** Called as the flow sends the meeting's START event. */
     onCreateMeeting?: () => void;
     chatTurnedOff?: () => boolean;
+    /** This VP records the meeting's video. */
+    videoRecorded?: boolean;
 } = {}): Promise<Harness> {
     const deployment = effectiveConsentSettings(options.deployment ?? { mode: 'notify' });
     const api = options.api ?? new FakeApi({ mode: deployment.mode, rule: deployment.rule });
@@ -274,6 +284,7 @@ async function harness(options: {
             uploads.push(key);
         },
         callId: () => 'Weekly sync-2026-11-02',
+        videoRecorded: () => options.videoRecorded === true,
         lmaUser: 'Ana Silva',
         meetingName: 'Weekly sync',
         ownIdentities: ['LMA (Ana Silva)', 'LMA'],
@@ -284,6 +295,7 @@ async function harness(options: {
         },
         startRetryMs: 0,
         noticeRepostMs: 0,
+        noticeRepostMinMs: options.noticeRepostMinMs,
     };
     const flow = new MeetingConsentFlow(deps);
     await flow.prepare(
@@ -932,6 +944,137 @@ test("a platform's own participant list is used where it accounts for everybody"
     h.flow.stop();
 });
 
+// ─── The notice posted again when somebody joins ────────────────────────────
+
+const GENERIC_LEAD_IN = 'New participant(s) detected - resending the consent notice.';
+
+test('the notice posted again names the newcomers, and says only that somebody joined where no name is known', () => {
+    assert.equal(repostLeadIn([]), GENERIC_LEAD_IN);
+    assert.equal(repostLeadIn(['  ', '']), GENERIC_LEAD_IN);
+    assert.equal(repostLeadIn(['Dee Evans']), 'Dee Evans joined - resending the consent notice.');
+    assert.equal(repostLeadIn(['Dee Evans', 'Cy Diaz']), 'Dee Evans and Cy Diaz joined - resending the consent notice.');
+    assert.equal(
+        repostLeadIn(['Dee Evans', 'Cy Diaz', 'Bo Chen']),
+        'Dee Evans, Cy Diaz and Bo Chen joined - resending the consent notice.',
+    );
+    assert.equal(
+        repostLeadIn(['A One', 'B Two', 'C Three', 'D Four']),
+        'A One, B Two, C Three and 1 other joined - resending the consent notice.',
+    );
+    assert.equal(
+        repostLeadIn(['A One', 'B Two', 'C Three', 'D Four', 'E Five']),
+        'A One, B Two, C Three and 2 others joined - resending the consent notice.',
+    );
+    assert.equal(repostLeadIn(['  Dee \n  Evans ']), 'Dee Evans joined - resending the consent notice.');
+    assert.equal(repostLeadIn(['x'.repeat(200)]), `${'x'.repeat(60)} joined - resending the consent notice.`);
+});
+
+/** Lets a repost scheduled with no minimum wait run. */
+const repostDue = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+/** The first chat message of each notice posted, in order. */
+function noticeStarts(chat: string[]): string[] {
+    return chat.filter((message) => message.includes('is using Live Meeting Assistant') || message.includes('resending the consent notice'));
+}
+
+test('the first notice has no lead-in; one posted again after a join says that somebody new was detected', async () => {
+    const h = await harness({ noticeRepostMinMs: 0 });
+    const first = noticeStarts(h.chat);
+    assert.equal(first.length, 1);
+    assert.ok(!first[0].includes('resending'), 'the first notice is unchanged');
+    h.flow.noteAttendeeCount(2);
+    h.flow.noteAttendeeCount(3);
+    await repostDue();
+    await h.settle();
+    const starts = noticeStarts(h.chat);
+    assert.equal(starts.length, 2, 'posted once more');
+    assert.ok(starts[1].startsWith(`${GENERIC_LEAD_IN} `), starts[1]);
+    assert.ok(starts[1].includes('is using Live Meeting Assistant'), 'the lead-in starts the notice message, not one of its own');
+    assert.ok(
+        h.api.noticeTexts[h.api.noticeTexts.length - 1].startsWith(GENERIC_LEAD_IN),
+        'the notice is recorded as it was posted, with its lead-in',
+    );
+    h.flow.stop();
+});
+
+test("a notice posted again names who came onto the platform's participant list", async () => {
+    let names = ['Bo Chen'];
+    const h = await harness({ readRoster: async () => names, noticeRepostMinMs: 0 });
+    h.flow.noteAttendeeCount(2);
+    await h.flow.syncRoster();
+    await h.settle();
+    names = ['Bo Chen', 'Cy Diaz', 'Dee Evans'];
+    h.flow.noteAttendeeCount(4);
+    await h.flow.syncRoster();
+    await repostDue();
+    await h.settle();
+    const starts = noticeStarts(h.chat);
+    assert.ok(
+        starts[starts.length - 1].startsWith('Cy Diaz and Dee Evans joined - resending the consent notice. '),
+        starts[starts.length - 1],
+    );
+    // Named once: the next repost names only whoever joins after this one.
+    names = ['Bo Chen', 'Cy Diaz', 'Dee Evans', 'Eli Fox'];
+    h.flow.noteAttendeeCount(5);
+    await h.flow.syncRoster();
+    await repostDue();
+    await h.settle();
+    const later = noticeStarts(h.chat);
+    assert.ok(later[later.length - 1].startsWith('Eli Fox joined - resending the consent notice. '), later[later.length - 1]);
+    h.flow.stop();
+});
+
+test('newcomers whose repost gave way to a notice still being posted are not named again by the next one', async () => {
+    let names = ['Bo Chen'];
+    const h = await harness({ readRoster: async () => names, noticeRepostMinMs: 0 });
+    h.flow.noteAttendeeCount(2);
+    await h.flow.syncRoster();
+    await h.settle();
+    const flow = h.flow as unknown as { noticeInFlight: boolean };
+    names = ['Bo Chen', 'Cy Diaz'];
+    const posted = h.chat.length;
+    flow.noticeInFlight = true; // another notice is still being posted when the repost comes due; Cy Diaz sees it
+    h.flow.noteAttendeeCount(3);
+    await h.flow.syncRoster();
+    await repostDue();
+    flow.noticeInFlight = false;
+    assert.equal(h.chat.length, posted, 'the repost gave way to the notice being posted');
+    names = ['Bo Chen', 'Cy Diaz', 'Dee Evans'];
+    h.flow.noteAttendeeCount(4);
+    await h.flow.syncRoster();
+    await repostDue();
+    await h.settle();
+    const starts = noticeStarts(h.chat);
+    assert.ok(starts[starts.length - 1].startsWith('Dee Evans joined - resending the consent notice. '), starts[starts.length - 1]);
+    h.flow.stop();
+});
+
+test('the first notice to reach the chat has no lead-in, even when it is posted because somebody joined', async () => {
+    let failing = true;
+    const h = await harness({ noticeRepostMinMs: 0, sendFails: () => failing });
+    assert.equal(noticeStarts(h.chat).length, 0, 'the first notice could not be posted');
+    failing = false;
+    h.flow.noteAttendeeCount(2);
+    h.flow.noteAttendeeCount(3);
+    await repostDue();
+    await h.settle();
+    const starts = noticeStarts(h.chat);
+    assert.ok(starts.length >= 1, 'a notice reached the chat');
+    assert.ok(!starts[0].includes('resending'), starts[0]);
+    h.flow.stop();
+});
+
+test('a lead-in that is posted with the notice is not read back as a reply', async () => {
+    const h = await harness({ noticeRepostMinMs: 0 });
+    h.flow.noteAttendeeCount(2);
+    h.flow.noteAttendeeCount(3);
+    await repostDue();
+    await h.settle();
+    const reposted = noticeStarts(h.chat).pop() as string;
+    assert.equal(h.flow.isOwnMessage(reposted), true);
+    h.flow.stop();
+});
+
 // ─── Opt-in, owner attests ──────────────────────────────────────────────────
 
 test('owner attests: capture waits for the attestation made on the meeting page', async () => {
@@ -1465,6 +1608,122 @@ test('a spoken consent from a named speaker is recorded with source voice', asyn
     h.flow.stop();
 });
 
+// ─── Linking a spoken reply to the transcript speaker who gave it ──────────
+
+const BO_LINE = { segmentId: 's2-vp-REMOTE-r1-g0-s4', channel: 'REMOTE', speaker: 'Bo Chen (spk_0)' };
+
+test('a spoken reply is sent with the transcript line it was read from', async () => {
+    const h = await harness({ deployment: { mode: 'notify' } });
+    assert.equal(h.flow.handleSpeech('Bo Chen', 'LMA, I object', BO_LINE), 'objection');
+    await h.settle();
+    const event = h.api.events[h.api.events.length - 1];
+    assert.equal(event.Source, 'voice');
+    assert.deepEqual(event.SpeakerLink, { SegmentId: BO_LINE.segmentId, Channel: 'REMOTE', Speaker: 'Bo Chen (spk_0)' });
+    h.flow.stop();
+});
+
+test('a spoken consent is linked to a line without a voice label, compared as names are', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH });
+    h.flow.noteAttendeeCount(2);
+    h.flow.handleSpeech('bo  chen', 'LMA, I consent.', { ...BO_LINE, speaker: 'Bo Chen' });
+    await h.settle();
+    const event = h.api.events[h.api.events.length - 1];
+    assert.equal(event.SpeakerLink?.Speaker, 'Bo Chen');
+    h.flow.stop();
+});
+
+test('a reply is not linked to a line named after somebody else, or to no line', async () => {
+    const h = await harness({ deployment: { mode: 'notify' } });
+    // The reply was attributed to Bo, its row to Ana: neither is taken as the other.
+    h.flow.handleSpeech('Bo Chen', 'LMA, I object', { ...BO_LINE, speaker: 'Ana Silva (spk_1)' });
+    await h.settle();
+    assert.equal(h.api.events[h.api.events.length - 1].SpeakerLink, undefined);
+    // An objection nobody can be named for has no speaker to link.
+    const unnamed = await harness({ deployment: { mode: 'notify' } });
+    unnamed.flow.handleSpeech(null, 'LMA, I object', { ...BO_LINE, speaker: 'Unknown (spk_0)' });
+    await unnamed.settle();
+    const event = unnamed.api.events[unnamed.api.events.length - 1];
+    assert.equal(event.ParticipantName, UNKNOWN_SENDER);
+    assert.equal(event.SpeakerLink, undefined);
+    // What the consent listener hears while consent is awaited is no line at all.
+    const listening = await harness({ deployment: OPT_IN_EACH });
+    listening.flow.noteAttendeeCount(2);
+    listening.flow.handleSpeech('Bo Chen', 'LMA, I consent.');
+    await listening.settle();
+    assert.equal(listening.api.events[listening.api.events.length - 1].SpeakerLink, undefined);
+    listening.flow.stop();
+    h.flow.stop();
+    unnamed.flow.stop();
+});
+
+test('a chat reply without a sender id is not linked to a transcript speaker', async () => {
+    resetPlatformSpeakers();
+    notePlatformSpeaker('8:acs:bo', 'REMOTE', 'Bo Chen');
+    const h = await harness({ deployment: { mode: 'notify' } });
+    await h.flow.handleChat('Bo Chen', 'stop recording');
+    await h.settle();
+    const event = h.api.events[h.api.events.length - 1];
+    assert.equal(event.Source, 'chat');
+    assert.equal(event.SpeakerLink, undefined);
+    h.flow.stop();
+    resetPlatformSpeakers();
+});
+
+test('a chat reply is linked by its sender id to the speaker last written with it', async () => {
+    resetPlatformSpeakers();
+    notePlatformSpeaker('16778240', 'REMOTE', 'Bo Chen');
+    notePlatformSpeaker('16778240', 'REMOTE', 'Bo Chen (spk_2)');
+    const h = await harness({ deployment: { mode: 'notify' } });
+    // The chat name differs from the speaker's: names are not compared.
+    await h.flow.handleChat('Bo (guest)', 'stop recording', 16778240);
+    await h.settle();
+    const event = h.api.events[h.api.events.length - 1];
+    assert.equal(event.Source, 'chat');
+    assert.deepEqual(event.SpeakerLink, {
+        Basis: 'platform_identity',
+        PlatformParticipantId: '16778240',
+        Channel: 'REMOTE',
+        Speaker: 'Bo Chen (spk_2)',
+    });
+    h.flow.stop();
+    resetPlatformSpeakers();
+});
+
+test('a chat reply whose sender id no row has carried is not linked', async () => {
+    resetPlatformSpeakers();
+    notePlatformSpeaker('8:acs:ana', 'REMOTE', 'Ana Silva');
+    const h = await harness({ deployment: { mode: 'notify' } });
+    await h.flow.handleChat('Bo Chen', 'stop recording', '8:acs:bo');
+    await h.settle();
+    assert.equal(h.api.events[h.api.events.length - 1].SpeakerLink, undefined);
+    h.flow.stop();
+    resetPlatformSpeakers();
+});
+
+test('a spoken reply is never linked by platform id', async () => {
+    resetPlatformSpeakers();
+    notePlatformSpeaker('8:acs:bo', 'REMOTE', 'Bo Chen');
+    const h = await harness({ deployment: { mode: 'notify' } });
+    h.flow.handleSpeech('Bo Chen', 'LMA, I object');
+    await h.settle();
+    assert.equal(h.api.events[h.api.events.length - 1].SpeakerLink, undefined);
+    h.flow.stop();
+    resetPlatformSpeakers();
+});
+
+test('speakerLinkFor keeps the line as stored and refuses anything else', () => {
+    assert.deepEqual(speakerLinkFor(BO_LINE, 'bo chen'), {
+        SegmentId: BO_LINE.segmentId,
+        Channel: 'REMOTE',
+        Speaker: 'Bo Chen (spk_0)',
+    });
+    assert.equal(speakerLinkFor(undefined, 'bo chen'), undefined);
+    assert.equal(speakerLinkFor({ ...BO_LINE, segmentId: '' }, 'bo chen'), undefined);
+    assert.equal(speakerLinkFor({ ...BO_LINE, speaker: ' ' }, 'bo chen'), undefined);
+    assert.equal(speakerLinkFor({ ...BO_LINE, speaker: 'Bo Chen (spk_0) and Ana' }, 'bo chen'), undefined);
+    assert.equal(speakerLinkFor(BO_LINE, ''), undefined);
+});
+
 test('a named speaker counts as present, so the each-participant rule can be met by speaking', async () => {
     const h = await harness({ deployment: OPT_IN_EACH, sendersHidden: true });
     h.flow.noteAttendeeCount(3);
@@ -1805,4 +2064,154 @@ test('the screenshots taken when the record is granted are noted for the event t
 test('describeWaiting names people and counts unidentified seats', () => {
     assert.equal(describeWaiting(['Bo Chen']), 'Bo Chen');
     assert.equal(describeWaiting(['Bo Chen', 'Cy Diaz', `${UNIDENTIFIED_PARTICIPANT} 1`, `${UNIDENTIFIED_PARTICIPANT} 2`]), 'Bo Chen, Cy Diaz and 2 unidentified participants');
+});
+
+test('a VP recording video asks for the video sentence, and posts and records the notice with it', async () => {
+    const h = await harness({ deployment: { mode: 'notify' }, videoRecorded: true });
+    assert.equal(h.api.starts[0]?.IncludesVideo, true);
+    const sentence = DEFAULT_CONSENT_SETTINGS.videoNoticeText;
+    assert.ok(h.chat.some((m) => m.includes(sentence)), h.chat.join('\n'));
+    assert.ok(h.api.noticeTexts[0]?.includes(sentence), 'the notice recorded says the video is recorded');
+    h.flow.stop();
+});
+
+test('a VP recording no video posts and records the notice without the video sentence', async () => {
+    const h = await harness({ deployment: { mode: 'notify' } });
+    assert.equal('IncludesVideo' in (h.api.starts[0] ?? {}), false);
+    const sentence = DEFAULT_CONSENT_SETTINGS.videoNoticeText;
+    assert.ok(!h.chat.some((m) => m.includes(sentence)), h.chat.join('\n'));
+    assert.ok(!(h.api.noticeTexts[0] ?? '').includes(sentence));
+    h.flow.stop();
+});
+
+test("the notice rendered without the API ends with the deployment's video sentence when video is recorded", () => {
+    const settings = effectiveConsentSettings({ mode: 'notify', videoNoticeText: 'Video too.' });
+    assert.equal(settings.videoNoticeText, 'Video too.');
+    assert.equal(effectiveConsentSettings({ videoNoticeText: '  ' }).videoNoticeText, DEFAULT_CONSENT_SETTINGS.videoNoticeText);
+});
+
+// ─── Consent given in advance ───────────────────────────────────────────────
+
+/**
+ * The resolver's part, as the meeting consent resolver plays it: when the VP
+ * lists who is present, an attendee with no reply whose name is covered by a
+ * consent given in advance gets a consent of source pre_meeting.
+ */
+class AdvanceApi extends FakeApi {
+    covered = new Set<string>();
+    private seq = 0;
+
+    async setParticipants(names: string[]): Promise<ConsentRecord | null> {
+        const replied = new Set((this.record?.Events ?? []).map((e) => normalizeParticipantName(e.ParticipantName)));
+        const fresh = names.filter((name) => this.covered.has(name) && !replied.has(normalizeParticipantName(name)));
+        if (this.record && fresh.length) {
+            this.record.Events = [
+                ...(this.record.Events ?? []),
+                ...fresh.map((name) => ({ EventId: `pre${++this.seq}`, ParticipantName: name, Decision: 'consent', Source: 'pre_meeting' })),
+            ];
+        }
+        return super.setParticipants(names);
+    }
+
+    /** The person withdrew it on My consents, and the resolver recorded it for this meeting. */
+    withdraw(name: string): void {
+        (this.record as ConsentRecord).Events = [
+            ...((this.record as ConsentRecord).Events ?? []),
+            { EventId: `w${++this.seq}`, ParticipantName: name, Decision: 'objection', Source: 'pre_meeting' },
+        ];
+    }
+}
+
+const ADVANCE_LINE_TWO = 'Consent given in advance is on record for Bo Chen and Cy Diaz. Anyone can still object: "LMA, I object".';
+
+test('the line naming attendees covered in advance lists display names and says anyone can object', () => {
+    assert.equal(
+        advanceConsentLine(['Bo Chen'], 'I object'),
+        'Consent given in advance is on record for Bo Chen. Anyone can still object: "LMA, I object".',
+    );
+    assert.equal(advanceConsentLine(['Bo Chen', 'Cy Diaz'], 'I object'), ADVANCE_LINE_TWO);
+    const many = Array.from({ length: 12 }, (_, i) => `P${i + 1}`);
+    assert.match(advanceConsentLine(many, 'I object'), /for P1, P2, P3, P4, P5, P6, P7, P8, P9, P10 and 2 others\./);
+});
+
+test('a consent given in advance counts only while the attendee has no other reply', () => {
+    const record: ConsentRecord = {
+        Participants: ['Bo Chen', 'Cy Diaz'],
+        Events: [
+            { ParticipantName: 'Bo Chen', Decision: 'objection', Source: 'chat' },
+            { ParticipantName: 'Bo Chen', Decision: 'consent', Source: 'pre_meeting' },
+            { ParticipantName: 'Cy Diaz', Decision: 'consent', Source: 'pre_meeting' },
+        ],
+    };
+    assert.equal(latestDecisions(record).get('bo chen'), 'objection');
+    assert.deepEqual(coveredInAdvance(record), ['Cy Diaz']);
+});
+
+test('opt-in: capture starts once everyone present is covered, after the notice, which names them', async () => {
+    const api = new AdvanceApi({ mode: 'opt_in', rule: 'each_participant' });
+    api.covered = new Set(['Bo Chen', 'Cy Diaz']);
+    const names = ['Bo Chen', 'Cy Diaz'];
+    const h = await harness({ deployment: OPT_IN_EACH, api, readRoster: async () => names });
+    h.flow.noteAttendeeCount(3);
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(h.capture.on, true, 'everyone present is covered');
+    const noticeAt = h.chat.findIndex((m) => m.includes('would like to record and transcribe'));
+    const lineAt = h.chat.indexOf(ADVANCE_LINE_TWO);
+    assert.ok(noticeAt >= 0, 'the notice is posted');
+    assert.ok(lineAt > noticeAt, h.chat.join('\n'));
+    assert.ok(api.noticeTexts.includes(ADVANCE_LINE_TWO), 'the line is recorded with the notices');
+    h.flow.stop();
+});
+
+test('opt-in: an attendee not covered is still asked, and the line names only those covered', async () => {
+    const api = new AdvanceApi({ mode: 'opt_in', rule: 'each_participant' });
+    api.covered = new Set(['Bo Chen']);
+    const names = ['Bo Chen', 'Cy Diaz'];
+    const h = await harness({ deployment: OPT_IN_EACH, api, readRoster: async () => names });
+    h.flow.noteAttendeeCount(3);
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(h.capture.on, false);
+    assert.ok(h.chat.includes('Consent given in advance is on record for Bo Chen. Anyone can still object: "LMA, I object".'));
+    await h.flow.handleChat('Cy Diaz', 'I consent');
+    await h.settle();
+    assert.equal(h.capture.on, true);
+    h.flow.stop();
+});
+
+test('an objection wins over a consent given in advance', async () => {
+    const api = new AdvanceApi({ mode: 'opt_in', rule: 'each_participant' });
+    api.covered = new Set(['Bo Chen']);
+    const names = ['Bo Chen'];
+    const h = await harness({ deployment: OPT_IN_EACH, api, readRoster: async () => names });
+    h.flow.noteAttendeeCount(2);
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(h.capture.on, true);
+    await h.flow.handleChat('Bo Chen', 'I object');
+    await h.settle();
+    assert.equal(h.capture.on, false);
+    assert.equal(api.record?.Status, 'objected');
+    h.flow.stop();
+});
+
+test('a consent given in advance withdrawn during the meeting stops capture as an objection', async () => {
+    const api = new AdvanceApi({ mode: 'notify', rule: 'each_participant' });
+    api.covered = new Set(['Bo Chen']);
+    const names = ['Bo Chen'];
+    const h = await harness({ deployment: { mode: 'notify' }, api, readRoster: async () => names });
+    h.flow.noteAttendeeCount(2);
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(h.capture.on, true);
+    api.withdraw('Bo Chen');
+    await h.flow.pollOnce();
+    await h.settle();
+    assert.equal(h.capture.on, false);
+    assert.ok(
+        h.chat.some((m) => m.startsWith('Bo Chen withdrew the consent they gave in advance.')),
+        h.chat.join('\n'),
+    );
+    h.flow.stop();
 });

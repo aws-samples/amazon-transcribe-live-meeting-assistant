@@ -50,6 +50,8 @@ export interface ConsentSettings {
     readonly consentRule: ConsentRule;
     readonly notifyNoticeText: string;
     readonly optInNoticeText: string;
+    /** Added to a client's notice whenever the meeting's video is recorded. */
+    readonly videoNoticeText: string;
     readonly consentPhrases: readonly string[];
     readonly objectionPhrases: readonly string[];
     readonly allowPerMeetingOverride: boolean;
@@ -69,6 +71,8 @@ export const DEFAULT_SETTINGS: Readonly<Record<string, string | boolean>> = {
     optInNoticeText:
         '{LMA_USER} would like to record and transcribe this meeting ({meeting}) with Live ' +
         'Meeting Assistant. Nothing is recorded or transcribed until everyone has agreed.',
+    videoNoticeText:
+        'Video of the meeting, including shared screens and any visible camera feeds, is also recorded.',
     consentPhrases: 'I consent, I agree, I accept',
     objectionPhrases:
         'I object, I do not consent, I don\'t consent, I do not agree, I don\'t agree, ' +
@@ -111,6 +115,7 @@ export const effectiveSettings = (values: Record<string, unknown> | undefined): 
         consentRule: rule,
         notifyNoticeText: String(merged['notifyNoticeText']),
         optInNoticeText: String(merged['optInNoticeText']),
+        videoNoticeText: String(merged['videoNoticeText']).trim() || String(DEFAULT_SETTINGS['videoNoticeText']),
         consentPhrases: splitPhrases(merged['consentPhrases']),
         objectionPhrases: splitPhrases(merged['objectionPhrases']),
         allowPerMeetingOverride: merged['allowPerMeetingOverride'] === true,
@@ -158,7 +163,8 @@ export const ruleForCaptureClients = (
         rule: null,
         reason:
             'This deployment needs every participant\'s own consent before a meeting is recorded, ' +
-            'which Stream Audio and the Desktop Capture App cannot collect. Use a Virtual Participant ' +
+            'which a streaming client (the Stream Audio/Video page, the browser extension or the Desktop ' +
+            'Capture App) cannot collect. Use a Virtual Participant ' +
             'for this meeting, or ask an administrator to allow a different choice per meeting.',
     };
 };
@@ -181,6 +187,9 @@ export const settingsFrame = (settings: ConsentSettings): Record<string, unknown
                     : '',
         consentPhrase: settings.consentPhrases[0] ?? '',
         objectionPhrase: settings.objectionPhrases[0] ?? '',
+        // The sentence a client adds to the notice it shows and records when
+        // it also records the meeting's video.
+        videoNoticeText: settings.videoNoticeText,
         clientsWithoutConsent: settings.clientsWithoutConsent,
     };
 };
@@ -263,8 +272,9 @@ export type StartDecision =
  * them a moment ago for its consent step, so its step is recorded in the mode
  * it was shown for, and the resolver -- which reads the settings itself --
  * decides: capture waits for the record whatever the mode, and does not start
- * if it cannot be written. A client with no step is captured as before,
- * because nothing says a step is needed.
+ * if it cannot be written. A client with no step is refused, as the Refuse
+ * choice of "Streaming clients without a consent step" refuses it: without the
+ * settings nothing says a meeting may be captured without a consent record.
  */
 export const decideAtStart = (
     settings: ConsentSettings | undefined,
@@ -275,9 +285,19 @@ export const decideAtStart = (
             const decided = decideWith(consent.mode, RULE_OWNER_ATTESTS, consent);
             return decided.kind === 'consent' ? { ...decided, gateOpen: false, requireRecord: true } : decided;
         }
+        if (consent) {
+            // The client's step was shown while consent was off.
+            return {
+                kind: 'capture',
+                warning: 'the meeting consent settings could not be read; capturing without a consent record',
+            };
+        }
         return {
-            kind: 'capture',
-            warning: 'the meeting consent settings could not be read; capturing without a consent record',
+            kind: 'reject',
+            code: 'CONSENT_REQUIRED',
+            message:
+                'The meeting consent settings could not be read, and this client did not send a consent step, ' +
+                'so the meeting was not recorded or transcribed. Try again in a moment.',
         };
     }
     if (settings.mode === MODE_OFF) {

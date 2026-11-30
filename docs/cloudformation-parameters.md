@@ -61,11 +61,11 @@ disagree. The description under each parameter is the one the console shows.
 
 <!-- BEGIN GENERATED PARAMETER REFERENCE: edit lma-main.yaml or scripts/cloudformation_parameters_doc.py, then run that script -->
 
-The template declares 68 parameters.
+The template declares 71 parameters.
 
 | Kind | Parameters | What changing one does |
 |---|---|---|
-| Resource | 49 | Decides which resources the stack creates or how they are built: whether a nested stack or resource exists, an IAM permission, networking, capacity, a retention rule or an alarm. Changing it is a stack update that changes resources. |
+| Resource | 52 | Decides which resources the stack creates or how they are built: whether a nested stack or resource exists, an IAM permission, networking, capacity, a retention rule or an alarm. Changing it is a stack update that changes resources. |
 | Configuration page limit | 1 | The default and the upper limit of a setting an Admin can lower, and not raise, on the web UI's Configuration page while the stack runs; see [Retention: settings the stack limits](configuration-guide.md#retention-settings-the-stack-limits). Every reader uses the smaller of the saved value and the parameter's, so a stack update that lowers the parameter applies at once. |
 | Read at run time | 5 | Passed to application code as an environment variable or a deployment setting, and only read by that code. Changing it is a stack update that changes only the configuration of whatever reads it; for a value built into the web app, that means the web app is rebuilt. Where the entry says a value is checked while the stack deploys, a value that fails the check fails the update. |
 | Credential | 11 | A secret, the ARN of a secret, or the identifier paired with one. Values are stored in AWS Secrets Manager; see [Integration Credentials](infrastructure-and-security.md#integration-credentials). |
@@ -450,7 +450,7 @@ Console label: *Deploy the ASR MicroVM speech engine*
 - **Allowed values:** `true`, `false`
 - **Kind:** Resource. Decides whether the ASR MicroVM engine's nested stack exists, in a Region with AWS Lambda MicroVMs.
 
-Deploys the ASR MicroVM speech engine (open-source models on AWS Lambda MicroVMs in this account), an alternative to Amazon Transcribe for Stream Audio, Chrome extension, Desktop Capture and Virtual Participant meetings; it also provides the speaker embeddings voice enrollment needs. Amazon Transcribe is the default engine for every meeting source: an admin moves a source onto the ASR MicroVM engine in the Transcription Engine section of the Configuration page. Deployed only in Regions with AWS Lambda MicroVMs (us-east-1, us-east-2, us-west-2, ap-northeast-1, eu-west-1 -- not GovCloud); elsewhere this setting has no effect and every meeting uses Amazon Transcribe. Set false to leave the engine undeployed. See docs/microvm-asr.md.
+Deploys the ASR MicroVM speech engine (open-source models on AWS Lambda MicroVMs in this account), an alternative to Amazon Transcribe for Stream Audio/Video, Chrome extension, Desktop Capture and Virtual Participant meetings; it also provides the speaker embeddings voice enrollment needs. Amazon Transcribe is the default engine for every meeting source: an admin moves a source onto the ASR MicroVM engine in the Transcription Engine section of the Configuration page. Deployed only in Regions with AWS Lambda MicroVMs (us-east-1, us-east-2, us-west-2, ap-northeast-1, eu-west-1 -- not GovCloud); elsewhere this setting has no effect and every meeting uses Amazon Transcribe. Set false to leave the engine undeployed. See docs/microvm-asr.md.
 
 ## Voice enrollment (Beta; biometric; off by default)
 
@@ -468,7 +468,7 @@ Console label: *Enable voice enrollment (stores biometric data)*
 - **Allowed values:** `true`, `false`
 - **Kind:** Resource. Decides whether the enrollment table, the consent log and the enrollment portal exist.
 
-Let people enroll their voice so they are labelled by name in meetings from their first word. A voiceprint is biometric data about a person: while this is false the enrollment table, the consent log and the consent portal do not exist in the deployment at all. Turning it on creates obligations that are yours -- biometric data is separately regulated in many jurisdictions and typically requires informed consent before collection, a published retention schedule and deletion on request. See docs/voice-enrollment.md. Matching also needs the ASR MicroVM engine (EnableMicrovmAsr, deployed in Regions with AWS Lambda MicroVMs), since Amazon Transcribe exposes no speaker embedding.
+Let people enroll their voice so they are labelled by name in meetings from their first word. A voiceprint is biometric data about a person: while this is false the enrollment table, the consent log and the consent portal do not exist in the deployment at all. Turning it on creates obligations that are yours -- biometric data is separately regulated in many jurisdictions and typically requires informed consent before collection, a published retention schedule and deletion on request. See docs/voice-enrollment.md. Enrolling and matching also need the ASR MicroVM engine (EnableMicrovmAsr, deployed in Regions with AWS Lambda MicroVMs), since Amazon Transcribe exposes no speaker embedding, built from a model bundle with a speaker model. The default bundle has none; without one, the portal says so and takes no consent.
 
 ### `VoiceEnrollmentRetentionDays`
 
@@ -508,7 +508,7 @@ Console label: *WebSocket Transcriber Task Count*
 - **Allowed values:** 1 to 20
 - **Kind:** Resource. Sets the task count of the transcriber's ECS service.
 
-Number of Fargate tasks running the WebSocket transcriber service (used by the Stream Audio page and the desktop capture apps). Leave at 1 unless EnableVideoRecording is false: with video recording enabled, the desktop video stream arrives as a separate connection that must reach the task holding the meeting's audio session, which only a single task guarantees.
+Number of Fargate tasks running the WebSocket transcriber service (used by the Stream Audio/Video page, the browser extension and the desktop capture apps). Leave at 1 unless EnableVideoRecording is false: with video recording enabled, the desktop video stream arrives as a separate connection that must reach the task holding the meeting's audio session, which only a single task guarantees.
 
 ### `TranscriberAutoScalingEnabled`
 
@@ -559,6 +559,7 @@ Average CPU utilization that WebSocket transcriber auto scaling aims to hold. Ke
 | [`EndOfCallLambdaHookFunctionArn`](#endofcalllambdahookfunctionarn) | (empty) | Resource |
 | [`StartOfCallLambdaHookFunctionArn`](#startofcalllambdahookfunctionarn) | (empty) | Resource |
 | [`PostCallSummaryLambdaHookFunctionArn`](#postcallsummarylambdahookfunctionarn) | (empty) | Resource |
+| [`EnableMeetingEvents`](#enablemeetingevents) | `true` | Resource |
 
 ### `TranscriptLambdaHookFunctionArn`
 
@@ -598,7 +599,7 @@ Console label: *Lambda Hook Function ARN for Custom Start of Call Processing (ex
 - **Allowed values:** Matches `^(|arn:aws:lambda:.*)$`
 - **Kind:** Resource. Grants the meeting event processor permission to invoke the named function.
 
-(Optional) The specified Lambda function is invoked by the LMA Call Event Processor Lambda function for beginning or start of call event. This function can implement custom logic that is relevant to beginning of call processing, for example, retrieving call summary details logged into a case in a CRM.
+(Optional) The specified Lambda function is invoked by the LMA Call Event Processor Lambda function for beginning or start of call event. This function can implement custom logic that is relevant to beginning of call processing, for example, retrieving call summary details logged into a case in a CRM. It is invoked once when a meeting starts, and once more each time the meeting's owner or an Admin rejoins it with its Virtual Participant, or continues it from the Desktop Capture App, and that session starts. Those later invocations carry the same CallId as the first, plus a SessionNumber (2 for the first rejoin or continuation, and so on).
 
 ### `PostCallSummaryLambdaHookFunctionArn`
 
@@ -608,7 +609,17 @@ Console label: *Lambda Hook Function ARN for Custom Post Processing, after the C
 - **Allowed values:** Matches `^(|arn:aws:lambda:.*)$`
 - **Kind:** Resource. Grants the meeting event processor permission to invoke the named function.
 
-(Optional) The specified Lambda function is invoked by the LMA Call Event Processor Lambda function after the call summary is processed. This function can implement custom logic that is relevant to post processing, for example, updating the call summary to a CRM system.
+(Optional) The specified Lambda function is invoked by the LMA Call Event Processor Lambda function after the call summary is processed. This function can implement custom logic that is relevant to post processing, for example, updating the call summary to a CRM system. For a meeting whose transcript has been deleted by the Retention settings, the payload also carries TranscriptDeletedAt.
+
+### `EnableMeetingEvents`
+
+Console label: *Publish Meeting Lifecycle Events to an EventBridge Bus*
+
+- **Default:** `true`
+- **Allowed values:** `true`, `false`
+- **Kind:** Resource. Decides whether the meeting event bus and its publishing grants exist.
+
+Create the LMA meeting event bus (named &lt;stack name&gt;-meeting-events) and publish Meeting Started, Meeting Ended, Summary Ready and Virtual Participant Status Changed to it. The events carry identifiers and states only, never meeting content. Nothing subscribes until you add a rule to the bus, so with no rule the events have no effect. The bus name and ARN are the MeetingEventBusName and MeetingEventBusArn outputs. Remove the rules you added to the bus before setting this to 'false'. See docs/meeting-events.md.
 
 ## Amazon CloudFront Configuration
 
@@ -616,6 +627,7 @@ Console label: *Lambda Hook Function ARN for Custom Post Processing, after the C
 |---|---|---|
 | [`CloudFrontPriceClass`](#cloudfrontpriceclass) | `PriceClass_100` | Resource |
 | [`CloudFrontAllowedGeos`](#cloudfrontallowedgeos) | (empty) | Resource |
+| [`AllowedEmbedOrigins`](#allowedembedorigins) | (empty) | Resource |
 
 ### `CloudFrontPriceClass`
 
@@ -637,6 +649,16 @@ Console label: *CloudFront Allowed Geographies*
 
 Specify a comma separated list of two letter country codes (uppercase ISO 3166-1) that are allowed to access the web user interface via CloudFront. For example: US,CA. Leave empty if you do not want geo restrictions to be applied.
 
+### `AllowedEmbedOrigins`
+
+Console label: *Origins Allowed to Embed the Web UI*
+
+- **Default:** (empty)
+- **Allowed values:** Empty, or a comma separated list (no spaces) of lowercase https://host or https://host:port origins, where the host may start with *. followed by at least two labels; no paths, trailing slashes or other schemes
+- **Kind:** Resource. Sets the frame-ancestors directive and whether X-Frame-Options is sent, in the web app's CloudFront response headers policy.
+
+Comma separated list of https:// origins (no spaces, no paths) whose pages may show the web UI and its embeddable components in an iframe, for example https://crm.example.com,https://portal.example.org:8443. A host that starts with *. matches every subdomain of the rest of the host. Leave empty to allow only the web UI's own origin to frame its pages. See docs/embeddable-components.md.
+
 ## Configuration
 
 | Parameter | Default | Kind |
@@ -649,10 +671,10 @@ Specify a comma separated list of two letter country codes (uppercase ISO 3166-1
 Console label: *Configuration Preset*
 
 - **Default:** `standard`
-- **Allowed values:** `standard`, `internal-meetings-notify`, `regulated-consent-required`, `regulated-notify`, `none`
+- **Allowed values:** `standard`, `internal-meetings-notify`, `regulated-consent-required`, `regulated-notify`, `team-hosted-external`, `customer-account`, `minimised-content`, `none`
 - **Kind:** Resource. Decides what the configuration seeder writes as the deployment's default configuration, which is re-written when it changes.
 
-The configuration preset the deployment's default configuration is built from, which sets consent, retention and privacy together: standard (the shipped defaults), internal-meetings-notify (participants are notified and may object; audio and the meeting chat are captured), regulated-consent-required (participants must consent first, the transcript is deleted 15 minutes after the summary, no audio is recorded, personal information is redacted, and Amazon Bedrock runs within this Region's geography; LogLevel and the retention-day parameters are set here, not by the preset) or regulated-notify (as regulated-consent-required, except that participants are notified, capture runs from the start and stops when one objects). Each preset is also offered on the Configuration page as a read-only Managed profile. none is accepted as standard, for stacks deployed with it. CustomConfigPath is applied over this when provided.
+The configuration preset the deployment's default configuration is built from, which sets consent, retention and privacy together: standard (the shipped defaults), internal-meetings-notify (participants are notified and may object; audio and the meeting chat are captured), regulated-consent-required (participants must consent first, the transcript is deleted 15 minutes after the summary and any recording at once, no audio or video is recorded, personal information is redacted, and Amazon Bedrock runs within this Region's geography; LogLevel and the retention-day parameters are set here, not by the preset), regulated-notify (as regulated-consent-required, except that participants are notified, capture runs from the start and stops when one objects), team-hosted-external (for a deployment in a team's own account that records meetings with external organizations: each participant must consent first, no audio or video is recorded, requests made in the meeting are off, and web search and the installed MCP servers are not used), customer-account (a starting point for a deployment in the account of the organization whose meetings it records; see docs/hosting-models.md) or minimised-content (the summary is kept, the transcript is not: consent as in regulated-consent-required, the transcript and any recording are deleted as soon as the summary is written, no audio or video is recorded, and the summary and the meeting assistant are told to leave out health information and other sensitive personal information; EnableVideoRecording false is the deployment-wide limit on video; see docs/privacy-and-data-handling.md). Each preset is also offered on the Configuration page as a read-only Managed profile. none is accepted as standard, for stacks deployed with it. CustomConfigPath is applied over this when provided.
 
 ### `CustomConfigPath`
 
@@ -671,6 +693,7 @@ Optional s3://bucket/key of a configuration file, JSON or YAML, laid over Config
 | [`EnableVideoRecording`](#enablevideorecording) | `true` | Resource |
 | [`MeetingRecordExpirationInDays`](#meetingrecordexpirationindays) | `90` | Configuration page limit |
 | [`TranscriptionExpirationInDays`](#transcriptionexpirationindays) | `90` | Resource |
+| [`MeetingDataPointInTimeRecoveryDays`](#meetingdatapointintimerecoverydays) | `35` | Resource |
 | [`AudioRecordingExpirationInDays`](#audiorecordingexpirationindays) | `90` | Resource |
 | [`CloudWatchLogsExpirationInDays`](#cloudwatchlogsexpirationindays) | `90` | Resource |
 | [`VPSchedulerStateMachineLogsExpirationInDays`](#vpschedulerstatemachinelogsexpirationindays) | `7` | Resource |
@@ -684,7 +707,7 @@ Console label: *Record Meeting Video*
 - **Allowed values:** `true`, `false`
 - **Kind:** Resource. Sizes the transcriber's task for video, and limits the transcriber to one task through a template rule.
 
-Enables meeting video (screen recording) in addition to audio, for BOTH video sources: the Virtual Participant and the Desktop Capture App. For the Virtual Participant this is the deployment-wide default and users can override it per meeting with the "Record meeting video" toggle in the LMA UI; for the Desktop Capture App it is a hard on/off (users opt in per machine in the app's Settings, and the server discards video when this is false). Video recordings consume additional CPU, ephemeral storage, and S3 storage. Leaving this at "true" also pins the WebSocket transcriber service to a single task and forbids transcriber auto scaling, because Desktop Capture App video arrives on a separate connection that must reach the task holding that meeting's audio session; TranscriberDesiredTaskCount above 1 and TranscriberAutoScalingEnabled are rejected while this is "true". Only the Desktop Capture App imposes that constraint — Virtual Participant video does not — so scaling the transcriber means giving up desktop video recording, not video recording in principle.
+Enables meeting video (screen recording) in addition to audio, from every client that records it: the Virtual Participant, the Desktop Capture App, the Stream Audio/Video page and the browser extension. It is the deployment-wide limit: with "false" no client records video and no key frames are kept, whatever the settings or a launch say; with "true" the Configuration page decides, with Meeting Recording &gt; Record Virtual Participant meeting video (and each Virtual Participant's "Record meeting video" toggle) for the Virtual Participant, and Meeting Recording &gt; Record screen video from streaming clients (and each client's own switch) for the other three. Video recordings consume additional CPU, ephemeral storage, and S3 storage. Leaving this at "true" also pins the WebSocket transcriber service to a single task and forbids transcriber auto scaling, because a streaming client's video arrives on a separate connection that must reach the task holding that meeting's audio session; TranscriberDesiredTaskCount above 1 and TranscriberAutoScalingEnabled are rejected while this is "true". Virtual Participant video does not impose that constraint, so scaling the transcriber means giving up screen video from the streaming clients, not video recording in principle.
 
 ### `MeetingRecordExpirationInDays`
 
@@ -706,6 +729,16 @@ Console label: *Transcription Expiration In Days*
 
 Number of days to retain turn by turn meeting transcriptions. Transcriptions will be automatically deleted from LMA after this time. Specify partial days like 0.5 to retain transcriptions for half a day. Also sets the lifecycle rules for transcript files and key-frame images in the recordings bucket, which the Configuration page does not change. This is the default and the upper limit; an Admin can set a shorter period at run time on the Configuration page (Retention section), never a longer one.
 
+### `MeetingDataPointInTimeRecoveryDays`
+
+Console label: *Meeting Data Point-in-Time Recovery Days*
+
+- **Default:** `35`
+- **Allowed values:** `0`, `1`, `2`, `3`, `4`, `5`, `6`, `7`, `8`, `9`, `10`, `11`, `12`, `13`, `14`, `15`, `16`, `17`, `18`, `19`, `20`, `21`, `22`, `23`, `24`, `25`, `26`, `27`, `28`, `29`, `30`, `31`, `32`, `33`, `34`, `35`
+- **Kind:** Resource. Sets the point-in-time recovery of the tables that hold meeting content: off at 0, otherwise on with that recovery period.
+
+Point-in-time recovery window, in days, of the DynamoDB tables that hold meeting content: the meetings table (meeting records, transcripts, summaries, consent records, notifications, whiteboards and chat attachment items), the Virtual Participant table and its task registry, the troubleshooting jobs table and the voice enrollment table. 1 to 35 keeps point-in-time recovery on with that recovery period, so an item deleted from these tables can be restored for that many days. 0 turns point-in-time recovery off on them, so a deletion is final and no restorable copy is kept; it also means the tables cannot be restored after an accidental write or deletion. Every other table, including the configuration tables and the voice consent log, keeps a 35-day window. AWS Backup plans and on-demand backups are separate and not changed by this parameter.
+
 ### `AudioRecordingExpirationInDays`
 
 Console label: *Audio Recording Expiration In Days*
@@ -714,7 +747,7 @@ Console label: *Audio Recording Expiration In Days*
 - **Allowed values:** Any number
 - **Kind:** Resource. Sets the lifecycle rules for audio and video recordings on the recordings bucket.
 
-Whole number of days after which audio recordings will be deleted from the Recordings bucket.
+Whole number of days after which audio and video recordings will be deleted from the Recordings bucket, unless the Configuration page's Retention &gt; Delete the recordings after the summary deletes them sooner.
 
 ### `CloudWatchLogsExpirationInDays`
 
@@ -946,21 +979,22 @@ other models and has no access to the shipped ones.
 ### Scaling the WebSocket transcriber
 
 The five `Transcriber*` parameters size the Fargate service that terminates the
-browser and desktop-app WebSocket connections (the Stream Audio tab, the Desktop
+browser and desktop-app WebSocket connections (the Stream Audio/Video tab, the Desktop
 Capture App and the browser extension). They do not affect the Virtual
 Participant.
 
 Running more than one task requires `EnableVideoRecording` to be `false`, and the
 stack rejects the combination at deploy time rather than failing per meeting.
-With video recording enabled, the desktop capture app sends meeting video over a
-second WebSocket connection, and only the task already hosting that meeting's
-audio session can attach it. The load balancer in front of the service does not
+With video recording enabled, the Desktop Capture App, the Stream Audio/Video
+page and the browser extension send screen video over a second WebSocket
+connection, and only the task already hosting that meeting's audio session can
+attach it. The load balancer in front of the service does not
 pin a client to a task, and cookie-based stickiness is not available because the
 CloudFront distribution in front of it forwards no cookies, so with several tasks
 the video connection is refused whenever it lands on a different task from the
 audio. `EnableVideoRecording` also governs Virtual Participant video, which has no
-such constraint, so scaling the transcriber means giving up *desktop app* video
-recording specifically. Audio is unaffected either way: a meeting's audio uses one
+such constraint, so scaling the transcriber means giving up screen video from
+the streaming clients specifically. Audio is unaffected either way: a meeting's audio uses one
 connection for its whole lifetime.
 
 Auto scaling adds capacity but never removes it. Taking a task away would end the
@@ -986,7 +1020,7 @@ split across the two.
 
 `EnableMicrovmAsr` is the only deploy-time question for this engine, and it
 defaults to `true`, which deploys the engine. Amazon Transcribe is the default
-transcription engine for Stream Audio, Chrome extension, Desktop Capture and
+transcription engine for Stream Audio/Video, Chrome extension, Desktop Capture and
 Virtual Participant meetings; an admin moves a meeting source onto the ASR
 MicroVM engine in the Transcription Engine section of the Configuration page, and
 Amazon Transcribe remains the fallback for a meeting whose MicroVM cannot start. The nested stack is
@@ -1021,9 +1055,13 @@ While `EnableVoiceEnrollment` is `false` the tables, the consent portal and the
 matching step do not exist in the deployment at all. Both enrolling and matching
 need the ASR MicroVM engine (`EnableMicrovmAsr=true`, the default, in a Region
 with AWS Lambda MicroVMs), because that engine is what computes speaker
-embeddings; with enrollment on and that engine absent, the tables, the portal and the
-consent log all exist and work, and the step that would create a voiceprint
-reports that the engine is missing. Matching applies only to meetings that engine
+embeddings. The engine's model bundle must also carry a speaker model, which the
+default bundle does not; see
+[which model bundles support enrollment](voice-enrollment.md#which-model-bundles-support-enrollment).
+With enrollment on and either of those missing, the tables and the portal exist,
+but the portal shows the terms with the reason enrollment is unavailable, and
+consent and recording are both refused, so no consent is recorded and no
+voiceprint created. Matching applies only to meetings that engine
 transcribes, so an admin also moves the meeting sources it should apply to onto
 it in the Transcription Engine section of the Configuration page; every source
 ships on Amazon Transcribe.

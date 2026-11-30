@@ -50,7 +50,9 @@ function FakeWorkletNode() {
 const openSocket = () => {
   const target = {
     sent: [],
+    frames: [],
     send(message) {
+      this.frames.push(JSON.parse(message));
       this.sent.push(JSON.parse(message).callEvent);
     },
   };
@@ -58,6 +60,8 @@ const openSocket = () => {
   return target;
 };
 const closeSocket = (target) => act(() => socket.options.onClose({ target, code: 1006 }));
+
+const OWN_ORIGIN = window.location.origin;
 
 describe('EmbedMeetingLoader', () => {
   let sendToParent;
@@ -85,7 +89,9 @@ describe('EmbedMeetingLoader', () => {
     render(<EmbedMeetingLoader params={{ meetingTopic: 'Weekly' }} sendToParent={sendToParent} />);
     const first = openSocket();
     // Started by the parent page, which calls startMeeting once.
-    act(() => window.dispatchEvent(new MessageEvent('message', { data: { type: 'LMA_START_MEETING' } })));
+    act(() =>
+      window.dispatchEvent(new MessageEvent('message', { origin: OWN_ORIGIN, data: { type: 'LMA_START_MEETING' } })),
+    );
     await screen.findByText('Meeting In Progress');
     return first;
   };
@@ -110,6 +116,8 @@ describe('EmbedMeetingLoader', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop Meeting' }));
     await screen.findByText('Meeting Ended');
     expect(second.sent).toEqual(['START', 'END']);
+    // The END repeats the START's rate, which the recording's header is written at.
+    expect(second.frames.map((f) => f.samplingRate)).toEqual([48000, 48000]);
     const stopped = sendToParent.mock.calls.map(([m]) => m).find((m) => m.type === 'LMA_MEETING_STOPPED');
     expect(Object.keys(stopped).sort()).toEqual(['callId', 'type']);
   });

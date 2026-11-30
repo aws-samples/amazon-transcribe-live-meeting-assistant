@@ -7,8 +7,8 @@
  *
  * Modeled on EmbedMeetingLoader but for VPs: the parent page sends an
  * `LMA_CREATE_VP` postMessage with meeting details, this component creates
- * the VP (via the createVirtualParticipant GraphQL mutation + the
- * LMAVirtualParticipantSchedulerStateMachine Step Function), and emits
+ * the VP (the createVirtualParticipant GraphQL mutation, then
+ * startVirtualParticipant, which launches it on the server), and emits
  * events back to the parent so it can drive dependent iframes
  * (vnc / transcript / summary / vp-details) — all of which will then
  * auto-refresh via AppSync once the VP joins and creates the call.
@@ -39,7 +39,6 @@
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
 import { generateClient } from 'aws-amplify/api';
-import { fetchAuthSession, fetchUserAttributes } from 'aws-amplify/auth';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import PropTypes from 'prop-types';
 import {
@@ -55,16 +54,19 @@ import {
   SpaceBetween,
   Spinner,
 } from '@cloudscape-design/components';
-import { SFNClient, StartSyncExecutionCommand } from '@aws-sdk/client-sfn';
 
 import useAppContext from '../../contexts/app';
 import useSettingsContext from '../../contexts/settings';
-import awsExports from '../../aws-exports';
 import { googleMeetCode } from '../virtual-participant-layout/google-meet';
+import {
+  startVirtualParticipantMutation,
+  startVirtualParticipantVariables,
+} from '../virtual-participant-layout/launch-request';
 import {
   StatusDetails as VPStatusDetails,
   ConnectionDetails as VPConnectionDetails,
 } from '../virtual-participant-layout/VirtualParticipantDetails';
+import { isAcceptedEmbedMessage } from '../../hooks/embed-message-origin';
 
 const client = generateClient();
 const logger = new ConsoleLogger('EmbedVpLoader');
@@ -204,20 +206,6 @@ const EmbedVpLoader = ({ params, sendToParent }) => {
       }
 
       try {
-        let email;
-        try {
-          const attrs = await fetchUserAttributes();
-          email = attrs?.email;
-        } catch (err) {
-          logger.debug('fetchUserAttributes failed, falling back', err);
-        }
-        const userName =
-          email ||
-          user?.attributes?.email ||
-          user?.signInDetails?.loginId ||
-          user?.username ||
-          'embed-user@example.com';
-
         // Google Meet is stored as its meeting code, as the Virtual Participant
         // page's form does, and has no password.
         const isGoogleMeet = effectivePlatform === 'GOOGLE_MEET';
@@ -257,50 +245,11 @@ const EmbedVpLoader = ({ params, sendToParent }) => {
           logger.debug('getVirtualParticipant follow-up failed:', err);
         }
 
-        if (!settings.LMAVirtualParticipantSchedulerStateMachine) {
-          throw new Error(
-            'LMAVirtualParticipantSchedulerStateMachine is not configured in settings - VP service unavailable',
-          );
-        }
-
-        const sfnClient = new SFNClient({
-          region: awsExports.aws_project_region,
-          credentials: currentCredentials,
+        // Start now: the server launches the row just written, as its owner.
+        await client.graphql({
+          query: startVirtualParticipantMutation,
+          variables: startVirtualParticipantVariables(vp.id),
         });
-
-        const authSession = await fetchAuthSession();
-
-        const sfnParams = {
-          stateMachineArn: settings.LMAVirtualParticipantSchedulerStateMachine,
-          input: JSON.stringify({
-            apiInfo: { httpMethod: 'POST' },
-            data: {
-              meetingPlatform: effectivePlatform,
-              meetingID: submittedMeetingId,
-              meetingPassword: submittedPassword,
-              meetingName: effectiveName,
-              meetingTime: '',
-              userName,
-              virtualParticipantId: vp.id,
-              accessToken: authSession?.tokens?.accessToken?.toString() || '',
-              idToken: authSession?.tokens?.idToken?.toString() || '',
-              rereshToken: '',
-            },
-          }),
-        };
-
-        const data = await sfnClient.send(new StartSyncExecutionCommand(sfnParams));
-
-        if (data.status === 'FAILED') {
-          let detail = 'Failed to start virtual participant';
-          try {
-            const parsed = data.output ? JSON.parse(data.output) : {};
-            detail = parsed.errorMessage || parsed.error || detail;
-          } catch (_err) {
-            /* ignore */
-          }
-          throw new Error(detail);
-        }
 
         setState(STATES.CREATED);
 
@@ -315,22 +264,13 @@ const EmbedVpLoader = ({ params, sendToParent }) => {
         });
       } catch (err) {
         logger.error('Failed to create VP:', err);
-        const msg = err?.message || 'Failed to create Virtual Participant';
+        const msg = err?.errors?.[0]?.message || err?.message || 'Failed to create Virtual Participant';
         setState(STATES.ERROR);
         setErrorMessage(msg);
         sendToParent({ type: 'LMA_VP_ERROR', error: msg });
       }
     },
-    [
-      meetingName,
-      meetingPlatform,
-      meetingId,
-      meetingPassword,
-      currentCredentials,
-      settings.LMAVirtualParticipantSchedulerStateMachine,
-      user,
-      sendToParent,
-    ],
+    [meetingName, meetingPlatform, meetingId, meetingPassword, sendToParent],
   );
 
   const doEnd = useCallback(
@@ -425,6 +365,7 @@ const EmbedVpLoader = ({ params, sendToParent }) => {
 
   useEffect(() => {
     const handleMessage = (event) => {
+      if (!isAcceptedEmbedMessage(event, params.allowedOrigins)) return;
       const { data } = event;
       if (!data?.type) return;
       switch (data.type) {
@@ -452,7 +393,7 @@ const EmbedVpLoader = ({ params, sendToParent }) => {
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [doCreate, doEnd, sendToParent]);
+  }, [doCreate, doEnd, sendToParent, params.allowedOrigins]);
 
   useEffect(() => {
     sendToParent({
@@ -620,6 +561,7 @@ EmbedVpLoader.propTypes = {
     meetingPassword: PropTypes.string,
     autoStart: PropTypes.bool,
     simple: PropTypes.bool,
+    allowedOrigins: PropTypes.arrayOf(PropTypes.string),
   }).isRequired,
   sendToParent: PropTypes.func.isRequired,
 };

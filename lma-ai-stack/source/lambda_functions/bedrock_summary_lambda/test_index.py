@@ -1007,6 +1007,27 @@ def test_the_recorded_duration_is_whole_seconds_truncated_from_milliseconds() ->
     assert json.loads(summary)["MEETING DURATION (SECONDS)"] == 1
 
 
+def test_a_one_section_summary_is_stored_under_summary_with_the_meeting_fields() -> None:
+    """A summary of one section is its text, not a JSON object, so the
+    knowledge-base document holds it under SUMMARY beside the meeting fields."""
+    stored = json.loads(index.format_summary("We ship on Friday.", METADATA))
+    assert stored == {
+        "SUMMARY": "We ship on Friday.",
+        "MEETING NAME": CALL_ID,
+        "MEETING DATE AND TIME": "2025-01-02T03:04:05.000Z",
+        "MEETING DURATION (SECONDS)": 125,
+    }
+
+
+def test_a_meeting_without_a_recorded_duration_is_stored_with_zero_seconds() -> None:
+    """A meeting row the call event processor did not aggregate has no
+    TotalConversationDurationMillis; its summary is still written."""
+    metadata = {k: v for k, v in METADATA.items() if k != "TotalConversationDurationMillis"}
+    stored = json.loads(index.format_summary('{"Summary": "one"}', metadata))
+    assert stored["Summary"] == "one"
+    assert stored["MEETING DURATION (SECONDS)"] == 0
+
+
 def test_only_the_indexed_attributes_are_written_to_the_metadata_sidecar() -> None:
     """Unlisted fields are dropped: the knowledge base rejects unknown attributes."""
     metadata = json.loads(index.getKBMetadata(METADATA))
@@ -1017,8 +1038,23 @@ def test_only_the_indexed_attributes_are_written_to_the_metadata_sidecar() -> No
             "UpdatedAt": "2025-01-02T03:44:05.000Z",
             "Owner": "bob@example.com",
             "TotalConversationDurationMillis": 125400,
+            "CreatedAtEpochSeconds": 1735787045,
         }
     }
+
+
+def test_the_creation_time_is_also_written_as_a_number_for_date_bounded_search() -> None:
+    """Bedrock's range conditions compare numbers; CreatedAt is a string."""
+    metadata = json.loads(index.getKBMetadata({"CallId": "c", "CreatedAt": "2026-11-01T00:00:00Z"}))
+    assert metadata["metadataAttributes"][index.CREATED_AT_EPOCH_KEY] == 1793491200
+    unzoned = json.loads(index.getKBMetadata({"CallId": "c", "CreatedAt": "2026-11-01T00:00:00"}))
+    assert unzoned["metadataAttributes"][index.CREATED_AT_EPOCH_KEY] == 1793491200
+
+
+def test_a_creation_time_that_is_not_iso_8601_writes_no_number() -> None:
+    for created_at in ("t", "", None):
+        metadata = json.loads(index.getKBMetadata({"CallId": "c", "CreatedAt": created_at}))
+        assert index.CREATED_AT_EPOCH_KEY not in metadata["metadataAttributes"]
 
 
 def test_metadata_attributes_that_the_call_lacks_are_simply_absent() -> None:
@@ -1250,6 +1286,119 @@ def test_text_inserted_for_one_placeholder_is_not_read_as_the_other(
     )
     index.generate_summary("T", None, agenda="{transcript}")
     assert prompts_sent(bedrock) == ["Agenda:\n1. {transcript}\nTranscript:\nT"]
+
+
+# --------------------------------------------------------------------------
+# The meeting context and checklist placeholders
+# --------------------------------------------------------------------------
+
+CHECKLIST = [
+    {
+        "ItemId": "q1",
+        "Text": "Who owns the budget?",
+        "Kind": "question",
+        "Priority": "must",
+        "Status": "covered",
+        "StatusSource": "user",
+        "Evidence": [{"SegmentId": "s1", "StartTime": 64.0, "Quote": "Dana owns it"}],
+        "Note": None,
+    },
+    {"ItemId": "r1", "Text": "Vendor lock-in", "Kind": "risk", "Status": "open", "Evidence": []},
+]
+
+
+def test_the_checklist_renders_one_line_per_item_with_its_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bedrock, _ = install(
+        monkeypatch,
+        templates=ddb_item(**{"1#Coverage": "Checklist:<br>{checklist}<br>Context:<br>{context}"}),
+        custom=ddb_item(),
+    )
+    index.generate_summary(
+        "T", None, meeting_context="  # Goals\nAgree the budget ", checklist=CHECKLIST
+    )
+    assert prompts_sent(bedrock) == [
+        "Checklist:\n"
+        "1. [covered] (must, question) Who owns the budget? Evidence at 1:04.\n"
+        "2. [open] (should, risk) Vendor lock-in\n"
+        "Context:\n# Goals\nAgree the budget"
+    ]
+
+
+def test_a_section_naming_what_the_meeting_lacks_is_left_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bedrock, _ = install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["one", "two"]),
+        templates=ddb_item(
+            **{
+                "1#Summary": "S {transcript}",
+                "2#Context": "C {context}",
+                "3#Checklist": "L {checklist}",
+                "4#Actions": "A {transcript}",
+            }
+        ),
+        custom=ddb_item(),
+    )
+    for context, checklist in ((None, None), ("  ", []), ("", "not a list")):
+        bedrock.requests.clear()
+        result = json.loads(
+            index.generate_summary("T", None, meeting_context=context, checklist=checklist)
+        )
+        assert prompts_sent(bedrock) == ["S T", "A T"]
+        assert "Context" not in result and "Checklist" not in result
+
+
+def test_the_handler_passes_the_meetings_own_context_and_checklist(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen = {}
+    monkeypatch.setattr(
+        index,
+        "generate_summary",
+        lambda *_args, meeting_context=None, checklist=None, **_: (
+            seen.update(context=meeting_context, checklist=checklist) or "a summary"
+        ),
+    )
+    install(
+        monkeypatch,
+        templates=ddb_item(**{"1#Summary": "p"}),
+        custom=ddb_item(),
+        lambda_client=FakeLambdaClient(
+            metadata={**METADATA, "MeetingContext": "Goals", "Checklist": CHECKLIST}
+        ),
+    )
+    index.handler({"CallId": CALL_ID}, None)
+    assert seen == {"context": "Goals", "checklist": CHECKLIST}
+
+
+def test_no_shipped_section_uses_the_context_or_checklist_placeholders() -> None:
+    """The shipped summaries are unchanged: a meeting with a context or a
+    checklist is summarised exactly as before until a prompt names them."""
+    for path in (
+        HERE.parent / "configuration_seeder" / "defaults" / "LLMPromptSummaryTemplate.json",
+        HERE.parents[3]
+        / "lma-llm-template-setup-stack"
+        / "source"
+        / "lambda_functions"
+        / "LLMPromptSummaryTemplate.json",
+    ):
+        text = path.read_text(encoding="utf-8")
+        assert "{context}" not in text and "{checklist}" not in text, path
+
+
+def test_text_inserted_for_the_context_is_not_read_as_another_placeholder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bedrock, _ = install(
+        monkeypatch,
+        templates=ddb_item(**{"1#C": "{context} / {transcript}"}),
+        custom=ddb_item(),
+    )
+    index.generate_summary("T", None, meeting_context="{transcript} {checklist}")
+    assert prompts_sent(bedrock) == ["{transcript} {checklist} / T"]
 
 
 # --------------------------------------------------------------------------
@@ -1496,6 +1645,61 @@ def test_the_knowledge_base_summary_names_its_pictures_in_words(monkeypatch):
     index.write_to_s3(CALL_ID, METADATA, TRANSCRIPT, summary)
     body = json.loads(s3.objects[f"{index.S3_PREFIX}{SAFE_CALL_ID}-SUMMARY.txt"]["Body"])
     assert body["SCREEN SHARE SUMMARY"] == "**[00:30] Budget**\n\n(Slide at 00:30)"
+
+
+def test_a_frame_id_written_alone_on_a_line_becomes_its_picture_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    written = "\n\n".join(
+        [
+            "**[00:30] Budget**",
+            "0000030000-ab12cd",
+            "Bob presented the budget; frame 0000030000-ab12cd stays prose.",
+            "**[1:02:05] Hiring**",
+            "(keyframe:0003725000-ab12cd)",
+            "**[1:03:20] Close**",
+            "[Slide at 1:03:20](keyframe:0003800000-ab12cd)",
+            "`0000095000-ab12cd`",
+            # Not a frame the prompt listed, and an unbalanced wrapper: left alone.
+            "00000030000-ab12cd",
+            "(0000095000-ab12cd`",
+        ]
+    )
+    bedrock, _ = install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=[written]),
+        templates=ddb_item(**{"1#Screen": "Screen:<br>{screen_share}"}),
+        custom=ddb_item(),
+    )
+    section = index.generate_summary("T", None, keyframes=KEYFRAMES)
+    assert section.split("\n\n") == [
+        "**[00:30] Budget**",
+        "![Slide at 00:30](keyframe:0000030000-ab12cd)",
+        "Bob presented the budget; frame 0000030000-ab12cd stays prose.",
+        "**[1:02:05] Hiring**",
+        "![Slide at 1:02:05](keyframe:0003725000-ab12cd)",
+        "**[1:03:20] Close**",
+        "![Slide at 1:03:20](keyframe:0003800000-ab12cd)",
+        "![Slide at 01:35](keyframe:0000095000-ab12cd)",
+        "00000030000-ab12cd",
+        "(0000095000-ab12cd`",
+    ]
+
+
+def test_picture_references_are_restored_only_in_the_screen_share_section(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bedrock, _ = install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["0000030000-ab12cd", "0000030000-ab12cd"]),
+        templates=ddb_item(**{"1#Summary": "S {transcript}", "2#Slides": SLIDES_PROMPT}),
+        custom=ddb_item(),
+    )
+    summary = json.loads(index.generate_summary("T", None, keyframes=KEYFRAMES))
+    assert summary == {
+        "Summary": "0000030000-ab12cd",
+        "Slides": "![Slide at 00:30](keyframe:0000030000-ab12cd)",
+    }
 
 
 def test_the_shipped_screen_share_section_asks_for_the_pictures_unchanged() -> None:
@@ -2157,3 +2361,79 @@ def test_cache_reads_and_writes_are_metered_per_section(monkeypatch) -> None:
         },
     ]
     assert {item["Service"]["S"] for item in metering.items} == {f"bedrock/{CLAUDE}"}
+
+
+# --------------------------------------------------------------------------
+# A meeting with nothing to summarise
+# --------------------------------------------------------------------------
+
+EMPTY_ANSWER = {"summary": "Nothing to summarise: the meeting has no transcript"}
+
+
+def fetched(**payload):
+    """The fetch-transcript answer, with the fields given."""
+    client = FakeLambdaClient()
+    client.payload = {"transcript": "", "metadata": dict(METADATA), **payload}
+    return client
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"transcript": "  \n "},
+        {"chat": "", "chatLinks": [], "keyframes": []},
+        {"keyframes": [{"FrameId": "f1", "Timestamp": 4.0, "SlideText": "  "}]},
+        {"keyframes": [{"FrameId": "f1", "Timestamp": 4.0, "SlideText": None}]},
+    ],
+)
+def test_a_meeting_with_no_transcript_is_answered_without_calling_the_model(
+    monkeypatch: pytest.MonkeyPatch, payload
+) -> None:
+    """No speech, no chat and no screen text: nothing for the model to read, so
+    neither the model nor the prompt templates are asked, and no Knowledge Base
+    copy is written. The templates are left unseeded here, so reading them
+    would have answered with the error text instead."""
+    bedrock, s3 = install(
+        monkeypatch, templates=None, custom=None, lambda_client=fetched(**payload)
+    )
+    assert index.handler({"CallId": CALL_ID}, None) == EMPTY_ANSWER
+    assert index.handler({"CallId": CALL_ID, "RefreshConfiguration": True}, None) == EMPTY_ANSWER
+    assert bedrock.requests == []
+    assert s3.objects == {}
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"transcript": "Bob: hello"},
+        {"chat": "[00:10] Bob: link coming"},
+        {"keyframes": [{"FrameId": "f1", "Timestamp": 4.0, "SlideText": "Q3 roadmap"}]},
+    ],
+)
+def test_speech_chat_or_screen_text_alone_is_summarised(
+    monkeypatch: pytest.MonkeyPatch, payload
+) -> None:
+    bedrock, _ = install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["one", "two"]),
+        templates=ddb_item(**{"1#Summary": "s {transcript}", "2#Topics": "t {transcript}"}),
+        custom=ddb_item(),
+        lambda_client=fetched(**payload),
+    )
+    summary = index.handler({"CallId": CALL_ID}, None)["summary"]
+    assert json.loads(summary) == {"Summary": "one", "Topics": "two"}
+    assert len(bedrock.requests) == 2
+
+
+def test_a_callers_own_prompt_is_answered_even_without_a_transcript(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the meeting's summary is skipped; an ad-hoc prompt still reaches the model."""
+    bedrock, _ = install(
+        monkeypatch, bedrock=FakeBedrock(texts=["an answer"]), lambda_client=fetched()
+    )
+    assert index.handler({"CallId": CALL_ID, "Prompt": "Anything? {transcript}"}, None) == {
+        "summary": "an answer"
+    }
+    assert len(bedrock.requests) == 1

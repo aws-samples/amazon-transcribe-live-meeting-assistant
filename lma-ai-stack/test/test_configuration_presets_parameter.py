@@ -27,6 +27,8 @@ _Loader.add_multi_constructor("!", lambda loader, suffix, node: None)
 
 
 def _parameter(template: Path) -> dict:
+    # Read from each template itself: flattening the AI stack inlines its nested
+    # templates' resources, not their parameters, so it would change nothing here.
     document = yaml.load(template.read_text(), Loader=_Loader)  # noqa: S506 -- a SafeLoader subclass
     return document["Parameters"]["ConfigurationPreset"]
 

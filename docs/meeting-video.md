@@ -208,6 +208,13 @@ How it is built:
   the shortest time are left out), with each frame's text cut at 1,500
   characters and its speech at 3,000 (the fetch-transcript function sends no
   more than that).
+- A model occasionally writes a frame's id on its own line instead of copying
+  the picture reference: the bare id (`0000434311-a84ebc`), `keyframe:<id>`,
+  either of those in parentheses or backticks, or the reference without its
+  leading `!`. The summarizer replaces such a line
+  with the reference listed for that frame, so it still shows as a thumbnail.
+  Only ids of frames the prompt listed are replaced, and only where the id is
+  all the line holds; an id the model miscopied stays as text.
 - The meeting page's **Summary** tab shows each picture reference as the
   frame's thumbnail, inside a section that starts closed, so the summary of a
   long presentation is not a column of slides until it is opened; the frames
@@ -218,10 +225,17 @@ How it is built:
   frame the summary names; selecting it opens the full picture. A picture whose
   signed link has lapsed (links last an hour) is read again by itself. A frame
   that cannot be read, because the meeting's retention has removed it, shows as
-  its alt text. Copy, download, Word, email, the meetings
-  list's summary preview and the MCP `get_meeting_summary` tool show the alt
-  text too, and so does the summary document for the meeting-history knowledge
-  base.
+  its alt text. The Word, PDF and web page (.html) summary downloads embed a
+  thumbnail of each frame the summary names (the web page as a `data:` URI
+  inside the file): the browser reads the frames through
+  `getVideoKeyframes`, as the Summary tab does, fetches each picture through
+  its signed link, and scales it to 480 pixels wide. At most 40 frames are
+  embedded; a frame past that, or one that cannot be fetched, is written as
+  its alt text. The fetch needs the recordings bucket's CORS rule for `GET`,
+  which the stack adds. Copy, the Markdown and plain-text downloads, email,
+  the meetings list's summary preview and the MCP `get_meeting_summary` tool
+  show the alt text too, and so does the summary document for the
+  meeting-history knowledge base.
 - A key frame of the meeting is the only picture a summary shows, in this
   section or any other. Any other image a summary names, by any address, is
   shown as its alt text and is not fetched.
@@ -383,9 +397,11 @@ Bedrock:
 
 | Source | Key frames |
 |---|---|
-| **Virtual Participant** | Yes, when **Record meeting video** is on for the Virtual Participant (the toggle in the Create Virtual Participant modal; the deployment default is the `EnableVideoRecording` stack parameter). The VP samples its own meeting display, the same picture its screen recording captures. |
-| **Desktop Capture App** | Yes, when **Also record screen video** is on in the app and the deployment records video (`EnableVideoRecording`). The WebSocket transcriber samples the video the app streams, as it arrives; see [Desktop video](#desktop-video). |
-| **Stream Audio, Browser Extension, Upload Audio** | No. These sources carry no video. |
+| **Virtual Participant** | Yes, when the Virtual Participant records the meeting's video: the deployment records video (`EnableVideoRecording`), **Meeting Recording › Record Virtual Participant meeting video** is on (on by default; off in the Team-hosted, Regulated, Regulated notify and Minimised content presets), and **Record meeting video** is on for the Virtual Participant (the toggle in the Create Virtual Participant modal, which is disabled while the setting is off). See [Meeting Video Recording](virtual-participant.md#meeting-video-recording). The VP samples its own meeting display, the same picture its screen recording captures. |
+| **Desktop Capture App** | Yes, when **Also record screen video** is on in the app, the deployment records video (`EnableVideoRecording`) and **Meeting Recording › Record screen video from streaming clients** is on (on by default; off in the Team-hosted, Regulated, Regulated notify and Minimised content presets). The WebSocket transcriber samples the video the app streams, as it arrives; see [Desktop video](#desktop-video). |
+| **Stream Audio/Video** | Yes, when **Also record screen video** is on for the meeting (back to off once a meeting has streamed, and kept after a cancelled share picker or a failed start), which the page offers only when the deployment records video (`EnableVideoRecording`) and **Meeting Recording › Record screen video from streaming clients** is on. The page records the shared tab, window or screen and sends it the way the desktop app sends its video ([Screen video](websocket-streaming-api.md#616-screen-video)); it is sampled the same way, and its key frames' `Source` is `STREAM_AUDIO`. See [Screen Video](stream-audio.md#screen-video). |
+| **Browser Extension** | Yes, when **Also record screen video** is on for the meeting (off at the start of every meeting), which the extension offers under the same two settings (one setting controls screen video from every streaming client). It records only the meeting tab, which it checks with a capture handle, and sends it the same way; its key frames' `Source` is `BROWSER_EXTENSION`. See [Screen video](browser-extension.md#screen-video). |
+| **Upload Audio** | No. An upload carries no video. |
 
 Sampling follows the meeting's recording: in the Virtual Participant it runs
 only while the meeting is being transcribed, so nothing is captured before the
@@ -646,7 +662,7 @@ finds the images. The item has:
 | `Timestamp` | Seconds on the transcript's timeline, the same clock as a transcript segment's start time. |
 | `VideoOffset` | Seconds into the meeting's video recording, for playing the recording from that frame. Measured from the recording's first captured frame, which FFmpeg reports, not from when FFmpeg was launched. |
 | `ImageUrl`, `ThumbnailUrl` | Where the two images are stored. |
-| `Source` | What took the frame: `VIRTUAL_PARTICIPANT` or `DESKTOP_CAPTURE`. |
+| `Source` | What took the frame: `VIRTUAL_PARTICIPANT`, or the WebSocket transcriber for the video of `DESKTOP_CAPTURE` (the Desktop Capture App, and any client of the streaming API that does not name itself), `STREAM_AUDIO` (the Stream Audio/Video page) or `BROWSER_EXTENSION` (the browser extension). |
 | `ShareDetected` | `true` when the frame was taken while the platform showed a share; absent on platforms without the signal and for desktop video. |
 | `ChangeScore` | The part of the picture that differed from the previous key frame. |
 | `SlideText` | The text on the frame, read once after it is stored (see [Slide text](#slide-text)); empty when it holds none. |
@@ -665,8 +681,11 @@ finds the images. The item has:
   the parameter's number of days.
 - **Access.** Key frames are meeting data with the transcript's access rule:
   `getVideoKeyframes` and `onAddVideoKeyframe` return them to the meeting's
-  owner, to the people it is shared with, and to administrators. Sharing or
-  unsharing a meeting shares or unshares its key frames with it. The images
+  owner, to the Users and Admins it is shared with, and to administrators. A
+  [Participant](user-based-access-control.md#participant) it is shared with is
+  not given them; the meeting assistant panel on their page can describe a key
+  frame in words. Sharing or unsharing a meeting shares or unshares its key
+  frames with it. The images
   are private objects in the recordings bucket, which the web UI's identity
   cannot read: `getVideoKeyframes` checks the caller's access to the meeting
   and then signs an hour-long link to each image, and only for an image stored
@@ -678,6 +697,11 @@ finds the images. The item has:
   it. A file expired by a lifecycle rule leaves a noncurrent version, which the
   bucket removes about a day later (see
   [Earlier versions in the recordings bucket](privacy-and-data-handling.md#earlier-versions-in-the-recordings-bucket)).
+- **After the summary.** **Retention › Delete the recordings after the
+  summary** deletes the meeting's video recordings, with every version and any
+  segments left, once the meeting is summarized, and keeps its key frames and
+  their text. See
+  [Transcript and Recording Deletion After the Summary](transcript-deletion.md).
 
 ## Reading key frames
 

@@ -32,9 +32,15 @@ import {
     normalizeMeetText,
     parseGoogleMeetMeeting,
     parseMeetParticipantCount,
+    isMeetPeopleCountText,
+    MEET_PEOPLE_COUNT_TEXT,
     pickMeetActiveSpeaker,
     senderFromMeetGroupHeader,
     timeFromMeetGroupHeader,
+    MEET_GUEST_CHOICE_MARK,
+    MEET_GUEST_CHOICE_TEXT,
+    findMeetGuestChoiceInPage,
+    isMeetGuestChoiceLabel,
 } from './google-meet-page.js';
 import { isOwnMeetMessage, meetInMeetingExit, meetPreJoinExit } from './google-meet.js';
 import { details } from './details.js';
@@ -167,6 +173,29 @@ test('the participant count is read from the People button', () => {
     assert.equal(parseMeetParticipantCount('people 3'), 3);
     assert.equal(parseMeetParticipantCount('people', 'People - 12 participants'), 12);
     assert.equal(parseMeetParticipantCount(' 1 '), 1);
+});
+
+test("the count is read from the current page's unlabelled People control", () => {
+    // Measured in a live meeting (2026-11-25): a role="button" div, no aria-label,
+    // whose text is "People" and the count, VP included.
+    assert.equal(isMeetPeopleCountText('People5'), true);
+    assert.equal(isMeetPeopleCountText(' People  12 '), true);
+    assert.equal(parseMeetParticipantCount('People5', ''), 5);
+    for (const text of ['People', 'Chat with everyone', 'More options for People 5', 'People 5 6', '', null]) {
+        assert.equal(isMeetPeopleCountText(text), false, String(text));
+    }
+});
+
+test('the People panel opener also matches the unlabelled People control', () => {
+    // Built from the reader's own pattern, so the two cannot drift apart. The
+    // argument is a CSS string, so its backslashes are doubled; unescaping it
+    // gives the pattern back.
+    const opener = MEET_SELECTORS.peopleButton.find((sel) => sel.startsWith('[role="button"]:text-matches('));
+    assert.ok(opener, 'a Playwright text match for the role="button" control');
+    const quoted = /:text-matches\(("(?:[^"\\]|\\.)*"), "i"\)$/.exec(opener ?? '');
+    assert.ok(quoted, opener);
+    assert.equal(JSON.parse(quoted[1]), MEET_PEOPLE_COUNT_TEXT);
+    assert.equal(new RegExp(JSON.parse(quoted[1]), 'i').test('People5'), true);
 });
 
 test('an unreadable or ambiguous count is null, never a guess', () => {
@@ -427,4 +456,84 @@ test('a speaking tile wins over the fallback, and with two others and none speak
         speaker: 'Carol',
         source: 'tile',
     });
+});
+
+// ---------------------------------------------------------------- the guest choice
+
+test('the guest choice is recognised by the wording seen live, with or without its arrow icon', () => {
+    assert.equal(isMeetGuestChoiceLabel('Continue as guest'), true);
+    assert.equal(isMeetGuestChoiceLabel('Continue as guest\narrow_forward'), true);
+    assert.equal(isMeetGuestChoiceLabel('  CONTINUE   AS GUEST '), true);
+    assert.equal(isMeetGuestChoiceLabel('Join as a guest'), true);
+    assert.equal(isMeetGuestChoiceLabel('Continue without signing in'), true);
+    assert.equal(isMeetGuestChoiceLabel('Use without an account'), true);
+});
+
+test('the sign-in controls and the join buttons are not the guest choice', () => {
+    for (const text of [
+        'Sign in with Google',
+        'Or sign in to join',
+        'Sign in',
+        'Ask to join',
+        'Join now',
+        "Guests can't continue as guest in this meeting",
+        'By signing in, you allow Google Meet to show your name and email address',
+        '',
+        null,
+    ]) {
+        assert.equal(isMeetGuestChoiceLabel(text), false, String(text));
+    }
+});
+
+/** A stand-in for a page element, enough for findMeetGuestChoiceInPage. */
+function fakeElement(text: string, opts: { label?: string; visible?: boolean } = {}) {
+    const attrs: Record<string, string> = {};
+    if (opts.label) attrs['aria-label'] = opts.label;
+    const size = opts.visible === false ? 0 : 40;
+    return {
+        innerText: text,
+        textContent: text,
+        attrs,
+        getBoundingClientRect: () => ({ width: size, height: size }),
+        getAttribute: (name: string) => attrs[name] ?? null,
+        setAttribute: (name: string, value: string) => {
+            attrs[name] = value;
+        },
+    };
+}
+
+function withDocument<T>(elements: ReturnType<typeof fakeElement>[], fn: () => T): T {
+    const g = globalThis as unknown as { document?: unknown };
+    const before = g.document;
+    g.document = { querySelectorAll: () => elements };
+    try {
+        return fn();
+    } finally {
+        g.document = before;
+    }
+}
+
+test('on the screen seen live, the guest choice is found and marked, not the sign-in button', () => {
+    const signIn = fakeElement('Sign in with Google');
+    const guest = fakeElement('Continue as guest\narrow_forward');
+    const found = withDocument([signIn, guest], () =>
+        findMeetGuestChoiceInPage({ pattern: MEET_GUEST_CHOICE_TEXT, mark: MEET_GUEST_CHOICE_MARK }),
+    );
+    assert.equal(found, 'continue as guest arrow_forward');
+    assert.equal(guest.attrs[MEET_GUEST_CHOICE_MARK], '1');
+    assert.equal(signIn.attrs[MEET_GUEST_CHOICE_MARK], undefined);
+});
+
+test('a guest choice named only by its aria-label is found', () => {
+    const iconOnly = fakeElement('arrow_forward', { label: 'Continue as guest' });
+    const found = withDocument([iconOnly], () => findMeetGuestChoiceInPage({ pattern: MEET_GUEST_CHOICE_TEXT, mark: null }));
+    assert.equal(found, 'continue as guest');
+    assert.equal(iconOnly.attrs[MEET_GUEST_CHOICE_MARK], undefined);
+});
+
+test('a sign-in-only screen, or a hidden guest choice, gives no guest choice', () => {
+    const signInOnly = [fakeElement('Sign in'), fakeElement('Sign in with Google')];
+    assert.equal(withDocument(signInOnly, () => findMeetGuestChoiceInPage({ pattern: MEET_GUEST_CHOICE_TEXT, mark: null })), null);
+    const hidden = [fakeElement('Continue as guest', { visible: false })];
+    assert.equal(withDocument(hidden, () => findMeetGuestChoiceInPage({ pattern: MEET_GUEST_CHOICE_TEXT, mark: null })), null);
 });

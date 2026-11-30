@@ -38,6 +38,16 @@ def _make_client(**overrides):
     return LMAClient(**kwargs)
 
 
+def _subcommand_region(region):
+    """Apply resolve_region() for the subcommand that is creating a client."""
+    from lma_cli.commands import resolve_region
+
+    sub_ctx = click.get_current_context(silent=True)
+    if sub_ctx is None or sub_ctx.parent is None:
+        return region
+    return resolve_region(sub_ctx, region)
+
+
 # ── Main group ────────────────────────────────────────────────
 
 
@@ -69,11 +79,14 @@ def main(ctx, region, profile, stack_name, verbose):
     # Use setdefault so tests can inject a mock factory via obj={"client_factory": ...}.
     ctx.ensure_object(dict)
     ctx.obj.setdefault("client_factory", lambda **kw: _make_client(
-        region=kw.get("region") or region,
+        region=_subcommand_region(kw.get("region")) or region,
         profile=kw.get("profile") or profile,
         stack_name=kw.get("stack_name") or stack_name,
     ))
     ctx.obj["region"] = region
+    ctx.obj["region_from_command_line"] = (
+        ctx.get_parameter_source("region") == click.core.ParameterSource.COMMANDLINE
+    )
     ctx.obj["profile"] = profile
     ctx.obj["stack_name"] = stack_name
 
@@ -86,6 +99,10 @@ def main(ctx, region, profile, stack_name, verbose):
 
 from lma_cli.commands.publish import check_prereqs_cmd, publish_cmd
 from lma_cli.commands.stack import delete_cmd, deploy_cmd, logs_cmd, outputs_cmd, status_cmd
+from lma_cli.commands.mcp import mcp_cmd
+from lma_cli.commands.meetings import meetings_cmd
+from lma_cli.commands.skills import skills_cmd
+from lma_cli.commands.users import users_cmd
 from lma_cli.commands.vp import vp_cmd
 
 main.add_command(publish_cmd)
@@ -96,6 +113,10 @@ main.add_command(delete_cmd)
 main.add_command(logs_cmd)
 main.add_command(check_prereqs_cmd)
 main.add_command(vp_cmd)
+main.add_command(mcp_cmd)
+main.add_command(skills_cmd)
+main.add_command(meetings_cmd)
+main.add_command(users_cmd)
 
 
 # ── Optional plugins (entry-point group "lma_cli.plugins") ──────

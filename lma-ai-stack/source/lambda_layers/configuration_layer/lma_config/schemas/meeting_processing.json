@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "lma:configuration/meeting_processing",
   "title": "Meeting processing",
-  "description": "How transcript segments reach a transcript Lambda hook, and when and how far back meetings that were never ended are looked for. The defaults are the shipped values, or the default profile's; a value set here is used instead until it is reset.",
+  "description": "Transcript hook delivery, automatic ending of inactive meetings, and the default summary profile.",
   "sectionLabel": "Meeting Processing",
   "appliesText": "A saved change applies within about five minutes.",
   "order": 10,
@@ -15,13 +15,13 @@
       "order": 0,
       "type": "boolean",
       "title": "Send only finished segments to the transcript Lambda hook",
-      "description": "Applies only when the stack names a transcript Lambda hook (TranscriptLambdaHookFunctionArn). Off sends partial segments too."
+      "description": "Send only finished segments to the transcript Lambda hook (TranscriptLambdaHookFunctionArn); off adds partial ones."
     },
     "inactiveMeetingLookbackDays": {
       "order": 1,
       "type": "integer",
       "title": "Days to look back for meetings that were never ended",
-      "description": "How far back the inactive-meeting reaper looks for meetings to close. A meeting that started earlier than this is never closed automatically.",
+      "description": "How many days back to look for inactive meetings to end; older meetings are never ended automatically.",
       "minimum": 1,
       "maximum": 90
     },
@@ -29,9 +29,17 @@
       "order": 2,
       "type": "integer",
       "title": "Minutes without speech before a meeting is ended",
-      "description": "How long a meeting may go without a finished transcript segment before the inactive-meeting reaper ends it on its behalf; 0 leaves such meetings open. Keep it longer than the longest quiet stretch your meetings have.",
+      "description": "Minutes without new transcript before a meeting is ended automatically; 0 never ends it.",
       "minimum": 0,
       "maximum": 10080
+    },
+    "defaultSummaryProfile": {
+      "order": 3,
+      "type": "string",
+      "title": "Default summary profile for new meetings",
+      "description": "The summary profile a meeting gets when it starts without one; default uses the Transcript Summary prompts.",
+      "examples": ["default", "discovery-session"],
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
     }
   },
   "additionalProperties": false

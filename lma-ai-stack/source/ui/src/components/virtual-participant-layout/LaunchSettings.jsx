@@ -9,12 +9,14 @@ import { Box, ExpandableSection, KeyValuePairs, SpaceBetween } from '@cloudscape
 
 import { platformLabel } from '../common/meeting-header';
 import { describeAgendaSource, parseAgendaItems } from '../common/agenda';
+import { describeGuidance } from './guidance-options';
+import { describePlaybookChoice } from '../meeting-playbooks/playbook-choice';
 import {
   DEPLOYMENT_DEFAULT,
   describeConsent,
   describeMeetingPassword,
   describeStart,
-  describeToggle,
+  describeVideoRecording,
   describeZoomAccount,
   meetingIdLabel,
 } from './launch-settings';
@@ -81,7 +83,9 @@ const LaunchSettings = ({ vp, headerActions = null }) => {
   ];
 
   const captureItems = [
-    { label: 'Video (screen) recording', value: describeToggle(vp.enableVideoRecording) },
+    { label: 'Video (screen) recording', value: describeVideoRecording(vp) },
+    { label: 'Live guidance', value: describeGuidance(vp) },
+    { label: 'Meeting playbook', value: describePlaybookChoice(vp) },
     {
       label: 'Audio recording and transcript',
       value: 'Not a per-meeting choice (deployment setting)',
@@ -135,6 +139,10 @@ LaunchSettings.propTypes = {
     agenda: PropTypes.string,
     agendaSource: PropTypes.string,
     enableVideoRecording: PropTypes.bool,
+    videoRecordingOffReason: PropTypes.string,
+    status: PropTypes.string,
+    guidanceEnabled: PropTypes.bool,
+    playbook: PropTypes.string,
     consentMode: PropTypes.string,
     consentRule: PropTypes.string,
   }).isRequired,

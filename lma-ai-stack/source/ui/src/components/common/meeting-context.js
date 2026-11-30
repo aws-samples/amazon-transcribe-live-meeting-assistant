@@ -35,7 +35,7 @@ export const SOURCE_UNKNOWN = 'unknown';
 
 const SOURCE_LABELS = {
   [SOURCE_VIRTUAL_PARTICIPANT]: 'Virtual Participant',
-  [SOURCE_STREAM_AUDIO]: 'Stream Audio or the browser extension',
+  [SOURCE_STREAM_AUDIO]: 'Stream Audio/Video or the browser extension',
   [SOURCE_DESKTOP_APP]: 'Desktop Capture App',
   [SOURCE_UPLOAD]: 'Uploaded recording',
   [SOURCE_UNKNOWN]: 'Not known (an MCP client, the API, or a Meeting ID typed by hand)',
@@ -44,7 +44,7 @@ const SOURCE_LABELS = {
 // The values of the meeting record's CaptureSource, and how each reads.
 const RECORDED_SOURCES = {
   VIRTUAL_PARTICIPANT: { kind: SOURCE_VIRTUAL_PARTICIPANT, label: 'Virtual Participant' },
-  STREAM_AUDIO: { kind: SOURCE_STREAM_AUDIO, label: 'Stream Audio' },
+  STREAM_AUDIO: { kind: SOURCE_STREAM_AUDIO, label: 'Stream Audio/Video' },
   BROWSER_EXTENSION: { kind: SOURCE_BROWSER_EXTENSION, label: 'Browser extension' },
   DESKTOP_APP: { kind: SOURCE_DESKTOP_APP, label: 'Desktop Capture App' },
   UPLOAD: { kind: SOURCE_UPLOAD, label: 'Uploaded recording' },
@@ -232,3 +232,31 @@ export const transcriptRetention = (item) => {
   }
   return { state: 'kept', at: null, recordExpiresAt };
 };
+
+/**
+ * What happens to the meeting's audio and video recordings under the
+ * deployment's Retention settings, from what the meeting record says:
+ * { state, at, files }. `state` is 'deleted' (deleted after the summary, at
+ * `at`, `files` recording files in all), 'scheduled' (to be deleted at `at`),
+ * or 'kept' (kept as the deployment's recording retention says). A deletion
+ * takes precedence over a time still recorded: after a deletion made at once,
+ * the meeting is checked once more a few minutes later.
+ */
+export const recordingRetention = (item) => {
+  if (item?.recordingsDeletedAt) {
+    return { state: 'deleted', at: item.recordingsDeletedAt, files: item.recordingFilesDeleted ?? null };
+  }
+  if (item?.recordingDeletionScheduledFor) {
+    return { state: 'scheduled', at: item.recordingDeletionScheduledFor, files: null };
+  }
+  return { state: 'kept', at: null, files: null };
+};
+
+/** Whether the mapped meeting links to any audio or video recording. */
+export const hasRecordings = (item) =>
+  Boolean(
+    item?.recordingUrl ||
+      item?.videoRecordingUrl ||
+      (item?.recordingUrls || []).some(Boolean) ||
+      (item?.videoRecordingUrls || []).some(Boolean),
+  );

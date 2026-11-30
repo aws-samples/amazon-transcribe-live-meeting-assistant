@@ -1,6 +1,17 @@
 """
 MCP API Key Manager Lambda
 Handles generate/list/revoke of per-user MCP API keys via AppSync.
+
+Each key carries a scope, chosen when it is generated: "read" (the default),
+for the MCP tools that change nothing, or "read-write", for every tool. A key
+stored before keys had scopes has no Scope attribute and is listed, and
+authorized, as "legacy": the tools the server offered such keys, and the read
+tools added since.
+
+A listed key carries lastUsedAt, which the authorizer records on the key's item
+at most once per 15 minutes (null until the key is first used after that began).
+A new key stores its owner's Cognito sub, which the authorizer uses to record the
+owner's last activity without reading the user pool.
 """
 
 import hashlib
@@ -18,6 +29,20 @@ logger.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 dynamodb = boto3.resource("dynamodb")
 TABLE_NAME = os.environ.get("MCP_API_KEYS_TABLE", "")
 
+READ = "read"
+READ_WRITE = "read-write"
+SCOPES = (READ, READ_WRITE)
+# A key stored without a scope; never assigned to a new key.
+LEGACY = "legacy"
+
+
+def stored_scope(item):
+    """A stored key's scope, as the authorizer reads it."""
+    scope = item.get("Scope")
+    if scope in (None, ""):
+        return LEGACY
+    return READ_WRITE if scope == READ_WRITE else READ
+
 
 def handler(event, context):
     field = event.get("info", {}).get("fieldName", "")
@@ -32,7 +57,12 @@ def handler(event, context):
         return error("Not authenticated")
 
     if field == "generateMCPApiKey":
-        return generate_key(username, is_admin)
+        scope = (event.get("arguments") or {}).get("scope")
+        if scope in (None, ""):
+            scope = READ
+        if scope not in SCOPES:
+            return error(f"scope must be one of: {', '.join(SCOPES)}")
+        return generate_key(username, is_admin, scope, identity.get("sub") or "")
     elif field == "revokeMCPApiKey":
         prefix = event.get("arguments", {}).get("keyPrefix", "")
         return revoke_key(username, prefix)
@@ -42,7 +72,7 @@ def handler(event, context):
         return error(f"Unknown operation: {field}")
 
 
-def generate_key(username, is_admin):
+def generate_key(username, is_admin, scope=READ, sub=""):
     table = dynamodb.Table(TABLE_NAME)
 
     # Check if user already has a key
@@ -60,24 +90,27 @@ def generate_key(username, is_admin):
     prefix = raw_key[:12]
     now = datetime.now(timezone.utc).isoformat()
 
-    table.put_item(
-        Item={
-            "KeyHash": key_hash,
-            "UserId": username,
-            "Username": username,
-            "IsAdmin": "true" if is_admin else "false",
-            "KeyPrefix": prefix,
-            "CreatedAt": now,
-            "Enabled": "true",
-        }
-    )
+    item = {
+        "KeyHash": key_hash,
+        "UserId": username,
+        "Username": username,
+        "IsAdmin": "true" if is_admin else "false",
+        "KeyPrefix": prefix,
+        "CreatedAt": now,
+        "Enabled": "true",
+        "Scope": scope,
+    }
+    if sub:
+        item["UserSub"] = sub
+    table.put_item(Item=item)
 
-    logger.info(f"Generated API key for {username}, prefix={prefix}")
+    logger.info(f"Generated API key for {username}, prefix={prefix}, scope={scope}")
 
     return {
         "keyValue": raw_key,
         "keyPrefix": prefix,
         "createdAt": now,
+        "scope": scope,
     }
 
 
@@ -111,6 +144,8 @@ def list_keys(username):
             "keyPrefix": i.get("KeyPrefix", ""),
             "createdAt": i.get("CreatedAt", ""),
             "enabled": i.get("Enabled") == "true",
+            "scope": stored_scope(i),
+            "lastUsedAt": i.get("LastUsedAt") or None,
         }
         for i in items
     ]

@@ -400,3 +400,262 @@ def test_consent_outside_the_chat_is_listed_by_its_latest_reply() -> None:
     assert rules.consented_outside_chat(meeting) == ["Bo Chen", "Dee Ek"]
     assert rules.consented_outside_chat(None) == []
     assert rules.consented_outside_chat(record("notify")) == []
+
+
+# ── linking a reply to the transcript speaker who gave it ──────────────────
+
+
+def line(segment_id="s2-r1-g0-s4", channel="REMOTE", speaker="Bo Chen (spk_0)"):
+    return {"SegmentId": segment_id, "Channel": channel, "Speaker": speaker}
+
+
+def test_a_spoken_reply_is_linked_to_its_own_transcript_line() -> None:
+    link, why = rules.speaker_link(line(), "bo  chen", "voice", NOW, "LMA")
+    assert why == ""
+    assert link == {
+        "Basis": "same_segment",
+        "SegmentId": "s2-r1-g0-s4",
+        "Channel": "REMOTE",
+        "Speaker": "Bo Chen (spk_0)",
+        "LinkedAt": NOW,
+        "LinkedBy": "LMA",
+    }
+    # A line without a voice label, on the channel's older stored name.
+    link, _ = rules.speaker_link(
+        line(channel="CALLER", speaker="Bo Chen"), "Bo Chen", "voice", NOW, "LMA"
+    )
+    assert (link["Channel"], link["Speaker"]) == ("REMOTE", "Bo Chen")
+
+
+@pytest.mark.parametrize(
+    "value, name, source",
+    [
+        (None, "Bo Chen", "voice"),
+        ("s1", "Bo Chen", "voice"),
+        # Only speech is a line of the transcript a reply can be.
+        (line(), "Bo Chen", "chat"),
+        (line(), "Bo Chen", "ui"),
+        (line(channel="MEETING_CHAT"), "Bo Chen", "voice"),
+        (line(channel="AGENT_ASSISTANT"), "Bo Chen", "voice"),
+        # The line's speaker is somebody else, or nobody in particular.
+        (line(), "Ana Silva", "voice"),
+        (line(speaker="Unknown (spk_0)"), "Unidentified participant", "voice"),
+        (line(speaker="Bo Chen (spk_0) and Ana"), "Bo Chen", "voice"),
+        (line(segment_id=""), "Bo Chen", "voice"),
+        (line(segment_id="x" * 129), "Bo Chen", "voice"),
+        (line(speaker="B" * 121), "B" * 100, "voice"),
+        (line(), "", "voice"),
+    ],
+)
+def test_a_link_that_does_not_name_the_reply_s_own_speech_is_not_stored(
+    value, name, source
+) -> None:
+    link, why = rules.speaker_link(value, name, source, NOW, "LMA")
+    assert link is None and why
+
+
+def by_id(platform_id="8:acs:bo", channel="REMOTE", speaker="Bo Chen (spk_0)", **extra):
+    return {
+        "Basis": "platform_identity",
+        "PlatformParticipantId": platform_id,
+        "Channel": channel,
+        "Speaker": speaker,
+        **extra,
+    }
+
+
+def test_a_chat_reply_is_linked_by_its_sender_s_platform_id_without_comparing_names() -> None:
+    link, why = rules.speaker_link(by_id(), "Robert (guest)", "chat", NOW, "LMA")
+    assert why == ""
+    assert link == {
+        "Basis": "platform_identity",
+        "PlatformParticipantId": "8:acs:bo",
+        "Channel": "REMOTE",
+        "Speaker": "Bo Chen (spk_0)",
+        "LinkedAt": NOW,
+        "LinkedBy": "LMA",
+    }
+    # Nothing the client sent beyond the link's own fields is kept.
+    link, _ = rules.speaker_link(by_id(SegmentId="s1", Extra="x"), "Bo", "chat", NOW, "LMA")
+    assert set(link) == {
+        "Basis",
+        "PlatformParticipantId",
+        "Channel",
+        "Speaker",
+        "LinkedAt",
+        "LinkedBy",
+    }
+
+
+@pytest.mark.parametrize(
+    "value, source",
+    [
+        # Only a chat reply is linked by its sender's id.
+        (by_id(), "voice"),
+        (by_id(), "ui"),
+        (by_id(), "attestation"),
+        (by_id(platform_id=""), "chat"),
+        (by_id(platform_id="x" * 257), "chat"),
+        (by_id(platform_id=12345), "chat"),
+        (by_id(channel="MEETING_CHAT"), "chat"),
+        (by_id(speaker=""), "chat"),
+        (by_id(speaker="B" * 121), "chat"),
+        ({**by_id(), "Basis": "same_name"}, "chat"),
+        # A same_segment link is still only for a reply said aloud.
+        (line(), "chat"),
+    ],
+)
+def test_a_platform_link_that_does_not_hold_is_not_stored(value, source) -> None:
+    link, why = rules.speaker_link(value, "Bo Chen", source, NOW, "LMA")
+    assert link is None and why
+
+
+def test_removing_platform_ids_keeps_each_link_s_basis_and_time() -> None:
+    meeting = record("notify")
+    chat_link = {**by_id(), "LinkedAt": NOW, "LinkedBy": "LMA"}
+    meeting["Events"] = [
+        {**reply("Bo", "consent"), "SpeakerLink": chat_link},
+        linked("Ana", "consent", "Ana (spk_1)"),
+        reply("Cy", "objection"),
+    ]
+    stripped, changed = rules.without_platform_ids(meeting)
+    assert changed
+    assert stripped["Events"][0]["SpeakerLink"] == {
+        "Basis": "platform_identity",
+        "Channel": "REMOTE",
+        "Speaker": "Bo Chen (spk_0)",
+        "LinkedAt": NOW,
+        "LinkedBy": "LMA",
+    }
+    assert stripped["Events"][1:] == meeting["Events"][1:]
+    # The record read is not changed in place.
+    assert "PlatformParticipantId" in meeting["Events"][0]["SpeakerLink"]
+    assert rules.without_platform_ids(stripped) == (stripped, False)
+    assert rules.without_platform_ids(None) == ({}, False)
+
+
+def test_a_platform_link_is_kept_when_the_record_is_shrunk() -> None:
+    meeting = record("notify", NoticeText="n" * 2000)
+    meeting["Events"] = []
+    for n in range(40):
+        event = reply(f"p{n}", "consent", source="chat")
+        event["Text"] = "w" * 500
+        event["SpeakerLink"] = {**by_id(platform_id=f"id-{n}", speaker=f"p{n}"), "LinkedAt": NOW}
+        meeting["Events"].append(event)
+    rules.fit_to_budget(meeting, limit=rules.record_size(meeting) - 1000)
+    assert all(e["SpeakerLink"]["PlatformParticipantId"] for e in meeting["Events"])
+    assert all("SegmentId" not in e["SpeakerLink"] for e in meeting["Events"])
+
+
+def linked(name, decision, speaker, segment_id="s1"):
+    event = reply(name, decision, source="voice")
+    event["SpeakerLink"] = {
+        "Basis": "same_segment",
+        "SegmentId": segment_id,
+        "Channel": "REMOTE",
+        "Speaker": speaker,
+        "LinkedAt": NOW,
+        "LinkedBy": "LMA",
+    }
+    return event
+
+
+def test_compaction_keeps_each_linked_speaker_s_latest_reply() -> None:
+    events = [linked("Bo", "consent", "Bo (spk_0)")]
+    events += [reply("Bo", "consent")] + [reply(f"p{n}", "consent") for n in range(20)]
+    kept = rules.compact_events(events, limit=5)
+    # Bo's latest reply is the chat one, but the linked one is still the speaker's.
+    assert events[0] in kept and events[1] in kept
+
+
+def test_a_record_at_every_cap_with_every_reply_linked_is_brought_within_the_budget() -> None:
+    full = _full_record()
+    for index, event in enumerate(full["Events"]):
+        name = event["ParticipantName"]
+        event.update(linked(name, "consent", f"{name} (spk_{index})", segment_id="s" * 128))
+    before = rules.evaluate(full)
+    rules.fit_to_budget(full)
+    assert rules.record_size(full) <= rules.MAX_RECORD_BYTES
+    # Links are given up last, oldest first, and never change the status.
+    assert rules.evaluate(full) == before
+    kept = [e for e in full["Events"] if e.get("SpeakerLink")]
+    assert kept and full["Events"][-1].get("SpeakerLink", {}).get("Basis") == "same_segment"
+
+
+def test_a_record_with_room_keeps_each_latest_reply_s_link() -> None:
+    meeting = record(
+        "opt_in",
+        "each_participant",
+        NoticeText="n" * 2000,
+        Events=[linked(f"p{n}", "consent", f"p{n} (spk_0)") for n in range(40)],
+    )
+    for event in meeting["Events"]:
+        event["Text"] = "w" * 500
+    rules.fit_to_budget(meeting, limit=rules.record_size(meeting) - 1000)
+    assert all(e["SpeakerLink"]["Basis"] == "same_segment" for e in meeting["Events"])
+
+
+def test_a_record_at_every_cap_with_every_reply_linked_by_platform_id_fits_the_budget() -> None:
+    full = _full_record()
+    for index, event in enumerate(full["Events"]):
+        name = event["ParticipantName"]
+        event["Source"] = "chat"
+        event["SpeakerLink"] = {
+            **by_id(platform_id="i" * 256, speaker=f"{name} (spk_{index})"),
+            "LinkedAt": NOW,
+            "LinkedBy": "LMA",
+        }
+    before = rules.evaluate(full)
+    rules.fit_to_budget(full)
+    assert rules.record_size(full) <= rules.MAX_RECORD_BYTES
+    assert rules.evaluate(full) == before
+    # Each reply keeps its id, which get_meeting_consent matches a stored link by.
+    assert all(e.get("EventId") for e in full["Events"])
+    latest = full["Events"][-1].get("SpeakerLink") or {}
+    assert latest.get("Basis") == "platform_identity"
+    assert latest.get("PlatformParticipantId") == "i" * 256
+    assert "LinkedBy" not in latest and "SegmentId" not in latest
+
+
+# ── consent given in advance ───────────────────────────────────────────────
+
+
+def advance_consent(name):
+    return {"ParticipantName": name, "Decision": "consent", "Source": "pre_meeting"}
+
+
+def test_a_consent_given_in_advance_counts_for_an_attendee_with_no_other_reply() -> None:
+    meeting = record("opt_in", "each_participant", Participants=["Bo"])
+    meeting["Events"] = [advance_consent("Bo")]
+    assert rules.evaluate(meeting)[:2] == ("granted", True)
+
+
+def test_an_objection_wins_over_a_consent_given_in_advance_whatever_the_order() -> None:
+    for events in (
+        [reply("Bo", "objection"), advance_consent("Bo")],
+        [advance_consent("Bo"), reply("Bo", "objection")],
+        [advance_consent("Bo"), reply("Bo", "objection", source="pre_meeting")],
+    ):
+        meeting = record("opt_in", "each_participant", Participants=["Bo"], Events=events)
+        assert rules.evaluate(meeting)[:2] == ("objected", False), events
+
+
+def test_a_reply_in_the_meeting_decides_over_a_consent_given_in_advance() -> None:
+    events = [advance_consent("Bo"), reply("Bo", "objection"), reply("Bo", "consent")]
+    assert rules.latest_decisions(events) == {"bo": "consent"}
+    assert rules.latest_replies(events)["bo"]["Source"] == "chat"
+
+
+def test_compaction_keeps_the_reply_that_decides_beside_a_consent_given_in_advance() -> None:
+    events = [reply("Bo", "objection")] + [reply(f"P{i}", "consent") for i in range(20)]
+    events.append(advance_consent("Bo"))
+    kept = rules.compact_events(events, limit=5)
+    assert reply("Bo", "objection") in kept and advance_consent("Bo") in kept
+    assert rules.latest_decisions(kept)["bo"] == "objection"
+
+
+def test_a_consent_given_in_advance_is_one_given_outside_the_chat() -> None:
+    meeting = record(
+        "opt_in", "each_participant", Participants=["Bo"], Events=[advance_consent("Bo")]
+    )
+    assert rules.consented_outside_chat(meeting) == ["Bo"]

@@ -22,6 +22,7 @@ import { ConsoleLogger } from 'aws-amplify/utils';
 
 import useAppContext from '../contexts/app';
 import useUserGroups from './use-user-groups';
+import { PARTICIPANT } from '../components/common/roles';
 
 const logger = new ConsoleLogger('useStrandsChatBridge');
 
@@ -47,6 +48,9 @@ const UPDATE_CHAT_BUTTON_CONFIG = `
   }
 `;
 
+// Requester is selected so that the message reaches onSendChatMessage, which
+// delivers it to the person who asked only: AppSync filters a published
+// message on the fields the mutation selected.
 export const SEND_CHAT_MESSAGE = `
   mutation SendChatMessage($input: SendChatMessageInput!) {
     sendChatMessage(input: $input) {
@@ -54,6 +58,7 @@ export const SEND_CHAT_MESSAGE = `
       Status
       CallId
       Response
+      Requester
     }
   }
 `;
@@ -92,6 +97,31 @@ export const mergeChatButtons = (result) => {
   return Object.keys(customButtons).length > 0 ? { ...customButtons } : { ...defaultButtons };
 };
 
+/**
+ * The chat buttons a Participant's frame shows, in the stored form ("N#LABEL":
+ * prompt). A Participant's questions are answered with the Participant use
+ * tools, which always include the current meeting's transcript and agenda and
+ * nothing else unless an Admin offers more (docs/meeting-assistant.md#participant-use).
+ * So these are the shipped buttons that need only those: the ones that ask
+ * about past meetings, documents or the web, or ask the assistant to act in
+ * the meeting, are left out. The deployment's own button set is read by Admins
+ * and Users only, so a Participant always sees these.
+ */
+export const PARTICIPANT_CHAT_BUTTONS = Object.freeze({
+  '1#SUMMARIZE': 'Summarize this meeting',
+  '2#ACTIONS': 'What were the action items?',
+  '3#TOPICS': 'What topics were discussed?',
+  '4#AGENDA CHECK':
+    'How are we doing against the agenda? For each agenda item, say whether it is covered, in progress or ' +
+    'remaining, with the transcript times where it came up.',
+  '5#CLARITY CHECK':
+    'Which important points in this meeting so far are unclear, ambiguous or unresolved and should be revisited ' +
+    'before the meeting ends? For each, say why it is unclear, with the transcript time where it came up.',
+  '6#MISSING ACTION OWNER or ETA':
+    'List the follow-up actions agreed in this meeting so far that have no clear owner or no due date. For each, ' +
+    'say what is missing, with the transcript time where it came up.',
+});
+
 const userContextMessage = ({ user, userGroups, isAdmin }) => ({
   type: 'STRANDS_USER_CONTEXT',
   userGroups,
@@ -102,24 +132,28 @@ const userContextMessage = ({ user, userGroups, isAdmin }) => ({
 /**
  * @param {string} callId the meeting the chat is about; the frame's first
  *   push of the user context is repeated when it changes.
- * @param {{ client?: object, onAnswerComplete?: Function }} [options] the
- *   GraphQL client, for tests; and a function called each time an answer has
+ * @param {{ client?: object, onAnswerComplete?: Function, onQuestion?: Function }} [options] the
+ *   GraphQL client, for tests; a function called each time an answer has
  *   finished streaming (its last token has been passed to the frame), which
- *   the meeting page uses to mark the Assistant button while the panel is closed.
+ *   the meeting page uses to mark the Live panel button while the panel is
+ *   closed; and one called as each question is sent, which the Live panel
+ *   uses to give the chat its room once it is used. A meeting playbook's quick actions are the Live panel's own, above
+ *   the chat, not among the frame's buttons.
  */
-const useStrandsChatBridge = (callId, { client, onAnswerComplete } = {}) => {
+const useStrandsChatBridge = (callId, { client, onAnswerComplete, onQuestion } = {}) => {
   const { user } = useAppContext();
-  const { userGroups, isAdmin } = useUserGroups();
+  const { userGroups, isAdmin, role } = useUserGroups();
 
   // Read when a request arrives, so an answer carries the groups as they are
   // now rather than as they were when the listener was added.
-  const contextRef = useRef({ user, userGroups, isAdmin });
-  contextRef.current = { user, userGroups, isAdmin };
+  const contextRef = useRef({ user, userGroups, isAdmin, role });
+  contextRef.current = { user, userGroups, isAdmin, role };
   const clientRef = useRef(client);
   if (!clientRef.current) clientRef.current = generateClient();
   const onAnswerCompleteRef = useRef(onAnswerComplete);
   onAnswerCompleteRef.current = onAnswerComplete;
-
+  const onQuestionRef = useRef(onQuestion);
+  onQuestionRef.current = onQuestion;
   // Send the user context to the frame once it has had time to load.
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -143,6 +177,15 @@ const useStrandsChatBridge = (callId, { client, onAnswerComplete } = {}) => {
 
       if (data.type === 'STRANDS_REQUEST_USER_CONTEXT') {
         reply(userContextMessage(contextRef.current));
+      } else if (data.type === 'STRANDS_BUTTON_CONFIG_REQUEST' && contextRef.current.role === PARTICIPANT) {
+        // The chat buttons are read by Admins and Users only; a Participant's
+        // frame shows the Participant set, without a request the API would refuse.
+        reply({
+          type: 'STRANDS_BUTTON_CONFIG_RESPONSE',
+          requestId: data.requestId,
+          success: true,
+          config: { ...PARTICIPANT_CHAT_BUTTONS },
+        });
       } else if (data.type === 'STRANDS_BUTTON_CONFIG_REQUEST') {
         try {
           const result = await gql.graphql({
@@ -187,6 +230,7 @@ const useStrandsChatBridge = (callId, { client, onAnswerComplete } = {}) => {
           });
         }
       } else if (data.type === 'STRANDS_CHAT_REQUEST') {
+        onQuestionRef.current?.();
         try {
           const result = await gql.graphql({
             query: SEND_CHAT_MESSAGE,

@@ -67,6 +67,11 @@ revision history. A profile this run creates starts at revision 1, holding
 everything carried across; a profile that exists with no history yet has its
 state as it stands recorded. The outcome is reported as ``RevisionHistory``.
 
+Given the skills table, it also seeds the meeting assistant's default skills
+(``default_skills/``), never replacing one an Admin edited and never
+re-creating one an Admin deleted; see ``skill_seeder``. Reported as
+``DefaultSkills``.
+
 CloudFormation re-invokes this on UPDATE only when one of the custom resource's
 properties changes, so the template passes a hash of the shipped content *and*
 of this handler. A property that never changes would mean a resource that is
@@ -86,6 +91,7 @@ from typing import Any, Callable, Dict, Mapping, NamedTuple, Optional, Tuple
 
 import boto3
 import cfnresponse  # vendored beside this handler; see cfnresponse.py
+import skill_seeder
 from botocore.exceptions import ClientError
 
 # pylint: disable=import-error
@@ -97,6 +103,7 @@ from lma_config import (  # from the configuration layer
     MEETING_CONSENT,
     NOVA_SONIC_CONFIG,
     RETENTION,
+    SUMMARY_PROFILES,
     SUMMARY_PROMPT_TEMPLATES,
     ConcurrentModification,
     ConfigurationStore,
@@ -178,10 +185,21 @@ MEETING_CONSENT_DEFAULTS_FILE = "MeetingConsent.json"
 # The Retention settings with no stack parameter. The two periods in days are
 # added to the same section from their parameters (apply_parameter_defaults).
 RETENTION_DEFAULTS_FILE = "Retention.json"
+#: The summary profiles a release ships, besides ``default`` (the Transcript
+#: Summary prompts): each with its label, description, whether it lists
+#: structured action items, and its prompts, given in the file or named by
+#: ``promptsFile`` (the healthcare profile is the healthcare prompt set). Part of
+#: the baseline, so every deployment can choose them per meeting whatever its
+#: Domain. See docs/transcript-summarization.md#summary-profiles.
+SUMMARY_PROFILES_DEFAULTS_FILE = "SummaryProfiles.json"
 
 #: The profile an operator's edits land in. One profile in this stage; the key
 #: layout holds as many as wanted.
 OPERATOR_PROFILE = "custom"
+
+#: Who the profile log and the active-profile pointer name for what the seeder
+#: activates or deletes: the author its revisions record.
+SEEDER_ACTOR = "cloudformation"
 
 #: The item the old per-store table holds an operator's edits in.
 LEGACY_CUSTOM_KEY = "CustomSummaryPromptTemplates"
@@ -213,6 +231,24 @@ def numbered_prompts(prompts: Mapping[str, str]) -> Dict[str, str]:
     return {f"{index}#{title}": prompt for index, (title, prompt) in enumerate(prompts.items(), 1)}
 
 
+def shipped_summary_profiles() -> Dict[str, Any]:
+    """The shipped summary profiles, each with its prompts numbered as "N#Title"."""
+    shipped = json.loads(
+        (DEFAULTS_DIR / SUMMARY_PROFILES_DEFAULTS_FILE).read_text(encoding="utf-8")
+    )
+    profiles: Dict[str, Any] = {}
+    for name, entry in shipped.items():
+        profile = {
+            key: value for key, value in entry.items() if key not in ("prompts", "promptsFile")
+        }
+        prompts = entry.get("prompts")
+        if "promptsFile" in entry:
+            prompts = json.loads((DEFAULTS_DIR / entry["promptsFile"]).read_text(encoding="utf-8"))
+        profile["prompts"] = numbered_prompts(prompts or {})
+        profiles[name] = profile
+    return profiles
+
+
 def shipped_default_body(domain: str) -> Dict[str, Any]:
     """The baseline document for ``domain``, read from the shipped JSON.
 
@@ -237,6 +273,7 @@ def shipped_default_body(domain: str) -> Dict[str, Any]:
         ASR_ENGINE.name: asr_engine,
         MEETING_CONSENT.name: consent,
         RETENTION.name: retention,
+        SUMMARY_PROFILES.name: shipped_summary_profiles(),
     }
     # The settings that used to be stack parameters, at their shipped defaults
     # (lma_config/setting_defaults.json).
@@ -897,14 +934,14 @@ def settle_profiles(store: ConfigurationStore, adoption: Mapping[str, str]) -> s
         if not _holds_settings(current.body):
             was_active = store.active_profile_name(consistent_read=True) == OPERATOR_PROFILE
             if was_active:
-                store.activate_profile("default")
+                store.activate_profile("default", updated_by=SEEDER_ACTOR)
             try:
-                store.delete_profile(OPERATOR_PROFILE)
+                store.delete_profile(OPERATOR_PROFILE, updated_by=SEEDER_ACTOR)
             except ConcurrentModification:
                 # An Admin saved into it meanwhile: it is theirs now, so it goes
                 # back in force, and the next deployment converts it.
                 if was_active:
-                    store.activate_profile(OPERATOR_PROFILE)
+                    store.activate_profile(OPERATOR_PROFILE, updated_by=SEEDER_ACTOR)
                 raise
             return "removed-empty"
         converted = store.convert_to_full_copy(
@@ -1047,6 +1084,25 @@ def retire_shipped_prompts(store: ConfigurationStore) -> str:
     return ",".join(f"{name}={outcome}" for name, outcome in sorted(outcomes.items())) or "none"
 
 
+def seed_default_skills(properties: Mapping[str, Any], table: Any = None) -> str:
+    """The meeting assistant's default skills, seeded into the skills table; see skill_seeder.
+
+    Never fails the deployment: the skills are examples, and a run that cannot
+    write them now reports "deferred" and the next run that re-seeds tries
+    again. "not-configured" when the template names no skills table.
+    """
+    table_name = properties.get("SkillsTableName") or ""
+    account_id = properties.get("SkillsAccountId") or ""
+    if not table_name or not account_id:
+        return "not-configured"
+    try:
+        chosen = table if table is not None else boto3.resource("dynamodb").Table(table_name)
+        return skill_seeder.seed_default_skills(chosen, account_id)
+    except Exception:  # noqa: BLE001 -- see the docstring; never fail the deploy for this
+        LOGGER.warning("could not seed the default skills now", exc_info=True)
+        return "deferred"
+
+
 def handler(event: Dict[str, Any], context: Any) -> None:
     """CloudFormation custom resource entry point."""
     LOGGER.info("seeding the configuration table: %s", json.dumps(event, default=str))
@@ -1112,6 +1168,7 @@ def handler(event: Dict[str, Any], context: Any) -> None:
             # writes them. Nothing reads a Managed profile until it is activated.
             LOGGER.warning("could not write the Managed profiles now", exc_info=True)
             outcome["ManagedProfiles"] = "deferred"
+        outcome["DefaultSkills"] = seed_default_skills(properties)
         LOGGER.info("seeded the configuration table: %s", outcome)
         cfnresponse.send(event, context, cfnresponse.SUCCESS, outcome, physical_id)
     except Exception as error:  # noqa: BLE001 -- must answer CloudFormation either way

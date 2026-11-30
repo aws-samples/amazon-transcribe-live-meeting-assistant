@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import re
+from datetime import datetime, timezone
 
 import boto3
 from bedrock_compat import (
@@ -26,12 +27,24 @@ from botocore.exceptions import ClientError
 from lma_chat_links import strip_links  # configuration layer
 from lma_config import (  # configuration layer
     LANGUAGE_MODELS,
+    SUMMARY_PROFILES,
     SUMMARY_PROMPT_TEMPLATES,
     ConfigurationStore,
     read_setting,
     resolve_model_id,
 )
+from lma_meeting_preparation.rules import render_checklist  # configuration layer
 from lma_metering import MeteringWriter, bedrock_service, bedrock_usage  # configuration layer
+from lma_summary_profiles import (  # configuration layer
+    ACTION_ITEMS_PROMPT,
+    DEFAULT_PROFILE,
+    MalformedActionItems,
+    normalize_profile_name,
+    profile_entries,
+    profile_prompts,
+    stored_action_items,
+    validate_action_items,
+)
 
 # pylint: enable=import-error
 
@@ -98,9 +111,17 @@ TIMED_TRANSCRIPT_PLACEHOLDER = "{timed_transcript}"
 CHAT_PLACEHOLDER = "{chat}"
 CHAT_LINKS_PLACEHOLDER = "{chat_links}"
 
+# The meeting's preparation: its meeting context (Markdown, as written) and its
+# checklist (one line per item with its status, priority, kind and the times of
+# its evidence; lma_meeting_preparation.rules.render_checklist). A prompt naming
+# either is run only for a meeting that has it, as an agenda prompt is. No
+# shipped section uses them. See docs/meeting-context-and-checklist.md.
+CONTEXT_PLACEHOLDER = "{context}"
+CHECKLIST_PLACEHOLDER = "{checklist}"
+
 PLACEHOLDERS = re.compile(
     r"\{transcript\}|\{agenda\}|\{slides\}|\{screen_share\}|\{timed_transcript\}"
-    r"|\{chat\}|\{chat_links\}"
+    r"|\{chat\}|\{chat_links\}|\{context\}|\{checklist\}"
 )
 
 #: The most links listed under one section; fetch_transcript returns at most 200.
@@ -108,6 +129,14 @@ MAX_LISTED_LINKS = 50
 
 #: What a chat section ends with when nobody shared a link.
 NO_LINKS_SHARED = "No links were shared in the chat."
+
+# The answer for a meeting with nothing to summarise: no speech, no chat and no
+# text read from the shared screen. Returned without calling the model. The
+# end-of-meeting pipeline (call_event_processor) and the summary regenerator
+# read this exact text: they store no summary for it, and record the summary's
+# state as "empty" rather than "failed". Each holds its own copy, and
+# lma-ai-stack/test/test_summary_empty_outcome.py holds the copies to this one.
+EMPTY_SUMMARY_TEXT = "Nothing to summarise: the meeting has no transcript"
 
 # Sent as the system prompt of every summary request. The user message holds
 # the prompt template with the meeting's content inserted: what was said, what
@@ -225,36 +254,94 @@ def get_templates_from_dynamodb(prompt_override, refresh_configuration=False):
                     "seeder has not run or its records were removed"
                 )
 
-            # A prompt key is "N#Title" -- the form the configuration editor
-            # writes, and the one the sequence-number stripping below assumes.
-            for k in sorted(section.values):
-                if PROMPT_KEY_PATTERN.match(k):
-                    prompt = section.values[k]
-                    if not isinstance(prompt, str):
-                        # Only a hand edit can store one; reported rather than
-                        # dropped, since whoever made it needs to know.
-                        print(
-                            f"Not using '{k}' as a summary prompt: a prompt must be "
-                            f"text, and this one is {type(prompt).__name__}."
-                        )
-                        continue
-                    # skip if prompt value is empty, or set to 'NONE'
-                    if prompt and prompt != "NONE":
-                        prompt = prompt.replace("<br>", "\n")
-                        index = k.find("#")
-                        k_stripped = k[index + 1 :]
-                        templates.append({k_stripped: prompt})
-                else:
-                    print(
-                        f"Not using '{k}' as a summary prompt: a prompt is stored "
-                        "under a key of the form 'N#Title', where N is a sequence "
-                        "number that orders the sections of the summary."
-                    )
+            templates.extend(templates_from_prompts(section.values))
         except Exception as e:
             print("Exception:", e)
             raise (e)
 
     return templates
+
+
+def templates_from_prompts(prompts):
+    """The summary sections of a set of "N#Title" prompts, in their order.
+
+    The Transcript Summary section and a summary profile's prompts are read
+    alike. A prompt key is "N#Title" -- the form the configuration editor
+    writes, and the one the sequence-number stripping below assumes.
+    """
+    templates = []
+    for k in sorted(prompts):
+        if PROMPT_KEY_PATTERN.match(k):
+            prompt = prompts[k]
+            if not isinstance(prompt, str):
+                # Only a hand edit can store one; reported rather than
+                # dropped, since whoever made it needs to know.
+                print(
+                    f"Not using '{k}' as a summary prompt: a prompt must be "
+                    f"text, and this one is {type(prompt).__name__}."
+                )
+                continue
+            # skip if prompt value is empty, or set to 'NONE'
+            if prompt and prompt != "NONE":
+                prompt = prompt.replace("<br>", "\n")
+                index = k.find("#")
+                k_stripped = k[index + 1 :]
+                templates.append({k_stripped: prompt})
+        else:
+            print(
+                f"Not using '{k}' as a summary prompt: a prompt is stored "
+                "under a key of the form 'N#Title', where N is a sequence "
+                "number that orders the sections of the summary."
+            )
+    return templates
+
+
+class ProfileChoice:
+    """The summary sections a summary is written with, and the profile they are from.
+
+    ``name`` is the profile used, None for the default (the Transcript Summary
+    prompts); ``fallback`` the profile asked for when it could not be used and
+    the default was used instead; ``structured`` whether the profile lists the
+    meeting's action items as data.
+    """
+
+    def __init__(self, templates, name=None, structured=False, fallback=None):
+        self.templates = templates
+        self.name = name
+        self.structured = structured
+        self.fallback = fallback
+
+
+def select_profile(requested, refresh_configuration=False):
+    """The summary sections for the profile a meeting or a regeneration names.
+
+    No profile, or ``default``, is exactly the Transcript Summary prompts as
+    get_templates_from_dynamodb has always read them, and nothing else is read.
+    A profile the configuration does not hold, or holds with no sections, is
+    logged and the default is used, so the meeting still gets a summary.
+    """
+    try:
+        name = normalize_profile_name(requested)
+    except ValueError:
+        print(f"Summary profile {requested!r} is not a profile name; using the default")
+        return ProfileChoice(
+            get_templates_from_dynamodb(None, refresh_configuration), fallback=str(requested)
+        )
+    if name is None:
+        return ProfileChoice(get_templates_from_dynamodb(None, refresh_configuration))
+    if refresh_configuration:
+        CONFIG_STORE.invalidate()
+    section = CONFIG_STORE.get_section(SUMMARY_PROFILES.name)
+    entry = profile_entries(section.values).get(name)
+    templates = templates_from_prompts(profile_prompts(entry)) if entry else []
+    if not templates:
+        print(
+            f"Summary profile {name!r} is not in the configuration or has no sections; "
+            "using the default"
+        )
+        return ProfileChoice(get_templates_from_dynamodb(None, False), fallback=name)
+    print(f"Summary profile {name}: {len(templates)} section(s), fingerprint={section.fingerprint}")
+    return ProfileChoice(templates, name, entry.get("structuredActionItems") is True)
 
 
 def get_transcripts(callId):
@@ -465,6 +552,53 @@ def slides_for_prompt(keyframes):
     return "\n".join(entries)
 
 
+#: A frame's picture reference as slides_for_prompt lists it after "Image: ".
+LISTED_PICTURE = re.compile(r"^Image: (!\[[^\]\n]*\]\(keyframe:([A-Za-z0-9_-]{1,64})\))$", re.M)
+
+#: A line holding nothing but a frame's id, written in place of its picture
+#: reference: the bare id, "keyframe:<id>", either in parentheses or
+#: backticks, or the reference without its leading "!".
+FRAME_ID_LINE = re.compile(
+    r"^[ \t]*(?:"
+    r"\[[^\]\n]*\]\(keyframe:(?P<linked>[A-Za-z0-9_-]{1,64})\)"
+    r"|(?P<open>[(`]?)(?:keyframe:)?(?P<bare>[A-Za-z0-9_-]{1,64})(?P<close>[)`]?)"
+    r")[ \t]*$",
+    re.M,
+)
+
+
+def restore_picture_references(text, slides_text):
+    """A screen-share section with each frame id written alone on a line made its picture again.
+
+    The prompt asks the model to copy each frame's picture reference exactly,
+    and the meeting page shows only that form as a thumbnail. A model
+    occasionally writes the frame's id on its own instead; such a line is
+    replaced with the reference listed for that frame. Only ids the prompt
+    listed are replaced, and only where the id is all the line holds, so prose
+    is never changed.
+    """
+    if not isinstance(text, str) or not slides_text:
+        return text
+    listed = {match.group(2): match.group(1) for match in LISTED_PICTURE.finditer(slides_text)}
+    restored = 0
+
+    def replace(match):
+        nonlocal restored
+        frame_id = match.group("linked") or match.group("bare")
+        pairs = {"": "", "(": ")", "`": "`"}
+        if match.group("bare") and pairs.get(match.group("open")) != match.group("close"):
+            return match.group(0)
+        if frame_id not in listed:
+            return match.group(0)
+        restored += 1
+        return listed[frame_id]
+
+    result = FRAME_ID_LINE.sub(replace, text)
+    if restored:
+        print(f"Screen share: restored {restored} picture reference(s) written as a frame id")
+    return result
+
+
 # Markdown punctuation in a sender's name, escaped so a name cannot make a link,
 # a picture or emphasis of the line it is listed on.
 MARKDOWN_PUNCTUATION = re.compile(r"([\\`*_{}\[\]()<>#+!|~])")
@@ -624,15 +758,22 @@ def generate_summary(
     timed_transcript=None,
     chat=None,
     chat_links=None,
+    meeting_context=None,
+    checklist=None,
+    templates=None,
 ):
-    # first check to see if this is one prompt, or many prompts as a json
-    templates = get_templates_from_dynamodb(prompt_override, refresh_configuration)
+    # first check to see if this is one prompt, or many prompts as a json; or the
+    # sections of the meeting's summary profile, already chosen (select_profile)
+    if templates is None:
+        templates = get_templates_from_dynamodb(prompt_override, refresh_configuration)
     # Once per summary, after the templates, so every section of one summary is
     # written by the same model even if the cached configuration expires part
     # way through, and a Regenerate -- which dropped the cache above -- uses the
     # model as it is now saved.
     model_id = summary_model_id()
     agenda_text = numbered_agenda(agenda)
+    context_text = meeting_context.strip() if isinstance(meeting_context, str) else ""
+    checklist_text = render_checklist(checklist if isinstance(checklist, list) else None)
     slides_text = None
     chat_text = (chat or "").strip() if isinstance(chat, str) else ""
     links_text = links_list(chat_links)
@@ -645,6 +786,12 @@ def generate_summary(
             if not agenda_text:
                 print(f"Skipping summary section '{key}': the meeting has no agenda.")
                 continue
+        if CONTEXT_PLACEHOLDER in prompt and not context_text:
+            print(f"Skipping summary section '{key}': the meeting has no meeting context.")
+            continue
+        if CHECKLIST_PLACEHOLDER in prompt and not checklist_text:
+            print(f"Skipping summary section '{key}': the meeting has no checklist.")
+            continue
         if SLIDES_PLACEHOLDER in prompt or SCREEN_SHARE_PLACEHOLDER in prompt:
             if slides_text is None:
                 slides_text = slides_for_prompt(keyframes)
@@ -667,6 +814,8 @@ def generate_summary(
         TIMED_TRANSCRIPT_PLACEHOLDER: timed_transcript or "",
         CHAT_PLACEHOLDER: chat_text,
         CHAT_LINKS_PLACEHOLDER: links_text or NO_LINKS_SHARED,
+        CONTEXT_PLACEHOLDER: context_text,
+        CHECKLIST_PLACEHOLDER: checklist_text,
     }
 
     def render(template):
@@ -689,6 +838,8 @@ def generate_summary(
         logger.debug("Prompt: %s", prompt)
         response = call_bedrock(prompt, call_id, model_id)
         logger.debug("API Response: %s", response)
+        if SLIDES_PLACEHOLDER in template or SCREEN_SHARE_PLACEHOLDER in template:
+            response = restore_picture_references(response, slides_text)
         if from_chat:
             result[key] = chat_section(response, links_text)
         elif chat_text:
@@ -713,6 +864,31 @@ def posixify_filename(filename: str) -> str:
     return posix_filename
 
 
+# The metadata key that holds the meeting's creation time as whole seconds since
+# the epoch (UTC). Bedrock's range conditions compare numbers, and CreatedAt is an
+# ISO 8601 string, so the MCP search_lma_meetings tool bounds a search by its
+# startDate and endDate on this key.
+CREATED_AT_EPOCH_KEY = "CreatedAtEpochSeconds"
+
+
+def epoch_seconds(timestamp):
+    """An ISO 8601 time as whole seconds since the epoch, or None if it is not one.
+
+    A time without an offset is read as UTC, as LMA writes its times in UTC, and as
+    _date_bound in mcp_analytics/tools/search_meetings.py reads the dates it filters
+    on; keep the two in step.
+    """
+    if not isinstance(timestamp, str) or not timestamp.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(timestamp.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return int(parsed.timestamp())
+
+
 def getKBMetadata(metadata):
     # Keys to include
     keys_to_include = [
@@ -724,6 +900,9 @@ def getKBMetadata(metadata):
     ]
     # Create a new dictionary with only the specified keys
     filtered_metadata = {key: metadata[key] for key in keys_to_include if key in metadata}
+    created_at = epoch_seconds(metadata.get("CreatedAt"))
+    if created_at is not None:
+        filtered_metadata[CREATED_AT_EPOCH_KEY] = created_at
     kbMetadata = {"metadataAttributes": filtered_metadata}
     return json.dumps(kbMetadata)
 
@@ -734,11 +913,20 @@ def keyframe_images_as_text(text):
 
 
 def format_summary(summary, metadata):
-    summary_dict = json.loads(keyframe_images_as_text(summary))
+    text = keyframe_images_as_text(summary)
+    try:
+        summary_dict = json.loads(text)
+    except ValueError:
+        summary_dict = None
+    if not isinstance(summary_dict, dict):
+        # A summary of one section is that section's text, not a JSON object.
+        summary_dict = {"SUMMARY": text}
     summary_dict["MEETING NAME"] = metadata["CallId"]
     summary_dict["MEETING DATE AND TIME"] = metadata["CreatedAt"]
+    # A meeting whose segments reached the table without the call event
+    # processor has no recorded duration; it is stored as 0 seconds.
     summary_dict["MEETING DURATION (SECONDS)"] = int(
-        metadata["TotalConversationDurationMillis"] / 1000
+        float(metadata.get("TotalConversationDurationMillis") or 0) / 1000
     )
     return json.dumps(summary_dict)
 
@@ -816,9 +1004,70 @@ def write_to_s3(callId, metadata, transcript, summary, keyframes=None):
     )
 
 
+def has_content(transcript_json):
+    """Whether the meeting has anything to summarise: speech, chat or screen text."""
+    for field in ("transcript", "chat"):
+        value = transcript_json.get(field)
+        if isinstance(value, str) and value.strip():
+            return True
+    return any(
+        isinstance(frame, dict) and str(frame.get("SlideText") or "").strip()
+        for frame in transcript_json.get("keyframes") or []
+    )
+
+
+def get_segments(call_id):
+    """The meeting's segments, each with its id, times and speaker as named.
+
+    Read only for a profile that lists structured action items, whose times are
+    turned into segment ids here rather than taken from the model.
+    """
+    response = lambda_client.invoke(
+        FunctionName=FETCH_TRANSCRIPT_LAMBDA_ARN,
+        InvocationType="RequestResponse",
+        Payload=json.dumps(
+            {
+                "CallId": call_id,
+                "IncludeSpeaker": True,
+                "IncludeChat": True,
+                "IncludeSegments": True,
+            }
+        ),
+    )
+    body = json.loads(response["Payload"].read().decode())
+    segments = body.get("segments") if isinstance(body, dict) else None
+    return segments if isinstance(segments, list) else []
+
+
+def list_action_items(call_id, transcript_json):
+    """The meeting's action items as data, checked: one more model call.
+
+    Raises MalformedActionItems when the model's answer is not a JSON list.
+    """
+    timed = (transcript_json.get("timedTranscript") or "").strip()
+    if not timed:
+        return []
+    segments = get_segments(call_id)
+    names = sorted({str(s.get("speaker")) for s in segments if s.get("speaker")})
+    prompt = ACTION_ITEMS_PROMPT.replace("{timed_transcript}", timed, 1)
+    answer = call_bedrock(prompt, call_id, summary_model_id())
+    if transcript_json.get("chat"):
+        answer = without_links(answer)
+    return validate_action_items(answer, segments, names, transcript_json.get("transcript") or "")
+
+
+def requested_profile(event, metadata):
+    """The summary profile a run is for: a regeneration's choice, else the meeting's."""
+    chosen = event.get("SummaryProfile")
+    if isinstance(chosen, str) and chosen.strip():
+        return chosen
+    return (metadata or {}).get("SummaryProfile")
+
+
 def handler(event, context):
     print("Received event: ", json.dumps(event))
     callId = event["CallId"]
+    result = {}
     try:
         transcript_json = get_transcripts(callId)
         transcript = transcript_json["transcript"]
@@ -827,10 +1076,26 @@ def handler(event, context):
         prompt_override = None
         if "Prompt" in event:
             prompt_override = event["Prompt"]
+        # The meeting's summary (at its end, or regenerated) only: a caller's own
+        # prompt is answered by the model as before.
+        if not prompt_override and not has_content(transcript_json):
+            # No model call, and no Knowledge Base copy of an empty meeting.
+            print(f"Nothing to summarise for {callId}: no speech, chat or screen text")
+            return {"summary": EMPTY_SUMMARY_TEXT}
         # The Regenerate button's invoke sets this, because the panel promises
         # that pressing it uses the prompt templates as they are now. An
         # end-of-meeting run does not, and is served from the cache.
         refresh_configuration = bool(event.get("RefreshConfiguration"))
+        # The meeting's summary profile, or a regeneration's choice of one. A
+        # meeting with none is summarised exactly as before: the answer carries
+        # the summary alone. A caller's own prompt has no profile.
+        choice = None
+        if not prompt_override:
+            choice = select_profile(requested_profile(event, metadata), refresh_configuration)
+            if choice.name or choice.fallback:
+                result["summaryProfile"] = choice.name or DEFAULT_PROFILE
+            if choice.fallback:
+                result["summaryProfileFallback"] = choice.fallback
         summary = generate_summary(
             transcript,
             prompt_override,
@@ -841,15 +1106,43 @@ def handler(event, context):
             timed_transcript=transcript_json.get("timedTranscript"),
             chat=transcript_json.get("chat"),
             chat_links=transcript_json.get("chatLinks"),
+            meeting_context=(metadata or {}).get("MeetingContext"),
+            checklist=(metadata or {}).get("Checklist"),
+            templates=choice.templates if choice else None,
         )
         if not prompt_override:
             # only write to S3 when using default summary prompt
             write_to_s3(callId, metadata, transcript, summary, transcript_json.get("keyframes"))
+        if choice and choice.structured:
+            # A failure here is the action items' alone: the summary stands, and
+            # the answer says the list could not be made.
+            try:
+                result["actionItems"] = stored_action_items(
+                    list_action_items(callId, transcript_json)
+                )
+                result["actionItemsStatus"] = "generated"
+            except MalformedActionItems as error:
+                print(f"Action items for {callId} not listed: {error}")
+                result["actionItemsStatus"] = "failed"
+            except Exception as error:  # pylint: disable=broad-except
+                print(f"Action items for {callId} not listed: {type(error).__name__}")
+                result["actionItemsStatus"] = "failed"
+            if result.get("actionItemsStatus") == "failed":
+                # Stored items belong to the stored summary: an earlier list is
+                # not kept under this one. The state says the list failed.
+                result["actionItems"] = []
+        elif choice and (metadata or {}).get("ActionItems"):
+            # The items the meeting holds belong to an earlier summary, written
+            # with a profile that lists them; this one lists none, so they are
+            # cleared with it. A meeting that holds none gets the answer as before.
+            result["actionItems"] = []
     except Exception as e:
         print(e)
         summary = "An error occurred."
-    logger.debug("Returning: %s", json.dumps({"summary": summary}))
-    return {"summary": summary}
+        result = {}
+    result = {"summary": summary, **result}
+    logger.debug("Returning: %s", json.dumps(result))
+    return result
 
 
 # for testing on terminal

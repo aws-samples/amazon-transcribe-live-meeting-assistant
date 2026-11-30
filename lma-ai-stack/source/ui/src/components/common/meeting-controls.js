@@ -42,10 +42,26 @@ const getListKeys = (callId, createdAt) => {
   return { listPK, listSK };
 };
 
-const callsWithKeys = (props) => {
-  const { calls } = props;
-  const callsKeys = props.selectedItems.map(({ callId }) => {
-    const call = calls.find((c) => c.CallId === callId);
+/**
+ * The selected meetings as shareMeetings and deleteMeetings name them: each
+ * with the key of its row in the meetings list (ListPK/ListSK) and its CallId.
+ *
+ * The keys are taken from the meeting list's copy when it has them, and are
+ * otherwise derived from the meeting's CreatedAt as createCall derives them. A
+ * meeting the list does not hold -- one opened on its own page that is outside
+ * the list's window, or that the list has not caught up with -- is read with
+ * getCall for its CreatedAt.
+ */
+export const callsWithKeys = async ({ calls, selectedItems, getCallDetailsFromCallIds }) => {
+  const known = new Map((calls || []).filter((c) => c?.CallId).map((c) => [c.CallId, c]));
+  const missing = selectedItems.map(({ callId }) => callId).filter((callId) => !known.has(callId));
+  if (missing.length && getCallDetailsFromCallIds) {
+    const read = await getCallDetailsFromCallIds(missing);
+    (read || []).filter((c) => c?.CallId).forEach((c) => known.set(c.CallId, c));
+  }
+  return selectedItems.map(({ callId }) => {
+    const call = known.get(callId);
+    if (!call) throw new Error(`The meeting ${callId} could not be read. Reload the page and try again.`);
 
     let listPK = call.ListPK;
     let listSK = call.ListSK;
@@ -61,11 +77,37 @@ const callsWithKeys = (props) => {
       CallId: call.CallId,
     };
   });
-  return callsKeys;
 };
 
-const invokeShareMeetings = async (props, currentRecipients) => {
-  const callsKeys = callsWithKeys(props);
+// The errorType shareMeetings fails with when a meeting's sharing list is no
+// longer the one the dialog read.
+export const SHARING_LIST_CHANGED = 'SharingListChanged';
+export const SHARING_LIST_CHANGED_MESSAGE =
+  'The sharing list changed while this dialog was open, so nothing was saved. ' +
+  'The current list is shown: make your change again and submit.';
+
+export const isSharingListChanged = (err) =>
+  Array.isArray(err?.errors) && err.errors.some((e) => e?.errorType === SHARING_LIST_CHANGED);
+
+// The message the dialog shows for that error. More than 50 meetings are saved
+// 50 at a time, so the server may say that some were shared before the change
+// was found; the dialog then says so instead of "nothing was saved".
+export const sharingListChangedMessage = (err) => {
+  const server = (err?.errors || []).find((e) => e?.errorType === SHARING_LIST_CHANGED)?.message || '';
+  const partial = server.match(/\((\d+) of (\d+) meetings were shared before it\)/);
+  if (!partial) return SHARING_LIST_CHANGED_MESSAGE;
+  return (
+    `The sharing list changed while this dialog was open: ${partial[1]} of the ${partial[2]} meetings ` +
+    'were shared and the rest were not. The current list is shown: make your change again and submit.'
+  );
+};
+
+// readSharedWith: each meeting's sharing list as the dialog read it, by CallId. A
+// meeting with one is shared only if its list is still that one.
+const invokeShareMeetings = async (props, currentRecipients, readSharedWith = {}) => {
+  const callsKeys = (await callsWithKeys(props)).map((call) =>
+    readSharedWith[call.CallId] ? { ...call, ExpectedSharedWith: readSharedWith[call.CallId] } : call,
+  );
   const response = await client.graphql({
     query: shareMeetings,
     variables: {
@@ -78,7 +120,7 @@ const invokeShareMeetings = async (props, currentRecipients) => {
 };
 
 const invokeDeleteMeetings = async (props) => {
-  const callsKeys = callsWithKeys(props);
+  const callsKeys = await callsWithKeys(props);
   const response = await client.graphql({
     query: deleteMeetings,
     variables: {
@@ -90,6 +132,20 @@ const invokeDeleteMeetings = async (props) => {
   return result;
 };
 
+const EMAIL_ADDRESS = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+
+/** What sharing a meeting gives the people it is shared with. */
+export const SHARE_ACCESS_TEXT =
+  'The users you share with can open the meeting, follow it live and use its Live panel, and change its summary, ' +
+  'agenda, speaker names and preparation. Only its owner and Admins can share it further or delete it.';
+
+const ADD_USERS_DESCRIPTION =
+  'Enter one or more email addresses, separated by commas, and press Enter or choose Add. Submit shares the ' +
+  'meeting with them, and with any address still in the field.';
+
+const notAnAddressMessage = (invalid) =>
+  `Not an email address: ${invalid.join(', ')}. Correct it, or remove it from the field.`;
+
 export const shareModal = (props) => {
   const [share, setShare] = useState(false);
   const [currentRecipients, setCurrentRecipients] = useState([]);
@@ -99,6 +155,8 @@ export const shareModal = (props) => {
   const [originalCount, setOriginalCount] = useState(0);
   const [submit, setSubmit] = useState(false);
   const [shareResult, setShareResult] = useState(null);
+  const [shareError, setShareError] = useState(null);
+  const [readSharedWith, setReadSharedWith] = useState({});
   const [isLoading, setIsLoading] = useState(false);
   const modalContent =
     props.selectedItems.length === 1 ? `"${props.selectedItems[0].callId}"` : `${props.selectedItems.length} meetings`;
@@ -113,18 +171,24 @@ export const shareModal = (props) => {
   const openShareSettings = async () => {
     setShare(true);
     setIsLoading(true);
+    // Reset as the dialog opens, not once the list has been read: addresses
+    // added while it is being read are a change, and keep Submit available.
+    setChanged(false);
     const callDetails = await getCallDetailsFromCallIds(props.selectedItems.map((c) => c.callId));
 
     const recipients = new Set();
+    const read = {};
     callDetails.forEach((call) => {
+      if (!call) return;
       const sharedWithArray = sharedWithEntries(call.SharedWith);
       sharedWithArray.forEach((email) => recipients.add(email));
+      if (call.CallId) read[call.CallId] = sharedWithArray;
     });
+    setReadSharedWith(read);
 
     const recipientList = Array.from(recipients).map((email) => email);
     setCurrentRecipients(recipientList);
     setIsLoading(false);
-    setChanged(false);
     setOriginalCount(recipientList.length);
   };
 
@@ -133,33 +197,78 @@ export const shareModal = (props) => {
     setCurrentRecipients([]);
     setAddRecipients('');
     setShareResult(null);
+    setShareError(null);
   };
 
-  const handleAddRecipients = () => {
-    if (addRecipients.trim()) {
-      const emailList = addRecipients.split(',').map((email) => email.trim());
-      const validEmails = emailList.filter((email) => {
-        // Basic email validation regex
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        return emailRegex.test(email) && !currentRecipients.includes(email) && !newRecipients.includes(email);
-      });
-      setNewRecipients([...newRecipients, ...validEmails]);
-      setAddRecipients('');
-    }
+  // The addresses typed in the Add Users field: those to add, and any that are
+  // not an email address, which are kept in the field and named.
+  const typedRecipients = () => {
+    const typed = addRecipients
+      .split(/[,;\s]+/)
+      .map((email) => email.trim())
+      .filter(Boolean);
+    const valid = typed.filter((email) => EMAIL_ADDRESS.test(email));
+    const invalid = typed.filter((email) => !EMAIL_ADDRESS.test(email));
+    const added = valid.filter(
+      (email, index) =>
+        !currentRecipients.includes(email) && !newRecipients.includes(email) && valid.indexOf(email) === index,
+    );
+    return { added, invalid };
+  };
+
+  // Called as the Add Users form is submitted (the Add button, or Enter in the
+  // field): the submission is stopped, so the page is not reloaded.
+  const handleAddRecipients = (event) => {
+    event?.preventDefault?.();
+    if (!addRecipients.trim()) return;
+    const { added, invalid } = typedRecipients();
+    setNewRecipients((previous) => [...new Set([...previous, ...added])]);
+    setAddRecipients(invalid.join(', '));
+    setShareError(invalid.length ? notAnAddressMessage(invalid) : null);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setShareResult(null);
+    setShareError(null);
+    // What is still typed in the field is added too, rather than dropped.
+    const { added, invalid } = typedRecipients();
+    if (invalid.length) {
+      setShareError(notAnAddressMessage(invalid));
+      return;
+    }
+    const adding = [...newRecipients, ...added];
     setSubmit(true);
     // merge current and new recipients
-    const allRecipients = [...new Set([...currentRecipients, ...newRecipients])];
-    const result = await invokeShareMeetings(props, allRecipients.join(','));
-    setCurrentRecipients([]);
-    setNewRecipients([]);
-    setSubmit(false);
-    setShareResult(result);
-    await openShareSettings();
+    const allRecipients = [...new Set([...currentRecipients, ...adding])];
+    try {
+      const result = await invokeShareMeetings(props, allRecipients.join(','), readSharedWith);
+      setCurrentRecipients([]);
+      setNewRecipients([]);
+      setAddRecipients('');
+      setSubmit(false);
+      if (props.onShared) {
+        // The page says what the share did: the dialog closes.
+        props.onShared(result);
+        closeShareSettings();
+        return;
+      }
+      setShareResult(result);
+      await openShareSettings();
+    } catch (err) {
+      setSubmit(false);
+      if (isSharingListChanged(err)) {
+        // Saved by someone else, or by Meeting Sharing, since the dialog opened:
+        // show the list as it is now. The users being added are kept.
+        setShareError(sharingListChangedMessage(err));
+        setNewRecipients(adding);
+        await openShareSettings();
+        setChanged(adding.length > 0);
+      } else {
+        console.error('Share meeting failed', err);
+        setShareError(err?.errors?.[0]?.message || err?.message || 'The meeting could not be shared.');
+      }
+    }
   };
 
   const showCurrentRecipients = () => {
@@ -181,6 +290,7 @@ export const shareModal = (props) => {
             setCurrentRecipients(updatedRecipients);
             setChanged(currentRecipients.length !== 0);
             setShareResult(null);
+            setShareError(null);
           }}
           alignment="horizontal"
         />
@@ -231,7 +341,10 @@ export const shareModal = (props) => {
                   disabled={
                     submit ||
                     !changed ||
-                    (currentRecipients.length === 0 && originalCount === 0 && newRecipients.length === 0)
+                    (currentRecipients.length === 0 &&
+                      originalCount === 0 &&
+                      newRecipients.length === 0 &&
+                      !addRecipients.trim())
                   }
                   onClick={handleSubmit}
                 >
@@ -243,6 +356,9 @@ export const shareModal = (props) => {
             <Alert type="success" visible={shareResult}>
               {shareResult}
             </Alert>
+            <Alert type="error" visible={!!shareError}>
+              {shareError}
+            </Alert>
           </Form>
         }
         header={<h3>Share {modalContent}</h3>}
@@ -251,11 +367,10 @@ export const shareModal = (props) => {
           <Container header={<Header description={currentRecipientsDescription}>Existing Users</Header>}>
             {showCurrentRecipients()}
           </Container>
-          <Container
-            header={
-              <Header description="Enter a comma-separated list of email addresses and choose Add.">Add Users</Header>
-            }
-          >
+          <Container header={<Header description={ADD_USERS_DESCRIPTION}>Add Users</Header>}>
+            <Box variant="p" color="text-body-secondary" margin={{ bottom: 's' }}>
+              {SHARE_ACCESS_TEXT}
+            </Box>
             <form onSubmit={handleAddRecipients}>
               <FormField>
                 <SpaceBetween direction="horizontal" size="xs">
@@ -265,7 +380,15 @@ export const shareModal = (props) => {
                       setChanged(true);
                       setAddRecipients(event.detail.value);
                       setShareResult(null);
+                      setShareError(null);
                     }}
+                    onKeyDown={(event) => {
+                      if (event.detail.key !== 'Enter') return;
+                      // Handled here, so the form is not submitted a second time.
+                      event.preventDefault();
+                      handleAddRecipients();
+                    }}
+                    ariaLabel="Email addresses to share with"
                     placeholder="Enter email addresses"
                   />
                   <Button onClick={handleAddRecipients}>Add</Button>

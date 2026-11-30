@@ -20,15 +20,23 @@
  *
  * The actions are the meeting's: Assistant, which opens and closes the
  * meeting assistant's panel (when the assistant is enabled), Share, Download
- * (the summary and the transcript, each as Markdown, Word or text, the
- * transcript as Excel too, or copied as Markdown), Diagnose (the troubleshooting
+ * (MeetingDownloadMenu.jsx: the summary and transcript in each format, the
+ * recordings, the screen share, the chat attachments, and everything as one
+ * .zip), Diagnose (the troubleshooting
  * agent's diagnosis of this meeting, for Admins; troubleshooting/DiagnoseButton.jsx)
- * and, under the "more" menu, Delete. Share and Delete are the meeting list's own
- * dialogs (common/meeting-controls.js).
+ * and, under the "more" menu, Copy link and Delete. Share and Delete are the
+ * meeting list's own dialogs (common/meeting-controls.js), offered to the
+ * meeting's owner and Admins only (`canManage`), the people the server lets
+ * share or delete it; a user it is shared with gets Download and Copy link.
+ *
+ * On a Participant's page (`participantMode`) the header shows the meeting and
+ * the Assistant button only: Share, Download, Diagnose, Delete and the cost
+ * estimate are the owner's.
  */
 import React, { useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
 import {
+  Alert,
   Badge,
   Box,
   Button,
@@ -45,25 +53,28 @@ import {
 import useCallsContext from '../../contexts/calls';
 import { shareModal, deleteModal } from '../common/meeting-controls';
 import { InfoLink } from '../common/info-link';
-import { DONE_STATUS } from '../common/get-recording-status';
 import DiagnoseButton from '../troubleshooting/DiagnoseButton';
 import { formatDuration, formatMeetingStart, meetingTitle } from '../common/meeting-header';
 import { consentSummary } from '../common/meeting-context';
-import { parseSummaryState, summaryStatusText } from '../common/summary-state';
 import { CallCostBreakdown, costSummaryText } from './CallCostPanel';
 import { ASSISTANT_PANEL_ID } from './MeetingAssistantPanel';
-import {
-  SUMMARY_ACTION_ITEMS,
-  TRANSCRIPT_DOWNLOAD_ITEMS,
-  runSummaryAction,
-  runTranscriptDownload,
-} from './meeting-downloads';
+import MeetingDownloadMenu from './MeetingDownloadMenu';
 
-/** How long the outcome of a copy to the clipboard stays beside the Download menu. */
-const COPIED_VISIBLE_MS = 4000;
+// The share and delete controls as components of their own, so their state hooks
+// belong to them: whether the header shows them (canManage) can change after the
+// first render, and the header's own hooks must be the same on every render.
+const ShareControl = (props) => shareModal(props);
+const DeleteControl = (props) => deleteModal(props);
 
 /** How many speakers are named in the header before the rest are counted. */
 export const MAX_SPEAKER_CHIPS = 6;
+/** How long the header says what a share did, and that the link was copied. */
+export const SHARE_NOTICE_MS = 8000;
+const LINK_COPIED_MS = 3000;
+
+/** The address of a meeting's page, to paste for someone it is shared with. */
+export const meetingLink = (callId, location = window.location) =>
+  `${location.origin}${location.pathname}#/calls/${encodeURIComponent(callId)}`;
 
 const Meta = ({ label, children, title = undefined }) => (
   <Box variant="span" fontSize="body-s">
@@ -93,29 +104,33 @@ const COST_SHAPE = PropTypes.shape({
 export const CostChip = ({ cost }) => {
   const text = costSummaryText(cost, { short: true });
   return (
-    <Box variant="span" fontSize="body-s">
-      <Box variant="span" color="text-body-secondary" fontSize="body-s">
-        {'Est. cost '}
+    // Its room is kept from the first render (meeting-header-slot-cost), so the
+    // first figure does not move the line or wrap it onto another.
+    <span className="meeting-header-slot meeting-header-slot-cost">
+      <Box variant="span" fontSize="body-s">
+        <Box variant="span" color="text-body-secondary" fontSize="body-s">
+          {'Est. cost '}
+        </Box>
+        <Popover
+          header="Estimated cost"
+          size="large"
+          position="bottom"
+          triggerType="text"
+          content={
+            <SpaceBetween size="s">
+              <Box float="right">
+                <Button iconName="refresh" variant="inline-link" loading={cost.loading} onClick={cost.refresh}>
+                  Refresh
+                </Button>
+              </Box>
+              <CallCostBreakdown estimate={cost.estimate} error={cost.error} compact />
+            </SpaceBetween>
+          }
+        >
+          <span data-testid="meeting-cost-chip">{text}</span>
+        </Popover>
       </Box>
-      <Popover
-        header="Estimated cost"
-        size="large"
-        position="bottom"
-        triggerType="text"
-        content={
-          <SpaceBetween size="s">
-            <Box float="right">
-              <Button iconName="refresh" variant="inline-link" loading={cost.loading} onClick={cost.refresh}>
-                Refresh
-              </Button>
-            </Box>
-            <CallCostBreakdown estimate={cost.estimate} error={cost.error} compact />
-          </SpaceBetween>
-        }
-      >
-        <span data-testid="meeting-cost-chip">{text}</span>
-      </Popover>
-    </Box>
+    </span>
   );
 };
 
@@ -132,76 +147,55 @@ const MeetingHeader = ({
   consentState = null,
   onShowConsent = undefined,
   callTranscriptPerCallId,
+  keyframeCount = 0,
+  chapters = [],
+  whiteboards = [],
+  whiteboardsWritable = true,
   getCallDetailsFromCallIds = undefined,
   setToolsOpen = undefined,
   onShowSpeakers = undefined,
   onSelectSpeaker = undefined,
   assistant = undefined,
+  participantMode = false,
+  signRecording = undefined,
+  canManage = true,
 }) => {
-  const { calls } = useCallsContext();
+  // Not provided on a Participant's page.
+  const { calls } = useCallsContext() || {};
   const consent = consentState?.consent || null;
   const consentInfo = consentSummary(consentState);
   const [deleteRequest, setDeleteRequest] = useState(0);
-  const controls = { calls, selectedItems: [item], loading: false, getCallDetailsFromCallIds };
-
-  const title = meetingTitle(item.callId);
-  const started = formatMeetingStart(item.initiationTimeStamp);
-  const hasSummary = Boolean(item.callSummaryText);
-  const summaryUnavailableReason =
-    summaryStatusText(parseSummaryState(item.callSummaryState)) || 'This meeting has no summary yet.';
-  // As before the move: a transcript is offered for download once the meeting
-  // has ended, and not after the Retention section has deleted it.
-  const canDownloadTranscript = item.recordingStatusLabel === DONE_STATUS && !item.transcriptDeletedAt;
-  let transcriptReason;
-  if (item.transcriptDeletedAt) transcriptReason = 'The transcript was deleted.';
-  else if (!canDownloadTranscript) transcriptReason = 'Available once the meeting has ended.';
-
-  const downloadItems = [
-    {
-      text: 'Summary',
-      items: SUMMARY_ACTION_ITEMS.map((entry) => ({
-        ...entry,
-        id: `summary:${entry.id}`,
-        ariaLabel: `Summary: ${entry.text}`,
-        disabled: !hasSummary,
-        disabledReason: hasSummary ? undefined : summaryUnavailableReason,
-      })),
-    },
-    {
-      text: 'Transcript',
-      items: TRANSCRIPT_DOWNLOAD_ITEMS.map((entry) => ({
-        ...entry,
-        id: `transcript:${entry.id}`,
-        ariaLabel: `Transcript: ${entry.text}`,
-        disabled: !canDownloadTranscript,
-        disabledReason: transcriptReason,
-      })),
-    },
-  ];
-
-  // What a copy to the clipboard came to, shown beside the menu for a moment.
-  const [copied, setCopied] = useState(null);
+  // What the last share did, said under the header once its dialog has closed.
+  const [shareNotice, setShareNotice] = useState(null);
+  const [linkCopied, setLinkCopied] = useState(null);
   useEffect(() => {
-    if (!copied) return undefined;
-    const timer = setTimeout(() => setCopied(null), COPIED_VISIBLE_MS);
+    if (!shareNotice) return undefined;
+    const timer = setTimeout(() => setShareNotice(null), SHARE_NOTICE_MS);
     return () => clearTimeout(timer);
-  }, [copied]);
-
-  const onDownload = async ({ detail }) => {
-    const [kind, id] = detail.id.split(':');
-    let done = true;
-    if (kind === 'summary') done = await runSummaryAction(id, item, consent);
-    else if (kind === 'transcript') done = await runTranscriptDownload(id, callTranscriptPerCallId, item);
-    if (id === 'copy') {
-      const what = kind === 'summary' ? 'Summary' : 'Transcript';
-      setCopied(
-        done
-          ? { type: 'success', text: `${what} copied as Markdown` }
-          : { type: 'error', text: `${what} could not be copied` },
-      );
+  }, [shareNotice]);
+  useEffect(() => {
+    if (!linkCopied) return undefined;
+    const timer = setTimeout(() => setLinkCopied(null), LINK_COPIED_MS);
+    return () => clearTimeout(timer);
+  }, [linkCopied]);
+  const controls = {
+    calls,
+    selectedItems: [item],
+    loading: false,
+    getCallDetailsFromCallIds,
+    onShared: (text) => setShareNotice(text || 'The meeting was shared.'),
+  };
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(meetingLink(item.callId));
+      setLinkCopied({ type: 'success', text: 'Link copied' });
+    } catch (error) {
+      setLinkCopied({ type: 'error', text: 'The link could not be copied' });
     }
   };
 
+  const title = meetingTitle(item.callId);
+  const started = formatMeetingStart(item.initiationTimeStamp);
   const shownSpeakers = speakers.slice(0, MAX_SPEAKER_CHIPS);
   const hiddenSpeakers = speakers.length - shownSpeakers.length;
 
@@ -221,34 +215,66 @@ const MeetingHeader = ({
                   onChange={({ detail }) => assistant.onToggle(detail.pressed)}
                   ariaControls={ASSISTANT_PANEL_ID}
                 >
-                  Assistant
+                  {assistant.label || 'Assistant'}
                   {assistant.unread && (
                     <>
                       <span className="meeting-assistant-unread" aria-hidden="true" />
-                      <span className="meeting-assistant-visually-hidden">, new answer</span>
+                      <span className="meeting-assistant-visually-hidden">
+                        {assistant.unreadText || ', new answer'}
+                      </span>
                     </>
                   )}
                 </ToggleButton>
               )}
-              {shareModal({ ...controls, triggerText: 'Share' })}
-              {copied && (
-                <Box nativeAttributes={{ role: 'status', 'aria-live': 'polite' }}>
-                  <StatusIndicator type={copied.type}>{copied.text}</StatusIndicator>
-                </Box>
-              )}
-              <ButtonDropdown items={downloadItems} onItemClick={onDownload}>
-                Download
-              </ButtonDropdown>
-              <DiagnoseButton callId={item.callId} resourceLabel={title} />
-              <ButtonDropdown
-                variant="icon"
-                ariaLabel="More actions"
-                items={[{ id: 'delete', text: 'Delete meeting', iconName: 'remove' }]}
-                onItemClick={({ detail }) => {
-                  if (detail.id === 'delete') setDeleteRequest(Date.now());
-                }}
-              />
-              {deleteModal({ ...controls, hideTrigger: true, openRequest: deleteRequest })}
+              {/* An array, not a fragment: the row spaces and wraps each of its
+                  own items, and a fragment would make these one item. */}
+              {!participantMode && [
+                ...(canManage
+                  ? [
+                      // eslint-disable-next-line react/jsx-props-no-spreading -- the controls the share dialog takes
+                      <ShareControl key="share" {...controls} triggerText="Share" />,
+                    ]
+                  : []),
+                <MeetingDownloadMenu
+                  key="download"
+                  item={item}
+                  consent={consent}
+                  speakers={speakers}
+                  callTranscriptPerCallId={callTranscriptPerCallId}
+                  keyframeCount={keyframeCount}
+                  chapters={chapters}
+                  whiteboards={whiteboards}
+                  whiteboardsWritable={whiteboardsWritable}
+                  sign={signRecording}
+                />,
+                <DiagnoseButton key="diagnose" callId={item.callId} resourceLabel={title} />,
+                <ButtonDropdown
+                  key="more"
+                  variant="icon"
+                  ariaLabel="More actions"
+                  items={[
+                    { id: 'copy-link', text: 'Copy link to this meeting', iconName: 'copy' },
+                    ...(canManage ? [{ id: 'delete', text: 'Delete meeting', iconName: 'remove' }] : []),
+                  ]}
+                  onItemClick={({ detail }) => {
+                    if (detail.id === 'copy-link') copyLink();
+                    if (detail.id === 'delete') setDeleteRequest(Date.now());
+                  }}
+                />,
+                ...(linkCopied
+                  ? [
+                      <Box key="copied" nativeAttributes={{ role: 'status' }} padding={{ top: 'xxs' }}>
+                        <StatusIndicator type={linkCopied.type}>{linkCopied.text}</StatusIndicator>
+                      </Box>,
+                    ]
+                  : []),
+                ...(canManage
+                  ? [
+                      // eslint-disable-next-line react/jsx-props-no-spreading -- the controls the delete dialog takes
+                      <DeleteControl key="delete" {...controls} hideTrigger openRequest={deleteRequest} />,
+                    ]
+                  : []),
+              ]}
             </SpaceBetween>
           }
         >
@@ -266,6 +292,11 @@ const MeetingHeader = ({
       }
     >
       <SpaceBetween size="s">
+        {shareNotice && (
+          <Alert type="success" dismissible onDismiss={() => setShareNotice(null)} data-testid="meeting-share-notice">
+            {shareNotice}
+          </Alert>
+        )}
         <SpaceBetween size="l" direction="horizontal" alignItems="center">
           <StatusIndicator type={item.recordingStatusIcon}>{item.recordingStatusLabel}</StatusIndicator>
           {started && (
@@ -286,33 +317,40 @@ const MeetingHeader = ({
               <span>{item.owner}</span>
             </Meta>
           )}
+          {!consentInfo.known && consentState?.loading && (
+            // The consent setting's room while it is read, so its arrival does
+            // not push the cost onto a line of its own.
+            <span className="meeting-header-slot meeting-header-slot-consent" aria-hidden="true" />
+          )}
           {consentInfo.known && (
             // The consent setting that applied, and where the meeting stands
             // with it; it opens the consent record on the Details tab.
-            <Box variant="span" fontSize="body-s" data-testid="meeting-consent-indicator">
-              {consentInfo.enforced && (
-                <Box variant="span" color="text-body-secondary" fontSize="body-s">
-                  {'Consent '}
-                </Box>
-              )}
-              {onShowConsent ? (
-                <Button
-                  variant="inline-link"
-                  onClick={onShowConsent}
-                  ariaLabel={
-                    consentInfo.enforced
-                      ? `Consent: ${consentInfo.text}. Show the consent record`
-                      : 'Consent enforcement off. Show the consent setting'
-                  }
-                >
-                  {consentInfo.text}
-                </Button>
-              ) : (
-                consentInfo.text
-              )}
-            </Box>
+            <span className="meeting-header-slot meeting-header-slot-consent">
+              <Box variant="span" fontSize="body-s" data-testid="meeting-consent-indicator">
+                {consentInfo.enforced && (
+                  <Box variant="span" color="text-body-secondary" fontSize="body-s">
+                    {'Consent '}
+                  </Box>
+                )}
+                {onShowConsent ? (
+                  <Button
+                    variant="inline-link"
+                    onClick={onShowConsent}
+                    ariaLabel={
+                      consentInfo.enforced
+                        ? `Consent: ${consentInfo.text}. Show the consent record`
+                        : 'Consent enforcement off. Show the consent setting'
+                    }
+                  >
+                    {consentInfo.text}
+                  </Button>
+                ) : (
+                  consentInfo.text
+                )}
+              </Box>
+            </span>
           )}
-          <CostChip cost={cost} />
+          {!participantMode && <CostChip cost={cost} />}
         </SpaceBetween>
         {shownSpeakers.length > 0 && (
           <SpaceBetween size="xxs" direction="horizontal" alignItems="center">
@@ -371,6 +409,18 @@ MeetingHeader.propTypes = {
   onShowConsent: PropTypes.func,
   // eslint-disable-next-line react/forbid-prop-types
   callTranscriptPerCallId: PropTypes.object.isRequired,
+  /** How many key frames the meeting has, for the Screen share downloads. */
+  keyframeCount: PropTypes.number,
+  /** The meeting's chapters, which label the slide deck. */
+  // eslint-disable-next-line react/forbid-prop-types
+  chapters: PropTypes.array,
+  /** The meeting's whiteboards, for Whiteboards (PDF) and the meeting pack; none on a Participant's page. */
+  // eslint-disable-next-line react/forbid-prop-types
+  whiteboards: PropTypes.array,
+  /** False once the transcript, and the whiteboards with it, has been deleted. */
+  whiteboardsWritable: PropTypes.bool,
+  /** Gives a playable link for a stored recording link (common/recording-links.js). */
+  signRecording: PropTypes.func,
   getCallDetailsFromCallIds: PropTypes.func,
   setToolsOpen: PropTypes.func,
   onShowSpeakers: PropTypes.func,
@@ -380,10 +430,17 @@ MeetingHeader.propTypes = {
   assistant: PropTypes.shape({
     open: PropTypes.bool.isRequired,
     unread: PropTypes.bool,
+    // What the button is called ("Live panel" for the people running the meeting) and what its mark says.
+    label: PropTypes.string,
+    unreadText: PropTypes.string,
     onToggle: PropTypes.func.isRequired,
     // eslint-disable-next-line react/forbid-prop-types
     buttonRef: PropTypes.object,
   }),
+  /** A Participant's page: the meeting and the Assistant button, without the owner's actions. */
+  participantMode: PropTypes.bool,
+  /** The meeting's owner or an Admin: Share and Delete meeting are offered. */
+  canManage: PropTypes.bool,
 };
 
 export default MeetingHeader;

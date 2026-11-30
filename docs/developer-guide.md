@@ -186,8 +186,10 @@ Execute the VP scheduler Step Function directly:
 ```bash
 aws stepfunctions start-execution \
   --state-machine-arn arn:aws:states:us-east-1:123456789012:stateMachine:SchedulerStateMachine-XXXX \
-  --input '{"apiInfo":{"httpMethod":"POST"},"data":{"meetingPlatform":"Zoom","meetingID":"12345678","meetingPassword":"a1b2c3","meetingName":"Test","meetingTime":"","userName":"Bob"}}'  # pragma: allowlist secret
+  --input '{"apiInfo":{"httpMethod":"POST"},"data":{"meetingPlatform":"Zoom","meetingID":"12345678","meetingName":"Test","meetingTime":"","userName":"Bob","virtualParticipantId":"<id of a Virtual Participant record>"}}'
 ```
+
+The input carries no meeting password. The Virtual Participant reads it at startup from the VirtualParticipant table record named by `virtualParticipantId`, so create that record first (with `createVirtualParticipant`, which saves the password).
 
 Supported `httpMethod` values: `POST` (join/schedule), `GET` (list scheduled), `DELETE` (cancel scheduled).
 
@@ -287,6 +289,13 @@ do too, and run on a nightly GitLab schedule against a long-lived stack —
 `make integ-tests` remains the way to run them by hand, and
 [Scheduled Integration Tests](scheduled-integration-tests.md) covers the
 scheduled run and the one-time setup it needs.
+
+To try a change against a realistic conversation without a real meeting, the
+[synthetic meeting kit](../scripts/synthetic_meetings/README.md)
+(`scripts/synthetic_meetings/run_meeting.py`) replays one of six scripted,
+fictional meetings into a deployed stack, either through Kinesis (exact speaker
+names, seconds for a whole meeting) or as Amazon Polly audio streamed to the
+WebSocket transcriber (the real speech path), and deletes it afterwards.
 
 Line coverage is measured by `make test-coverage`, which is deliberately not part
 of this pipeline — it reports numbers rather than enforcing a threshold, and runs

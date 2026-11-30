@@ -5,12 +5,18 @@
  */
 /* eslint-disable indent */
 import * as XLSX from 'xlsx';
+import { ConsoleLogger } from 'aws-amplify/utils';
 import { canonicalChannel, isChatChannel, isSpeechChannel, REMOTE_CHANNEL } from './channels';
 import { parseSpeakerIdentities, resolveSpeakerName, speakerGroups } from './speaker-identities';
 import { detectedLanguagesText, meetingLanguages, showsLanguageMarks } from './detected-languages';
-import { keyframeImagesAsText, summarySections } from './summary';
+import { downloadSummarySections, keyframeImagesAsText } from './summary';
 import { consentAsText } from './meeting-consent';
 import { meetingTitle } from './meeting-header';
+import { fetchKeyframeThumbnails } from './keyframe-thumbnails';
+import { buildPdf } from './pdf-export';
+import { browserTextRasterizer } from './text-raster';
+
+const logger = new ConsoleLogger('download-func');
 
 // eslint-disable-next-line prettier/prettier
 export const onImportExcelAsync = (file) =>
@@ -66,7 +72,7 @@ export const exportToExcel = async (data, nameFile) => {
 };
 
 // Hands a file to the browser to save.
-const saveBlob = (blob, fileName) => {
+export const saveBlob = (blob, fileName) => {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -162,7 +168,7 @@ export const exportToDocxFile = async (text, nameFile, title = `Meeting Transcri
     // Generate and download the document
     docx.Packer.toBlob(doc).then((blob) => saveBlob(blob, `${nameFile}.docx`));
   } catch (error) {
-    console.error('Error exporting to DOCX:', error);
+    logger.error('Error exporting to DOCX:', error);
 
     // Fallback method if the docx library fails to load or process
     alert('Could not generate DOCX file. Please make sure you have an internet connection and try again.');
@@ -316,25 +322,34 @@ export const downloadTranscriptAsDocx = async (callTranscriptPerCallId, meeting)
 const escapeMarkdown = (text) => String(text ?? '').replace(/([\\`*_[\]<>#|])/g, '\\$1');
 
 /**
- * The lines naming the meeting at the top of a Markdown download. The detected
- * languages are listed only for a meeting in more than one, the same test that
- * marks each line with its language, so a meeting in one language downloads as
- * before. `segments` are the transcript's, when the download has them: their
- * languages are counted with the record's, as the per-line marks count them.
+ * The facts naming the meeting at the top of a download, [{ label, value }]:
+ * its ID, date, participants (`participants`, the names the meeting page's
+ * header lists, when the caller has them), duration, and detected languages.
+ * The languages are listed only for a meeting in more than one, the same test
+ * that marks each line with its language, so a meeting in one language
+ * downloads as before. `segments` are the transcript's, when the download has
+ * them: their languages are counted with the record's, as the per-line marks
+ * count them.
  */
-const markdownMeetingFacts = (meeting, segments = []) => {
+export const meetingFacts = (meeting, segments = [], participants = []) => {
   const languages = meetingLanguages(meeting.detectedLanguages, segments);
+  const names = (participants || []).map((name) => String(name ?? '').trim()).filter(Boolean);
   return [
-    `- **Meeting ID:** ${escapeMarkdown(meeting.callId)}`,
-    meeting.initiationTimeStamp ? `- **Date:** ${meeting.initiationTimeStamp}` : null,
-    meeting.conversationDurationTimeStamp ? `- **Duration:** ${meeting.conversationDurationTimeStamp}` : null,
-    showsLanguageMarks(languages)
-      ? `- **Detected languages:** ${escapeMarkdown(detectedLanguagesText(languages))}`
+    { label: 'Meeting ID', value: String(meeting.callId ?? '') },
+    meeting.initiationTimeStamp ? { label: 'Date', value: String(meeting.initiationTimeStamp) } : null,
+    names.length ? { label: 'Participants', value: names.join(', ') } : null,
+    meeting.conversationDurationTimeStamp
+      ? { label: 'Duration', value: String(meeting.conversationDurationTimeStamp) }
       : null,
-  ]
-    .filter(Boolean)
-    .join('\n');
+    showsLanguageMarks(languages) ? { label: 'Detected languages', value: detectedLanguagesText(languages) } : null,
+  ].filter(Boolean);
 };
+
+/** The meeting's facts (meetingFacts) as the Markdown list at the top of a download. */
+const markdownMeetingFacts = (meeting, segments = [], participants = []) =>
+  meetingFacts(meeting, segments, participants)
+    .map(({ label, value }) => `- **${label}:** ${escapeMarkdown(value)}`)
+    .join('\n');
 
 /** The consent record (consentAsText) as a Markdown section. */
 export const consentAsMarkdown = (consent) => {
@@ -357,17 +372,22 @@ export const consentAsMarkdown = (consent) => {
 };
 
 /**
- * The summary as a Markdown document: the meeting's name and facts, a section
- * per summary section (a `##` heading each), and the consent record when the
- * meeting has one. A key frame cannot travel with the file, so its picture is
- * written as its alt text.
+ * The summary as a Markdown document: the meeting's name and facts, every
+ * section of the summary (a `##` heading each) in reading order
+ * (downloadSummarySections), and the consent record when the meeting has one.
+ * A key frame cannot travel with a Markdown file, so its picture is written as
+ * its alt text; with `keyframes: 'reference'` the picture's
+ * `![alt](keyframe:<FrameId>)` reference is kept, for the Word and PDF
+ * downloads, which embed the frame (summaryDocBlocks). `participants` are the
+ * names listed with the meeting's facts.
  */
-export const summaryDownloadMarkdown = (meeting, consent = null) => {
-  const parts = [`# ${escapeMarkdown(meetingTitle(meeting.callId))}`, markdownMeetingFacts(meeting)];
-  const sections = summarySections(meeting.callSummaryText);
+export const summaryDownloadMarkdown = (meeting, consent = null, { keyframes = 'text', participants = [] } = {}) => {
+  const parts = [`# ${escapeMarkdown(meetingTitle(meeting.callId))}`, markdownMeetingFacts(meeting, [], participants)];
+  const sections = downloadSummarySections(meeting.callSummaryText);
   if (!sections.length) parts.push('## Summary\n\nNot available');
   sections.forEach(({ title, markdown }) => {
-    parts.push(`## ${title}\n\n${keyframeImagesAsText(markdown).trim()}`.trim());
+    const body = keyframes === 'reference' ? markdown : keyframeImagesAsText(markdown);
+    parts.push(`## ${title}\n\n${body.trim()}`.trim());
   });
   if (consent) parts.push(consentAsMarkdown(consent));
   return `${parts.join('\n\n')}\n`;
@@ -417,51 +437,319 @@ const inlineRuns = (text) => {
     });
 };
 
+// A line that is only pictures of key frames, `![alt](keyframe:<FrameId>)`, as
+// the screen share summary writes each one.
+const KEYFRAME_REFERENCE = /!\[([^\]\n]*)\]\(keyframe:([A-Za-z0-9_-]{1,64})\)/g;
+const keyframeLine = (line) => {
+  const references = [...line.matchAll(KEYFRAME_REFERENCE)];
+  if (!references.length || line.replace(KEYFRAME_REFERENCE, '').trim()) return null;
+  return references.map(([, alt, id]) => ({ kind: 'keyframe', id, alt }));
+};
+
 /**
  * A Markdown document as the blocks of a Word document: headings (`#` to
  * `###`, deeper ones as `###`), bullets (their indent as the level, up to 3)
- * and paragraphs, each as runs of text. Kept apart from the docx library so it
- * can be tested directly.
+ * and paragraphs, each as runs of text. A line that is only a picture of a key
+ * frame is a { kind: 'keyframe', id, alt } block, which summaryDocBlocks turns
+ * into the picture or its text; a picture within other text is its alt text.
+ * Kept apart from the docx library so it can be tested directly.
  */
 export const markdownToDocBlocks = (markdown) =>
   String(markdown ?? '')
     .split(/\r?\n/)
-    .map((line) => {
-      if (!line.trim()) return null;
-      const heading = line.match(/^\s*(#{1,6})\s+(.*?)\s*#*\s*$/);
-      if (heading) return { kind: 'heading', level: Math.min(heading[1].length, 3), runs: inlineRuns(heading[2]) };
-      const bullet = line.match(/^(\s*)[-*+]\s+(.*)$/);
+    .flatMap((line) => {
+      if (!line.trim()) return [];
+      const frames = keyframeLine(line);
+      if (frames) return frames;
+      const text = keyframeImagesAsText(line);
+      const heading = text.match(/^\s*(#{1,6})\s+(.*?)\s*#*\s*$/);
+      if (heading) return [{ kind: 'heading', level: Math.min(heading[1].length, 3), runs: inlineRuns(heading[2]) }];
+      const bullet = text.match(/^(\s*)[-*+]\s+(.*)$/);
       if (bullet) {
-        return { kind: 'bullet', level: Math.min(Math.floor(bullet[1].length / 2), 3), runs: inlineRuns(bullet[2]) };
+        return [{ kind: 'bullet', level: Math.min(Math.floor(bullet[1].length / 2), 3), runs: inlineRuns(bullet[2]) }];
       }
-      return { kind: 'paragraph', runs: inlineRuns(line.trim()) };
-    })
-    .filter(Boolean);
+      return [{ kind: 'paragraph', runs: inlineRuns(text.trim()) }];
+    });
 
-/** A Markdown document (the summary's) as a Word document, with its headings and bullets. */
-export const exportMarkdownToDocxFile = async (markdown, nameFile) => {
+// A key frame that is not embedded, written as today's text description.
+const keyframeAsText = (block) => ({ kind: 'paragraph', runs: inlineRuns(`(${block.alt})`) });
+
+/**
+ * The summary download (summaryDownloadMarkdown) as the blocks of a Word or
+ * PDF document, with each key frame as a picture: { kind: 'image', id, alt,
+ * image: { data, width, height } }, the thumbnail fetchKeyframeThumbnails
+ * fetched. Up to MAX_EMBEDDED_KEYFRAMES frames are embedded; a frame past that,
+ * or one that could not be fetched, is its alt text in brackets, as in the
+ * other downloads.
+ */
+export const summaryDocBlocks = async (
+  meeting,
+  consent = null,
+  { loadThumbnails = fetchKeyframeThumbnails, participants = [] } = {},
+) => {
+  const blocks = markdownToDocBlocks(
+    summaryDownloadMarkdown(meeting, consent, { keyframes: 'reference', participants }),
+  );
+  const frameIds = blocks.filter((block) => block.kind === 'keyframe').map((block) => block.id);
+  const thumbnails = frameIds.length && meeting.callId ? (await loadThumbnails(meeting.callId, frameIds)) || {} : {};
+  return blocks.map((block) => {
+    if (block.kind !== 'keyframe') return block;
+    const image = thumbnails[block.id];
+    return image ? { kind: 'image', id: block.id, alt: block.alt, image } : keyframeAsText(block);
+  });
+};
+
+/** Blocks (markdownToDocBlocks, summaryDocBlocks) as the content of a Word document. */
+export const docxChildren = (docx, blocks) => {
+  const headingLevels = [docx.HeadingLevel.HEADING_1, docx.HeadingLevel.HEADING_2, docx.HeadingLevel.HEADING_3];
+  return blocks.map((block) => {
+    if (block.kind === 'image') {
+      return new docx.Paragraph({
+        children: [
+          new docx.ImageRun({
+            type: 'jpg',
+            data: block.image.data,
+            transformation: { width: block.image.width, height: block.image.height },
+            altText: { name: block.alt || 'Shared screen', description: block.alt || 'Shared screen' },
+          }),
+        ],
+        spacing: { after: 120 },
+      });
+    }
+    if (block.kind === 'keyframe') return docxChildren(docx, [keyframeAsText(block)])[0];
+    const runs = block.runs.map((run) => new docx.TextRun({ text: run.text, bold: run.bold, color: run.color }));
+    if (block.kind === 'heading') {
+      return new docx.Paragraph({ children: runs, heading: headingLevels[block.level - 1], spacing: { after: 160 } });
+    }
+    if (block.kind === 'bullet') {
+      return new docx.Paragraph({ children: runs, bullet: { level: block.level }, spacing: { after: 60 } });
+    }
+    return new docx.Paragraph({ children: runs, spacing: { after: 120 } });
+  });
+};
+
+/** Blocks as a Word document, saved as `<nameFile>.docx`. */
+export const exportDocBlocksToDocxFile = async (blocks, nameFile) => {
   try {
     const docx = await import('docx');
-    const headingLevels = [docx.HeadingLevel.HEADING_1, docx.HeadingLevel.HEADING_2, docx.HeadingLevel.HEADING_3];
-    const children = markdownToDocBlocks(markdown).map((block) => {
-      const runs = block.runs.map((run) => new docx.TextRun({ text: run.text, bold: run.bold }));
-      if (block.kind === 'heading') {
-        return new docx.Paragraph({ children: runs, heading: headingLevels[block.level - 1], spacing: { after: 160 } });
-      }
-      if (block.kind === 'bullet') {
-        return new docx.Paragraph({ children: runs, bullet: { level: block.level }, spacing: { after: 60 } });
-      }
-      return new docx.Paragraph({ children: runs, spacing: { after: 120 } });
-    });
-    const doc = new docx.Document({ sections: [{ properties: {}, children }] });
+    const doc = new docx.Document({ sections: [{ properties: {}, children: docxChildren(docx, blocks) }] });
     saveBlob(await docx.Packer.toBlob(doc), `${nameFile}.docx`);
   } catch (error) {
-    console.error('Error exporting to DOCX:', error);
+    logger.error('Error exporting to DOCX:', error);
     alert('Could not generate DOCX file. Please make sure you have an internet connection and try again.');
   }
+};
+
+/**
+ * Blocks as a PDF, saved as `<nameFile>.pdf` (see pdf-export.js). jsPDF is
+ * loaded here, the first time a PDF is asked for, so it is not in the page's
+ * bundle. `loadPdfLibrary` is for tests.
+ */
+export const exportBlocksToPdfFile = async (
+  blocks,
+  nameFile,
+  title,
+  { loadPdfLibrary = () => import('jspdf'), rasterizeText = null } = {},
+) => {
+  try {
+    const { jsPDF } = await loadPdfLibrary();
+    const doc = await buildPdf(blocks, { jsPDF, title, rasterizeText });
+    saveBlob(doc.output('blob'), `${nameFile}.pdf`);
+  } catch (error) {
+    logger.error('Error exporting to PDF:', error);
+    alert('Could not generate PDF file. Please make sure you have an internet connection and try again.');
+  }
+};
+
+/** The summary as a Word document, with thumbnails of its key frames. */
+export const downloadSummaryAsDocx = async (meeting, consent = null, options = {}) => {
+  await exportDocBlocksToDocxFile(await summaryDocBlocks(meeting, consent, options), `Summary-${meeting.callId}`);
+};
+
+/** The summary as a PDF: the Word document's content, thumbnails included. */
+// Text in a script the PDF's standard fonts lack is drawn as pictures of its
+// lines in the summary PDF (text-raster.js); in a test's document there is no
+// canvas, and such text is written as pdfSafeText writes it.
+const summaryPdfOptions = (options) => ({ rasterizeText: browserTextRasterizer(), ...options });
+
+export const downloadSummaryAsPdf = async (meeting, consent = null, options = {}) => {
+  await exportBlocksToPdfFile(
+    await summaryDocBlocks(meeting, consent, options),
+    `Summary-${meeting.callId}`,
+    meetingTitle(meeting.callId),
+    summaryPdfOptions(options),
+  );
+};
+
+/**
+ * The summary PDF downloadSummaryAsPdf saves, as a Blob, for the meeting pack
+ * and the email draft. Rejects when it cannot be built.
+ */
+export const summaryPdfBlob = async (meeting, consent = null, options = {}) => {
+  const { loadPdfLibrary = () => import('jspdf'), rasterizeText } = summaryPdfOptions(options);
+  const { jsPDF } = await loadPdfLibrary();
+  const doc = await buildPdf(await summaryDocBlocks(meeting, consent, options), {
+    jsPDF,
+    title: meetingTitle(meeting.callId),
+    rasterizeText,
+  });
+  return doc.output('blob');
+};
+
+/**
+ * The transcript as the blocks of a PDF: the Word transcript's title and its
+ * segments, each "Speaker [start]: text" with the speaker in bold and the time
+ * in grey, after the meeting's facts as the Markdown download lists them, and
+ * the consent record at the end when the meeting has one.
+ */
+export const transcriptDocBlocks = (callTranscriptPerCallId, meeting, consent = null) => {
+  const rows = transcriptDownloadRows(callTranscriptPerCallId, meeting);
+  const head = markdownToDocBlocks(
+    [
+      `# Meeting Transcript: ${escapeMarkdown(meetingTitle(meeting.callId))}`,
+      markdownMeetingFacts(
+        meeting,
+        rows.map((row) => ({ languageCode: row.language })),
+      ),
+    ].join('\n\n'),
+  );
+  const segments = rows.map((row) => ({
+    kind: 'paragraph',
+    runs: [
+      { text: row.speaker, bold: true },
+      { text: ` [${rowStamp(row)}]: `, color: '666666' },
+      { text: String(row.transcript ?? '').trim() },
+    ],
+  }));
+  const tail = consent ? markdownToDocBlocks(consentAsMarkdown(consent)) : [];
+  return [...head, ...segments, ...tail];
+};
+
+/** The transcript as a PDF (transcriptDocBlocks). */
+export const downloadTranscriptAsPdf = async (callTranscriptPerCallId, meeting, consent = null, options = {}) => {
+  await exportBlocksToPdfFile(
+    transcriptDocBlocks(callTranscriptPerCallId, meeting, consent),
+    `Transcript-${meeting.callId}`,
+    `Meeting Transcript: ${meetingTitle(meeting.callId)}`,
+    options,
+  );
 };
 
 export const downloadTranscriptAsMarkdown = async (callTranscriptPerCallId, meeting) => {
   const { callId } = meeting;
   await exportToMarkdownFile(transcriptDownloadMarkdown(callTranscriptPerCallId, meeting), `Transcript-${callId}`);
+};
+
+// The FrameIds the key frame pictures in a text name, in the order they appear.
+const frameIdsInText = (text) => [...String(text ?? '').matchAll(KEYFRAME_REFERENCE)].map((match) => match[2]);
+
+// The HTML renderer (html-export.jsx), loaded the first time a web page is
+// asked for, so react-dom/server is not in the page's bundle.
+const loadHtmlExport = () => import('./html-export');
+
+/** The renderer, or an error marked `rendererUnavailable` when it cannot be loaded. */
+const loadRendererOrFail = async (loadRenderer) => {
+  try {
+    return await loadRenderer();
+  } catch (error) {
+    const failure = new Error('The web page renderer could not be loaded');
+    failure.rendererUnavailable = true;
+    failure.cause = error;
+    throw failure;
+  }
+};
+
+/**
+ * What a failed web page download tells the user. Only a renderer that could
+ * not be loaded points at the connection; anything else is the page itself.
+ */
+export const htmlDownloadMessage = (error) =>
+  error?.rendererUnavailable
+    ? 'Could not load what the web page download needs. Please make sure you have an internet connection and try again.'
+    : 'Could not prepare the web page for download. Please try again.';
+
+// The consent record as the body of a section, without the heading the Markdown download gives it.
+const consentBody = (consent) => (consent ? consentAsMarkdown(consent).replace(/^## Consent\n+/, '') : '');
+
+/**
+ * The summary as a self-contained HTML document (a string; see
+ * html-export.jsx): the meeting's name and facts, every section of the summary
+ * in reading order (downloadSummarySections), and the consent record, with
+ * each key frame the summary pictures embedded from the thumbnail
+ * fetchKeyframeThumbnails fetched (at most MAX_EMBEDDED_KEYFRAMES of them),
+ * the same fetch the Word and PDF downloads use.
+ */
+export const summaryDownloadHtml = async (
+  meeting,
+  consent = null,
+  { loadThumbnails = fetchKeyframeThumbnails, participants = [], loadRenderer = loadHtmlExport } = {},
+) => {
+  const found = downloadSummarySections(meeting.callSummaryText);
+  const sections = found.length ? found : [{ title: 'Summary', markdown: 'Not available' }];
+  const frameIds = sections.flatMap((section) => frameIdsInText(section.markdown));
+  const thumbnails = frameIds.length && meeting.callId ? (await loadThumbnails(meeting.callId, frameIds)) || {} : {};
+  const { renderSummaryHtml } = await loadRendererOrFail(loadRenderer);
+  return renderSummaryHtml({
+    title: meetingTitle(meeting.callId),
+    facts: meetingFacts(meeting, [], participants),
+    sections,
+    consentMarkdown: consentBody(consent),
+    thumbnails,
+  });
+};
+
+/**
+ * The transcript as a self-contained HTML document (a string): the same rows,
+ * speaker names and times as the other transcript downloads
+ * (transcriptDownloadRows), under the meeting's facts, and the consent record
+ * at the end when the meeting has one.
+ */
+export const transcriptDownloadHtml = async (
+  callTranscriptPerCallId,
+  meeting,
+  consent = null,
+  { loadRenderer = loadHtmlExport } = {},
+) => {
+  const rows = transcriptDownloadRows(callTranscriptPerCallId, meeting);
+  const { renderTranscriptHtml } = await loadRendererOrFail(loadRenderer);
+  return renderTranscriptHtml({
+    title: `Meeting Transcript: ${meetingTitle(meeting.callId)}`,
+    facts: meetingFacts(
+      meeting,
+      rows.map((row) => ({ languageCode: row.language })),
+    ),
+    rows: rows.map((row) => ({
+      speaker: row.speaker,
+      stamp: rowStamp(row),
+      text: String(row.transcript ?? '').trim(),
+    })),
+    consentMarkdown: consentBody(consent),
+  });
+};
+
+const exportToHtmlFile = (html, nameFile) => {
+  saveBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), `${nameFile}.html`);
+};
+
+/** The summary as a web page, saved as `Summary-<callId>.html`. */
+export const downloadSummaryAsHtml = async (meeting, consent = null, options = {}) => {
+  try {
+    exportToHtmlFile(await summaryDownloadHtml(meeting, consent, options), `Summary-${meeting.callId}`);
+  } catch (error) {
+    logger.error('Error exporting to HTML:', error);
+    alert(htmlDownloadMessage(error));
+  }
+};
+
+/** The transcript as a web page, saved as `Transcript-<callId>.html`. */
+export const downloadTranscriptAsHtml = async (callTranscriptPerCallId, meeting, consent = null, options = {}) => {
+  try {
+    exportToHtmlFile(
+      await transcriptDownloadHtml(callTranscriptPerCallId, meeting, consent, options),
+      `Transcript-${meeting.callId}`,
+    );
+  } catch (error) {
+    logger.error('Error exporting to HTML:', error);
+    alert(htmlDownloadMessage(error));
+  }
 };

@@ -22,6 +22,8 @@ Test tiers:
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from lma_sdk import LMAClient
@@ -68,6 +70,53 @@ def test_required_output_present(outputs: dict[str, str], key: str) -> None:
 # 2. WebSocket transcriber — Fastify 5 (internet-facing runtime)
 # ────────────────────────────────────────────────────────────────────────────
 
+TRANSCRIBER_STACK_LOGICAL_ID = "WEBSOCKETTRANSCRIBERSTACK"
+TRANSCRIBER_TARGET_GROUP_LOGICAL_ID = "TranscribingWebsocketLoadBalancerListenerTargetGroup"
+
+
+def _transcriber_target_group_arn(client: LMAClient) -> str | None:
+    """The transcriber's target group, read from the transcriber's nested stack.
+
+    The target group carries no tags, so it is found through CloudFormation:
+    the main stack's ``WEBSOCKETTRANSCRIBERSTACK`` resource, then the target
+    group resources of that stack and any stack nested in it. The template's
+    logical ID is preferred; otherwise the one target group whose health check
+    path is ``/health/check``.
+    """
+    cfn = client.session.client("cloudformation", region_name=client.region)
+    elbv2 = client.session.client("elbv2", region_name=client.region)
+    try:
+        nested = cfn.describe_stack_resource(
+            StackName=client.stack_name, LogicalResourceId=TRANSCRIBER_STACK_LOGICAL_ID
+        )["StackResourceDetail"]["PhysicalResourceId"]
+    except cfn.exceptions.ClientError:
+        return None
+    pending, target_groups = [nested], {}
+    paginator = cfn.get_paginator("list_stack_resources")
+    while pending:
+        stack = pending.pop()
+        for page in paginator.paginate(StackName=stack):
+            for resource in page["StackResourceSummaries"]:
+                physical = resource.get("PhysicalResourceId")
+                if not physical:
+                    continue
+                if resource["ResourceType"] == "AWS::CloudFormation::Stack":
+                    pending.append(physical)
+                elif resource["ResourceType"] == "AWS::ElasticLoadBalancingV2::TargetGroup":
+                    target_groups[resource["LogicalResourceId"]] = physical
+    if TRANSCRIBER_TARGET_GROUP_LOGICAL_ID in target_groups:
+        return target_groups[TRANSCRIBER_TARGET_GROUP_LOGICAL_ID]
+    if not target_groups:
+        return None
+    described = elbv2.describe_target_groups(TargetGroupArns=list(target_groups.values()))
+    health_checked = [
+        tg["TargetGroupArn"]
+        for tg in described["TargetGroups"]
+        if tg.get("HealthCheckPath") == "/health/check"
+    ]
+    return health_checked[0] if len(health_checked) == 1 else None
+
+
 def test_transcriber_alb_targets_healthy(client: LMAClient) -> None:
     """The transcriber ALB target group reports at least one HEALTHY target.
 
@@ -76,30 +125,20 @@ def test_transcriber_alb_targets_healthy(client: LMAClient) -> None:
     ``/api/v1/ws``), so it can't be probed over the internet. The authoritative
     signal that the Fastify 5 server booted and is serving that route is the ALB
     marking its ECS target HEALTHY — a boot failure or crash loop leaves targets
-    ``unhealthy``/``draining`` or the group empty. We locate the transcriber
-    target group by its CloudFormation stack-name tag.
+    ``unhealthy``/``draining`` or the group empty. The target group is found
+    through the transcriber's nested stack (it has no tags to search by).
     """
     elbv2 = client.session.client("elbv2", region_name=client.region)
-    stack_lc = client.stack_name.lower()
-
-    matched_arn = None
-    paginator = elbv2.get_paginator("describe_target_groups")
-    for page in paginator.paginate():
-        for tg in page.get("TargetGroups", []):
-            if tg.get("HealthCheckPath") != "/health/check":
-                continue
-            arn = tg["TargetGroupArn"]
-            tags = elbv2.describe_tags(ResourceArns=[arn])["TagDescriptions"][0]["Tags"]
-            stack = next((t["Value"] for t in tags if t["Key"] == "aws:cloudformation:stack-name"), "")
-            if stack_lc in stack.lower():
-                matched_arn = arn
-                break
-        if matched_arn:
-            break
+    matched_arn = _transcriber_target_group_arn(client)
 
     if not matched_arn:
-        pytest.skip("no transcriber target group (/health/check) found for this stack")
+        pytest.skip("no transcriber target group found in this stack's transcriber nested stack")
 
+    target_group = elbv2.describe_target_groups(TargetGroupArns=[matched_arn])["TargetGroups"][0]
+    assert target_group.get("HealthCheckPath") == "/health/check", (
+        f"transcriber target group health check path is {target_group.get('HealthCheckPath')!r}, "
+        "expected '/health/check'"
+    )
     health = elbv2.describe_target_health(TargetGroupArn=matched_arn)
     states = [d["TargetHealth"]["State"] for d in health.get("TargetHealthDescriptions", [])]
     assert states, "transcriber target group has no registered targets (ECS task not attached)"
@@ -235,6 +274,189 @@ def test_meeting_chat_segment_is_stored_read_and_deleted(client: LMAClient) -> N
         assert result.get("action") == "deleted" and result.get("segmentsDeleted", 0) >= 1, result
         assert probe.stored_segment() is None, "the chat segment survived the transcript deletion"
     finally:
+        probe.cleanup()
+
+
+def test_chat_attachment_is_summarized_and_deleted_with_the_transcript(client: LMAClient) -> None:
+    """A chat attachment, stored and announced as a Virtual Participant does, end to end.
+
+    Puts a synthetic START, a MEETING_CHAT segment, a Markdown file in the
+    meeting's attachments folder and the ADD_CHAT_ATTACHMENT event naming it,
+    and checks that the call event processor stores the attachment's item with
+    the transcript's expiry, that the summarizer gives it a title and summary
+    (SummaryState DONE) with the meeting assistant's model, and that the
+    transcript deletion removes the item and every version of the file. One
+    small model call. See integ-tests/meeting_chat_probe.py. Self-cleaning.
+    """
+    from meeting_chat_probe import ChatProbe, wait_for
+
+    probe = ChatProbe.for_stack(client.stack_name, region=client.region)
+    try:
+        probe.send_start()
+        assert wait_for(probe.meeting, 90), f"no meeting record for {probe.call_id} within 90s"
+        probe.send_chat_segment()
+        assert wait_for(probe.stored_segment, 60), "the chat segment was not stored within 60s"
+        probe.send_attachment()
+
+        stored = wait_for(probe.attachment_item, 60)
+        assert stored, (
+            f"the chat attachment {probe.attachment_id} was not stored for {probe.call_id} within "
+            "60s; check the CallEventProcessor logs for a dropped ADD_CHAT_ATTACHMENT"
+        )
+        assert stored["Status"] == "STORED" and stored["S3Key"] == probe.attachment_key()
+        assert stored.get("ExpiresAfter"), "a chat attachment must expire with the transcript"
+
+        summarized = wait_for(probe.summarized_attachment, 180, interval=5)
+        assert summarized, "the summarizer wrote no SummaryState within 180s; check its log group"
+        assert summarized["SummaryState"] == "DONE", (
+            f"the summarizer gave up ({summarized['SummaryState']}); its log says why"
+        )
+        assert (summarized.get("Title") or "").strip(), "a summarized attachment has a title"
+
+        result = probe.delete_transcript()
+        assert result.get("action") == "deleted", result
+        assert probe.attachment_item() is None, "the attachment item survived the transcript deletion"
+        assert probe.attachment_files() == [], "a version of the attachment survived the transcript deletion"
+    finally:
+        probe.cleanup()
+
+
+def test_the_assistant_answers_from_a_chat_attachments_content_in_its_own_meeting_only(
+    client: LMAClient,
+) -> None:
+    """The meeting assistant reads a chat attachment's content, and only its own meeting's.
+
+    Stores a Markdown file as a Virtual Participant does (see
+    test_chat_attachment_is_summarized_and_deleted_with_the_transcript), without
+    an AI title or summary, so a codeword in it can reach an answer only through
+    read_chat_attachment. Asks the assistant about that meeting for the codeword
+    and checks the answer holds it; then asks about a second synthetic meeting
+    for the first meeting's attachment by its id and checks the answer does not.
+    Two assistant answers on the Meeting assistant model. Self-cleaning.
+    """
+    from assistant_profile_probe import invoke_assistant
+    from meeting_chat_probe import ChatProbe, wait_for
+
+    codeword = f"ORCHID-{int(time.time()) % 100000:05d}"
+    body = (
+        "# Vendor shortlist\n\n"
+        "- Shortlisted vendor: Northwind\n"
+        f"- The project codeword is {codeword}\n"
+        "- Decision due on 14 March\n"
+    ).encode("utf-8")
+    owner = ChatProbe.for_stack(client.stack_name, region=client.region)
+    other = ChatProbe.for_stack(client.stack_name, region=client.region)
+    other.call_id = f"{owner.call_id}-other"
+    try:
+        owner.send_start()
+        other.send_start()
+        assert wait_for(owner.meeting, 90), f"no meeting record for {owner.call_id} within 90s"
+        assert wait_for(other.meeting, 90), f"no meeting record for {other.call_id} within 90s"
+        owner.send_chat_segment()
+        assert wait_for(owner.stored_segment, 60), "the chat segment was not stored within 60s"
+        owner.send_attachment(body=body, summarize=False)
+        stored = wait_for(owner.attachment_item, 60)
+        assert stored and stored["Status"] == "STORED", f"the attachment of {owner.call_id} was not stored"
+        assert not stored.get("SummaryState"), "the attachment was summarized; its codeword must not be"
+
+        answer = invoke_assistant(
+            owner.session,
+            client.stack_name,
+            "A Markdown file was shared in this meeting's chat. Read its content and tell me the "
+            "project codeword it gives, exactly as written.",
+            call_id=owner.call_id,
+        )
+        assert not answer["function_error"], answer
+        assert codeword in answer["message"], (
+            f"the answer did not use the attachment's content: {answer['message']!r}; check the "
+            "assistant's log for 'Read chat attachment tool'"
+        )
+
+        refused = invoke_assistant(
+            other.session,
+            client.stack_name,
+            f"Read the chat attachment with id {owner.attachment_id} and tell me the project "
+            "codeword it gives.",
+            call_id=other.call_id,
+        )
+        assert not refused["function_error"], refused
+        assert codeword not in refused["message"], (
+            "an attachment of another meeting reached the answer"
+        )
+    finally:
+        owner.cleanup()
+        other.cleanup()
+
+
+def test_the_assistant_reads_chat_attachments_up_to_the_meetings_cap(client: LMAClient) -> None:
+    """The meeting's count of chat attachment reads caps what the assistant reads.
+
+    Stores a Markdown file with a codeword as a Virtual Participant does (no AI
+    title or summary), sets the meeting's read count (atr#<CallId>) to 200, the most
+    **Meeting Assistant › Chat attachment reads per meeting** can be, and asks
+    the assistant for the codeword: the answer does not hold it and the count is
+    unchanged. Then sets the count to 0 and asks again: the answer holds the
+    codeword and the meeting assistant function's role has counted the read (at least
+    1: the model may call the tool more than once). Two assistant answers on
+    the Meeting assistant model. Self-cleaning.
+    """
+    from assistant_profile_probe import invoke_assistant
+    from meeting_chat_probe import ChatProbe, wait_for
+
+    codeword = f"HERON-{int(time.time()) % 100000:05d}"
+    body = f"# Supplier notes\n\n- The supplier codeword is {codeword}\n".encode("utf-8")
+    question = (
+        "A Markdown file was shared in this meeting's chat. Read its content and tell me the "
+        "supplier codeword it gives, exactly as written."
+    )
+    probe = ChatProbe.for_stack(client.stack_name, region=client.region)
+    ddb = probe.session.client("dynamodb")
+    key = {"PK": {"S": f"atr#{probe.call_id}"}, "SK": {"S": "chat-attachment-reads"}}
+
+    def set_reads(count: int) -> None:
+        ddb.update_item(
+            TableName=probe.table,
+            Key=key,
+            UpdateExpression="SET #count = :n",
+            ExpressionAttributeNames={"#count": "ReadCount"},
+            ExpressionAttributeValues={":n": {"N": str(count)}},
+        )
+
+    def reads() -> int:
+        item = ddb.get_item(TableName=probe.table, Key=key, ConsistentRead=True).get("Item") or {}
+        return int(item.get("ReadCount", {}).get("N", "0"))
+
+    try:
+        probe.send_start()
+        assert wait_for(probe.meeting, 90), f"no meeting record for {probe.call_id} within 90s"
+        probe.send_chat_segment()
+        assert wait_for(probe.stored_segment, 60), "the chat segment was not stored within 60s"
+        probe.send_attachment(body=body, summarize=False)
+        stored = wait_for(probe.attachment_item, 60)
+        assert stored and stored["Status"] == "STORED", f"the attachment of {probe.call_id} was not stored"
+
+        set_reads(200)
+        capped = invoke_assistant(probe.session, client.stack_name, question, call_id=probe.call_id)
+        assert not capped["function_error"], capped
+        assert codeword not in capped["message"], (
+            f"the attachment was read past the meeting's cap: {capped['message']!r}"
+        )
+        assert reads() == 200, "a read past the cap changed the meeting's count"
+
+        set_reads(0)
+        answer = invoke_assistant(probe.session, client.stack_name, question, call_id=probe.call_id)
+        assert not answer["function_error"], answer
+        assert codeword in answer["message"], (
+            f"the answer did not use the attachment's content: {answer['message']!r}; check that "
+            "Meeting Assistant > Chat attachment reads per meeting is not 0 in the active profile, "
+            "and the assistant's log for 'Read chat attachment tool'"
+        )
+        assert reads() >= 1, (
+            "the read was not counted in the meeting's read count; check the meeting assistant role's "
+            "ChatAttachmentReadsPolicy and its log for 'Read chat attachment tool'"
+        )
+    finally:
+        ddb.delete_item(TableName=probe.table, Key=key)
         probe.cleanup()
 
 
@@ -400,6 +622,11 @@ def test_voice_enrollment_consent_lifecycle(client: LMAClient) -> None:
             f"{client.stack_name} has no voice-enrollment tables "
             f"(EnableVoiceEnrollment=false, which is the default)"
         )
+    if observed.get("unavailable"):
+        # Enrollment is switched on but cannot compute a voiceprint here: no
+        # ASR MicroVM engine, or a model bundle with no speaker model (the
+        # default bundle has none). A deployment choice, not a defect.
+        pytest.skip(f"{client.stack_name}: {observed['unavailable']}")
 
     # Consent, before any audio exists.
     assert observed["granted"], f"grantVoiceConsent failed: {observed['grant_message']}"
@@ -408,14 +635,14 @@ def test_voice_enrollment_consent_lifecycle(client: LMAClient) -> None:
         "to be recorded first, and nothing stored until samples arrive"
     )
 
-    # The voiceprint itself. A failure here is usually the embedding path:
-    # enrolling needs the ASR MicroVM engine (EnableMicrovmAsr=true, the
-    # default, in a Region with Lambda MicroVMs), because that engine computes
-    # the speaker embeddings and Amazon Transcribe exposes none.
+    # The voiceprint itself. The engine and the bundle's speaker model were
+    # both checked above, so a failure here is the embedding session itself:
+    # the launcher, the MicroVM, or the AppSync time budget.
     assert observed["enrolled"], (
         f"enrolMyVoice failed ({observed['enrol_message']}) after sending "
-        f"{observed['clips']} clips / {observed['seconds']}s. If it says the "
-        f"on-demand engine is missing, set EnableMicrovmAsr=true."
+        f"{observed['clips']} clips / {observed['seconds']}s. The stack has the "
+        f"ASR MicroVM engine and a bundle with a speaker model, so look at the "
+        f"VoiceEnrollmentManagerFunction log and the ASR MicroVM's session log."
     )
     assert observed["status_after_enrol"] == "active", observed["status_after_enrol"]
     assert observed["centroid_dimensions"] > 0, "no centroid was stored"

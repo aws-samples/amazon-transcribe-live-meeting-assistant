@@ -12,6 +12,7 @@
  * Kept apart from the flow itself so the flow's tests do not load the
  * transcription service and the recorders.
  */
+import { noteMeetingJoined } from './meeting-phase.js';
 import type { Page } from 'playwright-core';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
@@ -89,7 +90,10 @@ export const meetingConsent = new MeetingConsentFlow({
     api: () => {
         const callId = kinesisStreamManager.currentCallId;
         if (!graphqlEndpoint() || !callId) return null;
-        return createConsentApi(callId, signedGraphqlSender(graphqlEndpoint(), REGION));
+        // The row's own id, as the backend set it; never one made up here.
+        return createConsentApi(callId, signedGraphqlSender(graphqlEndpoint(), REGION), {
+            virtualParticipantId: process.env.VIRTUAL_PARTICIPANT_ID || undefined,
+        });
     },
     setStatusDetail: async (detail) => {
         const vpId = details.invite.virtualParticipantId;
@@ -108,6 +112,8 @@ export const meetingConsent = new MeetingConsentFlow({
         );
     },
     callId: () => kinesisStreamManager.currentCallId,
+    // As index.ts decides whether to start the screen recording.
+    videoRecorded: () => details.enableVideoRecording && !!details.recordingsBucketName,
     lmaUser: details.lmaUser,
     meetingName: details.invite.meetingName,
     ownIdentities: [details.lmaIdentity, details.scribeIdentity, details.scribeName],
@@ -176,6 +182,10 @@ export function attachMeetingConsent(
         chatTurnedOff?: () => boolean;
     },
 ): void {
+    // The handler is in the meeting (meeting-phase.ts): noted here as well as
+    // on the JOINED / ACTIVE status, which on some paths comes only once
+    // transcription has started.
+    noteMeetingJoined();
     meetingConsent.attach({
         sendersHidden: options.sendersHidden,
         chatTurnedOff: options.chatTurnedOff,

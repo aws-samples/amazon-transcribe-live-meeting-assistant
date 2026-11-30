@@ -18,9 +18,11 @@ import {
   VIRTUAL_PARTICIPANT_PATH,
   BROWSER_EXTENSION_PATH,
   MCP_SERVERS_PATH,
+  SKILLS_PATH,
   USER_MANAGEMENT_PATH,
   CONFIGURATION_PATH,
   TROUBLESHOOTING_PATH,
+  MY_CONSENTS_PATH,
   DEFAULT_PATH,
 } from '../../routes/constants';
 
@@ -41,6 +43,7 @@ const defaultOnFollowHandler = (ev) => {
 export const NAV_PATHS = [
   CALLS_PATH,
   MCP_SERVERS_PATH,
+  SKILLS_PATH,
   USER_MANAGEMENT_PATH,
   CONFIGURATION_PATH,
   STREAM_AUDIO_PATH,
@@ -49,6 +52,7 @@ export const NAV_PATHS = [
   BROWSER_EXTENSION_PATH,
   MEETINGS_QUERY_PATH,
   TROUBLESHOOTING_PATH,
+  MY_CONSENTS_PATH,
 ];
 
 /* eslint-disable react/prop-types */
@@ -69,8 +73,12 @@ const Navigation = ({ header = callsNavHeader, items, onFollowHandler = defaultO
     activeHref = `#${MEETINGS_QUERY_PATH}`;
   } else if (path.includes(MCP_SERVERS_PATH)) {
     activeHref = `#${MCP_SERVERS_PATH}`;
+  } else if (path.includes(SKILLS_PATH)) {
+    activeHref = `#${SKILLS_PATH}`;
   } else if (path.includes(USER_MANAGEMENT_PATH)) {
     activeHref = `#${USER_MANAGEMENT_PATH}`;
+  } else if (path.includes(MY_CONSENTS_PATH)) {
+    activeHref = `#${MY_CONSENTS_PATH}`;
   } else if (path.includes(TROUBLESHOOTING_PATH)) {
     activeHref = `#${TROUBLESHOOTING_PATH}`;
   } else if (path.includes(CONFIGURATION_PATH)) {

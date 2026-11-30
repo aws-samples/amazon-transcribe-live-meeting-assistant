@@ -13,10 +13,18 @@ import {
   DescribeTargetGroupsCommand
 } from '@aws-sdk/client-elastic-load-balancing-v2';
 import { SecretsManagerClient, GetSecretValueCommand } from '@aws-sdk/client-secrets-manager';
+import { noteMeetingJoined } from './meeting-phase.js';
 import { createSignedFetcher } from 'aws-sigv4-fetch';
 import { details } from './details.js';
 import { isMicrovmLaunch, microvmVncEndpoint } from './launch-mode.js';
 import { agendaFromVpRow, type VpAgenda } from './meeting-agenda.js';
+import { CallSessionReadError, callSessionFromVpRow, type VpCallSession } from './call-session.js';
+import {
+  participantsFromVpRow,
+  preparationFromVpRow,
+  type MeetingParticipant,
+  type VpPreparation,
+} from './meeting-preparation.js';
 import { createLogger, registerSecretValue } from './logger.js';
 
 const log = createLogger('status-manager');
@@ -346,6 +354,8 @@ export class VirtualParticipantStatusManager {
     errorMessage?: string,
     endTrigger?: string,
   ): Promise<boolean> {
+    // Admitted to the meeting, whether or not the write below lands (meeting-phase.ts).
+    if (status === VP_STATUS.JOINED || status === VP_STATUS.ACTIVE) noteMeetingJoined();
     if (!isTerminalVpStatus(status) && this.skipProgressWrite(`status ${status}`)) {
       return false;
     }
@@ -577,6 +587,69 @@ export class VirtualParticipantStatusManager {
     }
   }
 
+  /**
+   * The participant list on this VP's row as it is now, read again just
+   * before the meeting is created: the owner can change it from the VP's page
+   * while the VP is joining (docs/virtual-participant.md#participant-list).
+   * Null when it cannot be read, so the list read at startup is kept.
+   */
+  async getParticipantList(): Promise<MeetingParticipant[] | null> {
+    if (!this.graphqlEndpoint) return null;
+    try {
+      const query = `
+        query GetVirtualParticipant($id: ID!) {
+          getVirtualParticipant(id: $id) {
+            id
+            participants { name email }
+          }
+        }
+      `;
+      const result = await this.signAndSendGraphQLRequest(query, { id: this.participantId });
+      const row = result?.getVirtualParticipant;
+      return row ? participantsFromVpRow(row.participants) : null;
+    } catch (error) {
+      log.warn(`Could not read the participant list again; keeping the one read at startup: ${error}`);
+      return null;
+    }
+  }
+
+  /** The meeting record's participant list; null while there is no record, or when it cannot be read. */
+  async getMeetingParticipants(callId: string): Promise<MeetingParticipant[] | null> {
+    if (!this.graphqlEndpoint) return null;
+    try {
+      const query = `
+        query GetCall($CallId: ID!) {
+          getCall(CallId: $CallId) { CallId Participants { name email } }
+        }
+      `;
+      const result = await this.signAndSendGraphQLRequest(query, { CallId: callId });
+      const meeting = result?.getCall;
+      return meeting?.CallId ? participantsFromVpRow(meeting.Participants) : null;
+    } catch (error) {
+      log.warn(`Could not read the meeting record's participant list: ${error}`);
+      return null;
+    }
+  }
+
+  /** Put a participant list on the meeting record (updateCallParticipants, as a backend role). */
+  async setMeetingParticipants(callId: string, participants: MeetingParticipant[]): Promise<boolean> {
+    if (!this.graphqlEndpoint) return false;
+    try {
+      const mutation = `
+        mutation UpdateCallParticipants($input: UpdateCallParticipantsInput!) {
+          updateCallParticipants(input: $input) { CallId }
+        }
+      `;
+      const result = await this.signAndSendGraphQLRequest(mutation, {
+        input: { CallId: callId, Participants: participants.map(({ name, email }) => ({ name, email })) },
+      });
+      return Boolean(result?.updateCallParticipants?.CallId);
+    } catch (error) {
+      log.warn(`Could not put the participant list on the meeting: ${error}`);
+      return false;
+    }
+  }
+
   // Read just the current status of this VP.
   async getCurrentStatus(): Promise<string | null> {
     try {
@@ -652,33 +725,143 @@ export class VirtualParticipantStatusManager {
   }
 
   /**
-   * The agenda given when this VP was started or scheduled, from its own row.
-   *
-   * Null when the row has none or cannot be read: an agenda is an enhancement,
-   * and a VP that could not read one still joins and records the meeting.
+   * The fields of this VP's row read when it starts: the CallId and capture
+   * session (getCallSession) and the agenda and meeting preparation
+   * (getMeetingInputs), in one read. The meeting password is not among them:
+   * it is read separately, from the table, by startup-meeting-password.ts.
    */
-  async getAgenda(): Promise<VpAgenda | null> {
+  private static readonly SESSION_FIELDS = `
+            id
+            CallId
+            sessionNumber
+            sessionTimeOffset`;
+
+  private static readonly STARTUP_FIELDS = `${VirtualParticipantStatusManager.SESSION_FIELDS}
+            agenda
+            agendaSource
+            labels { Key Value }
+            audience
+            meetingContext
+            checklist { ItemId Text Kind Priority Source }
+            summaryProfile
+            meetingSharedWith
+            guidanceEnabled
+            playbook
+            participants { name email }`;
+
+  /** The agenda and meeting preparation from the startup read, once it has been made. */
+  private meetingInputs: { agenda: VpAgenda | null; preparation: VpPreparation | null } | null = null;
+
+  /** The agenda and meeting preparation of a row as read, logged by size only. */
+  private meetingInputsFrom(row: any): { agenda: VpAgenda | null; preparation: VpPreparation | null } {
+    const agenda = agendaFromVpRow(row);
+    const preparation = preparationFromVpRow(row);
+    log.info(
+      agenda
+        ? `VP ${this.participantId} has an agenda (${agenda.agenda.length} characters, source ${agenda.agendaSource})`
+        : `VP ${this.participantId} has no agenda`,
+    );
+    log.info(
+      preparation
+        ? `VP ${this.participantId} has meeting preparation (${preparation.labels.length} labels, ` +
+            `audience ${preparation.audience ?? 'unspecified'}, context ${preparation.meetingContext.length} ` +
+            `characters, ${preparation.checklist.length} checklist items, summary profile ` +
+            `${preparation.summaryProfile ?? 'default'}, shared with ` +
+            `${preparation.meetingSharedWith.length} people at creation, live guidance ` +
+            `${preparation.guidanceEnabled ?? "the deployment's setting"}, ` +
+            `${preparation.participants?.length ?? 0} people on the participant list)`
+        : `VP ${this.participantId} has no meeting preparation`,
+    );
+    return { agenda, preparation };
+  }
+
+  /**
+   * The CallId on this VP's row and the capture session it runs, read together.
+   *
+   * One read, so a VP that knows its CallId also knows its session: a rejoined
+   * VP (docs/virtual-participant.md#rejoin) that started its meeting's events as
+   * session 1 would send segments over the earlier session's. Null when the row
+   * was read and has no CallId (a first launch); CallSessionReadError when it
+   * could not be read, which is not the same thing: treating it as a first
+   * launch would start a rejoined VP's meeting under a new CallId. Without a
+   * GraphQL endpoint (local runs) there is no row, and the answer is null.
+   *
+   * The same read takes the agenda and meeting preparation, which
+   * getMeetingInputs then answers with. If that read fails, the CallId and
+   * session are read again on their own, so the preparation never fails a
+   * launch.
+   */
+  async getCallSession(): Promise<VpCallSession | null> {
+    if (!this.graphqlEndpoint) return null;
+    let result: any;
+    const query = (fields: string) => `
+        query GetVirtualParticipant($id: ID!) {
+          getVirtualParticipant(id: $id) {${fields}
+          }
+        }
+      `;
+    try {
+      result = await this.signAndSendGraphQLRequest(query(VirtualParticipantStatusManager.STARTUP_FIELDS), {
+        id: this.participantId,
+      });
+      if (result?.getVirtualParticipant) {
+        this.meetingInputs = this.meetingInputsFrom(result.getVirtualParticipant);
+      }
+    } catch (error) {
+      // The agenda and meeting preparation are enhancements and must not fail
+      // the launch: the CallId and session are read again on their own, and
+      // getMeetingInputs makes its own read, which may fail without harm.
+      log.warn(`Reading the VP record with its meeting inputs failed; reading the CallId alone: ${error}`);
+      result = null;
+    }
+    if (!result?.getVirtualParticipant) {
+      try {
+        result = await this.signAndSendGraphQLRequest(query(VirtualParticipantStatusManager.SESSION_FIELDS), {
+          id: this.participantId,
+        });
+      } catch (error) {
+        throw new CallSessionReadError(`the Virtual Participant's record could not be read: ${error}`);
+      }
+    }
+    // signAndSendGraphQLRequest answers null for an HTTP failure, and the row is
+    // always there for a launched VP: neither is a row without a CallId.
+    if (!result?.getVirtualParticipant) {
+      throw new CallSessionReadError("the Virtual Participant's record could not be read");
+    }
+    const session = callSessionFromVpRow(result.getVirtualParticipant);
+    log.info(
+      session
+        ? `Retrieved CallId ${session.callId} (session ${session.sessionNumber}) for VP ${this.participantId}`
+        : `No CallId found for VP ${this.participantId}`,
+    );
+    return session;
+  }
+
+  /**
+   * The agenda and the meeting preparation (labels, audience, meeting context,
+   * checklist) given when this VP was started or scheduled.
+   *
+   * From the startup read (getCallSession) when it has been made, so the row is
+   * read once; otherwise read here. Each is null when the row has none, and
+   * both when the row cannot be read: they are enhancements, and a VP that could
+   * not read them still joins and records the meeting. Only sizes are logged,
+   * never the content.
+   */
+  async getMeetingInputs(): Promise<{ agenda: VpAgenda | null; preparation: VpPreparation | null }> {
+    if (this.meetingInputs) return this.meetingInputs;
     try {
       const query = `
         query GetVirtualParticipant($id: ID!) {
-          getVirtualParticipant(id: $id) {
-            id
-            agenda
-            agendaSource
+          getVirtualParticipant(id: $id) {${VirtualParticipantStatusManager.STARTUP_FIELDS}
           }
         }
       `;
       const result = await this.signAndSendGraphQLRequest(query, { id: this.participantId });
-      const agenda = agendaFromVpRow(result?.getVirtualParticipant);
-      log.info(
-        agenda
-          ? `VP ${this.participantId} has an agenda (${agenda.agenda.length} characters, source ${agenda.agendaSource})`
-          : `VP ${this.participantId} has no agenda`,
-      );
-      return agenda;
+      this.meetingInputs = this.meetingInputsFrom(result?.getVirtualParticipant);
+      return this.meetingInputs;
     } catch (error) {
-      log.error('Error getting the agenda:', error);
-      return null;
+      log.error('Error getting the agenda and meeting preparation:', error);
+      return { agenda: null, preparation: null };
     }
   }
 
@@ -844,6 +1027,34 @@ export class VirtualParticipantStatusManager {
       await this.signAndSendGraphQLRequest(mutation, { input: { id: this.participantId, joinMethod } });
     } catch {
       /* the join method is best-effort */
+    }
+  }
+
+  /**
+   * Record why the meeting's video is not recorded although the launch asked
+   * for it (`videoRecordingOffReason`: `configuration` or `deployment`; see
+   * video-recording-rule.ts), or, with null, that nothing stops it, which
+   * removes a reason createVirtualParticipant stored for a scheduled launch
+   * whose setting has been turned back on since. Written once, at startup.
+   * Writes no status. Best-effort, and selected outside SUBSCRIBED_FIELDS for
+   * the reason setJoinMethod gives.
+   */
+  async setVideoRecordingOffReason(reason: string | null): Promise<void> {
+    if (this.skipProgressWrite('the video recording outcome')) return;
+    try {
+      const mutation = `
+        mutation UpdateVirtualParticipant($input: UpdateVirtualParticipantInput!) {
+          updateVirtualParticipant(input: $input) {${SUBSCRIBED_FIELDS}
+            videoRecordingOffReason
+          }
+        }
+      `;
+      const input = reason
+        ? { id: this.participantId, videoRecordingOffReason: reason }
+        : { id: this.participantId, clearVideoRecordingOffReason: true };
+      await this.signAndSendGraphQLRequest(mutation, { input });
+    } catch {
+      /* the video recording outcome is best-effort */
     }
   }
 

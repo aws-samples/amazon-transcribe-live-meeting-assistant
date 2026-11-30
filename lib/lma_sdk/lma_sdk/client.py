@@ -86,6 +86,10 @@ class LMAClient:
         self._publish_ops = None
         self._appsync_ops = None
         self._vp_ops = None
+        self._mcp_ops = None
+        self._skill_ops = None
+        self._meeting_ops = None
+        self._user_ops = None
 
         logger.debug(
             "LMAClient initialised (stack=%s, region=%s)",
@@ -155,6 +159,61 @@ class LMAClient:
 
             self._vp_ops = VirtualParticipantOperations(self)
         return self._vp_ops
+
+    @property
+    def mcp(self):
+        """MCP server library operations (``export_library``, ``import_library``).
+
+        Returns:
+            McpServerOperations instance.
+        """
+        if self._mcp_ops is None:
+            from lma_sdk.operations.mcp_servers import McpServerOperations
+
+            self._mcp_ops = McpServerOperations(self)
+        return self._mcp_ops
+
+    @property
+    def skills(self):
+        """The meeting assistant's skills (``list``, ``get``, ``create``, ``update``,
+        ``delete``, ``import_file``, ``export``, ``import_library``, ``export_library``).
+
+        Returns:
+            SkillOperations instance.
+        """
+        if self._skill_ops is None:
+            from lma_sdk.operations.skills import SkillOperations
+
+            self._skill_ops = SkillOperations(self)
+        return self._skill_ops
+
+    @property
+    def meetings(self):
+        """Meetings: ``reopen`` one for another capture session, and find or delete
+        them by their labels (``find_by_labels``, ``delete_by_labels``).
+
+        Returns:
+            MeetingOperations instance.
+        """
+        if self._meeting_ops is None:
+            from lma_sdk.operations.meetings import MeetingOperations
+
+            self._meeting_ops = MeetingOperations(self)
+        return self._meeting_ops
+
+    @property
+    def users(self):
+        """Users: ``list`` the deployment's users with their role, status and
+        last sign-in, for a user access review.
+
+        Returns:
+            UserOperations instance.
+        """
+        if self._user_ops is None:
+            from lma_sdk.operations.users import UserOperations
+
+            self._user_ops = UserOperations(self)
+        return self._user_ops
 
     # ── Helpers ───────────────────────────────────────────────
 

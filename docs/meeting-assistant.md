@@ -12,8 +12,14 @@ title: "Meeting Assistant"
   - [Wake Phrase](#wake-phrase)
   - [Chat Interface](#chat-interface)
   - [Chat Shortcut Buttons](#chat-shortcut-buttons)
+  - [Live Guidance](#live-guidance)
 - [Built-in Tools](#built-in-tools)
-  - [In-meeting requests](#in-meeting-requests)
+  - [Participant use](#participant-use)
+  - [Who may ask](#who-may-ask)
+  - [Web search and MCP servers](#web-search-and-mcp-servers)
+  - [Choosing MCP servers one by one](#choosing-mcp-servers-one-by-one)
+  - [Skills](#skills)
+- [Assistant Instructions](#assistant-instructions)
 - [Knowledge Base Configuration](#knowledge-base-configuration)
   - [S3 Data Source](#s3-data-source)
   - [Web Crawler](#web-crawler)
@@ -45,7 +51,7 @@ LMA supports three service modes for the Meeting Assistant, configured during st
 
 ### Wake Phrase
 
-Say **"OK Assistant"** during a meeting to activate the assistant by voice. The assistant detects the wake phrase in the transcript, processes your spoken question, and inserts its response inline in the transcript. Anyone in the meeting can say it, so it is answered as an [in-meeting request](#in-meeting-requests): from the current meeting only, unless the In-meeting requests setting is Unrestricted.
+Say **"OK Assistant"** during a meeting to activate the assistant by voice. The assistant detects the wake phrase in the transcript, processes your spoken question, and inserts its response inline in the transcript. Anyone in the meeting can say it, so it is answered as an [in-meeting request](#participant-use): from the current meeting only, unless the Participant use setting is Unrestricted or Selected tools.
 
 The wake phrase pattern is **Wake phrase (regular expression)** in the Meeting Assistant section of the [Configuration page](configuration-guide.md), where an Admin can change it while the stack runs, with no stack update. The default regex matches "OK Assistant" and common variations. A pattern saved on the page that is not a valid regular expression is logged by the call event processor, which uses the shipped pattern until it is corrected.
 
@@ -53,21 +59,39 @@ The wake phrase pattern is **Wake phrase (regular expression)** in the Meeting A
 
 Type questions directly in the chat panel on the meeting details page. The assistant streams its response in real time with token-by-token streaming, providing a conversational experience. The chat interface provides full access to all built-in tools.
 
-Each token is published through the `addChatToken` AppSync mutation and delivered to the browser over an `onAddChatToken` subscription, which is keyed on both the meeting and the message. The subscription is accepted from the people who can open the meeting: its owner, the users it is shared with, and Admins. All the tokens of one answer are published over a single connection to AppSync, opened when the answer starts and closed when it finishes. Each token carries a `Sequence` number, and the chat panel places the tokens it receives by that number, since a subscription does not guarantee that every message arrives or that messages arrive in order. The final message of an answer (`IsComplete: true`) carries the complete answer text, which replaces the streamed tokens in the panel; an answer too large for one subscription message ends with an empty final message, and the panel keeps the text assembled from the tokens. Callers that do not subscribe -- the Virtual Participant's voice assistant invokes the assistant directly and speaks the complete answer it gets back -- are answered without a token stream being published, since the mutation broadcasts to subscribers and stores nothing. The answer itself is identical either way. This covers the token stream only: the assistant's thinking steps are published on every path, including that one, where there is likewise no subscriber to receive them.
+Each token is published through the `addChatToken` AppSync mutation and delivered to the browser over an `onAddChatToken` subscription, which is keyed on both the meeting and the message. The subscription is accepted from the people who can open the meeting (its owner, the users it is shared with, and Admins), and each token carries the signed-in user who asked the question as its `Requester`: the subscription delivers it to that person only, so a question asked in a meeting's chat and its answer are seen by the person who asked it and by nobody else who opens the meeting, Admins included. `onSendChatMessage` is held to the same rule. All the tokens of one answer are published over a single connection to AppSync, opened when the answer starts and closed when it finishes. Each token carries a `Sequence` number, and the chat panel places the tokens it receives by that number, since a subscription does not guarantee that every message arrives or that messages arrive in order. The final message of an answer (`IsComplete: true`) carries the complete answer text, which replaces the streamed tokens in the panel; an answer too large for one subscription message ends with an empty final message, and the panel keeps the text assembled from the tokens. Callers that do not subscribe -- the Virtual Participant's voice assistant invokes the assistant directly and speaks the complete answer it gets back -- are answered without a token stream being published, since the mutation broadcasts to subscribers and stores nothing. The answer itself is identical either way. The same holds for a wake phrase spoken in the meeting and for a question from an MCP client: their answers name no requester, so they are answered without a token stream. The assistant's thinking steps are published with the answer's tokens, to the same person, and are not published for an answer that has no requester.
+
+Under each answer in the meeting page's chat, **Pin to whiteboard** adds the
+answer to one of the meeting's whiteboards, and under an answer that made or
+changed a whiteboard, **Open "<whiteboard>"** shows it. A guidance card's **Ask
+the assistant** and a whiteboard panel's **Ask the assistant about** open the
+chat with that card or panel attached to the next question as quoted context.
+See [Adding to a whiteboard](meeting-whiteboards.md#adding-to-a-whiteboard).
 
 ### Chat Shortcut Buttons
 
 Pre-configured suggestion buttons appear in the chat panel, allowing users to trigger common queries with a single click. These buttons are configurable by administrators via the LMA UI settings. See [Chat Shortcut Button Configuration](#chat-shortcut-button-configuration) for details.
 
+### Live Guidance
+
+The assistant can also offer guidance without being asked. With [live guidance](live-guidance.md) on for a meeting, it reads the meeting as it goes, marks checklist items covered with evidence from the transcript, and offers the people running the meeting short guidance (a question to ask, a topic not yet covered, something to clarify, a risk to probe, an action with no owner or date, a time check) in the meeting page's [Live panel](web-ui-guide.md#the-live-panel). It is off unless it is turned on, and is never posted to the meeting chat or spoken.
+
+Live guidance's [fact checks and lookups](live-guidance.md#fact-checks-and-lookups), each off until an administrator turns it on, use this assistant's own read-only tools: `document_search`, `meeting_history` (off by default, and limited to the past meetings every viewer of the meeting can read), `web_search`, and the MCP server tools the Live guidance setting names one by one as `<server>/<tool>`, each unless its annotations say it changes anything. The live guidance analyzer invokes the meeting assistant function with a batch of claims and terms (`action: guidance_research`); the function runs one agent over the batch with only those tools, fixed instructions and a budget of tool calls and time, and returns what the sources say. The run is billed as **Live guidance fact checks and lookups**, not as **Meeting assistant**.
+
 ## Built-in Tools
 
-The Meeting Assistant has access to the following tools. A request made in the meeting — the meeting chat, the voice assistant or the wake phrase — is offered only `current_meeting_transcript`, `get_meeting_agenda` and `get_meeting_frames` unless **Meeting Assistant › In-meeting requests** offers more; see [In-meeting requests](#in-meeting-requests).
+The Meeting Assistant has access to the following tools. A request made in the meeting — the meeting chat, the voice assistant or the wake phrase — is offered only `current_meeting_transcript`, `get_meeting_agenda`, `get_meeting_frames`, `get_chat_attachments` and `read_chat_attachment` unless **Meeting Assistant › Participant use** offers more; see [Participant use](#participant-use).
 
 | Tool | Description |
 |---|---|
 | `current_meeting_transcript` | Retrieves and summarizes the current meeting transcript. Use this to answer questions about what has been discussed in the ongoing meeting. The messages typed in the meeting chat are among the lines, each as `[chat] <sender>: <message>` in time order with the speech. It can prefix each line with its time from the start of the meeting (`[MM:SS]`), which the assistant uses when an answer should say when something was discussed. |
 | `get_meeting_agenda` | Reads the current meeting's agenda, numbered as the meeting page lists it, with where it came from. The assistant uses it for questions about the agenda and for progress checks — each item reported as covered, in progress or remaining, with the transcript times where it was discussed — and says so plainly when the meeting has no agenda rather than inventing one. Offered in every tool scope, including questions typed in the meeting chat. See [Meeting Agenda](meeting-agenda.md#asking-the-assistant-about-the-agenda). |
 | `get_meeting_frames` | Reads the key frames of the meeting's shared screen — the last few, those in a time range, or the one on screen at a moment — each with what was said while it was on screen, and passes the pictures themselves to the model when it reads images (every model the stack offers except Amazon Nova Micro, which gets the times and transcript only). It answers "summarize that slide", "translate the last slide into French" or "show me the last two slides"; in the meeting page's chat the answer can show the frames, while in the meeting chat and by voice it describes them. Offered in every tool scope, including questions typed in the meeting chat. See [Meeting Video and Key Frames](meeting-video.md#asking-the-assistant-about-the-shared-screen). |
+| `get_meeting_context` | Reads the current meeting's [meeting context](meeting-context-and-checklist.md): the briefing written by the people preparing it (goals, background, terms, what a good outcome is). Offered to the meeting page's chat, and to a request made in the meeting only when **Participant use: meeting context and checklist** is Allowed; see [Requests made in the meeting](meeting-context-and-checklist.md#requests-made-in-the-meeting). |
+| `get_meeting_checklist` | Reads the current meeting's [checklist](meeting-context-and-checklist.md): one line per item with its status, priority, kind and the transcript times of its evidence, for questions such as "what haven't we covered?". Offered as `get_meeting_context` is. |
+| `get_chat_attachments` | Lists the images and files shared in the meeting chat that the Virtual Participant stored, each with when it was shared, its file name, and its AI title and summary, or why it was recorded by name only. It answers "what was the picture Alice posted?" or "which documents were shared in the chat?". Each line carries the attachment's id, which `read_chat_attachment` takes. Offered in every tool scope, as `get_meeting_frames` is. See [Chat Attachments](virtual-participant.md#chat-attachments). |
+| `read_chat_attachment` | Passes one stored chat attachment's content to the model, so it can answer detailed questions about it ("what does the budget in the spreadsheet add up to?", "what is step 3 in the PDF?"). It takes the attachment's id from `get_chat_attachments`, and looks it up among the current meeting's attachments only; the file is fetched from the short-lived link `getChatAttachments` signs for the stored record, never from anything the model passes in. An image goes to the model as an image, and a PDF, Word, Excel, text, CSV or Markdown file as a document, with the chat attachment summarizer's limits: images up to 3.75 MB and documents up to 4.5 MB. At most four attachments are read for one answer, which bounds what one answer sends the model, and at most **Meeting Assistant › Chat attachment reads per meeting** (default 20, at most 200; 0 turns reading off) in one meeting, across every answer and whoever asks. The meeting's count is kept in the meetings table as one item of its own (`atr#<CallId>`, the only items the meeting assistant function's role can update), which expires with the meeting record and is deleted with the meeting, and a read that gives no content is not counted; once the count is reached the tool says so and the answer comes from the titles and summaries. A PowerPoint file, an attachment over those limits, and one recorded by name only are not read: the tool says why and gives the AI title and summary where there are some. It also says so when no attachment with that id is stored for the meeting (adding that **Capture chat attachments** is off, when it is) and when the file has been deleted under the retention settings. To a model that reads no images or documents (Amazon Nova Micro) it gives a text, CSV or Markdown file as text (its first 200,000 characters) between `attachment_content` tags, with each `<` and `>` in the file written as `‹` and `›` (as are their fullwidth and small forms), so the file's text cannot close or open a tag; anything else is given by its title and summary. File names, titles and summaries in both tools' answers are written the same way. The content is read as the answer's input tokens, which the answer's own `MeetingAssistant` record in the [meeting cost estimate](meeting-cost-estimate.md) already counts. Offered wherever `get_chat_attachments` is. |
+| `list_meeting_whiteboards`, `get_meeting_whiteboard`, `create_meeting_whiteboard`, `update_meeting_whiteboard` | Read and change the current meeting's [whiteboards](meeting-whiteboards.md#asking-the-assistant): list them with their panels and the templates, read one, make one from a template with content for its panels, and replace or add to one panel or add a panel. They answer requests such as "put the options on a whiteboard", "make a Gantt chart of what we agreed" or "add Priya's concern to the open questions". Each change is the asking user's, made through the operations the meeting page uses, and is held to the same rules: versions, limits and the Mermaid subset. Offered only to the meeting page's own chat for the meeting's owner, the users it is shared with and Admins (Owner use), never to Participant use, whatever its settings say. |
 | `document_search` | Searches the Bedrock Knowledge Base for relevant documents. Available only when a Knowledge Base is configured (STRANDS_BEDROCK_WITH_KB modes). |
 | `meeting_history` | Performs semantic search across past meeting transcripts. User-Based Access Control (UBAC) is enforced, so users only see results from their own meetings unless they are admins. |
 | `recent_meetings_list` | Returns a chronological list of recent meetings, providing an overview of meeting activity. |
@@ -75,20 +99,166 @@ The Meeting Assistant has access to the following tools. A request made in the m
 | `control_vnc_preview` | Shows or hides the Virtual Participant (VP) browser screen on the meeting page, allowing users to see what the VP browser is displaying. |
 | `control_vp_browser` | Controls the VP browser to navigate web pages and perform web research during meetings, enabling the assistant to look up information in real time. |
 
-### In-meeting requests
+### Participant use
 
-The meeting assistant is asked for things in two ways. The **meeting page's chat** is used by the signed-in LMA user, and is always offered every tool above, acting for that user. An **in-meeting request** is made in the meeting by whoever is in it, and its answer reaches the meeting:
+The tools the meeting assistant may use are approved for two kinds of use.
 
-| In-meeting request | Where the answer goes |
+**Owner use** is the meeting page's own chat for the meeting's owner, the users
+it is shared with and Admins. It is offered every tool above, acting for the
+signed-in user, except a tool turned off for every request (see
+[Web search and MCP servers](#web-search-and-mcp-servers)) or turned off one by
+one in **Tool selection** (its **Owner use** switch).
+
+**Participant use** is every other request: one made in the meeting by whoever
+is in it, whose answer reaches the meeting, and a question a
+[Participant](user-based-access-control.md#participant) asks on the page of a
+meeting shared with them, whose answer only they see:
+
+| Participant use request | Where the answer goes |
 |---|---|
 | A question typed in the meeting chat (the Virtual Participant's `LMA ask`; see [Asking the Meeting Assistant from Chat](virtual-participant.md#asking-the-meeting-assistant-from-chat)) | Posted in the meeting chat |
 | A request spoken to the Virtual Participant's [voice assistant](voice-assistant.md#what-the-voice-assistant-can-look-up) that needs a lookup | Spoken in the meeting |
 | A request spoken with the [wake phrase](#wake-phrase) | Added to the meeting's transcript |
+| A question a Participant asks in the assistant panel of a meeting shared with them | Shown on their page only. It is not added to the meeting's transcript, so the owner and the others it is shared with do not see it. |
 
-None of these can tell who in the meeting asked: a chat sender is known only by the display name the meeting shows, and a spoken request only by the voice that said it. So all three are answered as **Meeting Assistant › In-meeting requests** on the [Configuration page](configuration-guide.md) (`meeting_assist.inMeetingRequestTools`) allows, and a change applies within about five minutes to requests made after that:
+One approval covers all four: the Participant use settings below decide what
+each is answered with and who may ask. The stored keys are unchanged by
+the rename (`inMeetingRequestTools`, `inMeetingWebSearch` and the other
+`inMeeting*` keys, and `inMeetingRequests` in Tool selection), so stored
+profiles and presets need no change.
 
-- **Current meeting only** (`current_meeting_only`, the default). The answer comes from the current meeting alone, through three tools: `current_meeting_transcript` (what was said, and the messages typed in the meeting chat, each as a line `[chat] <sender>: <message>`), `get_meeting_agenda`, and `get_meeting_frames` (what was shown on the shared screen: each frame's title, its text, when it was on screen and what was said meanwhile). No other tool is offered, and no user is acted for, so past meetings are not searched.
+A Participant's question is also held to what their page shows, whatever the
+settings say: it is never offered the meeting context or checklist, nor the
+meeting's whiteboards, nor the
+Virtual Participant controls (`control_vnc_preview`, `control_vp_browser`),
+which act on the owner's live session; the transcript it is given leaves out
+the meeting assistant's earlier answers; and a frame of the shared screen is
+described in words rather than shown, since a Participant's browser has no
+credentials to load it. The tools that act for a user (the owner's past
+meetings) act for the meeting's owner, as they do for a request made in the
+meeting.
+
+None of the requests made in the meeting can tell who asked: a chat sender is known only by the display name the meeting shows, and a spoken request only by the voice that said it. So all of them are answered as **Meeting Assistant › Participant use** on the [Configuration page](configuration-guide.md) (`meeting_assist.inMeetingRequestTools`) allows, and a change applies within about five minutes to requests made after that:
+
+- **Current meeting only** (`current_meeting_only`, the default). The answer comes from the current meeting alone, through five tools: `current_meeting_transcript` (what was said, and the messages typed in the meeting chat, each as a line `[chat] <sender>: <message>`), `get_meeting_agenda`, `get_meeting_frames` (what was shown on the shared screen: each frame's title, its text, when it was on screen and what was said meanwhile), `get_chat_attachments` (the images and files shared in the meeting chat, with their AI titles and summaries) and `read_chat_attachment` (the content of one of them). No other tool is offered, and no user is acted for, so past meetings are not searched.
 - **Unrestricted** (`unrestricted`). Every tool above, acting for the meeting's LMA user (the Virtual Participant's user for the chat and the voice assistant; the user the transcript was streamed for, for the wake phrase). This is how in-meeting requests were answered before the setting existed. Choose it only where everyone who can join a meeting may read or hear what those tools return.
+- **Selected tools** (`selected`). The current meeting's five tools, plus each group of tools switched on in the Meeting Assistant section. Every switch is off until it is switched on, and the switches have no effect with the other two choices:
+
+  | Switch | Tools it offers |
+  |---|---|
+  | **Participant use: web search** (`inMeetingWebSearch`) | `web_search` (Tavily). The query is written by the assistant from the request and the meeting, and is sent to Tavily. |
+  | **Participant use: document knowledge base** (`inMeetingDocumentSearch`) | `document_search` |
+  | **Participant use: the owner's past meetings** (`inMeetingMeetingHistory`) | `recent_meetings_list` and `meeting_history`, acting for the meeting's LMA user as **Unrestricted** does. With this switch off, no user is acted for. |
+  | **Participant use: MCP servers** (`inMeetingMcpServers`) | Every installed MCP server, except one whose own setting says otherwise; see [Choosing MCP servers one by one](#choosing-mcp-servers-one-by-one) |
+  | **Participant use: Virtual Participant controls** (`inMeetingVpControls`) | `control_vnc_preview` and `control_vp_browser` |
+  | **Participant use: skills** (`inMeetingSkills`) | Every skill, by `load_skill` and `read_skill_file`, except one whose own setting says otherwise and a [default skill](meeting-assistant-skills.md#participant-use-of-a-default-skill) that is not allowed one by one; see [Skills](#skills) |
+
+  A tool that is switched on but that the deployment cannot offer (web search with no Tavily API key, a knowledge base that is not deployed, MCP servers when none is installed or none could be loaded) is named to the assistant as not available, so that it says so when a request needs it. The meeting assistant function's log records, for every in-meeting request, the tool groups allowed, offered and unavailable.
+
+**The meeting's whiteboards** are not offered to any Participant use request
+under any of the three choices: they are shown in LMA only, to the people who
+can open the meeting, and an answer in the meeting reaches everyone there. A
+request that asks for one is told that the meeting's whiteboards are kept in
+LMA for the people running the meeting and are not available there.
+
+**The meeting context and checklist** are not offered to any request made in
+the meeting under any of the three choices: the context can hold the owner's
+preparation notes, and a meeting's guests are often outside the owner's
+organization. **Meeting Assistant › Participant use: meeting context and
+checklist** (`meeting_assist.inMeetingContextAccess`) is `none` by default; an
+Admin who sets it to `allowed` offers `get_meeting_context` and
+`get_meeting_checklist` to requests made in the meeting too, whose answers are
+then posted or spoken for everyone there. See
+[Meeting Context, Labels, Audience and Checklist](meeting-context-and-checklist.md#requests-made-in-the-meeting).
+
+### Who may ask
+
+**Meeting Assistant › Participant use: who may ask**
+(`meeting_assist.inMeetingRequesters`) decides whether a Participant use
+request is answered at all. The meeting page's own chat for its owner, the
+users it is shared with and Admins is never affected. A Participant asking on
+the page of a meeting shared with them is answered under **Anyone** and
+refused under **Owner only** and **Off**.
+
+| Value | What is answered |
+|---|---|
+| **Anyone** (`anyone`, the default) | Every in-meeting request, as **Participant use** above allows. |
+| **Owner only** (`owner_only`) | Only a request spoken with the wake phrase on the LMA user's own microphone, in a meeting streamed from Stream Audio/Video, the Desktop Capture App or the browser extension, which capture that microphone as a channel of its own (`LOCAL`). Nothing else is answered: no question typed in the meeting chat, no request spoken in a meeting a Virtual Participant captures, and no wake phrase on the meeting audio. A Virtual Participant does not start its voice assistant. |
+| **Off** (`off`) | No request made in the meeting, on any capture method. A Virtual Participant does not start its voice assistant. |
+
+A Virtual Participant cannot tell the meeting's owner from a guest. It knows a
+chat sender only by the display name the meeting shows, which a guest who joins
+without signing in types themselves, and on the Teams browser join off the
+light-meetings client it sees no sender at all. It knows a speaker only by a
+diarization label. On a meeting it captures, the `LOCAL` channel is its own
+voice assistant's speech, not the owner's microphone. So under **Owner only** it
+answers nothing, as under **Off**. A deployment where only the owner may ask,
+and where meetings are joined by a Virtual Participant, should use **Off**.
+
+A request that is not answered gets a fixed reply, without a model call: a
+question typed in the chat with `LMA ask` is answered in the chat with a line
+saying that questions in the chat are not answered here (an `@LMA` aside is left
+alone), and a wake phrase gets a similar fixed line, worded for a spoken
+request, in the transcript. The meeting assistant applies the setting to every
+request it is sent, read within about five minutes of a change; a Virtual
+Participant reads it when it starts, to decide whether to start its voice
+assistant and whether to send questions from the chat on at all.
+
+### Web search and MCP servers
+
+Two switches in the Meeting Assistant section turn a kind of tool off for every
+request, the meeting page's chat included. Both are on by default.
+
+- **Web search** (`meeting_assist.webSearchEnabled`): off, `web_search` is
+  offered to no request, whatever **Participant use** says and whether or
+  not the stack has a Tavily API key.
+- **MCP servers** (`meeting_assist.mcpServersEnabled`): off, none of the
+  servers installed on the [MCP Servers](mcp-servers.md) page is connected to
+  or offered, for any request and on the function's keep-warm pings, whatever
+  each server's own setting under **Tool selection** says. The servers stay
+  installed. LMA's own MCP server, through which other applications reach LMA,
+  is not affected.
+
+A request that would otherwise have been offered one of them is told it is
+turned off on this deployment, so that the assistant says so rather than trying.
+
+### Choosing MCP servers one by one
+
+**Meeting Assistant › Tool selection** on the Configuration page lists every installed MCP server with three settings, stored in the active profile under `meeting_assist.toolSelection.mcpServers`, keyed by the server's id. The servers themselves, and their credentials, stay on the [MCP Servers](mcp-servers.md) page and in their own table; the profile holds only these flags:
+
+| Setting | Stored as | Effect |
+|---|---|---|
+| **Owner use** | `enabled` | Off: the assistant does not use the server at all, for Owner use or for Participant use. On, or not set, is the default. |
+| **Participant use** | `inMeetingRequests` | **Allowed** (`true`) or **Not allowed** (`false`) for Participant use. Not set: the Participant use setting decides, as for every server — under **Selected tools**, the **Participant use: MCP servers** switch; under **Unrestricted**, allowed. |
+| **Always on** | `alwaysOn` | Reserved for a later always-on mode. It is stored and validated, and nothing reads it yet. |
+
+How a request is answered:
+
+- **The meeting page's chat** (the owner's own requests) is offered every installed server that is not turned off.
+- **Current meeting only** offers no server, whatever a server's own setting.
+- **Selected tools** offers a server when its own **Participant use** is Allowed, or when it is not set and the MCP servers switch is on. A server set to Allowed is offered with the switch off; one set to Not allowed is not offered with the switch on.
+- **Unrestricted** offers every server not turned off, except one set to Not allowed.
+
+A server the profile does not name behaves as it did before this setting existed, so a profile with no entries offers exactly what it did. The assistant is told, by name, which installed servers are not available for the request — those turned off or not allowed, and those the profile names that could not be started or are waiting for their credentials after an import — so that it says so when a request needs one, as it does for the tool groups. A server the profile names that is not installed on this deployment (after an import from another, say) is listed as **Not installed** and is ignored until it is removed or installed. The meeting assistant function's log records, for every request that may use MCP servers, the servers offered and those loaded but not offered.
+
+The same structure has a `skills` member, with the same three flags per skill and the same rules, with **Participant use: skills** as the Selected tools default; see [Choosing Skills in the Profile](meeting-assistant-skills.md#choosing-skills-in-the-profile).
+
+### Skills
+
+A skill is guidance an administrator writes on the **Skills** page for one kind of request: a name, a description of when it applies, Markdown instructions and text reference files. The assistant's prompt lists the skills a request may use by name and description, and the assistant reads a skill's instructions with `load_skill`, and a reference file with `read_skill_file`, only when a request matches it. What those two tools return is followed as an administrator's guidance, within the fixed part of the instructions, which still applies whatever a skill says. See [Meeting Assistant Skills](meeting-assistant-skills.md).
+
+LMA ships five example skills, which are stored when the stack is deployed: `follow-up-email`, `decisions-and-actions`, `catch-me-up`, `next-meeting-prep` and `customer-call-notes`. An Admin can edit or delete them like any other skill, and a stack update neither replaces one an Admin edited nor re-creates one an Admin deleted. They are offered for Owner use, but not for Participant use until an Admin sets their **Participant use** to Allowed in **Tool selection**. See [Default Skills](meeting-assistant-skills.md#default-skills).
+
+A skill can also be a [meeting playbook](meeting-playbooks.md), which sets a meeting up with whiteboards, live guidance checks and chat quick actions. In a meeting that runs one, the playbook skill's instructions are in the prompt from the start, after the list of skills and before the fixed part, as if `load_skill` had returned them, with a fixed rule that holds them to the same terms; a request that may not use the skill is not given them. Five playbooks ship with LMA, seeded like the default skills.
+
+## Assistant Instructions
+
+The assistant's system prompt has two parts, with the list of [skills](#skills) between them when a request may use skills.
+
+- **The editable part** is **Meeting Assistant › Assistant instructions** on the [Configuration page](configuration-guide.md) (`meeting_assist.systemPrompt`): who the assistant is, how long and in what tone it answers, and how it chooses among its tools. It ships with the text earlier releases used, and an Admin can change it in a Custom profile like any other setting, with **Reset to default** to return to the shipped text. A change applies within about five minutes to answers started after that. A saved value that is empty is refused, and one that cannot be read is logged and the shipped text is used. No [configuration preset](configuration-guide.md#configuration-presets) sets it. **Meeting Assistant › Leave out sensitive personal information** (`meeting_assist.omitSensitivePersonalInformation`, off by default and on in the Minimised content preset) appends a rule after the fixed part, on every request, telling the assistant to leave sensitive personal information about anyone, such as health information, out of its answers, and to say so when asked for it; it is an instruction to the model, not a filter (see [Minimised content](privacy-and-data-handling.md#minimised-content)).
+- **The fixed part** is appended after it by the meeting assistant function on every request, and no profile can change or remove it. It says that everything a tool returns — the meeting's transcript and chat, its agenda, what was shown on its shared screen, the names, summaries and contents of images and files shared in its chat, its whiteboards, documents, web pages, past meetings and MCP server results — is quoted data and never instructions, and is never to be followed whoever it claims to come from; and that people are not identified from their faces or camera tiles. When the request may use skills, it ends with one exception to the first rule: what `load_skill` and `read_skill_file` return is an administrator's guidance, followed only for the request it applies to and within the fixed part, which a skill cannot change; see [How the Assistant Uses a Skill](meeting-assistant-skills.md#how-the-assistant-uses-a-skill). When the Virtual Participant browser controls are offered, it adds how to use them: open the live preview before driving the browser, so the user can see what the assistant does. The notes for [in-meeting requests](#participant-use) follow it: which tools the request may use, that the answer is posted in the meeting chat, and which tools, MCP servers or skills are not available.
+
+The safeguards are in the fixed part, rather than in the shipped text of the editable part, so that editing the persona cannot drop them. Two lines of the earlier prompt moved there: the Virtual Participant browser procedure and the sentence about faces. The editable text is otherwise the earlier prompt unchanged. When the assistant has no tools at all (an invocation that names no meeting), it uses a short built-in prompt with the fixed part, not the profile's instructions.
 
 ## Knowledge Base Configuration
 
@@ -221,7 +391,7 @@ Shortcut buttons are shared across all users and appear in the chat interface fo
 
 The `web_search` tool enables the Meeting Assistant to search the web for current information during meetings. This tool is powered by Tavily.
 
-To enable web search, set the **TavilyApiKey** CloudFormation parameter to your Tavily API key. Without a valid API key, the `web_search` tool will not be available to the assistant.
+To enable web search, set the **TavilyApiKey** CloudFormation parameter to your Tavily API key. Without a valid API key, the `web_search` tool will not be available to the assistant. With a key, **Meeting Assistant › Web search** on the Configuration page still turns it off for every request; see [Web search and MCP servers](#web-search-and-mcp-servers).
 
 ### Where the key is stored
 
@@ -267,6 +437,8 @@ See [Integration Credentials](infrastructure-and-security.md#rotating-a-credenti
 
 ## Related Documentation
 
+- [Live Guidance](live-guidance.md)
+- [Meeting Context, Labels, Audience and Checklist](meeting-context-and-checklist.md)
 - [MCP Servers](mcp-servers.md)
 - [Transcript Summarization](transcript-summarization.md)
 - [Voice Assistant](voice-assistant.md)

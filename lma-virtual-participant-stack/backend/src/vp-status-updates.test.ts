@@ -220,6 +220,17 @@ test('the join method is written on its own: no status, and the detail line is l
   assert.match(found[0].query, /^\s+joinMethod$/m);
 });
 
+test('the video recording outcome is written on its own: a reason, or a clear when nothing stops the video', async () => {
+  const { manager, sent } = harness({ id: VP_ID, status: VP_STATUS.INITIALIZING });
+  await manager.setVideoRecordingOffReason('configuration');
+  await manager.setVideoRecordingOffReason(null);
+  const found = mutations(sent);
+  assert.equal(found.length, 2);
+  assert.deepEqual(found[0].variables.input, { id: VP_ID, videoRecordingOffReason: 'configuration' });
+  assert.deepEqual(found[1].variables.input, { id: VP_ID, clearVideoRecordingOffReason: true });
+  assert.match(found[0].query, /^\s+videoRecordingOffReason$/m);
+});
+
 test('a failure writes its message and does not clear it', async () => {
   const { manager, sent } = harness();
   await manager.setFailed('Wrong meeting password');
@@ -435,7 +446,7 @@ test('every mutation selects at least the fields the UI subscribes to', () => {
   assert.deepEqual(missing, [], 'SUBSCRIBED_FIELDS does not cover the subscription');
 
   const mutations = source.split('mutation UpdateVirtualParticipant').slice(1);
-  assert.equal(mutations.length, 8, 'the mutation count in this test needs updating');
+  assert.equal(mutations.length, 9, 'the mutation count in this test needs updating');
   for (const [index, mutation] of mutations.entries()) {
     const selection = mutation.slice(0, mutation.indexOf('`;'));
     assert.ok(
@@ -488,4 +499,19 @@ test('resumedStatus never returns MANUAL_ACTION_REQUIRED', () => {
   for (const status of VP_STATUSES) {
     assert.notEqual(resumedStatus(status), VP_STATUS.MANUAL_ACTION_REQUIRED, status);
   }
+});
+
+test('reporting JOINED or ACTIVE marks the VP as in the meeting, before the status write', async () => {
+  const { meetingJoined, resetMeetingPhase } = await import('./meeting-phase.js');
+  for (const report of ['setJoined', 'setActive']) {
+    resetMeetingPhase();
+    const { manager } = harness();
+    manager.signAndSendGraphQLRequest = async () => { throw new Error('the write did not land'); };
+    await manager[report]().catch(() => undefined);
+    assert.equal(meetingJoined(), true, report);
+  }
+  resetMeetingPhase();
+  const { manager } = harness();
+  await manager.updateStatus(VP_STATUS.JOINING);
+  assert.equal(meetingJoined(), false, 'JOINING is not yet in the meeting');
 });

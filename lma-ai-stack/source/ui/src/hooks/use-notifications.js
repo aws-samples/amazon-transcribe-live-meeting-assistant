@@ -4,8 +4,9 @@
  * See the LICENSE file in the project root for full license information.
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import useAppContext from '../contexts/app';
+import useVpAlerts from '../contexts/vp-alerts';
 
 const logger = new ConsoleLogger('useNotifications');
 
@@ -20,13 +21,30 @@ const initialNotifications = [
   },
 ];
 
-const useNotifications = () => {
+/**
+ * The items for a page's AppLayout `notifications` Flashbar: the signed-in
+ * user's Virtual Participant alerts (VpAlertsContext), then the welcome
+ * message and any error the page reported. Every global banner goes through
+ * here, so each is shown in the layout's notifications slot, below the top
+ * navigation, rather than over it.
+ *
+ * `welcome: false` leaves the welcome message out (a meeting's page, where the
+ * room it takes is the transcript's on a laptop); it is neither shown nor
+ * recorded as seen there, so the next page that allows it shows it.
+ */
+const initialNotificationIds = initialNotifications.map((n) => n.id);
+
+const useNotifications = ({ welcome = true } = {}) => {
   const { errorMessage, setErrorMessage } = useAppContext();
+  const vpAlerts = useVpAlerts();
 
   const [notifications, setNotifications] = useState([]);
+  // Dismissed during this visit, for a browser whose storage cannot record it.
+  const dismissedThisVisit = useRef([]);
 
   useEffect(() => {
     // sets initial notifications and persists state of dismissed notifications in local storage
+    if (!welcome) return;
 
     const getDissmissedNotificationIdsFromStorage = () => {
       let dismissedInitialNotificationIds = [];
@@ -47,7 +65,7 @@ const useNotifications = () => {
 
     const dismissedInitialNotificationIds = getDissmissedNotificationIdsFromStorage();
     const initialNotificationsNotDismissed = initialNotifications.filter(
-      (n) => !dismissedInitialNotificationIds.includes(n.id),
+      (n) => !dismissedInitialNotificationIds.includes(n.id) && !dismissedThisVisit.current.includes(n.id),
     );
 
     const notificationIds = notifications.map((n) => n.id);
@@ -80,14 +98,19 @@ const useNotifications = () => {
     const initialNotificationsToShow = initialNotificationsNotDismissed.map((n) => ({
       ...n,
       onDismiss: () => {
+        dismissedThisVisit.current = [...dismissedThisVisit.current, n.id];
         setNotifications((current) => current.filter((i) => i.id !== n.id));
         const storedIds = getDissmissedNotificationIdsFromStorage().filter((i) => i !== n.id);
-        localStorage.setItem(dismissedInitialNotificationsStorageKey, JSON.stringify([...storedIds, n.id]));
+        try {
+          localStorage.setItem(dismissedInitialNotificationsStorageKey, JSON.stringify([...storedIds, n.id]));
+        } catch {
+          logger.warn('failed to record the dismissed notification');
+        }
       },
     }));
 
     setNotifications((current) => [...initialNotificationsToShow, ...current]);
-  }, [notifications]);
+  }, [notifications, welcome]);
 
   useEffect(() => {
     // adds error messages to notifications
@@ -126,7 +149,22 @@ const useNotifications = () => {
     setErrorMessage('');
   }, [errorMessage, notifications]);
 
-  return notifications;
+  // A welcome already shown on another page is hidden, not dropped, on a page that leaves it out.
+  return useMemo(
+    () => [
+      ...vpAlerts,
+      ...(welcome ? notifications : notifications.filter((n) => !initialNotificationIds.includes(n.id))),
+    ],
+    [vpAlerts, notifications, welcome],
+  );
 };
+
+/**
+ * Whether the layout's notifications should stay in view while the page
+ * scrolls: true while a Virtual Participant alert is up, since one may be
+ * waiting on the user (a CAPTCHA, a sign-in). AppLayout keeps sticky
+ * notifications below the header named by `headerSelector`.
+ */
+export const useStickyNotifications = () => useVpAlerts().length > 0;
 
 export default useNotifications;

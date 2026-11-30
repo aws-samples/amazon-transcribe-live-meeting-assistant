@@ -196,8 +196,8 @@ class ConsentSettingsOverride:
             f"configuration: the {self.TEMPORARY_PROFILE!r} profile an earlier run left active "
             f"is replaced by {previous!r} again before this test changes anything"
         )
-        self.store.activate_profile(previous)
-        self.store.delete_profile(self.TEMPORARY_PROFILE)
+        self.store.activate_profile(previous, updated_by=self.updated_by)
+        self.store.delete_profile(self.TEMPORARY_PROFILE, updated_by=self.updated_by)
 
     def save(self) -> None:
         active = self.store.active_profile_name(consistent_read=True)
@@ -214,20 +214,35 @@ class ConsentSettingsOverride:
             # of the test. A copy an interrupted run left behind is replaced.
             self.previously_active = active or "default"
             if self.store.read_profile(self.TEMPORARY_PROFILE, consistent_read=True).exists:
-                self.store.delete_profile(self.TEMPORARY_PROFILE)
+                self.store.delete_profile(self.TEMPORARY_PROFILE, updated_by=self.updated_by)
             self.store.create_profile(
                 self.TEMPORARY_PROFILE,
                 updated_by=self.updated_by,
                 copy_from=self.previously_active,
                 description="created and removed by the integration tests",
             )
-            self.store.activate_profile(self.TEMPORARY_PROFILE)
+            self.store.activate_profile(self.TEMPORARY_PROFILE, updated_by=self.updated_by)
             self.created_profile = True
             active = self.TEMPORARY_PROFILE
         record = self.store.read_profile(active, consistent_read=True)
         if not record.exists:
             raise RuntimeError(f"the active configuration profile {active!r} is not stored")
         self.profile = active
+        self.had_section = self.section in record.body
+        self.saved = dict(record.body.get(self.section) or {}) if self.had_section else None
+
+    def save_on(self, profile: str) -> None:
+        """As ``save``, on a profile another override's ``save`` already chose.
+
+        For a second section changed in the same run: it reads this section
+        from that profile and creates no profile of its own, so its
+        ``restore`` has to run before the first override's, which may remove
+        the profile.
+        """
+        record = self.store.read_profile(profile, consistent_read=True)
+        if not record.exists:
+            raise RuntimeError(f"the configuration profile {profile!r} is not stored")
+        self.profile = profile
         self.had_section = self.section in record.body
         self.saved = dict(record.body.get(self.section) or {}) if self.had_section else None
 
@@ -248,8 +263,10 @@ class ConsentSettingsOverride:
 
     def restore(self, attempts: int = 5) -> None:
         if getattr(self, "created_profile", False):
-            self.store.activate_profile(getattr(self, "previously_active", "default"))
-            self.store.delete_profile(self.TEMPORARY_PROFILE)
+            self.store.activate_profile(
+                getattr(self, "previously_active", "default"), updated_by=self.updated_by
+            )
+            self.store.delete_profile(self.TEMPORARY_PROFILE, updated_by=self.updated_by)
             self.created_profile = False
             self.applied = False
             return

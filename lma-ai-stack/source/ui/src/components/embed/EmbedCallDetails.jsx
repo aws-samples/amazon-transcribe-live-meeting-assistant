@@ -43,7 +43,12 @@ import useCallsGraphQlApi from '../../hooks/use-calls-graphql-api';
 import useChatKeyframeLinks from '../../hooks/use-chat-keyframe-links';
 import useStrandsChatBridge from '../../hooks/use-strands-chat-bridge';
 import SummaryMarkdown from '../summary-markdown/SummaryMarkdown';
-import mapCallsAttributes, { adoptMeetingCopy, agendaChanged } from '../common/map-call-attributes';
+import mapCallsAttributes, {
+  adoptMeetingCopy,
+  agendaChanged,
+  preparationChanged,
+  switchesChanged,
+} from '../common/map-call-attributes';
 import { IN_PROGRESS_STATUS } from '../common/get-recording-status';
 import { CallPanel } from '../call-panel/CallPanel';
 import { getMarkdownSummary } from '../common/summary';
@@ -519,6 +524,8 @@ const EmbedCallDetails = ({ params, sendToParent }) => {
     sendRegenerateCallSummary,
     sendUpdateCallAgenda,
     sendDeriveCallAgenda,
+    sendUpdateMeetingPreparation,
+    sendRequestMeetingDigest,
     setLiveTranscriptCallId,
     isCallsListLoading,
     setIsCallsListLoading,
@@ -674,7 +681,9 @@ const EmbedCallDetails = ({ params, sendToParent }) => {
         // ...unless this copy is older than the one on screen.
         !(callDetails?.updatedAt && call.updatedAt && callDetails.updatedAt < call.updatedAt);
       const changed = timestampAdvanced || speakerNamesChanged || summaryChanged || statusChanged;
-      if (changed || agendaChanged(call, callDetails)) {
+      const untimedChange =
+        agendaChanged(call, callDetails) || preparationChanged(call, callDetails) || switchesChanged(call, callDetails);
+      if (changed || untimedChange) {
         // Keeping the fields only getCall reads, as CallDetails.js does.
         setCall(adoptMeetingCopy(call, callDetails));
         if (callDetails?.recordingStatusLabel === IN_PROGRESS_STATUS) {
@@ -752,6 +761,8 @@ const EmbedCallDetails = ({ params, sendToParent }) => {
     sendRegenerateCallSummary,
     sendUpdateCallAgenda,
     sendDeriveCallAgenda,
+    sendUpdateMeetingPreparation,
+    sendRequestMeetingDigest,
     setIsCallsListLoading,
     setLiveTranscriptCallId,
     setDateRange,
@@ -819,6 +830,8 @@ const EmbedCallDetails = ({ params, sendToParent }) => {
             getCallDetailsFromCallIds={getCallDetailsFromCallIds}
             // The embed asked for the chat, so its panel starts open.
             assistantDefaultOpen
+            // An embed has no drawers, so the meeting's notifications show above the tabs.
+            notificationsInline
           />
         </div>
       </CallsContext.Provider>

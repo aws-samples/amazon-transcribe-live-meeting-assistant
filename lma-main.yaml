@@ -215,7 +215,7 @@ Parameters:
     Description: >-
       Deploys the ASR MicroVM speech engine (open-source models on AWS Lambda
       MicroVMs in this account), an alternative to Amazon Transcribe for Stream
-      Audio, Chrome extension, Desktop Capture and Virtual Participant meetings;
+      Audio/Video, Chrome extension, Desktop Capture and Virtual Participant meetings;
       it also provides the speaker embeddings voice enrollment needs. Amazon
       Transcribe is the default engine for every meeting source: an admin moves
       a source onto the ASR MicroVM engine in the Transcription Engine section
@@ -239,9 +239,11 @@ Parameters:
       are yours -- biometric data is separately regulated in many jurisdictions
       and typically requires informed consent before collection, a published
       retention schedule and deletion on request. See docs/voice-enrollment.md.
-      Matching also needs the ASR MicroVM engine (EnableMicrovmAsr, deployed in
-      Regions with AWS Lambda MicroVMs), since Amazon Transcribe exposes no
-      speaker embedding.
+      Enrolling and matching also need the ASR MicroVM engine (EnableMicrovmAsr,
+      deployed in Regions with AWS Lambda MicroVMs), since Amazon Transcribe
+      exposes no speaker embedding, built from a model bundle with a speaker
+      model. The default bundle has none; without one, the portal says so and
+      takes no consent.
 
   VoiceEnrollmentRetentionDays:
     Type: Number
@@ -322,7 +324,11 @@ Parameters:
       Lambda function for beginning or start of  call event. This function can implement
       custom logic that is relevant to beginning of call processing, for example,
       retrieving
-      call summary details logged into a case in a CRM.
+      call summary details logged into a case in a CRM. It is invoked once when a meeting
+      starts, and once more each time the meeting's owner or an Admin rejoins it with its
+      Virtual Participant, or continues it from the Desktop Capture App, and that session
+      starts. Those later invocations carry the same CallId as the first, plus a
+      SessionNumber (2 for the first rejoin or continuation, and so on).
 
   PostCallSummaryLambdaHookFunctionArn:
     Default: ""
@@ -332,7 +338,23 @@ Parameters:
       (Optional) The specified Lambda function is invoked by the LMA Call Event Processor
       Lambda function after the call summary is processed.
       This function can implement custom logic that is relevant to post processing,
-      for example, updating the call summary to a CRM system.
+      for example, updating the call summary to a CRM system. For a meeting whose transcript
+      has been deleted by the Retention settings, the payload also carries TranscriptDeletedAt.
+
+  EnableMeetingEvents:
+    Type: String
+    Default: "true"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >-
+      Create the LMA meeting event bus (named <stack name>-meeting-events) and
+      publish Meeting Started, Meeting Ended, Summary Ready and Virtual
+      Participant Status Changed to it. The events carry identifiers and states
+      only, never meeting content. Nothing subscribes until you add a rule to the
+      bus, so with no rule the events have no effect. The bus name and ARN are the
+      MeetingEventBusName and MeetingEventBusArn outputs. Remove the rules you
+      added to the bus before setting this to 'false'. See docs/meeting-events.md.
 
   AdminEmail:
     Type: String
@@ -379,6 +401,22 @@ Parameters:
     AllowedPattern: "^(|[A-Z]{2}(,[A-Z]{2})*)$"
     ConstraintDescription: >-
       Comma separated list of uppercase two letter country codes or empty
+
+  AllowedEmbedOrigins:
+    Type: String
+    Default: ""
+    MaxLength: 560
+    Description: >-
+      Comma separated list of https:// origins (no spaces, no paths) whose pages may show the web UI
+      and its embeddable components in an iframe, for example
+      https://crm.example.com,https://portal.example.org:8443. A host that starts with *. matches
+      every subdomain of the rest of the host. Leave empty to allow only the web UI's own origin to
+      frame its pages. See docs/embeddable-components.md.
+    AllowedPattern: '^$|^https://(\*\.[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)(:[0-9]{1,5})?(,https://(\*\.[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)(:[0-9]{1,5})?)*$'
+    ConstraintDescription: >-
+      Empty, or a comma separated list (no spaces) of lowercase https://host or https://host:port
+      origins, where the host may start with *. followed by at least two labels; no paths,
+      trailing slashes or other schemes
 
   ZoomMeetingSdkClientId:
     Type: String
@@ -462,27 +500,31 @@ Parameters:
       - "true"
       - "false"
     Description: >-
-      Enables meeting video (screen recording) in addition to audio, for BOTH
-      video sources: the Virtual Participant and the Desktop Capture App. For the
-      Virtual Participant this is the deployment-wide default and users can
-      override it per meeting with the "Record meeting video" toggle in the LMA
-      UI; for the Desktop Capture App it is a hard on/off (users opt in per
-      machine in the app's Settings, and the server discards video when this is
-      false). Video recordings consume additional CPU, ephemeral storage, and S3
-      storage. Leaving this at "true" also pins the WebSocket transcriber service
-      to a single task and forbids transcriber auto scaling, because Desktop
-      Capture App video arrives on a separate connection that must reach the task
-      holding that meeting's audio session; TranscriberDesiredTaskCount above 1
-      and TranscriberAutoScalingEnabled are rejected while this is "true". Only
-      the Desktop Capture App imposes that constraint — Virtual Participant video
-      does not — so scaling the transcriber means giving up desktop video
-      recording, not video recording in principle.
+      Enables meeting video (screen recording) in addition to audio, from every
+      client that records it: the Virtual Participant, the Desktop Capture App,
+      the Stream Audio/Video page and the browser extension. It is the
+      deployment-wide limit: with "false" no client records video and no key
+      frames are kept, whatever the settings or a launch say; with "true" the
+      Configuration page decides, with Meeting Recording > Record Virtual
+      Participant meeting video (and each Virtual Participant's "Record meeting
+      video" toggle) for the Virtual Participant, and Meeting Recording > Record
+      screen video from streaming clients (and each client's own switch) for
+      the other three. Video recordings consume additional CPU, ephemeral
+      storage, and S3 storage. Leaving this at "true" also pins the WebSocket
+      transcriber service to a single task and forbids transcriber auto
+      scaling, because a streaming client's video arrives on a separate
+      connection that must reach the task holding that meeting's audio session;
+      TranscriberDesiredTaskCount above 1 and TranscriberAutoScalingEnabled are
+      rejected while this is "true". Virtual Participant video does not impose
+      that constraint, so scaling the transcriber means giving up screen video
+      from the streaming clients, not video recording in principle.
 
   AudioRecordingExpirationInDays:
     Type: Number
     Description:
-      "Whole number of days after which audio recordings will be deleted
-      from the Recordings bucket."
+      "Whole number of days after which audio and video recordings will be
+      deleted from the Recordings bucket, unless the Configuration page's
+      Retention > Delete the recordings after the summary deletes them sooner."
     Default: 90
 
   MeetingRecordExpirationInDays:
@@ -503,6 +545,9 @@ Parameters:
       - internal-meetings-notify
       - regulated-consent-required
       - regulated-notify
+      - team-hosted-external
+      - customer-account
+      - minimised-content
       - none
     Description: >-
       The configuration preset the deployment's default configuration is built
@@ -510,12 +555,27 @@ Parameters:
       shipped defaults), internal-meetings-notify (participants are notified and
       may object; audio and the meeting chat are captured),
       regulated-consent-required (participants must consent first, the transcript
-      is deleted 15 minutes after the summary, no audio is recorded, personal
+      is deleted 15 minutes after the summary and any recording at once, no
+      audio or video is recorded, personal
       information is redacted, and Amazon Bedrock runs within this Region's
       geography; LogLevel and the retention-day parameters are set here, not by
-      the preset) or regulated-notify (as regulated-consent-required, except that
+      the preset), regulated-notify (as regulated-consent-required, except that
       participants are notified, capture runs from the start and stops when one
-      objects). Each preset is also offered on the Configuration page as a
+      objects), team-hosted-external (for a deployment in a team's own account
+      that records meetings with external organizations: each participant must
+      consent first, no audio or video is recorded, requests made in the meeting
+      are off,
+      and web search and the installed MCP servers are not used),
+      customer-account (a starting point for a deployment in the account of the
+      organization whose meetings it records; see docs/hosting-models.md) or
+      minimised-content (the summary is kept, the transcript is not: consent
+      as in regulated-consent-required, the transcript and any recording are
+      deleted as soon as the summary is written, no audio or video is recorded,
+      and the summary and
+      the meeting assistant are told to leave out health information and other
+      sensitive personal information; EnableVideoRecording false is the
+      deployment-wide limit on video; see docs/privacy-and-data-handling.md). Each
+      preset is also offered on the Configuration page as a
       read-only Managed profile. none is accepted as standard, for stacks deployed
       with it. CustomConfigPath is applied over this when provided.
 
@@ -543,6 +603,64 @@ Parameters:
       bucket, which the Configuration page does not change.
       This is the default and the upper limit; an Admin can set a shorter period at run time on
       the Configuration page (Retention section), never a longer one.
+
+  MeetingDataPointInTimeRecoveryDays:
+    Type: Number
+    Default: 35
+    MinValue: 0
+    MaxValue: 35
+    # Listed so that only whole days are accepted; RecoveryPeriodInDays is an integer.
+    AllowedValues:
+      - 0
+      - 1
+      - 2
+      - 3
+      - 4
+      - 5
+      - 6
+      - 7
+      - 8
+      - 9
+      - 10
+      - 11
+      - 12
+      - 13
+      - 14
+      - 15
+      - 16
+      - 17
+      - 18
+      - 19
+      - 20
+      - 21
+      - 22
+      - 23
+      - 24
+      - 25
+      - 26
+      - 27
+      - 28
+      - 29
+      - 30
+      - 31
+      - 32
+      - 33
+      - 34
+      - 35
+    ConstraintDescription: A whole number of days from 0 to 35.
+    Description: >-
+      Point-in-time recovery window, in days, of the DynamoDB tables that hold meeting
+      content: the meetings table (meeting records, transcripts, summaries, consent records,
+      notifications, whiteboards and chat attachment items), the Virtual Participant table
+      and its task registry,
+      the troubleshooting jobs table and the voice enrollment table. 1 to 35 keeps
+      point-in-time recovery on with that recovery period, so an item deleted from these
+      tables can be restored for that many days. 0 turns point-in-time recovery off on them,
+      so a deletion is final and no restorable copy is kept; it also means the tables
+      cannot be restored after an accidental write or deletion. Every other table,
+      including the configuration tables and the voice consent log, keeps a 35-day
+      window. AWS Backup plans and on-demand backups are separate and not changed by
+      this parameter.
 
   CloudWatchLogsExpirationInDays:
     Type: Number
@@ -753,7 +871,8 @@ Parameters:
     MaxValue: 20
     Description: >-
       Number of Fargate tasks running the WebSocket transcriber service (used by
-      the Stream Audio page and the desktop capture apps). Leave at 1 unless
+      the Stream Audio/Video page, the browser extension and the desktop capture
+      apps). Leave at 1 unless
       EnableVideoRecording is false: with video recording enabled, the desktop
       video stream arrives as a separate connection that must reach the task
       holding the meeting's audio session, which only a single task guarantees.
@@ -954,11 +1073,13 @@ Metadata:
           - EndOfCallLambdaHookFunctionArn
           - StartOfCallLambdaHookFunctionArn
           - PostCallSummaryLambdaHookFunctionArn
+          - EnableMeetingEvents
       - Label:
           default: Amazon CloudFront Configuration
         Parameters:
           - CloudFrontPriceClass
           - CloudFrontAllowedGeos
+          - AllowedEmbedOrigins
       - Label:
           default: Configuration
         Parameters:
@@ -970,6 +1091,7 @@ Metadata:
           - EnableVideoRecording
           - MeetingRecordExpirationInDays
           - TranscriptionExpirationInDays
+          - MeetingDataPointInTimeRecoveryDays
           - AudioRecordingExpirationInDays
           - CloudWatchLogsExpirationInDays
           - VPSchedulerStateMachineLogsExpirationInDays
@@ -1084,14 +1206,20 @@ Metadata:
         default:
           Lambda Hook Function ARN for Custom Post Processing, after the Call
           Transcript Summary is processed (existing)
+      EnableMeetingEvents:
+        default: Publish Meeting Lifecycle Events to an EventBridge Bus
       CloudFrontPriceClass:
         default: CloudFront Price Class
       CloudFrontAllowedGeos:
         default: CloudFront Allowed Geographies
+      AllowedEmbedOrigins:
+        default: Origins Allowed to Embed the Web UI
       MeetingRecordExpirationInDays:
         default: Meeting Record Expiration In Days
       TranscriptionExpirationInDays:
         default: Transcription Expiration In Days
+      MeetingDataPointInTimeRecoveryDays:
+        default: Meeting Data Point-in-Time Recovery Days
       ConfigurationPreset:
         default: Configuration Preset
       CustomConfigPath:
@@ -1254,7 +1382,6 @@ Mappings:
 
 Conditions:
   ShouldRetainDataOnDelete: !Equals [!Ref EnableDataRetentionOnDelete, "true"]
-  ShouldDeleteDataOnDelete: !Equals [!Ref EnableDataRetentionOnDelete, "false"]
   ShouldCreateRecordingBucket: !Equals ["", ""]
   ShouldUseStrandsBedrock:
     !Equals [!Ref MeetingAssistService, "STRANDS_BEDROCK"]
@@ -1321,6 +1448,10 @@ Conditions:
     - !Equals [!Ref EnableMicrovmAsr, "true"]
     - !Condition IsMicrovmRegion
   ShouldCreateOperationalAlarms: !Equals [!Ref EnableOperationalAlarms, "true"]
+  ShouldEnableMeetingEvents: !Equals [!Ref EnableMeetingEvents, "true"]
+  ShouldAlarmOnMeetingEvents: !And
+    - !Condition ShouldCreateOperationalAlarms
+    - !Condition ShouldEnableMeetingEvents
   # AdminEmail is a required parameter with an AllowedPattern that an empty
   # string does not match, so in practice this is always true. It is asserted
   # anyway so that the subscription resource states the contract it depends on:
@@ -1742,6 +1873,7 @@ Resources:
     # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it scales based on demand"
     Properties:
       Handler: index.handler
+      Role: !GetAtt StacknameCheckFunctionRole.Arn
       Runtime: python3.12
       InlineCode: |
         import cfnresponse
@@ -1766,6 +1898,35 @@ Resources:
     DependsOn:
       - StacknameCheckFunctionLogGroup
 
+  # Declared rather than generated by SAM, whose generated role carries
+  # AWSLambdaBasicExecutionRole (logs:CreateLogGroup on every group).
+  StacknameCheckFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      PermissionsBoundary: !If
+        - HasPermissionsBoundary
+        - !Ref PermissionsBoundaryArn
+        - !Ref AWS::NoValue
+      Policies:
+        # Writes to its own declared log group only. No logs:CreateLogGroup:
+        # see the custom resource section of lma-ai-stack/test/test_log_destinations.py.
+        - PolicyName: FunctionLogGroup
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt StacknameCheckFunctionLogGroup.Arn
+
   StacknameCheckFunctionLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
@@ -1787,8 +1948,6 @@ Resources:
     Metadata:
       cdk_nag:
         rules_to_suppress:
-          - id: AwsSolutions-IAM4
-            reason: 'AWS-managed policies are used intentionally for standard Lambda execution; scope is narrow'
           - id: AwsSolutions-IAM5
             reason: 'Wildcards scoped by service/resource or PassedToService condition; standard CFN least-privilege pattern'
     Properties:
@@ -1799,13 +1958,22 @@ Resources:
             Principal:
               Service: lambda.amazonaws.com
             Action: sts:AssumeRole
-      ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
       PermissionsBoundary: !If
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
         - !Ref AWS::NoValue
       Policies:
+        # Writes to its own declared log group only. No logs:CreateLogGroup:
+        # see the custom resource section of lma-ai-stack/test/test_log_destinations.py.
+        - PolicyName: FunctionLogGroup
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt ValidateParametersFunctionLogGroup.Arn
         - PolicyDocument:
             Version: 2012-10-17
             Statement:
@@ -1925,6 +2093,19 @@ Resources:
   ##########################################################################
   # Resources shared by multiple nested stacks
   ##########################################################################
+  # The meeting event bus (docs/meeting-events.md). The AI stack's call event
+  # processor, summary regenerator and Virtual Participant status publisher put
+  # events on it, each granted events:PutEvents on this bus alone. Created here
+  # rather than in a nested stack because the rules a customer adds point at
+  # it, and this template is never split. Encrypted with an AWS owned key: the
+  # events carry identifiers and states only.
+  MeetingEventBus:
+    Type: AWS::Events::EventBus
+    Condition: ShouldEnableMeetingEvents
+    Properties:
+      Name: !Sub "${AWS::StackName}-meeting-events"
+      Description: !Sub "Meeting lifecycle events from LMA stack ${AWS::StackName}"
+
   CallDataStream:
     Type: AWS::Kinesis::Stream
     Properties:
@@ -1949,11 +2130,6 @@ Resources:
 
   UpdateLMASettingsFunctionRole:
     Type: "AWS::IAM::Role"
-    Metadata:
-      cdk_nag:
-        rules_to_suppress:
-          - id: AwsSolutions-IAM4
-            reason: 'AWS-managed policies are used intentionally for standard Lambda execution; scope is narrow'
     Properties:
       AssumeRolePolicyDocument:
         Statement:
@@ -1962,13 +2138,22 @@ Resources:
             Principal:
               Service: lambda.amazonaws.com
         Version: 2012-10-17
-      ManagedPolicyArns:
-        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
       PermissionsBoundary: !If
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
         - !Ref AWS::NoValue
       Policies:
+        # Writes to its own declared log group only. No logs:CreateLogGroup:
+        # see the custom resource section of lma-ai-stack/test/test_log_destinations.py.
+        - PolicyName: FunctionLogGroup
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt UpdateLMASettingsFunctionLogGroup.Arn
         - PolicyName: updateSSMStore
           PolicyDocument:
             Version: 2012-10-17
@@ -1990,7 +2175,7 @@ Resources:
           - id: W92
             reason: Customer can choose reserved concurrency based on their requirement.
           - id: W58
-            reason: Managed policy already provides access to CloudWatch logs.
+            reason: "Log write permissions are granted inline on the execution role"
       cdk_nag:
         rules_to_suppress:
           - id: AwsSolutions-L1
@@ -2071,18 +2256,19 @@ Resources:
     DeletionPolicy: Delete
 
   ##########################################################################
-  # Custom Resource to empty S3 buckets before deletion
+  # Custom resource that empties and deletes the logging and recordings
+  # buckets when the stack is deleted with EnableDataRetentionOnDelete=false.
+  # It exists whatever that parameter says, so that the resources that use the
+  # buckets can name it in DependsOn; with EnableDataRetentionOnDelete=true its
+  # Delete leaves the buckets alone (they are retained by their DeletionPolicy).
   ##########################################################################
   S3BucketCleanupRole:
     Type: AWS::IAM::Role
     Metadata:
       cdk_nag:
         rules_to_suppress:
-          - id: AwsSolutions-IAM4
-            reason: 'AWS-managed policies are used intentionally for standard Lambda execution; scope is narrow'
           - id: AwsSolutions-IAM5
             reason: 'Wildcards scoped by service/resource or PassedToService condition; standard CFN least-privilege pattern'
-    Condition: ShouldDeleteDataOnDelete
     Properties:
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
@@ -2091,13 +2277,22 @@ Resources:
             Principal:
               Service: lambda.amazonaws.com
             Action: sts:AssumeRole
-      ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
       PermissionsBoundary: !If
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
         - !Ref AWS::NoValue
       Policies:
+        # Writes to its own declared log group only. No logs:CreateLogGroup:
+        # see the custom resource section of lma-ai-stack/test/test_log_destinations.py.
+        - PolicyName: FunctionLogGroup
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt S3BucketCleanupFunctionLogGroup.Arn
         - PolicyName: S3BucketCleanupPolicy
           PolicyDocument:
             Version: "2012-10-17"
@@ -2106,8 +2301,6 @@ Resources:
                 Action:
                   - s3:ListBucket
                   - s3:ListBucketVersions
-                  - s3:GetBucketVersioning
-                  - s3:GetBucketLocation
                   - s3:DeleteBucket
                 Resource:
                   - !GetAtt LoggingBucket.Arn
@@ -2132,7 +2325,6 @@ Resources:
   # would let Lambda create the group itself.
   S3BucketCleanupFunctionLogGroup:
     Type: AWS::Logs::LogGroup
-    Condition: ShouldDeleteDataOnDelete
     Properties:
       LogGroupName: !Sub "/${AWS::StackName}/lambda/S3BucketCleanupFunction"
       RetentionInDays: !Ref CloudWatchLogsExpirationInDays
@@ -2140,7 +2332,6 @@ Resources:
 
   S3BucketCleanupFunction:
     Type: AWS::Lambda::Function
-    Condition: ShouldDeleteDataOnDelete
     DependsOn:
       - S3BucketCleanupFunctionLogGroup
     Metadata:
@@ -2172,6 +2363,7 @@ Resources:
       Environment:
         Variables:
           LOG_LEVEL: !Ref LogLevel
+          RETAIN_DATA_ON_DELETE: !Ref EnableDataRetentionOnDelete
           LOGGING_BUCKET_NAME: !Ref LoggingBucket
           RECORDINGS_BUCKET_NAME: !If
             - ShouldCreateRecordingBucket
@@ -2179,160 +2371,158 @@ Resources:
             - ""
       Code:
         ZipFile: |
+          import logging
           import os
+          import time
+
           import boto3
           import cfnresponse
-          import logging
-          
+          from botocore.exceptions import ClientError
+
           logger = logging.getLogger()
           logger.setLevel(getattr(logging, os.environ.get('LOG_LEVEL', 'INFO')))
-          
-          s3 = boto3.client('s3')
-          
-          def empty_bucket(bucket_name):
-              """Empty all objects and versions from an S3 bucket"""
-              try:
-                  logger.info(f"Emptying bucket: {bucket_name}")
-                  
-                  # Check if bucket exists
-                  try:
-                      s3.head_bucket(Bucket=bucket_name)
-                  except s3.exceptions.NoSuchBucket:
-                      logger.info(f"Bucket {bucket_name} does not exist, skipping")
-                      return
-                  except Exception as e:
-                      logger.warning(f"Error checking bucket {bucket_name}: {e}")
-                      return
-                  
-                  # Check if versioning is enabled
-                  try:
-                      versioning = s3.get_bucket_versioning(Bucket=bucket_name)
-                      is_versioned = versioning.get('Status') == 'Enabled'
-                  except Exception as e:
-                      logger.warning(f"Could not get versioning status: {e}")
-                      is_versioned = False
-                  
-                  # Delete all object versions
-                  if is_versioned:
-                      logger.info(f"Bucket {bucket_name} has versioning enabled, deleting all versions")
-                      paginator = s3.get_paginator('list_object_versions')
-                      
-                      for page in paginator.paginate(Bucket=bucket_name):
-                          # Delete versions
-                          versions = page.get('Versions', [])
-                          if versions:
-                              objects_to_delete = [{'Key': obj['Key'], 'VersionId': obj['VersionId']} 
-                                                 for obj in versions]
-                              if objects_to_delete:
-                                  logger.info(f"Deleting {len(objects_to_delete)} object versions")
-                                  s3.delete_objects(
-                                      Bucket=bucket_name,
-                                      Delete={'Objects': objects_to_delete, 'Quiet': True}
-                                  )
-                          
-                          # Delete delete markers
-                          delete_markers = page.get('DeleteMarkers', [])
-                          if delete_markers:
-                              markers_to_delete = [{'Key': obj['Key'], 'VersionId': obj['VersionId']} 
-                                                 for obj in delete_markers]
-                              if markers_to_delete:
-                                  logger.info(f"Deleting {len(markers_to_delete)} delete markers")
-                                  s3.delete_objects(
-                                      Bucket=bucket_name,
-                                      Delete={'Objects': markers_to_delete, 'Quiet': True}
-                                  )
-                  else:
-                      # Delete all objects (non-versioned bucket)
-                      logger.info(f"Bucket {bucket_name} is not versioned, deleting all objects")
-                      paginator = s3.get_paginator('list_objects_v2')
-                      
-                      for page in paginator.paginate(Bucket=bucket_name):
-                          objects = page.get('Contents', [])
-                          if objects:
-                              objects_to_delete = [{'Key': obj['Key']} for obj in objects]
-                              if objects_to_delete:
-                                  logger.info(f"Deleting {len(objects_to_delete)} objects")
-                                  s3.delete_objects(
-                                      Bucket=bucket_name,
-                                      Delete={'Objects': objects_to_delete, 'Quiet': True}
-                                  )
-                  
-                  logger.info(f"Successfully emptied bucket: {bucket_name}")
-                  
-              except Exception as e:
-                  logger.error(f"Error emptying bucket {bucket_name}: {e}", exc_info=True)
-                  raise
-          
-          def delete_bucket_with_retry(bucket_name, max_retries=5):
-              """Delete bucket with retry logic to handle async writes"""
-              for attempt in range(max_retries):
-                  try:
-                      logger.info(f"Attempt {attempt + 1}/{max_retries}: Emptying and deleting bucket {bucket_name}")
-                      
-                      # Empty the bucket
-                      empty_bucket(bucket_name)
-                      
-                      # Immediately try to delete the bucket
-                      logger.info(f"Deleting bucket: {bucket_name}")
-                      s3.delete_bucket(Bucket=bucket_name)
-                      logger.info(f"Successfully deleted bucket: {bucket_name}")
-                      return True
-                      
-                  except s3.exceptions.NoSuchBucket:
-                      logger.info(f"Bucket {bucket_name} already deleted")
-                      return True
-                      
-                  except Exception as e:
-                      error_msg = str(e)
-                      if 'BucketNotEmpty' in error_msg or 'not empty' in error_msg.lower():
-                          logger.warning(f"Bucket {bucket_name} not empty after cleanup (attempt {attempt + 1}/{max_retries})")
-                          if attempt < max_retries - 1:
-                              logger.info("Waiting 3 seconds before retry...")
-                              import time
-                              time.sleep(3)
-                          else:
-                              logger.error(f"Failed to delete bucket {bucket_name} after {max_retries} attempts")
-                              raise
-                      else:
-                          logger.error(f"Error deleting bucket {bucket_name}: {e}")
-                          raise
-              
-              return False
-          
-          def handler(event, context):
-              logger.info(f"Event: {event}")
-              request_type = event['RequestType']
-              
-              try:
-                  if request_type == 'Delete':
-                      # Get exact bucket names from environment variables
-                      import os
-                      logging_bucket = os.environ.get('LOGGING_BUCKET_NAME', '')
-                      recordings_bucket = os.environ.get('RECORDINGS_BUCKET_NAME', '')
-                      
-                      bucket_names = [b for b in [logging_bucket, recordings_bucket] if b]
-                      logger.info(f"Deleting buckets: {bucket_names}")
-                      
-                      # Delete each bucket with retry logic
-                      for bucket_name in bucket_names:
-                          delete_bucket_with_retry(bucket_name)
-                      
-                      logger.info("All buckets deleted successfully")
-                  else:
-                      logger.info(f"Request type is {request_type}, no action needed")
-                  
-                  cfnresponse.send(event, context, cfnresponse.SUCCESS, {})
-                  
-              except Exception as e:
-                  logger.error(f"Error handling bucket cleanup: {e}", exc_info=True)
-                  cfnresponse.send(event, context, cfnresponse.FAILED, {}, reason=str(e))
 
-  # Note: This custom resource intentionally has NO dependencies on the buckets
-  # Bucket names are passed via Lambda environment variables to avoid implicit dependencies
-  # This ensures the handler is deleted LAST during stack deletion
+          s3 = boto3.client('s3')
+
+          # Error codes worth another attempt: objects still arriving (access logs
+          # are delivered asynchronously), and S3 reporting a conflicting operation
+          # or a transient fault.
+          RETRYABLE_CODES = {
+              'BucketNotEmpty', 'OperationAborted', 'SlowDown', 'InternalError',
+              'ServiceUnavailable', 'RequestTimeout', 'Throttling', 'ThrottlingException',
+          }
+          MAX_ATTEMPTS = 8
+          BASE_DELAY_SECONDS = 2
+          MAX_DELAY_SECONDS = 30
+          # How many distinct S3 error codes a failure reason counts.
+          MAX_REPORTED_CODES = 5
+          # Time kept back for answering CloudFormation; without an answer it waits
+          # an hour before failing the deletion.
+          RESPONSE_MARGIN_SECONDS = 30
+
+
+          def error_code(error):
+              return error.response.get('Error', {}).get('Code', '')
+
+
+          def empty_bucket(bucket_name):
+              """Delete every object version and delete marker in the bucket, and
+              return the per-object errors S3 reported.
+
+              Listing versions covers unversioned buckets too (their objects have
+              the version ID "null") and buckets whose versioning is suspended."""
+              logger.info("Emptying bucket %s", bucket_name)
+              failures = []
+              paginator = s3.get_paginator('list_object_versions')
+              for page in paginator.paginate(Bucket=bucket_name):
+                  objects = [
+                      {'Key': item['Key'], 'VersionId': item['VersionId']}
+                      for item in page.get('Versions', []) + page.get('DeleteMarkers', [])
+                  ]
+                  if objects:
+                      logger.info("Deleting %d object versions from %s", len(objects), bucket_name)
+                      result = s3.delete_objects(
+                          Bucket=bucket_name, Delete={'Objects': objects, 'Quiet': True}
+                      )
+                      for failure in result.get('Errors', []):
+                          logger.warning("Could not delete %s: %s", failure.get('Key'), failure.get('Code'))
+                          failures.append(failure)
+              return failures
+
+
+          def describe_failures(failures):
+              """Count the objects S3 refused to delete, by error code.
+
+              Stack events carry this text, so it names no object; each key is in
+              the warning logged for it in this function's own log."""
+              counts = {}
+              for failure in failures:
+                  code = failure.get('Code') or 'Unknown'
+                  counts[code] = counts.get(code, 0) + 1
+              ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+              shown = ', '.join('%d %s' % (count, code) for code, count in ordered[:MAX_REPORTED_CODES])
+              hidden = len(ordered) - MAX_REPORTED_CODES
+              return shown + (' and %d more error codes' % hidden if hidden > 0 else '')
+
+
+          def delete_bucket_with_retry(bucket_name, max_attempts=MAX_ATTEMPTS, sleep=time.sleep, seconds_left=None):
+              """Empty and delete the bucket, retrying transient S3 errors with backoff.
+
+              `seconds_left` reports the invocation's remaining time; a retry that
+              would leave too little to answer CloudFormation raises instead."""
+              for attempt in range(1, max_attempts + 1):
+                  failures = []
+                  try:
+                      logger.info("Attempt %d/%d: emptying and deleting bucket %s", attempt, max_attempts, bucket_name)
+                      failures = empty_bucket(bucket_name)
+                      s3.delete_bucket(Bucket=bucket_name)
+                      logger.info("Deleted bucket %s", bucket_name)
+                      return
+                  except ClientError as error:
+                      code = error_code(error)
+                      if code == 'NoSuchBucket':
+                          logger.info("Bucket %s does not exist", bucket_name)
+                          return
+                      delay = min(MAX_DELAY_SECONDS, BASE_DELAY_SECONDS * 2 ** (attempt - 1))
+                      if code not in RETRYABLE_CODES or attempt == max_attempts:
+                          logger.error("Could not delete bucket %s: %s", bucket_name, error)
+                      elif seconds_left and seconds_left() < delay + RESPONSE_MARGIN_SECONDS:
+                          logger.error("Not enough time left to retry deleting bucket %s", bucket_name)
+                      else:
+                          logger.warning("Deleting bucket %s returned %s; retrying in %d s", bucket_name, code, delay)
+                          sleep(delay)
+                          continue
+                      # The bucket error alone (often BucketNotEmpty) hides why it
+                      # was not empty; count the objects S3 refused to delete, by
+                      # error code (the keys are in this function's log).
+                      if failures:
+                          raise RuntimeError(
+                              '%s; %d objects not deleted from %s: %s (keys in the function log)'
+                              % (error, len(failures), bucket_name, describe_failures(failures))
+                          ) from error
+                      raise
+
+
+          def handler(event, context):
+              logger.info("Event: %s", event)
+              request_type = event['RequestType']
+              seconds_left = None
+              if context is not None and hasattr(context, 'get_remaining_time_in_millis'):
+                  seconds_left = lambda: context.get_remaining_time_in_millis() / 1000
+              # Keep the physical ID CloudFormation already has: a different one on
+              # Update would make CloudFormation send a Delete for the old one.
+              physical_id = event.get('PhysicalResourceId') or 'S3BucketCleanup-' + event['LogicalResourceId']
+              try:
+                  if request_type != 'Delete':
+                      logger.info("Request type is %s, nothing to do", request_type)
+                  elif os.environ.get('RETAIN_DATA_ON_DELETE', 'true') != 'false':
+                      logger.info("EnableDataRetentionOnDelete is not false; leaving the buckets in place")
+                  else:
+                      # Recordings first: it writes access logs to the logging bucket.
+                      bucket_names = [
+                          name for name in (
+                              os.environ.get('RECORDINGS_BUCKET_NAME', ''),
+                              os.environ.get('LOGGING_BUCKET_NAME', ''),
+                          ) if name
+                      ]
+                      logger.info("Deleting buckets: %s", bucket_names)
+                      for bucket_name in bucket_names:
+                          delete_bucket_with_retry(bucket_name, seconds_left=seconds_left)
+                  cfnresponse.send(event, context, cfnresponse.SUCCESS, {}, physicalResourceId=physical_id)
+              except Exception as error:
+                  logger.error("Bucket cleanup failed: %s", error, exc_info=True)
+                  cfnresponse.send(
+                      event, context, cfnresponse.FAILED, {}, physicalResourceId=physical_id, reason=str(error)[:1024]
+                  )
+
+  # CloudFormation deletes a resource only after every resource that depends on
+  # it, so each resource that uses the logging or recordings bucket (the nested
+  # stacks that receive their names, and RecordingsBucketNotification) lists
+  # this handler in DependsOn, directly or through another resource: the
+  # handler's Delete, which empties and deletes the buckets, then runs after
+  # they are gone. lma-ai-stack/test/test_stack_bucket_cleanup.py checks this.
   S3BucketCleanupHandler:
     Type: Custom::S3BucketCleanup
-    Condition: ShouldDeleteDataOnDelete
     DeletionPolicy: Delete
     Properties:
       ServiceToken: !GetAtt S3BucketCleanupFunction.Arn
@@ -2461,6 +2651,13 @@ Resources:
             Status: Enabled
             Prefix: "lma-video-keyframes/"
             ExpirationInDays: !Ref TranscriptionExpirationInDays
+          # Chat attachments (docs/virtual-participant.md). Their items carry
+          # the transcript's DynamoDB TTL, and the files are kept for the same
+          # number of days as the transcript.
+          - Id: ChatAttachmentRetention
+            Status: Enabled
+            Prefix: "lma-chat-attachments/"
+            ExpirationInDays: !Ref TranscriptionExpirationInDays
           # Consent evidence images (docs/meeting-consent.md), kept for as many
           # days as the key frames. The transcript's retention rather than the
           # meeting record's because a lifecycle rule takes whole days, which the
@@ -2473,6 +2670,16 @@ Resources:
             Status: Enabled
             Prefix: "lma-uploads-pending/"
             ExpirationInDays: 7
+          # Archives of a meeting's files prepared for download (Download >
+          # Everything, and the key frame and attachment archives): temporary
+          # copies, removed a day after they were written, with any multipart
+          # upload a build left unfinished.
+          - Id: MeetingArchiveCleanup
+            Status: Enabled
+            Prefix: "lma-meeting-archives/"
+            ExpirationInDays: 1
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
           # The bucket is versioned, so an expiry above or a deletion by LMA
           # turns the current version into a noncurrent one (or adds a delete
           # marker). Noncurrent versions of every object are removed one day
@@ -2499,6 +2706,17 @@ Resources:
               - "Content-Type"
             ExposedHeaders:
               - ETag
+            MaxAge: 3000
+          # The meeting page's Word and PDF summary downloads read the key
+          # frames they embed through the same presigned GET links the Summary
+          # tab shows them with; a script can read such a response only when
+          # the bucket answers the browser's CORS check. Every object still
+          # needs a presigned link to be read.
+          - Id: LmaKeyframeGetFromBrowser
+            AllowedMethods:
+              - GET
+            AllowedOrigins:
+              - "*"
             MaxAge: 3000
 
   RecordingsBucketPolicy:
@@ -2550,8 +2768,6 @@ Resources:
     Metadata:
       cdk_nag:
         rules_to_suppress:
-          - id: AwsSolutions-IAM4
-            reason: 'AWS-managed policies are used intentionally for standard Lambda execution; scope is narrow'
           - id: AwsSolutions-L1
             reason: 'python3.12 is an actively supported Lambda runtime per AWS; upgrade to 3.13 is an availability/testing consideration'
     Condition: ShouldCreateRecordingBucket
@@ -2563,13 +2779,22 @@ Resources:
             Principal:
               Service: lambda.amazonaws.com
             Action: sts:AssumeRole
-      ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
       PermissionsBoundary: !If
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
         - !Ref AWS::NoValue
       Policies:
+        # Writes to its own declared log group only. No logs:CreateLogGroup:
+        # see the custom resource section of lma-ai-stack/test/test_log_destinations.py.
+        - PolicyName: FunctionLogGroup
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt RecordingsBucketNotificationFunctionLogGroup.Arn
         - PolicyName: ManageBucketNotification
           PolicyDocument:
             Version: 2012-10-17
@@ -2691,6 +2916,7 @@ Resources:
     Condition: ShouldCreateRecordingBucket
     DependsOn:
       - RecordingsBucketPolicy
+      - S3BucketCleanupHandler
     Properties:
       ServiceToken: !GetAtt RecordingsBucketNotificationFunction.Arn
       Bucket: !Ref RecordingsBucket
@@ -2791,6 +3017,7 @@ Resources:
     DependsOn:
       - IsStacknameLengthOK
       - ValidateParameters
+      - S3BucketCleanupHandler
     Properties:
       # yamllint disable rule:line-length
       TemplateURL: https://s3.<REGION_TOKEN>.amazonaws.com/<ARTIFACT_BUCKET_TOKEN>/<ARTIFACT_PREFIX_TOKEN>/lma-cognito-stack/template.yaml
@@ -2819,12 +3046,15 @@ Resources:
     DependsOn:
       - IsStacknameLengthOK
       - ValidateParameters
+      - S3BucketCleanupHandler
     Properties:
       # yamllint disable rule:line-length
       TemplateURL: https://s3.<REGION_TOKEN>.amazonaws.com/<ARTIFACT_BUCKET_TOKEN>/<ARTIFACT_PREFIX_TOKEN>/lma-ai-stack/<VERSION_TOKEN>/template.yaml
       # yamllint enable rule:line-length
       Parameters:
         LMAStackName: !Ref AWS::StackName
+        MeetingEventBusName: !If [ShouldEnableMeetingEvents, !Ref MeetingEventBus, ""]
+        MeetingEventBusArn: !If [ShouldEnableMeetingEvents, !GetAtt MeetingEventBus.Arn, ""]
         AllowedSignUpEmailDomain: !Ref AllowedSignUpEmailDomain
         AudioRecordingExpirationInDays: !Ref AudioRecordingExpirationInDays
         S3BucketName: !If
@@ -2836,6 +3066,7 @@ Resources:
         IsSentimentAnalysisEnabled: "false"
         CloudFrontPriceClass: !Ref CloudFrontPriceClass
         CloudFrontAllowedGeos: !Ref CloudFrontAllowedGeos
+        AllowedEmbedOrigins: !Ref AllowedEmbedOrigins
         IsLambdaAgentAssistEnabled: "true"
         AgentAssistExistingLambdaFunctionArn: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:STRANDS-${AWS::StackName}-MeetingAssist"
         # Named rather than read from MEETINGASSISTSETUP's output, because that
@@ -2845,6 +3076,7 @@ Resources:
         TroubleshootingAgentFunctionArn: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:STRANDS-${AWS::StackName}-Troubleshooting"
         MeetingRecordExpirationInDays: !Ref MeetingRecordExpirationInDays
         TranscriptionExpirationInDays: !Ref TranscriptionExpirationInDays
+        MeetingDataPointInTimeRecoveryDays: !Ref MeetingDataPointInTimeRecoveryDays
         ConfigurationPreset: !Ref ConfigurationPreset
         CustomConfigPath: !Ref CustomConfigPath
         TranscriptLambdaHookFunctionArn: !Ref TranscriptLambdaHookFunctionArn
@@ -2872,6 +3104,15 @@ Resources:
           - ShouldDeployMicrovmAsr
           - !GetAtt ASRMICROVMSTACK.Outputs.AsrLauncherFunctionArn
           - ""
+        # Voice enrollment needs a bundle with a speaker-embedding model.
+        AsrModelBundleId: !If
+          - ShouldDeployMicrovmAsr
+          - !GetAtt ASRMICROVMSTACK.Outputs.AsrModelBundleId
+          - ""
+        AsrSpeakerModelId: !If
+          - ShouldDeployMicrovmAsr
+          - !GetAtt ASRMICROVMSTACK.Outputs.AsrSpeakerModelId
+          - ""
         AsrConfigTableArn: !If
           - ShouldDeployMicrovmAsr
           - !GetAtt ASRMICROVMSTACK.Outputs.AsrConfigTableArn
@@ -2885,6 +3126,7 @@ Resources:
         UserPoolId: !GetAtt COGNITOSTACK.Outputs.UserPoolId
         CognitoClientId: !GetAtt COGNITOSTACK.Outputs.CognitoClientId
         AppIdentityPoolId: !GetAtt COGNITOSTACK.Outputs.AppIdentityPoolId
+        UserSignInTableName: !GetAtt COGNITOSTACK.Outputs.UserSignInTableName
         UpdateLMASettingsFunctionArn: !GetAtt UpdateLMASettingsFunction.Arn
         CustomerManagedEncryptionKeyArn: !GetAtt CustomerManagedEncryptionKey.Arn
         LoggingBucketName: !Ref LoggingBucket
@@ -2943,6 +3185,7 @@ Resources:
     DependsOn:
       - IsStacknameLengthOK
       - ValidateParameters
+      - S3BucketCleanupHandler
     Properties:
       TemplateURL: https://s3.<REGION_TOKEN>.amazonaws.com/<ARTIFACT_BUCKET_TOKEN>/<ARTIFACT_PREFIX_TOKEN>/lma-bedrockkb-stack/template.yaml
       Parameters:
@@ -2963,6 +3206,7 @@ Resources:
       Parameters:
         LMAStackName: !Ref AWS::StackName
         AISTACK: !Ref AISTACK
+        QueryKnowledgeBaseResolverFunction: !GetAtt AISTACK.Outputs.QueryKnowledgeBaseResolverFunctionName
         COGNITOSTACK: !Ref COGNITOSTACK
         MeetingAssistService: !Ref MeetingAssistService
         BedrockKnowledgeBaseId: !If
@@ -2999,6 +3243,7 @@ Resources:
         AppSyncGraphQLUrl: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
         EventApiHttpUrl: !GetAtt AISTACK.Outputs.AppSyncEventApiHttpUrl
         MCPServersTableName: !GetAtt AISTACK.Outputs.MCPServersTableName
+        SkillsTableName: !GetAtt AISTACK.Outputs.SkillsTableName
         FetchTranscriptFunctionArn: !GetAtt AISTACK.Outputs.FetchTranscriptArn
         TranscriptSummaryFunctionArn: !GetAtt AISTACK.Outputs.TranscriptSummaryFunctionArn
         BedrockGuardrailId: !Ref BedrockGuardrailId
@@ -3047,6 +3292,7 @@ Resources:
     DependsOn:
       - IsStacknameLengthOK
       - ValidateParameters
+      - S3BucketCleanupHandler
     Properties:
       # yamllint disable rule:line-length
       TemplateURL: https://s3.<REGION_TOKEN>.amazonaws.com/<ARTIFACT_BUCKET_TOKEN>/<ARTIFACT_PREFIX_TOKEN>/lma-asr-microvm-stack/template.yaml
@@ -3071,6 +3317,8 @@ Resources:
 
   WEBSOCKETTRANSCRIBERSTACK:
     Type: AWS::CloudFormation::Stack
+    DependsOn:
+      - S3BucketCleanupHandler
     Properties:
       # yamllint disable rule:line-length
       TemplateURL: https://s3.<REGION_TOKEN>.amazonaws.com/<ARTIFACT_BUCKET_TOKEN>/<ARTIFACT_PREFIX_TOKEN>/lma-websocket-transcriber-stack/<VERSION_TOKEN>/template.yaml
@@ -3165,6 +3413,7 @@ Resources:
     DependsOn:
       - AISTACK
       - MEETINGASSISTSETUP
+      - S3BucketCleanupHandler
     Properties:
       # yamllint disable rule:line-length
       TemplateURL: https://s3.<REGION_TOKEN>.amazonaws.com/<ARTIFACT_BUCKET_TOKEN>/<ARTIFACT_PREFIX_TOKEN>/lma-virtual-participant-stack/template.yaml
@@ -3296,6 +3545,8 @@ Resources:
         CognitoClientId: !GetAtt COGNITOSTACK.Outputs.CognitoClientId
         CognitoLoginUrl: !GetAtt COGNITOSTACK.Outputs.CognitoLoginUrl
         CloudfrontEndpoint: !GetAtt AISTACK.Outputs.CloudfrontEndpoint
+        # For "Continue an existing meeting…" (reopenMeeting).
+        AppSyncGraphQLUrl: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
         WebAppCloudFrontDistribution: !GetAtt AISTACK.Outputs.CloudFrontDistributionId
         WebAppBucket: !GetAtt AISTACK.Outputs.WebAppBucket
         SourceCodeLocation: <BROWSER_EXTENSION_SRC_S3_LOCATION_TOKEN>
@@ -3315,6 +3566,8 @@ Resources:
         CognitoClientId: !GetAtt COGNITOSTACK.Outputs.CognitoClientId
         Region: !Ref AWS::Region
         CloudfrontEndpoint: !GetAtt AISTACK.Outputs.CloudfrontEndpoint
+        # For "Continue an existing meeting…" (reopenMeeting).
+        AppSyncGraphQLUrl: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
         WebAppCloudFrontDistribution: !GetAtt AISTACK.Outputs.CloudFrontDistributionId
         WebAppBucket: !GetAtt AISTACK.Outputs.WebAppBucket
         SourceCodeLocation: <DESKTOP_CAPTURE_APP_SRC_S3_LOCATION_TOKEN>
@@ -3390,15 +3643,20 @@ Resources:
     Properties:
       AlarmName: !Sub "${AWS::StackName}-transcript-deletion-dead-letter-queue-depth"
       AlarmDescription: >-
-        A transcript deletion did not complete after its retries, so a meeting's
-        transcript is still stored although the Retention settings say it should
-        have been deleted. Check the TranscriptDeletionFunction log group for
-        the error, then read a message from this queue: each one carries the
-        CallId. Once the cause is fixed, invoke the function with
-        {"CallId": "<id>", "Trigger": "scheduled"} for each meeting, which
-        deletes it, and purge the queue. Messages stay for 14 days. OK
-        notifications are enabled, since the queue returning to empty means a
-        person acted.
+        A transcript or recording deletion did not complete after its retries,
+        so a meeting's transcript or recordings may still be stored although
+        the Retention settings say they should have been deleted. Read a
+        message from this queue: each carries the CallId and the Trigger. A
+        message with "Kind": "recordings" or the Trigger recording-added is a
+        recording deletion; one with meeting-ended or summary-written may be
+        either kind, and the TranscriptDeletionFunction log line "the
+        transcript deletion of <id> failed" or "the recordings deletion of
+        <id> failed" says which. Once the cause is fixed, run only the kind
+        that failed: invoke the function with {"CallId": "<id>", "Trigger":
+        "scheduled"} for a transcript, adding "Kind": "recordings" for
+        recordings. A scheduled run deletes whatever the settings say now.
+        Then purge the queue. Messages stay for 14 days. OK notifications are
+        enabled, since the queue returning to empty means a person acted.
       Namespace: AWS/SQS
       MetricName: ApproximateNumberOfMessagesVisible
       Dimensions:
@@ -3863,6 +4121,34 @@ Resources:
   # avoids FILL, which makes an expression dense and so stops TreatMissingData
   # from ever being consulted.
   ##########################################################################
+  MeetingEventsPublishFailedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: ShouldAlarmOnMeetingEvents
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-meeting-events-publish-failures"
+      AlarmDescription: >-
+        Five or more meeting lifecycle events could not be put on the meeting
+        event bus in a 5-minute window. A publish that fails is logged and
+        dropped so that the meeting is unaffected, which means a rule on the bus
+        never sees those events and nothing else reports it. Read the log groups
+        of the Call Event Processor, the summary regenerator and the Virtual
+        Participant status publisher for 'could not publish a meeting event' or
+        'not accepted by the event bus' over the same period; each line names
+        the detail-type, the meeting or Virtual Participant, and the error code.
+        Consumers can reconcile what they missed by polling list_meetings. See
+        docs/meeting-events.md.
+      Namespace: !Ref AWS::StackName
+      MetricName: MeetingEventsPublishFailed
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertsTopic
+
   TranscriptSegmentWriteFailuresAlarm:
     Type: AWS::CloudWatch::Alarm
     Condition: ShouldCreateOperationalAlarms
@@ -3933,7 +4219,7 @@ Resources:
   # from each nested stack: every identifier the widgets need is already a
   # nested stack Output, so the variable map of the list form of Fn::Sub is
   # enough. The widgets above the "Application metrics" band read metrics AWS
-  # services publish; the five metric widgets in that band read metrics LMA
+  # services publish; the six metric widgets in that band read metrics LMA
   # publishes itself, in the namespace ${AWS::StackName} -- which needs no
   # variable in the map below, since Fn::Sub resolves the pseudo-parameter
   # directly. The log tables after the band are Logs Insights queries, not
@@ -4123,7 +4409,7 @@ Resources:
               {
                 "type": "text", "x": 0, "y": 38, "width": 24, "height": 2,
                 "properties": {
-                  "markdown": "## Application metrics\n\nThe five widgets in this band are published by LMA itself, in the namespace **${AWS::StackName}**, as Embedded Metric Format records in the emitting component's own log group. (The error tables below them are Logs Insights queries, not metrics.) A series that is empty here when meetings are running means the component is not publishing rather than that nothing happened — check that `METRIC_NAMESPACE` is set on it. The Virtual Participant publishes only its Nova Sonic quota refusals so far; MicroVM ASR and Meeting Assistant metrics are not published yet."
+                  "markdown": "## Application metrics\n\nThe six widgets in this band are published by LMA itself, in the namespace **${AWS::StackName}**, as Embedded Metric Format records in the emitting component's own log group. (The error tables below them are Logs Insights queries, not metrics.) A series that is empty here when meetings are running means the component is not publishing rather than that nothing happened — check that `METRIC_NAMESPACE` is set on it. The Virtual Participant publishes only its Nova Sonic quota refusals so far; MicroVM ASR and Meeting Assistant metrics are not published yet."
                 }
               },
               {
@@ -4136,7 +4422,9 @@ Resources:
                   "metrics": [
                     ["${AWS::StackName}", "MeetingsStarted", {"label": "Meetings started"}],
                     ["${AWS::StackName}", "MeetingsEnded", {"label": "Meetings ended"}],
-                    ["${AWS::StackName}", "StreamingSessionsStarted", {"label": "Live audio sessions opened"}]
+                    ["${AWS::StackName}", "StreamingSessionsStarted", {"label": "Live audio sessions opened"}],
+                    ["${AWS::StackName}", "StreamingStartsNotChecked", {"label": "Audio session starts refused, meeting record unreadable"}],
+                    ["${AWS::StackName}", "ScreenVideoStreamsWithheld", {"label": "Screen video discarded from earlier desktop builds, setting off"}]
                   ]
                 }
               },
@@ -4198,7 +4486,7 @@ Resources:
                 }
               },
               {
-                "type": "metric", "x": 0, "y": 52, "width": 24, "height": 6,
+                "type": "metric", "x": 0, "y": 52, "width": 12, "height": 6,
                 "properties": {
                   "title": "Nova Sonic streams refused for the account's concurrency quota (20 per region, shared by every voice assistant in the account) — each refusal degrades a voice assistant rather than failing it",
                   "region": "${AWS::Region}",
@@ -4207,6 +4495,28 @@ Resources:
                   "metrics": [
                     ["${AWS::StackName}", "NovaSonicStreamsThrottled", {"label": "Refused stream opens"}]
                   ]
+                }
+              },
+              {
+                "type": "metric", "x": 12, "y": 52, "width": 12, "height": 6,
+                "properties": {
+                  "title": "Meeting lifecycle events put on the meeting event bus — a failed one is dropped, so a rule on the bus never sees it",
+                  "region": "${AWS::Region}",
+                  "stat": "Sum",
+                  "period": 300,
+                  "metrics": [
+                    ["${AWS::StackName}", "MeetingEventsPublished", {"label": "Published"}],
+                    ["${AWS::StackName}", "MeetingEventsPublishFailed", {"label": "Failed", "yAxis": "right"}]
+                  ],
+                  "annotations": {
+                    "horizontal": [
+                      {
+                        "label": "${AWS::StackName}-meeting-events-publish-failures notifies at or above this",
+                        "value": 5,
+                        "yAxis": "right"
+                      }
+                    ]
+                  }
                 }
               },
               {
@@ -4274,6 +4584,19 @@ Outputs:
   ApplicationCloudfrontEndpoint:
     Description: LMA User Interface URL
     Value: !GetAtt AISTACK.Outputs.CloudfrontEndpoint
+
+  MeetingEventBusName:
+    Condition: ShouldEnableMeetingEvents
+    Description: >-
+      Name of the LMA meeting event bus. Add a rule to it to receive Meeting
+      Started, Meeting Ended, Summary Ready and Virtual Participant Status
+      Changed (docs/meeting-events.md).
+    Value: !Ref MeetingEventBus
+
+  MeetingEventBusArn:
+    Condition: ShouldEnableMeetingEvents
+    Description: ARN of the LMA meeting event bus, for rules and policies in other stacks.
+    Value: !GetAtt MeetingEventBus.Arn
 
   ChromeExtensionDownloadUrl:
     Description: LMA Chrome Browser extension download link
@@ -4461,15 +4784,15 @@ Outputs:
     Condition: ShouldEnableMCP
     Description: >-
       Cognito Client ID for external applications to authenticate with LMA's MCP Server.
-      Use with MCPServerClientSecret to obtain OAuth tokens.
+      Use with the app client's secret (see MCPServerClientSecretCommand) to obtain OAuth tokens.
     Value: !GetAtt AISTACK.Outputs.MCPServerClientId
 
-  MCPServerClientSecret:
+  MCPServerClientSecretCommand:
     Condition: ShouldEnableMCP
     Description: >-
-      Cognito Client Secret for external applications. STORE SECURELY!
-      Use with MCPServerClientId to obtain OAuth tokens for MCP Server access.
-    Value: !GetAtt AISTACK.Outputs.MCPServerClientSecret
+      AWS CLI command that prints the MCP Server app client's secret, read from
+      Amazon Cognito (needs cognito-idp:DescribeUserPoolClient). Store the secret securely.
+    Value: !GetAtt AISTACK.Outputs.MCPServerClientSecretCommand
 
   MCPServerUserPoolId:
     Condition: ShouldEnableMCP

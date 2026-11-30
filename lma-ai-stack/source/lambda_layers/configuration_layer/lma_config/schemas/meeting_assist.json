@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "lma:configuration/meeting_assist",
   "title": "Meeting assistant",
-  "description": "When a transcript wakes the meeting assistant, whether its answers use Amazon Bedrock prompt caching, how much its model reasons before answering, and what a request made in the meeting is answered from. The default is the shipped value, or the default profile's; a value set here is used instead until it is reset.",
+  "description": "When the meeting assistant wakes, how it answers, and which tools, MCP servers and skills it may use.",
   "sectionLabel": "Meeting Assistant",
   "appliesText": "A saved change applies within about five minutes, to transcript segments processed and answers started after that.",
   "order": 9,
@@ -15,7 +15,7 @@
       "order": 0,
       "type": "string",
       "title": "Wake phrase (regular expression)",
-      "description": "A Python regular expression searched for in each finished transcript segment; a segment it matches is sent to the meeting assistant. A pattern that is not a valid regular expression is logged and the shipped one is used.",
+      "description": "Python regular expression that, when found in a transcript segment, sends it to the meeting assistant.",
       "examples": ["(OK|Okay)[.,! ]*[Aa]ssistant"],
       "minLength": 1,
       "maxLength": 256
@@ -24,13 +24,13 @@
       "order": 1,
       "type": "boolean",
       "title": "Use Amazon Bedrock prompt caching",
-      "description": "Mark the assistant's instructions, tool definitions and, on Claude models, the conversation so far as cacheable, so the model calls of one answer, and answers given within a few minutes of each other, read the repeated part from the cache at a lower price instead of paying for it again. Applies only to the meeting assistant models that support prompt caching (Claude 4 and later, Nova Micro, Lite and Pro, and Nova 2 Lite); other models are unaffected. The answers themselves do not change."
+      "description": "Cache the repeated part of the assistant's prompts to lower model cost; answers are unchanged."
     },
     "assistantReasoningEffort": {
       "order": 2,
       "type": "string",
       "title": "Reasoning effort",
-      "description": "How much the meeting assistant model reasons before it answers. Low answers soonest and costs least; medium is the model's own default; high reasons longest, for questions that need several steps, and costs the most, since reasoning is billed as output. Applies only to the Claude 5 generation (Claude Haiku, Sonnet and Opus 5.5); other meeting assistant models are unaffected.",
+      "description": "How much the model reasons before answering; higher is slower and costs more. Claude 5 models only.",
       "enum": ["low", "medium", "high"],
       "enumLabels": {
         "low": "Low (fastest, lowest cost)",
@@ -38,16 +38,446 @@
         "high": "High (most thorough, highest cost)"
       }
     },
-    "inMeetingRequestTools": {
+    "webSearchEnabled": {
       "order": 3,
+      "type": "boolean",
+      "title": "Web search",
+      "description": "Offer web search (Tavily) to the assistant. Off turns it off for every request. Needs a Tavily API key."
+    },
+    "mcpServersEnabled": {
+      "order": 4,
+      "type": "boolean",
+      "title": "MCP servers",
+      "description": "Let the meeting assistant use installed MCP servers. Off turns them off for every request."
+    },
+    "inMeetingRequestTools": {
+      "order": 5,
       "type": "string",
-      "title": "In-meeting requests",
-      "description": "What the meeting assistant may use to answer a request made in the meeting by whoever is in it: a question typed in the meeting chat (\"LMA ask ...\" to the Virtual Participant), a request spoken to the voice assistant, and a request spoken with the wake phrase. Current meeting only answers from the current meeting alone: its transcript, the messages typed in its chat, its agenda and what was shown on its shared screen, with no other tool. Unrestricted also offers every tool the meeting page's assistant has, acting for the meeting's owner: web search, the document knowledge base, the owner's past meetings, MCP servers and the Virtual Participant browser controls. The meeting page's own assistant chat is always unrestricted.",
-      "enum": ["current_meeting_only", "unrestricted"],
+      "title": "Participant use",
+      "description": "What the assistant may use to answer meeting participants (anyone but the owner and shared users).",
+      "enum": ["current_meeting_only", "unrestricted", "selected"],
       "enumLabels": {
         "current_meeting_only": "Current meeting only (default)",
-        "unrestricted": "Unrestricted: every tool, acting for the meeting's owner"
+        "unrestricted": "Unrestricted: every tool, acting for the meeting's owner",
+        "selected": "Selected tools: the current meeting, plus the tools switched on below"
       }
+    },
+    "inMeetingWebSearch": {
+      "dependsOn": { "field": "inMeetingRequestTools", "value": "selected" },
+      "order": 6,
+      "type": "boolean",
+      "title": "Participant use: web search",
+      "description": "With Selected tools, offer web search to participants. Queries are sent to Tavily."
+    },
+    "inMeetingDocumentSearch": {
+      "dependsOn": { "field": "inMeetingRequestTools", "value": "selected" },
+      "order": 7,
+      "type": "boolean",
+      "title": "Participant use: document knowledge base",
+      "description": "With Selected tools, offer the document knowledge base to participants, who see what it returns."
+    },
+    "inMeetingMeetingHistory": {
+      "dependsOn": { "field": "inMeetingRequestTools", "value": "selected" },
+      "order": 8,
+      "type": "boolean",
+      "title": "Participant use: the owner's past meetings",
+      "description": "With Selected tools, let participants search the owner's past meetings, acting as the owner."
+    },
+    "inMeetingMcpServers": {
+      "dependsOn": { "field": "inMeetingRequestTools", "value": "selected" },
+      "order": 9,
+      "type": "boolean",
+      "title": "Participant use: MCP servers",
+      "description": "With Selected tools, offer installed MCP servers to participants, using each server's own credentials."
+    },
+    "inMeetingVpControls": {
+      "dependsOn": { "field": "inMeetingRequestTools", "value": "selected" },
+      "order": 10,
+      "type": "boolean",
+      "title": "Participant use: Virtual Participant controls",
+      "description": "With Selected tools, offer the Virtual Participant browser controls to participants in the meeting."
+    },
+    "inMeetingSkills": {
+      "dependsOn": { "field": "inMeetingRequestTools", "value": "selected" },
+      "order": 11,
+      "type": "boolean",
+      "title": "Participant use: skills",
+      "description": "With Selected tools, offer skills to participants, unless a skill's Tool selection row says otherwise."
+    },
+    "inMeetingContextAccess": {
+      "order": 12,
+      "type": "string",
+      "title": "Participant use: meeting context and checklist",
+      "description": "Whether requests made in the meeting may read its context and checklist; answers are seen by everyone.",
+      "enum": ["none", "allowed"],
+      "enumLabels": {
+        "none": "None: only the meeting page's assistant (default)",
+        "allowed": "Allowed: requests made in the meeting may read them"
+      }
+    },
+    "inMeetingRequesters": {
+      "order": 13,
+      "type": "string",
+      "title": "Participant use: who may ask",
+      "description": "Who in the meeting may ask the assistant; the meeting page's own chat is never affected.",
+      "enum": ["anyone", "owner_only", "off"],
+      "enumLabels": {
+        "anyone": "Anyone in the meeting (default)",
+        "owner_only": "Owner only: the wake phrase on the LMA user's own microphone",
+        "off": "Off: no requests made in the meeting"
+      }
+    },
+    "systemPrompt": {
+      "order": 14,
+      "type": "string",
+      "title": "Assistant instructions",
+      "description": "The editable part of the assistant's instructions; LMA always appends a fixed part.",
+      "format": "textarea",
+      "rows": 20,
+      "minLength": 1,
+      "maxLength": 20000
+    },
+    "omitSensitivePersonalInformation": {
+      "order": 18,
+      "type": "boolean",
+      "title": "Leave out sensitive personal information",
+      "description": "Tell the assistant to leave sensitive personal information out of answers. An instruction, not a filter."
+    },
+    "chatAttachmentReadsPerMeeting": {
+      "order": 20,
+      "type": "integer",
+      "title": "Chat attachment reads per meeting",
+      "description": "How many times the assistant may read the content of an image or file shared in the meeting chat in one meeting, across all answers and whoever asks (at most 4 in one answer). Each read is billed to the meeting as input tokens. 0 turns reading off; the attachments' titles and summaries are still listed.",
+      "minimum": 0,
+      "maximum": 200
+    },
+    "toolSelection": {
+      "order": 15,
+      "type": "object",
+      "title": "Tool selection",
+      "description": "Per MCP server and skill, whether the assistant may use it for the owner and for participants.",
+      "widget": "toolSelection",
+      "properties": {
+        "mcpServers": {
+          "order": 0,
+          "type": "object",
+          "title": "MCP servers",
+          "description": "Per installed MCP server: Owner use, Participant use, and Always on (reserved, not yet used).",
+          "keyLabel": "Server id",
+          "propertyNames": { "pattern": "^[^\\u0000-\\u001f\\u007f]{1,256}$" },
+          "maxProperties": 200,
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "enabled": { "order": 0, "type": "boolean", "title": "Owner use" },
+              "inMeetingRequests": { "order": 1, "type": "boolean", "title": "Participant use" },
+              "alwaysOn": { "order": 2, "type": "boolean", "title": "Always on (not yet used)" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "skills": {
+          "order": 1,
+          "type": "object",
+          "title": "Skills",
+          "description": "Per skill: Owner use, Participant use, and Always on (reserved, not yet used).",
+          "keyLabel": "Skill id",
+          "propertyNames": { "pattern": "^[^\\u0000-\\u001f\\u007f]{1,256}$" },
+          "maxProperties": 200,
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "enabled": { "order": 0, "type": "boolean", "title": "Owner use" },
+              "inMeetingRequests": { "order": 1, "type": "boolean", "title": "Participant use" },
+              "alwaysOn": { "order": 2, "type": "boolean", "title": "Always on (not yet used)" }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "guidance": {
+      "order": 16,
+      "type": "object",
+      "title": "Live guidance",
+      "description": "Checklist tracking and short suggestions shown to the owner during a meeting. Each run is a billed model call.",
+      "properties": {
+        "defaultEnabled": {
+          "order": 0,
+          "type": "boolean",
+          "title": "On for new meetings",
+          "description": "Whether new meetings start with live guidance on; each meeting can still turn it on or off."
+        },
+        "intervalSeconds": {
+          "order": 1,
+          "type": "integer",
+          "title": "Seconds between runs",
+          "description": "Minimum time between two runs on one meeting; longer means fewer model calls.",
+          "minimum": 60,
+          "maximum": 3600
+        },
+        "minNewSegments": {
+          "order": 2,
+          "type": "integer",
+          "title": "New transcript segments a run needs",
+          "description": "A run is skipped until at least this many new transcript segments have arrived.",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "maxItemsPer10Min": {
+          "order": 3,
+          "type": "integer",
+          "title": "Guidance items per 10 minutes",
+          "description": "Most guidance items per meeting in any 10 minutes; 0 shows none but still updates the checklist.",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "confidenceThreshold": {
+          "order": 4,
+          "type": "number",
+          "title": "Confidence threshold",
+          "description": "Items and checklist changes below this model confidence (0 to 1) are dropped; higher is quieter.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "modelId": {
+          "order": 5,
+          "type": "string",
+          "title": "Model",
+          "description": "The Amazon Bedrock model that reads the meeting.",
+          "enum": ["", "amazon.nova-micro-v1:0", "amazon.nova-lite-v1:0", "amazon.nova-pro-v1:0", "global.amazon.nova-2-lite-v1:0", "us.amazon.nova-2-lite-v1:0", "us.anthropic.claude-opus-4-1-20250805-v1:0", "us.anthropic.claude-sonnet-4-5-20250929-v1:0", "us.anthropic.claude-sonnet-4-6", "us.anthropic.claude-opus-4-6-v1", "us.anthropic.claude-haiku-5-5", "us.anthropic.claude-sonnet-5-5", "us.anthropic.claude-opus-5-5", "global.anthropic.claude-haiku-4-5-20251001-v1:0", "global.anthropic.claude-sonnet-4-5-20250929-v1:0", "global.anthropic.claude-sonnet-4-6", "global.anthropic.claude-opus-4-6-v1", "global.anthropic.claude-haiku-5-5", "global.anthropic.claude-sonnet-5-5", "global.anthropic.claude-opus-5-5"],
+          "enumLabels": { "": "The Meeting assistant model (Amazon Bedrock Models section)" }
+        },
+        "maxRunsPerMeeting": {
+          "order": 6,
+          "type": "integer",
+          "title": "Runs per meeting at most",
+          "description": "Most runs per meeting, capping its cost; 0 turns live guidance off for the deployment.",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "prompt": {
+          "order": 7,
+          "type": "string",
+          "title": "Instructions",
+          "description": "The editable part of each run's instructions; LMA always appends a fixed part.",
+          "format": "textarea",
+          "rows": 14,
+          "minLength": 1,
+          "maxLength": 10000
+        },
+        "factChecksEnabled": {
+          "order": 8,
+          "type": "boolean",
+          "title": "Fact checks",
+          "description": "Check factual claims made in the meeting against the sources below; publish only those they contradict or qualify. Billed."
+        },
+        "lookupsEnabled": {
+          "order": 9,
+          "type": "boolean",
+          "title": "Lookups",
+          "description": "Explain products, acronyms, tickets and terms the meeting seems not to know, from the sources below. Billed."
+        },
+        "factChecksShowSupported": {
+          "order": 10,
+          "type": "boolean",
+          "title": "Fact checks: also show claims the sources support",
+          "description": "Off, a claim the sources agree with is checked but not shown."
+        },
+        "researchDocuments": {
+          "order": 11,
+          "type": "boolean",
+          "title": "Fact checks and lookups: document knowledge base",
+          "description": "Search the deployment's document knowledge base, where there is one."
+        },
+        "researchViewersPastMeetings": {
+          "order": 12,
+          "type": "boolean",
+          "title": "Fact checks and lookups: past meetings",
+          "description": "Search past meetings that the meeting's owner and everyone it is shared with can all read. Results are visible to everyone the meeting is shared with."
+        },
+        "researchPastMeetings": {
+          "type": "boolean",
+          "order": 21,
+          "title": "Fact checks and lookups: the owner's past meetings (not used)",
+          "description": "Not used; see Fact checks and lookups: past meetings.",
+          "hidden": true
+        },
+        "researchWebSearch": {
+          "order": 13,
+          "type": "boolean",
+          "title": "Fact checks and lookups: web search",
+          "description": "Search the web (Tavily), where web search is configured and turned on."
+        },
+        "researchMcpTools": {
+          "order": 14,
+          "type": "array",
+          "title": "Fact checks and lookups: MCP tools",
+          "description": "Each MCP tool research may call, named as server/tool; server/* names none. A tool annotated as changing anything is never called. Empty: none.",
+          "itemLabel": "MCP tool",
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "pattern": "^[^/ ][^/]{0,127}/[^/ ]{1,128}$"
+          }
+        },
+        "researchConfidenceThreshold": {
+          "order": 15,
+          "type": "number",
+          "title": "Fact checks and lookups: confidence threshold",
+          "description": "Findings below this confidence (0 to 1) are not shown; higher is quieter.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "researchChecksPerMeeting": {
+          "order": 16,
+          "type": "integer",
+          "title": "Fact checks and lookups: claims and terms per meeting at most",
+          "description": "Most claims and terms researched in one meeting; 0 turns fact checks and lookups off.",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "researchRunsPerMeeting": {
+          "order": 17,
+          "type": "integer",
+          "title": "Fact checks and lookups: research runs per meeting at most",
+          "description": "Most research runs (each up to three claims or terms) per meeting; 0 turns them off.",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "researchRunsPerDay": {
+          "order": 18,
+          "type": "integer",
+          "title": "Fact checks and lookups: research runs per day at most",
+          "description": "Most research runs of all meetings in the deployment in one UTC day; later claims and terms that day are not researched. 0 turns them off.",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "researchToolCallsPerRun": {
+          "order": 19,
+          "type": "integer",
+          "title": "Fact checks and lookups: searches per run at most",
+          "description": "Most tool calls (searches) one research run makes.",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "researchSecondsPerRun": {
+          "order": 20,
+          "type": "integer",
+          "title": "Fact checks and lookups: seconds per run at most",
+          "description": "How long one research run may take; it reports what it found by then.",
+          "minimum": 20,
+          "maximum": 120
+        }
+      },
+      "additionalProperties": false
+    },
+    "whiteboards": {
+      "order": 17,
+      "type": "object",
+      "title": "Whiteboards",
+      "description": "Markdown or diagram panels the assistant can keep up to date during a meeting. Each run is a billed model call.",
+      "properties": {
+        "defaultEnabled": {
+          "order": 0,
+          "type": "boolean",
+          "title": "On for new meetings",
+          "description": "Whether new meetings start with assistant whiteboard updates on; each meeting can still change it."
+        },
+        "intervalSeconds": {
+          "order": 1,
+          "type": "integer",
+          "title": "Seconds between runs",
+          "description": "Minimum time between two runs on one meeting; longer means fewer model calls.",
+          "minimum": 60,
+          "maximum": 3600
+        },
+        "minNewSegments": {
+          "order": 2,
+          "type": "integer",
+          "title": "New transcript segments a run needs",
+          "description": "A run is skipped until at least this many new transcript segments have arrived.",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "maxRunsPerMeeting": {
+          "order": 3,
+          "type": "integer",
+          "title": "Runs per meeting at most",
+          "description": "Most assistant runs per meeting, capping its cost; 0 turns updates off (hand editing still works).",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "maxWhiteboardsPerMeeting": {
+          "order": 4,
+          "type": "integer",
+          "title": "Whiteboards per meeting",
+          "description": "The most whiteboards one meeting may have.",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "modelId": {
+          "order": 5,
+          "type": "string",
+          "title": "Model",
+          "description": "The Amazon Bedrock model that updates the whiteboards.",
+          "enum": [
+            "",
+            "amazon.nova-micro-v1:0",
+            "amazon.nova-lite-v1:0",
+            "amazon.nova-pro-v1:0",
+            "global.amazon.nova-2-lite-v1:0",
+            "us.amazon.nova-2-lite-v1:0",
+            "us.anthropic.claude-opus-4-1-20250805-v1:0",
+            "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+            "us.anthropic.claude-sonnet-4-6",
+            "us.anthropic.claude-opus-4-6-v1",
+            "us.anthropic.claude-haiku-5-5",
+            "us.anthropic.claude-sonnet-5-5",
+            "us.anthropic.claude-opus-5-5",
+            "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "global.anthropic.claude-sonnet-4-5-20250929-v1:0",
+            "global.anthropic.claude-sonnet-4-6",
+            "global.anthropic.claude-opus-4-6-v1",
+            "global.anthropic.claude-haiku-5-5",
+            "global.anthropic.claude-sonnet-5-5",
+            "global.anthropic.claude-opus-5-5"
+          ],
+          "enumLabels": {
+            "": "The Meeting assistant model (Amazon Bedrock Models section)"
+          }
+        },
+        "prompt": {
+          "order": 6,
+          "type": "string",
+          "title": "Instructions",
+          "description": "The editable part of each run's instructions; LMA always appends a fixed part.",
+          "format": "textarea",
+          "rows": 14,
+          "minLength": 1,
+          "maxLength": 10000
+        }
+      },
+      "additionalProperties": false
+    },
+    "playbooks": {
+      "order": 19,
+      "type": "object",
+      "title": "Meeting playbooks",
+      "description": "Playbooks are skills that set a meeting up: whiteboards, live guidance checks and chat quick actions. Chosen per meeting; written on the Skills page.",
+      "properties": {
+        "defaultPlaybook": {
+          "order": 0,
+          "type": "string",
+          "title": "Default playbook",
+          "description": "Applied to each new meeting that is not given one; a Virtual Participant can choose another or none. Empty: no playbook unless one is chosen.",
+          "widget": "playbookSelect",
+          "pattern": "^$|^[a-z0-9]+(-[a-z0-9]+)*$",
+          "maxLength": 80
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false

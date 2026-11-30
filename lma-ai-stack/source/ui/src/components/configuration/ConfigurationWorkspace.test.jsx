@@ -75,6 +75,7 @@ const TIERS = {
   virtual_participant: 'immediate',
   retention: 'standard',
   meeting_agenda: 'standard',
+  meeting_sharing: 'immediate',
 };
 const SECTIONS = readdirSync(SCHEMA_DIR)
   .filter((name) => name.endsWith('.json'))
@@ -153,6 +154,7 @@ const DEFAULTS = {
   // The shipped defaults, read from the file the seeder ships them in.
   meeting_consent: CONSENT_DEFAULTS,
   meeting_agenda: { autoDeriveAfterSeconds: 300 },
+  meeting_sharing: { shareWithListedParticipants: true },
   virtual_participant: {
     voiceAssistantProvider: 'none',
     voiceAssistantActivationMode: 'wake_phrase',
@@ -271,7 +273,7 @@ describe('the editor', () => {
     const transcribeOnly = section('Transcription Engine');
     expect(within(transcribeOnly).getByText('Virtual Participant voice separation')).toBeTruthy();
     expect(within(transcribeOnly).queryByText('Virtual Participants')).toBeNull();
-    expect(within(transcribeOnly).queryByText('Stream Audio, Chrome extension and Desktop Capture')).toBeNull();
+    expect(within(transcribeOnly).queryByText('Stream Audio/Video, Chrome extension and Desktop Capture')).toBeNull();
     expect(within(transcribeOnly).getByText('Every meeting is transcribed by Amazon Transcribe')).toBeTruthy();
     expect(within(transcribeOnly).queryByText('Amazon Transcribe is the default engine')).toBeNull();
     unmount();
@@ -280,10 +282,29 @@ describe('the editor', () => {
     openSection(await screen.findByText('Transcription Engine'));
     const withEngine = section('Transcription Engine');
     expect(within(withEngine).getByText('Virtual Participants')).toBeTruthy();
-    expect(within(withEngine).getByText('Stream Audio, Chrome extension and Desktop Capture')).toBeTruthy();
+    expect(within(withEngine).getByText('Stream Audio/Video, Chrome extension and Desktop Capture')).toBeTruthy();
     expect(within(withEngine).getByText('Virtual Participant voice separation')).toBeTruthy();
     expect(within(withEngine).getByText('Amazon Transcribe is the default engine')).toBeTruthy();
     expect(within(withEngine).queryByText('Every meeting is transcribed by Amazon Transcribe')).toBeNull();
+  });
+
+  it('opens with every section collapsed, and a ?section= link opens only that one', async () => {
+    const toggleOf = (heading) => section(heading).querySelector('[aria-expanded]');
+    graphqlMock.mockResolvedValue(answer());
+    const { unmount } = renderEditor();
+    await screen.findByText('Transcript Summary');
+    const sections = document.querySelectorAll('[id^="configuration-section-"]');
+    expect(sections.length).toBe(SECTIONS.length);
+    sections.forEach((element) =>
+      expect(element.querySelector('[aria-expanded]').getAttribute('aria-expanded')).toBe('false'),
+    );
+    SECTIONS.forEach(({ Schema }) => expect(Schema.defaultExpanded).not.toBe(true));
+    unmount();
+
+    renderEditor({ route: '/configuration/settings?section=summary_prompt_templates' });
+    await screen.findByText('Transcript Summary');
+    expect(toggleOf('Transcript Summary').getAttribute('aria-expanded')).toBe('true');
+    expect(toggleOf('Meeting Cost Prices').getAttribute('aria-expanded')).toBe('false');
   });
 
   it('keeps every editor action in the header that stays in view, below the top navigation', async () => {
@@ -375,7 +396,7 @@ describe('the editor', () => {
     renderEditor();
     openSection(await screen.findByText('Transcription Engine'));
     const engine = section('Transcription Engine');
-    fireEvent.click(within(engine).getByRole('switch'));
+    fireEvent.click(within(engine).getByRole('checkbox'));
     fireEvent.click(pageButton('Save changes'));
     const dialog = await screen.findByRole('dialog', { name: /Save the configuration/ });
     graphqlMock.mockResolvedValueOnce(saved()).mockResolvedValueOnce(answer({ version: 5 }));
@@ -471,7 +492,7 @@ describe('the editor', () => {
     renderEditor();
     openSection(await screen.findByText('Virtual Participant'));
     const vp = section('Virtual Participant');
-    const toggle = within(vp).getByRole('switch', { name: /Add the meeting chat to the transcript/ });
+    const toggle = within(vp).getByRole('checkbox', { name: /Add the meeting chat to the transcript/ });
     expect(toggle.checked).toBe(true);
     fireEvent.click(toggle);
     fireEvent.click(pageButton('Save changes'));
@@ -491,7 +512,7 @@ describe('the editor', () => {
     const transcribe = section('Amazon Transcribe');
     expect(within(transcribe).getAllByText('Custom vocabulary').length).toBeGreaterThan(0);
     expect(within(transcribe).queryByText('Entity types to redact')).toBeNull();
-    fireEvent.click(within(transcribe).getByRole('switch', { name: /Redact personal information/ }));
+    fireEvent.click(within(transcribe).getByRole('checkbox', { name: /Redact personal information/ }));
     expect(within(transcribe).getAllByText('Entity types to redact').length).toBeGreaterThan(0);
   });
 
@@ -590,7 +611,8 @@ describe('the editor', () => {
   it('turns a shipped summary section off, and back on, without touching the others', async () => {
     graphqlMock.mockResolvedValueOnce(answer());
     renderEditor();
-    const summary = section(await screen.findByText('Transcript Summary'));
+    openSection(await screen.findByText('Transcript Summary'));
+    const summary = section('Transcript Summary');
     const details = within(summary).getByText('DETAILS').closest('.lma-config-field');
     fireEvent.click(within(details).getByRole('button', { name: 'Turn off' }));
     expect(within(summary).getByText('Turned off')).toBeTruthy();
@@ -608,7 +630,8 @@ describe('the editor', () => {
   it('brings a turned-off summary section back with Turn on', async () => {
     graphqlMock.mockResolvedValueOnce(answer({ custom: { summary_prompt_templates: { '2#DETAILS': 'NONE' } } }));
     renderEditor();
-    const summary = section(await screen.findByText('Transcript Summary'));
+    openSection(await screen.findByText('Transcript Summary'));
+    const summary = section('Transcript Summary');
     fireEvent.click(within(summary).getByRole('button', { name: 'Turn on' }));
     expect(within(summary).queryByText('Turned off')).toBeNull();
   });

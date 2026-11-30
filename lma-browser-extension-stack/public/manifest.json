@@ -1,7 +1,8 @@
 {
   "name": "Amazon Live Meeting Assistant",
   "description": "Amazon Live Meeting Assistant, powered by Amazon Transcribe and Amazon Bedrock",
-  "version": "<VERSION_TOKEN>",
+  "version": "<CHROME_VERSION_TOKEN>",
+  "version_name": "<VERSION_TOKEN>",
   "manifest_version": 3,
   "action": {
     "default_title": "Click to open Amazon Live Meeting Assistant",
@@ -99,6 +100,7 @@
         "<all_urls>"
       ],
       "js": [
+        "content_scripts/recorder/meeting-tab.js",
         "content_scripts/recorder/inject-recorder.js"
       ]
     }
@@ -108,6 +110,7 @@
       "resources": [
         "content_scripts/recorder/recorder.html",
         "content_scripts/recorder/recorder.js",
+        "content_scripts/recorder/meeting-tab.js",
         "content_scripts/recorder/audio-worklet.js",
         "content_scripts/providers/chime-injection.js",
         "content_scripts/providers/zoom-injection.js",

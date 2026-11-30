@@ -151,6 +151,27 @@ SUMMARY_PROMPT_TEMPLATES = register(
     )
 )
 
+#: Named summary profiles: each a set of summary sections in the form of the
+#: section above ("N#Title" prompts), with a label, a description and whether
+#: the summariser also lists the meeting's action items as structured data. A
+#: meeting names one in its SummaryProfile; a meeting that names none, or
+#: ``default``, is summarised from the section above, which is the profile
+#: ``default`` and is not listed here. See lma_summary_profiles in this layer.
+#:
+#: Standard tier, for the reason the section above is: the summariser reads it
+#: unattended, and Regenerate drops the cached copy before reading.
+SUMMARY_PROFILES = register(
+    SectionSpec(
+        name="summary_profiles",
+        cache_tier=CacheTier.STANDARD,
+        description=(
+            "Named summary profiles a meeting can be summarised with, each a set of "
+            "'N#Title' summary sections with a label, a description and whether "
+            "structured action items are listed."
+        ),
+    )
+)
+
 #: The voice assistant's settings: the Nova Sonic system prompt and how it
 #: combines with the shipped one, the model and voice, turn-taking sensitivity,
 #: the meeting mode, and the translator languages and trigger phrases. Read by
@@ -331,8 +352,9 @@ MEETING_ASSIST = register(
         name="meeting_assist",
         cache_tier=CacheTier.STANDARD,
         description=(
-            "The phrase that wakes the meeting assistant in a transcript, and whether its "
-            "answers use Amazon Bedrock prompt caching."
+            "The phrase that wakes the meeting assistant in a transcript, whether its "
+            "answers use Amazon Bedrock prompt caching, its instructions, and which "
+            "tools it may use."
         ),
     )
 )
@@ -362,6 +384,22 @@ MEETING_AGENDA = register(
         name="meeting_agenda",
         cache_tier=CacheTier.STANDARD,
         description="When a meeting with no agenda is read for one somebody stated.",
+    )
+)
+
+#: Whether a meeting is shared with the people on its participant list, as
+#: soon as the meeting record exists and whenever the list changes. Read by
+#: the meeting controls function when the meetings table's stream shows a
+#: meeting record whose list and LMA's shares of it disagree. See
+#: docs/user-based-access-control.md#meeting-sharing.
+#:
+#: Immediate tier, because it is privacy-bearing: an administrator who turns it
+#: off is promised that no meeting is shared this way after the save.
+MEETING_SHARING = register(
+    SectionSpec(
+        name="meeting_sharing",
+        cache_tier=CacheTier.IMMEDIATE,
+        description="Whether a meeting is shared with the people on its participant list.",
     )
 )
 

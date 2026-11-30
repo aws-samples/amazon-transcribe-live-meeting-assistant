@@ -1,4 +1,17 @@
 import { Page, ConsoleMessage, ElementHandle } from 'playwright-core';
+import { noteMeetingJoined } from './meeting-phase.js';
+import { LEAVE_PLANS, leaveByClicking } from './meeting-leave.js';
+import { ALONE_HOLD_MS, AloneDebounce } from './alone-debounce.js';
+import { FirstAttendeeWait } from './first-attendee-wait.js';
+import {
+    decideZoomCounterAction,
+    ZOOM_COUNTER_POLL_MS,
+    ZOOM_END_DIALOG_PHRASES,
+    zoomEndDialogReason,
+    type ZoomCounterReading,
+    type ZoomCounterState,
+} from './end-signals.js';
+import { participantsActiveWithin } from './meeting-liveness.js';
 import { details, matchesEndCommand, matchesChatCommand, exitMessagesFor, ExitInfo, MeetingInitOptions } from './details.js';
 import { recordTranscriptionPause } from './transcription-pause.js';
 import { transcriptionService } from './scribe.js';
@@ -8,16 +21,20 @@ import { chatHelpMessages } from './chat-help.js';
 import { attachMeetingConsent, meetingConsent } from './consent-runtime.js';
 import { toolbarPanels } from './consent-evidence.js';
 import { parseChatQuestion, startChatAnswer } from './chat-ask.js';
-import { noteSentChat } from './meeting-chat.js';
+import { LATE_ATTACHMENT_WINDOW_MS, noteSentChat } from './meeting-chat.js';
 import { meetingChat } from './meeting-chat-runtime.js';
 import { chatAddressing } from './chat-addressing.js';
 import {
     readZoomChatInPage,
     ZOOM_CHAT_SELECTORS,
     ZoomChatPanelKeeper,
+    zoomChatAttachments,
     zoomChatPanelStateInPage,
     type ZoomChatPanelState,
+    type ZoomChatRaw,
 } from './zoom-chat-page.js';
+import { captureChatAttachmentsSetting, type IncomingChatAttachment } from './chat-attachments.js';
+import { downloadFetcher, pageBlobFetcher } from './chat-attachments-page.js';
 import { dismissZoomOverlaysInPage, ZOOM_OVERLAY_SPEC, zoomOverlayCheckDelayMs } from './zoom-overlays.js';
 import { simliAvatar } from './simli-avatar.js';
 import {
@@ -122,8 +139,10 @@ export interface ZoomChatLabel {
 }
 
 export function parseZoomChatLabel(label: string): ZoomChatLabel {
+    // The sender may hold one comma, as a directory-style "Strahan, Bob"
+    // does, so the prefix is not looked for inside the message text.
     const match = label.match(
-        /^([^,:]+?)\s+to\s+([^,:]+?)(?:\s*:\s*|,\s*(\d{1,2}:\d{2}(?:\s*[AP]M)?)\s*,\s*)/i,
+        /^([^,:]+(?:,[^,:]+)?)\s+to\s+([^,:]+?)(?:\s*:\s*|,\s*(\d{1,2}:\d{2}(?:\s*[AP]M)?)\s*,\s*)/i,
     );
     return {
         sender: match?.[1]?.trim() || null,
@@ -203,7 +222,14 @@ export default class Zoom {
     // before the join completes (so verification / consent dialogs that
     // block the prejoin/waiting-room are caught and escalated to MANUAL).
     private startUnknownDialogWatchdog(page: Page): void {
-        startDialogWatchdog(page, { platform: 'ZOOM' });
+        startDialogWatchdog(page, {
+            platform: 'ZOOM',
+            // A removal or end notice the watchdog read is this meeting's end.
+            onMeetingOver: (reason) => {
+                details.start = false;
+                this.requestEnd({ reason, trigger: 'dialog-watchdog' });
+            },
+        });
     }
 
     /**
@@ -697,6 +723,14 @@ export default class Zoom {
             await new Promise((r) => setTimeout(r, 50));
         }
         return true;
+    }
+
+    /**
+     * Leave the meeting with the platform's own Leave control, so the meeting
+     * stops listing the VP before the browser closes (meeting-leave.ts).
+     */
+    public async leaveMeeting(page: Page): Promise<boolean> {
+        return leaveByClicking(page, LEAVE_PLANS.ZOOM);
     }
 
     public async initialize(page: Page, opts: MeetingInitOptions = {}): Promise<ExitInfo> {
@@ -1444,6 +1478,8 @@ export default class Zoom {
             log.info('LMA Virtual Participant was not admitted into the meeting.');
             return { reason: 'never-joined', trigger: 'pre-join:not-admitted' };
         }
+        // Admitted: from here the dialog watchdog treats unclassified dialogs as in-meeting (meeting-phase.ts).
+        noteMeetingJoined();
 
         // Dismiss any Zoom popups (recording consent, language interpretation, etc.)
         // Wrapped in safeEvaluate: this install observed hanging post-join
@@ -1607,13 +1643,21 @@ export default class Zoom {
         this.startCameraWatchdog(page);
 
         // Set up attendee change monitoring
+        // Leaves only once the count has stayed at one or fewer for
+        // ALONE_HOLD_MS, not on the first such reading (alone-debounce.ts),
+        // and, until somebody else has been counted, not before the
+        // first-attendee wait is over (first-attendee-wait.ts).
+        const firstAttendee = new FirstAttendeeWait();
+        const aloneDebounce = new AloneDebounce(() => {
+            log.info(`LMA Virtual Participant got lonely and left (one attendee or fewer for ${ALONE_HOLD_MS / 1000} s).`);
+            details.start = false;
+            this.requestEnd({ reason: 'alone-in-meeting', trigger: 'attendees-left' });
+        }, ALONE_HOLD_MS, firstAttendee);
+        page.once('close', () => aloneDebounce.cancel());
         await page.exposeFunction('attendeeChange', async (number: number) => {
             meetingConsent.noteAttendeeCount(number);
-            if (number <= 1) {
-                log.info('LMA Virtual Participant got lonely and left.');
-                details.start = false;
-                this.requestEnd({ reason: 'alone-in-meeting', trigger: 'attendees-left' });
-            }
+            if (number <= 1 && !aloneDebounce.pending) log.info(`[attendees] count ${number}: leaving in ${Math.round(Math.max(ALONE_HOLD_MS, firstAttendee.remainingMs()) / 1000)} s unless somebody is still here`);
+            aloneDebounce.note(number);
         });
 
         // Resolve attendee-counter selector node-side first so we can fall back to AI if Zoom changes the class.
@@ -1663,32 +1707,33 @@ export default class Zoom {
         // when the count *number* changes. If Zoom kicks the VP out (host
         // removes, "your account signed in elsewhere", network drop showing
         // an error screen), the counter element disappears entirely and no
-        // mutation event fires. Poll the panel every 30s as a backup —
-        // this is also a more reliable "lonely VP" signal than the original
-        // observer-based one, which sometimes misses the transition.
-        // Decision rules:
-        //   - counter element absent for >=2 consecutive polls (~60s) →
-        //     VP no longer in the meeting → end.
-        //   - counter present but count <= 1 for >=2 consecutive polls →
-        //     VP is alone → end (matches existing behaviour).
-        //   - counter present and count > 1 → reset both counters.
-        // 60s grace absorbs transient React re-renders that briefly remove
-        // the counter while the participants panel updates. Audio silence is
-        // explicitly NOT a signal (long silent doc reviews are real).
+        // mutation event fires. Poll the panel every ZOOM_COUNTER_POLL_MS as a
+        // backup; this is also a more reliable "lonely VP" signal than the
+        // observer-based one, which sometimes misses the transition. The rules
+        // are decideZoomCounterAction (end-signals.ts):
+        //   - counter present, count <= 1 for ZOOM_COUNTER_POLLS_BEFORE_ALONE
+        //     polls: the VP is alone, end.
+        //   - counter gone (or the page unreadable) while a participant has
+        //     been active within the liveness window (meeting-liveness.ts):
+        //     the meeting is live and the toolbar is hidden or re-rendering,
+        //     so the reading is not counted (#1148).
+        //   - counter gone for ZOOM_COUNTER_POLLS_BEFORE_REMOVED polls with no
+        //     participant activity: the VP is no longer in the meeting, end.
+        // Zoom's own end and removal dialogs (below) are the prompt signal for
+        // a removal; this is the backstop for one that shows no dialog.
         if (attendeeCounterSelector) {
             const counterSelector = attendeeCounterSelector;
-            let consecutiveMissingCounter = 0;
-            let consecutiveLonely = 0;
-            const POLL_MS = 30_000;
-            const POLLS_BEFORE_END = 2;
+            const counterState: ZoomCounterState = { consecutiveMissing: 0, consecutiveLonely: 0 };
+            let vetoReported = false;
+            let firstAttendeeWaitReported = false;
             const watchdogTimer = setInterval(async () => {
                 if (page.isClosed()) {
                     clearInterval(watchdogTimer);
                     return;
                 }
-                let result: { state: string; count?: number };
+                let result: ZoomCounterReading;
                 try {
-                    result = await page.evaluate((sel: string) => {
+                    result = await page.evaluate((sel: string): ZoomCounterReading => {
                         const counter = document.querySelector(sel);
                         if (!counter) return { state: 'COUNTER_GONE' };
                         const n = parseInt(counter.textContent || '0', 10);
@@ -1698,44 +1743,51 @@ export default class Zoom {
                     // page.evaluate threw — page closed, navigated away, or CDP error.
                     result = { state: 'PAGE_DEAD' };
                 }
-                if (result.state === 'COUNTER_GONE' || result.state === 'PAGE_DEAD') {
-                    consecutiveMissingCounter += 1;
-                    consecutiveLonely = 0;
-                    if (consecutiveMissingCounter >= POLLS_BEFORE_END) {
-                        log.info(
-                            `[participants-watchdog] counter absent for ${consecutiveMissingCounter} polls (state=${result.state}) — VP appears to have been removed from the meeting`,
-                        );
-                        clearInterval(watchdogTimer);
-                        details.start = false;
-                        this.requestEnd({
-                            reason: 'removed-from-meeting',
-                            // The state goes after a colon so that
-                            // normalizeExitTrigger slugs it, as it does every
-                            // other detail a trigger carries.
-                            trigger: `participants-ui:${result.state.toLowerCase()}`,
-                        });
-                    }
-                } else if ((result.count ?? 0) <= 1) {
-                    meetingConsent.noteAttendeeCount(result.count ?? 0);
-                    consecutiveLonely += 1;
-                    consecutiveMissingCounter = 0;
-                    if (consecutiveLonely >= POLLS_BEFORE_END) {
-                        log.info(
-                            `[participants-watchdog] only ${result.count} attendee(s) for ${consecutiveLonely} polls — leaving meeting`,
-                        );
-                        clearInterval(watchdogTimer);
-                        details.start = false;
-                        this.requestEnd({
-                            reason: 'alone-in-meeting',
-                            trigger: 'participants-watchdog',
-                        });
-                    }
-                } else {
-                    meetingConsent.noteAttendeeCount(result.count ?? 0);
-                    consecutiveMissingCounter = 0;
-                    consecutiveLonely = 0;
+                if (result.state === 'OK') {
+                    meetingConsent.noteAttendeeCount(result.count);
+                    firstAttendee.note(result.count);
+                    vetoReported = false;
                 }
-            }, POLL_MS);
+                const action = decideZoomCounterAction(result, counterState, participantsActiveWithin());
+                if (action === 'end-alone' && !firstAttendee.mayLeaveAlone()) {
+                    if (!firstAttendeeWaitReported) {
+                        firstAttendeeWaitReported = true;
+                        log.info(
+                            `[participants-watchdog] only ${result.state === 'OK' ? result.count : '?'} attendee(s) and nobody else has joined yet — waiting up to ${Math.round(firstAttendee.remainingMs() / 1000)} s more for the first attendee`,
+                        );
+                    }
+                    return;
+                }
+                if (action === 'vetoed' && !vetoReported) {
+                    vetoReported = true;
+                    log.info(
+                        `[participants-watchdog] counter absent (state=${result.state}) but participants were active recently; the meeting is live, not leaving`,
+                    );
+                } else if (action === 'end-removed') {
+                    log.info(
+                        `[participants-watchdog] counter absent for ${counterState.consecutiveMissing} polls (state=${result.state}) with no participant activity — VP appears to have been removed from the meeting`,
+                    );
+                    clearInterval(watchdogTimer);
+                    details.start = false;
+                    this.requestEnd({
+                        reason: 'removed-from-meeting',
+                        // The state goes after a colon so that
+                        // normalizeExitTrigger slugs it, as it does every
+                        // other detail a trigger carries.
+                        trigger: `participants-ui:${result.state.toLowerCase()}`,
+                    });
+                } else if (action === 'end-alone' && result.state === 'OK') {
+                    log.info(
+                        `[participants-watchdog] only ${result.count} attendee(s) for ${counterState.consecutiveLonely} polls — leaving meeting`,
+                    );
+                    clearInterval(watchdogTimer);
+                    details.start = false;
+                    this.requestEnd({
+                        reason: 'alone-in-meeting',
+                        trigger: 'participants-watchdog',
+                    });
+                }
+            }, ZOOM_COUNTER_POLL_MS);
         }
 
         // Set up speaker change monitoring
@@ -1931,14 +1983,42 @@ export default class Zoom {
         }
 
         // Set up message monitoring with LMA features
-        const onChatRow = async (message: string, messageId?: string | null, links?: string[]): Promise<void> => {
+        // A row's images and file cards, for the chat capture, while "Capture
+        // chat attachments" is on (chat-attachments.ts). An image is fetched
+        // in the page; a file card is clicked, and the download Zoom starts is
+        // read back (measured with the VP signed in to Zoom). Nothing is
+        // fetched until the message has been added to the transcript.
+        const attachmentsOf = (row: ZoomChatRaw): IncomingChatAttachment[] | undefined => {
+            if (!row.attachments?.length || !captureChatAttachmentsSetting()) return undefined;
+            return zoomChatAttachments(row, {
+                blob: (src) => pageBlobFetcher(page, src),
+                fileCard: (messageId, index) =>
+                    downloadFetcher(async () => {
+                        const card = page.locator(`[data-id="${messageId}"] ${ZOOM_CHAT_SELECTORS.fileCard}`).nth(index);
+                        const [download] = await Promise.all([
+                            page.waitForEvent('download', { timeout: 20_000 }),
+                            card.click({ timeout: 5_000 }),
+                        ]);
+                        return download;
+                    }),
+            });
+        };
+
+        const onChatRow = async (
+            message: string,
+            messageId?: string | null,
+            links?: string[],
+            attachments?: IncomingChatAttachment[],
+        ): Promise<void> => {
             // `message` is the row's aria-label, sender and recipient included.
             // Every command below is matched against the body alone.
             const { sender, recipient, body: rawBody, time } = parseZoomChatLabel(message);
+            const audience = zoomChatAudience(recipient);
             // Which LMA VP the message is for, when there are several
             // (chat-addressing.ts). One for another VP, or the bare "LMA" with
-            // several here, is meeting chat only.
-            const route = chatAddressing.route(rawBody, sender);
+            // several here, is meeting chat only. A private message, or one
+            // whose recipient the label does not show, is not acted on at all.
+            const route = chatAddressing.route(rawBody, sender, audience);
             if (!route.act) {
                 meetingChat.offer({
                     platform: 'zoom',
@@ -1947,8 +2027,9 @@ export default class Zoom {
                     sender,
                     id: messageId,
                     platformTime: time,
-                    audience: zoomChatAudience(recipient),
+                    audience,
                     links,
+                    attachments,
                 });
                 return;
             }
@@ -2016,8 +2097,9 @@ export default class Zoom {
                     sender,
                     id: messageId,
                     platformTime: time,
-                    audience: zoomChatAudience(recipient),
+                    audience,
                     links,
+                    attachments,
                 });
             }
         };
@@ -2033,6 +2115,11 @@ export default class Zoom {
             lists: [...ZOOM_CHAT_SELECTORS.lists] as string[],
             rows: [...ZOOM_CHAT_SELECTORS.rows],
             container: ZOOM_CHAT_SELECTORS.container,
+            imagePreview: ZOOM_CHAT_SELECTORS.imagePreview,
+            fileCard: ZOOM_CHAT_SELECTORS.fileCard,
+            fileName: ZOOM_CHAT_SELECTORS.fileName,
+            fileSize: ZOOM_CHAT_SELECTORS.fileSize,
+            watchMs: LATE_ATTACHMENT_WINDOW_MS,
             settleMs: ZOOM_CHAT_BASELINE_SETTLE_MS,
         };
         const listOnPage = async (): Promise<boolean> =>
@@ -2108,7 +2195,23 @@ export default class Zoom {
                 // slow reply (help, the exit messages) delays the next row and
                 // the panel keeper, and keeps the replies in order.
                 for (const row of reading.rows) {
-                    await onChatRow(row.label, row.id, row.links);
+                    await onChatRow(row.label, row.id, row.links, attachmentsOf(row));
+                }
+                // Attachments that appeared on a row after it was read (a pasted
+                // image still uploading then), added to the line it became.
+                for (const row of reading.late ?? []) {
+                    const attachments = attachmentsOf(row);
+                    if (!attachments?.length) continue;
+                    const { sender, recipient, body, time } = parseZoomChatLabel(row.label);
+                    meetingChat.offerLateAttachments({
+                        platform: 'zoom',
+                        text: body,
+                        sender,
+                        id: row.id,
+                        platformTime: time,
+                        audience: zoomChatAudience(recipient),
+                        attachments,
+                    });
                 }
             } catch {
                 /* the page is navigating or closing; read again next tick */
@@ -2162,39 +2265,32 @@ export default class Zoom {
         try {
             // Detect Zoom's own meeting-end UI: host ended the meeting, or the
             // VP was kicked. The dialog text differs between the two.
+            // Only a dialog that holds Zoom's primary button and says the
+            // meeting ended or the VP was removed counts; a primary button
+            // anywhere else on the page is not an end (#1148).
             const zoomDialogPromise: Promise<ExitInfo> = page
                 .waitForFunction(
-                    () => {
+                    (phrases: readonly string[]) => {
                         const buttons = document.querySelectorAll('button.zm-btn.zm-btn-legacy.zm-btn--primary.zm-btn__outline--blue');
                         for (const btn of buttons) {
                             const modal = btn.closest('.zm-modal, .zm-modal-legacy, .ReactModal__Content');
-                            if (modal) {
-                                const text = modal.textContent?.toLowerCase() || '';
-                                if (text.includes('meeting has been ended') ||
-                                    text.includes('meeting has ended') ||
-                                    text.includes('meeting is end') ||
-                                    text.includes('removed from the meeting') ||
-                                    text.includes('have been removed')) {
-                                    // Hand the matched dialog text back so we
-                                    // can distinguish "host ended" from "you
-                                    // were removed" without re-querying the DOM.
-                                    return text;
-                                }
-                                continue;
-                            }
-                            return 'meeting ended';
+                            if (!modal) continue;
+                            const text = modal.textContent?.toLowerCase() || '';
+                            // Hand the matched dialog text back so we can
+                            // distinguish "host ended" from "you were removed"
+                            // without re-querying the DOM.
+                            if (phrases.some((p) => text.includes(p))) return text;
                         }
                         return false;
                     },
                     // Playwright: 2nd positional is the page-function arg, options are 3rd.
-                    undefined,
+                    ZOOM_END_DIALOG_PHRASES,
                     { timeout: details.meetingTimeout, polling: 1000 }
                 )
                 .then(async (handle) => {
                     const dialogText = (await handle.jsonValue()) as string;
-                    const removed = dialogText.includes('removed');
                     return {
-                        reason: removed ? 'removed-from-meeting' : 'host-ended',
+                        reason: zoomEndDialogReason(dialogText) ?? 'host-ended',
                         trigger: 'ZOOM_END_DIALOG',
                     } as ExitInfo;
                 })

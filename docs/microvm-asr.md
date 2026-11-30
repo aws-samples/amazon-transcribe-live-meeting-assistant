@@ -10,7 +10,7 @@ title: "On-demand ASR & Speaker Diarization (MicroVM)"
 > **An alternative transcription engine, deployed by default and selected per
 > meeting source.** `EnableMicrovmAsr` defaults to `true`, which deploys the engine,
 > but Amazon Transcribe is the default transcription engine for every meeting source.
-> Where the engine is deployed, an admin moves Stream Audio, Chrome extension and
+> Where the engine is deployed, an admin moves Stream Audio/Video, Chrome extension and
 > Desktop Capture meetings, Virtual Participants, or both onto it in the
 > Transcription Engine section of the Configuration page. Amazon Transcribe is also
 > the fallback: it is used for every meeting where the engine is not deployed
@@ -23,7 +23,9 @@ title: "On-demand ASR & Speaker Diarization (MicroVM)"
 >
 > **When to move a source onto it.** Two features need it:
 > [voice enrollment](voice-enrollment.md), whose speaker embeddings only this engine
-> computes, so enrolled voices are matched only in meetings it transcribes; and
+> computes, so enrolled voices are matched only in meetings it transcribes (it needs
+> a bundle with a speaker model, which the default `-sortformer` bundle is not; see
+> [which bundles support it](voice-enrollment.md#which-model-bundles-support-enrollment)); and
 > separating the several voices on one microphone or one attendee tile, which it does
 > better than Amazon Transcribe in the measurement in
 > [Virtual Participant](virtual-participant.md). Its transcripts are not better:
@@ -61,7 +63,7 @@ title: "On-demand ASR & Speaker Diarization (MicroVM)"
 
 ## Why this exists
 
-By default a [Stream Audio](stream-audio.md), [Chrome extension](browser-extension.md) or
+By default a [Stream Audio/Video](stream-audio.md), [Chrome extension](browser-extension.md) or
 [Desktop Capture App](desktop-capture-app.md) meeting labels the transcript by **audio
 channel**: everything from your microphone
 is one speaker, everything from the shared tab is another. That is correct when one
@@ -108,14 +110,14 @@ these Transcribe features are not available on it:
 
 **These options keep a meeting on Amazon Transcribe.** When the effective
 **Amazon Transcribe** section of the Configuration page turns on content redaction
-(the Regulated presets do), names a custom vocabulary or a custom language model,
+(the Regulated and Minimised content presets do), names a custom vocabulary or a custom language model,
 sets the language to identify-language or identify-multiple-languages, or sets a
 language the deployed model bundle does not support (see
 [Languages](#languages) below; with the default bundle, for example, `ja-JP` or
 `el-GR`), a meeting that would otherwise use this engine is transcribed by Amazon
 Transcribe instead, so the option is applied rather than silently dropped. Redaction
 counts when its switch is on, whatever the language. The rule is applied each time a meeting starts, by the
-WebSocket transcriber for Stream Audio, Chrome extension and Desktop Capture meetings
+WebSocket transcriber for Stream Audio/Video, Chrome extension and Desktop Capture meetings
 and by the Virtual Participant for its own, and each logs the reason at info level
 (`[ASR] ... Amazon Transcribe options use content redaction, ...`). It also wins over
 an explicit request for this engine (`--asr-engine microvm` from a Desktop Capture
@@ -165,6 +167,7 @@ bundle it was built from, and is decided as follows.
 | `parakeet-tdt-v3-titanet-small` and `parakeet-tdt-v3-sortformer` | The 25 of Parakeet TDT 0.6B v3's model card: the 20 above and Greek, Latvian, Lithuanian, Maltese and Slovenian |
 | `nemotron35-titanet-small` | The 28 base languages of the 32 locales Nemotron 3.5's model card lists as transcription-ready or broad-coverage, including Arabic, Chinese, Hindi, Japanese, Korean, Turkish and Vietnamese |
 | `parakeet-tdt-v3-live-titanet-small` and `parakeet-tdt-v3-live-sortformer` | English only, because their live preview model (FastConformer) is English only |
+| `parakeet-tdt-v3-live-kroko-sortformer` | English only, because its live preview model (Kroko) is English only |
 | Every other bundle | English only |
 
 The Transcription Engine section of the Configuration page lists the deployed
@@ -391,8 +394,10 @@ image (`model.env`), so nothing has to be tuned and nothing can be mis-set.
 | `parakeet-tdt-v3-live-titanet-small` | Parakeet TDT 0.6B v3 (offline engine) with a FastConformer live preview | TitaNet-small | pyannote segmentation 3.0 | 0.5, 2500 ms | CC-BY-4.0 + CC-BY-4.0 + CC-BY-4.0 + MIT + MIT (VAD) |
 | `parakeet-tdt-v3-live-nemotron35-titanet-small` | Parakeet TDT 0.6B v3 (offline engine) with a punctuated Nemotron 3.5 live preview | TitaNet-small | pyannote segmentation 3.0 | 0.5, 2500 ms | CC-BY-4.0 + OpenMDW-1.1 + CC-BY-4.0 + MIT + MIT (VAD) |
 | `parakeet-tdt-v3-sortformer` | Parakeet TDT 0.6B v3 (offline engine) | Nemotron 3 Diarization (end to end) | built in | none to tune; up to 8 speakers per channel | CC-BY-4.0 + OpenMDW-1.1 + MIT (VAD) |
+| `parakeet-tdt-v2-sortformer` | Parakeet TDT 0.6B v2, full precision (offline engine, English) | Nemotron 3 Diarization (end to end) | built in | none to tune; up to 8 speakers per channel | CC-BY-4.0 + OpenMDW-1.1 + MIT (VAD) |
 | `parakeet-tdt-v3-live-sortformer` | Parakeet TDT 0.6B v3 (offline engine) with a FastConformer live preview | Nemotron 3 Diarization | built in | none to tune; up to 8 speakers | CC-BY-4.0 + CC-BY-4.0 + OpenMDW-1.1 + MIT (VAD) |
 | `parakeet-tdt-v3-live-nemotron35-sortformer` (default) | Parakeet TDT 0.6B v3 (offline engine) with a Nemotron 3.5 live preview | Nemotron 3 Diarization | built in | none to tune; up to 8 speakers | CC-BY-4.0 + OpenMDW-1.1 + OpenMDW-1.1 + MIT (VAD) |
+| `parakeet-tdt-v3-live-kroko-sortformer` | Parakeet TDT 0.6B v3 (offline engine) with a Kroko live preview (English) | Nemotron 3 Diarization | built in | none to tune; up to 8 speakers | CC-BY-4.0 + CC-BY-SA (not redistributable) + OpenMDW-1.1 + MIT (VAD) |
 
 The default is `parakeet-tdt-v3-live-nemotron35-sortformer`: Parakeet TDT 0.6B v3's finals, a punctuated Nemotron 3.5 preview
 of the utterance still being spoken, and Nemotron 3 Diarization labelling every word. Text
@@ -414,6 +419,24 @@ channels in the live runs, but it drops or merges more words than any other mode
 catalog. The earlier
 Nemotron speech model is kept for deployments that accept the NVIDIA Open Model
 License; the catalog marks it `redistributable: false` and it is never the default.
+`parakeet-tdt-v2-sortformer` is for English-only deployments that want the most accurate
+transcript: full-precision Parakeet TDT 0.6B v2 finals with every word labelled by
+Nemotron 3 Diarization. Live on a dev stack with three clean AMI headset meetings it scored
+5.4-6.1% word error rate on the microphone channel, against 6.2-7.2% for the default bundle
+and 5.2-5.9% for Amazon Transcribe, and 6.1-8.0% on the meeting channel, against 6.7-7.5%
+and 5.1-6.8%. It averaged 3.0 cores, under the 4-vCPU baseline, so it costs the MicroVM's
+baseline (about $0.50 per audio hour in us-east-1), where the default bundle ran at about
+6.5 cores. It has no live preview, so a row appears only when its utterance ends.
+
+`parakeet-tdt-v3-live-kroko-sortformer` is the default bundle with Kroko, a lighter
+English streaming model, as its live preview. On three clean AMI headset meetings the
+Kroko preview's word error rate was 7.9-14.3%, against 20.2-33.1% for the default's
+Nemotron 3.5 preview and 16-21% for the FastConformer preview, at about a sixth of
+Nemotron 3.5's CPU per session; the finals still come from Parakeet v3. It lowers the MicroVM's bill only when the default would run above the
+4-vCPU baseline. Its preview is published under CC-BY-SA, a share-alike licence whose
+version the publisher does not state, so the catalog marks it `redistributable: false`
+and it is never the default. Like every model, it is downloaded when the image is built;
+no weights are kept in this repository.
 The Parakeet and Qwen3-ASR bundles run the offline engine described below. Qwen3-ASR
 gave the best transcript of everything measured (real-time factor 0.38, punctuated,
 "WACC" where every other model wrote "whack") but returns no word timings, so its speaker
@@ -474,12 +497,15 @@ A transducer may also give an `encoder_data` file, for an encoder whose weights 
 stored outside its ONNX graph; that file keeps its own name in the image, because the
 graph records it. Every Parakeet v3 bundle uses the full-precision export of Parakeet TDT
 0.6B v3 this way (about 2.5 GB, exported by the sherpa-onnx maintainer), not the int8
-export (0.5 GB). On AMI meeting audio the int8 export left out the rest of some
+export (0.7 GB). On AMI meeting audio the int8 export left out the rest of some
 utterances after their first sentences; the full-precision export transcribed the same
 audio in full, with word error rates matching NVIDIA's published AMI figure, for about 10%
 more decode time and about 2.8 GB resident instead of 1.2 GB. The offline engine also
-keeps 300 ms of audio either side of each utterance the voice activity detector finds, so
-the first and last words of an utterance are not clipped.
+keeps up to 300 ms of audio before each utterance the voice activity detector finds (less
+when the previous utterance ended closer than that) and up to 300 ms of the pause that
+ends it, so the first and last words of an utterance are not clipped. A row's start and
+end are those of the audio decoded for it, so consecutive utterances the detector finds
+do not overlap.
 
 The runtime also carries an offline (`accurate`) engine — VAD-segmented, one decode
 per closed utterance, for transducer models that cannot stream — which the
@@ -496,6 +522,15 @@ The voice activity detector counts a 32 ms frame as speech at a Silero probabili
 "not sure" reaches the model. With the stricter 0.5 and 250 ms it used before, those
 replies were discarded as noise: on clean AMI headset audio about 2% of the microphone
 channel's words were lost that way.
+
+Some speech never reaches that threshold: a quiet aside, a word said under the breath.
+Between utterances the engine therefore also tracks each 20 ms frame's level against the
+channel's own noise floor. A stretch of 120 ms to 4 s that stands at least 15 dB above
+the floor (and above -55 dBFS) and that no utterance covers is decoded like one. Text it
+yields becomes an ordinary row; an empty decode adds nothing, so steady background noise
+at the floor costs nothing. On a clean AMI headset meeting held out from tuning this cut
+the microphone channel's word error rate from 7.1% to 5.9%. Set `ASR_VAD_RESCUE=0` in the
+image's environment to turn it off.
 
 **Two-pass bundles.** `parakeet-tdt-v3-live-titanet-small` and
 `parakeet-tdt-v3-live-nemotron35-titanet-small` pair Parakeet with a streaming model that
@@ -529,7 +564,7 @@ each meeting, so a change needs no redeploy:
 
 | Setting | Covers | Default |
 |---|---|---|
-| Stream Audio, Chrome extension and Desktop Capture | Every meeting from those three sources | Amazon Transcribe |
+| Stream Audio/Video, Chrome extension and Desktop Capture | Every meeting from those three sources | Amazon Transcribe |
 | Virtual Participants | Every Virtual Participant | Amazon Transcribe |
 
 Both settings ship on Amazon Transcribe. Choosing **ASR MicroVM speech engine** for a
@@ -559,7 +594,7 @@ section, in a Custom profile, to keep using it.
 On a deployment without the engine (`EnableMicrovmAsr=false`, or a Region without
 AWS Lambda MicroVMs) the settings are not shown and have no effect: the transcriber
 and the Virtual Participant find no ASR launcher configured and use Amazon
-Transcribe, logging that at info level. Diarization stays a per-meeting choice — the Stream Audio form still asks
+Transcribe, logging that at info level. Diarization stays a per-meeting choice — the Stream Audio/Video form still asks
 which channels to identify speakers on, because only the person in the meeting knows
 whether several people share their microphone. The Desktop Capture apps can force an
 engine for one run with `--asr-engine`, which wins over the deployment setting.
@@ -576,7 +611,7 @@ took 21 seconds on the integration stack on 2026-11-11, and the launcher allows 
 four minutes before it gives up. There is no warm pool, so every meeting pays that
 launch. The audio the meeting sends meanwhile is kept and transcribed:
 
-- **Stream Audio, the Chrome extension and Desktop Capture.** The transcriber holds the
+- **Stream Audio/Video, the Chrome extension and Desktop Capture.** The transcriber holds the
   audio twice while the MicroVM launches: in each channel's engine session, which sends it
   as its first audio when it connects, and in the meeting's audio stream, which Amazon
   Transcribe reads if the launch fails. Rows are timed from the start of the meeting's
@@ -656,14 +691,14 @@ on the page rather than in the DynamoDB console.
 
 | Setting | Default | Effect |
 |---|---|---|
-| Stream Audio, Chrome extension and Desktop Capture: engine | ASR MicroVM engine | Which engine those meetings use |
+| Stream Audio/Video, Chrome extension and Desktop Capture: engine | ASR MicroVM engine | Which engine those meetings use |
 | Virtual Participants: engine | ASR MicroVM engine | Which engine Virtual Participants use |
 | Virtual Participant voice separation | on | A VP asks for per-voice labels so several people behind one attendee tile come out as `Name (spk_0)`, `Name (spk_1)`. Honoured on **both** engines: the on-demand engine separates voices itself, and on Amazon Transcribe the VP recovers the turns from Transcribe's own per-item speaker labels. With it on, the VP also uses each voice to correct the roster name once the voice has been heard long enough alongside one attendee (see [Naming rows from the voice as well](virtual-participant.md#naming-rows-from-the-voice-as-well)); on a measured two-person Zoom meeting that cut wrongly named rows from 10 to 6 of 415, which is one meeting on one platform. A person the engine splits into two voices is still shown as **one person**: a name is shown as several people only when it reads as a room or its voices are given different names (see [One person or several people](transcription-and-translation.md#one-person-or-several-people)). Clear it to name VP rows from the roster alone; what it costs on this engine is under [Cost and sizing](#cost-and-sizing). Measured on four voices mixed onto one channel, the on-demand engine gave 3 labels at 79% purity against Amazon Transcribe's 2 at 57%, so prefer this engine for conference rooms, and for the voice correction, which acts only on a voice that is at least 70% one attendee. The voice assistant's own speech is never diarized on either engine, because it is transcribed on its own channel |
 
 There is deliberately nothing else. The similarity threshold, minimum utterance
 length, turn-cut behaviour and speaker cap that earlier versions exposed here are the
 bundle's measured operating point (or the engine's built-in defaults), baked into the
-image. Stream Audio still asks **Speakers per channel** when diarization is ticked:
+image. Stream Audio/Video still asks **Speakers per channel** when diarization is ticked:
 only the person in the meeting knows how many people share their microphone, and that
 per-meeting cap is the one number a user can usefully supply.
 
@@ -826,7 +861,7 @@ segment until it closes, so their partials stay unlabelled whatever the client a
 engine image from before this field ignores it, and its partials are unlabelled too.
 The Virtual Participant asks for it on its participant session whenever it asks for
 voice separation (see
-[Live rows](virtual-participant.md#live-rows)). The WebSocket transcriber (Stream Audio
+[Live rows](virtual-participant.md#live-rows)). The WebSocket transcriber (Stream Audio/Video
 and the browser extension) does not ask for it yet.
 
 What it costs has **not been measured**. Without it the diarizer steps once each time an
@@ -835,7 +870,7 @@ second while someone is speaking, and each step also re-reads the diarizer's cac
 context (up to about 42 s of speech features), so the diarizer's share of the CPU can be
 several times higher than without it. Watch the `engine load` line, and any
 `engine behind, dropped` lines, on the first meetings that use it.
-A channel that asks for no labels, such as Stream Audio's microphone or the Virtual
+A channel that asks for no labels, such as Stream Audio/Video's microphone or the Virtual
 Participant's assistant, gets none: the engine skips voice embedding for it, and its rows
 still close at 20 s.
 
@@ -916,7 +951,7 @@ real meeting audio rather than synthetic speech where you can; a synthetic pair 
 useful smoke test of the tool, not a measurement to ship.
 
 **Making a sample.** Play a recording of someone else through your laptop speakers
-while you talk into the microphone and capture it with **Stream Audio** — its two
+while you talk into the microphone and capture it with **Stream Audio/Video** — its two
 channels are exactly system audio and microphone, so the two voices land on separate
 channels. Alternate for ~20 s each, four or five times. Or merge two single-speaker
 files from a public corpus:
@@ -1139,7 +1174,7 @@ alike. See
 engine-independent, so it reads the same whether these labels came from here or from
 Amazon Transcribe.
 
-**A Virtual Participant with its voice assistant runs two sessions**, like Stream Audio's
+**A Virtual Participant with its voice assistant runs two sessions**, like Stream Audio/Video's
 two channels. Meeting audio is on `REMOTE`, and the assistant's own voice is on
 `LOCAL` under the VP's name, never diarized. Wake phrases are detected on meeting rows
 only, so the assistant cannot wake itself.
@@ -1153,7 +1188,7 @@ attendee's name. The rules, their thresholds and what they did on a measured mee
 are in [Naming rows from the voice as well](virtual-participant.md#naming-rows-from-the-voice-as-well);
 the extension's version is described in
 [How meeting speakers are named](browser-extension.md#how-meeting-speakers-are-named).
-A channel with no page to read, such as Stream Audio's, keeps the format above.
+A channel with no page to read, such as Stream Audio/Video's, keeps the format above.
 
 ## Known limitations
 
@@ -1174,13 +1209,13 @@ A channel with no page to read, such as Stream Audio's, keeps the format above.
 - **Speaker identities are per session and per channel.** A reconnect mid-meeting
   starts new identities.
 - **8-hour hard ceiling** per MicroVM (service limit).
-- Applies to Stream Audio, the Chrome extension, the Desktop Capture Apps and the
+- Applies to Stream Audio/Video, the Chrome extension, the Desktop Capture Apps and the
   Virtual Participant. The
   Upload Audio path still uses Amazon Transcribe batch.
 
 ## Troubleshooting
 
-**The "Speakers per channel" field is missing from Stream Audio.** It is shown only
+**The "Speakers per channel" field is missing from Stream Audio/Video.** It is shown only
 when speaker identification is ticked for at least one channel and the
 streaming-meetings engine in the **Transcription Engine** section of **Configuration ▸ Configuration** is the on-demand engine. A
 deployment without the engine (`EnableMicrovmAsr=false`, or a Region without AWS
@@ -1247,12 +1282,12 @@ knob — the fix is a re-measurement with `scripts/calibrate.py`.
 **Two people share one label.** The reverse failure: their voices score above the
 threshold against each other. On the measured data the hardest real pair (two
 similar-sounding women) scored 0.307 and a synthetic same-gender pair 0.402, both under
-0.5 — but a closer pair is possible. Stream Audio's **Speakers per channel** cannot
+0.5 — but a closer pair is possible. Stream Audio/Video's **Speakers per channel** cannot
 separate them (a cap only bounds splitting); the answer is again a measurement on a
 recording of those voices.
 
 **Too many speakers on genuinely multi-speaker audio.** Set **Speakers per channel** in
-Stream Audio to the number of people actually sharing that microphone or tab. It is the
+Stream Audio/Video to the number of people actually sharing that microphone or tab. It is the
 one per-meeting number a user can supply that the engine cannot infer.
 
 **`scripts/calibrate.py` reports "unusable".** The same-speaker and different-speaker
@@ -1280,6 +1315,7 @@ complying with their licences.**
 | NVIDIA FastConformer streaming EN 480 ms (ASR, FastConformer bundles and the Parakeet v3 live preview) | CC-BY-4.0 |
 | NVIDIA Nemotron 3.5 ASR streaming 0.6B (ASR, `nemotron35-titanet-small` and the Nemotron 3.5 live preview) | OpenMDW-1.1 |
 | NVIDIA Nemotron speech streaming EN 0.6B (ASR, `nemotron-titanet-small`) | NVIDIA Open Model License, not redistributable |
+| Kroko ASR streaming zipformer, English (live preview in `parakeet-tdt-v3-live-kroko-sortformer`; ONNX export by the sherpa-onnx maintainer) | CC-BY-SA (version not stated by the publisher), not redistributable |
 | NVIDIA Parakeet TDT 0.6B v3 and v2 (ASR, offline bundles) | CC-BY-4.0 |
 | Qwen3-ASR 0.6B (ASR, offline Qwen bundles; third-party ONNX export re-hosted by k2-fsa) | Apache-2.0 |
 | Cohere Transcribe 03-2026 2B (ASR, `cohere-transcribe-titanet-small`) | Apache-2.0 |
@@ -1298,7 +1334,7 @@ Every checksum in `catalog.json` was verified by downloading the artifact and ha
 
 ## See Also
 
-- [Stream Audio](stream-audio.md)
+- [Stream Audio/Video](stream-audio.md)
 - [Desktop Capture App](desktop-capture-app.md)
 - [Transcription & Translation](transcription-and-translation.md)
 - [WebSocket Streaming API](websocket-streaming-api.md)

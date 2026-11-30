@@ -62,11 +62,44 @@ class FakeTable:
         item = self.items.get((Key["PK"], Key["SK"]))
         return {"Item": dict(item)} if item else {}
 
-    def update_item(self, Key, UpdateExpression, ExpressionAttributeValues, **_):
+    def update_item(self, Key, UpdateExpression, ExpressionAttributeValues=None, **kwargs):
         item = self.items.get((Key["PK"], Key["SK"]))
         if item is None:
             raise _conflict("ConditionalCheckFailedException")
         values = ExpressionAttributeValues
+        if UpdateExpression == "REMOVE TranscriptDeletionScheduledFor":
+            if (
+                "TranscriptDeletedAt" in item
+                or item.get("Status") != values[":started"]
+                or item.get("SessionStartedNumber") != values[":session"]
+                or item.get("TranscriptDeletionScheduledFor") != values[":at"]
+            ):
+                raise _conflict("ConditionalCheckFailedException")
+            item.pop("TranscriptDeletionScheduledFor", None)
+            return
+        if UpdateExpression.startswith("SET Checklist = :checklist"):
+            condition = kwargs["ConditionExpression"]
+            if "attribute_not_exists(ChecklistVersion)" in condition:
+                holds = "ChecklistVersion" not in item
+            else:
+                holds = item.get("ChecklistVersion") == values[":version"]
+            if not holds:
+                raise _conflict("ConditionalCheckFailedException")
+            item["Checklist"] = values[":checklist"]
+            item["ChecklistVersion"] = values[":next"]
+            return
+        if UpdateExpression == "SET #c.#e = :events, #c.#v = :next":
+            consent = item.get("Consent")
+            condition = kwargs["ConditionExpression"]
+            if "attribute_not_exists(#c.#v)" in condition:
+                holds = isinstance(consent, dict) and "Version" not in consent
+            else:
+                holds = isinstance(consent, dict) and consent.get("Version") == values[":version"]
+            if not holds:
+                raise _conflict("ConditionalCheckFailedException")
+            consent["Events"] = values[":events"]
+            consent["Version"] = values[":next"]
+            return
         if UpdateExpression.startswith("SET TranscriptDeletionScheduledFor"):
             item["TranscriptDeletionScheduledFor"] = values[":at"]
             return
@@ -146,6 +179,11 @@ class FakeScheduler:
 
     def update_schedule(self, **definition):
         self.schedules[definition["Name"]] = definition
+
+    def delete_schedule(self, Name, GroupName):
+        if Name not in self.schedules:
+            raise _conflict("ResourceNotFoundException")
+        del self.schedules[Name]
 
 
 class FakeKnowledgeBase:
@@ -249,6 +287,185 @@ def test_a_knowledge_base_failure_does_not_fail_the_deletion(aws):
     outcome = lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
     assert outcome["action"] == "deleted"
     assert "TranscriptDeletedAt" in _meeting(aws)
+
+
+CHECKLIST = [
+    {
+        "ItemId": "q1",
+        "Text": "Who owns the budget?",
+        "Kind": "question",
+        "Status": "covered",
+        "StatusSource": "assistant",
+        "Evidence": [
+            {"SegmentId": "s1", "StartTime": 64.5, "Quote": "Dana owns it"},
+            {"SegmentId": "s2", "StartTime": 70, "Quote": None},
+        ],
+        "Note": "Agreed",
+    },
+    {"ItemId": "t1", "Text": "Hiring", "Kind": "topic", "Status": "open", "Evidence": []},
+]
+
+
+def test_deleting_the_transcript_removes_each_checklist_quote_and_keeps_where_it_was(aws):
+    _meeting(aws).update(Checklist=CHECKLIST, ChecklistVersion=3)
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    meeting = _meeting(aws)
+    assert meeting["Checklist"][0]["Evidence"] == [
+        {"SegmentId": "s1", "StartTime": 64.5, "Quote": None},
+        {"SegmentId": "s2", "StartTime": 70, "Quote": None},
+    ]
+    # The status, note and the other item are kept; the version moves on, so a
+    # checklist write that read the old one is read again.
+    assert meeting["Checklist"][0]["Status"] == "covered"
+    assert meeting["Checklist"][0]["Note"] == "Agreed"
+    assert meeting["Checklist"][1] == CHECKLIST[1]
+    assert meeting["ChecklistVersion"] == 4
+
+
+def test_a_checklist_the_meeting_was_created_with_is_still_stripped(aws):
+    _meeting(aws).update(Checklist=CHECKLIST)
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert _meeting(aws)["Checklist"][0]["Evidence"][0]["Quote"] is None
+    assert _meeting(aws)["ChecklistVersion"] == 1
+
+
+def _consent_with_links():
+    chat_link = {
+        "Basis": "platform_identity",
+        "PlatformParticipantId": "8:acs:0000-bo",
+        "Channel": "REMOTE",
+        "Speaker": "Bo Chen (spk_0)",
+        "LinkedAt": "2026-11-03T14:06:10Z",
+        "LinkedBy": "LMA",
+    }
+    spoken_link = {
+        "Basis": "same_segment",
+        "SegmentId": "s1",
+        "Channel": "REMOTE",
+        "Speaker": "Ana Silva",
+        "LinkedAt": "2026-11-03T14:07:10Z",
+        "LinkedBy": "LMA",
+    }
+    return {
+        "Mode": "notify",
+        "Status": "granted",
+        "Version": 7,
+        "Events": [
+            {
+                "ParticipantName": "Bo",
+                "Decision": "consent",
+                "Source": "chat",
+                "SpeakerLink": chat_link,
+            },
+            {
+                "ParticipantName": "Ana",
+                "Decision": "consent",
+                "Source": "voice",
+                "SpeakerLink": spoken_link,
+            },
+            {"ParticipantName": "Cy", "Decision": "consent", "Source": "chat"},
+        ],
+    }
+
+
+def test_deleting_the_transcript_removes_each_consent_platform_id_and_keeps_the_link_s_basis(aws):
+    _meeting(aws).update(Consent=_consent_with_links())
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    consent = _meeting(aws)["Consent"]
+    assert "8:acs:0000-bo" not in json.dumps(consent)
+    assert consent["Events"][0]["SpeakerLink"] == {
+        "Basis": "platform_identity",
+        "Channel": "REMOTE",
+        "Speaker": "Bo Chen (spk_0)",
+        "LinkedAt": "2026-11-03T14:06:10Z",
+        "LinkedBy": "LMA",
+    }
+    # A spoken reply's link and an unlinked reply are kept as they were.
+    assert consent["Events"][1:] == _consent_with_links()["Events"][1:]
+    # The version moves on, so a consent write that read the old record is read again.
+    assert consent["Version"] == 8
+    assert consent["Status"] == "granted"
+
+
+def test_a_consent_record_without_platform_ids_is_left_alone(aws):
+    record = _consent_with_links()
+    record["Events"] = record["Events"][1:]
+    _meeting(aws).update(Consent=record)
+    assert lf.strip_consent_platform_ids(CALL_ID) == 0
+    assert _meeting(aws)["Consent"]["Version"] == 7
+
+
+def test_a_consent_record_that_changes_meanwhile_is_read_again(aws, monkeypatch):
+    _meeting(aws).update(Consent=_consent_with_links())
+    original = aws.table.update_item
+    raced = []
+
+    def update_item(**kwargs):
+        if kwargs["UpdateExpression"].startswith("SET #c.#e") and not raced:
+            raced.append(True)
+            _meeting(aws)["Consent"]["Version"] = 8
+        return original(**kwargs)
+
+    monkeypatch.setattr(aws.table, "update_item", update_item)
+    assert lf.strip_consent_platform_ids(CALL_ID) == 1
+    assert _meeting(aws)["Consent"]["Version"] == 9
+    assert "PlatformParticipantId" not in _meeting(aws)["Consent"]["Events"][0]["SpeakerLink"]
+
+
+def test_a_consent_record_that_never_stops_changing_fails_the_run_so_it_is_retried(
+    aws, monkeypatch
+):
+    _meeting(aws).update(Consent=_consent_with_links())
+    original = aws.table.update_item
+
+    def update_item(**kwargs):
+        if kwargs["UpdateExpression"].startswith("SET #c.#e"):
+            _meeting(aws)["Consent"]["Version"] += 1
+        return original(**kwargs)
+
+    monkeypatch.setattr(aws.table, "update_item", update_item)
+    with pytest.raises(lf.ConsentPlatformIdsNotRemoved):
+        lf.strip_consent_platform_ids(CALL_ID)
+
+
+def test_a_checklist_that_changes_meanwhile_is_read_again(aws, monkeypatch):
+    _meeting(aws).update(Checklist=CHECKLIST, ChecklistVersion=3)
+    original = aws.table.update_item
+    raced = []
+
+    def update_item(**kwargs):
+        if kwargs["UpdateExpression"].startswith("SET Checklist") and not raced:
+            raced.append(True)
+            _meeting(aws)["ChecklistVersion"] = 4
+        return original(**kwargs)
+
+    monkeypatch.setattr(aws.table, "update_item", update_item)
+    assert lf.strip_checklist_quotes(CALL_ID) == 1
+    assert _meeting(aws)["ChecklistVersion"] == 5
+    assert _meeting(aws)["Checklist"][0]["Evidence"][0]["Quote"] is None
+
+
+def test_a_checklist_that_never_stops_changing_fails_the_run_so_it_is_retried(aws, monkeypatch):
+    _meeting(aws).update(Checklist=CHECKLIST, ChecklistVersion=3)
+    original = aws.table.update_item
+
+    def update_item(**kwargs):
+        if kwargs["UpdateExpression"].startswith("SET Checklist"):
+            _meeting(aws)["ChecklistVersion"] += 1
+        return original(**kwargs)
+
+    monkeypatch.setattr(aws.table, "update_item", update_item)
+    with pytest.raises(lf.ChecklistQuotesNotRemoved):
+        lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert _meeting(aws)["Checklist"][0]["Evidence"][0]["Quote"] == "Dana owns it"
+
+
+def test_a_meeting_without_quotes_is_not_written(aws):
+    _meeting(aws).update(Checklist=[CHECKLIST[1]], ChecklistVersion=2)
+    assert lf.strip_checklist_quotes(CALL_ID) == 0
+    assert _meeting(aws)["ChecklistVersion"] == 2
+    del _meeting(aws)["Checklist"]
+    assert lf.strip_checklist_quotes(CALL_ID) == 0
 
 
 def test_stamps_the_meeting_and_keeps_its_other_fields(aws):
@@ -404,3 +621,249 @@ def test_the_setting_is_read_past_the_cache(monkeypatch):
     monkeypatch.setattr(lf, "deletion_delay_minutes", lambda store=None: calls.append("read") or 15)
     assert lf.current_delay() == 15
     assert calls == ["invalidate", "read"]
+
+
+# ── a rejoined meeting ──────────────────────────────────────────────────────
+
+REOPENED_2 = {"CallId": CALL_ID, "Trigger": "meeting-reopened", "SessionNumber": 2}
+
+
+def _live_in_session(aws, session=2):
+    _meeting(aws).update(Status="STARTED", SessionStartedNumber=session)
+
+
+def _pending_deletion(aws, monkeypatch, minutes=15):
+    _set_delay(monkeypatch, minutes)
+    lf.handler({"CallId": CALL_ID, "Trigger": "meeting-ended"}, CONTEXT)
+    assert aws.scheduler.schedules
+
+
+def test_a_reopened_meeting_has_its_pending_deletion_cancelled(aws, monkeypatch):
+    _pending_deletion(aws, monkeypatch)
+    _live_in_session(aws)
+
+    outcome = lf.handler(dict(REOPENED_2), CONTEXT)
+
+    assert outcome == {"action": "cancelled"}
+    assert aws.scheduler.schedules == {}
+    assert "TranscriptDeletionScheduledFor" not in _meeting(aws)
+    assert len([k for k in aws.table.items if k[0] == f"trs#{CALL_ID}"]) == 7
+
+
+def test_a_cancel_arriving_after_the_session_ended_keeps_the_new_deletion(aws, monkeypatch):
+    """The cancel is queued when the session starts, but the session's own END,
+    which scheduled the deletion again, was handled first."""
+    _live_in_session(aws)
+    _meeting(aws)["Status"] = "ENDED"
+    _pending_deletion(aws, monkeypatch)
+    scheduled = dict(aws.scheduler.schedules)
+
+    outcome = lf.handler(dict(REOPENED_2), CONTEXT)
+
+    assert outcome == {"action": "unchanged"}
+    assert aws.scheduler.schedules == scheduled
+    assert "TranscriptDeletionScheduledFor" in _meeting(aws)
+
+
+def test_a_cancel_for_an_earlier_session_changes_nothing(aws, monkeypatch):
+    _pending_deletion(aws, monkeypatch)
+    _live_in_session(aws, session=3)
+    assert lf.handler(dict(REOPENED_2), CONTEXT) == {"action": "unchanged"}
+    assert aws.scheduler.schedules
+
+
+def test_a_reopen_with_the_setting_off_keeps_the_pending_deletion(aws, monkeypatch):
+    """Nothing would schedule it again, and participants may have been told."""
+    _pending_deletion(aws, monkeypatch)
+    _live_in_session(aws)
+    _set_delay(monkeypatch, None)
+
+    outcome = lf.handler(dict(REOPENED_2), CONTEXT)
+
+    assert outcome["action"] == "kept"
+    assert aws.scheduler.schedules
+    assert "TranscriptDeletionScheduledFor" in _meeting(aws)
+
+
+def test_a_reopen_with_nothing_pending_changes_nothing(aws, monkeypatch):
+    _set_delay(monkeypatch, 15)
+    _live_in_session(aws)
+    assert lf.handler(dict(REOPENED_2), CONTEXT) == {"action": "none"}
+
+
+def test_a_reopen_after_the_transcript_was_deleted_reports_the_deletion(aws):
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    outcome = lf.handler(dict(REOPENED_2), CONTEXT)
+    assert outcome["action"] == "deleted"
+    assert outcome["transcriptDeletedAt"] == _meeting(aws)["TranscriptDeletedAt"]
+
+
+def test_a_change_between_the_read_and_the_cancel_keeps_the_schedule(aws, monkeypatch):
+    _pending_deletion(aws, monkeypatch)
+    _live_in_session(aws)
+    real_get = aws.table.get_item
+
+    def read_then_end(**kwargs):
+        meeting = real_get(**kwargs)
+        _meeting(aws)["Status"] = "ENDED"
+        return meeting
+
+    monkeypatch.setattr(aws.table, "get_item", read_then_end)
+    assert lf.handler(dict(REOPENED_2), CONTEXT) == {"action": "unchanged"}
+    assert aws.scheduler.schedules
+
+
+def test_a_reopen_of_a_meeting_with_no_record_does_nothing(aws):
+    outcome = lf.handler({**REOPENED_2, "CallId": "not-a-meeting"}, CONTEXT)
+    assert outcome == {"action": "none"}
+
+
+# ── a summary written while the meeting is live again ───────────────────────
+
+
+def _transcript_items(aws) -> int:
+    return len([k for k in aws.table.items if k[0] == f"trs#{CALL_ID}"])
+
+
+def test_a_summary_written_while_the_meeting_is_live_deletes_nothing(aws, monkeypatch):
+    """An earlier session's summary landing after a rejoined session started."""
+    _set_delay(monkeypatch, 0)
+    _live_in_session(aws)
+
+    outcome = lf.handler({"CallId": CALL_ID, "Trigger": "summary-written"}, CONTEXT)
+
+    assert outcome == {"action": "live"}
+    assert _transcript_items(aws) == 7
+    assert "TranscriptDeletedAt" not in _meeting(aws)
+    assert aws.scheduler.schedules == {}
+
+
+def test_a_summary_written_while_the_meeting_is_live_schedules_nothing(aws, monkeypatch):
+    _set_delay(monkeypatch, 15)
+    _live_in_session(aws)
+
+    outcome = lf.handler({"CallId": CALL_ID, "Trigger": "summary-written"}, CONTEXT)
+
+    assert outcome == {"action": "live"}
+    assert aws.scheduler.schedules == {}
+    assert "TranscriptDeletionScheduledFor" not in _meeting(aws)
+
+
+def test_the_rejoined_sessions_own_end_and_summary_still_delete(aws, monkeypatch):
+    _set_delay(monkeypatch, 15)
+    _live_in_session(aws)
+    lf.handler({"CallId": CALL_ID, "Trigger": "summary-written"}, CONTEXT)
+
+    # The rejoined session ends; its summary follows.
+    _meeting(aws)["Status"] = "ENDED"
+    lf.handler({"CallId": CALL_ID, "Trigger": "meeting-ended"}, CONTEXT)
+    outcome = lf.handler({"CallId": CALL_ID, "Trigger": "summary-written"}, CONTEXT)
+
+    assert outcome["action"] == "scheduled"
+    assert abs(_minutes_from_now(_scheduled_at(aws)) - 15) < 1.1
+
+
+# ── chat attachments ────────────────────────────────────────────────────────
+
+
+def _with_attachments(aws):
+    name = lf.posixify_filename(CALL_ID)
+    for n in range(3):
+        aws.table.put(PK=f"att#{CALL_ID}", SK=f"a#000000000{n}-ab", FileName=f"f{n}.png")
+    aws.table.put(PK="att#another-meeting", SK="a#0000000000-ab", FileName="kept.png")
+    aws.s3.put(f"lma-chat-attachments/{name}/0000000000-ab/f0.png", count=2)
+    aws.s3.put(f"lma-chat-attachments/{name}/0000000001-ab/f1.pdf")
+    # A meeting whose id begins the same way keeps its files.
+    aws.s3.put(f"lma-chat-attachments/{name}0/0000000000-ab/other.png")
+    return name
+
+
+def test_deleting_the_transcript_deletes_the_chat_attachments_and_every_version(aws):
+    name = _with_attachments(aws)
+    outcome = lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert [k for k in aws.table.items if k[0] == f"att#{CALL_ID}"] == []
+    assert ("att#another-meeting", "a#0000000000-ab") in aws.table.items
+    assert not [k for k in aws.s3.versions if k.startswith(f"lma-chat-attachments/{name}/")]
+    assert f"lma-chat-attachments/{name}0/0000000000-ab/other.png" in aws.s3.versions
+    # The fixture's three transcript files, and the meeting's two attachment files.
+    assert outcome["filesDeleted"] == 5
+
+
+def test_a_summary_written_while_the_meeting_is_live_keeps_the_chat_attachments(aws, monkeypatch):
+    """The live guard covers everything a deletion removes, attachments included."""
+    name = _with_attachments(aws)
+    _set_delay(monkeypatch, 0)
+    _live_in_session(aws)
+
+    assert lf.handler({"CallId": CALL_ID, "Trigger": "summary-written"}, CONTEXT) == {
+        "action": "live"
+    }
+    assert len([k for k in aws.table.items if k[0] == f"att#{CALL_ID}"]) == 3
+    assert [k for k in aws.s3.versions if k.startswith(f"lma-chat-attachments/{name}/")]
+
+
+def test_an_attachment_file_that_cannot_be_deleted_fails_the_invocation_for_a_retry(aws):
+    _with_attachments(aws)
+    aws.s3.fail_deletes = True
+    with pytest.raises(RuntimeError):
+        lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+
+
+# ── notifications that may quote the transcript ─────────────────────────────
+
+
+def _with_notifications(aws):
+    pk = f"nt#{CALL_ID}"
+    aws.table.put(PK=pk, SK="n#2026-11-19T10:00:00Z#g1", Category="guidance", Body="quoted")
+    aws.table.put(PK=pk, SK="d#guidance#ask_question:c1", Category="guidance")
+    aws.table.put(PK=pk, SK="n#2026-11-19T10:01:00Z#s1", Category="status", Body="kept")
+    aws.table.put(PK=pk, SK="d#status#k", Category="status")
+    aws.table.put(PK=pk, SK="u#user@example.com", Dismissed={"g1"})
+    aws.table.put(PK=pk, SK="r#29000000", Count=3)
+    aws.table.put(PK=f"gd#{CALL_ID}", SK="g#2026-11-19T10:00:00Z#x", Text="older guidance")
+    # The live guidance analyzer's state, whose summary is drawn from the transcript.
+    aws.table.put(PK=f"gd#{CALL_ID}", SK="analyzer", RollingSummary="what was said")
+    aws.table.put(PK="nt#another-meeting", SK="n#2026-11-19T10:00:00Z#g9", Category="guidance")
+
+
+def test_deleting_the_transcript_deletes_the_guidance_notifications_only(aws):
+    _with_notifications(aws)
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    left = sorted(sk for pk, sk in aws.table.items if pk == f"nt#{CALL_ID}")
+    assert left == ["d#status#k", "n#2026-11-19T10:01:00Z#s1", "r#29000000", "u#user@example.com"]
+    assert [k for k in aws.table.items if k[0] == f"gd#{CALL_ID}"] == []
+    assert ("nt#another-meeting", "n#2026-11-19T10:00:00Z#g9") in aws.table.items
+
+
+def test_the_guidance_categories_are_the_publish_helpers():
+    """One list decides what follows the transcript: the helper's, which sets the expiry too."""
+    import lma_notifications
+
+    assert lf.TRANSCRIPT_BOUND_CATEGORIES is lma_notifications.TRANSCRIPT_BOUND_CATEGORIES
+    assert "guidance" in lf.TRANSCRIPT_BOUND_CATEGORIES
+
+
+def test_deleting_the_transcript_deletes_every_whiteboard_row(aws):
+    # Whiteboards are drawn from the transcript, so they go with it, even one
+    # written entirely by hand.
+    pk = f"wb#{CALL_ID}"
+    aws.table.put(PK=pk, SK="b#wb1", Title="By hand", Panels=[{"Source": "user"}])
+    aws.table.put(PK=pk, SK="v#wb1#000001", Title="By hand")
+    aws.table.put(PK=pk, SK="index", Boards=1)
+    aws.table.put(PK=pk, SK="updater", Notes="what was said")
+    aws.table.put(PK="wb#another-meeting", SK="b#wb9", Title="kept")
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert [k for k in aws.table.items if k[0] == pk] == []
+    assert ("wb#another-meeting", "b#wb9") in aws.table.items
+
+
+def test_the_whiteboards_are_deleted_after_the_meeting_records_the_deletion(aws, monkeypatch):
+    # The whiteboard resolver refuses a write once the meeting carries
+    # TranscriptDeletedAt; sweeping only after it is set leaves no window in
+    # which a write could land and outlast the sweep.
+    order = []
+    record, sweep = lf.record_deletion, lf.delete_whiteboards
+    monkeypatch.setattr(lf, "record_deletion", lambda *a: order.append("record") or record(*a))
+    monkeypatch.setattr(lf, "delete_whiteboards", lambda c: order.append("whiteboards") or sweep(c))
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert order == ["record", "whiteboards"]

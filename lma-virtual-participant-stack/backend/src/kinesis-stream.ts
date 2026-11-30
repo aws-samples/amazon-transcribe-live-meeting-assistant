@@ -4,12 +4,26 @@ import { details } from './details.js';
 import { buildDiarizedSegments, type TranscribeItem } from './transcribe-diarization.js';
 import { SpeakerFusion } from './speaker-fusion.js';
 import { agendaStartFields, type VpAgenda } from './meeting-agenda.js';
+import {
+  meetingPlatformName,
+  preparationStartFields,
+  withParticipants,
+  type MeetingParticipant,
+  type VpPreparation,
+} from './meeting-preparation.js';
 import { createLogger } from './logger.js';
 import { resultLanguageCode } from './transcribe-language.js';
 import { MEETING_CHAT_CHANNEL, REMOTE_CHANNEL } from './channels.js';
+import { notePlatformSpeaker, platformId } from './platform-speakers.js';
 import type { AsrEngineName } from './asr-microvm-client.js';
+import type { ChatAttachmentEvent } from './chat-attachments.js';
 
 const log = createLogger('kinesis-stream');
+
+/** Whether two participant lists are the same people, names and order. */
+const sameParticipants = (a: MeetingParticipant[], b: MeetingParticipant[]): boolean =>
+  JSON.stringify(a.map(({ name, email }) => [name || '', email])) ===
+  JSON.stringify(b.map(({ name, email }) => [name || '', email]));
 
 export interface TranscriptSegment {
   channel: string;
@@ -27,6 +41,23 @@ export interface TranscriptSegment {
    * short rows.
    */
   languageCode?: string;
+}
+
+/** A transcript line as it is stored on the meeting: its segment id, channel and speaker. */
+export interface StoredLine {
+  segmentId: string;
+  channel: string;
+  speaker: string;
+}
+
+/** The rows one Amazon Transcribe result is written as (prepareTranscriptSegments). */
+export interface PreparedTranscriptSegments {
+  /** The ADD_TRANSCRIPT_SEGMENT records, already on the meeting's timeline, without their tokens and times of sending. */
+  records: any[];
+  /** The highest EndTime among them; the time offset when there are none. */
+  maxEndTime: number;
+  /** Each record as the line it is stored as. */
+  lines: StoredLine[];
 }
 
 /** The record's LanguageCode field, or nothing when the language is not known. */
@@ -110,6 +141,110 @@ class KinesisStreamManager {
   }
 
   /**
+   * The meeting preparation (labels, audience, meeting context, checklist) the
+   * VP was started or scheduled with, read with the agenda; see
+   * meeting-preparation.ts. Null when there is none.
+   */
+  private preparation: VpPreparation | null = null;
+
+  setPreparation(preparation: VpPreparation | null): void {
+    this.preparation = preparation;
+  }
+
+  /**
+   * Reads the participant list from the VP's row again, just before START:
+   * its owner can change the list from the VP's page while the VP is joining,
+   * after the startup read, and the meeting record does not exist yet to take
+   * the change. Answers null when the list cannot be read. Unset (local runs),
+   * the list read at startup is sent.
+   */
+  private participantReader: (() => Promise<MeetingParticipant[] | null>) | null = null;
+
+  setParticipantReader(reader: (() => Promise<MeetingParticipant[] | null>) | null): void {
+    this.participantReader = reader;
+  }
+
+  /** The longest START waits for that read before it keeps the list read at startup. */
+  static readonly PARTICIPANT_READ_TIMEOUT_MS = 5000;
+
+  private async refreshParticipants(): Promise<void> {
+    if (!this.participantReader) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const latest = await Promise.race([
+        this.participantReader(),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), KinesisStreamManager.PARTICIPANT_READ_TIMEOUT_MS);
+        }),
+      ]);
+      if (latest === null) return;
+      const before = this.preparation?.participants?.length ?? 0;
+      this.preparation = withParticipants(this.preparation, latest);
+      log.info(`Participant list read again before START: ${before} -> ${latest.length} people`);
+    } catch (error) {
+      log.warn(`Could not read the participant list again; keeping the one read at startup: ${error}`);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  /**
+   * After START: the meeting record is created a few seconds later, and until
+   * it exists a change saved from the VP's page goes to the VP's row. So once
+   * the record exists, the row's list is read once more and, if it changed
+   * since the read before START while the meeting's list has not, put on the
+   * meeting (updateCallParticipants).
+   * From then on the page changes the meeting's list itself (its resolver
+   * also writes the meeting when the record appears during its own write), so
+   * no change is left on the row. Unset (local runs), nothing is done.
+   */
+  private participantSync: {
+    /** The meeting record's participant list; null while there is no record (or it cannot be read). */
+    readMeetingList: (callId: string) => Promise<MeetingParticipant[] | null>;
+    writeMeetingList: (callId: string, participants: MeetingParticipant[]) => Promise<boolean>;
+  } | null = null;
+
+  setParticipantSync(sync: KinesisStreamManager['participantSync']): void {
+    this.participantSync = sync;
+  }
+
+  /** How long, and how often, the record is looked for before the list is read once more. */
+  static PARTICIPANT_SYNC_WAIT_MS = 60000;
+  static PARTICIPANT_SYNC_POLL_MS = 3000;
+
+  async syncParticipantsAfterStart(sent: MeetingParticipant[]): Promise<void> {
+    const sync = this.participantSync;
+    const reader = this.participantReader;
+    if (!sync || !reader) return;
+    const callId = this.callId;
+    try {
+      const deadline = Date.now() + KinesisStreamManager.PARTICIPANT_SYNC_WAIT_MS;
+      let onMeeting = await sync.readMeetingList(callId);
+      while (onMeeting === null && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, KinesisStreamManager.PARTICIPANT_SYNC_POLL_MS));
+        onMeeting = await sync.readMeetingList(callId);
+      }
+      if (onMeeting === null) {
+        log.warn('The meeting record did not appear; the participant list is not read again');
+        return;
+      }
+      // A change made on the meeting's list since it was created is newer than
+      // anything on the row, and is kept.
+      if (!sameParticipants(onMeeting, sent)) return;
+      const latest = await reader();
+      if (latest === null || sameParticipants(latest, sent)) return;
+      const written = await sync.writeMeetingList(callId, latest);
+      log.info(
+        written
+          ? `Participant list changed while the meeting was created; put on the meeting (${latest.length} people)`
+          : 'Participant list changed while the meeting was created, and could not be put on the meeting',
+      );
+    } catch (error) {
+      log.warn(`Could not bring the participant list over to the meeting: ${error}`);
+    }
+  }
+
+  /**
    * The engine, language and speaker separation the meeting is expected to be
    * transcribed with, stored on its record by the START event. Null leaves them
    * off the record.
@@ -126,6 +261,13 @@ class KinesisStreamManager {
    * meeting chat) wait for it, since there is nothing to add them to before.
    */
   private startSent = false;
+
+  /**
+   * The meeting's capture session this VP runs, and where the session starts
+   * on the meeting's transcript timeline (see useSession). Session 1, at 0, for
+   * every VP that was not rejoined.
+   */
+  private session = { number: 1, offsetSeconds: 0 };
 
   get meetingStarted(): boolean {
     return this.startSent;
@@ -148,6 +290,12 @@ class KinesisStreamManager {
   // first report belongs to nobody -- and with no source set there is none.
   private rosterCoverage:
     | ((absoluteStart: number, absoluteEnd: number) => Iterable<[string, number]>)
+    | null = null;
+  // The platform's own id for the participant a row of speech is named after,
+  // from the same roster timeline (RosterTimeline.platformIdFor). Only the
+  // joins whose platform gives one with the active speaker set it.
+  private platformIdLookup:
+    | ((absoluteStart: number, absoluteEnd: number, speaker: string) => string | undefined)
     | null = null;
   // Whether to recover speaker turns from Transcribe's per-item labels. Off
   // unless the deployment's VP voice-separation switch is on.
@@ -221,6 +369,7 @@ class KinesisStreamManager {
   }
 
   async sendStartMeeting(): Promise<void> {
+    await this.refreshParticipants();
     // Match Python kds.py format exactly
     const record: any = {
       EventType: 'START',
@@ -235,8 +384,17 @@ class KinesisStreamManager {
       // Created with the meeting, so it is there from the first event; nothing
       // is added when the VP has no agenda.
       ...agendaStartFields(this.agenda, details.lmaUser),
+      ...preparationStartFields(this.preparation, details.lmaUser),
       CaptureSource: 'VIRTUAL_PARTICIPANT',
+      // The platform joined, as the meeting record names it (Call.MeetingPlatform).
+      ...(meetingPlatformName(details.invite.meetingPlatform)
+        ? { MeetingPlatform: meetingPlatformName(details.invite.meetingPlatform) }
+        : {}),
       ...(this.transcriptionContext ?? {}),
+      ...this.sessionField(),
+      // Names this VP, so the call event processor can end it when its rejoined
+      // session cannot reopen the meeting (the transcript was deleted).
+      ...(details.invite.virtualParticipantId ? { VirtualParticipantId: details.invite.virtualParticipantId } : {}),
     };
 
     await this.sendRecord(record);
@@ -251,6 +409,9 @@ class KinesisStreamManager {
         } catch (error) {
             log.warn(`Failed to link CallId to VP: ${error}`);
         }
+        // Not awaited: it waits for the meeting record, which the call event
+        // processor creates from this START.
+        void this.syncParticipantsAfterStart(this.preparation?.participants ?? []);
     }
   }
 
@@ -330,6 +491,7 @@ class KinesisStreamManager {
       AccessToken: process.env.USER_ACCESS_TOKEN || '',
       IdToken: process.env.USER_ID_TOKEN || '',
       RefreshToken: process.env.USER_REFRESH_TOKEN || '',
+      ...this.sessionField(),
     };
 
     await this.sendRecord(record);
@@ -344,6 +506,9 @@ class KinesisStreamManager {
       AccessToken: process.env.USER_ACCESS_TOKEN || '',
       IdToken: process.env.USER_ID_TOKEN || '',
       RefreshToken: process.env.USER_REFRESH_TOKEN || '',
+      // The session the file was recorded in, stored with its link so the
+      // meeting page plays it at the session's place on the transcript timeline.
+      ...this.sessionField(),
     };
 
     await this.sendRecord(record);
@@ -362,6 +527,9 @@ class KinesisStreamManager {
       AccessToken: process.env.USER_ACCESS_TOKEN || '',
       IdToken: process.env.USER_ID_TOKEN || '',
       RefreshToken: process.env.USER_REFRESH_TOKEN || '',
+      // The session the file was recorded in, stored with its link so the
+      // meeting page plays it at the session's place on the transcript timeline.
+      ...this.sessionField(),
     };
 
     await this.sendRecord(record);
@@ -387,53 +555,107 @@ class KinesisStreamManager {
     await this.sendRecord(record, { rethrow: true });
   }
 
+  /**
+   * ADD_CHAT_ATTACHMENT: an image or file shared in the meeting chat, stored
+   * beside the chat segment that carried it, or named when its content was not
+   * stored (see chat-attachments.ts). The call_event_processor stores it on the
+   * meeting and queues its AI title and summary.
+   */
+  async sendChatAttachment(attachment: ChatAttachmentEvent): Promise<void> {
+    const record: any = {
+      EventType: 'ADD_CHAT_ATTACHMENT',
+      CallId: this.callId,
+      ...attachment,
+      CreatedAt: new Date().toISOString(),
+      AccessToken: process.env.USER_ACCESS_TOKEN || '',
+      IdToken: process.env.USER_ID_TOKEN || '',
+      RefreshToken: process.env.USER_REFRESH_TOKEN || '',
+    };
+    await this.sendRecord(record);
+  }
+
   // Returns the highest absolute segment EndTime (seconds) written by this call
   // so the caller can advance the cumulative reconnect offset. Returns
   // timeOffsetSeconds unchanged when nothing was written.
   async sendTranscriptSegment(speaker: string, transcriptResult: any, timeOffsetSeconds = 0): Promise<number> {
+    return this.sendPreparedTranscriptSegments(
+      this.prepareTranscriptSegments(speaker, transcriptResult, timeOffsetSeconds),
+    );
+  }
+
+  /**
+   * The rows one Amazon Transcribe result is written as, built now and sent by
+   * sendPreparedTranscriptSegments. Building them is not repeatable (it feeds
+   * the voice-label vote), so a caller that needs to know what will be written
+   * -- the consent flow, linking a spoken reply to its line -- prepares the
+   * result once and sends what it prepared.
+   */
+  prepareTranscriptSegments(speaker: string, transcriptResult: any, timeOffsetSeconds = 0): PreparedTranscriptSegments {
     log.info("Process speaker changes to identify segments within result");
     const segments = this.processTranscriptionResults(speaker, transcriptResult, timeOffsetSeconds);
     // Every row of a result is in the result's language.
     const language = languageField(resultLanguageCode(transcriptResult));
     let maxEndTime = timeOffsetSeconds;
+    const records: any[] = [];
 
     for (const segment of Object.values(segments)) {
       const segEnd = (segment as any).EndTime;
       if (typeof segEnd === 'number' && segEnd > maxEndTime) {
         maxEndTime = segEnd;
       }
-      if (process.env.DEBUG) {
-        log.info(`Sending ADD_TRANSCRIPT_SEGMENT event to Kinesis. Segment:`, segment);
-      }
+      const record: any = {
+        EventType: 'ADD_TRANSCRIPT_SEGMENT',
+        CallId: this.callId,
+        Channel: REMOTE_CHANNEL,
+        SegmentId: (segment as any).SegmentId,
+        StartTime: (segment as any).StartTime !== null ? (segment as any).StartTime : 0,
+        EndTime: (segment as any).EndTime !== null ? (segment as any).EndTime : 0,
+        Transcript: (segment as any).Transcript,
+        IsPartial: KinesisStreamManager.isPartialResult(transcriptResult),
+        Sentiment: null,
+        TranscriptEvent: null,
+        Speaker: (segment as any).Speaker,
+        ...language,
+      };
+      Object.assign(record, this.platformIdField(record.Channel, record.StartTime, record.EndTime, record.Speaker));
+      records.push(this.onMeetingTimeline(record));
+    }
+    return {
+      records,
+      maxEndTime,
+      lines: records.map((record) => ({
+        segmentId: String(record.SegmentId),
+        channel: String(record.Channel),
+        speaker: String(record.Speaker ?? ''),
+      })),
+    };
+  }
 
+  /** Sends what prepareTranscriptSegments built; returns its highest EndTime, as sendTranscriptSegment does. */
+  async sendPreparedTranscriptSegments(prepared: PreparedTranscriptSegments): Promise<number> {
+    for (const record of prepared.records) {
+      if (process.env.DEBUG) {
+        // The platform participant id is not logged (platform-speakers.ts).
+        const { PlatformParticipantId: _id, ...logged } = record;
+        log.info(`Sending ADD_TRANSCRIPT_SEGMENT event to Kinesis. Segment:`, logged);
+      }
       try {
-        const record: any = {
-          EventType: 'ADD_TRANSCRIPT_SEGMENT',
-          CallId: this.callId,
-          Channel: REMOTE_CHANNEL,
-          SegmentId: (segment as any).SegmentId,
-          StartTime: (segment as any).StartTime !== null ? (segment as any).StartTime : 0,
-          EndTime: (segment as any).EndTime !== null ? (segment as any).EndTime : 0,
-          Transcript: (segment as any).Transcript,
-          IsPartial: KinesisStreamManager.isPartialResult(transcriptResult),
-          CreatedAt: new Date().toISOString(),
-          UpdatedAt: new Date().toISOString(),
-          Sentiment: null,
-          TranscriptEvent: null,
-          Speaker: (segment as any).Speaker,
-          ...language,
+        const now = new Date().toISOString();
+        await this.sendRecord({
+          ...record,
+          CreatedAt: now,
+          UpdatedAt: now,
           AccessToken: process.env.USER_ACCESS_TOKEN || '',
           IdToken: process.env.USER_ID_TOKEN || '',
           RefreshToken: process.env.USER_REFRESH_TOKEN || '',
-        };
-
-        await this.sendRecord(record);
+        });
+        KinesisStreamManager.notePlatformRow(record);
         log.info(`Sent ADD_TRANSCRIPT_SEGMENT event to Kinesis.`);
       } catch (error) {
         log.error(`Error sending ADD_TRANSCRIPT_SEGMENT event to Kinesis: ${error}`);
       }
     }
-    return maxEndTime;
+    return prepared.maxEndTime;
   }
 
   /**
@@ -459,11 +681,41 @@ class KinesisStreamManager {
       TranscriptEvent: null,
       Speaker: segment.speaker,
       ...languageField(segment.languageCode),
+      ...this.platformIdField(segment.channel || REMOTE_CHANNEL, segment.startTime, segment.endTime, segment.speaker),
       AccessToken: process.env.USER_ACCESS_TOKEN || '',
       IdToken: process.env.USER_ID_TOKEN || '',
       RefreshToken: process.env.USER_REFRESH_TOKEN || '',
     };
-    await this.sendRecord(record);
+    await this.sendRecord(this.onMeetingTimeline(record));
+    KinesisStreamManager.notePlatformRow(record);
+  }
+
+  /**
+   * The row's `PlatformParticipantId` field: the platform's id for the
+   * participant shown for most of the row, when that participant is the one
+   * the row is named after (platformIdLookup). Only on the participants'
+   * speech channel; empty for a chat row, an assistant row and a join that
+   * gives no id. The ids are personal identifiers: stored on the segment
+   * alone, never logged.
+   */
+  private platformIdField(
+    channel: string,
+    start: unknown,
+    end: unknown,
+    speaker: unknown,
+  ): { PlatformParticipantId?: string } {
+    if (!this.platformIdLookup || channel !== REMOTE_CHANNEL || typeof speaker !== 'string' || !speaker.trim()) {
+      return {};
+    }
+    if (typeof start !== 'number' || typeof end !== 'number') return {};
+    const id = platformId(this.platformIdLookup(start, end, speaker));
+    return id ? { PlatformParticipantId: id } : {};
+  }
+
+  /** A final row of speech that carries a platform id, written: for linking a chat reply (platform-speakers.ts). */
+  private static notePlatformRow(record: any): void {
+    if (record.IsPartial !== false || !record.PlatformParticipantId) return;
+    notePlatformSpeaker(record.PlatformParticipantId, String(record.Channel), String(record.Speaker ?? ''));
   }
 
   /**
@@ -503,6 +755,18 @@ class KinesisStreamManager {
    */
   setRosterLookup(lookup: ((absoluteStart: number, absoluteEnd: number) => string | undefined) | null): void {
     this.rosterLookup = lookup;
+  }
+
+  /**
+   * Where a row of speech's `PlatformParticipantId` comes from: the platform's
+   * id for the participant shown for most of the row's span of the meeting
+   * timeline, when that participant is the one the row is named after
+   * (RosterTimeline.platformIdFor).
+   */
+  setPlatformIdLookup(
+    lookup: ((absoluteStart: number, absoluteEnd: number, speaker: string) => string | undefined) | null,
+  ): void {
+    this.platformIdLookup = lookup;
   }
 
   /**
@@ -643,6 +907,101 @@ class KinesisStreamManager {
   getCallId(): string {
     return this.callId;
   }
+
+  /**
+   * Run as capture session `number` of a rejoined meeting, which starts at
+   * `offsetSeconds` on its transcript timeline (both read from the VP's row,
+   * written by rejoinVirtualParticipant; docs/virtual-participant.md#rejoin).
+   *
+   * Everything inside the VP keeps its own clock, which starts at 0 as in any
+   * meeting. The difference is made here, on the way out: every transcript
+   * segment is moved by the offset, so it follows the earlier sessions' instead
+   * of overlapping them, and its SegmentId is prefixed with the session, because
+   * the ids the engines give restart with each run and a repeated id would
+   * replace an earlier session's segment. START and END name the session (every
+   * VP's, the first session's too), which is what lets the call event processor
+   * reopen the meeting and tell this session's END from an earlier one's.
+   *
+   * Only before START, like useCallId; refused, and false returned, after it.
+   */
+  useSession(number: number, offsetSeconds: number): boolean {
+    if (!Number.isInteger(number) || number < 1) return false;
+    const offset = Number.isFinite(offsetSeconds) && offsetSeconds > 0 ? offsetSeconds : 0;
+    if (this.startSent && (number !== this.session.number || offset !== this.session.offsetSeconds)) {
+      log.warn(`[kinesis] Session not changed to ${number}: the meeting's START was already sent`);
+      return false;
+    }
+    this.session = { number, offsetSeconds: offset };
+    return true;
+  }
+
+  /** The meeting's capture session this VP runs (1 unless it was rejoined). */
+  get sessionNumber(): number {
+    return this.session.number;
+  }
+
+  /** Where this VP's session starts on the meeting's transcript timeline, in seconds. */
+  get sessionOffsetSeconds(): number {
+    return this.session.offsetSeconds;
+  }
+
+  /**
+   * SessionNumber, for START and END: sent for the first session too, so that a
+   * late END of session 1 is told apart once a rejoined session has started.
+   * Also on the recording link events, where the call event processor stores
+   * it as the link's session (Call.RecordingUrlSessions).
+   */
+  private sessionField(): { SessionNumber: number } {
+    return { SessionNumber: this.session.number };
+  }
+
+  /**
+   * A segment id as it is stored on the meeting: prefixed with the session from
+   * session 2 on (see useSession). Anything that names a segment it sends --
+   * a chat attachment naming its chat line -- names it this way.
+   */
+  meetingSegmentId(segmentId: string): string {
+    return this.session.number <= 1 ? segmentId : `s${this.session.number}-${segmentId}`;
+  }
+
+  /** A time on this VP's own clock, moved onto the meeting's transcript timeline. */
+  meetingSeconds(seconds: number): number {
+    const value = Number(seconds) || 0;
+    return this.session.number <= 1 ? value : value + this.session.offsetSeconds;
+  }
+
+  /** A transcript segment record moved onto the meeting's timeline (see useSession). */
+  private onMeetingTimeline(record: any): any {
+    if (this.session.number <= 1) return record;
+    return {
+      ...record,
+      SegmentId: this.meetingSegmentId(record.SegmentId),
+      StartTime: this.meetingSeconds(record.StartTime),
+      EndTime: this.meetingSeconds(record.EndTime),
+    };
+  }
+
+  /**
+   * Use `callId` for every event of this meeting instead of the one generated
+   * at construction: the CallId already on the VP's record (index.ts), so the
+   * meeting record, its events and everything else the VP keys on the CallId
+   * (recordings, metering, consent, the MCP tools) agree. Before this, a VP
+   * whose record had a CallId sent its events under a second, generated one and
+   * then wrote that one back to the record (#1149).
+   *
+   * Only before the meeting's START event: after it, the events already sent
+   * name the other CallId, so the change is refused and false is returned.
+   */
+  useCallId(callId: string): boolean {
+    const trimmed = (callId || '').trim();
+    if (!trimmed) return false;
+    if (this.startSent && trimmed !== this.callId) {
+      log.warn(`[kinesis] CallId not changed to ${trimmed}: the meeting's START was already sent as ${this.callId}`);
+      return false;
+    }
+    this.callId = trimmed;
+    return true;
+  }
 }
 
 // Export singleton instance
@@ -656,5 +1015,11 @@ export const sendAsrTranscriptSegment = (segment: TranscriptSegment) =>
 export const sendChatSegment = (segment: TranscriptSegment) => kinesisStreamManager.sendChatSegment(segment);
 export const sendAddTranscriptSegment = (speaker: string, transcriptResult: any, timeOffsetSeconds = 0) =>
   kinesisStreamManager.sendTranscriptSegment(speaker, transcriptResult, timeOffsetSeconds);
+export const prepareTranscriptSegments = (speaker: string, transcriptResult: any, timeOffsetSeconds = 0) =>
+  kinesisStreamManager.prepareTranscriptSegments(speaker, transcriptResult, timeOffsetSeconds);
+export const sendPreparedTranscriptSegments = (prepared: PreparedTranscriptSegments) =>
+  kinesisStreamManager.sendPreparedTranscriptSegments(prepared);
+/** A segment id as the meeting stores it (prefixed with the session from session 2 on). */
+export const meetingSegmentId = (segmentId: string) => kinesisStreamManager.meetingSegmentId(segmentId);
 export const sendCallRecording = (url: string) => kinesisStreamManager.sendCallRecording(url);
 export const sendCallVideoRecording = (url: string) => kinesisStreamManager.sendCallVideoRecording(url);

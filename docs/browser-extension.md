@@ -4,7 +4,7 @@ title: "Browser Extension"
 
 # Chrome Extension
 
-> **Not sure which capture option to use?** See [Meeting Sources](meeting-sources.md) for a side-by-side comparison of the Chrome Extension, Stream Audio, and Virtual Participant.
+> **Not sure which capture option to use?** See [Meeting Sources](meeting-sources.md) for a side-by-side comparison of the Chrome Extension, Stream Audio/Video, and Virtual Participant.
 
 The extension adds a side panel to meeting tabs on **Zoom, Microsoft Teams, Amazon Chime, Cisco Webex and Google Meet**, capturing both your microphone and the other participants' audio from the tab without adding a bot to the meeting. The [Virtual Participant](virtual-participant.md#google-meet) can also join a Google Meet meeting where the meeting accepts guests from a browser; the extension works whatever the meeting's guest settings, because you are the one in the meeting.
 
@@ -35,6 +35,20 @@ Pin your new LMA extension to the browser tool bar - select the `extensions` ico
 
    <p align="center"><img src="../images/readme-pin-chrome-extension.png" alt="Pin the Chrome Extension" width="250"/></p>
 
+### Extension version
+
+Chrome shows the LMA version the extension was built from, such as `0.4.1` or `0.4.1.dev1`. Chrome accepts only one to four dot-separated integers in an extension's manifest `version`, so the build puts the LMA version in the manifest's `version_name`, which Chrome displays, and derives `version` from it as follows:
+
+| LMA version | Manifest `version` |
+|-------------|--------------------|
+| `X.Y.Z.devN` | `X.Y.Z.N` |
+| `X.Y.ZaN` | `X.Y.Z.(10000 + N)` |
+| `X.Y.ZbN` | `X.Y.Z.(20000 + N)` |
+| `X.Y.ZrcN` | `X.Y.Z.(30000 + N)` |
+| `X.Y.Z` (a release) | `X.Y.Z.65535` |
+
+Chrome compares the manifest `version` numerically, so a release sorts above every pre-release build of the same `X.Y.Z`, and every build sorts below any build of a later version. Other forms of the LMA version are rejected when the stack is published.
+
 ## How to use
 
 Once you have the extension installed, login with your LMA credentials.
@@ -51,6 +65,112 @@ Choose `Allow` on the popup asking you to share the browser tab.
    <p align="center"><img src="../images/readme-browser-extension-listening.png" alt="Browser Extension Listening" width="350"/></p>
 
 Choose `Open in LMA` to see your live transcript, select language, and to interact with the meeting assistant.
+
+### Continue an existing meeting
+
+To add to a meeting that already exists, even one shown as **Done**, select
+**Continue an existing meeting…** in the panel and paste the meeting's ID, or the
+link to its page in LMA, in place of the meeting topic. When you start
+listening, the extension asks LMA to reopen the meeting for one more capture
+session, then streams into it under the same meeting ID, on the same transcript
+timeline. While listening, the panel shows the meeting and its session number.
+
+Only the meeting's owner or an Admin can continue a meeting. LMA does not
+reopen a meeting that is still being captured, one whose transcript has been
+deleted, or a meeting ID it does not know; the panel shows LMA's reason, and
+does not start. The extension reopens the meeting only once the tab's capture
+has started, just before streaming. After a reopen, LMA waits up to 15 minutes
+for that session to start. If streaming fails after this point, choose **Start
+Listening** again: LMA answers with the same session, so the retry is not
+refused. A Virtual Participant rejoin, or another user continuing the meeting,
+is refused as still being captured until that session has started or the 15
+minutes have passed. A package from before this option has no
+**Continue an existing meeting…**, and one built without the address of LMA's
+API says it cannot continue meetings; download the extension again from LMA. See
+[Continuing an existing meeting](websocket-streaming-api.md#continuing-an-existing-meeting).
+
+### Meeting consent
+
+When the deployment's [meeting consent](meeting-consent.md) mode is Notify or
+Opt-in, the panel shows a **Meeting consent** step above **Start Listening**.
+The extension reads the settings from the transcriber when the panel opens and
+again after each capture, so the step always follows the settings in force.
+
+- **The notice** (the consent request in Opt-in), filled with your name and the
+  meeting topic. **Copy** puts it on the clipboard; **Post in meeting chat**
+  posts it in the meeting chat of the tab, through the same reader that reads
+  the meeting's speakers. After posting, the panel asks **Did the notice appear
+  in the meeting chat?**: it counts as posted only when you answer **Yes, it
+  appeared**, which also chooses *In the meeting chat* as how everyone was told
+  and, in Notify, confirms that you told everyone (in Opt-in, that everyone
+  agreed is still yours to confirm).
+  Answer **No**, or if posting failed, copy the notice and paste it yourself,
+  or read it out.
+- **The confirmation**: in Opt-in, that everyone agreed; in Notify, that you
+  told everyone with the notice. With it, **how** (out loud, in the meeting
+  chat, or in the invitation's terms), and in Opt-in an optional note. In
+  Opt-in, Start is refused until both are given, and nothing is recorded or
+  transcribed until the transcriber has recorded your confirmation on the
+  meeting. Start is also held while the panel is still reading the settings, and
+  while it waits for your answer about the chat post.
+- **Participant objected**, while capturing, with an optional name. The
+  extension tells the transcriber, which ends the meeting, records the
+  objection, and keeps what was captured before it; capture stops at once, and
+  the panel shows that a participant objected. If the
+  connection to LMA had been lost, the panel says the objection could not be
+  sent: record it in the Consent section of the meeting's page in LMA.
+
+The extension sends its step with every START (as mode Off when it could not
+read the settings), so the setting **Streaming clients without a consent step**
+no longer applies to it. A deployment that refuses such clients can now use the
+extension. The consent record names the client "Browser extension". See
+[Stream Audio/Video and the Desktop Capture App](meeting-consent.md#stream-audiovideo-and-the-desktop-capture-app)
+for what the transcriber records, and when.
+
+### Screen video
+
+The extension can also record the shared tab as video, stored with the
+meeting: the meeting page plays it, and its key frames become the meeting's
+shared-screen slides (see [Meeting Video and Key Frames](meeting-video.md)).
+It is offered only where **Meeting Recording › Record screen video from
+streaming clients** is on (on by default; off in the Team-hosted, Regulated,
+Regulated notify and Minimised content presets) and the deployment records video
+(`EnableVideoRecording=true`). One setting controls screen video from every
+streaming client: the extension, the Stream Audio/Video page and the Desktop
+Capture App.
+
+- **Turn it on for one meeting.** Switch on **Also record screen video** before
+  **Start Listening**. It is off at the start of every meeting.
+- **The meeting tab only.** The extension records video only when what Chrome
+  shares is the meeting tab, which Chrome offers first. If another tab, a window
+  or the whole screen is shared instead, the audio is captured as usual, no video
+  is recorded, and the panel says so. The extension checks which tab was shared
+  with Chrome's capture handles: before asking for the share it labels the
+  meeting tab, visibly only to itself, and records video only when the shared
+  tab carries that label. A browser that cannot make the check records audio
+  only, and the panel says so. Chrome's option to switch the share to another
+  tab is turned off for the whole of a capture that started with video on, also
+  after **Stop video**.
+- **While capturing**, **Screen video is ON** shows that the video is being
+  recorded. **Stop video** ends the video and keeps the audio.
+- **Consent.** With a consent step, the notice ends with the deployment's
+  video sentence (Meeting Consent › **Video sentence**), recorded with the
+  notice. Once the notice has been copied, posted in the chat or confirmed as
+  given, the video switch is fixed for the meeting, since the notice says
+  whether the screen is recorded. In Opt-in the video starts only once the
+  meeting's consent is granted, and an objection ends it with the meeting.
+- **When the video stops on its own** — the transcriber refuses it, the tab
+  stops being shared, or its connection cannot be restored — the panel says
+  why and the audio carries on.
+- **Key frame spacing.** As on the Stream Audio/Video page, the panel reads the
+  spacing of the key frames the browser's encoder produces and warns when they
+  are further apart than LMA samples slides at.
+
+The video is sent over a second WebSocket connection, as the Desktop Capture App
+and the Stream Audio/Video page send theirs; see
+[Screen Video](websocket-streaming-api.md#616-screen-video). Key frames from the
+extension are stored with `Source` `BROWSER_EXTENSION`. Firefox is not
+supported.
 
 ## How meeting speakers are named
 
@@ -117,3 +237,26 @@ If that happens:
 - **Active Speaker is only shown while listening**, and only on platforms that
   expose who is speaking in their page. A blank active speaker does not affect
   the transcript, which is produced from the audio.
+
+## Automated tests
+
+Three layers cover the extension:
+
+- **Unit tests** (`npm test` in `lma-browser-extension-stack`) for the panel's
+  own logic.
+- **A browser smoke test** (`make test-browser-extension-e2e`, after `npm run
+  build`), run by CI on every pull request that changes the extension. It loads
+  the build into headless Chromium with Playwright and checks that the service
+  worker and side panel start, that the extension's id is the one the Cognito
+  app client accepts as its sign-in callback, that the sign-in screen and the
+  signed-in panel render, that **Login** starts the hosted sign-in and exchanges
+  the code it returns, and that the recorder is injected into pages. Nothing
+  reaches the network: the test answers or refuses every request.
+- **A live test** against a deployed stack, `integ-tests/test_browser_extension.py`
+  (opt-in; see [`integ-tests/README.md`](../integ-tests/README.md)). It signs in
+  on the hosted page, captures a stand-in meeting tab and a fake microphone, and
+  checks the transcript on the stack, then continues that meeting.
+
+What none of them does is capture a real meeting platform's tab: the live test
+plays a recording into a local page, and the share prompt is accepted by a
+Chromium switch rather than by a person.

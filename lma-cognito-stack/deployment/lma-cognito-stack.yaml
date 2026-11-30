@@ -18,6 +18,8 @@ Parameters:
     Type: String
     Description: LMA settings SSM Parameter store
 
+  # No resource here reads it; integ-tests/role_access_probe.py (and, through
+  # it, test_role_access.py) finds the recordings bucket from it.
   S3BucketName:
     Type: String
     Default: ""
@@ -136,8 +138,13 @@ Outputs:
     Description: The Cognito User Pool Domain
     Value: !Ref LMAUserPoolDomain
   AppIdentityPoolId:
-    Description: The Id for the App Cognito Identity Pool 
+    Description: The Id for the App Cognito Identity Pool
     Value: !Ref IdentityPool
+  UserSignInTableName:
+    Description: >-
+      The DynamoDB table holding each user's last interactive sign-in time,
+      keyed by Cognito sub. Read by the User Management page and `lma users list`.
+    Value: !Ref UserSignInTable
 
 Resources:
 
@@ -180,6 +187,7 @@ Resources:
         Account Verification
       LambdaConfig:
         CustomMessage: !GetAtt CognitoCustomMessageFunction.Arn
+        PostAuthentication: !GetAtt CognitoPostAuthenticationFunction.Arn
         PreAuthentication: !If
           - ShouldAllowSignUpEmailDomain
           - !GetAtt CognitoUserPoolEmailDomainVerifyFunction.Arn
@@ -188,6 +196,11 @@ Resources:
           - ShouldAllowSignUpEmailDomain
           - !GetAtt CognitoUserPoolEmailDomainVerifyFunction.Arn
           - !Ref AWS::NoValue
+        # Names the caller's role (Admin, User or Participant) in every token;
+        # see CognitoPreTokenGenerationFunction.
+        PreTokenGenerationConfig:
+          LambdaArn: !GetAtt CognitoPreTokenGenerationFunction.Arn
+          LambdaVersion: V1_0
       Policies:
         PasswordPolicy:
           MinimumLength: 8
@@ -214,12 +227,22 @@ Resources:
             Principal:
               Service: lambda.amazonaws.com
             Action: sts:AssumeRole
-      ManagedPolicyArns:
-        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
       PermissionsBoundary: !If
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
         - !Ref AWS::NoValue
+      Policies:
+        # Writes to its own declared log group only. No logs:CreateLogGroup:
+        # see the custom resource section of lma-ai-stack/test/test_log_destinations.py.
+        - PolicyName: FunctionLogGroup
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt GetDomainLambdaLogGroup.Arn
 
   GetDomainLambda:
     Type: "AWS::Lambda::Function"
@@ -306,6 +329,26 @@ Resources:
         - email_verified
         - preferred_username
       RefreshTokenValidity: 30
+      # Every attribute the user pool can hold a user may update themselves, except
+      # name: an account's name is set by an Admin (user management, or the user
+      # pool itself), since it counts towards recognising the person in meetings.
+      WriteAttributes:
+        - address
+        - birthdate
+        - email
+        - family_name
+        - gender
+        - given_name
+        - locale
+        - middle_name
+        - nickname
+        - phone_number
+        - picture
+        - preferred_username
+        - profile
+        - updated_at
+        - website
+        - zoneinfo
       SupportedIdentityProviders:
         - COGNITO
       UserPoolId: !Ref UserPool
@@ -329,6 +372,74 @@ Resources:
       IdentityPoolId: !Ref IdentityPool
       Roles:
         authenticated: !GetAtt CognitoAuthorizedRole.Arn
+      # The role comes from the ID token's lma_role claim, which the pre token
+      # generation trigger sets on every token: Admin and User get the web UI's
+      # role, Participant a role that may only translate. A token naming no role
+      # gets no credentials.
+      RoleMappings:
+        WebUiClient:
+          IdentityProvider: !Sub "${UserPool.ProviderName}:${UserPoolClient}"
+          Type: Rules
+          AmbiguousRoleResolution: Deny
+          RulesConfiguration:
+            Rules:
+              - Claim: lma_role
+                MatchType: Equals
+                Value: Admin
+                RoleARN: !GetAtt CognitoAuthorizedRole.Arn
+              - Claim: lma_role
+                MatchType: Equals
+                Value: User
+                RoleARN: !GetAtt CognitoAuthorizedRole.Arn
+              - Claim: lma_role
+                MatchType: Equals
+                Value: Participant
+                RoleARN: !GetAtt CognitoParticipantRole.Arn
+
+  # The identity pool role of the Participant role. The web UI needs identity
+  # pool credentials to start, so a Participant is given credentials, from a
+  # role that grants transcript translation only (the Translate switch on a
+  # shared meeting's transcript, which translates with SourceLanguageCode auto
+  # and so also needs comprehend:DetectDominantLanguage). No recordings,
+  # settings parameter or Virtual Participant launch.
+  CognitoParticipantRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Identity pool role for the Participant role; grants transcript translation only
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: cognito-identity.amazonaws.com
+            Action:
+              - sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                "cognito-identity.amazonaws.com:aud": !Ref IdentityPool
+              "ForAnyValue:StringLike":
+                "cognito-identity.amazonaws.com:amr": authenticated
+      PermissionsBoundary: !If
+        - HasPermissionsBoundary
+        - !Ref PermissionsBoundaryArn
+        - !Ref AWS::NoValue
+      Policies:
+        - PolicyName: accessTranslateAPI
+          PolicyDocument:
+            Version: 2012-10-17
+            Statement:
+              - Effect: Allow
+                Action:
+                  - translate:TranslateText
+                  - comprehend:DetectDominantLanguage
+                Resource: "*"
+    Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: W11
+            reason:
+              translate:TranslateText and comprehend:DetectDominantLanguage do
+              not support resource-level permissions
 
   CognitoAuthorizedRole:
     Type: AWS::IAM::Role
@@ -353,58 +464,14 @@ Resources:
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
         - !Ref AWS::NoValue
+      # The web UI plays and downloads recordings through links the server
+      # signs after checking that the user can open the meeting
+      # (getMeetingRecordingLinks, answered by participant_meeting_resolver in
+      # the AI stack), so this role grants no Amazon S3 or AWS KMS access.
+      # It grants no AWS Step Functions access either: the web UI launches a
+      # Virtual Participant through startVirtualParticipant, which builds the
+      # launch on the server from the row and the signed-in caller.
       Policies:
-        - PolicyName: accessS3RecordingsPolicy
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              # Meeting playback in the web UI signs its own GET against the
-              # recording object (see meeting-player/MeetingPlayer.jsx, and the
-              # Details tab's Open file links in call-panel/MeetingAttributes.jsx,
-              # which call generate-s3-presigned-url.js with the browser's
-              # Cognito identity-pool credentials), so this role needs
-              # s3:GetObject on the recording objects themselves.
-              #
-              # The two prefixes below are the only keys those ever ask
-              # for: the audio prefix (AudioFilePrefix, passed to the
-              # transcriber, virtual participant and upload finalizer as
-              # "lma-audio-recordings/") and the video prefix
-              # (VideoRecordingsPrefix, "lma-video-recordings/"). Naming them
-              # explicitly keeps the grant equal to what playback reads, so the
-              # other prefixes this bucket holds — lma-transcripts/,
-              # lma-uploads-pending/, lma-video-chunks/ — stay reachable only by
-              # the backend roles that own them. If a new playback prefix is
-              # introduced in lma-main.yaml it must be added here as well.
-              - Effect: Allow
-                Action:
-                  - "s3:GetObject"
-                Resource:
-                  - !Sub
-                    - "arn:${AWS::Partition}:s3:::${bucket}/lma-audio-recordings/*"
-                    - bucket: !Ref S3BucketName
-                  - !Sub
-                    - "arn:${AWS::Partition}:s3:::${bucket}/lma-video-recordings/*"
-                    - bucket: !Ref S3BucketName
-              # The recording objects are encrypted with the stack's
-              # customer-managed key, so a signed GET also needs kms:Decrypt.
-              # Decrypt only, only through Amazon S3, and only for objects of
-              # this bucket (the S3 encryption context is the bucket ARN with an
-              # S3 Bucket Key, the object ARN without one).
-              - Effect: Allow
-                Action:
-                  - kms:Decrypt
-                Resource: !Ref CustomerManagedEncryptionKeyArn
-                Condition:
-                  StringEquals:
-                    "kms:ViaService": !Sub "s3.${AWS::Region}.${AWS::URLSuffix}"
-                  StringLike:
-                    "kms:EncryptionContext:aws:s3:arn":
-                      - !Sub
-                        - "arn:${AWS::Partition}:s3:::${bucket}"
-                        - bucket: !Ref S3BucketName
-                      - !Sub
-                        - "arn:${AWS::Partition}:s3:::${bucket}/*"
-                        - bucket: !Ref S3BucketName
         - PolicyName: accessParameterStore
           PolicyDocument:
             Version: 2012-10-17
@@ -423,16 +490,6 @@ Resources:
                   - translate:TranslateText
                   - comprehend:DetectDominantLanguage
                 Resource: "*"
-        - PolicyName: executeStepfunctions
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action:
-                  - states:StartSyncExecution
-                  - states:StartExecution
-                Resource:
-                  - !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${LMAStackName}-LMAVirtualParticipantScheduler"
     Metadata:
       cfn_nag:
         rules_to_suppress:
@@ -476,6 +533,121 @@ Resources:
       GroupName: !Ref AdminGroup
       Username: !Ref AdminUser
       UserPoolId: !Ref UserPool
+
+  # The Participant role: an account that signs in to a minimal home page and is
+  # refused every meeting source, meeting and setting. A user in neither this
+  # group nor Admin is a User. See docs/user-based-access-control.md.
+  ParticipantGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      Description: Participants
+      GroupName: Participant
+      Precedence: 1
+      UserPoolId: !Ref UserPool
+
+  ##########################################################################
+  # Cognito pre token generation trigger
+  #
+  # Puts exactly one role -- Admin, Participant or User -- in each token's
+  # cognito:groups claim, keeping any other group, and the same role in the ID
+  # token's lma_role claim. AppSync fields name the roles they admit, and the
+  # identity pool chooses its role from lma_role. A user in no group is a User.
+  # Event version 1: its group override applies to ID and access tokens, and it
+  # runs on every sign-in flow and on token refresh.
+  #
+  # Because it runs on every token issue, it also records the user's last
+  # activity (LastActiveAt in UserSignInTable), at most once per 15 minutes per
+  # user, with one bounded attempt; a failed write does not affect the token.
+  ##########################################################################
+
+  CognitoPreTokenGenerationFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
+      PermissionsBoundary: !If
+        - HasPermissionsBoundary
+        - !Ref PermissionsBoundaryArn
+        - !Ref AWS::NoValue
+      Policies:
+        - PolicyName: RecordLastActive
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # One conditional write of the user's last-active time; no reads.
+              - Effect: Allow
+                Action:
+                  - dynamodb:UpdateItem
+                Resource: !GetAtt UserSignInTable.Arn
+              - Effect: Allow
+                Action:
+                  - kms:Decrypt
+                  - kms:Encrypt
+                  - kms:GenerateDataKey*
+                  - kms:DescribeKey
+                Resource: !Ref CustomerManagedEncryptionKeyArn
+                Condition:
+                  StringEquals:
+                    "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
+
+  CognitoPreTokenGenerationFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName:
+        Fn::Sub: /${AWS::StackName}/lambda/CognitoPreTokenGenerationFunction
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  CognitoPreTokenGenerationFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Names the caller's LMA role in each token Cognito issues
+      Handler: index.lambda_handler
+      Runtime: python3.12
+      CodeUri: ../source/pre_token_generation
+      # Cognito waits at most 5 seconds for a trigger; its one DynamoDB write
+      # gives up after at most 1.5 seconds.
+      Timeout: 5
+      # More than the minimum, so a cold start (the boto3 import) stays short.
+      MemorySize: 256
+      Tracing: Active
+      Role: !GetAtt CognitoPreTokenGenerationFunctionRole.Arn
+      Environment:
+        Variables:
+          USER_SIGN_IN_TABLE: !Ref UserSignInTable
+      LoggingConfig:
+        LogGroup:
+          Fn::Sub: /${AWS::StackName}/lambda/CognitoPreTokenGenerationFunction
+    Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: W89
+            reason: Function does not require VPC access; it calls only DynamoDB
+          - id: W92
+            reason: Function does not require reserved concurrency; it scales with sign-ins
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency; it scales with sign-ins"
+    # checkov:skip=CKV_AWS_116: "DLQ not required for a synchronous Cognito trigger"
+    # checkov:skip=CKV_AWS_117: "Function does not require VPC access; it calls only DynamoDB"
+    # checkov:skip=CKV_AWS_173: "Environment variables hold only a table name"
+    DependsOn:
+      - CognitoPreTokenGenerationFunctionLogGroup
+
+  CognitoPreTokenGenerationPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref CognitoPreTokenGenerationFunction
+      Principal: cognito-idp.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !GetAtt UserPool.Arn
 
   CognitoUserPoolEmailDomainVerifyFunction:
     Type: AWS::Serverless::Function
@@ -572,6 +744,11 @@ Resources:
   # For other CustomMessage trigger sources (forgot password, verify
   # email, resend code, etc.) the Lambda returns the event untouched so
   # Cognito's default messages continue to be used.
+  #
+  # An invitation for an account created for a meeting's participant list
+  # (createParticipantAccounts) also names the meeting and links to its
+  # consent page, from the client metadata the AI stack sends with it. See
+  # lma-cognito-stack/source/custom_message/index.py.
   ##########################################################################
 
   CognitoCustomMessageFunctionRole:
@@ -623,92 +800,7 @@ Resources:
           LMA_STACK_NAME: !Ref LMAStackName
           LMA_VERSION: !Ref LMAVersion
           LMA_BUILD_DATETIME: !Ref BuildDateTime
-      InlineCode: |
-        # Cognito CustomMessage trigger for LMA. Reads the CloudFront URL
-        # (if present) from the LMA Settings SSM parameter and injects it
-        # into the AdminCreateUser invitation email. Falls back to the
-        # default wording if the URL is not yet available (e.g. at initial
-        # stack create time, before AISTACK has populated the parameter).
-        import html
-        import json
-        import logging
-        import os
-
-        import boto3
-
-        logger = logging.getLogger()
-        logger.setLevel(logging.INFO)
-
-        ssm = boto3.client("ssm")
-
-        PARAM_NAME = os.environ.get("LMA_SETTINGS_PARAMETER", "")
-        STACK_NAME = os.environ.get("LMA_STACK_NAME", "")
-        VERSION = os.environ.get("LMA_VERSION", "")
-        BUILD_DT = os.environ.get("LMA_BUILD_DATETIME", "")
-
-
-        def _get_cloudfront_url():
-            if not PARAM_NAME:
-                return ""
-            try:
-                resp = ssm.get_parameter(Name=PARAM_NAME)
-                raw = resp.get("Parameter", {}).get("Value", "")
-                if not raw:
-                    return ""
-                settings = json.loads(raw)
-                return (settings.get("CloudFrontEndpoint") or "").strip()
-            except Exception as exc:  # pylint: disable=broad-except
-                logger.warning("Could not read LMA settings parameter: %s", exc)
-                return ""
-
-
-        def lambda_handler(event, _context):
-            logger.info("Event: %s", json.dumps(event))
-
-            trigger = event.get("triggerSource", "")
-            # Only customize the admin-create-user invitation email.
-            # Leave all other CustomMessage triggers (forgot password, verify
-            # email, resend code, etc.) untouched so Cognito defaults apply.
-            if trigger != "CustomMessage_AdminCreateUser":
-                return event
-
-            req = event.get("request", {}) or {}
-            code = req.get("codeParameter", "{####}")
-            username = html.escape(req.get("usernameParameter", "") or "")
-            url = _get_cloudfront_url()
-
-            event.setdefault("response", {})
-            event["response"]["emailSubject"] = "Welcome to Live Meeting Assistant!"
-
-            if url:
-                safe_url = html.escape(url, quote=True)
-                event["response"]["emailMessage"] = (
-                    f"<p>Hello {username},</p>"
-                    f"<p>Welcome to Live Meeting Assistant (LMA)! Your temporary password is: <strong>{code}</strong></p>"
-                    f"<p>Sign in to LMA at "
-                    f"<a href=\"{safe_url}\">{safe_url}</a>. "
-                    f"You'll be prompted to set a permanent password on first sign-in.</p>"
-                    f"<p>Thanks,</p>"
-                    f"<p>Live Meeting Assistant (amazon.com/live-meeting-assistant)</p>"
-                    f"<p><em>Stack: {html.escape(STACK_NAME)}, v{html.escape(VERSION)}, {html.escape(BUILD_DT)}</em></p>"
-                )
-            else:
-                # Fallback: AISTACK hasn't populated CloudFrontEndpoint yet
-                # (e.g. initial stack creation).
-                event["response"]["emailMessage"] = (
-                    f"<p>Hello {username},</p>"
-                    f"<p>Welcome to Live Meeting Assistant (LMA)! Your temporary password is: <strong>{code}</strong></p>"
-                    f"<p>When the CloudFormation stack is COMPLETE, navigate to the Outputs tab of your "
-                    f"CloudFormation stack and get the URL associated with ApplicationCloudfrontEndpoint. "
-                    f"This is your LMA web interface. When you first login, it will prompt you to set a permanent password.</p>"
-                    f"<p>Don't attempt to download the Chrome browser extension from LMA until the "
-                    f"CloudFormation stack status is CREATE_COMPLETE or UPDATE_COMPLETE, as the "
-                    f"extension will not be available until then.</p>"
-                    f"<p>Thanks,</p>"
-                    f"<p>Live Meeting Assistant (amazon.com/live-meeting-assistant)</p>"
-                    f"<p><em>Stack: {html.escape(STACK_NAME)}, v{html.escape(VERSION)}, {html.escape(BUILD_DT)}</em></p>"
-                )
-            return event
+      CodeUri: ../source/custom_message
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/CognitoCustomMessageFunction
@@ -731,6 +823,191 @@ Resources:
     Properties:
       Action: lambda:InvokeFunction
       FunctionName: !Ref CognitoCustomMessageFunction
+      Principal: cognito-idp.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !GetAtt UserPool.Arn
+
+  ##########################################################################
+  # Cognito PostAuthentication trigger: last sign-in time
+  #
+  # Records when each user last signed in, for user access reviews (the
+  # User Management page's "Last sign-in" column and `lma users list`).
+  # Cognito ListUsers does not return a sign-in time, and reading the
+  # sign-in history from Cognito needs threat protection, which LMA does not
+  # require, so the time is kept here: one item per user, keyed by Cognito
+  # sub. No user pool attribute is added.
+  #
+  # PostAuthentication runs after an interactive sign-in (the web UI, the
+  # browser extension, the MCP external app client). It does not run when a
+  # client renews its tokens with a refresh token, so the time is the last
+  # time the user signed in with their password, not the last time they
+  # used LMA. The pre token generation trigger, which runs on renewals too,
+  # records that as LastActiveAt, and the MCP API key authorizer records it
+  # for API key use.
+  #
+  # A failed write does not fail the sign-in: it is logged and the event
+  # is returned as it came. (As for any trigger, Cognito still fails a
+  # sign-in if Lambda cannot run the function within its five seconds.)
+  ##########################################################################
+
+  UserSignInTable:
+    Type: AWS::DynamoDB::Table
+    # Sign-in times belong with the user directory, so the table is kept
+    # with the user pool on stack delete.
+    DeletionPolicy: !If [ShouldRetainDataOnDelete, Retain, Delete]
+    UpdateReplacePolicy: Retain
+    Properties:
+      AttributeDefinitions:
+        # The user's Cognito sub, which never changes and is never reused.
+        - AttributeName: UserSub
+          AttributeType: S
+      KeySchema:
+        - AttributeName: UserSub
+          KeyType: HASH
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+        KMSMasterKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  CognitoPostAuthenticationFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+      PermissionsBoundary: !If
+        - HasPermissionsBoundary
+        - !Ref PermissionsBoundaryArn
+        - !Ref AWS::NoValue
+      Policies:
+        - PolicyName: RecordLastSignIn
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # One write per sign-in; the function reads nothing.
+              - Effect: Allow
+                Action:
+                  - dynamodb:UpdateItem
+                Resource: !GetAtt UserSignInTable.Arn
+              - Effect: Allow
+                Action:
+                  - kms:Decrypt
+                  - kms:Encrypt
+                  - kms:GenerateDataKey*
+                  - kms:DescribeKey
+                Resource: !Ref CustomerManagedEncryptionKeyArn
+                Condition:
+                  StringEquals:
+                    "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
+
+  CognitoPostAuthenticationFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName:
+        Fn::Sub: /${AWS::StackName}/lambda/CognitoPostAuthenticationFunction
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  CognitoPostAuthenticationFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: index.lambda_handler
+      Runtime: python3.12
+      # Cognito waits at most five seconds for a trigger; the write below
+      # gives up well inside that.
+      Timeout: 5
+      MemorySize: 128
+      Role: !GetAtt CognitoPostAuthenticationFunctionRole.Arn
+      Environment:
+        Variables:
+          USER_SIGN_IN_TABLE: !Ref UserSignInTable
+      # Unit tests: lma-ai-stack/test/test_cognito_last_sign_in_trigger.py
+      InlineCode: |
+        # Cognito PostAuthentication trigger for LMA: records the time of the
+        # user's last interactive sign-in, keyed by their Cognito sub. A failed
+        # write does not fail the sign-in: it is logged and the event returned.
+        import logging
+        import os
+        from datetime import datetime, timezone
+
+        import boto3
+        from botocore.config import Config
+
+        logger = logging.getLogger()
+        logger.setLevel(logging.INFO)
+
+        TABLE = os.environ.get("USER_SIGN_IN_TABLE", "")
+        # One attempt of at most three seconds, so with the cold start the
+        # function still answers inside the five seconds Cognito waits. A
+        # retry would add its backoff on top; a missed write is only logged.
+        dynamodb = boto3.client(
+            "dynamodb",
+            config=Config(
+                connect_timeout=1,
+                read_timeout=2,
+                retries={"mode": "standard", "total_max_attempts": 1},
+            ),
+        )
+
+
+        def now_iso():
+            """The current time as AppSync's AWSDateTime takes it (UTC, Z)."""
+            return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+        def lambda_handler(event, _context):
+            attributes = (event.get("request") or {}).get("userAttributes") or {}
+            sub = attributes.get("sub") or ""
+            if not TABLE or not sub:
+                logger.warning("Last sign-in not recorded: no table or no sub in the event")
+                return event
+            signed_in_at = now_iso()
+            try:
+                dynamodb.update_item(
+                    TableName=TABLE,
+                    Key={"UserSub": {"S": sub}},
+                    UpdateExpression="SET LastSignInAt = :at",
+                    # Two sign-ins at once must not move the time backwards.
+                    ConditionExpression="attribute_not_exists(LastSignInAt) OR LastSignInAt < :at",
+                    ExpressionAttributeValues={":at": {"S": signed_in_at}},
+                )
+                logger.info("Recorded the last sign-in of sub %s at %s", sub, signed_in_at)
+            except dynamodb.exceptions.ConditionalCheckFailedException:
+                logger.info("A later sign-in is already recorded for sub %s", sub)
+            except Exception:  # pylint: disable=broad-except
+                logger.exception("Could not record the last sign-in of sub %s", sub)
+            return event
+      LoggingConfig:
+        LogGroup:
+          Fn::Sub: /${AWS::StackName}/lambda/CognitoPostAuthenticationFunction
+    Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: W89
+            reason: Customer can use VPC if desired
+          - id: W92
+            reason: Customer can choose reserved concurrency based on their requirement.
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it scales based on demand"
+    # checkov:skip=CKV_AWS_116: "DLQ not required for Cognito trigger"
+    # checkov:skip=CKV_AWS_117: "Function does not require VPC access as it only interacts with AWS services via APIs"
+    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data"
+    DependsOn:
+      - CognitoPostAuthenticationFunctionLogGroup
+
+  CognitoPostAuthenticationPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref CognitoPostAuthenticationFunction
       Principal: cognito-idp.amazonaws.com
       SourceAccount: !Ref AWS::AccountId
       SourceArn: !GetAtt UserPool.Arn

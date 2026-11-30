@@ -95,9 +95,11 @@ export const redactUrl = (url: string | string[] | undefined): string => {
  * the trailing count covers every header whose name is not in
  * LOGGABLE_HEADER_NAMES, so an operator can still see that headers were sent
  * without their values reaching the log. A header named in
- * URL_VALUED_HEADER_NAMES has its value passed through `redactUrl` first.
+ * URL_VALUED_HEADER_NAMES has its value passed through `redactUrl` first. A
+ * header named in `leaveOut` is counted rather than reproduced, even if it is on
+ * the allowlist.
  */
-export const summarizeHeaders = (headers: HeaderFields | undefined): string => {
+export const summarizeHeaders = (headers: HeaderFields | undefined, leaveOut: readonly string[] = []): string => {
     if (!headers) {
         return '{}';
     }
@@ -105,7 +107,7 @@ export const summarizeHeaders = (headers: HeaderFields | undefined): string => {
     let omitted = 0;
     for (const name of Object.keys(headers)) {
         const lowered = name.toLowerCase();
-        if (LOGGABLE_HEADER_NAMES.includes(lowered)) {
+        if (LOGGABLE_HEADER_NAMES.includes(lowered) && !leaveOut.includes(lowered)) {
             kept[name] = URL_VALUED_HEADER_NAMES.includes(lowered)
                 ? redactUrl(headers[name])
                 : headers[name];
@@ -119,13 +121,29 @@ export const summarizeHeaders = (headers: HeaderFields | undefined): string => {
 };
 
 /**
- * `URI: <path>, Headers: {...}` suffix shared by the connection log lines, so
- * every call site is redacted the same way.
+ * Headers that `describeBriefly` leaves out. The client address a log line names
+ * is `request.ip`, which the server resolves from X-Forwarded-For through its
+ * `trustProxy` setting; the whole header is reproduced only at debug level.
  */
-export const describeRequest = (request: {
-    url?: string;
-    headers?: HeaderFields;
-}): string => `URI: <${redactUrl(request.url)}>, Headers: ${summarizeHeaders(request.headers)}`;
+export const DEBUG_ONLY_HEADER_NAMES: readonly string[] = ['x-forwarded-for'];
+
+/**
+ * `URI: <path>, Headers: {...}` suffix shared by the connection log lines, so
+ * every call site is redacted the same way. With `describeBriefly` the headers
+ * in DEBUG_ONLY_HEADER_NAMES are counted rather than reproduced; the lines
+ * written at info level and above use it.
+ */
+export const describeRequest = (
+    request: {
+        url?: string;
+        headers?: HeaderFields;
+    },
+    { describeBriefly = false }: { describeBriefly?: boolean } = {}
+): string =>
+    `URI: <${redactUrl(request.url)}>, Headers: ${summarizeHeaders(
+        request.headers,
+        describeBriefly ? DEBUG_ONLY_HEADER_NAMES : []
+    )}`;
 
 /**
  * Replace JWT-shaped runs (three base64url segments separated by dots) with the

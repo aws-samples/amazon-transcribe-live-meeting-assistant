@@ -1,0 +1,420 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant/docs/schemas/meeting-export-v1.schema.json",
+  "title": "LMA meeting export, schema version 1",
+  "description": "One structured record of a meeting: who was there and whether they consented, what was said, typed and shown, what was prepared and covered, the summary, and the action items. Within schema version 1 a field's name and meaning never change; a new field is optional, and a consumer must ignore any field it does not know. See docs/meeting-export.md.",
+  "type": "object",
+  "required": ["schemaVersion", "exportedAt", "lmaVersion", "meeting"],
+  "properties": {
+    "format": {
+      "const": "lma-meeting-export",
+      "description": "Names the document as an LMA meeting export, so a file can be recognised by its content alone. LMA writes it first in every export. Optional in this schema, so a document validates with or without it."
+    },
+    "schemaVersion": { "const": 1 },
+    "exportedAt": { "type": "string", "format": "date-time" },
+    "lmaVersion": { "type": "string" },
+    "meeting": { "$ref": "#/$defs/meeting" },
+    "participants": {
+      "description": "Every speaker of the transcript and every sender in the meeting chat. Absent when the transcript was deleted, or when neither transcript nor chat was included.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/participant" }
+    },
+    "consent": { "$ref": "#/$defs/consent" },
+    "agenda": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["text"],
+          "properties": {
+            "text": { "type": "string" },
+            "source": { "type": ["string", "null"], "description": "scheduled, mcp, ui or derived" }
+          }
+        }
+      ]
+    },
+    "context": { "type": ["string", "null"], "description": "The meeting context (Markdown)." },
+    "checklist": { "type": "array", "items": { "$ref": "#/$defs/checklistItem" } },
+    "transcript": {
+      "description": "Absent when the transcript was deleted under the Retention settings (meeting.transcriptRetained is false).",
+      "type": "array",
+      "items": { "$ref": "#/$defs/segment" }
+    },
+    "links": { "type": "array", "items": { "$ref": "#/$defs/link" } },
+    "keyframes": { "type": "array", "items": { "$ref": "#/$defs/keyframe" } },
+    "summary": { "$ref": "#/$defs/summary" },
+    "actionItems": { "type": "array", "items": { "$ref": "#/$defs/actionItem" } },
+    "guidance": { "type": "array", "items": { "$ref": "#/$defs/guidanceItem" } },
+    "whiteboards": {
+      "description": "The meeting's whiteboards as they are now, in the order they were made; earlier versions are not included. Empty when the transcript was deleted under the Retention settings, as whiteboards are deleted with it. Absent from exports made by a version of LMA without whiteboards.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/whiteboard" }
+    }
+  },
+  "$defs": {
+    "nullableString": { "type": ["string", "null"] },
+    "nullableNumber": { "type": ["number", "null"] },
+    "meeting": {
+      "type": "object",
+      "required": ["meetingId", "name", "status", "summaryProfile", "transcriptRetained"],
+      "properties": {
+        "meetingId": { "type": "string" },
+        "name": { "type": "string" },
+        "platform": { "type": ["string", "null"], "description": "Zoom, Teams, Chime, Webex or Google Meet for a meeting a Virtual Participant joined; otherwise null." },
+        "captureSource": { "type": ["string", "null"], "description": "VIRTUAL_PARTICIPANT, STREAM_AUDIO, BROWSER_EXTENSION, DESKTOP_APP, UPLOAD or API." },
+        "owner": { "type": ["string", "null"] },
+        "sharedWith": { "type": "array", "items": { "type": "string" } },
+        "status": { "type": ["string", "null"], "description": "STARTED, TRANSCRIBING, ERRORED or ENDED." },
+        "startTime": { "type": ["string", "null"], "format": "date-time" },
+        "endTime": { "type": ["string", "null"], "format": "date-time", "description": "Approximate: when an ended meeting last changed. Null while it runs." },
+        "durationSeconds": { "$ref": "#/$defs/nullableNumber" },
+        "labels": { "type": "object", "additionalProperties": { "type": "string" } },
+        "audience": { "enum": ["internal", "external", null] },
+        "summaryProfile": { "type": "string", "description": "The meeting's summary profile; default when it has none." },
+        "transcriptRetained": { "type": "boolean" },
+        "transcriptDeletedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "participant": {
+      "type": "object",
+      "required": ["speakerId", "label", "name", "nameSource"],
+      "properties": {
+        "speakerId": { "type": "string", "description": "Opaque, unique within the export." },
+        "label": { "type": "string", "description": "How LMA shows the speaker." },
+        "name": { "type": ["string", "null"], "description": "A person's name, or null when it is not known. Never guessed." },
+        "nameSource": { "enum": ["enrolled", "manual", "transcript", "platform", "none"] },
+        "email": { "$ref": "#/$defs/nullableString" },
+        "consent": {
+          "enum": ["granted", "objected", "unknown"],
+          "description": "The speaker's latest consent or objection among the consent events linked to this speaker; unknown when none is, or when the same participant replied otherwise afterwards in a reply not linked to this speaker. A consent event is never matched to a speaker by name."
+        }
+      }
+    },
+    "consent": {
+      "type": "object",
+      "description": "The meeting's consent record in LMA's own values, the same shape as the MCP get_meeting_consent tool's answer. The evidence images are never included.",
+      "required": [
+        "meetingId",
+        "mode",
+        "status",
+        "notices",
+        "events",
+        "hasEvidence"
+      ],
+      "properties": {
+        "meetingId": {
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "off",
+            "notify",
+            "opt_in"
+          ]
+        },
+        "rule": {
+          "enum": [
+            "each_participant",
+            "owner_attests",
+            null
+          ],
+          "description": "The rule of an opt-in meeting; null otherwise, as only opt-in uses one."
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "granted",
+            "objected",
+            "not_required"
+          ]
+        },
+        "captureAllowed": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether the meeting may be captured, as the consent record says; null when its consent was never started."
+        },
+        "noticePostedAt": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "notices": {
+          "type": "array",
+          "description": "Each posting of the notice kept on the record.",
+          "items": {
+            "type": "object",
+            "required": [
+              "channel",
+              "postedAt"
+            ],
+            "properties": {
+              "channel": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "chat, voice, banner or invite."
+              },
+              "postedAt": {
+                "$ref": "#/$defs/nullableString"
+              }
+            }
+          }
+        },
+        "events": {
+          "type": "array",
+          "description": "One entry per consent event, in the order recorded.",
+          "items": {
+            "type": "object",
+            "required": [
+              "participantName",
+              "decision",
+              "source",
+              "at",
+              "speakerId",
+              "speakerLinkBasis",
+              "speakerLinkedAt",
+              "matchBasis",
+              "matchedNameSource",
+              "givenInAdvance"
+            ],
+            "properties": {
+              "participantName": {
+                "$ref": "#/$defs/nullableString"
+              },
+              "decision": {
+                "enum": [
+                  "consent",
+                  "objection",
+                  null
+                ]
+              },
+              "source": {
+                "enum": [
+                  "chat",
+                  "voice",
+                  "ui",
+                  "attestation",
+                  "pre_meeting",
+                  null
+                ],
+                "description": "Where the reply was read: chat, voice, ui (entered by a signed-in user), attestation, or pre_meeting (a consent given in advance, counted for an attendee matched to the participant list, or the objection recorded when it was withdrawn during the meeting)."
+              },
+              "at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "When the reply or attestation happened, or when it was recorded if the record holds only that."
+              },
+              "speakerId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The speakerId of the participant the event is linked to, while the transcript still confirms the link (the linked line, or lines carrying the sender's platform participant id, under that speaker); null otherwise. A name is never matched to a speaker."
+              },
+              "speakerLinkBasis": {
+                "enum": ["same_segment", "platform_identity", null],
+                "description": "How the event was linked to the transcript speaker who gave it, when it was recorded: same_segment, the reply is that speaker's own line of the transcript; platform_identity, a chat reply whose sender the meeting platform gave the same participant id as that speaker's lines (the id itself is not exported). Null for an event that was never linked."
+              },
+              "speakerLinkedAt": {
+                "type": ["string", "null"],
+                "description": "When the event was linked to its speaker; null for an event that was never linked."
+              },
+              "matchBasis": {
+                "enum": ["display_name", null],
+                "description": "For a pre_meeting event, how the attendee was matched to the meeting's participant list: display_name, their display name in the meeting was that of one listed person. Null for every other event."
+              },
+              "matchedNameSource": {
+                "enum": ["list", "display_name", "short_name", null],
+                "description": "For a pre_meeting event, which of the listed person's names the attendee's display name was: list, the name their participant list entry gives; display_name, their LMA account's display name; short_name, one of their account's short names. Null for every other event."
+              },
+              "givenInAdvance": {
+                "oneOf": [
+                  { "type": "null" },
+                  {
+                    "type": "object",
+                    "required": ["scope", "grantedAt", "validUntil", "noticeHash", "noticeVersion", "withdrawn"],
+                    "properties": {
+                      "scope": { "enum": ["meeting", "organizer", "deployment", null] },
+                      "grantedAt": { "type": ["string", "null"] },
+                      "validUntil": { "type": ["string", "null"] },
+                      "noticeHash": { "type": ["string", "null"], "description": "The SHA-256, in hex, of the text the person agreed to." },
+                      "noticeVersion": { "type": ["string", "null"] },
+                      "withdrawn": { "type": "boolean", "description": "True on the objection recorded when the consent was withdrawn during the meeting." }
+                    }
+                  }
+                ],
+                "description": "For a pre_meeting event, the consent given in advance it counted: its scope, when it was given, until when it counts, and the hash and version of its text. Never the person's address. Null for every other event."
+              }
+            }
+          }
+        },
+        "attestation": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "attestedBy": {
+                  "$ref": "#/$defs/nullableString"
+                },
+                "method": {
+                  "$ref": "#/$defs/nullableString"
+                },
+                "at": {
+                  "$ref": "#/$defs/nullableString"
+                }
+              }
+            }
+          ]
+        },
+        "hasEvidence": {
+          "type": "boolean",
+          "description": "Whether evidence images exist; they are not included."
+        },
+        "startedAt": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/nullableString"
+        }
+      }
+    },
+    "checklistItem": {
+      "type": "object",
+      "required": ["itemId", "text", "kind", "status"],
+      "properties": {
+        "itemId": { "type": "string" },
+        "text": { "type": "string" },
+        "kind": { "enum": ["question", "topic", "risk", "confirm", "decision", "action"] },
+        "priority": { "enum": ["must", "should", "could"] },
+        "source": { "$ref": "#/$defs/nullableString" },
+        "status": { "enum": ["open", "covered", "partial", "deferred", "not_applicable"] },
+        "statusSource": { "$ref": "#/$defs/nullableString" },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "segmentId": { "$ref": "#/$defs/nullableString" },
+              "startTime": { "$ref": "#/$defs/nullableNumber", "description": "Seconds on the meeting's timeline: the time stored with the evidence, else its segment's start." },
+              "endTime": { "$ref": "#/$defs/nullableNumber", "description": "The end of the segment the evidence names; null when it names none, or the segment is not in the transcript (for example once the transcript was deleted)." },
+              "quote": { "type": ["string", "null"], "description": "Null once the transcript was deleted." }
+            }
+          }
+        },
+        "note": { "$ref": "#/$defs/nullableString" },
+        "updatedBy": { "$ref": "#/$defs/nullableString" },
+        "updatedAt": { "$ref": "#/$defs/nullableString" }
+      }
+    },
+    "segment": {
+      "type": "object",
+      "required": ["segmentId", "startTime", "endTime", "kind", "text"],
+      "properties": {
+        "segmentId": { "type": "string" },
+        "startTime": { "type": "number", "description": "Seconds on the meeting's timeline." },
+        "endTime": { "type": "number" },
+        "speakerId": { "type": ["string", "null"], "description": "A participant's speakerId; null for screen text." },
+        "channel": { "type": ["string", "null"], "description": "REMOTE, LOCAL or MEETING_CHAT; null for screen text." },
+        "kind": { "enum": ["speech", "chat", "screen"] },
+        "text": { "type": "string" }
+      }
+    },
+    "link": {
+      "type": "object",
+      "required": ["url", "startTime"],
+      "properties": {
+        "url": { "type": "string" },
+        "startTime": { "type": "number" },
+        "sharedBy": { "type": ["string", "null"], "description": "The speakerId of the chat sender who shared it first." }
+      }
+    },
+    "keyframe": {
+      "type": "object",
+      "required": ["keyframeId", "startTime", "altText"],
+      "properties": {
+        "keyframeId": { "type": "string" },
+        "startTime": { "type": "number" },
+        "altText": { "type": "string" }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["profile", "sections"],
+      "properties": {
+        "profile": { "type": "string", "description": "The summary profile that wrote the stored summary; default for the default." },
+        "source": { "type": "string", "description": "generated, or manual when somebody edited it." },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["key", "label", "markdown"],
+            "properties": {
+              "key": { "type": "string" },
+              "label": { "type": "string" },
+              "markdown": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "actionItem": {
+      "type": "object",
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string" },
+        "owner": { "type": ["string", "null"], "description": "A name as said in the meeting; null when nobody was named." },
+        "dueDate": { "type": ["string", "null"], "format": "date" },
+        "dueText": { "$ref": "#/$defs/nullableString" },
+        "startTime": { "$ref": "#/$defs/nullableNumber", "description": "Seconds on the meeting's timeline: the time stored with the item, else its segment's start." },
+        "endTime": { "$ref": "#/$defs/nullableNumber", "description": "The end of the segment the item names; null when it names none, or the segment is not in the transcript." },
+        "segmentId": { "$ref": "#/$defs/nullableString" }
+      }
+    },
+    "guidanceItem": {
+      "type": "object",
+      "properties": {
+        "type": { "$ref": "#/$defs/nullableString" },
+        "title": { "$ref": "#/$defs/nullableString" },
+        "body": { "$ref": "#/$defs/nullableString" },
+        "refs": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "$ref": "#/$defs/nullableString" }
+      }
+    },
+    "whiteboard": {
+      "type": "object",
+      "required": ["whiteboardId", "title", "version", "panels"],
+      "properties": {
+        "whiteboardId": { "type": "string" },
+        "title": { "type": "string" },
+        "template": { "$ref": "#/$defs/nullableString" },
+        "instructions": { "type": "string", "description": "What the assistant was asked to keep on it." },
+        "assistantUpdates": { "type": "boolean" },
+        "version": { "type": "integer", "minimum": 1 },
+        "createdBy": { "$ref": "#/$defs/nullableString" },
+        "createdAt": { "$ref": "#/$defs/nullableString" },
+        "updatedBy": { "$ref": "#/$defs/nullableString" },
+        "updatedAt": { "$ref": "#/$defs/nullableString" },
+        "panels": { "type": "array", "items": { "$ref": "#/$defs/whiteboardPanel" } }
+      }
+    },
+    "whiteboardPanel": {
+      "type": "object",
+      "required": ["panelId", "title", "kind", "content", "source"],
+      "properties": {
+        "panelId": { "type": "string" },
+        "title": { "type": "string" },
+        "kind": { "enum": ["markdown", "mermaid"], "description": "markdown, or a diagram in a subset of Mermaid." },
+        "content": { "type": "string" },
+        "source": { "enum": ["user", "assistant"], "description": "user: a person wrote or changed it; assistant: the assistant keeps it." },
+        "updatedBy": { "$ref": "#/$defs/nullableString" },
+        "updatedAt": { "$ref": "#/$defs/nullableString" }
+      }
+    }
+  }
+}

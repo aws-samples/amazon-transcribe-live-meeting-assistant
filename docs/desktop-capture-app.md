@@ -10,7 +10,7 @@ application (macOS and Windows) that streams your **microphone**, your computer'
 LMA. Because it captures the operating system's audio, not a browser tab, it can
 transcribe meetings you join from a **native desktop app** (Zoom, Microsoft Teams,
 Cisco Webex, Slack huddles, phone bridges, …), which the
-[Chrome Extension](browser-extension.md) and [Stream Audio](stream-audio.md)
+[Chrome Extension](browser-extension.md) and [Stream Audio/Video](stream-audio.md)
 options cannot. It adds **no bot** or extra attendee to the meeting.
 
 > **Status:** macOS and Windows are available today. The app is distributed as
@@ -77,8 +77,8 @@ For headless/CLI use, the same options are `--diarize-system` / `--diarize-mic`
 
 ### Choosing the transcription engine
 
-Which engine a desktop meeting uses is the deployment's **Stream Audio, Chrome extension and Desktop Capture** setting
-in the **Transcription Engine** section of **Configuration ▸ Configuration**, the same setting that covers Stream Audio and the
+Which engine a desktop meeting uses is the deployment's **Stream Audio/Video, Chrome extension and Desktop Capture** setting
+in the **Transcription Engine** section of **Configuration ▸ Configuration**, the same setting that covers Stream Audio/Video and the
 Chrome extension; it ships on Amazon Transcribe, and an admin can move it onto the
 [ASR MicroVM engine](microvm-asr.md) wherever that engine is deployed. When the deployment runs that engine, `--asr-engine microvm` or
 `--asr-engine transcribe` (`LMA_ASR_ENGINE`, or `asrEngine` in `lma-config.json`)
@@ -122,9 +122,22 @@ the Screen share tab ([Camera frames](meeting-video.md#camera-frames)).
 
 When screen video is enabled, the one-time consent gate and the live recording
 view both show a **"Screen video is ON"** notice, since screen contents are more
-sensitive than audio alone. Video recording can be disabled deployment-wide with
-the `EnableVideoRecording` CloudFormation parameter (the server then discards any
-video a client sends).
+sensitive than audio alone.
+
+The video is recorded only where the deployment allows it: **Meeting Recording ›
+Record screen video from streaming clients** on the Configuration page must be
+on (it is on by default and in the Standard, Internal meetings and Customer
+account presets, and off in the Team-hosted, Regulated and Regulated notify
+presets), and the `EnableVideoRecording` stack parameter must be `true` (with
+it `false`, the server discards the video the app sends). One setting controls
+screen video from every streaming client: this app, the Stream Audio/Video page
+and the browser extension. Where it is off, the transcriber refuses the app's
+video (an earlier build of the app is not told: its video is accepted and
+discarded, and nothing of it is kept); the app stops the video for that meeting, says
+*"Screen video is turned off for this LMA deployment, so this meeting records
+audio only."* in a notification and in its log, and the audio carries on. The
+app also stops the video, without reconnecting it, when the meeting's consent
+stops capture.
 
 > **Backward compatible.** The video stream is a purely additive, second WebSocket
 > announced by a new `START_VIDEO` message. Clients that don't send it, and
@@ -140,7 +153,7 @@ stream, record, or transcribe calls if otherwise prohibited.
 
 The app shows this disclaimer **before your first recording** and requires you
 to agree (the same consent gate as the browser extension and the web UI's
-Stream Audio tab). After that:
+Stream Audio/Video tab). After that:
 
 - A one-line reminder — *"Ensure all participants have consented to
   recording"* — stays visible next to the **Start** button; hovering it shows
@@ -166,6 +179,10 @@ mode Off, or a transcriber from before this feature, no block is shown.
 
 - **The notice** to share, filled with your microphone label and the meeting
   name: read it out, or press **Copy notice** and paste it into the meeting chat.
+  With **Also record screen video** on, and a deployment that records screen
+  video from streaming clients, it ends with the deployment's video sentence
+  (Meeting Consent › **Video sentence**), and the meeting's consent record keeps
+  the notice with it.
 - **The confirmation**: in Opt-in, *Everyone in the meeting agreed to it being
   recorded and transcribed*, with **how** (out loud, in the meeting chat, or in
   the invitation's terms) and an optional note. In Notify, *I have told everyone
@@ -389,6 +406,9 @@ Popover options:
   whole screen.
 - **Recent meeting names** — the clock button beside the meeting-name field
   re-uses a recent name (handy for recurring meetings).
+- **Continue an existing meeting…** — the link under **Start Recording** adds
+  this recording to a meeting that already exists in LMA, even one shown as
+  **Done**. See [Continue an existing meeting](#continue-an-existing-meeting).
 - **What will be captured** — a summary box above **Start Recording** (and again
   while recording) names the **microphone** in use and, when screen video is on,
   **which screen or window** will be recorded, with a small preview of it. This
@@ -491,6 +511,9 @@ Panel options:
   screen.
 - **Recent meeting names** — the clock button beside the meeting-name field
   re-uses a recent name (handy for recurring meetings).
+- **Continue an existing meeting…** — the link under **Start Recording** adds
+  this recording to a meeting that already exists in LMA, even one shown as
+  **Done**. See [Continue an existing meeting](#continue-an-existing-meeting).
 - **What will be captured** — a summary box above **Start Recording** (and again
   while recording) names the **microphone** in use and, when screen video is on,
   **which screen or window** will be recorded. This is deliberately on the main
@@ -532,6 +555,113 @@ can't accidentally end up with two.
 > validates the login crypto offline, and `--capture-test <seconds> <out.wav>`
 > records the exact streamed stereo PCM with no server — useful for confirming
 > **ch0/Left = system, ch1/Right = mic** by measuring per-channel RMS.
+
+## Continue an existing meeting
+
+When the app was closed by mistake, the computer restarted, or you pressed
+**Stop** too early, you can carry on recording into the **same** LMA meeting
+instead of starting a new one. Its transcript, meeting page and consent record
+then stay together, and the meeting keeps its original date in the meeting list.
+
+1. Open the meeting's page in LMA and copy its Meeting ID with the copy button
+   beside the meeting's title (the full ID is also on the **Details** tab), or
+   copy the page's whole address from the browser.
+2. In the app's panel, choose **Continue an existing meeting…** under **Start
+   Recording**.
+3. Paste the meeting ID or the page address into the field, and press
+   **Continue Meeting**. Complete the meeting consent step if the panel shows
+   one, as for any recording.
+
+The app first asks LMA to reopen the meeting, then records into it. The rest of
+the recording works as usual: pause, mute, screen video, **Open this meeting in
+LMA** and **Stop**. **Start a new meeting instead** goes back to the usual
+**Start Recording**. When a continued recording ends, the panel offers a new
+meeting again, so the next **Start Recording** starts a new meeting as before.
+
+What happens to the meeting:
+
+- A meeting shown as **Done** shows as in progress again once the app starts
+  capturing, and returns to **Done** when you stop.
+- The new transcript follows the existing one on the same timeline: it starts
+  one second after the latest time already in the transcript (rounded up to a
+  whole second). The time that passed between the two recordings is not shown.
+- When you stop, the end-of-meeting work runs again: the speaker naming pass,
+  the transcript deletion schedule, and the summary, which is generated again
+  over the whole transcript and replaces the earlier one (including a summary
+  written by hand). A deployment's start-of-call Lambda hook is invoked again,
+  with a `SessionNumber` in its payload, and its post-call hook receives the new
+  summary.
+- A pending transcript deletion (see [Transcript deletion](transcript-deletion.md))
+  is cancelled when the continued recording starts capturing, and scheduled
+  again when it ends.
+- The consent step is asked again, and what you confirm is recorded on the
+  meeting's existing consent record, beside the earlier notices and replies.
+
+Who can continue a meeting, and when:
+
+- The meeting's **owner** or an **Admin**. A user the meeting is shared with
+  cannot.
+- Not while the meeting is still being captured. After a dropped connection the
+  server holds a meeting for 60 seconds for the app to reconnect, so a meeting
+  whose recording stopped unexpectedly may take a minute to show as **Done**.
+- Not within 15 minutes of another reopen of the meeting whose capture has not
+  started yet, such as a Virtual Participant [rejoin](virtual-participant.md#rejoin)
+  that is still joining, or another user's continuation. After 15 minutes that
+  reopen is taken to have been abandoned. Your own continuation is not held off
+  this way: until LMA has recorded that its session started, **Continue
+  Meeting** answers with the same session again, so a recording that did not
+  start (it was refused, the connection failed, or the app was closed) can be
+  retried. LMA cannot tell that retry from a second app signed in as you, so
+  continue a meeting from one app at a time.
+- Not once the meeting's transcript has been deleted by the Retention settings.
+
+If the meeting cannot be continued, the panel says why under the field and
+nothing is recorded:
+
+| Message | What to do |
+|---|---|
+| *There is no meeting with this ID.* | Check the meeting ID; copy it again from the meeting's page. |
+| *Only the meeting's owner or an Admin can continue this meeting.* | Ask the owner to continue it, or start a new meeting. |
+| *This meeting's transcript has been deleted…* | Start a new meeting. |
+| *This meeting is still being captured…* | Wait until the meeting shows as **Done** in LMA, then try again. |
+| *This meeting was reopened a few minutes ago…* | A Virtual Participant rejoin, or another user, reopened the meeting and that capture has not started. Wait until it has ended, or 15 minutes. Your own earlier **Continue Meeting** does not hold you off: until its session has started, pressing it again answers with the same session. |
+
+**Continue an existing meeting…** is shown only by a download that includes
+LMA's API endpoint (`graphqlEndpoint` in `lma-config.json`), which packages
+built by this release and later do. A copy downloaded from an earlier
+deployment does not show it; download the app again after updating the stack.
+
+Limitations:
+
+- **Recordings.** Each recording is stored in files of its own, which start at
+  0:00: the continued recording's audio is `<meeting ID>_s2.wav` (`_s3` and so
+  on) under the recordings prefix, and its screen video is a file of its own
+  too. The meeting record keeps the links of every recording's files
+  (`RecordingUrls` and `VideoRecordingUrls`) with the session of each, so
+  deleting the meeting deletes all of them. The meeting page's player plays one
+  session's recording at a time, at that session's place on the transcript
+  timeline, with a selector to choose a session, as for a Virtual Participant
+  rejoin; see
+  [A meeting continued in more than one session](web-ui-guide.md#a-meeting-continued-in-more-than-one-session).
+- **Voice labels.** With **Identify speakers** on, the voices are numbered
+  afresh in each recording (`spk_0`, `spk_1`, …), so a name given to a voice on
+  the meeting page applies to that label in both recordings. Check the names
+  after continuing.
+- **Retention.** A continued meeting keeps the expiry it was created with, which
+  is also when it leaves the meeting list.
+- **Other clients.** A meeting can also be continued:
+  - from the Stream Audio/Video page
+    ([Continue an existing meeting](stream-audio.md#continue-an-existing-meeting));
+  - from the browser extension
+    ([Continue an existing meeting](browser-extension.md#continue-an-existing-meeting));
+  - by any streaming client, once the meeting has been reopened with the
+    `reopenMeeting` mutation
+    ([Continuing an existing meeting](websocket-streaming-api.md#continuing-an-existing-meeting)),
+    which the client can call itself or leave to the CLI (`lma meetings reopen`,
+    see [Meeting Operations](lma-cli.md#lma-meetings--meeting-operations)) or the
+    SDK (`client.meetings.reopen`, see
+    [Meeting Operations](lma-sdk.md#clientmeetings--meeting-operations));
+  - with a Virtual Participant ([Rejoin](virtual-participant.md#rejoin)).
 
 ## Updating to a new version
 
@@ -764,6 +894,30 @@ voice assistant, or hands-off unattended recording.
 - **Signing in again after quitting the app.** The session is held in memory
   only, so a fresh launch always asks for your password again — that is
   expected, not a fault.
+
+## Automated builds
+
+Every pull request that changes a client's source, and every push to `develop`
+and `main`, builds that client on a GitHub-hosted runner (`windows-latest` for
+Windows, with `build-windows.ps1 -SelfContained`; `macos-latest` for macOS, with
+`make-app.sh`) and runs its `--selftest`; a failing self-test fails the job. The
+`--selftest` checks are offline: the SRP sign-in arithmetic against known
+answers, token refresh scheduling and failure classification, meeting ids, the
+meeting consent step and continuing a meeting. They do not capture audio or
+screen, and the runners grant no microphone or screen recording permission, so
+capture still needs a person on a real machine.
+
+The job uploads the build it made as an artifact, kept for 7 days, for manual
+testing: on the workflow run's page, under **Artifacts**,
+`lma-capture-client-windows-x64` or `lma-capture-client-macos-arm64`. Neither is
+the download a stack serves, so neither knows a stack. The Windows build carries
+the sample `lma-config.json` from the source tree beside the `.exe`: replace it
+with the one from a stack's own Windows download. The macOS build has none:
+start it with `LMACaptureClient.app/Contents/MacOS/LMACaptureClient --gui
+--config /path/to/lma-config.json`, using the file from a stack's macOS
+download. The macOS build has an ad-hoc signature only and is not notarized, so
+remove the quarantine attribute after unzipping (`xattr -dr
+com.apple.quarantine LMACaptureClient.app`), and it runs on Apple silicon only.
 
 ## See also
 

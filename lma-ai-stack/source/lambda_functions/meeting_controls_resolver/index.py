@@ -3,9 +3,12 @@
 # See the LICENSE file in the project root for full license information.
 
 #
+import dataclasses
 import json
 import logging
 import re
+import time
+import uuid
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
@@ -13,6 +16,7 @@ from os import environ
 from typing import Any
 from urllib.parse import unquote, urlparse
 
+import auto_share
 import boto3
 from appsync_utils import AppsyncRequestsGqlClient
 from boto3.dynamodb.conditions import Attr
@@ -42,6 +46,12 @@ S3_TRANSCRIPTS_PREFIX = environ["S3_TRANSCRIPTS_PREFIX"]
 # prefix, one folder per meeting, and items under PK kf#<CallId>.
 S3_KEYFRAMES_PREFIX = environ.get("S3_KEYFRAMES_PREFIX", "lma-video-keyframes/")
 S3_CONSENT_EVIDENCE_PREFIX = environ.get("S3_CONSENT_EVIDENCE_PREFIX", "lma-consent-evidence/")
+# Archives of a meeting's files prepared for download (meeting_archive): one
+# folder per meeting, removed with the meeting as well as by their lifecycle rule.
+S3_MEETING_ARCHIVES_PREFIX = environ.get("S3_MEETING_ARCHIVES_PREFIX", "lma-meeting-archives/")
+# Chat attachments (docs/virtual-participant.md): files under this prefix, one
+# folder per meeting, and items under PK att#<CallId>.
+S3_CHAT_ATTACHMENTS_PREFIX = environ.get("S3_CHAT_ATTACHMENTS_PREFIX", "lma-chat-attachments/")
 # Meeting video recordings (docs/meeting-video.md): the final .mp4 under the
 # first prefix, and the Virtual Participant's in-progress segments under
 # <chunks prefix><CallId>/ until the .mp4 is assembled.
@@ -129,13 +139,17 @@ def delete_recordings_transcripts(callid):
     filename = posixify_filename(f"{callid}")
     recordings_prefix = f"{S3_RECORDINGS_PREFIX}{filename}"
     transcripts_prefix = f"{S3_TRANSCRIPTS_PREFIX}{filename}"
+    # The trailing slash keeps one meeting's folder from matching another whose
+    # id merely begins the same way.
+    archives_prefix = f"{S3_MEETING_ARCHIVES_PREFIX}{filename}/"
 
-    # Run the two prefix-scans in parallel: they hit different key spaces
-    # (recordings vs transcripts) so there's no contention.
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    # Run the prefix-scans in parallel: they hit different key spaces
+    # (recordings, transcripts, download archives) so there's no contention.
+    with ThreadPoolExecutor(max_workers=3) as pool:
         futures = {
             pool.submit(_batch_delete_prefix, S3_BUCKET_NAME, recordings_prefix): "recordings",
             pool.submit(_batch_delete_prefix, S3_BUCKET_NAME, transcripts_prefix): "transcripts",
+            pool.submit(_batch_delete_prefix, S3_BUCKET_NAME, archives_prefix): "download archives",
         }
         for fut in as_completed(futures):
             kind = futures[fut]
@@ -210,47 +224,66 @@ def _delete_stored_recording(key, callid, kind):
     return 1
 
 
-def delete_audio_recording(callid, audio_url=None):
-    """Delete the audio recording file the meeting record's RecordingUrl names.
+def _stored_urls(current, earlier=None):
+    """The recording links a meeting record names, each once.
+
+    ``current`` is RecordingUrl or VideoRecordingUrl, ``earlier`` the matching
+    RecordingUrls or VideoRecordingUrls list, which holds the link of every
+    session of a meeting continued by a rejoin (and can name one twice).
+    """
+    urls = []
+    for url in [*(earlier if isinstance(earlier, list) else []), current]:
+        if isinstance(url, str) and url and url not in urls:
+            urls.append(url)
+    return urls
+
+
+def delete_audio_recording(callid, audio_url=None, earlier_urls=None):
+    """Delete the audio recording files the meeting record's links name.
 
     delete_recordings_transcripts removes the files whose names begin with the
     meeting's CallId, which is how the transcriber names its recordings. The
     Virtual Participant names its file from the meeting name and the time the
     recording was written, so that file is found only through the URL stored on
-    the meeting. Returns 1 when a file was deleted and 0 when there was none;
-    raises when S3 does not delete one of its versions (see
+    the meeting: RecordingUrl, and RecordingUrls (``earlier_urls``) for every
+    session of a meeting continued by a rejoin. Returns the number of files
+    deleted; raises when S3 does not delete one of their versions (see
     _delete_stored_recording).
     """
     if not callid:
         return 0
-    stored = _recording_key_from_url(audio_url, S3_RECORDINGS_PREFIX)
-    if not stored:
-        return 0
-    deleted = _delete_stored_recording(stored, callid, "audio")
-    if deleted:
-        logger.info("Deleted audio recording %s for %s", stored, callid)
+    deleted = 0
+    for url in _stored_urls(audio_url, earlier_urls):
+        stored = _recording_key_from_url(url, S3_RECORDINGS_PREFIX)
+        if not stored:
+            continue
+        if _delete_stored_recording(stored, callid, "audio"):
+            deleted += 1
+            logger.info("Deleted audio recording %s for %s", stored, callid)
     return deleted
 
 
-def delete_video_recordings(callid, video_url=None):
-    """Delete the meeting's video recording and any leftover recording segments.
+def delete_video_recordings(callid, video_url=None, earlier_urls=None):
+    """Delete the meeting's video recordings and any leftover recording segments.
 
-    Two keys are known exactly, so only those are deleted: the file the meeting
-    record's VideoRecordingUrl names, and the Virtual Participant's segments
+    Only keys known exactly are deleted: the files the meeting record's
+    VideoRecordingUrl and VideoRecordingUrls (``earlier_urls``, every session of
+    a meeting continued by a rejoin) name, and the Virtual Participant's segments
     under ``<chunks prefix><CallId>/``, a folder named with the CallId as it is
     (the trailing slash keeps one meeting's folder from matching another whose
     id merely begins the same way). The video file names themselves are not
     searched: both producers turn the CallId into a file name by replacing
     characters, so two meetings can share one, and a name is no proof of whose
-    file it is. Returns the number of recording files deleted (0 or 1); raises
-    when S3 does not delete one of their versions.
+    file it is. Returns the number of recording files deleted; raises when S3
+    does not delete one of their versions.
     """
     if not callid:
         return 0
     deleted = 0
-    stored = _video_key_from_url(video_url)
-    if stored:
-        deleted = _delete_stored_recording(stored, callid, "video")
+    for url in _stored_urls(video_url, earlier_urls):
+        stored = _video_key_from_url(url)
+        if stored:
+            deleted += _delete_stored_recording(stored, callid, "video")
     segments = _batch_delete_prefix(S3_BUCKET_NAME, f"{S3_VIDEO_CHUNKS_PREFIX}{callid}/")
     if deleted or segments:
         logger.info(
@@ -272,6 +305,8 @@ def get_call_details(appsync_session, schema, callid):
                     schema.Call.SharedWith,
                     schema.Call.RecordingUrl,
                     schema.Call.VideoRecordingUrl,
+                    schema.Call.RecordingUrls,
+                    schema.Call.VideoRecordingUrls,
                 )
             )
         )
@@ -288,42 +323,6 @@ def get_call_details(appsync_session, schema, callid):
         return result
 
 
-def get_transcript_segments(appsync_session, schema, callid):
-    """Every final segment of the meeting, read a page at a time.
-
-    A long meeting's segments span several pages of the table, and a page can
-    come back empty with a nextToken, so pages are read until there is none.
-    """
-    segments = []
-    next_token = None
-    while True:
-        query = dsl_gql(
-            DSLQuery(
-                schema.Query.getTranscriptSegments.args(callId=callid, nextToken=next_token).select(
-                    schema.TranscriptSegmentList.TranscriptSegments.select(
-                        schema.TranscriptSegment.PK,
-                        schema.TranscriptSegment.SK,
-                    ),
-                    schema.TranscriptSegmentList.nextToken,
-                )
-            )
-        )
-        try:
-            result = appsync_session.execute(query)
-        except ClientError as err:
-            logger.error(
-                "Error reading transcript segments %s: %s",
-                err.response["Error"]["Code"],
-                err.response["Error"]["Message"],
-            )
-            raise
-        page = result.get("getTranscriptSegments") or {}
-        segments.extend(segment for segment in page.get("TranscriptSegments") or [] if segment)
-        next_token = page.get("nextToken")
-        if not next_token:
-            return segments
-
-
 def get_call_metadata(callid):
     pk = "c#" + callid
     try:
@@ -336,23 +335,42 @@ def get_call_metadata(callid):
         )
         raise
     else:
-        return metadata["Item"]
+        # None when the meeting has no record.
+        return metadata.get("Item")
 
 
 def verify_permissions(event):
+    """Whether the caller may share or delete every meeting named.
+
+    A meeting is the owner's or an Admin's to act on. A meeting whose record is
+    gone may still have its row in the meetings list; only deleteMeetings acts
+    on one, for an Admin or for the owner that row names.
+    """
     request_owner = event["identity"]["username"]
     isAdminUser = False
     groups = event["identity"].get("groups")
     if groups:
         isAdminUser = "Admin" in groups
+    action = (event.get("info") or {}).get("fieldName")
 
     calls = event["arguments"]["input"]["Calls"]
     for call in calls:
         callid = call["CallId"]
-        call["ListPK"]  # noqa: F841
-        call["ListSK"]  # noqa: F841
+        list_pk = call["ListPK"]
+        list_sk = call["ListSK"]
 
         metadata = get_call_metadata(callid)
+        if metadata is None:
+            if action != "deleteMeetings" or not _is_list_row_of(callid, list_pk, list_sk):
+                return False
+            if isAdminUser:
+                continue
+            row = ddbTable.get_item(Key={"PK": list_pk, "SK": list_sk}, ConsistentRead=True).get(
+                "Item"
+            )
+            if not row or row.get("Owner", "") != request_owner:
+                return False
+            continue
         if metadata.get("Owner", "") != request_owner and not isAdminUser:
             return False
 
@@ -395,103 +413,184 @@ def shared_with_entries(value: object) -> list:
 # END shared_with_entries
 
 
-def share_meetings(calls, owner, recipients):
+#: The error shareMeetings answers when a meeting's sharing list is no longer the one
+#: the caller read (ExpectedSharedWith); the share dialog shows it and reads the list again.
+SHARING_LIST_CHANGED = "SharingListChanged"
+SHARING_LIST_CHANGED_MESSAGE = "The sharing list changed; reopen to see the current list"
+
+#: How long the share dialog's request gives the meetings' items, of AppSync's
+#: 30 seconds for the whole request; what is left is completed from the meetings
+#: table's stream (complete_sharing).
+DIALOG_FANOUT_SECONDS = float(environ.get("SHARE_DIALOG_FANOUT_SECONDS", "20"))
+
+
+#: Meetings saved in one transaction: two items each (the meeting and its list
+#: row), of TransactWriteItems' 100.
+SHARE_GROUP = 50
+
+
+class SharingListChanged(Exception):
+    """A meeting's sharing list is not the one the share dialog read.
+
+    ``saved`` names the meetings of earlier groups (SHARE_GROUP), already saved.
+    """
+
+    def __init__(self, call_id, saved=()):
+        super().__init__(call_id)
+        self.saved = list(saved)
+
+
+def _recipient_list(recipients: str) -> list:
+    """The recipients of a share, trimmed, each once, in the order given."""
+    out: list = []
+    for email in (recipients or "").split(","):
+        email = email.strip()
+        if email and email not in out:
+            out.append(email)
+    return out
+
+
+def _is_list_row_of(call_id: str, list_pk: Any, list_sk: Any) -> bool:
+    """Whether ListPK/ListSK name a row of the meetings list for this meeting."""
+    return (
+        isinstance(list_pk, str)
+        and isinstance(list_sk, str)
+        and list_pk.startswith("cls#")
+        and list_sk.startswith("ts#")
+        and list_sk.endswith(f"#id#{call_id}")
+    )
+
+
+def _expected_entries(call: Mapping[str, Any]):
+    """The sharing list the caller read for this meeting, or None when it sent none."""
+    expected = call.get("ExpectedSharedWith")
+    if expected is None:
+        return None
+    return sorted(set(shared_with_entries(list(expected))))
+
+
+def _read_meeting(call_id: str):
+    pk = f"c#{call_id}"
+    return ddbTable.get_item(Key={"PK": pk, "SK": pk}, ConsistentRead=True).get("Item")
+
+
+def share_meetings(calls, owner, recipients, context=None):
+    """The share dialog's save: give each meeting the recipients as its sharing list.
+
+    Each meeting's SharedWith, its list row's SharedWith and the SharingFanout
+    marker are written in one transaction (record_shares); then, within
+    DIALOG_FANOUT_SECONDS, complete_sharing gives the meetings' transcripts, key
+    frames and chat attachments the list and tells anyone unshared. What that
+    time does not cover is completed from the meetings table's stream.
+
+    A call that sends ExpectedSharedWith (the share dialog does) is saved only if
+    the meeting's sharing list is still that one: otherwise the answer carries
+    ErrorType SharingListChanged and nothing is written, for any of the meetings
+    (for any of a group of SHARE_GROUP; groups saved before it are named in Calls).
+    """
     if recipients and not all(
         RECIPIENT_PATTERN.fullmatch(email.strip()) for email in recipients.split(",")
     ):
         return {"Result": "Invalid email address provided"}
+    for call in calls:
+        if not _is_list_row_of(call["CallId"], call.get("ListPK"), call.get("ListSK")):
+            return {"Result": "Invalid meeting list key provided"}
+    new_recipients = _recipient_list(recipients)
+    started = time.monotonic()
+    budget = DIALOG_FANOUT_SECONDS
+    if context is not None and hasattr(context, "get_remaining_time_in_millis"):
+        budget = min(budget, context.get_remaining_time_in_millis() / 1000 - 10)
+    deadline = started + max(0.0, budget)
 
-    with appsync_client as appsync_session:
-        if not appsync_session.client.schema:
-            raise ValueError("invalid AppSync schema")
-        schema = DSLSchema(appsync_session.client.schema)
+    try:
+        record_shares(calls, new_recipients)
+    except SharingListChanged as changed:
+        logger.info("The sharing list of %s changed since it was read", changed)
+        message = SHARING_LIST_CHANGED_MESSAGE
+        if changed.saved:
+            message += f" ({len(changed.saved)} of {len(calls)} meetings were shared before it)"
+        return {
+            "Calls": changed.saved,
+            "Result": message,
+            "ErrorType": SHARING_LIST_CHANGED,
+            "Owner": owner,
+        }
 
-        for call in calls:
-            callid = call["CallId"]
-            listPK = call["ListPK"]
-            listSK = call["ListSK"]
-            share_meeting(appsync_session, schema, callid, listPK, listSK, recipients, owner)
+    runner = f"dialog-{uuid.uuid4().hex}"
+    for call in calls:
+        if time.monotonic() >= deadline:
+            break
+        try:
+            complete_sharing(call["CallId"], deadline, runner=runner)
+        except Exception:  # noqa: BLE001 - the marker stays, and the stream completes it
+            logger.exception("Sharing the items of %s is left to the stream", call["CallId"])
 
-    callIds = [call["CallId"] for call in calls]
     return {
-        "Calls": callIds,
+        "Calls": [call["CallId"] for call in calls],
         "Result": "Meetings shared successfully",
         "Owner": owner,
         "SharedWith": recipients,
     }
 
 
-def share_meeting(appsync_session, schema, callid, listPK, listSK, recipients, owner):
-    new_recipients = list(set(email.strip() for email in recipients.split(",") if email.strip()))
+def _shared_list_row_key(call_id: str, item: Mapping[str, Any], call: Mapping[str, Any]) -> dict:
+    """The list row a share writes SharedWith on: the one createCall wrote for the meeting.
 
-    if not recipients:
-        new_recipients = None
+    Its key comes from the meeting record's CreatedAt (auto_share.list_row_key),
+    as Meeting Sharing finds it. Only a record without a CreatedAt to derive it
+    from falls back to the caller's ListPK/ListSK, which share_meetings has
+    checked name a row of this meeting (_is_list_row_of).
+    """
+    own = auto_share.list_row_key(call_id, item.get("CreatedAt"))
+    if own is not None:
+        return {"PK": own["PK"], "SK": own["SK"]}
+    return {"PK": call["ListPK"], "SK": call["ListSK"]}
 
-    try:
-        for transcript_segment in get_transcript_segments(appsync_session, schema, callid):
-            update_transcript_segment(
-                appsync_session,
-                schema,
-                transcript_segment["PK"],
-                transcript_segment["SK"],
-                new_recipients,
-            )
-        share_keyframes(callid, new_recipients)
 
-        input = {
-            "CallId": callid,
-            "ListPK": listPK,
-            "ListSK": listSK,
-            "Owner": owner,
-            "SharedWith": new_recipients,
-        }
+def record_shares(calls, recipients: list) -> None:
+    """Write the share dialog's sharing list on the meetings and their list rows, with markers.
 
-        result = get_call_details(appsync_session, schema, callid)
-        shared_with = result.get("getCall").get("SharedWith")
-
-        shared_with = shared_with_entries(shared_with)
-
-        if shared_with and new_recipients:
-            unshare_list = list(set(shared_with) - set(new_recipients))
-        elif shared_with:
-            unshare_list = shared_with
+    The meetings are written SHARE_GROUP at a time, each group in one
+    transaction on condition that every meeting's SharedWith, and its marker,
+    are still as read. A group refused because a marker changed meanwhile (a
+    fan-out's progress) is read again and retried; one whose SharedWith is no
+    longer a call's ExpectedSharedWith (when given) raises SharingListChanged,
+    naming the meetings of the groups written before it.
+    """
+    saved: list = []
+    for first in range(0, len(calls), SHARE_GROUP):
+        group = calls[first : first + SHARE_GROUP]
+        for _attempt in range(3):
+            writes = []
+            for call in group:
+                call_id = call["CallId"]
+                item = _read_meeting(call_id)
+                if not item:
+                    raise ValueError(f"meeting {call_id} not found")
+                current = shared_with_entries(item.get("SharedWith"))
+                expected = _expected_entries(call)
+                if expected is not None and sorted(set(current)) != expected:
+                    raise SharingListChanged(call_id, saved)
+                removed = [entry for entry in current if entry not in recipients]
+                writes += _sharing_write(
+                    call_id,
+                    item,
+                    None,
+                    list(recipients),
+                    _shared_list_row_key(call_id, item, call),
+                    _new_fanout(item, recipients, removed),
+                    list_row_must_exist=False,
+                )
+            try:
+                _transact(writes)
+                break
+            except ClientError as err:
+                if not _cancelled_by_a_change(err):
+                    raise
+                logger.info("A meeting changed while it was shared; reading the group again")
         else:
-            unshare_list = []
-        # Now share the call records (PK that begins with c# and cls#)
-        mutation = dsl_gql(
-            DSLMutation(
-                schema.Mutation.shareCall.args(input=input).select(
-                    schema.ShareCallOutput.CallId,
-                    schema.ShareCallOutput.Owner,
-                    schema.ShareCallOutput.SharedWith,
-                )
-            )
-        )
-
-        result = appsync_session.execute(mutation)
-
-        # Send notification to recipients who no longer have access to the meeting
-        if unshare_list:
-            input = {"CallId": callid, "SharedWith": unshare_list}
-            mutation = dsl_gql(
-                DSLMutation(
-                    schema.Mutation.unshareCall.args(input=input).select(
-                        schema.UnshareCallOutput.CallId, schema.UnshareCallOutput.SharedWith
-                    )
-                )
-            )
-
-            appsync_session.execute(mutation)
-
-    except ClientError as err:
-        logger.error(
-            "Error updating people can access %s: %s",
-            err.response["Error"]["Code"],
-            err.response["Error"]["Message"],
-        )
-        raise
-    else:
-        return
+            raise SharingListChanged(group[0]["CallId"], saved)
+        saved += [call["CallId"] for call in group]
 
 
 def _keyframe_keys(callid):
@@ -508,28 +607,6 @@ def _keyframe_keys(callid):
         if not last:
             return
         kwargs["ExclusiveStartKey"] = last
-
-
-def share_keyframes(callid, new_recipients):
-    """Give the meeting's key frames the meeting's new SharedWith.
-
-    Key frames follow the transcript's access rule, so they are shared and
-    unshared with it. Written directly rather than through AppSync: there is no
-    mutation for it, and the function's role already allows UpdateItem on the
-    table.
-    """
-    updated = 0
-    for key in _keyframe_keys(callid):
-        if new_recipients:
-            ddbTable.update_item(
-                Key=key,
-                UpdateExpression="SET SharedWith = :val",
-                ExpressionAttributeValues={":val": new_recipients},
-            )
-        else:
-            ddbTable.update_item(Key=key, UpdateExpression="REMOVE SharedWith")
-        updated += 1
-    return updated
 
 
 def delete_keyframes(callid):
@@ -551,6 +628,41 @@ def delete_keyframes(callid):
     return deleted
 
 
+def _chat_attachment_keys(callid):
+    """The PK/SK of every chat attachment stored for the meeting."""
+    kwargs = {
+        "KeyConditionExpression": "PK = :pk",
+        "ExpressionAttributeValues": {":pk": f"att#{callid}"},
+        "ProjectionExpression": "PK, SK",
+    }
+    while True:
+        response = ddbTable.query(**kwargs)
+        yield from response.get("Items", [])
+        last = response.get("LastEvaluatedKey")
+        if not last:
+            return
+        kwargs["ExclusiveStartKey"] = last
+
+
+def delete_chat_attachments(callid):
+    """Delete the meeting's chat attachments: their items and every version of their files.
+
+    The files are found by the meeting's folder, named with the same posixify
+    rule as the key frames'; the trailing slash keeps one meeting's folder from
+    matching another whose id merely begins the same way.
+    """
+    deleted = 0
+    for key in _chat_attachment_keys(callid):
+        ddbTable.delete_item(Key={"PK": key["PK"], "SK": key["SK"]})
+        deleted += 1
+    files = _batch_delete_prefix(
+        S3_BUCKET_NAME, f"{S3_CHAT_ATTACHMENTS_PREFIX}{posixify_filename(callid)}/"
+    )
+    if deleted or files:
+        logger.info("Deleted %d chat attachment(s) and %d file(s) for %s", deleted, files, callid)
+    return deleted
+
+
 def delete_consent_evidence(callid):
     """Delete the meeting's consent evidence images.
 
@@ -564,30 +676,6 @@ def delete_consent_evidence(callid):
     if images:
         logger.info("Deleted %d consent evidence image(s) for %s", images, callid)
     return images
-
-
-def update_transcript_segment(appsync_session, schema, PK, SK, new_recipients):
-    input = {"PK": PK, "SK": SK, "SharedWith": new_recipients}
-
-    try:
-        mutation = dsl_gql(
-            DSLMutation(
-                schema.Mutation.shareTranscriptSegment.args(input=input).select(
-                    schema.ShareTranscriptSegmentOutput.PK,
-                )
-            )
-        )
-        appsync_session.execute(mutation)
-
-    except ClientError as err:
-        logger.error(
-            "Error updating transcript segment %s: %s",
-            err.response["Error"]["Code"],
-            err.response["Error"]["Message"],
-        )
-        raise
-    else:
-        return
 
 
 # Delete Meetings
@@ -624,6 +712,11 @@ def delete_meetings(calls, owner):
     """
     if not calls:
         return {"Result": "No meetings to delete"}
+    # Each meeting's ListPK/ListSK name its own row in the meetings list, as for
+    # shareMeetings: deleteCall removes the record and that row together.
+    for call in calls:
+        if not _is_list_row_of(call["CallId"], call.get("ListPK"), call.get("ListSK")):
+            return {"Result": "Invalid meeting list key provided"}
 
     with appsync_client as appsync_session:
         if not appsync_session.client.schema:
@@ -689,7 +782,10 @@ def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
         #  5. Deletion of the meeting's metering records (PK mtr#<CallId>)
         #  6. Deletion of the meeting's key frames (PK kf#<CallId>, and images)
         #  7. Deletion of the meeting's consent evidence images
-        with ThreadPoolExecutor(max_workers=7) as pool:
+        #  8. Deletion of the meeting's chat attachments (PK att#<CallId>, and files)
+        #  9. Deletion of its notifications and every user's view of them (PK nt#<CallId>)
+        # 10. Deletion of its whiteboards, their versions and state (PK wb#<CallId>)
+        with ThreadPoolExecutor(max_workers=10) as pool:
             vp_future = pool.submit(cleanup_virtual_participants, callid)
             segments_future = pool.submit(delete_transcript_items, callid)
             details_future = pool.submit(get_call_details, appsync_session, schema, callid)
@@ -698,6 +794,9 @@ def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
             metering_future = pool.submit(delete_metering_records, callid)
             keyframes_future = pool.submit(delete_keyframes, callid)
             evidence_future = pool.submit(delete_consent_evidence, callid)
+            attachments_future = pool.submit(delete_chat_attachments, callid)
+            notifications_future = pool.submit(delete_meeting_notifications, callid)
+            whiteboards_future = pool.submit(delete_meeting_whiteboards, callid)
 
             # Surface any exception from the parallel preparation steps.
             vp_future.result()
@@ -707,14 +806,22 @@ def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
             metering_future.result()
             keyframes_future.result()
             evidence_future.result()
+            attachments_future.result()
+            notifications_future.result()
+            whiteboards_future.result()
 
         call_details = (details_result or {}).get("getCall") or {}
         shared_with = call_details.get("SharedWith")
 
-        # After the details, because the stored RecordingUrl and VideoRecordingUrl
-        # name the files.
-        delete_audio_recording(callid, call_details.get("RecordingUrl"))
-        delete_video_recordings(callid, call_details.get("VideoRecordingUrl"))
+        # After the details, because the stored links name the files: the
+        # current RecordingUrl and VideoRecordingUrl, and the lists that hold
+        # every session's.
+        delete_audio_recording(
+            callid, call_details.get("RecordingUrl"), call_details.get("RecordingUrls")
+        )
+        delete_video_recordings(
+            callid, call_details.get("VideoRecordingUrl"), call_details.get("VideoRecordingUrls")
+        )
 
         input = {
             "CallId": callid,
@@ -737,6 +844,7 @@ def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
             )
         )
         appsync_session.execute(mutation)
+        delete_listed_row(callid, call_details.get("CreatedAt"), listPK, listSK)
     except ClientError as err:
         logger.error(
             "Error deleting meetings %s: %s",
@@ -748,15 +856,65 @@ def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
         return
 
 
+def delete_listed_row(callid, created_at, list_pk, list_sk):
+    """Delete the meetings-list row createCall wrote, when it is not the one deleteCall removed.
+
+    deleteCall removes the row the caller named (ListPK/ListSK). createCall
+    names its row after the meeting's CreatedAt (auto_share.list_row_key); a
+    caller that worked its keys out from a CreatedAt written differently (an
+    offset instead of Z, say) names another key, and the meeting's own row would
+    otherwise be left in the list with no meeting to open. Returns whether a
+    second row was deleted.
+    """
+    own = auto_share.list_row_key(callid, created_at)
+    if not own or (own["PK"], own["SK"]) == (list_pk, list_sk):
+        return False
+    ddbTable.delete_item(Key={"PK": own["PK"], "SK": own["SK"]})
+    logger.info("Deleted the list row %s of %s as well", own["SK"], callid)
+    return True
+
+
 def delete_metering_records(callid):
     """Delete the meeting's metering records (PK ``mtr#<CallId>``).
 
     They hold the usage behind the meeting's cost estimate and would otherwise
     outlive a deleted meeting until their TTL. Item by item with DeleteItem,
     which this function is already granted: a meeting has tens of these, not
-    thousands.
+    thousands. The meeting assistant's count of the meeting's chat attachment
+    reads (PK ``atr#<CallId>``, one item) goes with them.
     """
-    pk = f"mtr#{callid}"
+    deleted = _delete_partition(f"mtr#{callid}", "metering record", callid)
+    return deleted + _delete_partition(f"atr#{callid}", "chat attachment read count", callid)
+
+
+def delete_meeting_notifications(callid):
+    """Delete the meeting's notifications (PK ``nt#<CallId>``), and the older guidance rows.
+
+    The partition holds the notifications, their dedup pointers, the per-minute
+    publish counters and each user's view of them (what they dismissed and
+    muted); each expires with the meeting, so without this a deleted meeting's
+    would remain until then. ``gd#<CallId>`` goes too: it holds the live guidance
+    analyzer's state, and guidance a development build kept there.
+    """
+    deleted = _delete_partition(f"nt#{callid}", "notification row", callid)
+    return deleted + _delete_partition(f"gd#{callid}", "guidance item", callid)
+
+
+def delete_meeting_whiteboards(callid):
+    """Delete the meeting's whiteboards (PK ``wb#<CallId>``): each whiteboard, its
+    versions, the count, the write counters and the assistant's state. Each expires
+    with the transcript, so without this a deleted meeting's would remain until then.
+
+    It runs beside the other steps while the meeting row still exists, so a
+    whiteboard write committed in that moment can remain after it. Such a row
+    still expires with the transcript, and once deleteCall removes the meeting
+    row the resolver refuses every further write, since each write checks it.
+    """
+    return _delete_partition(f"wb#{callid}", "whiteboard row", callid)
+
+
+def _delete_partition(pk, kind, callid):
+    """Delete every item under one partition key, item by item, across pages."""
     kwargs = {
         "KeyConditionExpression": "PK = :pk",
         "ExpressionAttributeValues": {":pk": pk},
@@ -773,7 +931,7 @@ def delete_metering_records(callid):
             break
         kwargs["ExclusiveStartKey"] = last
     if deleted:
-        logger.info("Deleted %d metering record(s) for %s", deleted, callid)
+        logger.info("Deleted %d %s(s) for %s", deleted, kind, callid)
     return deleted
 
 
@@ -957,8 +1115,642 @@ def delete_vp_registry_entry(vp_id):
         logger.error(f"Error deleting registry entry for VP {vp_id}: {e}")
 
 
+# Sharing with the participant list (Meeting Sharing; see auto_share.py)
+
+
+_CONFIGURATION_STORE = None
+
+
+def _auto_share_enabled() -> bool:
+    """Meeting Sharing › Share meetings with their listed participants; on unless saved off.
+
+    Read now (the section's tier is immediate), and never assumed: if the
+    section cannot be read the error is raised, so the stream record is retried
+    rather than shared under a setting an Admin may have turned off. A section
+    that does not hold the setting has the shipped default, on.
+    """
+    global _CONFIGURATION_STORE  # noqa: PLW0603 -- one store per process
+    from lma_config import (
+        ConfigurationStore,
+        ConfigurationTableNotConfigured,
+    )  # configuration layer
+
+    try:
+        if _CONFIGURATION_STORE is None:
+            _CONFIGURATION_STORE = ConfigurationStore()
+        values = _CONFIGURATION_STORE.get_section("meeting_sharing").values or {}
+    except ConfigurationTableNotConfigured:
+        # A function deployed without the table name; every deployed copy has it.
+        logger.warning("CONFIGURATION_TABLE_NAME is unset; Meeting Sharing is not applied")
+        return False
+    return values.get("shareWithListedParticipants", True) is not False
+
+
+# The user pool, to share with an account under its own username.
+USER_POOL_ID = environ.get("VITE_USER_POOL_ID", "")
+_cognito = None
+
+
+def account_username(address: str) -> str:
+    """The username of the account with this address, as getCall compares it; else the address.
+
+    The user pool compares usernames ignoring case, so an address listed as
+    Jane.Doe@Example.com finds the account made as jane.doe@example.com, and the
+    share is written under that account's own username, which is what every
+    reader of SharedWith compares with the caller's.
+    """
+    global _cognito  # noqa: PLW0603 -- one client per process
+    if not USER_POOL_ID:
+        return address
+    if _cognito is None:
+        _cognito = boto3.client("cognito-idp")
+    try:
+        return (
+            _cognito.admin_get_user(UserPoolId=USER_POOL_ID, Username=address).get("Username")
+            or address
+        )
+    except _cognito.exceptions.UserNotFoundException:
+        return address
+
+
+def _stream_image(record: Mapping[str, Any]) -> dict:
+    from boto3.dynamodb.types import TypeDeserializer
+
+    image = (record.get("dynamodb") or {}).get("NewImage") or {}
+    deserializer = TypeDeserializer()
+    return {name: deserializer.deserialize(value) for name, value in image.items()}
+
+
+def _auto_share_plan(item: Mapping[str, Any]) -> auto_share.AutoSharePlan:
+    return auto_share.plan_auto_share(
+        item.get("Owner"),
+        shared_with_entries(item.get("SharedWith")),
+        item.get("Participants"),
+        item.get(auto_share.AUTO_SHARED_ATTRIBUTE),
+    )
+
+
+class SharingChanged(Exception):
+    """The meeting's sharing changed between the read a plan was made from and its write."""
+
+
+# ── Giving a meeting's items its sharing list ───────────────────────────────
+#
+# Sharing a meeting is two steps. The first writes, in one transaction, the
+# meeting's SharedWith (with AutoSharedWith, for Meeting Sharing), its list
+# row's SharedWith, and SharingFanout, a marker saying that the meeting's items
+# have still to be given that list:
+#
+#   {"Token": <new for every share>,
+#    "Unshared": [<addresses to tell they no longer have access>],
+#    "Cursor": {"Stage": "trs" | "kf" | "att", "After": <SK of the last item done>}}
+#
+# The second, complete_sharing, gives every item of the meeting's transcript
+# (PK trs#), key frames (kf#) and chat attachments (att#) the meeting's
+# SharedWith as it is then, tells the Unshared addresses, and removes the
+# marker. While the marker is there the share is unfinished, whatever else the
+# record says, and every write of the meeting record reaches the meetings
+# table's stream, whose handler runs complete_sharing for any record that has
+# the marker. So a fan-out that fails, or a function that times out, is taken
+# up again: the next attempt starts from the Cursor, which a fan-out writes
+# when its time is nearly up (that write is itself a record in the stream),
+# and writing an item's SharedWith again is harmless.
+#
+# One fan-out at a time works on a meeting: SharingFanoutLease ({"By", "Until"},
+# Until in epoch seconds) names it. The stream's handler is the runner "stream":
+# the stream gives one invocation at a time each meeting (one batch per shard,
+# a meeting's records on one shard), so it may always take over a lease of its
+# own, left by an invocation that ended. The share dialog's request runs a
+# fan-out of its own for its time (DIALOG_FANOUT_SECONDS), under a lease that
+# ends soon after, and the stream waits for that lease to be released or to end.
+#
+# A share made while a fan-out is running writes a new Token; the fan-out sees
+# it after the chunk it is writing and starts again from the first item with
+# the new list, so the last list written to every item is the meeting's.
+
+#: The meeting record's marker of a share whose items are not all given its list.
+FANOUT_ATTRIBUTE = "SharingFanout"
+#: The meeting record's attribute naming the fan-out working on it.
+LEASE_ATTRIBUTE = "SharingFanoutLease"
+#: The meeting's item partitions, in the order they are given the list:
+#: transcript items, key frames, chat attachments.
+FANOUT_STAGES = ("trs", "kf", "att")
+#: Items given the list between two checks of the time and of the Token.
+FANOUT_CHUNK = int(environ.get("SHARING_FANOUT_CHUNK", "100"))
+#: The stream handler's runner name (see above).
+STREAM_RUNNER = "stream"
+#: A lease lasts this much past its holder's deadline.
+LEASE_MARGIN_SECONDS = 30
+#: How often a runner waiting for another's lease reads the record again.
+LEASE_POLL_SECONDS = 2.0
+#: The stream handler stops starting work this long before its function times out.
+STREAM_MARGIN_SECONDS = 30
+
+_FANOUT_NAMES = {"#fan": FANOUT_ATTRIBUTE, "#tok": "Token"}
+_LEASE_NAMES = {"#lease": LEASE_ATTRIBUTE, "#by": "By", "#until": "Until"}
+
+
+def _key(address: str) -> str:
+    return address.strip().casefold()
+
+
+def _new_fanout(item: Mapping[str, Any], recipients, removed) -> dict:
+    """The marker a share writes: a new Token, and whom to tell they were unshared.
+
+    Those an unfinished earlier share was still to tell are kept, unless this
+    share gives them the meeting again.
+    """
+    keep = {_key(a) for a in recipients or []}
+    earlier = (item.get(FANOUT_ATTRIBUTE) or {}).get("Unshared") or []
+    unshared: list = []
+    seen: set = set()
+    for address in list(earlier) + list(removed or []):
+        if not isinstance(address, str) or not address.strip():
+            continue
+        key = _key(address)
+        if key in keep or key in seen:
+            continue
+        seen.add(key)
+        unshared.append(address.strip())
+    fanout: dict = {"Token": uuid.uuid4().hex}
+    if unshared:
+        fanout["Unshared"] = unshared
+    return fanout
+
+
+def _sharing_write(
+    call_id: str,
+    item: Mapping[str, Any],
+    plan,
+    recipients,
+    list_key,
+    fanout=None,
+    list_row_must_exist=True,
+) -> list:
+    """The transaction that records a share.
+
+    SharedWith (``recipients``; None leaves it, [] removes it) and, with a
+    ``plan``, AutoSharedWith on the meeting; SharedWith on its list row; and the
+    ``fanout`` marker. Only if the meeting's SharedWith, and its marker, are still
+    what was read.
+    """
+    pk = f"c#{call_id}"
+    names = {"#sw": "SharedWith"}
+    values: dict = {}
+    sets, removes = [], []
+    if recipients is not None:
+        if recipients:
+            sets.append("#sw = :sw")
+            values[":sw"] = recipients
+        else:
+            removes.append("#sw")
+    if plan is not None:
+        names["#auto"] = auto_share.AUTO_SHARED_ATTRIBUTE
+        if plan.auto_shared:
+            sets.append("#auto = :auto")
+            values[":auto"] = plan.auto_shared
+        else:
+            removes.append("#auto")
+    if fanout is not None:
+        names["#fan"] = FANOUT_ATTRIBUTE
+        sets.append("#fan = :fan")
+        values[":fan"] = fanout
+    expression = " ".join(
+        part
+        for part in (
+            f"SET {', '.join(sets)}" if sets else "",
+            f"REMOVE {', '.join(removes)}" if removes else "",
+        )
+        if part
+    )
+    # The meeting must still exist, and hold the SharedWith the share was made from:
+    # a share made meanwhile (the share dialog, or Meeting Sharing) is not overwritten.
+    condition = "attribute_exists(PK) AND "
+    if item.get("SharedWith") is None:
+        condition += "attribute_not_exists(#sw)"
+    else:
+        condition += "#sw = :seen"
+        values[":seen"] = item["SharedWith"]
+    if fanout is not None:
+        # Nor a marker another share wrote meanwhile, whose Unshared this one carries on.
+        earlier = (item.get(FANOUT_ATTRIBUTE) or {}).get("Token")
+        if earlier:
+            names["#tok"] = "Token"
+            condition += " AND #fan.#tok = :seentok"
+            values[":seentok"] = earlier
+        else:
+            condition += " AND attribute_not_exists(#fan)"
+    meeting = {
+        "Update": {
+            "TableName": LCA_CALL_EVENTS_TABLE,
+            "Key": {"PK": pk, "SK": pk},
+            "UpdateExpression": expression,
+            "ConditionExpression": condition,
+            "ExpressionAttributeNames": names,
+            **({"ExpressionAttributeValues": values} if values else {}),
+        }
+    }
+    writes = [meeting]
+    if recipients is not None and list_key is not None:
+        list_update = {
+            "TableName": LCA_CALL_EVENTS_TABLE,
+            "Key": {"PK": list_key["PK"], "SK": list_key["SK"]},
+            "ExpressionAttributeNames": {"#sw": "SharedWith"},
+        }
+        if list_row_must_exist:
+            list_update["ConditionExpression"] = "attribute_exists(PK)"
+        if recipients:
+            list_update["UpdateExpression"] = "SET #sw = :sw"
+            list_update["ExpressionAttributeValues"] = {":sw": recipients}
+        else:
+            list_update["UpdateExpression"] = "REMOVE #sw"
+        writes.append({"Update": list_update})
+    return writes
+
+
+def _transact(writes: list) -> None:
+    """TransactWriteItems with Python values.
+
+    ``ddb.meta.client`` is the resource's client, which converts Key and
+    ExpressionAttributeValues to DynamoDB's typed form itself, in every
+    operation; values given to it already typed would be converted a second
+    time, and the request refused (test_the_transaction_reaches_dynamodb_in_its_typed_form).
+    """
+    ddb.meta.client.transact_write_items(
+        TransactItems=[{"Update": dict(write["Update"])} for write in writes]
+    )
+
+
+#: Cancellation reasons that mean the record changed since it was read, so the
+#: write is planned again; any other (ValidationError, for one) is an error.
+_CHANGED_REASONS = {"ConditionalCheckFailed", "TransactionConflict"}
+
+
+def _cancelled_by_a_change(err: ClientError) -> bool:
+    """Whether a refused transaction was refused because an item changed, and only for that."""
+    if err.response.get("Error", {}).get("Code") != "TransactionCanceledException":
+        return False
+    codes = [r.get("Code") for r in err.response.get("CancellationReasons") or []]
+    return any(code in _CHANGED_REASONS for code in codes) and all(
+        code in _CHANGED_REASONS or code in (None, "None") for code in codes
+    )
+
+
+def apply_auto_share(call_id: str, item: Mapping[str, Any], plan: auto_share.AutoSharePlan) -> bool:
+    """Record a Meeting Sharing plan; True when it left the meeting's items to be given the list.
+
+    The meeting's SharedWith, AutoSharedWith and marker, and its list row's
+    SharedWith, are written in one transaction, on condition that the meeting's
+    SharedWith and marker are still the ones the plan was made from; if either
+    changed meanwhile (the share dialog), SharingChanged is raised and the record
+    is retried, so the plan is made again from that change.
+    """
+    if plan.add:
+        # Each new address under its account's own username, where it has one.
+        added = [account_username(address) for address in plan.add]
+        kept = plan.auto_shared[: len(plan.auto_shared) - len(plan.add)]
+        plan = dataclasses.replace(plan, add=added, auto_shared=kept + added)
+    recipients = None
+    list_key = None
+    fanout = None
+    if plan.changes_sharing:
+        list_key = auto_share.list_row_key(call_id, item.get("CreatedAt"))
+        if list_key is None:
+            raise ValueError(f"meeting {call_id} has no CreatedAt to find its list row by")
+        recipients = auto_share.shared_with_after(shared_with_entries(item.get("SharedWith")), plan)
+        fanout = _new_fanout(item, recipients, plan.remove)
+    try:
+        _transact(_sharing_write(call_id, item, plan, recipients, list_key, fanout))
+    except ClientError as err:
+        if not _cancelled_by_a_change(err):
+            raise
+        reasons = [r.get("Code") for r in err.response.get("CancellationReasons") or []]
+        if not _read_meeting(call_id):
+            logger.info("Meeting %s was deleted before its shares were recorded", call_id)
+            return False
+        raise SharingChanged(f"the sharing of {call_id} changed while it was planned ({reasons})")
+    return fanout is not None
+
+
+def _tell_unshared(appsync_session, schema, call_id: str, removed: list) -> None:
+    """unshareCall, which tells the people a meeting is no longer shared with."""
+    mutation = dsl_gql(
+        DSLMutation(
+            schema.Mutation.unshareCall.args(
+                input={"CallId": call_id, "SharedWith": removed}
+            ).select(schema.UnshareCallOutput.CallId, schema.UnshareCallOutput.SharedWith)
+        )
+    )
+    appsync_session.execute(mutation)
+
+
+def _notify_unshared(call_id: str, removed: list) -> None:
+    with appsync_client as appsync_session:
+        if not appsync_session.client.schema:
+            raise ValueError("invalid AppSync schema")
+        schema = DSLSchema(appsync_session.client.schema)
+        _tell_unshared(appsync_session, schema, call_id, removed)
+
+
+def _partition_keys(pk: str, after=None):
+    """The keys of the items under ``pk`` in SK order, from the one after SK ``after``."""
+    kwargs: dict = {
+        "KeyConditionExpression": "PK = :pk",
+        "ExpressionAttributeValues": {":pk": pk},
+        "ProjectionExpression": "PK, SK",
+        "ConsistentRead": True,
+    }
+    if after:
+        kwargs["ExclusiveStartKey"] = {"PK": pk, "SK": after}
+    while True:
+        response = ddbTable.query(**kwargs)
+        for item in response.get("Items", []):
+            yield {"PK": item["PK"], "SK": item["SK"]}
+        last = response.get("LastEvaluatedKey")
+        if not last:
+            return
+        kwargs["ExclusiveStartKey"] = last
+
+
+def _chunks(keys, size: int):
+    chunk: list = []
+    for key in keys:
+        chunk.append(key)
+        if len(chunk) >= size:
+            yield chunk
+            chunk = []
+    if chunk:
+        yield chunk
+
+
+def _give_item(key: Mapping[str, str], recipients: list) -> None:
+    """One item given the sharing list; an item deleted meanwhile is left deleted."""
+    kwargs: dict = {"Key": dict(key), "ConditionExpression": "attribute_exists(PK)"}
+    if recipients:
+        kwargs["UpdateExpression"] = "SET SharedWith = :val"
+        kwargs["ExpressionAttributeValues"] = {":val": list(recipients)}
+    else:
+        kwargs["UpdateExpression"] = "REMOVE SharedWith"
+    try:
+        ddbTable.update_item(**kwargs)
+    except ClientError as err:
+        if err.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+            raise
+
+
+def _give_items(pool, keys: list, recipients: list) -> None:
+    for future in [pool.submit(_give_item, key, recipients) for key in keys]:
+        future.result()
+
+
+def _conditional_update(**kwargs) -> bool:
+    """An UpdateItem on the meeting record; False when its condition did not hold."""
+    try:
+        ddbTable.update_item(**kwargs)
+        return True
+    except ClientError as err:
+        if err.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            return False
+        raise
+
+
+def _meeting_key(call_id: str) -> dict:
+    return {"PK": f"c#{call_id}", "SK": f"c#{call_id}"}
+
+
+def _claim_lease(call_id: str, runner: str, deadline: float) -> bool:
+    until = int(time.time() + max(0.0, deadline - time.monotonic()) + LEASE_MARGIN_SECONDS)
+    return _conditional_update(
+        Key=_meeting_key(call_id),
+        UpdateExpression="SET #lease = :lease",
+        ConditionExpression=(
+            "attribute_exists(#fan) AND (attribute_not_exists(#lease) OR #lease.#by = :me "
+            "OR #lease.#until <= :now)"
+        ),
+        ExpressionAttributeNames={**_LEASE_NAMES, "#fan": FANOUT_ATTRIBUTE},
+        ExpressionAttributeValues={
+            ":lease": {"By": runner, "Until": until},
+            ":me": runner,
+            ":now": int(time.time()),
+        },
+    )
+
+
+def _release_lease(call_id: str, runner: str) -> None:
+    _conditional_update(
+        Key=_meeting_key(call_id),
+        UpdateExpression="REMOVE #lease",
+        ConditionExpression="#lease.#by = :me",
+        ExpressionAttributeNames={"#lease": LEASE_ATTRIBUTE, "#by": "By"},
+        ExpressionAttributeValues={":me": runner},
+    )
+
+
+def _checkpoint(call_id: str, runner: str, token: str, position: Mapping[str, str]) -> None:
+    """Record how far the fan-out got and release the lease; a record in the stream either way."""
+    saved = _conditional_update(
+        Key=_meeting_key(call_id),
+        UpdateExpression="SET #fan.#cur = :cur REMOVE #lease",
+        ConditionExpression="#fan.#tok = :tok AND #lease.#by = :me",
+        ExpressionAttributeNames={
+            **_FANOUT_NAMES,
+            "#cur": "Cursor",
+            "#lease": LEASE_ATTRIBUTE,
+            "#by": "By",
+        },
+        ExpressionAttributeValues={":cur": dict(position), ":tok": token, ":me": runner},
+    )
+    if not saved:
+        # A newer share's marker, which starts from the first item.
+        _release_lease(call_id, runner)
+
+
+def _finish(call_id: str, token: str) -> bool:
+    """Remove the marker and the lease, if no share was made since the fan-out read it."""
+    return _conditional_update(
+        Key=_meeting_key(call_id),
+        UpdateExpression="REMOVE #fan, #lease",
+        ConditionExpression="#fan.#tok = :tok",
+        ExpressionAttributeNames={**_FANOUT_NAMES, "#lease": LEASE_ATTRIBUTE},
+        ExpressionAttributeValues={":tok": token},
+    )
+
+
+def _current_token(call_id: str):
+    item = (
+        ddbTable.get_item(
+            Key=_meeting_key(call_id),
+            ConsistentRead=True,
+            ProjectionExpression="#fan.#tok",
+            ExpressionAttributeNames=_FANOUT_NAMES,
+        ).get("Item")
+        or {}
+    )
+    return (item.get(FANOUT_ATTRIBUTE) or {}).get("Token")
+
+
+def _lease_until(value: Any) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def complete_sharing(call_id: str, deadline: float, runner: str = STREAM_RUNNER, wait=False) -> str:
+    """Give the meeting's items its sharing list, if a share left them to be given it.
+
+    ``deadline`` is a time.monotonic() value. Answers "done" (nothing left to do),
+    "paused" (the time ran out, and the progress, or the lease's release, was
+    written, which the stream takes up), or "busy" (another fan-out holds the
+    lease; with ``wait`` that is answered only once the deadline comes).
+    """
+    while True:
+        item = _read_meeting(call_id)
+        if not item or not item.get(FANOUT_ATTRIBUTE):
+            return "done"
+        lease = item.get(LEASE_ATTRIBUTE) or {}
+        holder = lease.get("By")
+        held = holder and holder != runner and _lease_until(lease.get("Until")) > time.time()
+        if not held and _claim_lease(call_id, runner, deadline):
+            break
+        # Another fan-out holds the meeting, or took it between the read and the claim.
+        if not wait or time.monotonic() + LEASE_POLL_SECONDS >= deadline:
+            return "busy"
+        time.sleep(LEASE_POLL_SECONDS)
+    try:
+        return _fan_out(call_id, runner, deadline)
+    except Exception:
+        try:
+            _release_lease(call_id, runner)
+        except Exception:  # noqa: BLE001 - the lease ends by itself
+            logger.warning("Could not release the sharing lease of %s", call_id)
+        raise
+
+
+def _fan_out(call_id: str, runner: str, deadline: float) -> str:
+    workers = max(1, SEGMENT_CONCURRENCY)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        while True:
+            item = _read_meeting(call_id) or {}
+            marker = item.get(FANOUT_ATTRIBUTE)
+            if not marker:
+                _release_lease(call_id, runner)
+                return "done"
+            token = marker.get("Token")
+            target = shared_with_entries(item.get("SharedWith"))
+            cursor = marker.get("Cursor") or {}
+            stage = cursor.get("Stage")
+            start = FANOUT_STAGES.index(stage) if stage in FANOUT_STAGES else 0
+            after = cursor.get("After") if stage in FANOUT_STAGES else None
+            superseded = False
+            for name in FANOUT_STAGES[start:]:
+                for chunk in _chunks(_partition_keys(f"{name}#{call_id}", after), FANOUT_CHUNK):
+                    _give_items(pool, chunk, target)
+                    if time.monotonic() >= deadline:
+                        _checkpoint(
+                            call_id, runner, token, {"Stage": name, "After": chunk[-1]["SK"]}
+                        )
+                        return "paused"
+                    if _current_token(call_id) != token:
+                        superseded = True
+                        break
+                if superseded:
+                    break
+                after = None
+            if superseded:
+                continue
+            keep = {_key(a) for a in target}
+            unshared = [a for a in marker.get("Unshared") or [] if _key(a) not in keep]
+            if unshared:
+                _notify_unshared(call_id, unshared)
+            if _finish(call_id, token):
+                return "done"
+
+
+def _stream_deadline(context) -> float:
+    remaining = 300.0
+    if context is not None and hasattr(context, "get_remaining_time_in_millis"):
+        remaining = context.get_remaining_time_in_millis() / 1000
+    return time.monotonic() + max(0.0, remaining - STREAM_MARGIN_SECONDS)
+
+
+def handle_meeting_stream(event: Mapping[str, Any], context=None) -> dict:
+    """The meetings table's stream: Meeting Sharing, and the items of unfinished shares.
+
+    The event source mapping passes only writes of items whose PK starts c#;
+    of those, only meeting records (PK equal to SK) are read, and each meeting
+    once per batch, from its latest record. The record in the stream decides
+    whether anything is to be done, without a read: a participant list to share
+    with, or a SharingFanout marker. When something is, the meeting is read
+    again, consistently, and planned from what it holds now, since later writes
+    of the same meeting can follow in the stream; then any share left unfinished
+    is completed (complete_sharing). A meeting that fails, or that another
+    fan-out still holds when time runs out, is reported, so the batch is retried
+    from it.
+    """
+    latest: dict = {}
+    for record in event.get("Records") or []:
+        if record.get("eventName") not in ("INSERT", "MODIFY"):
+            continue
+        keys = (record.get("dynamodb") or {}).get("Keys") or {}
+        pk = (keys.get("PK") or {}).get("S", "")
+        sk = (keys.get("SK") or {}).get("S", "")
+        if not pk.startswith("c#") or pk != sk:
+            continue
+        latest[pk[2:]] = record
+    deadline = _stream_deadline(context)
+    failures = []
+    enabled = None
+    for call_id, record in latest.items():
+        try:
+            image = _stream_image(record)
+            pending = bool(image.get(FANOUT_ATTRIBUTE))
+            planned = _auto_share_plan(image).changes_anything
+            if planned:
+                if enabled is None:
+                    enabled = _auto_share_enabled()
+                planned = enabled
+            if not pending and not planned:
+                continue
+            if time.monotonic() >= deadline:
+                raise TimeoutError("no time left in this invocation")
+            if planned:
+                item = _read_meeting(call_id)
+                if not item:
+                    continue
+                plan = _auto_share_plan(item)
+                if plan.changes_anything:
+                    pending = apply_auto_share(call_id, item, plan) or pending
+                    # Counts only: the addresses are personal data.
+                    logger.info(
+                        "Meeting sharing for %s: %d added, %d removed",
+                        call_id,
+                        len(plan.add),
+                        len(plan.remove),
+                    )
+                pending = pending or bool(item.get(FANOUT_ATTRIBUTE))
+            if not pending:
+                continue
+            outcome = complete_sharing(call_id, deadline, wait=True)
+            if outcome == "busy":
+                raise TimeoutError("another fan-out still holds the meeting")
+            if outcome == "paused":
+                logger.info("Sharing the items of %s continues from its next record", call_id)
+        except Exception:  # noqa: BLE001 - reported for retry, the batch goes on
+            logger.exception("Meeting sharing failed for %s", call_id)
+            failures.append(
+                {"itemIdentifier": (record.get("dynamodb") or {}).get("SequenceNumber", "")}
+            )
+    return {"batchItemFailures": failures}
+
+
 def lambda_handler(event, context):
+    # The meetings table's stream (Meeting Sharing), rather than an AppSync request.
+    if "Records" in event:
+        return handle_meeting_stream(event, context)
     owner = event["identity"]["username"]
+    if not ((event.get("arguments") or {}).get("input") or {}).get("Calls"):
+        return {"Calls": [], "Result": "No meetings were given"}
     if not verify_permissions(event):
         return {
             "Result": "You don't have permission to share or delete one or more of the requested "
@@ -970,7 +1762,7 @@ def lambda_handler(event, context):
 
     if action == "shareMeetings":
         recipients = event["arguments"]["input"]["MeetingRecipients"]
-        return share_meetings(calls, owner, recipients)
+        return share_meetings(calls, owner, recipients, context)
     elif action == "deleteMeetings":
         return delete_meetings(calls, owner)
     else:

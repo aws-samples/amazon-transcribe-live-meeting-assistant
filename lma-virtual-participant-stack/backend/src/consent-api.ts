@@ -65,6 +65,8 @@ export interface StartConsentInput {
     Rule?: string;
     LmaUser?: string;
     MeetingName?: string;
+    /** This VP records the meeting's video: the notice ends with the deployment's video sentence. */
+    IncludesVideo?: boolean;
 }
 
 /** Where a reply was read: typed in the meeting chat, or said aloud and heard. */
@@ -77,7 +79,23 @@ export interface RecordEventInput {
     OccurredAt?: string;
     /** `chat` when omitted. */
     Source?: ReplySource;
+    /**
+     * The transcript speaker who gave the reply, as the VP wrote them:
+     * - a reply said aloud (basis `same_segment`, the default): the
+     *   transcript line it was read from. The resolver stores it when the
+     *   line's speaker is the reply's participant.
+     * - a chat reply (basis `platform_identity`): the speaker most recently
+     *   written with the chat sender's platform participant id
+     *   (platform-speakers.ts), and that id.
+     * Not read back: the VP selects no link in its answers, so it works with an
+     * API that has none.
+     */
+    SpeakerLink?: SpeakerLinkInput;
 }
+
+export type SpeakerLinkInput =
+    | { Basis?: 'same_segment'; SegmentId: string; Channel: string; Speaker: string }
+    | { Basis: 'platform_identity'; PlatformParticipantId: string; Channel: string; Speaker: string };
 
 export interface AddEvidenceInput {
     S3Key: string;
@@ -173,7 +191,16 @@ export function signedGraphqlSender(endpoint: string, region: string, timeoutMs 
     };
 }
 
-export function createConsentApi(callId: string, send: GraphqlSender): ConsentApi {
+export interface ConsentApiOptions {
+    /**
+     * The Virtual Participant's own id, sent when it lists who is present, so a
+     * consent given in advance through its consent link is counted for the
+     * meeting it created (docs/meeting-consent.md#consent-given-in-advance).
+     */
+    virtualParticipantId?: string;
+}
+
+export function createConsentApi(callId: string, send: GraphqlSender, options: ConsentApiOptions = {}): ConsentApi {
     const mutate = async (field: string, inputType: string, input: Record<string, unknown>): Promise<ConsentRecord | null> => {
         const query = `mutation Consent($input: ${inputType}!) { ${field}(input: $input) ${UPDATE_SELECTION} }`;
         const data = await send(query, { input: { CallId: callId, ...input } });
@@ -195,10 +222,37 @@ export function createConsentApi(callId: string, send: GraphqlSender): ConsentAp
             return { record: state.Consent ?? null, captureAllowed: state.CaptureAllowed === true, settings: state.Settings ?? null };
         },
         recordNotice: (text) => mutate('recordMeetingConsentNotice', 'RecordMeetingConsentNoticeInput', { Channel: 'chat', Text: text }),
-        setParticipants: (names) =>
-            mutate('setMeetingConsentParticipants', 'SetMeetingConsentParticipantsInput', { Participants: names }),
-        recordEvent: (input) =>
-            mutate('recordMeetingConsentEvent', 'RecordMeetingConsentEventInput', { ...input, Source: input.Source ?? 'chat' }),
+        setParticipants: async (names) => {
+            const input: Record<string, unknown> = { Participants: names };
+            if (options.virtualParticipantId) input.VirtualParticipantId = options.virtualParticipantId;
+            try {
+                return await mutate('setMeetingConsentParticipants', 'SetMeetingConsentParticipantsInput', input);
+            } catch (error) {
+                // An API from before consent given in advance refuses the field;
+                // the list matters more than the id, so it is sent again without.
+                if (!input.VirtualParticipantId || !(error instanceof ConsentApiError) || !/VirtualParticipantId/.test(error.message)) {
+                    throw error;
+                }
+                log.warn('[consent] the consent API does not take the Virtual Participant id; the participants are listed without it');
+                return mutate('setMeetingConsentParticipants', 'SetMeetingConsentParticipantsInput', { Participants: names });
+            }
+        },
+        recordEvent: async (input) => {
+            const event = { ...input, Source: input.Source ?? 'chat' };
+            try {
+                return await mutate('recordMeetingConsentEvent', 'RecordMeetingConsentEventInput', event);
+            } catch (error) {
+                // An API from before speaker links refuses the field, and one
+                // from before chat links refuses the chat link's fields. The
+                // reply matters more than its link, so it is sent again without.
+                if (!event.SpeakerLink || !(error instanceof ConsentApiError) || !/SpeakerLink|PlatformParticipantId|Basis/.test(error.message)) {
+                    throw error;
+                }
+                log.warn('[consent] the consent API does not take a speaker link; the reply is recorded without it');
+                const { SpeakerLink: _unused, ...withoutLink } = event;
+                return mutate('recordMeetingConsentEvent', 'RecordMeetingConsentEventInput', withoutLink);
+            }
+        },
         addEvidence: (input) =>
             mutate('addMeetingConsentEvidence', 'AddMeetingConsentEvidenceInput', { ...input, Kind: 'screenshot' }),
         verifyEvidence: async (evidenceId) => {

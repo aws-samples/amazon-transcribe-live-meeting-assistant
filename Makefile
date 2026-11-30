@@ -49,6 +49,8 @@ ASR_DIR := lma-asr-microvm-stack
 ASR_SOURCE_DIR := $(ASR_DIR)/source
 LOAD_SIM_DIR := utilities/load-simulator
 MEETINGASSIST_TEST_DIR := lma-meetingassist-setup-stack/test
+# The Cognito stack's Lambda triggers (lma-cognito-stack/source/<trigger>/).
+COGNITO_SOURCE_DIR := lma-cognito-stack/source
 STRANDS_LAYER_REQUIREMENTS := lma-meetingassist-setup-stack/strands_layer/requirements.txt
 VERSION_FILE := VERSION
 PYTHON_LINE_LENGTH := 100
@@ -65,8 +67,10 @@ RUFF_VERSION := $(shell sed -n 's/^ruff==//p' $(ASR_SOURCE_DIR)/requirements-dev
 PYTHON_LINT_PATHS := \
 	$(CURDIR)/$(LAMBDA_FUNCTIONS_DIR) \
 	$(CURDIR)/$(LAMBDA_LAYERS_DIR) \
+	$(CURDIR)/$(COGNITO_SOURCE_DIR) \
 	$(CURDIR)/scripts/pr_review \
 	$(CURDIR)/scripts/ci \
+	$(CURDIR)/scripts/security \
 	$(CURDIR)/scripts/cloudformation_parameters_doc.py \
 	$(CURDIR)/scripts/bedrock_inference_catalog.py \
 	$(CURDIR)/scripts/ux_recorder.py \
@@ -74,13 +78,18 @@ PYTHON_LINT_PATHS := \
 	$(CURDIR)/scripts/ux_recorder_render.py \
 	$(CURDIR)/scripts/ux_test_session.py \
 	$(CURDIR)/scripts/meeting_guest \
+	$(CURDIR)/scripts/synthetic_meetings \
 	$(CURDIR)/scripts/tests \
-	$(CURDIR)/scripts/testing
+	$(CURDIR)/scripts/testing \
+	$(CURDIR)/scripts/solution_profile \
+	$(CURDIR)/lma-browser-extension-stack/e2e
 
 # CloudFormation templates to validate
 CFN_TEMPLATES := \
 	lma-main.yaml \
 	$(AI_STACK_DIR)/deployment/lma-ai-stack.yaml \
+	$(AI_STACK_DIR)/deployment/lma-ai-lambda-resolvers.yaml \
+	$(AI_STACK_DIR)/deployment/lma-ai-meeting-events.yaml \
 	$(AI_STACK_DIR)/deployment/virtual-participant-enhancements.yaml \
 	$(ASR_DIR)/template.yaml \
 	lma-bedrockagent-stack/template.yaml \
@@ -200,14 +209,27 @@ setup-python: ## Create .venv and install Python dev/lint dependencies
 	@echo "Upgrading pip..."
 	$(VENV_DIR)/bin/pip install --upgrade pip
 	@echo "Installing Python lint/dev tools..."
+# aws-sam-translator: lma-ai-stack/test/test_resource_budget.py runs the SAM
+# transform to count the AI stack's resources. cfn-lint no longer installs it.
+# jsonschema: meeting_archive/test_export.py validates the meeting export against
+# docs/schemas/meeting-export-v1.schema.json; listed here so that test does not
+# depend on the SDK's dev extras bringing it in.
+# pyyaml and jsonschema are pinned to the versions the vendored solution profile
+# validator declares (solution-profile/schema/v1/validate_profile.py), which the
+# release workflow installs, so a passing `make solution-profile-check` predicts
+# the release build; test_solution_profile.py holds the three to the same pins.
+# Both satisfy cfn-lint (pyyaml>=6.0.3) and aws-sam-translator (jsonschema>=4.23,<5).
 	@test -n "$(RUFF_VERSION)" || { echo -e "$(RED)ERROR: no ruff==<version> pin in $(ASR_SOURCE_DIR)/requirements-dev.txt, which is where RUFF_VERSION is read from.$(NC)"; exit 1; }
 	$(VENV_DIR)/bin/pip install \
+		aws-sam-translator \
 		bandit \
 		black \
 		cfn-lint \
 		flake8 \
+		jsonschema==4.25.1 \
 		mypy \
 		pylint \
+		pyyaml==6.0.3 \
 		ruff==$(RUFF_VERSION) \
 		virtualenv \
 		yamllint \
@@ -235,6 +257,11 @@ setup-cli-dev: ## Install LMA SDK and CLI with dev/test dependencies
 	@# tests cannot drift from what is deployed.
 	@echo "Installing the Strands Agents SDK at the version the Strands layer pins..."
 	$(CURDIR)/$(VENV_DIR)/bin/pip install "$$(grep -E '^strands-agents==' $(STRANDS_LAYER_REQUIREMENTS))"
+	@# The voice-enrollment client's tests run an embedding session against a
+	@# local WebSocket server, and skip without the library. Installs the same
+	@# requirement line as the function (a minimum version, not a pin).
+	@echo "Installing websockets to the voice-enrollment function's requirement..."
+	$(CURDIR)/$(VENV_DIR)/bin/pip install "$$(grep -E '^websockets' $(LAMBDA_FUNCTIONS_DIR)/voice_enrollment_manager/requirements.txt)"
 	@echo -e "$(GREEN)✅ LMA SDK and CLI (with test deps) installed!$(NC)"
 
 .PHONY: check-node
@@ -381,7 +408,7 @@ build-vp: ## Build Virtual Participant (TypeScript)
 	@echo -e "$(GREEN)✅ Virtual Participant build complete!$(NC)"
 
 ##@ Testing
-test: test-ui test-sdk test-cli test-lambdas test-ai-stack test-integ-plumbing test-asr test-load-simulator test-pr-review test-ux-recorder test-ci-tooling ## Run all tests (no AWS required)
+test: test-ui test-sdk test-cli test-lambdas test-ai-stack test-integ-plumbing test-asr test-load-simulator test-pr-review test-ux-recorder test-ci-tooling test-solution-profile ## Run all tests (no AWS required)
 
 test-sdk: ## Run LMA SDK unit tests
 	@echo "Running LMA SDK tests..."
@@ -422,7 +449,7 @@ test-cli: ## Run LMA CLI unit tests
 test-lambdas: ## Run all Lambda function + layer unit tests (no AWS; each dir isolated)
 	@echo "Running Lambda function unit tests..."
 	@FAILED=0; RAN=0; \
-	for d in $$(find $(LAMBDA_FUNCTIONS_DIR) $(LAMBDA_LAYERS_DIR) $(ASR_DIR)/lambda_functions $(MEETINGASSIST_TEST_DIR) -name 'test_*.py' -not -path '*/node_modules/*' -exec dirname {} \; | sort -u); do \
+	for d in $$(find $(LAMBDA_FUNCTIONS_DIR) $(LAMBDA_LAYERS_DIR) $(ASR_DIR)/lambda_functions $(MEETINGASSIST_TEST_DIR) $(COGNITO_SOURCE_DIR) -name 'test_*.py' -not -path '*/node_modules/*' -exec dirname {} \; | sort -u); do \
 		files=$$(cd "$$d" && ls test_*.py 2>/dev/null); \
 		[ -z "$$files" ] && continue; \
 		RAN=$$((RAN+1)); \
@@ -479,9 +506,10 @@ test-ai-stack: ## Static AppSync contract + AI stack template tests (no AWS)
 # not, and it runs in the fast pipeline because it covers the machinery that
 # decides whether a scheduled integration run can report success without having
 # tested anything — credential resolution and the --no-skips hook.
-test-integ-plumbing: ## Unit tests for the scheduled integ-test machinery (no AWS)
+test-integ-plumbing: ## Unit tests for the scheduled integ-test machinery and the security test tooling (no AWS)
 	@echo "Running integration-test plumbing unit tests..."
-	$(PYTHON) -m pytest integ-tests/test_ci_plumbing.py -q
+	$(PYTHON) -m pytest integ-tests/test_ci_plumbing.py integ-tests/test_security_helpers.py integ-tests/test_config_readers.py -q
+	$(PYTHON) -m pytest scripts/security/tests -q
 	@echo -e "$(GREEN)✅ Integration-test plumbing tests passed!$(NC)"
 
 # The advisory AI review's own machinery. The disclosure guard is the part that
@@ -495,6 +523,27 @@ test-pr-review: ## Unit tests for the advisory AI review harness (no AWS, no mod
 	$(PYTHON) -m pytest scripts/pr_review/test_ai_pr_review.py -q
 	@echo -e "$(GREEN)✅ Advisory AI review tests passed!$(NC)"
 
+# The solution profile (solution-profile/, docs/solution-profile.md): the vendored
+# reference validator, run with the contract form of VERSION, then cross-checks
+# that fail when the code gains an MCP tool, Virtual Participant platform,
+# configuration preset or release Region the profile does not cover. The release
+# rules (reviewed_for_version == version, a changes.yaml entry for it) apply when
+# VERSION is a final X.Y.Z, or with SOLUTION_PROFILE_RELEASE=1.
+solution-profile-check: ## Validate solution-profile/ against its contract and cross-check it with the code (no AWS)
+	@$(PYTHON) scripts/solution_profile/check.py || \
+		(echo -e "$(RED)ERROR: the solution profile is invalid or behind the code (see docs/solution-profile.md)$(NC)" && exit 1)
+
+test-solution-profile: ## Unit tests for the solution profile check and its deterministic release build (no AWS)
+	@echo "Running solution profile tests..."
+	$(PYTHON) -m pytest scripts/solution_profile -q
+	@echo -e "$(GREEN)✅ Solution profile tests passed!$(NC)"
+
+# The release asset. Not a gate: .github/workflows/solution-profile-release.yml
+# builds it when a GitHub Release is published, and test-solution-profile proves
+# two builds byte-identical.
+solution-profile-build: ## Build the solution-profile release tarball, .sha256 and .build.json into dist/ (TAG=v<x.y.z> optional)
+	@$(PYTHON) scripts/solution_profile/build.py --out-dir dist --validate $(if $(TAG),--tag $(TAG),)
+
 # The CI step selection (scripts/ci/changed_areas.py): which steps of the "Lint and
 # unit tests" job a pull request's changed files need, plus the check that every
 # gated step in code-checks.yml and .gitlab-ci.yml names a real selection key.
@@ -502,6 +551,20 @@ test-ci-tooling: ## Unit tests for the CI step selection (scripts/ci; no AWS)
 	@echo "Running CI step-selection tests..."
 	$(PYTHON) -m pytest scripts/ci -q
 	@echo -e "$(GREEN)✅ CI step-selection tests passed!$(NC)"
+
+# The built browser extension loaded into headless Chromium with Playwright
+# (lma-browser-extension-stack/e2e). Needs `npm run build` in the extension first.
+# Downloads Playwright's Chromium on first use (~170 MB, cached under
+# ~/.cache/ms-playwright); CI passes PLAYWRIGHT_DEPS=--with-deps to install the
+# system libraries it needs as well. No AWS, and nothing reaches the network.
+# Not part of `make test`, which needs neither a build nor a browser.
+PLAYWRIGHT_DEPS ?=
+test-browser-extension-e2e: ## Load the built browser extension in headless Chromium (needs the extension build; no AWS)
+	@echo "Running browser extension Playwright smoke tests..."
+	$(PIP) install -q -r lma-browser-extension-stack/e2e/requirements.txt
+	$(PYTHON) -m playwright install $(PLAYWRIGHT_DEPS) --no-shell chromium
+	$(PYTHON) -m pytest lma-browser-extension-stack/e2e -q
+	@echo -e "$(GREEN)✅ Browser extension smoke tests passed!$(NC)"
 
 # The demo recorder (scripts/ux_recorder*.py), the stack-session helper and the
 # product-demo skill's storyboard file. Needs no AWS, Chrome or network; the
@@ -578,7 +641,7 @@ test-coverage-python: ## Coverage for the Python suites only (faster; no npm)
         integ-deploy-and-test test-lambdas \
         test-vp test-vp-template test-vp-microvm-e2e test-ai-stack \
         test-integ-plumbing test-coverage test-coverage-python test-asr \
-        test-pr-review ai-pr-review
+        test-pr-review ai-pr-review test-browser-extension-e2e
 # Build the container images the SAME way the in-stack CodeBuild projects do,
 # locally, to catch Dockerfile / build-context regressions (e.g. a COPY of a
 # renamed/deleted file) in ~1-2 min instead of via a ~40-min deploy that then
@@ -672,7 +735,7 @@ integ-tests: ## Run integration tests vs a live stack (Usage: make integ-tests S
 # than LMA_TEST_PASSWORD, so the password is never a CI variable — see
 # integ-tests/cognito_test_user.py.
 INTEG_JUNIT ?= integ-tests-report.xml
-integ-tests-nightly: ## Integration tests for the scheduled pipeline: skips fail, JUnit report (Usage: make integ-tests-nightly STACK=<name>)
+integ-tests-nightly: ## Integration tests for the scheduled pipeline: skips fail, JUnit report (Usage: make integ-tests-nightly STACK=<name> [SHARD=K/N])
 	@echo -e "$(CYAN)Running scheduled LMA integration tests against '$(INTEG_STACK)'...$(NC)"
 	@if ! $(PYTHON) -c "import lma_sdk" 2>/dev/null; then \
 		echo -e "$(RED)ERROR: lma_sdk not importable. Run 'make setup-cli-dev' first.$(NC)"; exit 1; \
@@ -687,7 +750,7 @@ integ-tests-nightly: ## Integration tests for the scheduled pipeline: skips fail
 		exit 1; \
 	fi
 	$(PYTHON) -m pytest integ-tests/ --stack-name "$(INTEG_STACK)" -m "not live" \
-		--no-skips --junit-xml="$(INTEG_JUNIT)"
+		--no-skips --durations=30 --junit-xml="$(INTEG_JUNIT)" $(if $(SHARD),--shard "$(SHARD)")
 	@echo -e "$(GREEN)✅ Scheduled integration tests passed against '$(INTEG_STACK)'!$(NC)"
 
 integ-tests-live: ## Integration tests INCLUDING a real VP meeting join (Usage: make integ-tests-live STACK=<name> PLATFORM=ZOOM MEETING_ID=<id> [MEETING_PASSWORD=<pw>])
@@ -725,6 +788,65 @@ integ-deploy-and-test: ## Deploy (create/update) a stack from local code, then r
 		$(VENV_DIR)/bin/lma deploy --stack-name "$$STACK_NAME" --from-code . --admin-email "$(ADMIN_EMAIL)" --wait; \
 	fi
 	@$(MAKE) integ-tests STACK="$(INTEG_DEPLOY_STACK)"
+
+##@ Security Testing
+# The live-stack security tests and the offline set: see docs/security-testing.md
+# and the 'run-security-tests' Claude skill. STACK, REGION and AWS_PROFILE=default
+# as for integ-tests. Reports go to scratch/ (ignored by git).
+SECTEST_STACK ?= $(or $(STACK),$(LMA_STACK_NAME))
+SECTEST_REGION_ENV = $(if $(REGION),LMA_REGION=$(REGION) AWS_DEFAULT_REGION=$(REGION))
+
+# Throwaway users, one throwaway meeting and a temporary app client, all deleted
+# afterwards; the web UI app client's ID token lifetime is shortened for one
+# sign-in and restored at once. --no-skips: a missing dependency fails the run
+# rather than reporting green having checked nothing. SHARED=1 leaves the web UI
+# app client alone (the expiry check is then not run), for a stack other runs use.
+stacktest-rbac: ## Live access tests: roles, tokens, meeting access, other entry points (Usage: make stacktest-rbac STACK=<name> [REGION=<region>])
+ifeq ($(SECTEST_STACK),)
+	$(error Set STACK to the deployed stack to test. Usage: make stacktest-rbac STACK=<name> [REGION=<region>])
+endif
+	@if ! $(PYTHON) -c "import lma_sdk, pycognito, websockets, graphql" 2>/dev/null; then \
+		echo -e "$(RED)ERROR: test dependencies missing. Run 'make setup-cli-dev' and '$(PIP) install -r integ-tests/requirements.txt'.$(NC)"; \
+		exit 1; \
+	fi
+	@echo -e "$(CYAN)Running the live access tests against '$(SECTEST_STACK)'...$(NC)"
+	$(SECTEST_REGION_ENV) $(if $(filter 1 true yes,$(SHARED)),LMA_SECTEST_NO_CLIENT_CHANGE=1) \
+		$(PYTHON) -m pytest integ-tests/test_role_access.py integ-tests/test_security_access.py \
+		--stack-name "$(SECTEST_STACK)" --no-skips $(RBAC_PYTEST_ARGS)
+	@echo -e "$(GREEN)✅ Live access tests passed against '$(SECTEST_STACK)'. Report: scratch/api-test-results/report.md$(NC)"
+
+# OWASP ZAP in Docker. Passive unless ZAP_ACTIVE=1, which sends attack payloads
+# and mutations: for a throwaway stack only. WARN-only: findings do not fail it.
+stacktest-zap: ## OWASP ZAP scan of the GraphQL API, web UI and MCP endpoint (Usage: make stacktest-zap STACK=<name> [REGION=<region>] [ZAP_ACTIVE=1] [TARGETS=graphql,web,mcp])
+ifeq ($(SECTEST_STACK),)
+	$(error Set STACK to the deployed stack to scan. Usage: make stacktest-zap STACK=<name> [REGION=<region>] [ZAP_ACTIVE=1])
+endif
+	@if ! $(PYTHON) -c "import boto3, pycognito, graphql" 2>/dev/null; then \
+		echo -e "$(RED)ERROR: dependencies missing. Run '$(PIP) install -r scripts/security/requirements-zap-job.txt'.$(NC)"; \
+		exit 1; \
+	fi
+	$(SECTEST_REGION_ENV) $(PYTHON) scripts/security/zap_scan.py --stack-name "$(SECTEST_STACK)" \
+		$(if $(REGION),--region "$(REGION)") \
+		$(if $(filter 1 true yes,$(ZAP_ACTIVE)),--active) \
+		$(if $(TARGETS),--targets "$(TARGETS)")
+
+# Offline: SRT and the static role checks. With STACK: also stacktest-rbac and a
+# passive stacktest-zap. Every step runs; summary in scratch/security-results/.
+# SNAPSHOT=1 then writes this run's counts-only snapshot to
+# security/test-results/<VERSION>/ (committed; see the curate-security-results
+# skill). REPLACE=1 overwrites an existing snapshot of that version.
+# ALLOW_FAILURES=1 writes one that records failures, once they are handled.
+SNAPSHOT_FLAGS = $(if $(filter 1 true yes,$(REPLACE)),--replace) \
+	$(if $(filter 1 true yes,$(ALLOW_FAILURES)),--allow-failures)
+security-results: ## Run the security tests as a set (Usage: make security-results [STACK=<name> REGION=<region>] [SNAPSHOT=1])
+	$(SECTEST_REGION_ENV) $(PYTHON) scripts/security/security_results.py \
+		$(if $(STACK),--stack-name "$(STACK)") $(if $(REGION),--region "$(REGION)") \
+		$(if $(filter 1 true yes,$(SNAPSHOT)),--snapshot $(SNAPSHOT_FLAGS))
+
+# Curate the snapshot from reports already on disk, without running the tests.
+# CURATE_ARGS passes flags through, e.g. --stack-version 0.4.1 --commit live-rbac=<sha>.
+security-snapshot: ## Write security/test-results/<VERSION>/ from existing local reports (Usage: make security-snapshot [CURATE_ARGS=...])
+	$(PYTHON) scripts/security/curate_snapshot.py $(SNAPSHOT_FLAGS) $(CURATE_ARGS)
 
 ##@ Product Demo Recording
 # Narrated demo videos of the web UI: see .claude/skills/product-demo.md. The
@@ -922,6 +1044,8 @@ endif
 	@echo "  lib/lma_cli_pkg/pyproject.toml"
 	@sed -i.bak 's/^__version__ = ".*"/__version__ = "$(V)"/' lib/lma_cli_pkg/lma_cli/__init__.py && rm -f lib/lma_cli_pkg/lma_cli/__init__.py.bak
 	@echo "  lib/lma_cli_pkg/lma_cli/__init__.py"
+	@# Solution profile manifest, in the contract's version form (0.4.1.dev1 -> 0.4.1-dev1)
+	@$(PYTHON) scripts/solution_profile/check.py --stamp-version $(V)
 	@echo -e "$(GREEN)✅ Version updated to $(V) in all locations$(NC)"
 
 ##@ Git Workflow

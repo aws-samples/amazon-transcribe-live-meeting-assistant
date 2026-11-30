@@ -4,8 +4,9 @@
 # See the LICENSE file in the project root for full license information.
 """Turn the nightly run's JUnit report into a chat-notification payload.
 
-The ``nightly_integ_tests`` job writes ``integ-tests-report.xml``; its
-``after_script`` runs this to build the JSON body it posts to Slack. Printing a
+Each ``nightly_integ_tests`` shard job writes ``integ-tests-report-<K>.xml``;
+the ``nightly_integ_report`` job's ``after_script`` runs this over all of them
+to build the JSON body it posts to Slack. Printing a
 payload rather than posting it keeps the webhook URL — a bearer credential — out
 of this process's arguments and out of Python entirely: the caller pipes the
 output to ``curl``.
@@ -13,7 +14,7 @@ output to ``curl``.
 Usage (see .gitlab-ci.yml)::
 
     python integ-tests/junit_summary.py \\
-        --report integ-tests-report.xml \\
+        --report integ-tests-report-1.xml integ-tests-report-2.xml \\
         --status "$CI_JOB_STATUS" \\
         --job-url "$CI_JOB_URL" \\
         --commit "$CI_COMMIT_SHA" \\
@@ -109,6 +110,34 @@ class _Failure:
     name: str
     kind: str  # "FAILED", "ERROR" or "SKIPPED"
     message: str
+    # "lma", "environment" or "external": the lma_failure_kind property
+    # (failure_kind.PROPERTY, written by failure_kind.mark), unset meaning LMA's own.
+    group: str = "lma"
+
+
+#: The headings the failures are listed under, in this order. LMA's own come
+#: first: they are the ones that say the branch is broken. The other two need
+#: someone to fix the run or wait out a platform, not the code.
+_GROUP_HEADINGS = {
+    "lma": "LMA failures:",
+    "environment": "Run setup (a variable, secret or dependency the run lacks), not LMA:",
+    "external": "Virtual Participant could not get into the third-party meeting (likely the platform):",
+}
+
+
+#: The JUnit property the kinds are read from: failure_kind.PROPERTY, which
+#: the tests write (failure_kind.py; this module needs no pytest to import).
+FAILURE_KIND_PROPERTY = "lma_failure_kind"
+
+
+def _group_of(case: ET.Element, message: str) -> str:
+    for prop in case.iter("property"):
+        if prop.get("name") == FAILURE_KIND_PROPERTY and prop.get("value") in _GROUP_HEADINGS:
+            return prop.get("value") or "lma"
+    # A report written before the property existed still says why.
+    if "skipped under --no-skips" in message:
+        return "environment"
+    return "lma"
 
 
 @dataclass
@@ -151,6 +180,9 @@ class _Report:
     detail: list[_Failure] = field(default_factory=list)
     cases: list[_Case] = field(default_factory=list)
     problem: str | None = None
+    # Reports that could not be read, when others could. The run is summarised
+    # from the readable ones, and these say what the summary is missing.
+    gaps: list[str] = field(default_factory=list)
 
     @property
     def passed(self) -> int:
@@ -211,6 +243,12 @@ def _read_optional(path: str | None) -> str | None:
         return None
 
 
+def _agent_reports(paths: list[str] | None) -> str | None:
+    """The triage agents' reports, one per shard that produced one, joined."""
+    texts = [text.strip() for text in map(_read_optional, paths or []) if text and text.strip()]
+    return "\n\n".join(texts) or None
+
+
 def parse_report(path: Path) -> _Report:
     """Read a pytest JUnit XML report. Never raises; sets ``problem`` instead."""
     if not path.is_file():
@@ -246,11 +284,13 @@ def parse_report(path: Path) -> _Report:
             for tag, kind in (("failure", "FAILED"), ("error", "ERROR"), ("skipped", "SKIPPED")):
                 for element in case.findall(tag):
                     outcome = kind.lower()
+                    message = _first_lines(_text_of(element))
                     report.detail.append(
                         _Failure(
                             name=name,
                             kind=kind,
-                            message=_first_lines(_text_of(element)),
+                            message=message,
+                            group=_group_of(case, message) if kind != "SKIPPED" else "lma",
                         )
                     )
             # Every case, not just the interesting ones: a reader wants to see
@@ -265,6 +305,50 @@ def parse_report(path: Path) -> _Report:
                 )
             )
     return report
+
+
+def _group_heading(group: str, count: int) -> str:
+    """A group's heading with its count: "LMA failures (3):"."""
+    text = _GROUP_HEADINGS[group]
+    return f"{text[:-1]} ({count}):"
+
+
+def _only_outside_lma(report: _Report) -> bool:
+    """Whether the report's failures are all run-setup or platform ones."""
+    failed = [failure for failure in report.detail if failure.kind != "SKIPPED"]
+    return (
+        not report.problem
+        and not report.gaps
+        and bool(failed)
+        and all(failure.group != "lma" for failure in failed)
+    )
+
+
+def merge_reports(reports: list[_Report]) -> _Report:
+    """One report for a run that the scheduled pipeline split into shard jobs.
+
+    Totals are summed and the cases kept in shard order. When no shard's report
+    could be read, the result carries every shard's ``problem``; when only some
+    could, their problems become ``gaps``, so the summary counts what ran and
+    still says which part of the suite has no result.
+    """
+    if len(reports) == 1:
+        return reports[0]
+    readable = [r for r in reports if not r.problem]
+    missing = [r.problem for r in reports if r.problem]
+    if not readable:
+        return _Report(problem="\n".join(missing))
+    merged = _Report(gaps=missing)
+    for report in readable:
+        merged.total += report.total
+        merged.failures += report.failures
+        merged.errors += report.errors
+        merged.skipped += report.skipped
+        merged.duration += report.duration
+        merged.detail.extend(report.detail)
+        merged.cases.extend(report.cases)
+        merged.gaps.extend(report.gaps)
+    return merged
 
 
 def _case_lines(report: _Report) -> list[str]:
@@ -348,6 +432,7 @@ def build_summary(
     template_url: str | None = None,
     agent_report: str | None = None,
     cause: str | None = None,
+    note: str | None = None,
     max_chars: int = _DEFAULT_MAX_CHARS,
 ) -> str:
     """Compose the human-readable body of the notification."""
@@ -383,6 +468,12 @@ def build_summary(
             f"{report.failures + report.errors} failed, "
             f"{report.skipped} skipped, in {report.duration:.0f}s"
         )
+        for gap in report.gaps:
+            lines.append(f"⚠️ Part of the suite has no result. {gap}")
+    if note and note.strip():
+        # About which commit was tested, so it applies whatever the report says.
+        lines.append(_capped(note.strip(), _MAX_CAUSE_CHARS))
+    if not report.problem:
         if template_url:
             # What was actually deployed and tested. Worth a line because the
             # nightly builds and deploys the commit before testing it, so "which
@@ -400,14 +491,34 @@ def build_summary(
             failure for failure in report.detail if failure.kind == "SKIPPED"
         ]
         if shown:
-            lines.append("")
-            for failure in shown[:_MAX_FAILURES_LISTED]:
+            # Grouped only when some failure is not LMA's own: a night whose
+            # every failure is LMA's reads as before.
+            grouped = any(failure.group != "lma" for failure in shown)
+            order = list(_GROUP_HEADINGS)
+            listed = sorted(shown, key=lambda failure: order.index(failure.group)) if grouped else shown
+            # Each heading carries its group's count, so a group cut by the cap
+            # below is still named, with its count, after the list.
+            counts = {group: sum(1 for f in shown if f.group == group) for group in order}
+            heading = None
+            for failure in listed[:_MAX_FAILURES_LISTED]:
+                if grouped and failure.group != heading:
+                    heading = failure.group
+                    lines.append("")
+                    lines.append(_group_heading(heading, counts[heading]))
+                elif heading is None and not grouped:
+                    heading = "lma"
+                    lines.append("")
                 lines.append(f"{failure.kind} {failure.name}")
                 if failure.message:
                     lines.append(f"    {failure.message}")
             remaining = len(shown) - _MAX_FAILURES_LISTED
             if remaining > 0:
                 lines.append(f"… and {remaining} more — see the JUnit report in the artifacts.")
+                if grouped:
+                    seen = {failure.group for failure in listed[:_MAX_FAILURES_LISTED]}
+                    for group in order:
+                        if counts[group] and group not in seen:
+                            lines.append(f"  (not listed) {_group_heading(group, counts[group])}")
 
         case_lines = _case_lines(report)
         if case_lines:
@@ -456,6 +567,7 @@ def build_payload(
     template_url: str | None = None,
     agent_report: str | None = None,
     cause: str | None = None,
+    note: str | None = None,
     max_chars: int = _DEFAULT_MAX_CHARS,
 ) -> dict[str, str]:
     """Build the flat, all-string object a Workflow Builder trigger accepts."""
@@ -467,10 +579,15 @@ def build_payload(
     else:
         headline, ok = "❌ FAILED", False
 
+    # Every failure is run setup or a meeting the VP could not get into.
+    if not ok and normalised not in ("canceled", "cancelled") and _only_outside_lma(report):
+        headline = "❌ FAILED (only run setup or a meeting join)"
     # A job that reports success while its report lists failures means the two
     # disagree; say so rather than posting a green headline over red detail.
     if ok and not report.problem and (report.failures or report.errors):
         headline = "⚠️ PASSED (report lists failures)"
+    elif ok and not report.problem and report.gaps:
+        headline = "⚠️ PASSED (a shard has no report)"
 
     return {
         "status": headline,
@@ -485,6 +602,7 @@ def build_payload(
             template_url=template_url,
             agent_report=agent_report,
             cause=cause,
+            note=note,
             max_chars=max_chars,
         ),
     }
@@ -495,8 +613,12 @@ def main(argv: list[str] | None = None) -> int:
     args_parser = argparse.ArgumentParser(description="Summarise a JUnit report for chat.")
     args_parser.add_argument(
         "--report",
-        default="integ-tests-report.xml",
-        help="Path to the pytest JUnit XML (default: integ-tests-report.xml).",
+        nargs="+",
+        default=["integ-tests-report.xml"],
+        help=(
+            "Path to the pytest JUnit XML, or one per shard job; they are "
+            "summarised as one run (default: integ-tests-report.xml)."
+        ),
     )
     args_parser.add_argument(
         "--status",
@@ -525,10 +647,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     args_parser.add_argument(
         "--agent-report",
+        nargs="+",
         default=None,
         help=(
-            "Path to the triage agent's report. Appended under a 'Triage' "
-            "heading when the file exists and is non-empty; a missing file is "
+            "Paths to the triage agents' reports, one per shard. Each is appended "
+            "under a 'Triage' heading when it exists and is non-empty; a missing file is "
             "not an error, because the agent is advisory and may not have run."
         ),
     )
@@ -542,6 +665,14 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     args_parser.add_argument(
+        "--note",
+        default=None,
+        help=(
+            "Path to a line about the commit tested (upstream_note.py), shown "
+            "under the counts when the file exists and is non-empty."
+        ),
+    )
+    args_parser.add_argument(
         "--max-chars",
         type=int,
         default=_DEFAULT_MAX_CHARS,
@@ -550,7 +681,7 @@ def main(argv: list[str] | None = None) -> int:
     args = args_parser.parse_args(argv)
 
     payload = build_payload(
-        parse_report(Path(args.report)),
+        merge_reports([parse_report(Path(path)) for path in args.report]),
         status=args.status,
         job_url=args.job_url,
         commit=args.commit,
@@ -558,8 +689,9 @@ def main(argv: list[str] | None = None) -> int:
         region=args.region,
         stage=args.stage,
         template_url=args.template_url,
-        agent_report=_read_optional(args.agent_report),
+        agent_report=_agent_reports(args.agent_report),
         cause=_read_optional(args.cause),
+        note=_read_optional(args.note),
         max_chars=args.max_chars,
     )
     json.dump(payload, sys.stdout)

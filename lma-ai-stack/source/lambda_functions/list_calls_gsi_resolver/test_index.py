@@ -155,19 +155,31 @@ class FakeBatchClient:
         # Number of keys withheld from the first response, to exercise the
         # UnprocessedKeys retry that DynamoDB forces under throttling.
         self.defer_first = defer_first
+        # Records an eventually consistent read misses once (written a moment ago).
+        self.hidden_once = set()
         self.requests = []
+        self.consistent = []
 
     def batch_get_item(self, RequestItems):  # noqa: N803 - boto3 kwarg spelling
         keys = list(RequestItems[TABLE_NAME]["Keys"])
+        consistent = RequestItems[TABLE_NAME].get("ConsistentRead", False)
         self.requests.append(keys)
+        self.consistent.append(consistent)
         assert len(keys) <= 100, "BatchGetItem accepts at most 100 keys per call"
         withheld = []
         if self.defer_first:
             withheld, keys = keys[: self.defer_first], keys[self.defer_first :]
             self.defer_first = 0
+        hidden = set()
+        if not consistent:
+            hidden, self.hidden_once = self.hidden_once, set()
         response = {
             "Responses": {
-                TABLE_NAME: [self.details[k["PK"]] for k in keys if k["PK"] in self.details]
+                TABLE_NAME: [
+                    self.details[k["PK"]]
+                    for k in keys
+                    if k["PK"] in self.details and k["PK"] not in hidden
+                ]
             }
         }
         if withheld:
@@ -729,12 +741,39 @@ def test_the_list_row_coordinates_survive_enrichment(install) -> None:
     assert (call.get("ListPK"), call.get("ListSK")) == (row["PK"], row["SK"])
 
 
-def test_a_meeting_whose_detail_row_is_missing_is_still_listed(install) -> None:
-    """A half-written meeting must not vanish from an admin's list."""
-    install([list_row("orphan", RANGE_END)], [])
-    result = index.handler(event(limit=10, groups=["Admin"]), None)
-    assert [c["CallId"] for c in result["Calls"]] == ["orphan"]
-    assert result["Calls"][0]["PK"] == f"cls#{DAY}#s#0"
+def test_a_list_row_whose_meeting_record_is_gone_is_not_listed(install) -> None:
+    """createCall writes the record and its list row together, so a row without
+    one has nothing to open: it is left out, for an admin as for the owner."""
+    install(
+        [list_row("kept", RANGE_END), list_row("gone", RANGE_START)],
+        [detail_row("kept")],
+    )
+    for groups in (["Admin"], []):
+        result = index.handler(event(limit=10, groups=groups), None)
+        assert [c["CallId"] for c in result["Calls"]] == ["kept"]
+        assert result["nextToken"] is None
+
+
+def test_a_missing_record_is_read_again_consistently_before_the_row_is_left_out(install) -> None:
+    """An eventually consistent read can miss a meeting created a moment ago."""
+    rows, details = day_of_calls(3)
+    env = install(rows, details)
+    env.client.hidden_once = {"c#call-001"}
+    result = index.handler(event(limit=10), None)
+    assert [c["CallId"] for c in result["Calls"]] == ["call-002", "call-001", "call-000"]
+    assert env.client.consistent == [False, True]
+    assert env.client.requests[1] == [{"PK": "c#call-001", "SK": "c#call-001"}]
+
+
+def test_a_page_of_missing_records_is_skipped_and_the_next_page_fills_the_limit(install) -> None:
+    """Rows left out are made up from the following pages, as filtered rows are."""
+    rows, details = day_of_calls(6)
+    # The newest three have no record.
+    env = install(rows, [d for d in details if d["CallId"] in ("call-000", "call-001", "call-002")])
+    result = index.handler(event(limit=3), None)
+    assert [c["CallId"] for c in result["Calls"]] == ["call-002", "call-001", "call-000"]
+    assert len(env.table.queries) == 2
+    assert result["nextToken"] is None
 
 
 def test_details_are_fetched_in_batches_within_the_service_limit(install) -> None:

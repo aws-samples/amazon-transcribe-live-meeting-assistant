@@ -52,6 +52,7 @@ from lma_config.store import ConfigurationStore  # noqa: E402
 from lma_config.test_revisions import BUCKET as HISTORY_BUCKET  # noqa: E402
 from lma_config.test_revisions import FakeDynamo as HistoryDynamo  # noqa: E402
 from lma_config.test_revisions import FakeS3  # noqa: E402
+from lma_config.test_store import apply_transaction  # noqa: E402
 
 
 class FakeDynamo:
@@ -104,6 +105,9 @@ class FakeDynamo:
     def delete_item(self, **request: Any) -> Dict[str, Any]:
         self.items.pop(request["Key"][codec.KEY_ATTRIBUTE]["S"], None)
         return {}
+
+    def transact_write_items(self, **request: Any) -> Dict[str, Any]:
+        return apply_transaction(self, request["TransactItems"])
 
     def body(self, key: str) -> Dict[str, Any]:
         return codec.decode_body(self.items[key][codec.BODY_ATTRIBUTE]["B"])
@@ -168,6 +172,7 @@ def test_the_baseline_document_holds_the_shipped_prompts_under_its_section(seede
     body = seeder.shipped_default_body("default")
     assert set(body) == {
         "summary_prompt_templates",
+        "summary_profiles",
         "nova_sonic_config",
         "chat_buttons",
         "call_pricing",
@@ -183,6 +188,7 @@ def test_the_baseline_document_holds_the_shipped_prompts_under_its_section(seede
         "virtual_participant",
         "retention",
         "meeting_agenda",
+        "meeting_sharing",
     }
     # The settings that used to be stack parameters ship at their defaults.
     assert body["language_models"]["summaryModelId"] == "global.anthropic.claude-sonnet-5-5"
@@ -238,6 +244,51 @@ def test_every_model_a_deployment_can_choose_has_a_price(seeder) -> None:
 def test_the_healthcare_domain_ships_its_own_prompts(seeder) -> None:
     body = seeder.shipped_default_body("healthcare")
     assert "4#BIRP" in body["summary_prompt_templates"]
+
+
+def test_the_baseline_ships_the_discovery_session_and_healthcare_profiles(seeder) -> None:
+    """Both profiles reach every deployment, whatever its Domain."""
+    for domain in ("default", "healthcare"):
+        profiles = seeder.shipped_default_body(domain)["summary_profiles"]
+        assert set(profiles) == {"discovery-session", "healthcare", "minimised-content"}
+        discovery = profiles["discovery-session"]
+        assert discovery["structuredActionItems"] is True
+        assert list(discovery["prompts"]) == [
+            "1#SUMMARY",
+            "2#DECISIONS",
+            "3#ACTION ITEMS",
+            "4#OPEN QUESTIONS",
+            "5#RISKS AND CONSTRAINTS",
+            "6#REQUIREMENTS HEARD",
+            "7#CHECKLIST COVERAGE",
+            "8#AGENDA COVERAGE",
+        ]
+        assert "{checklist}" in discovery["prompts"]["7#CHECKLIST COVERAGE"]
+        assert profiles["healthcare"]["structuredActionItems"] is False
+        assert "4#BIRP" in profiles["healthcare"]["prompts"]
+        assert "promptsFile" not in profiles["healthcare"]
+
+
+def test_the_discovery_session_summary_and_agenda_sections_are_the_default_ones(seeder) -> None:
+    """SUMMARY and AGENDA COVERAGE are as the default profile writes them."""
+    shipped = json.loads((HERE / "defaults" / "LLMPromptSummaryTemplate.json").read_text("utf-8"))
+    prompts = seeder.shipped_summary_profiles()["discovery-session"]["prompts"]
+    assert prompts["1#SUMMARY"] == shipped["SUMMARY"]
+    assert prompts["8#AGENDA COVERAGE"] == shipped["AGENDA COVERAGE"]
+
+
+def test_the_shipped_summary_profiles_pass_their_schema(seeder) -> None:
+    from lma_config import validate_section  # pylint: disable=import-outside-toplevel
+
+    validate_section("summary_profiles", seeder.shipped_summary_profiles())
+
+
+def test_the_default_profile_is_unchanged_by_the_summary_profiles(seeder) -> None:
+    """The Transcript Summary prompts are the default profile, and stay as shipped."""
+    shipped = json.loads((HERE / "defaults" / "LLMPromptSummaryTemplate.json").read_text("utf-8"))
+    body = seeder.shipped_default_body("default")
+    assert body["summary_prompt_templates"] == seeder.numbered_prompts(shipped)
+    assert "default" not in body["summary_profiles"]
 
 
 def test_an_unrecognised_domain_falls_back_to_the_default_prompts(seeder) -> None:
@@ -805,7 +856,7 @@ def test_a_custom_profile_keeps_its_engine_when_the_shipped_default_changes(seed
     store, dynamo = build_store()
     store.write_default(_baseline_choosing_the_microvm_engine(seeder))
     store.create_profile("team", updated_by="admin@example.com")
-    store.activate_profile("team")
+    store.activate_profile("team", updated_by="admin@example.com")
 
     seeder.seed(store, domain="default")
 
@@ -1623,7 +1674,7 @@ def test_the_handler_passes_the_revision_bucket_through(seeder, monkeypatch) -> 
 
 
 def test_the_baseline_ships_transcript_deletion_off_beside_the_retention_parameters(seeder) -> None:
-    """The deletion setting has no stack parameter; the two periods in days do."""
+    """The deletion settings have no stack parameter; the two periods in days do."""
     store, dynamo = build_store()
     seeder.seed(
         store,
@@ -1635,6 +1686,7 @@ def test_the_baseline_ships_transcript_deletion_off_beside_the_retention_paramet
     )
     assert dynamo.body("Config#default")["retention"] == {
         "transcriptDeletionAfterSummary": "off",
+        "recordingDeletionAfterSummary": "off",
         "meetingRecordExpirationInDays": 30,
         "transcriptionExpirationInDays": 7,
     }
@@ -1672,6 +1724,11 @@ def test_a_profile_nobody_changed_is_removed_and_the_default_activated(seeder) -
     assert "Config#custom" not in dynamo.items
     assert store.active_profile_name(consistent_read=True) is None
     assert [p.name for p in store.list_profiles() if p.active] == ["default"]
+    # The deployment is who the profile log names for what it did.
+    assert [(e.action, e.profile, e.by) for e in store.profile_events()] == [
+        ("delete", "custom", "cloudformation"),
+        ("activate", "default", "cloudformation"),
+    ]
 
 
 def test_a_new_deployment_runs_on_the_default_profile(seeder) -> None:
@@ -1728,6 +1785,9 @@ PRESETS = (
     "internal-meetings-notify",
     "regulated-consent-required",
     "regulated-notify",
+    "team-hosted-external",
+    "customer-account",
+    "minimised-content",
 )
 
 #: A preset needing the on-demand ASR engine, for the paths no shipped preset takes.
@@ -1763,6 +1823,30 @@ def test_each_preset_is_written_as_a_managed_profile(seeder) -> None:
     )
 
 
+def test_the_minimised_content_profile_holds_the_summary_profile_it_selects(seeder) -> None:
+    """The Managed profile names a summary profile it also holds, and turns the assistant rule on."""
+    store, dynamo = build_store()
+    seeder.seed(store, domain="default")
+    seeder.write_managed_profiles(store, store.read_profile("default").body, {})
+    body = dynamo.body("Config#minimised-content")
+    assert body["meeting_processing"]["defaultSummaryProfile"] == "minimised-content"
+    sections = body["summary_profiles"]["minimised-content"]["prompts"]
+    assert list(sections) == ["1#SUMMARY", "2#ACTIONS", "3#AGENDA COVERAGE"]
+    for prompt in sections.values():
+        assert "Leave out sensitive personal information about anyone" in prompt
+    assert body["meeting_assist"]["omitSensitivePersonalInformation"] is True
+    # The Assistant instructions are the baseline's: the preset does not set them.
+    default = dynamo.body("Config#default")
+    assert body["meeting_assist"]["systemPrompt"] == default["meeting_assist"]["systemPrompt"]
+    assert body["retention"]["transcriptDeletionAfterSummary"] == "immediately"
+    assert body["retention"]["recordingDeletionAfterSummary"] == "immediately"
+    assert _managed(dynamo)["minimised-content"]["Description"] == (
+        "Minimised content – summary only"
+    )
+    # Every other profile holds the summary profile too, unselected.
+    assert "minimised-content" in dynamo.body("Config#default")["summary_profiles"]
+
+
 def test_a_preset_the_deployment_cannot_run_is_not_written(seeder, monkeypatch) -> None:
     monkeypatch.setattr(seeder, "shipped_presets", lambda: [NEEDS_ASR])
     store, dynamo = build_store()
@@ -1789,12 +1873,15 @@ def test_a_managed_profile_no_longer_shipped_is_retired_unless_active(seeder) ->
     baseline = store.read_profile("default").body
     for name in ("earlier-preset", "earlier-active-preset"):
         store.write_managed_profile(name, dict(baseline), description=name)
-    store.activate_profile("earlier-active-preset")
+    store.activate_profile("earlier-active-preset", updated_by="admin@example.com")
     outcome = seeder.write_managed_profiles(store, baseline, {})
     assert "earlier-preset=retired" in outcome
     assert "earlier-active-preset=kept-active" in outcome
     assert "Config#earlier-preset" not in dynamo.items
     assert dynamo.metadata("Config#earlier-active-preset").get("Managed")
+    assert ("delete", "earlier-preset", "cloudformation") in [
+        (e.action, e.profile, e.by) for e in store.profile_events()
+    ]
 
 
 def test_a_custom_profile_holding_a_presets_name_is_left_alone(seeder) -> None:
@@ -1825,6 +1912,30 @@ def test_the_regulated_notify_preset_builds_the_baseline(seeder) -> None:
     assert baseline["meeting_consent"]["clientsWithoutConsent"] == "reject"
     assert baseline["recording"]["recordAudio"] is False
     assert outcome["ConfigurationPreset"] == "regulated-notify"
+
+
+def test_the_team_hosted_preset_builds_the_baseline(seeder) -> None:
+    store, dynamo = build_store()
+    outcome = seeder.seed(store, domain="default", configuration_preset="team-hosted-external")
+    baseline = dynamo.body("Config#default")
+    assert baseline["meeting_consent"]["mode"] == "opt_in"
+    assert baseline["meeting_consent"]["allowPerMeetingOverride"] is False
+    assert baseline["meeting_assist"]["inMeetingRequesters"] == "off"
+    assert baseline["meeting_assist"]["webSearchEnabled"] is False
+    assert baseline["meeting_processing"]["defaultSummaryProfile"] == "discovery-session"
+    assert outcome["ConfigurationPreset"] == "team-hosted-external"
+
+
+def test_the_stack_parameters_offer_every_shipped_preset(seeder) -> None:
+    root = Path(__file__).resolve().parents[4]
+    shipped = {preset["Id"] for preset in seeder.shipped_presets()}
+    for template in (root / "lma-main.yaml", root / "lma-ai-stack/deployment/lma-ai-stack.yaml"):
+        allowed = re.search(
+            r"\n  ConfigurationPreset:\n(?:    .*\n)*?    AllowedValues:\n((?:      - .*\n)+)",
+            template.read_text(encoding="utf-8"),
+        )
+        assert allowed, f"{template.name} declares ConfigurationPreset with AllowedValues"
+        assert shipped <= set(re.findall(r"- (\S+)", allowed.group(1))), template.name
 
 
 @pytest.mark.parametrize("choice", ["", "none", "standard"])
@@ -1977,7 +2088,7 @@ def _with_a_profile_from_the_previous_release(seeder, name: str = "team", prompt
             updated_by="admin@example.com",
             expected_version=None,
         )
-    store.activate_profile(name)
+    store.activate_profile(name, updated_by="admin@example.com")
     seeder.seed(store, domain="default")
     return store, dynamo
 

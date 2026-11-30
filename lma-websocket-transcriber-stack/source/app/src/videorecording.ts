@@ -3,7 +3,9 @@
  * This file is licensed under the MIT-0 License.
  * See the LICENSE file in the project root for full license information.
  *
- * Optional desktop-video recording lane for the websocket transcriber.
+ * Optional video recording lane for the websocket transcriber: the screen video
+ * of the Desktop Capture App, the Stream Audio/Video page and the browser
+ * extension (which clients may send it: video-admission.ts).
  *
  * Wire protocol (fully backward compatible — servers that predate this module
  * silently ignore the unknown callEvent values, and clients that never send
@@ -41,6 +43,7 @@ import { CallMetaData } from './calleventdata/eventtypes';
 import { writeCallVideoRecordingEvent } from './calleventdata/transcribe';
 import { posixifyFilename, normalizeErrorForLogging } from './utils/common';
 import { KeyframeLane, keyframesConfigured } from './videokeyframes';
+import type { StreamedKeyframeSource } from './video-admission';
 
 const AWS_REGION = process.env['AWS_REGION'] || 'us-east-1';
 // Partition-aware S3 hostname suffix (amazonaws.com, amazonaws.com.cn, ...),
@@ -53,6 +56,9 @@ const VIDEO_RECORDINGS_KEY_PREFIX =
 const LOCAL_TEMP_DIR = process.env['LOCAL_TEMP_DIR'] || '/tmp/';
 const ENABLE_VIDEO_RECORDING =
     (process.env['ENABLE_VIDEO_RECORDING'] || 'true') === 'true';
+
+/** Whether this task records video at all: the EnableVideoRecording stack parameter. */
+export const videoRecordingEnabled = (): boolean => ENABLE_VIDEO_RECORDING;
 const FFMPEG_PATH = process.env['FFMPEG_PATH'] || 'ffmpeg';
 
 /**
@@ -160,6 +166,15 @@ const s3Client = new S3Client({ region: AWS_REGION });
 
 export type VideoSession = {
     callId: string;
+    /**
+     * The capture session of the audio session this video belongs to, as the
+     * transcriber checked it at the audio START (calleventdata/meeting-session.ts):
+     * undefined or 1 for a meeting's first session. Named on the
+     * ADD_S3_VIDEO_RECORDING_URL event, and part of the key the session is
+     * held under, so a continued meeting's next session records a video of its
+     * own while this one is still being finalized.
+     */
+    sessionNumber?: number;
     // One fMP4 file per START_VIDEO (a reconnect re-sends the init segment,
     // which can't be appended mid-file; the mux concatenates segments).
     segmentPaths: string[];
@@ -206,6 +221,11 @@ export type VideoSession = {
      * fresh encoder session gets a new one.
      */
     keyframes?: KeyframeLane;
+    /**
+     * What this stream's key frames are recorded as: the client of the audio
+     * session it joined (video-admission.ts keyframeSourceFor).
+     */
+    keyframeSource: StreamedKeyframeSource;
 };
 
 /**
@@ -230,6 +250,7 @@ const startKeyframes = (
             timelineBaseSeconds,
             videoOffsetBaseSeconds,
             tokens: session.tokens,
+            source: session.keyframeSource,
         },
         server
     );
@@ -249,12 +270,37 @@ const stopKeyframes = (session: VideoSession, server: FastifyInstance): void => 
     );
 };
 
-// Video sessions by callId. A session outlives its websocket: it is removed
-// only after the mux/upload completes (or is abandoned).
+// Video sessions by callId and capture session. A session outlives its
+// websocket: it is removed only after the mux/upload completes (or is
+// abandoned).
 const videoSessions = new Map<string, VideoSession>();
 
-export const getVideoSession = (callId: string): VideoSession | undefined =>
-    videoSessions.get(callId);
+/** A later capture session's number, or undefined for a meeting's first. */
+const laterSession = (sessionNumber: number | undefined): number | undefined =>
+    sessionNumber !== undefined && sessionNumber > 1 ? sessionNumber : undefined;
+
+/**
+ * The key a video session is held under: the callId for a meeting's first
+ * capture session, as before sessions existed, and the callId with the
+ * session for a later one.
+ */
+export const videoSessionKey = (callId: string, sessionNumber?: number): string => {
+    const later = laterSession(sessionNumber);
+    return later === undefined ? callId : `${callId}\u0000s${later}`;
+};
+
+const keyOf = (session: VideoSession): string => videoSessionKey(session.callId, session.sessionNumber);
+
+export const getVideoSession = (callId: string, sessionNumber?: number): VideoSession | undefined =>
+    videoSessions.get(videoSessionKey(callId, sessionNumber));
+
+/**
+ * Whether this is the meeting's stored video session. A withheld connection's
+ * session is not (startVideoSession): ending or dropping it must not touch the
+ * session the meeting does have, which another connection may be recording.
+ */
+export const isStoredVideoSession = (session: VideoSession): boolean =>
+    getVideoSession(session.callId, session.sessionNumber) === session;
 
 /**
  * Create a video segment write stream with an 'error' listener attached.
@@ -289,8 +335,14 @@ const createSegmentStream = (
     return stream;
 };
 
-const segmentFileName = (callId: string, index: number): string =>
-    `${posixifyFilename(callId)}_video_${index}.mp4`;
+/** The meeting's file name, with the capture session for a later one. */
+const sessionFileName = (callId: string, sessionNumber?: number): string => {
+    const later = laterSession(sessionNumber);
+    return `${posixifyFilename(callId)}${later === undefined ? '' : `_s${later}`}`;
+};
+
+const segmentFileName = (callId: string, index: number, sessionNumber?: number): string =>
+    `${sessionFileName(callId, sessionNumber)}_video_${index}.mp4`;
 
 /**
  * S3 object name for the muxed recording. Includes a timestamp because
@@ -299,9 +351,9 @@ const segmentFileName = (callId: string, index: number): string =>
  * twice — would otherwise collide and silently overwrite each other. The
  * Virtual Participant uses the same convention.
  */
-const muxedFileName = (callId: string): string => {
+const muxedFileName = (callId: string, sessionNumber?: number): string => {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    return `${posixifyFilename(callId)}_${stamp}.mp4`;
+    return `${sessionFileName(callId, sessionNumber)}_${stamp}.mp4`;
 };
 
 /**
@@ -313,23 +365,55 @@ const muxedFileName = (callId: string): string => {
  * `audioPositionSeconds` is where the meeting's audio timeline is when the
  * stream starts (calleventdata/session-lifecycle.ts recordedAudioSeconds); a
  * stream that restarts with a fresh encoder has its key frames placed there.
+ * `sessionOffsetSeconds` is where the audio session's capture session starts
+ * on the meeting's transcript timeline (calleventdata/meeting-session.ts): 0
+ * for a meeting's first session, and after the earlier sessions for one that
+ * continues a meeting. It moves the key frames' place on the transcript's
+ * clock, not their place in the recording. `callMetaData.sessionNumber` is the
+ * capture session of the audio session the video belongs to, as checked at
+ * its START (the caller sets it; the video socket's own frame is not trusted
+ * for it): a later session's video is recorded apart from an earlier
+ * session's that may still be finalizing. `keyframeSource` is what the
+ * stream's key frames are recorded as, from the audio session's client; a
+ * stream that continues an existing video session keeps that session's.
  */
 export const startVideoSession = (
     callMetaData: CallMetaData,
     server: FastifyInstance,
-    audioPositionSeconds?: number
+    audioPositionSeconds?: number,
+    sessionOffsetSeconds = 0,
+    keyframeSource: StreamedKeyframeSource = 'DESKTOP_CAPTURE',
+    withheld = false
 ): VideoSession => {
     const callId = callMetaData.callId;
-    let session = videoSessions.get(callId);
+    const sessionNumber = callMetaData.sessionNumber;
+    const key = videoSessionKey(callId, sessionNumber);
+    let session = videoSessions.get(key);
+
+    // Withheld (video-admission.ts videoAdmission): the setting is off and the
+    // client is not told, so its stream is accepted and nothing of it is kept.
+    // The connection gets a discarding session of its own, which is never
+    // stored: a session the meeting already has (video recorded before the
+    // setting was turned off) is left to be finished and uploaded, and a later
+    // START_VIDEO made after the setting is turned back on starts recording
+    // rather than continuing a discarded stream.
+    if (withheld) {
+        server.log.warn(
+            `[START_VIDEO]: [${callId}] - Screen video from streaming clients is off and the client does not declare handlesRefusal; accepting and discarding its video stream.`
+        );
+        const unstored = newSession(callId, callMetaData, keyframeSource);
+        unstored.discarding = true;
+        return unstored;
+    }
 
     if (!ENABLE_VIDEO_RECORDING) {
         server.log.warn(
             `[START_VIDEO]: [${callId}] - Video recording is disabled (ENABLE_VIDEO_RECORDING=false). Discarding video stream.`
         );
         if (!session) {
-            session = newSession(callId, callMetaData);
+            session = newSession(callId, callMetaData, keyframeSource);
             session.discarding = true;
-            videoSessions.set(callId, session);
+            videoSessions.set(key, session);
         }
         return session;
     }
@@ -371,7 +455,7 @@ export const startVideoSession = (
             // end to end, is not known.
             stopKeyframes(session, server);
             if (audioPositionSeconds !== undefined && Number.isFinite(audioPositionSeconds)) {
-                startKeyframes(session, Math.max(0, audioPositionSeconds), null, server);
+                startKeyframes(session, sessionOffsetSeconds + Math.max(0, audioPositionSeconds), null, server);
             }
             server.log.info(
                 `[START_VIDEO]: [${callId}] - Video stream restarted; starting part ${
@@ -386,20 +470,20 @@ export const startVideoSession = (
         session.discarding = true;
         return session;
     } else {
-        session = newSession(callId, callMetaData);
-        videoSessions.set(callId, session);
+        session = newSession(callId, callMetaData, keyframeSource);
+        videoSessions.set(key, session);
         // Absolute lifetime cap: a client that streams forever and never sends
         // END_VIDEO (and never disconnects) would otherwise leak this session,
         // its fd, its temp file, and the adopted audio WAV until task replacement.
         const created = session;
         session.lifetimeTimer = setTimeout(() => {
-            if (videoSessions.get(callId) !== created) {
+            if (videoSessions.get(key) !== created) {
                 return; // superseded by a newer session for this callId
             }
             server.log.warn(
                 `[VIDEO]: [${callId}] - Video session exceeded the maximum lifetime (${VIDEO_MAX_SESSION_MS}ms); finalizing.`
             );
-            endVideoSession(callId, server).catch((err) =>
+            endVideoSession(callId, server, sessionNumber).catch((err) =>
                 server.log.error(
                     `[VIDEO]: [${callId}] - Error finalizing video at max lifetime: ${normalizeErrorForLogging(err)}`
                 )
@@ -412,12 +496,12 @@ export const startVideoSession = (
         // transcript's clock and, because the mux shifts it by the same
         // offset, in the recording.
         const base = session.videoTimeOffsetMs / 1000;
-        startKeyframes(session, base, base, server);
+        startKeyframes(session, sessionOffsetSeconds + base, base, server);
     }
 
     const segPath = path.resolve(
         LOCAL_TEMP_DIR,
-        segmentFileName(callId, session.segmentPaths.length + 1)
+        segmentFileName(callId, session.segmentPaths.length + 1, sessionNumber)
     );
     session.segmentPaths.push(segPath);
     session.writeStream = createSegmentStream(session, segPath, server);
@@ -426,9 +510,12 @@ export const startVideoSession = (
 
 const newSession = (
     callId: string,
-    callMetaData: CallMetaData
+    callMetaData: CallMetaData,
+    keyframeSource: StreamedKeyframeSource
 ): VideoSession => ({
     callId,
+    sessionNumber: callMetaData.sessionNumber,
+    keyframeSource,
     segmentPaths: [],
     fileSize: 0,
     sizeCapReached: false,
@@ -512,9 +599,11 @@ export const writeVideoChunk = (
  */
 export const videoSocketDropped = (
     callId: string,
-    server: FastifyInstance
+    server: FastifyInstance,
+    sessionNumber?: number
 ): void => {
-    const session = videoSessions.get(callId);
+    const key = videoSessionKey(callId, sessionNumber);
+    const session = videoSessions.get(key);
     if (!session || session.videoEnded || session.muxStarted) {
         return;
     }
@@ -533,10 +622,10 @@ export const videoSocketDropped = (
         // The timer handle lives on THIS session object, but the callId may have
         // been reused by a newer session in the meantime — finalizing then would
         // truncate a live recording. Only act if we are still the current one.
-        if (videoSessions.get(callId) !== dropped) {
+        if (videoSessions.get(key) !== dropped) {
             return;
         }
-        endVideoSession(callId, server).catch((err) =>
+        endVideoSession(callId, server, sessionNumber).catch((err) =>
             server.log.error(
                 `[VIDEO]: [${callId}] - Error finalizing video after reconnect grace period: ${normalizeErrorForLogging(err)}`
             )
@@ -551,9 +640,10 @@ export const videoSocketDropped = (
  */
 export const endVideoSession = async (
     callId: string,
-    server: FastifyInstance
+    server: FastifyInstance,
+    sessionNumber?: number
 ): Promise<void> => {
-    const session = videoSessions.get(callId);
+    const session = videoSessions.get(videoSessionKey(callId, sessionNumber));
     if (!session || session.videoEnded) {
         return;
     }
@@ -616,14 +706,17 @@ export const endVideoSession = async (
  * wavPath is the local WAV file when audio recording produced one (the caller
  * must NOT delete it if this returns true — the mux owns it now), or
  * undefined when audio recording was disabled.
- * Returns true if a video session adopted the WAV file.
+ * Returns true if a video session adopted the WAV file. `sessionNumber` is the
+ * audio session's capture session: only that session's video adopts it.
  */
 export const notifyAudioRecordingDone = (
     callId: string,
     wavPath: string | undefined,
-    server: FastifyInstance
+    server: FastifyInstance,
+    sessionNumber?: number
 ): boolean => {
-    const session = videoSessions.get(callId);
+    const key = videoSessionKey(callId, sessionNumber);
+    const session = videoSessions.get(key);
     if (!session || session.muxStarted || session.discarding) {
         return false;
     }
@@ -644,13 +737,13 @@ export const notifyAudioRecordingDone = (
         const waiting = session;
         session.graceTimer = setTimeout(() => {
             waiting.graceTimer = undefined;
-            if (videoSessions.get(callId) !== waiting) {
+            if (videoSessions.get(key) !== waiting) {
                 return;
             }
             server.log.warn(
                 `[VIDEO]: [${callId}] - Audio ended ${VIDEO_WAIT_FOR_END_AFTER_AUDIO_MS}ms ago and END_VIDEO never arrived; finalizing video now.`
             );
-            endVideoSession(callId, server).catch((err) =>
+            endVideoSession(callId, server, sessionNumber).catch((err) =>
                 server.log.error(
                     `[VIDEO]: [${callId}] - Error finalizing video after audio-end wait: ${normalizeErrorForLogging(err)}`
                 )
@@ -708,7 +801,7 @@ const muxAndUploadInner = async (
     }
 
     const callId = session.callId;
-    const outFileName = muxedFileName(callId);
+    const outFileName = muxedFileName(callId, session.sessionNumber);
     const outPath = path.resolve(LOCAL_TEMP_DIR, outFileName);
 
     try {
@@ -753,8 +846,12 @@ const muxAndUploadInner = async (
 
         const videoUrl = await uploadVideo(outPath, outFileName, server, callId);
         if (videoUrl) {
+            // Named with its capture session: the mux finishes after the
+            // audio session's END, when the meeting may already be in a later
+            // session.
             const callMetaData = {
                 callId,
+                sessionNumber: session.sessionNumber,
                 accessToken: session.tokens.accessToken,
                 idToken: session.tokens.idToken,
                 refreshToken: session.tokens.refreshToken,
@@ -964,7 +1061,10 @@ const cleanupSession = async (
         await deleteQuietly(session.audioWavPath, server, session.callId);
         session.audioWavPath = undefined;
     }
-    videoSessions.delete(session.callId);
+    // Only if it is still the session held under its key.
+    if (videoSessions.get(keyOf(session)) === session) {
+        videoSessions.delete(keyOf(session));
+    }
 };
 
 const deleteQuietly = async (

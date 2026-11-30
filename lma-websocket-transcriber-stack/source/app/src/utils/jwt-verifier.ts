@@ -7,8 +7,8 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import { CognitoJwtVerifier } from 'aws-jwt-verify';
 import dotenv from 'dotenv';
 import { normalizeErrorForLogging } from './common';
-import { getClientIP } from './headers';
 import { describeRequest, redactTokenLike } from './log-redaction';
+import { claimedGroups, effectiveRole, mayUseTranscriber } from './roles';
 
 // dotenv v17 prints an "injected env" banner to stdout by default; quiet
 // suppresses it to keep production logs clean.
@@ -43,65 +43,111 @@ export type AuthenticatedCaller = {
     groups: string[];
 };
 
-const claimedGroups = (payload: Record<string, unknown>): string[] => {
-    const groups = payload['cognito:groups'];
-    if (Array.isArray(groups)) {
-        return groups.map(String);
-    }
-    return typeof groups === 'string' && groups.length > 0 ? [groups] : [];
-};
-
 /** Retrieve the identity established by jwtVerifier for this connection. */
 export const getAuthenticatedCaller = (
     request: FastifyRequest
 ): AuthenticatedCaller | undefined =>
     (request as FastifyRequest & { lmaCaller?: AuthenticatedCaller }).lmaCaller;
 
-export const jwtVerifier = async (request: FastifyRequest, reply: FastifyReply) => {
-    const query = request.query as queryobj;
-    const headers = request.headers as headersobj;
+/**
+ * Verifies a Cognito access token and answers its claims; throws when the token
+ * is not a valid access token of this deployment's user pool. A parameter of
+ * the checks below so that tests can run them without a user pool.
+ */
+export type AccessTokenVerifier = (accessToken: string) => Promise<Record<string, unknown>>;
+
+const verifyWithUserPool: AccessTokenVerifier = async (accessToken) =>
+    (await cognitoJwtVerifier.verify(accessToken, { clientId: null, tokenUse: 'access' })) as unknown as Record<
+        string,
+        unknown
+    >;
+
+/** The result of checking an `authorization` value: the verified caller, or why it was not admitted. */
+export type BearerCheck =
+    | { readonly ok: true; readonly caller: AuthenticatedCaller }
+    | { readonly ok: false; readonly status: 401 | 403; readonly reason: string };
+
+/** The `authorization` value a request carries: the query string's, else the header's. */
+export const authorizationOf = (request: FastifyRequest): string | undefined => {
+    const query = (request.query ?? {}) as Partial<queryobj>;
+    const headers = (request.headers ?? {}) as Partial<headersobj>;
     const auth = query.authorization || headers.authorization;
-    const clientIP = getClientIP(headers);
+    return typeof auth === 'string' ? auth : undefined;
+};
+
+/**
+ * Check an `authorization` value (`Bearer <access token>`): the token must be a
+ * valid access token of the user pool, of a role that may use the transcriber.
+ * The reason never quotes the token.
+ */
+export const checkBearer = async (
+    auth: string | undefined,
+    verify: AccessTokenVerifier = verifyWithUserPool
+): Promise<BearerCheck> => {
+    if (!auth) {
+        return { ok: false, status: 401, reason: 'No authorization query string or header found.' };
+    }
+    const match = auth.match(/^Bearer (.+)$/);
+    if (!match) {
+        return { ok: false, status: 401, reason: 'No Bearer token found in header or query string.' };
+    }
+    let payload: Record<string, unknown> | undefined;
+    try {
+        payload = await verify(match[1]);
+    } catch (err) {
+        return {
+            ok: false,
+            status: 401,
+            reason: `Error Authorizing client connection. ${redactTokenLike(normalizeErrorForLogging(err))}`,
+        };
+    }
+    const sub = payload?.['sub'];
+    if (!payload || typeof sub !== 'string' || !sub) {
+        return { ok: false, status: 401, reason: 'Connection not authorized.' };
+    }
+    const groups = claimedGroups(payload);
+    // Only the roles the role matrix lists for meeting capture may stream.
+    // 403 rather than 401: the token is valid, its role is not admitted.
+    if (!mayUseTranscriber(groups)) {
+        return { ok: false, status: 403, reason: `Role ${effectiveRole(groups)} may not use the transcriber.` };
+    }
+    const username = payload['username'];
+    return {
+        ok: true,
+        caller: { sub, username: typeof username === 'string' && username ? username : undefined, groups },
+    };
+};
+
+export const jwtVerifier = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    verify: AccessTokenVerifier = verifyWithUserPool
+) => {
+    // The address the server resolved through its trustProxy setting, the one
+    // the request rate limit counts (see TRUSTED_PROXY_HOPS in request-auth.ts).
+    const clientIP = request.ip;
     // The bearer token may arrive in the query string as well as in a header, so
     // every log line below describes the request through describeRequest(): the
     // path with the query string dropped, plus an allowlist of header names.
-    const requestDescription = describeRequest(request);
+    // These lines are written at info level and above, so the whole
+    // X-Forwarded-For is left out; the debug line in request-auth.ts has it.
+    const requestDescription = describeRequest(request, { describeBriefly: true });
 
-    if (!auth) {
-        request.log.error(`[AUTH]: [${clientIP}] - No authorization query string or header found. ${requestDescription}`);
-
-        return reply.status(401).send();
-    }
-
-    const match = auth?.match(/^Bearer (.+)$/);
-    if (!match) {
-        request.log.error(`[AUTH]: [${clientIP}] - No Bearer token found in header or query string. ${requestDescription}`);
-
-        return reply.status(401).send();
-    }
-
-    const accessToken = match[1];
-    try {
-        const payload = await cognitoJwtVerifier.verify(accessToken, { clientId: null, tokenUse: 'access' });      
-        if (!payload) {
-            request.log.error(`[AUTH]: [${clientIP}] - Connection not authorized. Returning 401. ${requestDescription}`);
-
-            return reply.status(401).send();
+    const check = await checkBearer(authorizationOf(request), verify);
+    if (!check.ok) {
+        const message = `[AUTH]: [${clientIP}] - ${check.reason} Returning ${check.status}. ${requestDescription}`;
+        if (check.status === 403) {
+            request.log.warn(message);
+        } else {
+            request.log.error(message);
         }
-        // Stash the verified identity for downstream per-call authorization.
-        // Without this the handlers only know "some valid pool user", which is
-        // not enough to stop one user acting on another user's call.
-        (request as FastifyRequest & { lmaCaller?: AuthenticatedCaller }).lmaCaller = {
-            sub: String(payload.sub),
-            username: typeof payload['username'] === 'string' ? payload['username'] : undefined,
-            groups: claimedGroups(payload as unknown as Record<string, unknown>),
-        };
-        request.log.info(`[AUTH]: [${clientIP}] - Connection request authorized. ${requestDescription}`);
-
-        return;
-    } catch (err) {
-        request.log.error(`[AUTH]: [${clientIP}] - Error Authorizing client connection. ${redactTokenLike(normalizeErrorForLogging(err))} ${requestDescription}`);
-
-        return reply.status(401).send();
+        return reply.status(check.status).send();
     }
+    // Stash the verified identity for downstream per-call authorization.
+    // Without this the handlers only know "some valid pool user", which is
+    // not enough to stop one user acting on another user's call.
+    (request as FastifyRequest & { lmaCaller?: AuthenticatedCaller }).lmaCaller = check.caller;
+    request.log.info(`[AUTH]: [${clientIP}] - Connection request authorized. ${requestDescription}`);
+
+    return;
 };

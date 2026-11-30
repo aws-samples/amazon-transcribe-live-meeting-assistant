@@ -28,16 +28,28 @@ import StatusTimeline from './StatusTimeline';
 import VNCViewer from './VNCViewer';
 import DiagnoseButton from '../troubleshooting/DiagnoseButton';
 import LaunchSettings from './LaunchSettings';
+import VpParticipants from './VpParticipants';
 import EditScheduledVirtualParticipant from './EditScheduledVirtualParticipant';
 import { canEditScheduled, editWindowOpen } from './scheduled-edit';
 import { canManageVirtualParticipant } from './vp-access';
 import { describeJoinMethod, mergeVpUpdate, vpOwner } from './vp-details';
+import {
+  JOIN_AGAIN_STATE_KEY,
+  canJoinAgain,
+  continueOptionFor,
+  joinAgainFormFrom,
+  joinAgainMeetingQuery,
+  meetingFromRead,
+} from './join-again';
+import { VIRTUAL_PARTICIPANT_PATH } from '../../routes/constants';
 
 const client = generateClient();
 // VNC WebSocket URL is published by the backend in the vncEndpoint field
 // Format: wss://{api-id}.execute-api.{region}.amazonaws.com/prod
 
-const getVirtualParticipant = `
+// Exported for its test: a page opened while a prompt is pending reads the
+// prompt from this query, not only from the subscription.
+export const getVirtualParticipant = `
   query GetVirtualParticipant($id: ID!) {
     getVirtualParticipant(id: $id) {
       id
@@ -50,6 +62,10 @@ const getVirtualParticipant = `
       scheduleId
       status
       errorMessage
+      manualActionType
+      manualActionMessage
+      manualActionTimeoutSeconds
+      manualActionStartTime
       createdAt
       updatedAt
       owner
@@ -61,8 +77,34 @@ const getVirtualParticipant = `
       vncReady
       userAcknowledgedFailure
       enableVideoRecording
+      videoRecordingOffReason
       agenda
       agendaSource
+      labels {
+        Key
+        Value
+      }
+      audience
+      meetingContext
+      summaryProfile
+      guidanceEnabled
+      playbook
+      checklist {
+        ItemId
+        Text
+        Kind
+        Priority
+        Source
+      }
+      participants {
+        name
+        email
+      }
+      participantListRequests {
+        name
+        email
+        requestedAt
+      }
       consentMode
       consentRule
       scheduledTimeZone
@@ -245,9 +287,25 @@ const STATUS_CONFIG = {
     description: 'User interaction needed in VNC viewer',
     icon: 'status-warning',
     type: 'warning',
-    color: 'orange',
+    // A Cloudscape Badge colour: an unknown name such as 'orange' renders as
+    // pale text with no badge fill.
+    color: 'severity-medium',
   },
 };
+
+/** The colours a Cloudscape Badge renders (as of @cloudscape-design/components 3.0.1421); a
+ * STATUS_CONFIG colour must be one of them. */
+export const BADGE_COLORS = [
+  'blue',
+  'grey',
+  'green',
+  'red',
+  'severity-critical',
+  'severity-high',
+  'severity-medium',
+  'severity-low',
+  'severity-neutral',
+];
 
 export const VP_STATUS_CONFIG = STATUS_CONFIG;
 
@@ -290,6 +348,17 @@ export const resolveStatusDescription = (status, launchType, statusMessage) => {
   const byType = DESCRIPTION_BY_LAUNCH_TYPE[lt]?.[status];
   if (byType) return byType;
   return (STATUS_CONFIG[status] || STATUS_CONFIG.FAILED).description;
+};
+
+// The detail line under the status heading. A join step the VP reports while
+// a prompt is pending is progress, not what the person is asked to do, so a
+// MANUAL_ACTION_REQUIRED status shows the prompt's own message (or the
+// status's default); FAILED shows the status's default, its error being in
+// the troubleshooting panel.
+export const statusDetailMessage = (vp) => {
+  if (!vp || vp.status === 'FAILED') return null;
+  if (vp.status === 'MANUAL_ACTION_REQUIRED') return vp.manualActionMessage || null;
+  return vp.errorMessage || null;
 };
 
 export const StatusBadge = ({ status }) => {
@@ -608,7 +677,15 @@ ErrorTroubleshooting.propTypes = {
   canAcknowledge: PropTypes.bool,
 };
 
-export const ActionButtons = ({ vpDetails, onRefresh, onEnd, onCancelSchedule, canManage = false }) => {
+export const ActionButtons = ({
+  vpDetails,
+  onRefresh,
+  onEnd,
+  onCancelSchedule,
+  onJoinAgain = undefined,
+  joinAgainLoading = false,
+  canManage = false,
+}) => {
   // Ending and cancelling are for the owner and Admins.
   const canEnd = canManage && ['JOINING', 'JOINED', 'ACTIVE'].includes(vpDetails.status);
   const canCancelSchedule = canManage && vpDetails.status === 'SCHEDULED' && vpDetails.isScheduled;
@@ -623,6 +700,16 @@ export const ActionButtons = ({ vpDetails, onRefresh, onEnd, onCancelSchedule, c
         {canEnd && (
           <Button variant="normal" iconName="close" onClick={onEnd}>
             End Virtual Participant
+          </Button>
+        )}
+
+        {/* Join again: continue this Virtual Participant's meeting, or start a
+            new one from its meeting details (join-again.js). For the owner and
+            Admins, as the server's joinAgainVirtualParticipant and
+            rejoinVirtualParticipant require. */}
+        {onJoinAgain && canJoinAgain(vpDetails, canManage) && (
+          <Button variant="normal" iconName="redo" onClick={onJoinAgain} loading={joinAgainLoading}>
+            Join again
           </Button>
         )}
 
@@ -651,10 +738,13 @@ ActionButtons.propTypes = {
     status: PropTypes.string.isRequired,
     CallId: PropTypes.string,
     isScheduled: PropTypes.bool,
+    meetingId: PropTypes.string,
   }).isRequired,
   onRefresh: PropTypes.func.isRequired,
   onEnd: PropTypes.func.isRequired,
   onCancelSchedule: PropTypes.func.isRequired,
+  onJoinAgain: PropTypes.func,
+  joinAgainLoading: PropTypes.bool,
   canManage: PropTypes.bool,
 };
 
@@ -673,6 +763,8 @@ const VirtualParticipantDetails = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [notifications, setNotifications] = useState([]);
+  // While Join again reads the meeting before opening its form.
+  const [joinAgainLoading, setJoinAgainLoading] = useState(false);
 
   const loadVpDetails = async () => {
     try {
@@ -875,6 +967,27 @@ const VirtualParticipantDetails = () => {
     }
   };
 
+  // Opens the create form on the list page as a Join again form, filled in
+  // from this Virtual Participant (join-again.js). The meeting is read first,
+  // to say whether it can be continued.
+  const handleJoinAgain = async () => {
+    let meeting = null;
+    if (vpDetails.CallId) {
+      setJoinAgainLoading(true);
+      try {
+        const result = await client.graphql({ query: joinAgainMeetingQuery, variables: { callId: vpDetails.CallId } });
+        meeting = meetingFromRead({ data: result?.data });
+      } catch (err) {
+        logger.debug('Reading the meeting for Join again failed', err);
+        meeting = meetingFromRead({ error: err });
+      } finally {
+        setJoinAgainLoading(false);
+      }
+    }
+    const values = joinAgainFormFrom(vpDetails, continueOptionFor(vpDetails, meeting));
+    navigate(VIRTUAL_PARTICIPANT_PATH, { state: { [JOIN_AGAIN_STATE_KEY]: values } });
+  };
+
   const handleCancelSchedule = async () => {
     try {
       console.log('=== FRONTEND: CALLING CANCEL SCHEDULE ===');
@@ -986,13 +1099,14 @@ const VirtualParticipantDetails = () => {
           generic status-detail channel: a human-readable exit reason on
           COMPLETED, and live progress sub-steps during the long in-progress
           phases (e.g. "Waiting to be admitted…" within JOINING) so the VP
-          doesn't look frozen. Surface it for both; on FAILED it's the real
-          error and is shown in the troubleshooting card instead. */}
+          doesn't look frozen. statusDetailMessage picks the line: the
+          prompt's own message while MANUAL_ACTION_REQUIRED, none on FAILED
+          (its error is in the troubleshooting card). */}
       <StatusDetails
         status={vpDetails.status}
         updatedAt={vpDetails.updatedAt}
         scheduledFor={vpDetails.scheduledFor}
-        statusMessage={vpDetails.status === 'FAILED' ? null : vpDetails.errorMessage}
+        statusMessage={statusDetailMessage(vpDetails)}
         launchType={launchType}
       />
 
@@ -1002,7 +1116,7 @@ const VirtualParticipantDetails = () => {
           history={vpDetails.statusHistory}
           currentStatus={vpDetails.status}
           currentTimestamp={vpDetails.updatedAt}
-          currentStatusMessage={vpDetails.status === 'FAILED' ? null : vpDetails.errorMessage}
+          currentStatusMessage={statusDetailMessage(vpDetails)}
         />
       )}
 
@@ -1027,6 +1141,15 @@ const VirtualParticipantDetails = () => {
             </Button>
           ) : null
         }
+      />
+      {/* The participant list, changeable by the owner and Admins at any
+          status: the Virtual Participant's own list until it has created its
+          meeting, and the meeting's list from then on (VpParticipants). */}
+      <VpParticipants
+        vp={vpDetails}
+        username={user?.username || ''}
+        isAdmin={!!isAdmin}
+        onVpListSaved={(participants) => setVpDetails((prev) => ({ ...prev, participants }))}
       />
       {canEditScheduled(vpDetails, { username: user?.username, isAdmin }) && (
         <EditScheduledVirtualParticipant
@@ -1134,6 +1257,8 @@ const VirtualParticipantDetails = () => {
         onRefresh={handleRefresh}
         onEnd={handleEnd}
         onCancelSchedule={handleCancelSchedule}
+        onJoinAgain={handleJoinAgain}
+        joinAgainLoading={joinAgainLoading}
         canManage={canManageVirtualParticipant(vpDetails, { username: user?.username, isAdmin })}
       />
     </SpaceBetween>

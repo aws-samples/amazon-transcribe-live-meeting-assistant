@@ -57,6 +57,8 @@ const StatusBadge = ({ status }) => {
         return { color: 'grey', children: 'Ended' };
       case 'CANCELLED':
         return { color: 'grey', children: 'Cancelled' };
+      case 'MANUAL_ACTION_REQUIRED':
+        return { color: 'severity-medium', children: 'Manual action required' };
       default:
         return { color: 'grey', children: vpStatus || 'Unknown' };
     }

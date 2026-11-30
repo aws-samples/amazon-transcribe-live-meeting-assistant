@@ -5,30 +5,102 @@
 
 """
 MCP Analytics Lambda Function
-Implements MCP protocol tools for LMA meeting data access
-Provides 6 tools: search, get transcript, get summary, list meetings, schedule meeting, start meeting
+Implements MCP protocol tools for LMA meeting data access.
+
+Two front doors:
+
+* The API key path speaks MCP JSON-RPC and serves every tool: the seven original
+  ones (MCP_TOOLS) and the meeting tools in tool_definitions.py. Every API key
+  carries a scope (execute_tool_call): a read key is answered only by the tools
+  whose annotations declare readOnlyHint, a read-write key by every tool, and a
+  legacy key -- one stored before keys had scopes -- by the seven original tools,
+  with their original arguments, and the read-only meeting tools.
+* The BedrockAgentCore Gateway path serves the seven original tools, with their
+  original arguments (GATEWAY_TOOL_NAMES). The gateway invokes this function with a tool's
+  arguments as the event and the tool's name in the Lambda context
+  (``bedrockAgentCoreToolName``); an event without that name is matched to one
+  of the seven by its arguments.
+
+Access to each meeting is decided in tools/access.py, on both paths.
 """
 
 import json
 import logging
 import os
-from typing import Any, Dict
+from typing import Any, Callable, Dict, List, NamedTuple, Optional
+
+from tool_definitions import MEETING_TOOLS
 
 # Import tool implementations
 from tools import (
+    access,
+    ask_assistant,
+    consent,
     get_summary,
     get_transcript,
     get_virtual_participant_status,
+    guidance,
     list_meetings,
+    meeting_actions,
+    meeting_agenda,
+    meeting_export,
+    meeting_record,
+    notifications,
+    preparation,
     schedule_meeting,
+    scheduled_meeting,
     search_meetings,
     start_meeting_now,
+    summary_profiles,
+    virtual_participants,
+    vp_preparation,
+    whiteboards,
 )
 
 logger = logging.getLogger()
 logger.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 
 ADMIN_GROUP = os.environ.get("ADMIN_GROUP", "Admin")
+PARTICIPANT_GROUP = "Participant"
+# The roles of the "mcp-access" capability in appsync/role-matrix.json.
+MCP_ROLES = ("Admin", "User")
+ROLE_REFUSAL_MESSAGE = "This LMA account's role does not include access to the MCP server."
+
+# Headers on every response this function returns. On the MCP API key endpoint
+# the API's gateway responses (MCPApiKeyGatewayResponseDefault4XX/5XX in
+# lma-ai-stack.yaml) carry the same three security headers.
+RESPONSE_HEADERS = {
+    "Content-Type": "application/json",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Content-Type-Options": "nosniff",
+    "Cross-Origin-Resource-Policy": "same-origin",
+}
+
+# The scopes of an MCP API key (tools/access.py). A new key is generated with
+# READ or READ_WRITE. A key stored before keys had scopes is LEGACY: it keeps
+# every tool in MCP_TOOLS, the tools the server offered such keys, and of the
+# meeting tools it gets the read-only ones. An authorizer context with no scope
+# is a key of that kind too.
+READ_SCOPE = "read"
+READ_WRITE_SCOPE = "read-write"
+LEGACY_SCOPE = "legacy"
+
+# The gateway names a tool "<target name>___<tool name>".
+GATEWAY_TOOL_SEPARATOR = "___"
+
+
+def server_version() -> str:
+    """The deployed LMA version (the stack's release), as serverInfo reports it."""
+    return os.environ.get("LMA_VERSION") or "unknown"
+
+
+def key_scope(authorizer: Dict[str, Any]) -> str:
+    """The scope the API key authorizer resolved; any unknown value is read."""
+    scope = authorizer.get("scope")
+    if scope in (None, "", LEGACY_SCOPE):
+        return LEGACY_SCOPE
+    return READ_WRITE_SCOPE if scope == READ_WRITE_SCOPE else READ_SCOPE
+
 
 # Invariant: every tool scopes its results to the calling user and widens that
 # scope only for members of the admin group, so a request that does not resolve
@@ -41,19 +113,69 @@ NO_IDENTITY_MESSAGE = (
 )
 
 
-def is_admin_claim(claims: Dict[str, Any]) -> bool:
-    """Whether the caller's `cognito:groups` claim contains the admin group.
+def claimed_groups(claims: Dict[str, Any]) -> List[str]:
+    """The caller's `cognito:groups` claim as a list of group names.
 
     The claim arrives as a list from the Cognito user-pool authorizer and as a
     comma-joined string from some token shapes. Both are normalized to a list of
-    group names so the comparison is an exact match on a whole group name.
+    group names so a comparison is an exact match on a whole group name.
     """
     groups = claims.get("cognito:groups") or []
     if isinstance(groups, str):
-        groups = [group.strip() for group in groups.split(",") if group.strip()]
-    elif not isinstance(groups, (list, tuple)):
-        groups = []
-    return ADMIN_GROUP in groups
+        return [group.strip() for group in groups.split(",") if group.strip()]
+    if not isinstance(groups, (list, tuple)):
+        return []
+    return [str(group) for group in groups]
+
+
+def is_admin_claim(claims: Dict[str, Any]) -> bool:
+    """Whether the caller's `cognito:groups` claim contains the admin group."""
+    return ADMIN_GROUP in claimed_groups(claims)
+
+
+def effective_role(groups: List[str]) -> str:
+    """A role from group names: Admin, then Participant, then User (role-matrix.json)."""
+    if ADMIN_GROUP in groups:
+        return "Admin"
+    if PARTICIPANT_GROUP in groups:
+        return "Participant"
+    return "User"
+
+
+def gateway_tool_name(context: Any) -> Optional[str]:
+    """The tool the AgentCore Gateway was asked for, from the Lambda context; None without one."""
+    client_context = getattr(context, "client_context", None)
+    custom = getattr(client_context, "custom", None)
+    if not isinstance(custom, dict):
+        return None
+    name = custom.get("bedrockAgentCoreToolName")
+    if not isinstance(name, str) or not name:
+        return None
+    return name.split(GATEWAY_TOOL_SEPARATOR, 1)[-1]
+
+
+def infer_tool(tool_input: Dict[str, Any]) -> str:
+    """One of the seven original tools, guessed from the arguments of an unnamed call."""
+    if "virtualParticipantId" in tool_input and len(tool_input) <= 2:
+        return "get_virtual_participant_status"
+    if "query" in tool_input and "maxResults" in tool_input:
+        return "search_lma_meetings"
+    if "meetingId" in tool_input and "format" in tool_input:
+        return "get_meeting_transcript"
+    if "meetingId" in tool_input and (
+        "includeActionItems" in tool_input or "includeTopics" in tool_input
+    ):
+        return "get_meeting_summary"
+    if "meetingPlatform" in tool_input and "scheduledTime" in tool_input:
+        return "schedule_meeting"
+    if (
+        "meetingPlatform" in tool_input
+        and "meetingName" in tool_input
+        and "scheduledTime" not in tool_input
+    ):
+        return "start_meeting_now"
+    # list_meetings, also when nothing else matches.
+    return "list_meetings"
 
 
 def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
@@ -75,18 +197,27 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             user_id = authorizer.get("userId")
             username = authorizer.get("username") or user_id
             is_admin = authorizer.get("isAdmin", "false") == "true"
+            scope = key_scope(authorizer)
 
             # The API key authorizer resolves the key to a user before this
             # function runs, so a request without that context has no caller.
             if not user_id:
                 logger.warning("Request carries no caller identity - rejecting")
                 return error_response(403, NO_IDENTITY_MESSAGE)
+            # The authorizer refuses a key whose owner's role is not admitted,
+            # and passes the role it read; a role it names is checked again.
+            role = authorizer.get("role")
+            if role and role not in MCP_ROLES:
+                logger.warning(f"Refused a request for role {role}")
+                return error_response(403, ROLE_REFUSAL_MESSAGE)
 
-            logger.info(f"API Gateway path - User: {username}, Admin: {is_admin}")
+            logger.info(f"API Gateway path - User: {username}, Admin: {is_admin}, Scope: {scope}")
+            key_scope_to_apply = scope
 
             # Handle MCP JSON-RPC protocol messages
             if "jsonrpc" in tool_input and "method" in tool_input:
-                return handle_mcp_jsonrpc(tool_input, user_id, username, is_admin)
+                return handle_mcp_jsonrpc(tool_input, user_id, username, is_admin, scope)
+            tool_name = infer_tool(tool_input)
         else:
             # BedrockAgentCore Gateway path: the function is invoked with the raw
             # tool input, so the only identity available is whatever the event
@@ -109,113 +240,35 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             if not user_id:
                 logger.warning("Request carries no caller identity - rejecting")
                 return error_response(403, NO_IDENTITY_MESSAGE)
+            role = effective_role(claimed_groups(claims))
+            if role not in MCP_ROLES:
+                logger.warning(f"Refused a gateway request for role {role}")
+                return error_response(403, ROLE_REFUSAL_MESSAGE)
 
             tool_input = event
+            tool_name = gateway_tool_name(context) or infer_tool(tool_input)
+            if tool_name not in GATEWAY_TOOL_NAMES:
+                return error_response(400, gateway_refusal(tool_name))
+            # The gateway authenticates the user with OAuth; no API key, so no key
+            # scope. It serves the seven original tools with their original arguments.
+            key_scope_to_apply = None
 
         logger.info(f"User: {username}, ID: {user_id}, Admin: {is_admin}")
-
-        # Determine which tool based on input parameters
-        if "virtualParticipantId" in tool_input and len(tool_input) <= 2:
-            tool_name = "get_virtual_participant_status"
-        elif "query" in tool_input and "maxResults" in tool_input:
-            tool_name = "search_lma_meetings"
-        elif "meetingId" in tool_input and "format" in tool_input:
-            tool_name = "get_meeting_transcript"
-        elif "meetingId" in tool_input and (
-            "includeActionItems" in tool_input or "includeTopics" in tool_input
-        ):
-            tool_name = "get_meeting_summary"
-        elif "meetingPlatform" in tool_input and "scheduledTime" in tool_input:
-            tool_name = "schedule_meeting"
-        elif (
-            "meetingPlatform" in tool_input
-            and "meetingName" in tool_input
-            and "scheduledTime" not in tool_input
-        ):
-            tool_name = "start_meeting_now"
-        elif "limit" in tool_input or "status" in tool_input or "participant" in tool_input:
-            tool_name = "list_meetings"
-        else:
-            # Default to list_meetings if we can't determine
-            tool_name = "list_meetings"
-
         # On the gateway path `tool_input` is the event itself, which carries the
         # caller's claims, so the argument names are logged rather than the values.
-        logger.info(f"Inferred tool: {tool_name}, Input keys: {sorted(tool_input.keys())}")
+        logger.info(f"Tool: {tool_name}, Input keys: {sorted(tool_input.keys())}")
 
-        # Route to appropriate tool
-        if tool_name == "search_lma_meetings":
-            result = search_meetings.execute(
-                query=tool_input.get("query"),
-                start_date=tool_input.get("startDate"),
-                end_date=tool_input.get("endDate"),
-                max_results=tool_input.get("maxResults", 10),
-                user_id=user_id,
-                is_admin=is_admin,
-            )
-
-        elif tool_name == "get_meeting_transcript":
-            result = get_transcript.execute(
-                meeting_id=tool_input.get("meetingId"),
-                format=tool_input.get("format", "text"),
-                user_id=user_id,
-                is_admin=is_admin,
-            )
-
-        elif tool_name == "get_meeting_summary":
-            result = get_summary.execute(
-                meeting_id=tool_input.get("meetingId"),
-                include_action_items=tool_input.get("includeActionItems", True),
-                include_topics=tool_input.get("includeTopics", True),
-                user_id=user_id,
-                is_admin=is_admin,
-            )
-
-        elif tool_name == "list_meetings":
-            result = list_meetings.execute(
-                start_date=tool_input.get("startDate"),
-                end_date=tool_input.get("endDate"),
-                participant=tool_input.get("participant"),
-                status=tool_input.get("status", "ALL"),
-                limit=tool_input.get("limit", 20),
-                user_id=user_id,
-                is_admin=is_admin,
-            )
-
-        elif tool_name == "schedule_meeting":
-            result = schedule_meeting.execute(
-                meeting_name=tool_input.get("meetingName"),
-                meeting_platform=tool_input.get("meetingPlatform"),
-                meeting_id=tool_input.get("meetingId"),
-                scheduled_time=tool_input.get("scheduledTime"),
-                meeting_password=tool_input.get("meetingPassword"),
-                user_id=user_id,
-                is_admin=is_admin,
-                agenda=tool_input.get("agenda"),
-            )
-
-        elif tool_name == "start_meeting_now":
-            result = start_meeting_now.execute(
-                meeting_name=tool_input.get("meetingName"),
-                meeting_platform=tool_input.get("meetingPlatform"),
-                meeting_id=tool_input.get("meetingId"),
-                meeting_password=tool_input.get("meetingPassword"),
-                user_id=user_id,
-                is_admin=is_admin,
-                # Default ON; pass useStoredZoomCredentials=false to opt-out.
-                use_stored_zoom_credentials=tool_input.get("useStoredZoomCredentials", True),
-                agenda=tool_input.get("agenda"),
-            )
-
-        elif tool_name == "get_virtual_participant_status":
-            result = get_virtual_participant_status.execute(
-                virtual_participant_id=tool_input.get("virtualParticipantId"),
-                user_id=user_id,
-                is_admin=is_admin,
-            )
-
-        else:
+        if tool_name not in TOOL_HANDLERS:
             return error_response(400, f"Unknown tool: {tool_name}")
+
+        # A request on the API key endpoint is held to its key's scope whatever
+        # the shape of its body, as execute_tool_call holds a JSON-RPC call.
+        if key_scope_to_apply is not None and not scope_allows(key_scope_to_apply, tool_name):
+            logger.warning(f"Refused {tool_name} for a key with the {key_scope_to_apply} scope")
+            return error_response(403, scope_refusal(tool_name, key_scope_to_apply))
+
+        caller = CallerInfo(user_id, is_admin, key_scope_to_apply or GATEWAY_SCOPE)
+        result = TOOL_HANDLERS[tool_name](caller, tool_input)
 
         # Return MCP-formatted success response
         return success_response(result)
@@ -241,26 +294,68 @@ MCP_TOOLS = [
             "type": "object",
             "properties": {
                 "query": {"type": "string", "description": "Natural language search query"},
-                "startDate": {"type": "string", "description": "Optional ISO 8601 start date"},
-                "endDate": {"type": "string", "description": "Optional ISO 8601 end date"},
+                "startDate": {
+                    "type": "string",
+                    "description": (
+                        "Optional ISO 8601 date or date and time: meetings created from "
+                        "then (a date alone starts at 00:00 UTC)"
+                    ),
+                },
+                "endDate": {
+                    "type": "string",
+                    "description": (
+                        "Optional ISO 8601 date or date and time: meetings created until "
+                        "then (a date alone includes the whole day, in UTC)"
+                    ),
+                },
                 "maxResults": {"type": "number", "description": "Maximum results to return"},
             },
             "required": ["query"],
         },
-        "annotations": {"readOnlyHint": True},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     },
     {
         "name": "get_meeting_transcript",
-        "description": "Retrieve the complete transcript for a specific meeting",
+        "description": (
+            "Retrieve the transcript of a meeting. format text (the default) and srt return "
+            "the whole transcript of an ended meeting. format json returns it page by page, "
+            "also while the meeting runs: {segments, nextToken, meetingStatus}, each segment "
+            "with segmentId, startTime, endTime, speaker, channel, text and type (speech or "
+            "chat). Call it first without nextToken, then with the nextToken of the previous "
+            "answer. While the meeting is in progress nextToken is always returned, so poll "
+            "from it (about every pollAfterSeconds); once the meeting has ended and the last "
+            "segment has been read it is null."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "meetingId": {"type": "string", "description": "Meeting ID (CallId)"},
-                "format": {"type": "string", "description": "Output format (json, text, or srt)"},
+                "format": {
+                    "type": "string",
+                    "description": "Output format: json, text (default) or srt",
+                },
+                "nextToken": {
+                    "type": "string",
+                    "description": (
+                        "format json: the nextToken of the previous answer; omit it on the "
+                        "first call"
+                    ),
+                },
+                "maxSegments": {
+                    "type": "number",
+                    "description": "format json: most segments to return (default 500, at most 2000)",
+                },
+                "includeAssistant": {
+                    "type": "boolean",
+                    "description": (
+                        "format json: also return the meeting assistant's answers (type "
+                        "assistant; default false)"
+                    ),
+                },
             },
             "required": ["meetingId"],
         },
-        "annotations": {"readOnlyHint": True},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     },
     {
         "name": "get_meeting_summary",
@@ -274,26 +369,81 @@ MCP_TOOLS = [
             },
             "required": ["meetingId"],
         },
-        "annotations": {"readOnlyHint": True},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     },
     {
         "name": "list_meetings",
-        "description": "List meetings with optional filters",
+        "description": (
+            "List meetings with optional filters, newest first. Each meeting has its labels, "
+            "audience, status, startTime, endTime, owner, summaryReady and, when a Virtual "
+            "Participant captured it, virtualParticipantId."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "startDate": {"type": "string", "description": "ISO 8601 start date"},
                 "endDate": {"type": "string", "description": "ISO 8601 end date"},
-                "participant": {"type": "string", "description": "Filter by participant name"},
-                "status": {"type": "string", "description": "Meeting status filter"},
-                "limit": {"type": "number", "description": "Maximum number of meetings to return"},
+                "participant": {
+                    "type": "string",
+                    "description": (
+                        "Matches a name in a participant list stored on the meeting record; "
+                        "LMA does not record one today, so this usually matches nothing."
+                    ),
+                },
+                "status": {
+                    "type": "string",
+                    "description": (
+                        "Meeting status filter: ALL (default), IN_PROGRESS (started or "
+                        "transcribing), STARTED, TRANSCRIBING, ERRORED or ENDED. Not case "
+                        "sensitive."
+                    ),
+                },
+                "limit": {
+                    "type": "number",
+                    "description": "Maximum number of meetings to return: a whole number from 1 to 1000 (default 20)",
+                },
+                "labels": {
+                    "type": "object",
+                    "additionalProperties": {"type": "string"},
+                    "description": (
+                        "Only meetings that have every one of these labels, as an object of "
+                        'key to value, for example {"project": "website-relaunch"}'
+                    ),
+                },
+                "audience": {
+                    "type": "string",
+                    "enum": ["internal", "external"],
+                    "description": "Only meetings with this audience: internal or external",
+                },
+                "updatedSince": {
+                    "type": "string",
+                    "description": "Only meetings changed at or after this ISO 8601 time",
+                },
+                "endedSince": {
+                    "type": "string",
+                    "description": (
+                        "Only meetings that ended at or after this ISO 8601 time (an ended "
+                        "meeting changed afterwards is listed too)"
+                    ),
+                },
             },
         },
-        "annotations": {"readOnlyHint": True},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     },
     {
         "name": "schedule_meeting",
-        "description": "Schedule a future meeting with virtual participant",
+        "description": (
+            "Schedule a future meeting with virtual participant. If you already have a "
+            "Virtual Participant waiting for a meeting with the same name (ignoring case) "
+            "and scheduled time (within a minute), that one is updated with the meeting "
+            "link or ID, password, agenda, platform and other settings given here "
+            'instead of scheduling a second one, and the result has action "updated" and '
+            'its virtualParticipantId (otherwise action "created"). A Virtual Participant '
+            "cannot be changed within 5 minutes of its start. Pass allowDuplicate=true to "
+            "schedule a second Virtual Participant anyway. The result's meetingId is the LMA "
+            "meeting, null until the Virtual Participant has started it; platformMeetingId "
+            "is the meeting ID or link given here."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -330,9 +480,111 @@ MCP_TOOLS = [
                         "meeting record and shown on the meeting's page."
                     ),
                 },
+                "allowDuplicate": {
+                    "type": "boolean",
+                    "description": (
+                        "Schedule a new Virtual Participant even if one is already "
+                        "scheduled for a meeting with the same name and time (default "
+                        "false: that one is updated instead)."
+                    ),
+                },
+                "labels": {
+                    "type": "object",
+                    "additionalProperties": {"type": "string"},
+                    "description": "Optional labels for the meeting as an object of key to value, for example {\"project\": \"website-relaunch\"}, so it can be found by them later (list_meetings labels): at most 20; a key is 1 to 63 lower-case letters, digits, '.', '_' and '-', starting with a letter or digit; a value is at most 256 characters",
+                },
+                "audience": {
+                    "type": "string",
+                    "enum": ["internal", "external"],
+                    "description": "Optional: internal (only the owner's organization) or external (customers or partners present)",
+                },
+                "context": {
+                    "type": "string",
+                    "description": "Optional meeting context: a Markdown briefing for the meeting assistant and the summary (goals, background, terms), at most 20000 characters",
+                },
+                "checklist": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "itemId": {
+                                "type": "string",
+                                "description": "A stable id you choose, unique in the meeting: 1 to 64 letters, digits, '.', '_', ':' and '-'",
+                            },
+                            "text": {
+                                "type": "string",
+                                "description": "What the item is, at most 500 characters",
+                            },
+                            "kind": {
+                                "type": "string",
+                                "enum": [
+                                    "question",
+                                    "topic",
+                                    "risk",
+                                    "confirm",
+                                    "decision",
+                                    "action",
+                                ],
+                                "description": "question, topic, risk, confirm, decision or action",
+                            },
+                            "priority": {
+                                "type": "string",
+                                "enum": ["must", "should", "could"],
+                                "description": "must, should (the default) or could",
+                            },
+                            "source": {
+                                "type": "string",
+                                "description": "An opaque reference of yours, returned unchanged (at most 256 characters)",
+                            },
+                        },
+                        "required": ["itemId", "text", "kind"],
+                    },
+                    "description": "Optional checklist: at most 100 items the meeting should cover; each starts open",
+                },
+                "shareWith": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional email addresses of LMA users to share the meeting with once the Virtual Participant creates it (at most 50); the Virtual Participant itself is not shared",
+                },
+                "participants": {
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "name": {
+                                        "type": "string",
+                                        "description": "The person's name, at most 200 characters (optional)",
+                                    },
+                                    "email": {
+                                        "type": "string",
+                                        "description": "The person's email address",
+                                    },
+                                },
+                                "required": ["email"],
+                            },
+                            {"type": "string", "description": "An email address on its own"},
+                        ]
+                    },
+                    "description": "Optional participant list: the people expected at the meeting, for example a calendar invite's attendees, each {name, email} or an email address on its own (at most 100; an address is listed once). Put on the meeting record when the Virtual Participant creates it; the meeting's owner can see whether each has an LMA account. With the deployment's Meeting Sharing setting on (the default), the meeting is shared, read-only, with each person listed, from when it starts",
+                },
+                "summaryProfile": {
+                    "type": "string",
+                    "description": "Optional summary profile the meeting is summarised with when it ends, for example discovery-session; list_summary_profiles lists them. Omitted, the default",
+                },
+                "guidance": {
+                    "type": "boolean",
+                    "description": "Optional: live guidance on (true) or off (false) for the meeting, which marks its checklist items covered and offers guidance to the people running it, each run a model call billed to the meeting. Omitted, the deployment's setting decides (off unless an administrator changed it)",
+                },
+                "playbook": {
+                    "type": "string",
+                    "description": "Optional meeting playbook for the meeting: a playbook's skill id, such as sprint-planning, architecture-review, customer-discovery, incident-review or retrospective (a deployment's own are listed on its Skills page), or none for no playbook. Applied when the meeting starts: it makes the playbook's whiteboards and turns on the live guidance checks it names, each run a model call billed to the meeting. Omitted, the configuration profile's default playbook, if it names one",
+                },
             },
             "required": ["meetingName", "meetingPlatform", "meetingId", "scheduledTime"],
         },
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False},
     },
     {
         "name": "start_meeting_now",
@@ -345,7 +597,8 @@ MCP_TOOLS = [
             "VP may take up to 60 seconds to fully join. Use "
             "get_virtual_participant_status to poll progress, especially to "
             "detect MANUAL_ACTION_REQUIRED states (CAPTCHA, 2FA, SSO) where "
-            "the human user must complete a challenge in the LMA viewer."
+            "the human user must complete a challenge in the LMA viewer, and to "
+            "read the meetingId (the LMA meeting) once the VP has started it."
         ),
         "inputSchema": {
             "type": "object",
@@ -390,15 +643,110 @@ MCP_TOOLS = [
                         "Set to false to force a guest join."
                     ),
                 },
+                "labels": {
+                    "type": "object",
+                    "additionalProperties": {"type": "string"},
+                    "description": "Optional labels for the meeting as an object of key to value, for example {\"project\": \"website-relaunch\"}, so it can be found by them later (list_meetings labels): at most 20; a key is 1 to 63 lower-case letters, digits, '.', '_' and '-', starting with a letter or digit; a value is at most 256 characters",
+                },
+                "audience": {
+                    "type": "string",
+                    "enum": ["internal", "external"],
+                    "description": "Optional: internal (only the owner's organization) or external (customers or partners present)",
+                },
+                "context": {
+                    "type": "string",
+                    "description": "Optional meeting context: a Markdown briefing for the meeting assistant and the summary (goals, background, terms), at most 20000 characters",
+                },
+                "checklist": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "itemId": {
+                                "type": "string",
+                                "description": "A stable id you choose, unique in the meeting: 1 to 64 letters, digits, '.', '_', ':' and '-'",
+                            },
+                            "text": {
+                                "type": "string",
+                                "description": "What the item is, at most 500 characters",
+                            },
+                            "kind": {
+                                "type": "string",
+                                "enum": [
+                                    "question",
+                                    "topic",
+                                    "risk",
+                                    "confirm",
+                                    "decision",
+                                    "action",
+                                ],
+                                "description": "question, topic, risk, confirm, decision or action",
+                            },
+                            "priority": {
+                                "type": "string",
+                                "enum": ["must", "should", "could"],
+                                "description": "must, should (the default) or could",
+                            },
+                            "source": {
+                                "type": "string",
+                                "description": "An opaque reference of yours, returned unchanged (at most 256 characters)",
+                            },
+                        },
+                        "required": ["itemId", "text", "kind"],
+                    },
+                    "description": "Optional checklist: at most 100 items the meeting should cover; each starts open",
+                },
+                "shareWith": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional email addresses of LMA users to share the meeting with once the Virtual Participant creates it (at most 50); the Virtual Participant itself is not shared",
+                },
+                "participants": {
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "name": {
+                                        "type": "string",
+                                        "description": "The person's name, at most 200 characters (optional)",
+                                    },
+                                    "email": {
+                                        "type": "string",
+                                        "description": "The person's email address",
+                                    },
+                                },
+                                "required": ["email"],
+                            },
+                            {"type": "string", "description": "An email address on its own"},
+                        ]
+                    },
+                    "description": "Optional participant list: the people expected at the meeting, for example a calendar invite's attendees, each {name, email} or an email address on its own (at most 100; an address is listed once). Put on the meeting record when the Virtual Participant creates it; the meeting's owner can see whether each has an LMA account. With the deployment's Meeting Sharing setting on (the default), the meeting is shared, read-only, with each person listed, from when it starts",
+                },
+                "summaryProfile": {
+                    "type": "string",
+                    "description": "Optional summary profile the meeting is summarised with when it ends, for example discovery-session; list_summary_profiles lists them. Omitted, the default",
+                },
+                "guidance": {
+                    "type": "boolean",
+                    "description": "Optional: live guidance on (true) or off (false) for the meeting, which marks its checklist items covered and offers guidance to the people running it, each run a model call billed to the meeting. Omitted, the deployment's setting decides (off unless an administrator changed it)",
+                },
+                "playbook": {
+                    "type": "string",
+                    "description": "Optional meeting playbook for the meeting: a playbook's skill id, such as sprint-planning, architecture-review, customer-discovery, incident-review or retrospective (a deployment's own are listed on its Skills page), or none for no playbook. Applied when the meeting starts: it makes the playbook's whiteboards and turns on the live guidance checks it names, each run a model call billed to the meeting. Omitted, the configuration profile's default playbook, if it names one",
+                },
             },
             "required": ["meetingName", "meetingPlatform", "meetingId"],
         },
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False},
     },
     {
         "name": "get_virtual_participant_status",
         "description": (
             "Get the current status of a virtual participant launched via "
             "start_meeting_now. Returns status, a human-readable summary, "
+            "the meetingId of the LMA meeting once the VP has started it, "
             "and — critically — manualActionRequired=true with a "
             "manualActionMessage when the VP is blocked on a CAPTCHA / 2FA "
             "/ SSO / consent challenge that the human user must complete "
@@ -417,12 +765,315 @@ MCP_TOOLS = [
             },
             "required": ["virtualParticipantId"],
         },
-        "annotations": {"readOnlyHint": True},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     },
 ]
 
+# The tools the API key endpoint serves: the seven above and the meeting tools.
+# The seven original ones are also the OAuth endpoint's (GATEWAY_TOOL_NAMES).
+TOOLS: List[Dict[str, Any]] = [*MCP_TOOLS, *MEETING_TOOLS]
 
-def handle_mcp_jsonrpc(msg, user_id, username, is_admin):
+
+def is_read_only(tool_name: str) -> bool:
+    """Whether a tool changes nothing: its annotations declare readOnlyHint."""
+    tool = next((tool for tool in TOOLS if tool["name"] == tool_name), None)
+    return bool(tool and (tool.get("annotations") or {}).get("readOnlyHint") is True)
+
+
+ORIGINAL_TOOL_NAMES = frozenset(tool["name"] for tool in MCP_TOOLS)
+
+# The tools the BedrockAgentCore Gateway path serves, and the scope its callers
+# are held to: the seven original tools, with their original arguments.
+GATEWAY_TOOL_NAMES = ORIGINAL_TOOL_NAMES
+GATEWAY_SCOPE = "gateway"
+
+
+def gateway_refusal(tool_name: Any) -> str:
+    """The answer for a tool the gateway path does not serve."""
+    return (
+        f"{tool_name} is not available on this endpoint; use the MCP API key endpoint "
+        "(see docs/mcp-api-key-auth.md)."
+    )
+
+
+def scope_allows(scope: str, tool_name: str) -> bool:
+    """Whether a key with `scope` may call the tool."""
+    if scope == READ_WRITE_SCOPE or is_read_only(tool_name):
+        return True
+    return scope == LEGACY_SCOPE and tool_name in ORIGINAL_TOOL_NAMES
+
+
+def tools_for_scope(scope: str) -> list:
+    """The tools a key with `scope` may call, which are the tools it is offered."""
+    return [tool for tool in TOOLS if scope_allows(scope, tool["name"])]
+
+
+def scope_refusal(tool_name: str, scope: str) -> str:
+    """Why a key cannot call a tool that changes something."""
+    held = (
+        "this key was created before keys had scopes, and keeps the original tools "
+        "and the read-only tools"
+        if scope == LEGACY_SCOPE
+        else "this key has the read scope"
+    )
+    return (
+        f"{tool_name} changes LMA data, so it needs an MCP API key with the read-write "
+        f"scope; {held}. Generate a read-write key on the MCP Servers page (Hosted MCP "
+        "Access) to use it."
+    )
+
+
+class CallerInfo(NamedTuple):
+    """Who a tool call is for: the user the request resolved to, and the key's scope."""
+
+    user_id: str
+    is_admin: bool
+    scope: str
+
+
+def _meeting(caller: CallerInfo) -> Any:
+    """The caller as the meeting tools take it (tools/access.py)."""
+    return access.Caller(user_id=caller.user_id, is_admin=caller.is_admin, scope=caller.scope)
+
+
+# The arguments schedule_meeting and start_meeting_now gained with the meeting
+# preparation tools. A legacy key and the gateway keep those two tools with their
+# original arguments, so they are refused these.
+PREPARATION_ARGUMENTS = (
+    "labels",
+    "audience",
+    "context",
+    "checklist",
+    "shareWith",
+    "summaryProfile",
+    "guidance",
+    "participants",
+    "playbook",
+)
+
+
+def _vp_preparation(caller: CallerInfo, tool_name: str, a: Dict[str, Any]) -> Dict[str, Any]:
+    """The meeting preparation arguments of schedule_meeting and start_meeting_now, checked."""
+    given = [name for name in PREPARATION_ARGUMENTS if a.get(name) is not None]
+    if given and caller.scope == GATEWAY_SCOPE:
+        raise PermissionError(
+            f"{', '.join(given)} on {tool_name} are not available on this endpoint; use the "
+            "MCP API key endpoint (see docs/mcp-api-key-auth.md)."
+        )
+    if given and caller.scope == LEGACY_SCOPE:
+        raise PermissionError(
+            f"{', '.join(given)} on {tool_name} change who can see the meeting and what it "
+            "carries, so they need an MCP API key with the read-write scope; this key was "
+            "created before keys had scopes, and keeps the original tools' arguments. "
+            "Generate a read-write key on the MCP Servers page (Hosted MCP Access) to use them."
+        )
+    return vp_preparation.vp_inputs(
+        a.get("labels"),
+        a.get("audience"),
+        a.get("context"),
+        a.get("checklist"),
+        a.get("shareWith"),
+        a.get("summaryProfile"),
+        guidance=a.get("guidance"),
+        participants=a.get("participants"),
+        playbook=a.get("playbook"),
+    )
+
+
+# Every tool, called with the MCP caller and the tool's arguments.
+TOOL_HANDLERS: Dict[str, Callable[[Any, Dict[str, Any]], Any]] = {
+    "search_lma_meetings": lambda caller, a: search_meetings.execute(
+        query=a.get("query"),
+        start_date=a.get("startDate"),
+        end_date=a.get("endDate"),
+        max_results=a.get("maxResults", 10),
+        user_id=caller.user_id,
+        is_admin=caller.is_admin,
+    ),
+    "get_meeting_transcript": lambda caller, a: get_transcript.execute(
+        meeting_id=a.get("meetingId"),
+        format=a.get("format", "text"),
+        user_id=caller.user_id,
+        is_admin=caller.is_admin,
+        next_token=a.get("nextToken"),
+        max_segments=a.get("maxSegments"),
+        include_assistant=a.get("includeAssistant") is True,
+    ),
+    "get_meeting_summary": lambda caller, a: get_summary.execute(
+        meeting_id=a.get("meetingId"),
+        include_action_items=a.get("includeActionItems", True),
+        include_topics=a.get("includeTopics", True),
+        user_id=caller.user_id,
+        is_admin=caller.is_admin,
+    ),
+    "list_meetings": lambda caller, a: list_meetings.execute(
+        start_date=a.get("startDate"),
+        end_date=a.get("endDate"),
+        participant=a.get("participant"),
+        status=a.get("status", "ALL"),
+        limit=a.get("limit", 20),
+        user_id=caller.user_id,
+        is_admin=caller.is_admin,
+        labels=a.get("labels"),
+        audience=a.get("audience"),
+        updated_since=a.get("updatedSince"),
+        ended_since=a.get("endedSince"),
+    ),
+    "schedule_meeting": lambda caller, a: schedule_meeting.execute(
+        meeting_name=a.get("meetingName"),
+        meeting_platform=a.get("meetingPlatform"),
+        meeting_id=a.get("meetingId"),
+        scheduled_time=a.get("scheduledTime"),
+        meeting_password=a.get("meetingPassword"),
+        user_id=caller.user_id,
+        is_admin=caller.is_admin,
+        agenda=a.get("agenda"),
+        allow_duplicate=a.get("allowDuplicate") is True,
+        preparation=_vp_preparation(caller, "schedule_meeting", a),
+    ),
+    "start_meeting_now": lambda caller, a: start_meeting_now.execute(
+        meeting_name=a.get("meetingName"),
+        meeting_platform=a.get("meetingPlatform"),
+        meeting_id=a.get("meetingId"),
+        meeting_password=a.get("meetingPassword"),
+        user_id=caller.user_id,
+        is_admin=caller.is_admin,
+        # Default ON; pass useStoredZoomCredentials=false to opt-out.
+        use_stored_zoom_credentials=a.get("useStoredZoomCredentials", True),
+        agenda=a.get("agenda"),
+        preparation=_vp_preparation(caller, "start_meeting_now", a),
+    ),
+    "get_virtual_participant_status": lambda caller, a: get_virtual_participant_status.execute(
+        virtual_participant_id=a.get("virtualParticipantId"),
+        user_id=caller.user_id,
+        is_admin=caller.is_admin,
+    ),
+    "push_meeting_guidance": lambda caller, a: guidance.push(
+        _meeting(caller),
+        a.get("meeting_id"),
+        a.get("text"),
+        title=a.get("title"),
+        level=a.get("level"),
+    ),
+    "request_meeting_digest": lambda caller, a: guidance.request_digest(
+        _meeting(caller), a.get("meeting_id")
+    ),
+    "list_meeting_guidance": lambda caller, a: guidance.list_items(
+        _meeting(caller), a.get("meeting_id"), limit=a.get("limit")
+    ),
+    "list_meeting_notifications": lambda caller, a: notifications.list_items(
+        _meeting(caller),
+        a.get("meeting_id"),
+        category=a.get("category"),
+        since=a.get("since"),
+        limit=a.get("limit"),
+        cursor=a.get("cursor"),
+    ),
+    "get_meeting_agenda": lambda caller, a: meeting_agenda.get_agenda(
+        _meeting(caller), a.get("meetingId")
+    ),
+    "update_meeting_agenda": lambda caller, a: meeting_agenda.update_agenda(
+        _meeting(caller), a.get("meetingId"), a.get("agenda")
+    ),
+    "get_meeting_context": lambda caller, a: preparation.get_context(
+        _meeting(caller), a.get("meetingId")
+    ),
+    "set_meeting_context": lambda caller, a: preparation.set_context(
+        _meeting(caller), a.get("meetingId"), a.get("context")
+    ),
+    "get_meeting_checklist": lambda caller, a: preparation.get_checklist(
+        _meeting(caller), a.get("meetingId")
+    ),
+    "set_meeting_checklist": lambda caller, a: preparation.set_checklist(
+        _meeting(caller), a.get("meetingId"), a.get("items"), reset_statuses=a.get("resetStatuses")
+    ),
+    "update_checklist_item": lambda caller, a: preparation.update_item(
+        _meeting(caller),
+        a.get("meetingId"),
+        a.get("itemId"),
+        status=a.get("status"),
+        note=a.get("note"),
+    ),
+    "update_meeting_metadata": lambda caller, a: preparation.update_metadata(
+        _meeting(caller),
+        a.get("meetingId"),
+        labels=a.get("labels"),
+        audience=a.get("audience"),
+        summary_profile=a.get("summaryProfile"),
+        guidance=a.get("guidance"),
+    ),
+    "list_meeting_whiteboards": lambda caller, a: whiteboards.list_whiteboards(
+        _meeting(caller), a.get("meetingId")
+    ),
+    "get_meeting_whiteboard": lambda caller, a: whiteboards.get_whiteboard(
+        _meeting(caller),
+        a.get("meetingId"),
+        a.get("whiteboardId"),
+        version=a.get("version"),
+        if_newer_than=a.get("ifNewerThan"),
+        fmt=a.get("format"),
+    ),
+    "create_meeting_whiteboard": lambda caller, a: whiteboards.create_whiteboard(
+        _meeting(caller), a.get("meetingId"), a
+    ),
+    "update_meeting_whiteboard": lambda caller, a: whiteboards.update_whiteboard(
+        _meeting(caller), a.get("meetingId"), a
+    ),
+    "get_meeting_consent": lambda caller, a: consent.execute(_meeting(caller), a.get("meetingId")),
+    "update_scheduled_meeting": lambda caller, a: scheduled_meeting.execute(
+        _meeting(caller),
+        a.get("virtualParticipantId"),
+        scheduled_time=a.get("scheduledTime"),
+        meeting_name=a.get("meetingName"),
+        agenda=a.get("agenda"),
+        labels=a.get("labels"),
+        audience=a.get("audience"),
+        context=a.get("context"),
+        checklist=a.get("checklist"),
+        share_with=a.get("shareWith"),
+        summary_profile=a.get("summaryProfile"),
+        guidance=a.get("guidance"),
+        participants=a.get("participants"),
+        playbook=a.get("playbook"),
+    ),
+    "end_meeting": lambda caller, a: meeting_actions.end_meeting(
+        _meeting(caller), a.get("meetingId"), reason=a.get("reason")
+    ),
+    "end_virtual_participant": lambda caller, a: virtual_participants.end_by_id(
+        _meeting(caller), a.get("virtualParticipantId"), reason=a.get("reason")
+    ),
+    "delete_meeting": lambda caller, a: meeting_actions.delete_meeting(
+        _meeting(caller), a.get("meetingId"), confirm=a.get("confirm")
+    ),
+    "ask_meeting_assistant": lambda caller, a: ask_assistant.execute(
+        _meeting(caller), a.get("meetingId"), a.get("question")
+    ),
+    "get_meeting_assistant_answer": lambda caller, a: ask_assistant.get_answer(
+        _meeting(caller), a.get("meetingId"), a.get("answerId")
+    ),
+    "get_meeting_record": lambda caller, a: meeting_record.execute(
+        _meeting(caller), a.get("meetingId"), include=a.get("include")
+    ),
+    "get_meeting_export": lambda caller, a: meeting_export.execute(
+        _meeting(caller), a.get("meetingId"), include=a.get("include")
+    ),
+    "share_meeting": lambda caller, a: meeting_actions.share_meeting(
+        _meeting(caller), a.get("meetingId"), a.get("users"), action=a.get("action")
+    ),
+    "regenerate_meeting_summary": lambda caller, a: meeting_actions.regenerate_summary(
+        _meeting(caller), a.get("meetingId"), summary_profile=a.get("summaryProfile")
+    ),
+    "list_summary_profiles": lambda caller, a: summary_profiles.list_profiles(),
+    "get_meeting_cost": lambda caller, a: meeting_actions.meeting_cost(
+        _meeting(caller), a.get("meetingId")
+    ),
+    "list_virtual_participants": lambda caller, a: virtual_participants.list_vps(
+        _meeting(caller), status=a.get("status"), limit=a.get("limit")
+    ),
+}
+
+
+def handle_mcp_jsonrpc(msg, user_id, username, is_admin, scope=READ_SCOPE):
     """Handle MCP JSON-RPC 2.0 protocol messages."""
     method = msg.get("method")
     msg_id = msg.get("id")
@@ -436,21 +1087,21 @@ def handle_mcp_jsonrpc(msg, user_id, username, is_admin):
             {
                 "protocolVersion": "2025-03-26",
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "lma-mcp-server", "version": "0.2.30"},
+                "serverInfo": {"name": "lma-mcp-server", "version": server_version()},
             },
         )
 
     if method == "notifications/initialized":
         # Client acknowledgment — no response needed for notifications
-        return {"statusCode": 200, "headers": {"Content-Type": "application/json"}, "body": ""}
+        return {"statusCode": 200, "headers": dict(RESPONSE_HEADERS), "body": ""}
 
     if method == "tools/list":
-        return jsonrpc_response(msg_id, {"tools": MCP_TOOLS})
+        return jsonrpc_response(msg_id, {"tools": tools_for_scope(scope)})
 
     if method == "tools/call":
         tool_name = params.get("name")
-        arguments = params.get("arguments", {})
-        return execute_tool_call(msg_id, tool_name, arguments, user_id, username, is_admin)
+        arguments = params.get("arguments") or {}
+        return execute_tool_call(msg_id, tool_name, arguments, user_id, username, is_admin, scope)
 
     if method == "ping":
         return jsonrpc_response(msg_id, {})
@@ -458,74 +1109,26 @@ def handle_mcp_jsonrpc(msg, user_id, username, is_admin):
     return jsonrpc_error(msg_id, -32601, f"Method not found: {method}")
 
 
-def execute_tool_call(msg_id, tool_name, arguments, user_id, username, is_admin):
+def execute_tool_call(  # pylint: disable=too-many-arguments
+    msg_id, tool_name, arguments, user_id, username, is_admin, scope=READ_SCOPE
+):
     """Execute a tool call and return MCP JSON-RPC response."""
+    if tool_name not in TOOL_HANDLERS:
+        return jsonrpc_error(msg_id, -32602, f"Unknown tool: {tool_name}")
+    if not scope_allows(scope, tool_name):
+        logger.warning(f"Refused {tool_name} for a key with the {scope} scope")
+        return jsonrpc_response(
+            msg_id,
+            {
+                "content": [{"type": "text", "text": scope_refusal(tool_name, scope)}],
+                "isError": True,
+            },
+        )
+    if not isinstance(arguments, dict):
+        return jsonrpc_error(msg_id, -32602, "arguments must be an object")
     try:
-        if tool_name == "search_lma_meetings":
-            result = search_meetings.execute(
-                query=arguments.get("query"),
-                start_date=arguments.get("startDate"),
-                end_date=arguments.get("endDate"),
-                max_results=arguments.get("maxResults", 10),
-                user_id=user_id,
-                is_admin=is_admin,
-            )
-        elif tool_name == "get_meeting_transcript":
-            result = get_transcript.execute(
-                meeting_id=arguments.get("meetingId"),
-                format=arguments.get("format", "text"),
-                user_id=user_id,
-                is_admin=is_admin,
-            )
-        elif tool_name == "get_meeting_summary":
-            result = get_summary.execute(
-                meeting_id=arguments.get("meetingId"),
-                include_action_items=arguments.get("includeActionItems", True),
-                include_topics=arguments.get("includeTopics", True),
-                user_id=user_id,
-                is_admin=is_admin,
-            )
-        elif tool_name == "list_meetings":
-            result = list_meetings.execute(
-                start_date=arguments.get("startDate"),
-                end_date=arguments.get("endDate"),
-                participant=arguments.get("participant"),
-                status=arguments.get("status", "ALL"),
-                limit=arguments.get("limit", 20),
-                user_id=user_id,
-                is_admin=is_admin,
-            )
-        elif tool_name == "schedule_meeting":
-            result = schedule_meeting.execute(
-                meeting_name=arguments.get("meetingName"),
-                meeting_platform=arguments.get("meetingPlatform"),
-                meeting_id=arguments.get("meetingId"),
-                scheduled_time=arguments.get("scheduledTime"),
-                meeting_password=arguments.get("meetingPassword"),
-                user_id=user_id,
-                is_admin=is_admin,
-                agenda=arguments.get("agenda"),
-            )
-        elif tool_name == "start_meeting_now":
-            result = start_meeting_now.execute(
-                meeting_name=arguments.get("meetingName"),
-                meeting_platform=arguments.get("meetingPlatform"),
-                meeting_id=arguments.get("meetingId"),
-                meeting_password=arguments.get("meetingPassword"),
-                user_id=user_id,
-                is_admin=is_admin,
-                use_stored_zoom_credentials=arguments.get("useStoredZoomCredentials", True),
-                agenda=arguments.get("agenda"),
-            )
-        elif tool_name == "get_virtual_participant_status":
-            result = get_virtual_participant_status.execute(
-                virtual_participant_id=arguments.get("virtualParticipantId"),
-                user_id=user_id,
-                is_admin=is_admin,
-            )
-        else:
-            return jsonrpc_error(msg_id, -32602, f"Unknown tool: {tool_name}")
-
+        caller = CallerInfo(user_id, is_admin, scope)
+        result = TOOL_HANDLERS[tool_name](caller, arguments)
         return jsonrpc_response(
             msg_id,
             {
@@ -547,7 +1150,7 @@ def jsonrpc_response(msg_id, result):
     """Format a JSON-RPC 2.0 success response."""
     return {
         "statusCode": 200,
-        "headers": {"Content-Type": "application/json"},
+        "headers": dict(RESPONSE_HEADERS),
         "body": json.dumps({"jsonrpc": "2.0", "id": msg_id, "result": result}),
     }
 
@@ -556,7 +1159,7 @@ def jsonrpc_error(msg_id, code, message):
     """Format a JSON-RPC 2.0 error response."""
     return {
         "statusCode": 200,
-        "headers": {"Content-Type": "application/json"},
+        "headers": dict(RESPONSE_HEADERS),
         "body": json.dumps(
             {"jsonrpc": "2.0", "id": msg_id, "error": {"code": code, "message": message}}
         ),
@@ -567,7 +1170,7 @@ def success_response(result: Any) -> Dict[str, Any]:
     """Format successful MCP response"""
     return {
         "statusCode": 200,
-        "headers": {"Content-Type": "application/json"},
+        "headers": dict(RESPONSE_HEADERS),
         "body": json.dumps(
             {"content": [{"type": "text", "text": json.dumps(result, indent=2, default=str)}]}
         ),
@@ -578,6 +1181,6 @@ def error_response(status_code: int, message: str) -> Dict[str, Any]:
     """Format error MCP response"""
     return {
         "statusCode": status_code,
-        "headers": {"Content-Type": "application/json"},
+        "headers": dict(RESPONSE_HEADERS),
         "body": json.dumps({"error": {"message": message, "code": status_code}}),
     }

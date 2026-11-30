@@ -85,6 +85,10 @@ class Component(str, Enum):
     """
 
     CALL_EVENT_PROCESSOR = "call-event-processor"
+    #: The meeting lifecycle events (docs/meeting-events.md). Published through
+    #: ``lma_events`` in the configuration layer, by the call event processor,
+    #: the summary regenerator and the Virtual Participant status publisher.
+    MEETING_EVENTS = "meeting-events"
     WEBSOCKET_TRANSCRIBER = "websocket-transcriber"
     VIRTUAL_PARTICIPANT = "virtual-participant"
 
@@ -130,6 +134,8 @@ TRANSCRIPT_SEGMENT_WRITE_FAILED = "TranscriptSegmentWriteFailed"
 STREAMING_SESSIONS_STARTED = "StreamingSessionsStarted"
 TIME_TO_FIRST_TRANSCRIPT_SEGMENT_MS = "TimeToFirstTranscriptSegmentMs"
 STREAMING_SESSIONS_WITHOUT_TRANSCRIPT = "StreamingSessionsWithoutTranscript"
+STREAMING_STARTS_NOT_CHECKED = "StreamingStartsNotChecked"
+SCREEN_VIDEO_STREAMS_WITHHELD = "ScreenVideoStreamsWithheld"
 
 # ── voice assistant capacity ────────────────────────────────────────────────
 #
@@ -139,6 +145,17 @@ STREAMING_SESSIONS_WITHOUT_TRANSCRIPT = "StreamingSessionsWithoutTranscript"
 # refusals are counted where they happen.
 
 NOVA_SONIC_STREAMS_THROTTLED = "NovaSonicStreamsThrottled"
+
+# ── meeting lifecycle events ────────────────────────────────────────────────
+#
+# Whether the events on the stack's meeting event bus are getting there. A
+# publish that fails is logged and dropped rather than failing the meeting, so
+# the failure count is the only notice of it. The names are spelled out again in
+# ``lma_events`` (configuration layer), which cannot import this module; a gate
+# asserts they agree.
+
+MEETING_EVENTS_PUBLISHED = "MeetingEventsPublished"
+MEETING_EVENTS_PUBLISH_FAILED = "MeetingEventsPublishFailed"
 
 
 CATALOGUE: tuple[MetricDefinition, ...] = (
@@ -241,6 +258,40 @@ CATALOGUE: tuple[MetricDefinition, ...] = (
         ),
     ),
     MetricDefinition(
+        name=STREAMING_STARTS_NOT_CHECKED,
+        unit="Count",
+        component=Component.WEBSOCKET_TRANSCRIBER,
+        # The client is sent the refusal and can try again, so this is graphed
+        # rather than alarmed.
+        records_swallowed_failure=False,
+        meaning=(
+            "A START was refused because the meeting record could not be read "
+            "through the AppSync API after its retries, so whether the caller "
+            "may capture that meeting could not be checked. The client is told "
+            "and may try again. A reconnect that resumes the session held for "
+            "the same caller on the task is not refused and is not counted. A "
+            "sustained value means new and continued meetings streamed through "
+            "the transcriber are being turned away at START."
+        ),
+    ),
+    MetricDefinition(
+        name=SCREEN_VIDEO_STREAMS_WITHHELD,
+        unit="Count",
+        component=Component.WEBSOCKET_TRANSCRIBER,
+        # Nothing is lost: the setting says no video is kept. Graphed so an
+        # administrator can see earlier desktop builds still in use.
+        records_swallowed_failure=False,
+        meaning=(
+            "A START_VIDEO was accepted and its video discarded, because Meeting "
+            "Recording > Record screen video from streaming clients is off and "
+            "the client did not declare that it handles a refusal: an earlier "
+            "Desktop Capture App build. No video, key frame or upload is kept. "
+            "Clients that declare it are refused instead and are not counted. A "
+            "sustained value means users still run a desktop build that should "
+            "be updated."
+        ),
+    ),
+    MetricDefinition(
         name=NOVA_SONIC_STREAMS_THROTTLED,
         unit="Count",
         component=Component.VIRTUAL_PARTICIPANT,
@@ -259,6 +310,30 @@ CATALOGUE: tuple[MetricDefinition, ...] = (
             "times counts four. A sustained non-zero value means voice "
             "assistants are degrading: translators staying on one session, "
             "assistants not answering a wake phrase."
+        ),
+    ),
+    MetricDefinition(
+        name=MEETING_EVENTS_PUBLISHED,
+        unit="Count",
+        component=Component.MEETING_EVENTS,
+        records_swallowed_failure=False,
+        meaning=(
+            "A meeting lifecycle event was accepted by the stack's meeting event "
+            "bus: Meeting Started, Meeting Ended, Summary Ready or Virtual "
+            "Participant Status Changed. Counts events put on the bus, whether or "
+            "not any rule matches them."
+        ),
+    ),
+    MetricDefinition(
+        name=MEETING_EVENTS_PUBLISH_FAILED,
+        unit="Count",
+        component=Component.MEETING_EVENTS,
+        records_swallowed_failure=True,
+        meaning=(
+            "A meeting lifecycle event could not be put on the meeting event bus "
+            "after its retries, or the bus rejected it. The meeting itself is "
+            "unaffected and the event is not sent again, so a consumer of the bus "
+            "misses it; polling list_meetings reconciles. Alarmed for that reason."
         ),
     ),
 )

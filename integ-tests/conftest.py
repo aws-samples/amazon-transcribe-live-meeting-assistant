@@ -22,6 +22,8 @@ import os
 
 import pytest
 
+import failure_kind
+
 from lma_sdk import LMAClient
 
 
@@ -60,13 +62,45 @@ def pytest_addoption(parser: pytest.Parser) -> None:
             "report green having checked nothing."
         ),
     )
+    parser.addoption(
+        "--shard",
+        action="store",
+        default=None,
+        metavar="K/N",
+        help=(
+            "Run only shard K of N: whole test files, balanced by the running "
+            "times in shard_weights.json (see shard.py). For the scheduled "
+            "pipeline, which runs the suite as N jobs."
+        ),
+    )
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Under ``--shard K/N``, deselect the tests of every other shard.
+
+    ``trylast`` so ``-m`` has already deselected what it will: every shard then
+    balances the same set of files and computes the same assignment.
+    """
+    value = config.getoption("--shard")
+    if not value:
+        return
+    import shard  # pylint: disable=import-outside-toplevel
+
+    try:
+        index, total = shard.parse_shard(value)
+    except ValueError as err:
+        raise pytest.UsageError(str(err)) from err
+    placed = shard.assign(sorted({item.path.name for item in items}), total, shard.load_weights())
+    keep = [item for item in items if placed[item.path.name] == index]
+    dropped = [item for item in items if placed[item.path.name] != index]
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+        items[:] = keep
 
 
 @pytest.hookimpl(hookwrapper=True)
-# `call` is unused but its name and position are fixed by pytest's hookspec.
-def pytest_runtest_makereport(  # pylint: disable=unused-argument
-    item: pytest.Item, call: pytest.CallInfo[None]
-):
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]):
     """Under ``--no-skips``, rewrite a skipped outcome into a failure.
 
     The opt-in tests skip themselves when their credentials or optional
@@ -79,15 +113,20 @@ def pytest_runtest_makereport(  # pylint: disable=unused-argument
     so both the call and setup phases are handled.
     """
     outcome = yield
-    if not item.config.getoption("--no-skips"):
-        return
     report = outcome.get_result()
-    if report.skipped and not _is_deselected_by_marker(item):
+    if item.config.getoption("--no-skips") and report.skipped and not _is_deselected_by_marker(item):
         reason = getattr(report, "longrepr", None)
         report.outcome = "failed"
         report.longrepr = (
             f"skipped under --no-skips, which this run forbids: {reason}"
         )
+        failure_kind.mark(item, "environment")
+    elif report.failed and call.excinfo is not None and call.excinfo.errisinstance(failure_kind.RunSetupGap):
+        failure_kind.mark(item, "environment")
+    # The kind is set on the item, which pytest copies into each report as it
+    # makes it and writes to JUnit from the teardown report: a failure in the
+    # teardown phase itself is tagged too late and stays LMA's. See
+    # failure_kind.py for the kinds; a test marks ``external`` itself.
 
 
 def _is_deselected_by_marker(item: pytest.Item) -> bool:
@@ -164,3 +203,50 @@ def outputs(client: LMAClient) -> dict[str, str]:
             f"your AWS creds (AWS_PROFILE) correct?"
         )
     return {k: o.value for k, o in raw.items()}
+
+
+@pytest.fixture(scope="session", autouse=True)
+def meeting_list_integrity(stack_name: str, region: str | None):
+    """Fail the run if a meeting it made left a row in the meetings list without its record.
+
+    The CallIds are those the run gave meeting_cleanup (every test deletes its
+    meetings through it, and some track them when they create them). At the end
+    of the session their list rows are read from the list index; any whose meeting
+    record is missing is removed and reported, as is any delete that did not
+    complete. A run that tracked nothing reads nothing, so the plumbing tests,
+    which have no stack, are unaffected. ``LMA_INTEG_LIST_CHECK=0`` turns it off.
+    """
+    import meeting_cleanup  # pylint: disable=import-outside-toplevel
+
+    yield
+    if not meeting_cleanup.enabled() or not (meeting_cleanup.tracked() or meeting_cleanup.failures()):
+        return
+    problems = meeting_cleanup.check_run(stack_name, region)
+    if problems:
+        pytest.fail(
+            "the run left the meetings list inconsistent for meetings it made:\n  "
+            + "\n  ".join(problems),
+            pytrace=False,
+        )
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:  # pylint: disable=unused-argument
+    """Write the access-check report when the session's tests recorded any check.
+
+    test_role_access.py and test_security_access.py record every call they make
+    in security_report.REPORT; the report goes to scratch/api-test-results/
+    (ignored by git), or to $LMA_SECURITY_REPORT_DIR. A run that recorded
+    nothing writes nothing, so other suites leave an earlier report in place.
+    """
+    import security_report  # pylint: disable=import-outside-toplevel
+
+    written = security_report.write(security_report.REPORT)
+    if written:
+        reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+        totals = security_report.REPORT.totals()
+        message = (
+            f"access checks: {totals['pass']} passed, {totals['fail']} failed, "
+            f"{totals['not-run']} not run; report: {written[1]}"
+        )
+        if reporter is not None:
+            reporter.write_line(message)

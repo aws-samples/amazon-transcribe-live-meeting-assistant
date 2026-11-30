@@ -10,6 +10,8 @@ import { ConsoleLogger } from 'aws-amplify/utils';
 import { Alert, Box, Button, Checkbox, Form, FormField, Modal, SpaceBetween } from '@cloudscape-design/components';
 
 import useMeetingConsentDefaults from '../../hooks/use-meeting-consent-defaults';
+import useVpVideoRecordingSetting from '../../hooks/use-vp-video-recording-setting';
+import useSummaryProfiles from '../../hooks/use-summary-profiles';
 import VirtualParticipantFormFields from './VirtualParticipantFormFields';
 import ZoomCredentialsManager from './ZoomCredentialsManager';
 import { meetingConsentChoiceAvailable } from './meeting-consent-options';
@@ -34,6 +36,26 @@ export const updateScheduledVirtualParticipantMutation = /* GraphQL */ `
       enableVideoRecording
       agenda
       agendaSource
+      labels {
+        Key
+        Value
+      }
+      audience
+      meetingContext
+      summaryProfile
+      guidanceEnabled
+      playbook
+      checklist {
+        ItemId
+        Text
+        Kind
+        Priority
+        Source
+      }
+      participants {
+        name
+        email
+      }
       consentMode
       consentRule
       scheduledTimeZone
@@ -68,6 +90,10 @@ const EditScheduledVirtualParticipant = ({ vp, visible, onDismiss, onSaved, zoom
   }, [visible]);
 
   const consentDefaults = useMeetingConsentDefaults(visible);
+  // Meeting Recording › Record Virtual Participant meeting video, read when the form opens.
+  const videoRecordingAllowed = useVpVideoRecordingSetting(visible);
+  // The summary profiles the form offers, read when it opens.
+  const summaryProfiles = useSummaryProfiles(visible);
   // A consent choice the platform cannot support, or the deployment would not
   // use, goes back to the default.
   useEffect(() => {
@@ -171,8 +197,14 @@ const EditScheduledVirtualParticipant = ({ vp, visible, onDismiss, onSaved, zoom
             consentChoice={state.consentChoice}
             onConsentChoiceChange={(value) => setState((prev) => ({ ...prev, consentChoice: value }))}
             consentDefaults={consentDefaults}
+            summaryProfiles={summaryProfiles}
             enableVideoRecording={state.enableVideoRecording}
+            videoRecordingAllowed={videoRecordingAllowed}
             onEnableVideoRecordingChange={(checked) => setState((prev) => ({ ...prev, enableVideoRecording: checked }))}
+            guidanceChoice={state.guidanceChoice}
+            onGuidanceChoiceChange={(value) => setState((prev) => ({ ...prev, guidanceChoice: value }))}
+            playbookChoice={state.playbookChoice}
+            onPlaybookChoiceChange={(value) => setState((prev) => ({ ...prev, playbookChoice: value }))}
           />
         </SpaceBetween>
       </Form>

@@ -5,6 +5,7 @@
  */
 import React, { useState, useRef, useEffect } from 'react';
 import PropTypes from 'prop-types';
+import { ConsoleLogger } from 'aws-amplify/utils';
 
 import {
   Form,
@@ -23,10 +24,11 @@ import {
   Checkbox,
   ProgressBar,
   Alert,
+  Toggle,
 } from '@cloudscape-design/components';
 import '@cloudscape-design/global-styles/index.css';
 import { generateClient } from 'aws-amplify/api';
-import { fetchUserAttributes } from 'aws-amplify/auth';
+import { fetchAuthSession, fetchUserAttributes } from 'aws-amplify/auth';
 
 import { DEFAULT_OTHER_SPEAKER_NAME, DEFAULT_LOCAL_SPEAKER_NAME, SYSTEM } from '../common/constants';
 import useAppContext from '../../contexts/app';
@@ -34,11 +36,22 @@ import useSettingsContext from '../../contexts/settings';
 import { getTimestampStr } from '../common/utilities';
 import createUploadMeeting from '../../graphql/queries/createUploadMeeting';
 import { uploadErrorMessage, uploadLanguageLabel } from './upload-language';
-import useTranscriberSocket from '../../hooks/use-transcriber-socket';
-import { toStreamingFrame } from '../common/streaming-frame';
+import useTranscriberSocket, { transcriberUrl } from '../../hooks/use-transcriber-socket';
+import { STREAM_AUDIO_CLIENT_TYPE, toStreamingFrame } from '../common/streaming-frame';
+import {
+  noticeWithVideo,
+  VIDEO_CONSTRAINTS,
+  WHOLE_SCREEN_WARNING,
+  describeSurface,
+  pickVideoMimeType,
+  startScreenVideo,
+  videoStopMessage,
+} from './screen-video';
 import ConsentStep from './ConsentStep';
+import './StreamAudio.css';
 import {
   captureEvidenceScreenshot,
+  CONSENT_MODE_OPT_IN,
   captureStopped,
   consentPayload,
   consentRequired,
@@ -50,8 +63,12 @@ import {
   startBlockedReason,
 } from './consent';
 import { CONNECTION_LOST_MESSAGE } from './transcriber-stream';
+import { INVALID_MEETING_ID, MEETING_REFUSALS, meetingIdFrom, reopenMeeting } from './continue-meeting';
+import { formatClock } from '../meeting-player/playback-sync';
 
 let SOURCE_SAMPLING_RATE;
+
+const logger = new ConsoleLogger('StreamAudio');
 const DEFAULT_BLANK_FIELD_MSG = 'This will be set back to the default value if left blank.';
 
 // Mode values for the top-of-page Tiles selector (only shown when the
@@ -163,7 +180,7 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
         }
       } catch (err) {
         // Non-fatal; we'll fall back to loginId / 'Me'.
-        console.log(`DEBUG - StreamAudio: fetchUserAttributes failed: ${err}`);
+        logger.debug(`DEBUG - StreamAudio: fetchUserAttributes failed: ${err}`);
       }
     };
     if (authState === 'authenticated') {
@@ -212,6 +229,33 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
   // Set when the transcriber refused the START itself: no meeting was created.
   const refusedRef = useRef(false);
 
+  // "Continue an existing meeting…" (continue-meeting.js): the meeting ID or
+  // link typed, and the session reopenMeeting allowed for the stream being
+  // started, which its START names. Cleared when that stream stops: each
+  // continuation reopens the meeting again.
+  const [continuing, setContinuing] = useState(false);
+  const [continueInput, setContinueInput] = useState('');
+  const [continueSession, setContinueSession] = useState(null);
+  const [reopening, setReopening] = useState(false);
+  const continueSessionRef = useRef(null);
+
+  // Screen video (screen-video.js): offered only when the transcriber's
+  // settings answer allows it for this page; it goes back to off once a
+  // meeting has streamed (stopRecording). `videoState.status` is off, waiting (for an opt-in meeting's
+  // consent), on, stopped (by the user) or failed (stopped on its own).
+  const [videoEnabled, setVideoEnabled] = useState(false);
+  // Whether the consent notice has been copied for this meeting (see videoSwitchLocked).
+  const [noticeCopied, setNoticeCopied] = useState(false);
+  const [videoState, setVideoState] = useState({ status: 'off', surface: null, message: '', slowGap: null });
+  const screenVideoRef = useRef(null);
+  // The meeting whose video waits for its consent to be granted.
+  const pendingVideoRef = useRef(null);
+  const audioStartedAtRef = useRef(0);
+  // When this meeting's consent was granted (performance.now()), or 0.
+  const grantedAtRef = useRef(0);
+  const previewRef = useRef(null);
+  const videoMimeType = pickVideoMimeType();
+
   // How many people share this microphone/tab. Nobody but the user can know it, so
   // it is asked for rather than guessed — the same question Upload Audio asks.
   // Blank means "discover as many speakers as appear".
@@ -251,7 +295,9 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
     onOpen: (event) => {
       // Read the consent settings on every connection, so a reconnect after
       // the transcriber refused or ended a meeting shows the settings in force.
-      event.target.send(JSON.stringify({ callEvent: 'CONSENT_SETTINGS' }));
+      // The clientType names this client to the consent answer; its videoAllowed
+      // is the same for every client.
+      event.target.send(JSON.stringify({ callEvent: 'CONSENT_SETTINGS', clientType: STREAM_AUDIO_CLIENT_TYPE }));
     },
     onMessage: (event) => {
       const frame = parseServerFrame(event.data);
@@ -266,6 +312,14 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
         return;
       }
       setConsentFrame(frame);
+      if (frame.status === 'granted' && frame.captureAllowed !== false && !grantedAtRef.current) {
+        grantedAtRef.current = performance.now();
+      }
+      // A START refused for the meeting it names: said with the form, also
+      // when there is no consent step to show it.
+      if (captureStopped(frame) && MEETING_REFUSALS.has(frame.code) && frame.message) {
+        setStartError(frame.message);
+      }
       if (captureStopped(frame) && recordingRef.current) {
         // The transcriber has ended the meeting: nothing more is sent for it, and a
         // reconnect does not send its START again.
@@ -328,6 +382,96 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
   const channelMerger = useRef();
   const agreeToRecord = useRef();
 
+  // --- Screen video ---------------------------------------------------------
+  const videoAllowed = consentSettings?.videoAllowed === true;
+  const videoOn = videoAllowed && videoEnabled;
+
+  // The video's own connection, authenticated like the audio one.
+  const openVideoSocket = async () => {
+    let tokens;
+    try {
+      tokens = (await fetchAuthSession()).tokens;
+    } catch (error) {
+      logger.debug(`DEBUG - StreamAudio: no fresh session for the video connection: ${error}`);
+    }
+    tokens = tokens || currentSession?.tokens;
+    return new window.WebSocket(
+      transcriberUrl(settings.WSEndpoint, tokens?.accessToken?.toString() ?? '', tokens?.idToken?.toString() ?? ''),
+    );
+  };
+
+  // Starts the meeting's screen video. `sinceMs` is where the transcript's
+  // clock started (performance.now()): when the audio started, or when an
+  // opt-in meeting's consent was granted, before which its audio is discarded.
+  const beginScreenVideo = (callId, sinceMs) => {
+    pendingVideoRef.current = null;
+    if (!displayStream.current || screenVideoRef.current) return;
+    try {
+      // Events from an earlier meeting's video, still closing, are ignored.
+      let video = null;
+      video = startScreenVideo({
+        stream: displayStream.current,
+        callId,
+        offsetMs: performance.now() - sinceMs,
+        openSocket: openVideoSocket,
+        log: (message) => logger.debug(`DEBUG - StreamAudio video: ${message}`),
+        onEvent: (event) => {
+          if (screenVideoRef.current !== video) return;
+          if (event.type === 'slow-keyframes') {
+            setVideoState((prev) => ({ ...prev, slowGap: event.gapSeconds }));
+            return;
+          }
+          if (event.type === 'stopped') {
+            screenVideoRef.current = null;
+            setVideoState((prev) =>
+              prev.status === 'off'
+                ? prev
+                : {
+                    ...prev,
+                    status: event.reason === 'stopped' ? 'stopped' : 'failed',
+                    message: event.reason === 'stopped' ? '' : videoStopMessage(event.reason),
+                  },
+            );
+          }
+        },
+      });
+      screenVideoRef.current = video;
+      setVideoState((prev) => ({ ...prev, status: 'on' }));
+    } catch (error) {
+      setVideoState((prev) => ({ ...prev, status: 'failed', message: error?.message || String(error) }));
+    }
+  };
+
+  const stopScreenVideo = () => {
+    pendingVideoRef.current = null;
+    screenVideoRef.current?.stop();
+  };
+
+  const handleStopVideo = () => {
+    if (!screenVideoRef.current) {
+      // Still waiting for consent: nothing was recorded.
+      pendingVideoRef.current = null;
+      setVideoState((prev) => ({ ...prev, status: 'stopped' }));
+      return;
+    }
+    stopScreenVideo();
+  };
+
+  // An opt-in meeting's video starts when its consent is granted.
+  useEffect(() => {
+    const pending = pendingVideoRef.current;
+    if (pending && consentFrame?.status === 'granted' && consentFrame.captureAllowed !== false) {
+      beginScreenVideo(pending.callId, grantedAtRef.current || performance.now());
+    }
+  }, [consentFrame]);
+
+  // The preview shows what the video records.
+  useEffect(() => {
+    if (previewRef.current) {
+      previewRef.current.srcObject = videoState.status === 'off' ? null : displayStream.current || null;
+    }
+  }, [videoState.status]);
+
   const convertToMono = (audioSource) => {
     const splitter = audioContext.current.createChannelSplitter(2);
     const merger = audioContext.current.createChannelMerger(1);
@@ -342,10 +486,21 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
   const resetConsentStep = () => {
     setConsentStep({ confirmed: false, method: '', statement: '' });
     setConsentEvidence({ dataUrl: '', capturing: false, error: '' });
+    setNoticeCopied(false);
   };
 
   const stopRecording = async () => {
-    console.log(`DEBUG - [${new Date().toISOString()}]: Stopping recording...`);
+    logger.debug(`DEBUG - [${new Date().toISOString()}]: Stopping recording...`);
+    // The video ends with the meeting (the transcriber takes END_VIDEO and the
+    // audio's END in either order). Its switch goes back to off for the next
+    // meeting only once this one has streamed: a start that failed, or a share
+    // picker the user cancelled, keeps the user's choice for the next Start.
+    const streamed = audioStartedAtRef.current > 0;
+    audioStartedAtRef.current = 0;
+    stopScreenVideo();
+    screenVideoRef.current = null;
+    if (streamed) setVideoEnabled(false);
+    setVideoState({ status: 'off', surface: null, message: '', slowGap: null });
     if (audioProcessor.current) {
       audioProcessor.current.port.postMessage({
         message: 'UPDATE_RECORDING_STATE',
@@ -356,7 +511,7 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
       setMicMuted(false);
       setRecordedMeetingId(callMetaData.callId);
     } else {
-      console.log(`
+      logger.debug(`
         DEBUG - [${new Date().toISOString()}]: Error trying to stop recording. AudioWorklet Processor node is not active.
       `);
     }
@@ -375,7 +530,7 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
     } else if (streamingStarted && !recording) {
       callMetaData.callEvent = 'END';
       // eslint-disable-next-line prettier/prettier
-      console.log(`
+      logger.debug(`
         DEBUG - [${new Date().toISOString()}]: Send Call END msg: ${JSON.stringify(callMetaData)}
       `);
       // Nothing is sent if the transcriber already ended the meeting.
@@ -387,6 +542,8 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
         callId: crypto.randomUUID(),
       });
     }
+    continueSessionRef.current = null;
+    setContinueSession(null);
     setRecording(false);
   };
 
@@ -398,9 +555,15 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
     const meetingPrefix = meetingTopic.replace(/[\/?#%\+&]/g, '|') || 'Stream Audio';
 
     setMeetingTopic(meetingPrefix);
+    // A continued meeting is streamed under its own ID, naming the session
+    // reopenMeeting allowed; any other stream under a new one, naming none.
+    const withoutSession = { ...callMetaData };
+    delete withoutSession.sessionNumber;
+    const session = continueSessionRef.current;
     const callMetaDataCopy = {
-      ...callMetaData,
-      callId: `${meetingPrefix} - ${getTimestampStr()}`,
+      ...withoutSession,
+      callId: session ? session.callId : `${meetingPrefix} - ${getTimestampStr()}`,
+      ...(session ? { sessionNumber: session.sessionNumber } : {}),
       agentId: callMetaData.agentId || DEFAULT_LOCAL_SPEAKER_NAME,
       fromNumber: callMetaData.fromNumber || DEFAULT_OTHER_SPEAKER_NAME,
       // Omitted when blank rather than sent as 0, so leaving the field alone means
@@ -411,21 +574,40 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
     return callMetaDataCopy;
   };
 
-  // The notice the consent step shows, as START records it.
+  // The meeting the consent notice and START name: the continued meeting while
+  // continuing (its Meeting Topic field is disabled then), else the topic.
+  const consentMeetingName = (continuing && meetingIdFrom(continueInput)) || meetingTopic;
+
+  // The notice the consent step shows, as START records it: with screen video
+  // on, it ends with the deployment's video sentence (Meeting Consent ›
+  // videoNoticeText), which the consent record then keeps with the notice.
   const noticeText = consentRequired(consentSettings)
-    ? renderNotice(consentSettings.noticeTemplate, {
-        lmaUser: callMetaData.agentId,
-        meeting: meetingTopic,
-        consentPhrase: consentSettings.consentPhrase,
-        objectionPhrase: consentSettings.objectionPhrase,
-      })
+    ? noticeWithVideo(
+        renderNotice(consentSettings.noticeTemplate, {
+          lmaUser: callMetaData.agentId,
+          meeting: consentMeetingName,
+          consentPhrase: consentSettings.consentPhrase,
+          objectionPhrase: consentSettings.objectionPhrase,
+        }),
+        consentSettings,
+        videoOn,
+      )
     : '';
+  // Once the notice has been copied, or the user has confirmed it was given,
+  // the video switch stays as it is: the notice shared in the meeting says
+  // whether the screen is recorded, and START records that same notice.
+  const videoSwitchLocked = consentRequired(consentSettings) && (noticeCopied || consentStep.confirmed);
+  let videoSwitchHint;
+  if (!videoMimeType) {
+    videoSwitchHint = 'This browser cannot record screen video in the format LMA needs.';
+  } else if (videoSwitchLocked) {
+    videoSwitchHint = 'Fixed once the notice is copied or confirmed: the notice says whether the screen is recorded.';
+  }
 
   const startRecording = async () => {
-    console.log(`
+    logger.debug(`
       DEBUG - [${new Date().toISOString()}]: Start Recording and Streaming Audio to Websocket server.
     `);
-    const recordingCallMetaData = getFinalCallMetadata();
     try {
       // 16 kHz is the ASR models' native rate, so capturing there means no
       // resampling anywhere in the chain. Other rates still work (the
@@ -433,10 +615,16 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
       audioContext.current =
         asrEngineDefault === 'microvm' ? new window.AudioContext({ sampleRate: 16000 }) : new window.AudioContext();
       displayStream.current = await window.navigator.mediaDevices.getDisplayMedia({
-        video: true,
+        // Recorded as video: 5 frames a second, the long edge at most 1920.
+        video: videoOn ? VIDEO_CONSTRAINTS : true,
         audio: true,
         selfBrowserSurface: 'exclude',
       });
+      if (videoOn) {
+        const [videoTrack] = displayStream.current.getVideoTracks();
+        const surface = videoTrack?.getSettings?.().displaySurface;
+        setVideoState({ status: 'waiting', surface: surface || null, message: '', slowGap: null });
+      }
 
       micStream.current = await window.navigator.mediaDevices.getUserMedia({
         video: false,
@@ -444,6 +632,27 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
       });
       SOURCE_SAMPLING_RATE = audioContext.current.sampleRate;
 
+      // Continuing a meeting: reopened only now that the tab and microphone
+      // are shared, just before START, so a start abandoned at the browser's
+      // prompts leaves no session allowed that never starts (reopenMeeting
+      // holds the meeting for an allowed session for 15 minutes).
+      if (continuing) {
+        setReopening(true);
+        const { session, error } = await reopenMeeting(appsyncClient, continueInput);
+        setReopening(false);
+        if (error) {
+          [displayStream.current, micStream.current].forEach((stream) =>
+            stream?.getTracks().forEach((track) => track.stop()),
+          );
+          audioContext.current?.close?.();
+          setStartError(error);
+          setRecording(false);
+          return;
+        }
+        continueSessionRef.current = session;
+        setContinueSession(session);
+      }
+      const recordingCallMetaData = getFinalCallMetadata();
       recordingCallMetaData.samplingRate = SOURCE_SAMPLING_RATE;
       recordingCallMetaData.callEvent = 'START';
 
@@ -456,13 +665,14 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
         ...toStreamingFrame(recordingCallMetaData),
         consent: consentPayload(consentRequired(consentSettings) ? consentSettings : { mode: 'off' }, consentStep, {
           lmaUser: recordingCallMetaData.agentId,
-          meetingName: meetingTopic,
+          meetingName: consentMeetingName,
           noticeText,
         }),
       };
       // eslint-disable-next-line prettier/prettier
-      console.log(`DEBUG - [${new Date().toISOString()}]: Send Call START msg: ${JSON.stringify(startFrame)}`);
+      logger.debug(`DEBUG - [${new Date().toISOString()}]: Send Call START msg: ${JSON.stringify(startFrame)}`);
       setConsentFrame(null);
+      grantedAtRef.current = 0;
       setEvidenceFrame(null);
       skipEndRef.current = false;
       setConnectionLost(false);
@@ -474,7 +684,7 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
             callEvent: 'CONSENT_EVIDENCE',
             image: consentEvidence.dataUrl,
             capturedAt: consentEvidence.capturedAt,
-            note: 'Captured on the Stream Audio page before streaming started',
+            note: 'Captured on the Stream Audio/Video page before streaming started',
           }),
         );
       }
@@ -489,13 +699,13 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
       monoMicSource.connect(channelMerger.current, 0, 0);
       monoDisplaySource.connect(channelMerger.current, 0, 1);
 
-      console.log(`
+      logger.debug(`
         DEBUG - [${new Date().toISOString()}]: Registering and adding AudioWorklet processor to capture audio
       `);
       try {
         await audioContext.current.audioWorklet.addModule('./worklets/recording-processor.js');
       } catch (error) {
-        console.log(`
+        logger.debug(`
           DEBUG - [${new Date().toISOString()}]: Error registering AudioWorklet processor: ${error}
         `);
       }
@@ -503,7 +713,7 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
       audioProcessor.current = new AudioWorkletNode(audioContext.current, 'recording-processor');
 
       audioProcessor.current.port.onmessageerror = (error) => {
-        console.log(`
+        logger.debug(`
           DEBUG - [${new Date().toISOString()}]: Error receiving message from worklet ${error}
         `);
       };
@@ -513,6 +723,19 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
         transcriber.sendAudio(event.data);
       };
       channelMerger.current.connect(audioProcessor.current);
+      audioStartedAtRef.current = performance.now();
+      if (videoOn) {
+        // Video starts once the meeting's consent allows capture: at once,
+        // except in opt-in, where it waits for the consent to be granted.
+        // Its offset is measured from the grant in opt-in, and from the audio
+        // start otherwise.
+        const optIn = consentSettings?.mode === CONSENT_MODE_OPT_IN;
+        if (optIn && !grantedAtRef.current) {
+          pendingVideoRef.current = { callId: recordingCallMetaData.callId };
+        } else {
+          beginScreenVideo(recordingCallMetaData.callId, optIn ? grantedAtRef.current : audioStartedAtRef.current);
+        }
+      }
     } catch (error) {
       alert(`An error occurred while recording: ${error}`);
       await stopRecording();
@@ -534,18 +757,22 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
 
   const handleRecording = () => {
     if (!recording) {
-      const blocked = startBlockedReason(consentSettings, consentStep);
+      const blocked =
+        startBlockedReason(consentSettings, consentStep) ||
+        (continuing && !meetingIdFrom(continueInput) ? INVALID_MEETING_ID : '');
       setStartError(blocked);
       if (blocked) return recording;
       // eslint-disable-next-line no-restricted-globals
       agreeToRecord.current = confirm(settings.recordingDisclaimer);
 
       if (agreeToRecord.current) {
-        if (settings.WSEndpoint) {
-          setRecording(!recording);
-        } else {
+        if (!settings.WSEndpoint) {
           alert('Enable Websocket Audio input to use this feature');
+          return recording;
         }
+        continueSessionRef.current = null;
+        setContinueSession(null);
+        setRecording(!recording);
       }
     } else {
       setRecording(!recording);
@@ -568,7 +795,7 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
             callEvent: 'CONSENT_EVIDENCE',
             image: dataUrl,
             capturedAt,
-            note: 'Captured from the streamed tab on the Stream Audio page',
+            note: 'Captured from the streamed tab on the Stream Audio/Video page',
           }),
         );
       }
@@ -773,7 +1000,8 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
                   mode === MODE_STREAM ? (recording ? 'secondary' : 'primary') : 'primary'
                 }
                 onClick={handleSubmit}
-                disabled={mode === MODE_UPLOAD ? uploadDisabled : false}
+                disabled={mode === MODE_UPLOAD ? uploadDisabled : reopening}
+                loading={mode === MODE_STREAM && reopening}
               >
                 {submitLabel}
               </Button>
@@ -849,7 +1077,11 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
                   description="Prefix for unique meeting identifier"
                   errorText={meetingTopic.length < 1 && DEFAULT_BLANK_FIELD_MSG}
                 >
-                  <Input value={meetingTopic} onChange={handleCallIdChange} disabled={recording || uploadInProgress} />
+                  <Input
+                    value={meetingTopic}
+                    onChange={handleCallIdChange}
+                    disabled={recording || uploadInProgress || (mode === MODE_STREAM && continuing)}
+                  />
                 </FormField>
                 <FormField
                   label={mode === MODE_UPLOAD ? 'Participants' : 'Participants (stream)'}
@@ -892,6 +1124,132 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
                   </Grid>
                 </FormField>
               </ColumnLayout>
+
+              {mode === MODE_STREAM && (
+                <Box margin={{ top: 'l' }}>
+                  <SpaceBetween size="xs">
+                    <Checkbox
+                      checked={continuing}
+                      onChange={({ detail }) => {
+                        setContinuing(detail.checked);
+                        setStartError('');
+                      }}
+                      disabled={recording || reopening}
+                      description={
+                        'Add to a meeting that already exists, even one shown as Done, on the same transcript. ' +
+                        "For the meeting's owner and Admins."
+                      }
+                    >
+                      Continue an existing meeting…
+                    </Checkbox>
+                    {continuing && (
+                      <FormField
+                        label="Meeting ID or link"
+                        description="The meeting ID, or the link to the meeting's page in LMA."
+                        stretch
+                      >
+                        <Input
+                          value={continueInput}
+                          onChange={({ detail }) => {
+                            setContinueInput(detail.value);
+                            setStartError('');
+                          }}
+                          disabled={recording || reopening}
+                          placeholder="Meeting ID or https://…/#/calls/…"
+                          ariaLabel="Meeting ID or link"
+                        />
+                      </FormField>
+                    )}
+                    {continueSession && recording && (
+                      <Box color="text-body-secondary" data-testid="continue-session">
+                        {`Continuing meeting ${continueSession.callId} as session ${
+                          continueSession.sessionNumber
+                        }, from ${formatClock(continueSession.offsetSeconds)} on its transcript.`}
+                      </Box>
+                    )}
+                  </SpaceBetween>
+                </Box>
+              )}
+
+              {mode === MODE_STREAM && videoAllowed && (
+                <Box margin={{ top: 'l' }}>
+                  <FormField
+                    label="Screen video"
+                    description={
+                      'Also record the tab, window or screen you share as video, with the meeting. Its slides ' +
+                      'appear on the meeting page. Off at the start of every meeting.'
+                    }
+                    constraintText={videoSwitchHint}
+                    stretch
+                  >
+                    <Toggle
+                      checked={videoEnabled}
+                      onChange={({ detail }) => setVideoEnabled(detail.checked)}
+                      disabled={recording || !videoMimeType || videoSwitchLocked}
+                    >
+                      Also record screen video
+                    </Toggle>
+                  </FormField>
+                </Box>
+              )}
+
+              {mode === MODE_STREAM && recording && videoState.status !== 'off' && (
+                <Box margin={{ top: 'l' }} data-testid="screen-video-status">
+                  <SpaceBetween size="s">
+                    {videoState.status === 'on' && (
+                      <Alert
+                        type="info"
+                        header="Screen video is ON"
+                        action={<Button onClick={handleStopVideo}>Stop video</Button>}
+                      >
+                        {`Recording ${describeSurface(videoState.surface).label.toLowerCase()} as video. ` +
+                          'Stop video keeps the audio streaming.'}
+                      </Alert>
+                    )}
+                    {videoState.status === 'waiting' && (
+                      <Alert
+                        type="info"
+                        header="Screen video"
+                        action={<Button onClick={handleStopVideo}>Stop video</Button>}
+                      >
+                        {`${describeSurface(videoState.surface).label} is shared. Its video starts once the ` +
+                          "meeting's consent allows capture."}
+                      </Alert>
+                    )}
+                    {videoState.status === 'stopped' && (
+                      <Box color="text-body-secondary">Screen video stopped. Audio is still being streamed.</Box>
+                    )}
+                    {videoState.status === 'failed' && (
+                      <Alert type="warning" header="Screen video stopped">
+                        {videoState.message}
+                      </Alert>
+                    )}
+                    {describeSurface(videoState.surface).wholeScreen &&
+                      ['on', 'waiting'].includes(videoState.status) && (
+                        <Alert type="warning" header="Your whole screen is shared">
+                          {WHOLE_SCREEN_WARNING}
+                        </Alert>
+                      )}
+                    {videoState.slowGap !== null && (
+                      <Alert type="warning" header="Some slides may be missed">
+                        {`This browser's video encoder puts key frames up to ${videoState.slowGap} seconds apart, ` +
+                          'and LMA takes slides from key frames at least every 2 seconds. The video is still recorded.'}
+                      </Alert>
+                    )}
+                    {['on', 'waiting'].includes(videoState.status) && (
+                      <video
+                        ref={previewRef}
+                        data-testid="screen-video-preview"
+                        aria-label="Preview of the screen video"
+                        muted
+                        autoPlay
+                        playsInline
+                        className="stream-audio-preview"
+                      />
+                    )}
+                  </SpaceBetween>
+                </Box>
+              )}
 
               {mode === MODE_STREAM && (
                 <Box margin={{ top: 'l' }}>
@@ -988,6 +1346,7 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
               <ConsentStep
                 settings={consentSettings}
                 noticeText={noticeText}
+                onNoticeCopied={() => setNoticeCopied(true)}
                 step={consentStep}
                 onStepChange={(next) => {
                   setConsentStep(next);

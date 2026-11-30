@@ -28,7 +28,8 @@ The event shape:
       "query":      "why did virtual participant <id> fail to join?",
       "vpId":       "<optional virtual participant id>",
       "callId":     "<optional meeting id, also the AppSync stream channel>",
-      "messageId":  "<optional; streams tokens when present>"
+      "messageId":  "<optional; streams tokens when present>",
+      "requester":  "<optional; the signed-in user the stream is delivered to>"
     }
 
 GUARDRAILS
@@ -315,7 +316,7 @@ _STOP_INSTRUCTION = (
 #: Two things it deliberately does not name, because neither is guaranteed to
 #: be there and sending a reader to something absent is worse than sending them
 #: nowhere: the thinking-step trace, which exists only when the caller supplies
-#: both a callId and a messageId; and what a successful tool returned, which is
+#: a callId, a messageId and a requester; and what a successful tool returned, which is
 #: never logged.
 _TRUNCATED_ANSWER = """## Root Cause
 **Confidence:** LOW
@@ -384,6 +385,7 @@ mutation AddChatToken($input: AddChatTokenInput!) {
         Token
         IsComplete
         Sequence
+        Requester
         ThinkingStep {
             Type
             Content
@@ -420,7 +422,11 @@ def _appsync_publisher() -> tuple[Any, Any]:
 
 
 def send_thinking_step(
-    call_id: str, message_id: str, step: Dict[str, Any], sequence: int
+    call_id: str,
+    message_id: str,
+    step: Dict[str, Any],
+    sequence: int,
+    requester: str = "",
 ) -> None:
     """Publish one tool-call trace to the UI, reusing addChatToken.
 
@@ -428,9 +434,10 @@ def send_thinking_step(
     itself is still a diagnosis, so every failure here is logged and swallowed.
     This is the same channel and the same piggyback-on-an-empty-token shape the
     meeting assistant uses, so the existing thinking-step panel renders these
-    without any UI change.
+    without any UI change. onAddChatToken delivers a step only to the
+    signed-in user named as its Requester, so without one nothing is published.
     """
-    if not (APPSYNC_GRAPHQL_URL and call_id and message_id):
+    if not (APPSYNC_GRAPHQL_URL and call_id and message_id and requester):
         return
     try:
         client, mutation = _appsync_publisher()
@@ -443,6 +450,7 @@ def send_thinking_step(
                     "Token": "",
                     "IsComplete": False,
                     "Sequence": sequence,
+                    "Requester": requester,
                     "ThinkingStep": {
                         "Type": step.get("type", "tool_use"),
                         "Content": step.get("content"),
@@ -482,10 +490,13 @@ class ThinkingStepHookProvider:
         call_id: str = "",
         message_id: str = "",
         vp_id: str = "",
+        requester: str = "",
     ):
         self._budget = budget
         self._call_id = call_id
         self._message_id = message_id
+        # The signed-in user the steps are delivered to; see send_thinking_step.
+        self._requester = requester
         # The virtual participant this diagnosis was asked about, from the
         # invocation. Used to tell "the agent passed the id it was given"
         # from "the agent passed an id of its own", which decides whether the
@@ -605,6 +616,7 @@ class ThinkingStepHookProvider:
                     "tool_input_summary": self.summarise_input(tool_input),
                 },
                 self._sequence,
+                requester=self._requester,
             )
             self._sequence += 1
         except Exception as exc:  # noqa: BLE001
@@ -739,6 +751,7 @@ class ThinkingStepHookProvider:
                     "success": self._result_succeeded(result),
                 },
                 self._sequence,
+                requester=self._requester,
             )
             self._sequence += 1
         except Exception as exc:  # noqa: BLE001
@@ -1181,6 +1194,7 @@ def run_diagnosis(event: Dict[str, Any], context: Any = None) -> Dict[str, Any]:
         call_id=str(event.get("callId") or ""),
         message_id=str(event.get("messageId") or ""),
         vp_id=str(event.get("vpId") or ""),
+        requester=str(event.get("requester") or ""),
     )
     agent = Agent(
         model=BedrockModel(**model_kwargs),

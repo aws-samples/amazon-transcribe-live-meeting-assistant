@@ -41,6 +41,7 @@ from typing import Any, Dict, Iterator, List, Tuple
 
 import pytest
 import yaml
+from ai_stack_templates import flattened
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAIN_TEMPLATE = REPO_ROOT / "lma-main.yaml"
@@ -78,7 +79,8 @@ def _load(path: Path) -> Dict[str, Any]:
 
 
 MAIN = _load(MAIN_TEMPLATE)
-AI = _load(AI_TEMPLATE)
+# The AI stack with its nested templates' resources inlined; see ai_stack_templates.
+AI = flattened()
 MEETING_ASSIST = _load(MEETING_ASSIST_TEMPLATE)
 ENTRIES = parameters.parameter_defaults()
 
@@ -430,6 +432,46 @@ def test_the_transcriber_task_carries_the_fallback_variable(section, setting, en
         assert entry.parameter not in passed
 
 
+#: The transcriber's own copy of the default of each setting it applies that no
+#: stack parameter backs: (section, setting) -> exported name in session-settings.ts.
+TRANSCRIBER_SHIPPED_FALLBACKS = {
+    ("recording", "recordScreenVideo"): "RECORD_SCREEN_VIDEO_DEFAULT",
+}
+
+
+@pytest.mark.parametrize("key", sorted(TRANSCRIBER_SHIPPED_FALLBACKS))
+def test_a_transcriber_fallback_is_the_shipped_default(key) -> None:
+    """Used when the configuration cannot be read; pinned so the two cannot drift."""
+    name = TRANSCRIBER_SHIPPED_FALLBACKS[key]
+    text = TRANSCRIBER_SETTINGS.read_text(encoding="utf-8")
+    match = re.search(rf"^export const {name}\b[^=]*= (.+);$", text, re.M)
+    assert match, f"session-settings.ts declares no {name}"
+    section, setting = key
+    assert json.loads(match.group(1)) == parameters.shipped_setting_defaults()[section][setting]
+
+
+#: The Meeting Recording settings that only the Virtual Participant applies
+#: (stack-settings.ts and the createVirtualParticipant pipeline), not the
+#: transcriber.
+VIRTUAL_PARTICIPANT_ONLY_RECORDING_SETTINGS = {"recordVpMeetingVideo"}
+
+
+def test_every_recording_setting_is_applied_by_the_transcriber() -> None:
+    """Each Meeting Recording setting is a parameter-backed table entry or a pinned fallback,
+    or one of the Virtual Participant's own."""
+    applied = {setting for section, setting, *_ in TYPESCRIPT_ENTRIES if section == "recording"}
+    applied |= {setting for section, setting in TRANSCRIBER_SHIPPED_FALLBACKS if section == "recording"}
+    applied |= VIRTUAL_PARTICIPANT_ONLY_RECORDING_SETTINGS
+    assert applied == set(schema.section_schema("recording")["properties"])
+
+
+def test_the_virtual_participant_reads_its_own_recording_settings() -> None:
+    """Each setting only the Virtual Participant applies is read by stack-settings.ts."""
+    text = (REPO_ROOT / "lma-virtual-participant-stack" / "backend" / "src" / "stack-settings.ts").read_text(encoding="utf-8")
+    for setting in VIRTUAL_PARTICIPANT_ONLY_RECORDING_SETTINGS:
+        assert f"'{setting}'" in text, f"stack-settings.ts does not read recording › {setting}"
+
+
 def test_the_transcriber_task_can_read_the_configuration_table() -> None:
     environment = _transcriber_environment()
     assert environment["CONFIGURATION_TABLE_NAME"] == {"Ref": "ConfigurationTableName"}
@@ -549,7 +591,12 @@ def _vp_environment() -> Dict[str, Any]:
 
 def test_the_virtual_participant_table_is_found() -> None:
     assert len(VP_ENTRIES) >= 13
-    assert {section for section, *_ in VP_ENTRIES} == {"transcription", "recording", "virtual_participant"}
+    assert {section for section, *_ in VP_ENTRIES} == {
+        "transcription",
+        "recording",
+        "virtual_participant",
+        "meeting_assist",
+    }
 
 
 def test_the_virtual_participant_applies_the_meeting_retention_as_a_limit() -> None:
@@ -597,6 +644,18 @@ def test_the_virtual_participant_task_sets_the_variable_from_the_same_parameter(
 #: that no stack parameter backs: (section, setting) -> (file, exported name).
 VP_SHIPPED_FALLBACKS = {
     ("virtual_participant", "captureMeetingChat"): ("meeting-chat.ts", "CAPTURE_MEETING_CHAT_DEFAULT"),
+    ("virtual_participant", "captureChatAttachments"): (
+        "chat-attachments.ts",
+        "CAPTURE_CHAT_ATTACHMENTS_DEFAULT",
+    ),
+    ("virtual_participant", "chatAttachmentSummaries"): (
+        "chat-attachments.ts",
+        "CHAT_ATTACHMENT_SUMMARIES_DEFAULT",
+    ),
+    ("meeting_assist", "inMeetingRequesters"): (
+        "in-meeting-requesters.ts",
+        "IN_MEETING_REQUESTERS_DEFAULT",
+    ),
 }
 
 

@@ -4,6 +4,8 @@
 # See the LICENSE file in the project root for full license information.
 
 import json
+import re
+import time
 import uuid
 from datetime import datetime
 from os import getenv
@@ -15,6 +17,7 @@ import boto3
 from aws_lambda_powertools import Logger
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from botocore.config import Config as BotoCoreConfig
+from botocore.exceptions import ClientError, ConnectTimeoutError, EndpointConnectionError
 from eventprocessor_utils import get_transcription_ttl
 
 # pylint: enable=import-error
@@ -34,10 +37,17 @@ CLIENT_CONFIG = BotoCoreConfig(
     retries={"mode": "adaptive", "max_attempts": 3},
 )
 
-LAMBDA_CLIENT: LambdaClient = BOTO3_SESSION.client(
+#: The meeting assistant's timeout is 300 seconds. Its invocation is waited for
+#: that long, and retried only when it did not reach the assistant
+#: (invoke_agent_assist): a retry after a slow answer would answer twice.
+AGENT_ASSIST_CLIENT: LambdaClient = BOTO3_SESSION.client(
     "lambda",
-    config=CLIENT_CONFIG,
+    config=BotoCoreConfig(read_timeout=310, connect_timeout=5, retries={"total_max_attempts": 1}),
 )
+#: Invocations of the meeting assistant that did not reach it: throttled, or no
+#: connection made. Retried, as the client's own retries would.
+NOT_REACHED_CODES = {"TooManyRequestsException", "EC2ThrottledException"}
+AGENT_ASSIST_ATTEMPTS = 3
 KINESIS_CLIENT: KinesisClient = BOTO3_SESSION.client("kinesis")
 DYNAMODB_CLIENT = BOTO3_SESSION.client("dynamodb", config=CLIENT_CONFIG)
 
@@ -61,6 +71,47 @@ ASSISTANT_SPEAKER = "Meeting Assistant"
 #: The meeting assistant's tool scope for a request spoken with the wake phrase
 #: (strands_meeting_assist_function.IN_MEETING_TOOL_SCOPES).
 WAKE_PHRASE_TOOL_SCOPE = "wake_phrase"
+
+#: The tool scope of a Participant's question on the page of a meeting shared
+#: with them (strands_meeting_assist_function.PARTICIPANT_PAGE_SCOPE): answered
+#: under the Participant use settings, as a request made in the meeting is.
+PARTICIPANT_PAGE_TOOL_SCOPE = "participant_page"
+
+#: strands_chat_interface's RequesterRole for a Participant's question.
+PARTICIPANT_ROLE = "Participant"
+
+#: Stored in place of an answer the meeting assistant did not give, so the
+#: conversation does not keep "Checking..." for good. ask_meeting_assistant
+#: reports a question answered with this text as failed (its NO_ANSWER_TEXT).
+NO_ANSWER_TEXT = "The meeting assistant could not answer this question. Please ask again."
+
+#: The form of the answer id ask_meeting_assistant names (its ANSWER_ID).
+ANSWER_SEGMENT_ID = re.compile(r"^mcp-\d{10}-[0-9a-f]{32}$")
+
+
+def answer_segment_id(message: Dict[str, Any]) -> str:
+    """The id the answer is stored under: the one the caller named, or a new one.
+
+    The MCP tool ask_meeting_assistant names one, of its own form, for a
+    question on the assistant chat's channel, so that it can read the answer
+    back from the meeting's transcript once it is stored.
+    """
+    named = message.get("AnswerSegmentId")
+    if (
+        message.get("Channel") == CHAT_ASSISTANT_CHANNEL
+        and isinstance(named, str)
+        and ANSWER_SEGMENT_ID.match(named)
+    ):
+        return named
+    return str(uuid.uuid4())
+
+
+def is_participant_question(message: Dict[str, Any]) -> bool:
+    """A Participant asked on the page of a shared meeting (strands_chat_interface)."""
+    return (
+        message.get("Channel") == CHAT_ASSISTANT_CHANNEL
+        and message.get("RequesterRole") == PARTICIPANT_ROLE
+    )
 
 
 def meeting_time_seconds(call_id: str) -> float:
@@ -89,6 +140,32 @@ def meeting_time_seconds(call_id: str) -> float:
     except Exception as error:  # pylint: disable=broad-except
         LOGGER.warning("Could not read the meeting's transcript extent: %s", error)
         return 0.0
+
+
+def meeting_capture_source(call_id: str) -> str:
+    """How the meeting was captured: the call record's CaptureSource, or "" when unknown.
+
+    Passed with a wake-phrase request so that the meeting assistant can tell a
+    request spoken on the owner's own microphone (the LOCAL channel of Stream
+    Audio, the Desktop Capture App or the browser extension) from one on a
+    meeting a Virtual Participant captures, where LOCAL is the voice assistant.
+    """
+    if not DYNAMODB_TABLE_NAME or not call_id:
+        return ""
+    key = f"c#{call_id}"
+    try:
+        item = (
+            DYNAMODB_CLIENT.get_item(
+                TableName=DYNAMODB_TABLE_NAME,
+                Key={"PK": {"S": key}, "SK": {"S": key}},
+                ProjectionExpression="CaptureSource",
+            ).get("Item")
+            or {}
+        )
+        return item.get("CaptureSource", {}).get("S", "")
+    except Exception as error:  # pylint: disable=broad-except
+        LOGGER.warning("Could not read the meeting's capture source: %s", error)
+        return ""
 
 
 def answer_times(message: Dict[str, Any]) -> Tuple[Any, Any]:
@@ -157,7 +234,7 @@ def publish_lambda_agent_assist_transcript_segment(
         EndTime=end_time,
         ExpiresAfter=get_transcription_ttl(),
         IsPartial=is_partial,
-        SegmentId=str(uuid.uuid4()),
+        SegmentId=answer_segment_id(message),
         StartTime=start_time,
         # Without one the event processor stores the placeholder participant name.
         Speaker=ASSISTANT_SPEAKER,
@@ -175,25 +252,60 @@ def publish_lambda_agent_assist_transcript_segment(
         transcript_segment_args=transcript_segment_args,
     )
 
+    # A Participant's question and its answer are theirs: streamed to their page
+    # (addChatToken, by the meeting assistant) and not added to the meeting's
+    # transcript, which its owner and everyone it is shared with read.
+    participant = is_participant_question(message)
+    if participant:
+        lambda_agent_assist_input["participant_for_owner"] = message.get("MeetingOwner", "")
+
     # write initial message to indicate that wake word was detected and request submitted.
-    checking_segment = {**transcript_segment_args, "Transcript": "Checking...", "IsPartial": True}
-    write_agent_assist_to_kds(checking_segment)
+    if not participant:
+        checking_segment = {
+            **transcript_segment_args,
+            "Transcript": "Checking...",
+            "IsPartial": True,
+        }
+        write_agent_assist_to_kds(checking_segment)
+
+    # The person a chat question's answer is streamed to (strands_chat_interface
+    # sets it). A wake phrase and an MCP question have none: nothing streams.
+    requester = message.get("Requester") if channel == CHAT_ASSISTANT_CHANNEL else None
+    if requester:
+        lambda_agent_assist_input["requester"] = requester
 
     transcript_segment = get_lambda_agent_assist_transcript(
         **lambda_agent_assist_input,
+        request_channel=channel,
     )
 
-    write_agent_assist_to_kds(transcript_segment)
+    if not participant:
+        # No answer: the placeholder is closed rather than left in place.
+        write_agent_assist_to_kds(
+            transcript_segment or {**transcript_segment_args, "Transcript": NO_ANSWER_TEXT}
+        )
 
-    # Return the transcript segment for synchronous callers
+    # The answer, for the handler's result
     return transcript_segment
 
 
 def get_lambda_agent_assist_transcript(
     transcript_segment_args: Dict[str, Any],
     content: str,
+    request_channel: str = "",
+    participant_for_owner: Any = None,
+    requester: str = "",
 ):
-    """Sends Lambda Agent Assist Requests"""
+    """Sends Lambda Agent Assist Requests.
+
+    ``participant_for_owner`` is set, to the meeting's owner, for a
+    Participant's question: it is sent with the Participant page tool scope,
+    and the tools that act for a user act for the owner, as for a request made
+    in the meeting.
+
+    ``requester`` is the signed-in user who asked a chat question: the meeting
+    assistant streams the answer's tokens to them only.
+    """
     call_id = transcript_segment_args["CallId"]
 
     # Extract Owner (user email) from transcript_segment_args if available
@@ -210,20 +322,33 @@ def get_lambda_agent_assist_transcript(
         "dynamodb_pk": f"c#{call_id}",
         "userEmail": owner,  # Add userEmail for tools that require UBAC
     }
+    if requester:
+        payload["requester"] = requester
     # A wake phrase is spoken in the meeting by whoever is in it, so it is an
     # in-meeting request: the meeting assistant answers it as the Meeting
     # Assistant section's In-meeting requests setting allows. A question from
     # the meeting page's chat is the signed-in user's, and carries no scope.
-    if transcript_segment_args.get("Channel") != CHAT_ASSISTANT_CHANNEL:
+    if participant_for_owner is not None:
+        payload["toolScope"] = PARTICIPANT_PAGE_TOOL_SCOPE
+        payload["userEmail"] = participant_for_owner
+    elif transcript_segment_args.get("Channel") != CHAT_ASSISTANT_CHANNEL:
         payload["toolScope"] = WAKE_PHRASE_TOOL_SCOPE
+        # The channel it was spoken on and how the meeting is captured, from
+        # which the meeting assistant tells the owner's own microphone apart
+        # (the Meeting Assistant section's inMeetingRequesters, Owner only).
+        payload["requestChannel"] = request_channel
+        payload["requestCaptureSource"] = meeting_capture_source(call_id)
 
     LOGGER.debug("Agent Assist Lambda Request: %s", content)
 
-    lambda_response = LAMBDA_CLIENT.invoke(
-        FunctionName=LAMBDA_AGENT_ASSIST_FUNCTION_ARN,
-        InvocationType="RequestResponse",
-        Payload=json.dumps(payload),
-    )
+    # Every caller invokes this function asynchronously, and Lambda retries an
+    # asynchronous invocation that fails: an invocation that failed here would
+    # ask the meeting assistant again. One that cannot be answered gives none.
+    try:
+        lambda_response = invoke_agent_assist(payload)
+    except Exception as error:  # pylint: disable=broad-except
+        LOGGER.error("The meeting assistant gave no answer for %s: %s", call_id, error)
+        return {}
 
     LOGGER.info("Agent Assist Lambda Response: ", extra=lambda_response)
 
@@ -233,6 +358,39 @@ def get_lambda_agent_assist_transcript(
         transcript_segment = {**transcript_segment_args, "Transcript": transcript}
 
     return transcript_segment
+
+
+def _not_reached(error: Exception) -> bool:
+    """Whether an invocation failed before the meeting assistant could run."""
+    if isinstance(error, (EndpointConnectionError, ConnectTimeoutError)):
+        return True
+    code = (
+        getattr(error, "response", {}).get("Error", {}).get("Code")
+        if isinstance(error, ClientError)
+        else None
+    )
+    return code in NOT_REACHED_CODES
+
+
+def invoke_agent_assist(payload: Dict[str, Any], sleep: Any = time.sleep) -> Any:
+    """Invoke the meeting assistant, retrying only an invocation that did not reach it.
+
+    A read timeout is not retried: the assistant may be answering still, and a
+    retry would answer twice.
+    """
+    for attempt in range(1, AGENT_ASSIST_ATTEMPTS + 1):
+        try:
+            return AGENT_ASSIST_CLIENT.invoke(
+                FunctionName=LAMBDA_AGENT_ASSIST_FUNCTION_ARN,
+                InvocationType="RequestResponse",
+                Payload=json.dumps(payload),
+            )
+        except Exception as error:  # pylint: disable=broad-except
+            if attempt == AGENT_ASSIST_ATTEMPTS or not _not_reached(error):
+                raise
+            LOGGER.warning("The meeting assistant was not reached (%s); trying again", error)
+            sleep(2 ** (attempt - 1))
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
 def process_lambda_response(lambda_response):
@@ -261,7 +419,7 @@ def handler(event, context: LambdaContext):
     if IS_LAMBDA_AGENT_ASSIST_ENABLED:
         LOGGER.info("Invoking Lambda agent assist")
         transcript_segment = publish_lambda_agent_assist_transcript_segment(data)
-        # Return the response for synchronous callers (like chat interface)
+        # The answer, for a caller that waits for it
         if transcript_segment and transcript_segment.get("Transcript"):
             return {"message": transcript_segment.get("Transcript")}
     else:

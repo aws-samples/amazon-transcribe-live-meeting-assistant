@@ -1,5 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { ElementHandle, Page } from 'playwright-core';
+import { noteMeetingJoined } from './meeting-phase.js';
+import { LEAVE_PLANS, leaveByClicking } from './meeting-leave.js';
+import { lastParticipantActivity, participantsActiveWithin } from './meeting-liveness.js';
+import { decideHangupHidden, HANGUP_HIDDEN_POLL_MS, type HangupHiddenState } from './end-signals.js';
 
 import { details, matchesEndCommand, matchesChatCommand, exitMessagesFor, ExitInfo, ExitReasonCode, MeetingInitOptions } from "./details.js";
 import { recordTranscriptionPause } from './transcription-pause.js';
@@ -13,6 +17,14 @@ import { anyVisible, captureMeetingPanels, clickFirstVisible } from './consent-e
 import { parseChatQuestion, startChatAnswer } from './chat-ask.js';
 import { noteSentChat } from './meeting-chat.js';
 import { meetingChat } from './meeting-chat-runtime.js';
+import type { IncomingChat } from './meeting-chat.js';
+import { captureChatAttachmentsSetting } from './chat-attachments.js';
+import {
+    pageBlobFetcher,
+    readTeamsChatAttachmentsInPage,
+    TEAMS_ATTACHMENT_SELECTORS,
+    teamsAttachmentChats,
+} from './chat-attachments-page.js';
 import { chatAddressing } from './chat-addressing.js';
 import { simliAvatar } from './simli-avatar.js';
 import { agentSpeakingDetector } from './agent-speaking-detector.js';
@@ -42,6 +54,7 @@ import {
 } from './teams-chat-pane.js';
 import {
     parsePeopleTree,
+    PEOPLE_READ_INTERVAL_MS,
     PEOPLE_TREE_WAIT_MS,
     peopleCloseVerdict,
     PeoplePaneGuard,
@@ -50,6 +63,7 @@ import {
     TEAMS_PEOPLE_ROLE_BADGE_SELECTOR,
     TEAMS_PEOPLE_TREE_SELECTOR,
 } from './teams-people-pane.js';
+import { FirstAttendeeWait } from './first-attendee-wait.js';
 
 const log = createLogger('teams');
 
@@ -120,6 +134,82 @@ export interface AttendeeWatchdogConfig {
 }
 
 /**
+ * How old the People pane's count may be and still stand in for a missing
+ * attendee badge: three of its one-a-minute reads, so one read skipped while
+ * the chat pane is in use does not lose it.
+ */
+export const PEOPLE_COUNT_FRESH_MS = 3 * 60_000;
+
+/** The People pane's last count for the watchdog, and when it was read. */
+export type PeopleCountReading = { count: number; at: number } | null;
+
+/**
+ * What the Teams watchdog does about the People pane's count when the badge is
+ * missing (light-meetings):
+ * - `use` a count read under PEOPLE_COUNT_FRESH_MS ago that shows others
+ *   present. Showing others, a stale count can only keep the VP in a meeting.
+ * - `read` the pane again for a fresh count of one or fewer (others may have
+ *   been admitted since; the VP must not leave alone on an old value), or for
+ *   no fresh count at all when the caller may open the pane (`mayOpen`: no
+ *   participant has spoken within PEOPLE_PANE_QUIET_MS).
+ * - `read` it too when the badge was read on the previous poll and has just
+ *   gone (`badgeJustLost`), whatever the last count showed: Teams has been
+ *   seen to remove the badge when the VP is left alone (#1126), so a count
+ *   from before that says nothing about now. A badge that comes and goes is
+ *   still read at most once a PEOPLE_READ_INTERVAL_MS (PeoplePaneGuard).
+ * - `none`: no usable count; the watchdog treats the badge as unreadable.
+ */
+export function peopleCountStep(
+    last: PeopleCountReading,
+    now: number,
+    mayOpen: boolean,
+    badgeJustLost: boolean = false,
+): { action: 'use'; count: number } | { action: 'read' } | { action: 'none' } {
+    if (badgeJustLost) return { action: 'read' };
+    const fresh = last !== null && now - last.at <= PEOPLE_COUNT_FRESH_MS;
+    if (fresh && last.count > 1) return { action: 'use', count: last.count };
+    if (fresh || mayOpen) return { action: 'read' };
+    return { action: 'none' };
+}
+
+/**
+ * The count after the pane was asked to read again from `readStartedAt`:
+ * - a count read since then counts whatever it shows;
+ * - one that was not re-read (the pane's own rate limit, PEOPLE_READ_INTERVAL_MS,
+ *   answered from its last list) counts if it is fresh and shows others present;
+ * - a count of one or fewer from a real read within the last read interval is
+ *   `hold`: the watchdog skips the poll, so the polls between two pane reads
+ *   neither repeat that reading (which would let one read decide "alone") nor
+ *   count as unreadable (which would reset the lonely run, so a VP left alone
+ *   would never leave). "Alone" is then decided on consecutive pane reads.
+ * - otherwise null: no usable count.
+ */
+export function peopleCountAfterRead(
+    last: PeopleCountReading,
+    readStartedAt: number,
+    now: number,
+): number | 'hold' | null {
+    if (last === null) return null;
+    if (last.at >= readStartedAt) return last.count;
+    const age = now - last.at;
+    if (last.count > 1) return age <= PEOPLE_COUNT_FRESH_MS ? last.count : null;
+    return age <= PEOPLE_READ_INTERVAL_MS + PEOPLE_READ_SLACK_MS ? 'hold' : null;
+}
+
+/** How late a pane read may be (a skipped turn while the chat is in use) before its count stops holding. */
+export const PEOPLE_READ_SLACK_MS = 30_000;
+
+/**
+ * How long no participant may have spoken before the Teams watchdog opens the
+ * People pane itself for a count when the badge is missing. Shorter than the
+ * activity window (PARTICIPANT_ACTIVITY_WINDOW_MS, 10 min) on purpose: that
+ * window decides whether an unreadable count counts toward leaving, and this
+ * one only whether to look. A meeting whose last participant said goodbye and
+ * left is checked about two minutes later, instead of ten.
+ */
+export const PEOPLE_PANE_QUIET_MS = 2 * 60_000;
+
+/**
  * Defaults for the attendee watchdog.
  *
  * The two bounds are deliberately different sizes, and the asymmetry is the
@@ -146,9 +236,12 @@ export interface AttendeeWatchdogConfig {
  * is not a reliable end-of-meeting signal either — see the field docs above. The
  * worst case in either direction is therefore finite: a share is safe for ~30
  * minutes at a stretch, and a meeting whose end Teams announces to nobody is left
- * after ~35 at the default cadence. Both windows are capped at 30 minutes
- * independently, so the ceiling is an hour for any settings at all — reachable at
- * the default cadence with the maximum count as well as at the slowest cadence.
+ * ~35 minutes after the activity window (PARTICIPANT_ACTIVITY_WINDOW_MS, 10 min)
+ * that follows the last participant speech, so ~45 minutes after it at the
+ * default cadence. Both windows are capped at 30 minutes independently, so the
+ * ceiling is about 70 minutes after the last speech for any settings at all —
+ * reachable at the default cadence with the maximum count as well as at the
+ * slowest cadence.
  */
 export const DEFAULT_ATTENDEE_WATCHDOG_CONFIG: AttendeeWatchdogConfig = {
     pollMs: 20_000,
@@ -379,7 +472,22 @@ export function decideAttendeeAction(
     reading: AttendeeReading,
     state: AttendeeWatchdogState,
     config: AttendeeWatchdogConfig = DEFAULT_ATTENDEE_WATCHDOG_CONFIG,
+    participantsActive: boolean = false,
 ): AttendeeDecision {
+    // A participant spoke recently (meeting-liveness.ts): the meeting is live
+    // whatever the page shows, so an unreadable count says nothing and starts no
+    // run toward leaving. The bounds below then apply only to a meeting that is
+    // unreadable AND silent, which is the shape of one that ended without an end
+    // screen (#540). A readable count is decided as before, so the lonely exit
+    // still works while people talk.
+    if (reading.state !== 'OK' && participantsActive) {
+        state.consecutiveMissing = 0;
+        state.suppressedMissing = 0;
+        state.unreadableRun = 0;
+        state.consecutiveLonely = 0;
+        return { action: 'continue' };
+    }
+
     if (reading.state !== 'OK') {
         state.unreadableRun += 1;
         // Ceiling on the whole unreadable run, regardless of how it was classified
@@ -644,6 +752,31 @@ export default class Teams {
         }
     }
 
+    /** The People pane's last "In this meeting (N)" count, and when it was read. */
+    private lastPeopleCount: { count: number; at: number } | null = null;
+
+    /**
+     * The attendee count for the attendee watchdog when the badge is missing:
+     * the People pane's, on the light-meetings client, while its last reading
+     * is under PEOPLE_COUNT_FRESH_MS old. Null elsewhere, and when no list could
+     * be read, so the watchdog falls back to its unreadable-count handling.
+     *
+     * Opening the pane has a cost: a close that cannot restore the chat turns
+     * the VP's chat off for the meeting (closePeoplePane). So the pane is opened
+     * here only when the badge has just gone (`badgeJustLost`), or when no fresh
+     * count shows others present and then either after a quiet spell
+     * (`mayOpen`) or to re-check a count of one or fewer; in every other case
+     * the count last read is used as it is.
+     */
+    private async peopleCountForWatchdog(page: Page, mayOpen: boolean, badgeJustLost: boolean): Promise<number | 'hold' | null> {
+        if (page.isClosed() || this.meetingOver || !isLightMeetingsUrl(page.url())) return null;
+        const before = Date.now();
+        const step = peopleCountStep(this.lastPeopleCount, before, mayOpen, badgeJustLost);
+        if (step.action !== 'read') return step.action === 'use' ? step.count : null;
+        await this.readPeopleRoster(page);
+        return peopleCountAfterRead(this.lastPeopleCount, before, Date.now());
+    }
+
     /**
      * The participant list for the consent flow (consent-runtime.ts,
      * readRoster), from the People pane on the light-meetings client: opened,
@@ -707,6 +840,7 @@ export default class Teams {
             if (this.peopleGuard.disabled) return null;
             if (reading?.ok) {
                 log.info(`[teams-people] People pane read: ${reading.count} in the meeting, the VP included; ${reading.names.length} other name(s).`);
+                this.lastPeopleCount = { count: reading.count, at: Date.now() };
                 meetingConsent.noteAttendeeCount(reading.count);
             } else {
                 log.info(`[teams-people] no participant list read from the People pane (${opened === 'no-button' ? 'no People button' : opened === 'no-tree' ? `no list within ${PEOPLE_TREE_WAIT_MS / 1000} s` : 'list not readable'}).`);
@@ -1300,7 +1434,8 @@ export default class Teams {
         // (chat-addressing.ts). The row's author is used here, as for the
         // capture: only to tell another VP's messages and name. One for another
         // VP, or the bare "LMA" with several here, is meeting chat only.
-        const route = chatAddressing.route(rawMessage, row.author ?? null);
+        // A Teams meeting chat has no private messages.
+        const route = chatAddressing.route(rawMessage, row.author ?? null, 'everyone');
         if (!route.act) {
             meetingChat.offer({
                 platform: 'teams',
@@ -1461,6 +1596,55 @@ export default class Teams {
                 return inMeetingSignals.find(visible) ?? null;
             })
             .catch(() => null);
+    }
+
+    /**
+     * Resolves when the hang-up button has been hidden and no other in-meeting
+     * control has been visible for HANGUP_HIDDEN_CONFIRM_POLLS checks (#1148).
+     *
+     * Playwright counts a missing element as hidden, so the button alone being
+     * hidden is not an end: a toolbar that collapses or re-renders hides it in a
+     * live meeting. The end screens remove the whole call UI, which is what
+     * the confirmation waits for. Rejects at `deadline`, like the
+     * waitForSelector it replaces, so the race reports the meeting timeout.
+     */
+    private async watchHangupHidden(page: Page, deadline: number): Promise<ExitInfo> {
+        const state: HangupHiddenState = { confirmations: 0 };
+        let chromeReported: string | null = null;
+        for (;;) {
+            const remaining = deadline - Date.now();
+            if (remaining <= 0 || page.isClosed() || this.meetingOver) throw new Error('hang-up watch stopped');
+            await page.waitForSelector('#hangup-button', { state: 'hidden', timeout: remaining });
+            for (;;) {
+                if (Date.now() >= deadline || page.isClosed() || this.meetingOver) throw new Error('hang-up watch stopped');
+                const hangupVisible = await page
+                    .locator('#hangup-button')
+                    .first()
+                    .isVisible()
+                    .catch(() => false);
+                const inMeetingSignal = hangupVisible ? null : await this.inMeetingSignal(page);
+                const action = decideHangupHidden({ hangupVisible, inMeetingSignal }, state);
+                if (action === 'end') {
+                    log.info(`[teams-end] the hang-up button and every in-meeting control have been hidden for ${state.confirmations} checks; the meeting has ended.`);
+                    return { reason: 'host-ended', trigger: 'HANGUP_BUTTON_HIDDEN' };
+                }
+                if (action === 'visible') break;
+                if (action === 'chrome-present' && chromeReported !== inMeetingSignal) {
+                    chromeReported = inMeetingSignal;
+                    log.info(`[teams-end] the hang-up button is hidden but ${inMeetingSignal} is visible; the meeting is still on screen, not leaving.`);
+                }
+                await new Promise((resolve) => setTimeout(resolve, HANGUP_HIDDEN_POLL_MS));
+            }
+            chromeReported = null;
+        }
+    }
+
+    /**
+     * Leave the meeting with the platform's own Leave control, so the meeting
+     * stops listing the VP before the browser closes (meeting-leave.ts).
+     */
+    public async leaveMeeting(page: Page): Promise<boolean> {
+        return leaveByClicking(page, LEAVE_PLANS.TEAMS);
     }
 
     public async initialize(page: Page, opts: MeetingInitOptions = {}): Promise<ExitInfo> {
@@ -1808,6 +1992,8 @@ export default class Teams {
             log.info("Your scribe was not admitted into the meeting.");
             return { reason: 'never-joined', trigger: 'pre-join:not-admitted' };
         }
+        // Admitted: from here the dialog watchdog treats unclassified dialogs as in-meeting (meeting-phase.ts).
+        noteMeetingJoined();
 
         // Admitted — we are in the meeting and about to start transcribing.
         // Mark JOINED FIRST, before any chat/intro work. Everything below
@@ -1947,6 +2133,10 @@ export default class Teams {
                 `(poll ${watchdogConfig.pollMs}ms, alone x${watchdogConfig.pollsBeforeEnd}, ` +
                 `badge-missing-and-not-in-meeting x${watchdogConfig.pollsBeforeEndMissing}).`,
         );
+        // Until somebody else has been counted, a lonely count does not end the
+        // meeting before the first-attendee wait is over (first-attendee-wait.ts).
+        const firstAttendee = new FirstAttendeeWait();
+        let firstAttendeeWaitReported = false;
         const watchdogState: AttendeeWatchdogState = {
             consecutiveLonely: 0,
             consecutiveMissing: 0,
@@ -1960,6 +2150,8 @@ export default class Teams {
         // default, but three sequential page.evaluate round trips at the 1000ms
         // minimum on a loaded host is a different matter.
         let pollInFlight = false;
+        // The previous poll read the badge itself; on light-meetings its loss is read from the People pane at once (peopleCountStep).
+        let badgeReadLastPoll = false;
         const attendeeWatchdog = setInterval(async () => {
             if (page.isClosed()) {
                 clearInterval(attendeeWatchdog);
@@ -2031,19 +2223,53 @@ export default class Teams {
                 // the two without depending on the toolbar being expanded or on the
                 // client's UI language. Only a miss with NO in-meeting chrome behind
                 // it is allowed to count toward leaving.
+                // The light-meetings client has no badge; its People pane has the
+                // count ("In this meeting (N)", the VP included), read at most once
+                // a minute (readPeopleRoster).
+                // Read once per poll, so the pane decision and the watchdog's agree.
+                const participantsActive = participantsActiveWithin();
+                const badgeWasRead = badgeReadLastPoll;
+                badgeReadLastPoll = reading.state === 'OK';
+                let countFrom = 'badge';
+                if (reading.state === 'BADGE_MISSING') {
+                    // The pane is opened for the watchdog when the badge has just
+                    // gone, after two minutes without participant speech, and to
+                    // re-check a count of one or fewer; otherwise the count last read
+                    // is used if fresh (peopleCountStep).
+                    const mayOpen = !participantsActiveWithin(PEOPLE_PANE_QUIET_MS);
+                    const people = await this.peopleCountForWatchdog(page, mayOpen, badgeWasRead);
+                    if (people === 'hold') {
+                        // A count of one from the last real read, between reads:
+                        // neither a new reading of it nor an unreadable poll, so this
+                        // poll is not decided and "alone" is counted in pane reads.
+                        return;
+                    }
+                    if (people !== null) {
+                        reading = { state: 'OK', count: people };
+                        countFrom = 'People pane';
+                    }
+                }
+
                 let inMeetingVia: string | null = null;
                 if (reading.state === 'BADGE_MISSING') {
                     inMeetingVia = await this.inMeetingSignal(page);
                     if (inMeetingVia !== null) reading = { state: 'BADGE_MISSING_IN_MEETING' };
                 }
 
-                const decision = decideAttendeeAction(reading, watchdogState, watchdogConfig);
+                const decision = decideAttendeeAction(reading, watchdogState, watchdogConfig, participantsActive);
                 if (reading.state === 'OK') {
                     meetingConsent.noteAttendeeCount(reading.count);
+                    firstAttendee.note(reading.count);
                     log.info(
-                        `DEBUG: Teams attendee count: ${reading.count}, ` +
+                        `DEBUG: Teams attendee count (${countFrom}): ${reading.count}, ` +
                             `hasOthers: ${reading.count > 1}, ` +
                             `consecutiveLonely: ${watchdogState.consecutiveLonely}/${watchdogConfig.pollsBeforeEnd}`,
+                    );
+                } else if (participantsActive) {
+                    const ago = Math.round((Date.now() - (lastParticipantActivity().at ?? Date.now())) / 1000);
+                    log.info(
+                        'DEBUG: Teams attendee count unreadable, but a participant was active ' +
+                            `${ago} s ago (${lastParticipantActivity().source}) — the meeting is live; not counting toward leaving.`,
                     );
                 } else if (reading.state === 'BADGE_MISSING_IN_MEETING') {
                     const spent = watchdogState.suppressedMissing > watchdogConfig.maxSuppressedPolls;
@@ -2065,7 +2291,15 @@ export default class Teams {
                     );
                 }
 
-                if (decision.action === 'end') {
+                if (decision.action === 'end' && decision.reason === 'alone-in-meeting' && !firstAttendee.mayLeaveAlone()) {
+                    if (!firstAttendeeWaitReported) {
+                        firstAttendeeWaitReported = true;
+                        log.info(
+                            `Nobody else has joined yet (${decision.detail}) — waiting up to ` +
+                                `${Math.round(firstAttendee.remainingMs() / 1000)} s more for the first attendee before leaving.`,
+                        );
+                    }
+                } else if (decision.action === 'end') {
                     log.info(`LMA Virtual Participant is leaving: ${decision.detail}`);
                     clearInterval(attendeeWatchdog);
                     details.start = false;
@@ -2328,6 +2562,20 @@ export default class Teams {
                 const fresh = isLightMeetingsUrl(page.url()) ? chatCopies.merge(scraped) : scraped;
                 const history = firstRead;
                 firstRead = false;
+                // The images and file cards of the messages, while "Capture chat
+                // attachments" is on (chat-attachments.ts). Each message's
+                // attachments are offered as a line of their own, beside the
+                // line the message's text is added as.
+                const attachmentChats: IncomingChat[] = [];
+                if (captureChatAttachmentsSetting()) {
+                    const attachmentRows = await page
+                        .evaluate(readTeamsChatAttachmentsInPage, TEAMS_ATTACHMENT_SELECTORS)
+                        .catch(() => []);
+                    attachmentChats.push(...teamsAttachmentChats(attachmentRows, history, (src) => pageBlobFetcher(page, src)));
+                }
+                // An attachment Teams draws on a message already offered (a pasted
+                // image still loading then) is added to that message's line.
+                for (const chat of attachmentChats) meetingChat.offerLateAttachments(chat);
                 if (fresh.length) {
                     emptyStreak = 0;
                     for (const { text, ...row } of fresh) {
@@ -2445,9 +2693,7 @@ export default class Teams {
             // multiple Teams meeting-end UI indicators. Each UI branch maps
             // to a structured ExitInfo so the orchestrator can persist and
             // log a single canonical reason.
-            const hangupHidden: Promise<ExitInfo> = page
-                .waitForSelector("#hangup-button", { state: 'hidden', timeout: details.meetingTimeout })
-                .then((): ExitInfo => ({ reason: 'host-ended', trigger: 'HANGUP_BUTTON_HIDDEN' }));
+            const hangupHidden: Promise<ExitInfo> = this.watchHangupHidden(page, Date.now() + details.meetingTimeout);
             const rejoinAppeared: Promise<ExitInfo> = page
                 .waitForSelector('button[data-tid="anon-meeting-end-screen-rejoin-button"]', { timeout: details.meetingTimeout })
                 .then((): ExitInfo => ({ reason: 'host-ended', trigger: 'REJOIN_BUTTON_APPEARED' }));

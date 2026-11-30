@@ -9,7 +9,8 @@ import { WriteStream } from 'fs';
 import type { AsrSessionSet } from './asr-microvm';
 import type { SessionSettings } from './session-settings';
 import type { ConsentSession } from '../consent/session';
-import type { CaptureContext, TranscriptionContext, TranscriptionEngineName } from './capture-context';
+import type { CaptureContext, StreamingCaptureSource, TranscriptionContext, TranscriptionEngineName } from './capture-context';
+import type { StreamedKeyframeSource } from '../video-admission';
 
 export type Uuid = string;             // UUID as defined by RFC#4122
 
@@ -34,6 +35,13 @@ export type CallStartEvent = CallEventBase<'START'> & Partial<CaptureContext> & 
     CustomerPhoneNumber: string,
     SystemPhoneNumber: string,
     AgentId: string | undefined,
+    /**
+     * The meeting's owner, the username of the caller the transcriber verified
+     * (start-identity.ts). The call event processor creates the meeting with it.
+     */
+    Owner?: string,
+    /** The capture session, when one is named (meeting-session.ts). */
+    SessionNumber?: number,
     AccessToken?: string,
     IdToken?: string,
     RefreshToken?: string,
@@ -50,6 +58,8 @@ export type CallCaptureContextEvent = CallEventBase<'UPDATE_CAPTURE_CONTEXT'> & 
 export type CallEndEvent = CallEventBase<'END'> & {
     CustomerPhoneNumber: string,
     SystemPhoneNumber: string,
+    /** The capture session, when one is named (meeting-session.ts). */
+    SessionNumber?: number,
     AccessToken?: string,
     IdToken?: string,
     RefreshToken?: string,
@@ -57,6 +67,8 @@ export type CallEndEvent = CallEventBase<'END'> & {
 
 export type CallRecordingEvent = CallEventBase<'ADD_S3_RECORDING_URL'> & {
     RecordingUrl: string,
+    /** The capture session the recording belongs to, when one is named. */
+    SessionNumber?: number,
     AccessToken?: string,
     IdToken?: string,
     RefreshToken?: string,
@@ -66,12 +78,14 @@ export type CallRecordingEvent = CallEventBase<'ADD_S3_RECORDING_URL'> & {
 // call_event_processor -> updateVideoRecordingUrl pipeline consumes it as-is.
 export type CallVideoRecordingEvent = CallEventBase<'ADD_S3_VIDEO_RECORDING_URL'> & {
     VideoRecordingUrl: string,
+    /** The capture session the recording belongs to, when one is named. */
+    SessionNumber?: number,
     AccessToken?: string,
     IdToken?: string,
     RefreshToken?: string,
 };
 
-// One key frame of the desktop capture app's video (see videokeyframes.ts). The
+// One key frame of a streaming client's video (see videokeyframes.ts). The
 // Virtual Participant sends the same fields; see docs/meeting-video.md.
 export type CallVideoKeyframeEvent = CallEventBase<'ADD_VIDEO_KEYFRAME'> & {
     FrameId: string,
@@ -81,7 +95,7 @@ export type CallVideoKeyframeEvent = CallEventBase<'ADD_VIDEO_KEYFRAME'> & {
     ThumbnailUrl: string,
     Width: number,
     Height: number,
-    Source: 'DESKTOP_CAPTURE',
+    Source: StreamedKeyframeSource,
     ShareDetected: null,
     ChangeScore: number,
     AccessToken?: string,
@@ -160,6 +174,11 @@ export type CallMetaData = {
     agentId?: string,
     /** The documented spelling of `agentId`; copied onto it when the frame is read. */
     localSpeakerName?: string,
+    /**
+     * The meeting's owner: the verified caller's username, set by the server at
+     * START over anything the client sent (start-identity.ts).
+     */
+    owner?: string,
     /** The documented spelling of `fromNumber`; copied onto it when the frame is read. */
     remoteSpeakerName?: string,
     samplingRate: number,
@@ -186,6 +205,11 @@ export type CallMetaData = {
     // continue the same fMP4 stream, so the server appends to the same file
     // instead of rotating to a new segment.
     videoResume?: boolean,
+    // START_VIDEO only: true from a client that stops its video for good on a
+    // final refusal (a 1008 close), and is therefore told when screen video is
+    // off. A client that does not send it has its stream accepted and
+    // discarded instead (video-admission.ts videoAdmission).
+    handlesRefusal?: boolean,
     channels: {
         [channelId: string]: ChannelSpeakerData;
     };
@@ -225,6 +249,20 @@ export type CallMetaData = {
      * docs/meeting-consent.md). Absent from clients without one.
      */
     consent?: unknown,
+    /**
+     * START: the capture session the client asks to capture, from the
+     * reopenMeeting mutation, when it continues an existing meeting. Once the
+     * START is checked (meeting-session.ts), the session the meeting record
+     * allows, or 1 for a new meeting, or absent when none is named; the client's
+     * value is never kept unchecked.
+     */
+    sessionNumber?: number,
+    /**
+     * Server-managed (never taken from a client): where this session starts on
+     * the meeting's transcript timeline, in seconds, read from the meeting
+     * record. Added to every segment's and key frame's time.
+     */
+    sessionOffsetSeconds?: number,
     accessToken?: string,
     idToken?: string,
     refreshToken?: string,
@@ -257,6 +295,14 @@ export type SocketCallData = {
      * that predate the check (defensive; the handler treats that as a denial).
      */
     ownerSub?: string
+    /**
+     * The client that opened this session, from its START's clientType
+     * (capture-context.ts captureSourceFor). Names what the session's key
+     * frames are recorded as (video-admission.ts keyframeSourceFor); an
+     * undefined capture source is treated as the streaming API's. It plays no
+     * part in whether a START_VIDEO is admitted.
+     */
+    captureSource?: StreamingCaptureSource
     /**
      * The meeting's Amazon Transcribe options and recording default, read once
      * from the configuration when it started and kept for its whole life, so

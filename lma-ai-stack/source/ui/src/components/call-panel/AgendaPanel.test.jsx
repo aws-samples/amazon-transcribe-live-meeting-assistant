@@ -206,6 +206,14 @@ describe('AgendaPanel on the Transcript tab', () => {
     expect(screen.queryByText('Coverage')).toBeNull();
   });
 
+  it("marks each item on the Summary tab too, where an ended meeting's agenda is, above the coverage's text", () => {
+    const { container } = render(
+      <AgendaPanel item={ITEM} onSave={vi.fn()} readOnly={false} compactWhenEmpty coverage={COVERAGE} />,
+    );
+    expect(itemTexts(container)).toEqual(['IntroductionsCovered', 'BudgetPartly covered', 'HiringNot covered']);
+    expect(screen.getByText('Coverage')).toBeTruthy();
+  });
+
   it('shows no statuses when the coverage lines do not pair with the items', () => {
     const { container } = render(
       <AgendaPanel

@@ -20,6 +20,7 @@ import { randomUUID } from 'crypto';
 
 import { pcmSeconds } from '../metering';
 import { runWithLogContext } from '../utils/log-context';
+import { recordingSampleRate } from '../utils/wav';
 import { DetachedSessions } from './detached-sessions';
 import { CallMetaData, SocketCallData } from './eventtypes';
 import { PendingAudioFrames, pendingAudioLimitBytes } from './pending-audio';
@@ -385,8 +386,27 @@ export class SessionLifecycle<W extends SessionSocket> {
             // of every meeting is still open when its stream ends, and its final
             // row exists only once the engine has been finished.
             await stopEngine();
-            await this.deps.writeCallEndEvent(callMetaData);
-            await this.deps.finishRecording(session, callMetaData);
+            // The END, and the recording link written after it, name the
+            // session the START was given, whatever the END frame itself
+            // carries: the session is the server's to decide. The recording's
+            // WAV header takes the START's sample rate for the same reason:
+            // the audio received is at that rate, and an END frame need not
+            // carry one.
+            const checked: CallMetaData = {
+                ...callMetaData,
+                sessionNumber: session.callMetadata.sessionNumber,
+                sessionOffsetSeconds: session.callMetadata.sessionOffsetSeconds,
+                samplingRate: recordingSampleRate(
+                    session.callMetadata.samplingRate,
+                    callMetaData.samplingRate,
+                    (startRate, endRate) =>
+                        this.deps.log.warn(
+                            `[${callMetaData.callEvent}]: [${callMetaData.callId}] - END names sampling rate ${endRate} Hz; the session was started at ${startRate} Hz, which the recording keeps.`
+                        )
+                ),
+            };
+            await this.deps.writeCallEndEvent(checked);
+            await this.deps.finishRecording(session, checked);
         } finally {
             if (session.audioInputStream) {
                 session.audioInputStream.end();

@@ -8,17 +8,17 @@ _Latest release: **v0.4.0**. See the [CHANGELOG](./CHANGELOG.md) for what's new,
 
 ## See it in action
 
-**Live Meeting Assistant: an AI teammate in your meetings** (about 8 minutes). LMA is invited to a meeting from a pasted invitation, posts its consent notice, names the voices in a shared room, answers questions in the meeting chat, and leaves a summary that tracks the agenda.
+**LMA: an AI teammate in your meetings** (about 5 minutes). One customer meeting from the invitation to the follow-up: LMA joins from a pasted invitation and tells everyone, names the voices sharing a board-room microphone, coaches with guidance and a fact check while the meeting runs, fills a playbook's whiteboards, answers questions, and hands over the summary and the follow-ups.
 
-https://github.com/user-attachments/assets/ccb1e079-3a9e-4e94-990a-c39043b659dd
+https://github.com/user-attachments/assets/27faaec4-77b4-4863-96e8-eb481f721b7a
 
-More demos, including meeting consent and compliance, an AI coach for a requirements workshop, and what's new in 0.4.0, are on the [Demo videos](./docs/demo-videos.md) page.
+A deep dive into each part of LMA, from the Live panel and playbooks to consent and administration, is on the [Demo videos](./docs/demo-videos.md) page.
 
 ## What it does
 
 **It joins the meeting for you, on any platform**
 - **Virtual Participant:** paste a meeting link and a Virtual Participant joins Zoom, Teams, Google Meet, Webex or Chime as a guest, now or at a scheduled time. It introduces itself in the chat and leaves when the meeting ends. ([Virtual Participant](./docs/virtual-participant.md))
-- **Capture without a bot:** stream from the web app's Stream Audio tab, the Chrome extension, or the native **Desktop Capture App** for macOS and Windows. ([Meeting Sources](./docs/meeting-sources.md))
+- **Capture without a bot:** stream from the web app's Stream Audio/Video tab, the Chrome extension, or the native **Desktop Capture App** for macOS and Windows. ([Meeting Sources](./docs/meeting-sources.md))
 
 **A live transcript, in the language you read best**
 - **Live transcript:** each line appears seconds after it's spoken, labelled with its speaker, with live translation into 75+ languages. Search it, filter by speaker, and play the recording from any line. ([Transcription & Translation](./docs/transcription-and-translation.md))
@@ -38,8 +38,9 @@ More demos, including meeting consent and compliance, an AI coach for a requirem
 - **Ask across all your meetings:** the Meetings Query Tool answers from every meeting you can see and cites them. ([Meetings Query Tool](./docs/meetings-query-tool.md))
 
 **Consent and retention you can prove**
-- **Meeting consent:** Off, Notify or Opt-in for each meeting. LMA posts its notice, any objection stops capture, and every meeting keeps a consent record of the notice, the replies (typed or spoken) and the evidence. ([Meeting Consent](./docs/meeting-consent.md))
-- **Retention:** keep records and transcripts for as many days as you choose, or delete each transcript once its summary is written. Organisation presets set consent, retention and privacy together. ([Privacy & Data Handling](./docs/privacy-and-data-handling.md))
+- **Meeting consent:** Off, Notify or Opt-in for each meeting. LMA posts its notice, any objection stops capture, and every meeting keeps a consent record of the notice, the replies (typed or spoken) and the evidence. People on a meeting's participant list can consent in advance, and withdraw it, on a My consents page. ([Meeting Consent](./docs/meeting-consent.md))
+- **Retention:** keep records and transcripts for as many days as you choose, or delete each transcript, and separately its recordings, once its summary is written. Organisation presets set consent, retention and privacy together. ([Privacy & Data Handling](./docs/privacy-and-data-handling.md))
+- **Hosting models:** presets for a deployment in your own account that records meetings with external organizations, and for one in the account of the organization whose meetings it records, plus a command that deletes an engagement's meetings by label. ([Hosting Models](./docs/hosting-models.md))
 - **Cost per meeting:** each meeting shows an itemised estimate of what it cost. ([Meeting Cost Estimate](./docs/meeting-cost-estimate.md))
 
 **Yours to run, yours to shape**
@@ -55,7 +56,7 @@ More demos, including meeting consent and compliance, an AI coach for a requirem
 
 A meeting is captured by:
 - the Virtual Participant, which runs on AWS Lambda MicroVMs by default;
-- the Stream Audio tab;
+- the Stream Audio/Video tab;
 - the Chrome extension;
 - the Desktop Capture App.
 
@@ -92,6 +93,7 @@ The [documentation site](https://aws-samples.github.io/amazon-transcribe-live-me
 - [Virtual Participant](./docs/virtual-participant.md) and [Meeting Consent](./docs/meeting-consent.md)
 - [Meeting Assistant](./docs/meeting-assistant.md), [Voice Assistant](./docs/voice-assistant.md) and [MCP Servers](./docs/mcp-servers.md)
 - [Configuration Guide](./docs/configuration-guide.md) and [Developer Guide](./docs/developer-guide.md)
+- [Solution Profile](./docs/solution-profile.md), the machine-readable description of LMA's capabilities, extension points and limits attached to each release
 
 ## Contributing
 

@@ -30,6 +30,7 @@ import re
 import time
 from typing import TYPE_CHECKING, Any
 
+from lma_sdk._core.aws_errors import AWS_ERRORS, aws_call_error, error_code, is_access_denied
 from lma_sdk.exceptions import (
     LMAConfigurationError,
     LMATimeoutError,
@@ -124,6 +125,29 @@ query GetVirtualParticipant($id: ID!) {
     errorMessage
     endTrigger
     endReason
+  }
+}
+""".strip()
+
+# Relaunch a VP that has left into the same meeting, as the Virtual
+# Participant page's Join again > Continue meeting does
+# (docs/virtual-participant.md#rejoin).
+_REJOIN_MUTATION = """
+mutation RejoinVirtualParticipant($input: RejoinVirtualParticipantInput!) {
+  rejoinVirtualParticipant(input: $input) {
+    id
+    meetingName
+    meetingPlatform
+    meetingId
+    status
+    updatedAt
+    owner
+    Owner
+    CallId
+    sessionNumber
+    sessionTimeOffset
+    rejoinedAt
+    rejoinedBy
   }
 }
 """.strip()
@@ -384,7 +408,6 @@ class VirtualParticipantOperations:
                 meeting_name=meeting_name,
                 platform=platform,
                 meeting_id=meeting_id_stripped,
-                meeting_password=meeting_password,
                 user_name=user_name,
                 user_sub=user.sub if user else "",
                 user_zoom_sub=user_zoom_sub,
@@ -452,8 +475,8 @@ class VirtualParticipantOperations:
                 "Attributes": resp.get("UserAttributes") or [],
                 "Enabled": resp.get("Enabled", True),
             }
-        except Exception as err:  # noqa: BLE001
-            if _error_code(err) != "UserNotFoundException":
+        except AWS_ERRORS as err:
+            if error_code(err) != "UserNotFoundException":
                 raise _lookup_error("cognito-idp:AdminGetUser", pool_id, err) from err
 
         if record is None:
@@ -467,7 +490,7 @@ class VirtualParticipantOperations:
                 resp = cognito.list_users(
                     UserPoolId=pool_id, Filter=f'email = "{ident}"', Limit=2
                 )
-            except Exception as err:  # noqa: BLE001
+            except AWS_ERRORS as err:
                 raise _lookup_error("cognito-idp:ListUsers", pool_id, err) from err
             users = resp.get("Users") or []
             if len(users) > 1:
@@ -532,15 +555,19 @@ class VirtualParticipantOperations:
         sm = self._client.session.client("secretsmanager")
         try:
             described = sm.describe_secret(SecretId=secret_name)
-        except Exception as err:  # noqa: BLE001
-            code = _error_code(err)
+        except AWS_ERRORS as err:
+            code = error_code(err)
             if code in ("ResourceNotFoundException", "InvalidRequestException"):
                 return False
-            if required:
+            if required and is_access_denied(err):
                 raise LMAConfigurationError(
-                    f"Could not check for stored Zoom credentials ({code or 'error'}); "
+                    f"Could not check for stored Zoom credentials ({code}); "
                     f"the caller needs secretsmanager:DescribeSecret on "
                     f"<stack>/zoom-credentials/*."
+                ) from err
+            if required:
+                raise LMAConfigurationError(
+                    f"Could not check for stored Zoom credentials: {err}"
                 ) from err
             logger.warning(
                 "Could not check for stored Zoom credentials (%s); "
@@ -584,6 +611,32 @@ class VirtualParticipantOperations:
         if not row:
             raise LMAVirtualParticipantError(
                 f"endVirtualParticipant returned no row for {vp_id!r}",
+                details={"response": data},
+            )
+        return VpRow.model_validate(row)
+
+    def rejoin(self, vp_id: str) -> VpRow:
+        """Send a Virtual Participant that has left back into the same meeting.
+
+        It adds to the same LMA meeting (the CallId on its row) as a further
+        capture session, which reopens the meeting when it starts capturing.
+        Returns the row, with ``status`` ``INITIALIZING`` and the session's
+        ``sessionNumber`` and ``sessionTimeOffset``. The server refuses a VP
+        that has not left, one that never started a meeting, and a meeting
+        whose transcript has been deleted; the refusal is raised as
+        ``LMAAppSyncError`` with the server's message. Signed with IAM, the
+        call needs an assumed role (an SSO or role profile), which may rejoin
+        any VP; the launch joins as a guest, without its owner's browser
+        profile, unless the VP was scheduled by its owner. See
+        docs/virtual-participant.md#rejoin.
+        """
+        data = self._client.appsync.graphql(
+            query=_REJOIN_MUTATION, variables={"input": {"id": vp_id}}
+        )
+        row = (data or {}).get("rejoinVirtualParticipant")
+        if not row:
+            raise LMAVirtualParticipantError(
+                f"rejoinVirtualParticipant returned no row for {vp_id!r}",
                 details={"response": data},
             )
         return VpRow.model_validate(row)
@@ -637,7 +690,6 @@ class VirtualParticipantOperations:
         meeting_name: str,
         platform: str,
         meeting_id: str,
-        meeting_password: str,
         user_name: str,
         user_sub: str = "",
         user_zoom_sub: str = "",
@@ -649,7 +701,9 @@ class VirtualParticipantOperations:
         can send empty tokens here. ``userSub`` becomes the container's
         ``LMA_USER_SUB`` (saved browser profile); a non-empty
         ``userZoomSub`` makes the state machine pass the user's stored
-        Zoom credentials secret name.
+        Zoom credentials secret name. The meeting password is not sent: it
+        is saved on the VP row by ``createVirtualParticipant``, and the VP
+        reads it from there when it starts.
         """
         sfn = self._client.session.client("stepfunctions")
         state_machine_arn = self.scheduler_state_machine_arn
@@ -659,7 +713,6 @@ class VirtualParticipantOperations:
             "data": {
                 "meetingPlatform": platform,
                 "meetingID": meeting_id,
-                "meetingPassword": meeting_password or "",
                 "meetingName": meeting_name,
                 "meetingTime": "",
                 "userName": user_name,
@@ -767,17 +820,9 @@ class VirtualParticipantOperations:
 
 # ── Helpers ───────────────────────────────────────────────────
 
-def _error_code(err: Exception) -> str:
-    """The AWS error code of a botocore ClientError, else ''."""
-    response = getattr(err, "response", None) or {}
-    return str((response.get("Error") or {}).get("Code") or "")
-
-
 def _lookup_error(action: str, pool_id: str, err: Exception) -> LMAConfigurationError:
-    return LMAConfigurationError(
-        f"Could not look up the LMA user in user pool {pool_id}; the "
-        f"caller needs {action} on it: {err}"
-    )
+    """A failed user lookup; a denied call also names the action needed."""
+    return aws_call_error(action, f"look up the LMA user in user pool {pool_id}", err)
 
 
 def _extract_user_pool_id(raw_outputs: dict[str, str]) -> str | None:

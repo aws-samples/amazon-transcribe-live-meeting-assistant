@@ -148,6 +148,18 @@ test('an absent header set renders as an empty object', () => {
     assert.equal(summarizeHeaders({}), '{}');
 });
 
+test('a brief request description counts X-Forwarded-For rather than reproducing it', () => {
+    const request = {
+        url: '/api/v1/ws',
+        headers: { host: 'lma.example.com', 'x-forwarded-for': '192.0.2.1, 203.0.113.7, 198.51.100.7' },
+    };
+    assert.equal(
+        describeRequest(request, { describeBriefly: true }),
+        'URI: </api/v1/ws>, Headers: {"host":"lma.example.com"} (+1 more)'
+    );
+    assert.ok(describeRequest(request).includes('192.0.2.1, 203.0.113.7, 198.51.100.7'));
+});
+
 test('describeRequest reproduces neither the query string nor the credential headers', () => {
     const description = describeRequest({
         url: `/api/v1/ws?authorization=Bearer%20${DUMMY_TOKEN}`,
@@ -241,6 +253,7 @@ test('the log line jwtVerifier emits for a real request contains no token substr
         // authorization header, and the id_token / refresh_token headers.
         url: `/api/v1/ws?authorization=Bearer%20${DUMMY_TOKEN}&id_token=${DUMMY_TOKEN}&refresh_token=${DUMMY_REFRESH}`,
         query: { authorization: DUMMY_TOKEN },
+        ip: '203.0.113.7',
         headers: {
             host: 'lma.example.com',
             'x-forwarded-for': '203.0.113.7',

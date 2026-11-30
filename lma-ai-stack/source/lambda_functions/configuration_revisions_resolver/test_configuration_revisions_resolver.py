@@ -182,6 +182,7 @@ def test_the_editor_read_serves_every_section_schema_with_its_tier(store) -> Non
     sections = {entry["Name"]: entry for entry in json.loads(result["Sections"])}
     assert set(sections) == {
         "summary_prompt_templates",
+        "summary_profiles",
         "nova_sonic_config",
         "chat_buttons",
         "asr_engine",
@@ -195,6 +196,7 @@ def test_the_editor_read_serves_every_section_schema_with_its_tier(store) -> Non
         "retention",
         "meeting_consent",
         "meeting_agenda",
+        "meeting_sharing",
     }
     assert sections[SECTION]["CacheTier"] == "immediate"
     assert sections["language_models"]["CacheTier"] == "standard"
@@ -212,6 +214,9 @@ def test_the_editor_read_serves_every_section_schema_with_its_tier(store) -> Non
         "internal-meetings-notify",
         "regulated-consent-required",
         "regulated-notify",
+        "team-hosted-external",
+        "customer-account",
+        "minimised-content",
     ]
 
 
@@ -391,6 +396,28 @@ def test_a_profile_is_activated_and_another_deleted(profiles) -> None:
     assert profiles.active_profile_name(consistent_read=True) == "trial"
     call("deleteConfigurationProfile", input={"Name": "custom"})
     assert not profiles.read_profile("custom").exists
+
+
+def test_activating_and_deleting_name_the_verified_caller(profiles) -> None:
+    call("createConfigurationProfile", input={"Name": "trial"})
+    call("activateConfigurationProfile", input={"Name": "trial"})
+    call("deleteConfigurationProfile", input={"Name": "custom"})
+    listed = call("listConfigurationProfiles")
+    active = [p for p in listed["Profiles"] if p["Active"]]
+    assert [(p["Name"], p["ActivatedBy"]) for p in active] == [("trial", "admin@example.com")]
+    assert active[0]["ActivatedAt"]
+    assert [(e["Action"], e["Profile"], e["By"], e["Previous"]) for e in listed["Events"]] == [
+        ("delete", "custom", "admin@example.com", None),
+        ("activate", "trial", "admin@example.com", "custom"),
+    ]
+    assert all(e["At"] for e in listed["Events"])
+
+
+def test_the_deployments_first_pointer_is_attributed_to_it_and_not_logged(profiles) -> None:
+    listed = call("listConfigurationProfiles")
+    assert listed["Events"] == []
+    by_name = {p["Name"]: p["ActivatedBy"] for p in listed["Profiles"]}
+    assert by_name == {"default": None, "custom": "cloudformation"}
 
 
 def test_the_baseline_can_be_read_and_activated_but_not_saved(profiles) -> None:

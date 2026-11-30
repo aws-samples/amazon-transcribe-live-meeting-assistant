@@ -16,19 +16,3 @@ export const queryCanonicalizedHeaderField = (headers: HeaderFields, name: strin
     
     return field ? Array.isArray(field) ? field.map(canonicalizeHeaderFieldValue).join(', ') : canonicalizeHeaderFieldValue(field) : null;
 };
-
-export const getClientIP = (headers: HeaderFields): string => {
-    const xforward = queryCanonicalizedHeaderField(headers, 'x-forwarded-for');
-    return xforward ? xforward.split(',').length > 0 ? xforward.split(',')[0] : 'unknown' : 'unknown';
-
-    // if (xforward) {
-    //     const ips = xforward.split(',');
-    //     if (ips.length > 0) {
-    //         return ips[0];
-    //     } else {
-    //         return 'unknown';
-    //     }
-    // } else {
-    //     return 'unknown';
-    // }
-};

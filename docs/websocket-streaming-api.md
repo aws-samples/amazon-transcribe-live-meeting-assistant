@@ -96,16 +96,23 @@ The `<CLOUDFRONT_DOMAIN>` is the CloudFront distribution domain name created dur
 ### Health Check (informational)
 
 ```
-GET https://<CLOUDFRONT_DOMAIN>/health/check
+GET /health/check
 ```
 
-Returns `200 OK` when the server is healthy, or `503` when CPU utilization exceeds the configured threshold.
+This is the load balancer target group's health check, which the load balancer sends to each task directly; the
+CloudFront endpoint does not forward it, because the load balancer forwards only `/api/v1/*` to the tasks.
+It returns `200 OK` when the server is healthy, or `503` when CPU utilization exceeds the configured threshold.
+A `GET` of this exact path is the only request the server answers without an access token, apart from CORS
+preflight `OPTIONS` requests. Any other method on the path needs a token like every other request. Health
+checks are not counted against the [request rate limit](#request-rate-limit).
 
 ---
 
 ## 4. Authentication
 
-The WebSocket server requires a valid **Amazon Cognito JWT access token** for authentication. The token is verified against the LMA Cognito User Pool before the WebSocket upgrade is completed.
+The WebSocket server requires a valid **Amazon Cognito JWT access token** for authentication. The token is verified against the LMA Cognito User Pool before the WebSocket upgrade is completed. Every request is authenticated this way except `GET /health/check` (and CORS preflight `OPTIONS` requests); any other method on `/health/check` is authenticated too.
+
+The server verifies the connection's token again when it receives a START, and accepts the START only when the token is still valid, carries a username, and names the same user as the upgrade did. The meeting a START creates is owned by that user. A START that fails this check is answered with a `CONSENT_STATE` frame with `captureAllowed: false` and code `CALLER_NOT_VERIFIED`, and the connection is closed with code `1008`. Reconnect with a fresh access token.
 
 ### Required Tokens
 
@@ -149,15 +156,17 @@ wss://<CLOUDFRONT_DOMAIN>/api/v1/ws?authorization=Bearer%20<access_token>&id_tok
 
 The transcriber's connection log lines identify the request without reproducing the tokens.
 For each connection attempt the server records the request path with the query string
-removed, the client IP taken from `X-Forwarded-For`, and a fixed set of non-sensitive
-headers; any other header is reported as a count only. The allowlisted header names are:
+removed, the client IP, and a fixed set of non-sensitive headers; any other header is
+reported as a count only. The client IP is the address the request rate limit counts (see
+[Request Rate Limit](#request-rate-limit)). The allowlisted header names are:
 
 `host`, `origin`, `referer`, `user-agent`, `content-type`, `content-length`, `connection`,
 `upgrade`, `x-forwarded-for`, `x-forwarded-proto`, `x-forwarded-port`,
 `sec-websocket-version`, `sec-websocket-extensions`.
 
 `origin` and `referer` are URLs, so their values also have the query string removed before
-they are logged.
+they are logged. The whole `x-forwarded-for` header appears only in debug-level lines; lines
+at info level and above count it with the other headers.
 
 The same rule covers the control frames (`START`, `END`, `SPEAKER_CHANGE`, `START_VIDEO`,
 `END_VIDEO`) and the Kinesis records derived from them: wherever one of those objects is
@@ -178,6 +187,28 @@ If authentication fails, the server responds with **HTTP 401 Unauthorized** befo
 - Token not prefixed with `Bearer `
 - Expired or invalid JWT token
 - Token not issued by the expected Cognito User Pool
+
+### Request Rate Limit
+
+The server limits how many HTTP requests each client address may make, WebSocket upgrade attempts included:
+by default 300 a minute, counted in a fixed one-minute window. A request over the limit is answered with
+**HTTP 429 Too Many Requests** before its token is read, with a `retry-after` header giving the seconds until
+the window resets and a JSON body whose `message` says when to retry. Every response the limit applies to
+carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset` headers. The limit counts
+requests, not messages: audio and control messages on an established WebSocket are never counted, so it
+affects only how often a client connects or reconnects.
+
+The client address is the viewer address CloudFront forwards (the entry CloudFront adds to
+`X-Forwarded-For`), and IPv6 addresses are counted per /64. Each transcriber task keeps its own counts in
+memory, so with several tasks running a client's allowance applies per task. `GET /health/check` is not
+counted.
+
+The limit is the `REQUEST_RATE_LIMIT_PER_MINUTE` environment variable of the transcriber's container; a value
+that is not a positive whole number keeps the default of 300. The stack does not set this variable and has no
+parameter for it, so it is changed only by editing the transcriber's ECS task definition (registering a new
+revision with the variable added and updating the service to it). A stack update that replaces the task
+definition does not carry that edit over. Raise it if many users reach the transcriber from one shared
+address, for example through a corporate network's single egress address.
 
 ---
 
@@ -225,7 +256,7 @@ Client                                          Server
 
 1. **Connect** — Open a WebSocket connection to `wss://<CLOUDFRONT_DOMAIN>/api/v1/ws` with authentication tokens.
 2. **Send START** — Immediately send a JSON text message with `callEvent: "START"` and session metadata. This **must** be the first text message. The server will not process audio until a START message is received.
-3. **Stream Audio** — Send raw PCM audio data as binary WebSocket frames. Continue sending audio for the duration of the session.
+3. **Stream audio** — Send raw PCM audio data as binary WebSocket frames. Continue sending audio for the duration of the session.
 4. **Speaker Changes** *(optional)* — Send `SPEAKER_CHANGE` text messages when the active speaker changes in a multi-participant meeting.
 5. **Send END** — When the session is complete, send a JSON text message with `callEvent: "END"` to signal the server to finalize the transcription, upload recordings, and clean up.
 6. **Close** — The server will close the WebSocket connection after processing the END event. The client may also close the connection. If the client disconnects without sending END, the server holds the meeting for 60 seconds for the client to reconnect, and then triggers end-of-call processing (see [Reconnection](#reconnection)).
@@ -272,7 +303,99 @@ Sent once at the beginning of a session to initialize the transcription.
 | `activeSpeaker` | `string` | No | Value of `remoteSpeakerName` | Name of the currently active speaker on the meeting/remote channel (channel 0). |
 | `diarizeSystemChannel` | `boolean` | No | The deployment default (see below) | Enable Amazon Transcribe speaker partitioning (diarization) on the system / meeting audio channel (channel 0). See [Speaker Identification](#speaker-identification-diarization). |
 | `diarizeMicChannel` | `boolean` | No | The deployment default (see below) | Same, for the microphone channel (channel 1). |
-| `clientType` | `string` | No | `API` | Which client is capturing the meeting: `STREAM_AUDIO` (the Stream Audio page and its embeddable components), `BROWSER_EXTENSION` or `DESKTOP_APP`. Stored on the meeting as its capture source; any other value, or none, is stored as `API`. See [Capture Context](#capture-context). |
+| `clientType` | `string` | No | `API` | Which client is capturing the meeting: `STREAM_AUDIO` (the Stream Audio/Video page and its embeddable components), `BROWSER_EXTENSION` or `DESKTOP_APP`. Stored on the meeting as its capture source; any other value, or none, is stored as `API`. See [Capture Context](#capture-context). |
+| `sessionNumber` | `number` | No | — | Only to continue an existing meeting: the capture session the `reopenMeeting` mutation answered for this `callId` (an integer from 2). Send it on every START for the session, reconnects included. See [Continuing an existing meeting](#continuing-an-existing-meeting). |
+
+#### Who may start a meeting, or add to one
+
+A START whose `callId` names no meeting creates one, owned by the caller: the
+user the verified access token names.
+
+A START whose `callId` names a meeting that already exists adds to that
+meeting, so the server accepts it only from that meeting's owner or an Admin
+(the `Admin` Cognito group, read from the access token). It reads the meeting
+record before anything is written for the START. A START that is not accepted
+is answered with a `CONSENT_STATE` frame with `captureAllowed: false` and one
+of the codes below, and the connection is closed with code `1008`. Stop
+capturing and do not reconnect for that meeting.
+
+| `code` | Meaning |
+|---|---|
+| `MEETING_NOT_OWNED` | The meeting belongs to another user. Start again with another meeting name (another `callId`). |
+| `MEETING_NOT_FOUND` | The START names a `sessionNumber`, but no meeting has this `callId`. |
+| `SESSION_NOT_ALLOWED` | The `sessionNumber` is not the session `reopenMeeting` last allowed on this meeting, or is not an integer from 2. Call `reopenMeeting` again. |
+| `TRANSCRIPT_DELETED` | The START names a `sessionNumber`, and the meeting's transcript has been deleted. |
+| `MEETING_NOT_CHECKED` | The server could not read the meeting record (it tried twice, waiting up to 3 seconds each time). Try again. |
+| `CALLER_NOT_VERIFIED` | The connection's access token did not verify at START, carried no username, or named another user than the upgrade did (see [Authentication](#4-authentication)). Reconnect with a fresh access token. |
+
+The server reads the meeting record through LMA's AppSync API, with the
+transcriber task's role.
+
+#### Continuing an existing meeting
+
+A meeting's owner or an Admin can add a further capture **session** to a
+meeting that already exists, even one that has ended (shown as **Done**), so
+that it continues under the same `callId` on one transcript timeline. This is
+what **Continue an existing meeting…** does in the Desktop Capture App (see
+[Desktop Capture App](desktop-capture-app.md#continue-an-existing-meeting)), on
+the [Stream Audio/Video](stream-audio.md#continue-an-existing-meeting) page and in the
+[browser extension](browser-extension.md#continue-an-existing-meeting), and the
+same mechanism a Virtual Participant [rejoin](virtual-participant.md#rejoin)
+uses. From a script, `lma meetings reopen --id <callId>` or
+`client.meetings.reopen(call_id)` makes the call in step 1 and prints or
+answers the session (see [LMA CLI](lma-cli.md#lma-meetings--meeting-operations)).
+
+1. Call the `reopenMeeting` mutation on LMA's AppSync API, authorized with the
+   user's Cognito token (ID or access token) in the `Authorization` header, or
+   signed with IAM by an assumed role (the CLI and SDK), which is accepted as a
+   backend role:
+
+   ```graphql
+   mutation ReopenMeeting($input: ReopenMeetingInput!) {
+     reopenMeeting(input: $input) { CallId SessionNumber SessionOffsetSeconds ReopenedAt }
+   }
+   ```
+
+   with `{"input": {"CallId": "<the meeting's callId>"}}`. The answer names the
+   session (`SessionNumber`, 2 for the first continuation, and so on) and where
+   it starts on the meeting's transcript timeline (`SessionOffsetSeconds`). A
+   refusal is a GraphQL error whose `errorType` is one of:
+
+   | `errorType` | Meaning |
+   |---|---|
+   | `MeetingNotFound` | No meeting has this `callId`. |
+   | `Unauthorized` | The caller is not the meeting's owner, an Admin or a backend role. Being one of the users the meeting is shared with is not enough. |
+   | `TranscriptDeleted` | The meeting's transcript has been deleted by the Retention settings. |
+   | `MeetingInProgress` | The meeting is still being captured (status `STARTED` or `TRANSCRIBING`), or a session allowed on it in the last 15 minutes by a Virtual Participant rejoin, or by another user's `reopenMeeting`, has not started yet. A session the same caller allowed with `reopenMeeting` that has not started is answered again instead, so a client whose START did not get through can call `reopenMeeting` again and retry. |
+   | `MeetingChanged` | The meeting record changed during the call. Try again. |
+   | `BadRequest` | The `CallId` is missing or not usable. |
+
+2. Open the WebSocket and send START with that `callId` and
+   `"sessionNumber": <SessionNumber>`, then stream as usual. Send the same
+   `sessionNumber` on every START of the session, reconnects included.
+
+The server takes the session's offset from the meeting record, not from the
+client. It names the session on the meeting's START and END events, adds the
+offset to the start and end time of every transcript segment and screen key
+frame, and prefixes the session's segment ids with `s<n>-`, because the speech
+engines' ids restart with each session. A session transcribed by an ASR
+MicroVM is given a MicroVM of its own. The session's first audio recording is
+stored as `<callId>_s<n>.wav` and linked on the meeting, replacing the earlier
+session's link, and the meeting record keeps every session's links. A
+reconnection within the session that reaches another task stores its audio
+beside that recording without linking it, as in a first session. The meeting stays as it is until the
+session's START event is processed; it is then shown as in progress again, and
+when the session ends the end-of-meeting work runs again, including the summary
+over the whole transcript. The details, and what is kept from the earlier
+sessions, are in [What a rejoin does](virtual-participant.md#what-a-rejoin-does).
+
+A `reopenMeeting` whose session never starts leaves the meeting as it was; a
+later `reopenMeeting` allows the next session number. Each continuation is a
+new session: a client that only lost its connection reconnects with the same
+START instead (see [Reconnection](#reconnection)). A START naming the session
+is accepted for as long as the meeting record allows that session, including
+after the session has ended: its transcript is added at the session's offset,
+and the meeting stays **Done**, since the session has already started once.
 
 > **Older field names.** Clients written for LMA before 0.4.0 send the two
 > speaker names as `agentId` (for `localSpeakerName`) and `fromNumber` (for
@@ -283,7 +406,7 @@ Sent once at the beginning of a session to initialize the transcription.
 > the meeting's `SystemPhoneNumber` attribute (default `"System"`) and does not
 > otherwise use; it has no newer name, and a new client need not send it.
 > The in-repository clients that are built and deployed with the stack (the
-> Stream Audio page, the embeddable components, the browser extension, the
+> Stream Audio/Video page, the embeddable components, the browser extension, the
 > sample CLI client) send the documented names. The Desktop Capture Apps for
 > macOS and Windows still send `agentId`, `fromNumber` and `toNumber`, which
 > keeps them working against deployments of earlier versions.
@@ -357,13 +480,16 @@ Sent to signal the end of the audio streaming session.
 | `callEvent` | `string` | **Yes** | Must be `"END"` |
 | `callId` | `string` (UUID) | **Yes** | Must match the `callId` from the START message |
 | `shouldRecordCall` | `boolean` | No | Override whether the server saves the audio recording to S3. If omitted, uses the server's default configuration. |
+| `samplingRate` | `number` | No | Ignored unless the START had none. The recording is written at the START's `samplingRate`, the rate of the audio the session received; an END naming a different rate is logged and the START's is kept. |
 
 #### 6.1.4 Frames the Server Sends
 
-The server sends JSON text frames to the client only for meeting consent
-(below). Each has an `event` field, not `callEvent`. A client that does not
-use meeting consent never asks for one, and may ignore any text frame it
-receives.
+The server sends JSON text frames to the client for meeting consent (below)
+and to refuse a START (see [Who may start a meeting, or add to
+one](#who-may-start-a-meeting-or-add-to-one)), which uses the consent frame
+`CONSENT_STATE`. Each has an `event` field, not `callEvent`. A client that
+does not use meeting consent never asks for a frame, and may ignore any it
+receives other than a `CONSENT_STATE` with `captureAllowed: false`.
 
 #### 6.1.5 Meeting Consent Frames
 
@@ -372,7 +498,7 @@ Opt-in, a client shows its user a consent step before streaming and sends what
 the user confirmed with `START`. The server records it on the meeting once the
 meeting exists, and transcribes and records audio only while the meeting's
 consent allows it. See
-[Stream Audio and the Desktop Capture App](meeting-consent.md#stream-audio-and-the-desktop-capture-app)
+[Stream Audio/Video and the Desktop Capture App](meeting-consent.md#stream-audiovideo-and-the-desktop-capture-app)
 for the behaviour; this section is the protocol.
 
 **Ask for the settings** (any time on an open connection, usually once on
@@ -406,6 +532,7 @@ The server answers:
 | `supported` | `false` when the deployment's opt-in rule cannot be met by a streaming client, with the `reason`; the server refuses such a meeting |
 | `noticeTemplate` | The notice (notify) or consent request (opt-in) to show. Fill `{LMA_USER}` (the user, or "The meeting organizer"), `{meeting}` (the meeting's name, or "this meeting"), `{consent_phrase}` and `{objection_phrase}` (the two phrases below); leave other text in braces as written |
 | `clientsWithoutConsent` | What the server does with a `START` that has no `consent` field: `accept_with_warning` or `reject` |
+| `videoAllowed` | Whether the client named by the request's `clientType` may send screen video; see [Screen Video](#616-screen-video) |
 
 **Send the step with START**, in a `consent` field:
 
@@ -423,7 +550,7 @@ The server answers:
     "lmaUser": "ana@example.com",
     "meetingName": "Weekly sync",
     "statement": "Everyone agreed at the start of the call.",
-    "client": "Stream Audio"
+    "client": "Stream Audio/Video"
   }
 }
 ```
@@ -495,12 +622,131 @@ meeting owned by the signed-in user who sent `START`.
 | Field | Meaning |
 |-------|---------|
 | `status` | The record's status: `pending`, `granted`, `objected` or `not_required` |
-| `captureAllowed` | `false` only when the server has stopped, or will not start, capturing the meeting; the meeting is then ended and the connection closed. Stop capturing and do not reconnect for the same meeting |
-| `code`, `message` | When something was refused or not recorded: `CONSENT_REQUIRED` (no consent step, and the deployment refuses such clients), `CONSENT_NOT_CONFIRMED`, `CONSENT_RULE_UNSUPPORTED`, `CONSENT_NOT_RECORDED` (the record could not be written; in notify capture goes on), `NOTICE_NOT_RECORDED` (the notice was not recorded as posted; capture goes on), `MEETING_NOT_OWNED` (the meeting named belongs to another user; start again with another name), `OBJECTION_RECEIVED`, `EVIDENCE_REFUSED`, `EVIDENCE_NOT_STORED`, `NO_MEETING` |
+| `captureAllowed` | `false` only when the server has stopped, or will not start, capturing the meeting; the meeting is then ended and the connection closed. Stop capturing and do not reconnect for the same meeting, except after a `CONSENT_REQUIRED` refusal because the consent settings could not be read, which a new START may follow once they can be |
+| `code`, `message` | When something was refused or not recorded: `CONSENT_REQUIRED` (no consent step, and the deployment refuses such clients or its consent settings could not be read; in the second case a new START may be sent once they can be read), `CONSENT_NOT_CONFIRMED`, `CONSENT_RULE_UNSUPPORTED`, `CONSENT_NOT_RECORDED` (the record could not be written; in notify capture goes on), `NOTICE_NOT_RECORDED` (the notice was not recorded as posted; capture goes on), `MEETING_NOT_OWNED`, `MEETING_NOT_FOUND`, `SESSION_NOT_ALLOWED`, `TRANSCRIPT_DELETED`, `MEETING_NOT_CHECKED` (a START that is not accepted for the meeting it names; see [Who may start a meeting, or add to one](#who-may-start-a-meeting-or-add-to-one)), `CALLER_NOT_VERIFIED` (a START whose caller could not be verified; see [Authentication](#4-authentication)), `OBJECTION_RECEIVED`, `EVIDENCE_REFUSED`, `EVIDENCE_NOT_STORED`, `NO_MEETING` |
 | `evidence` | After an evidence image: `evidenceId`, `stored`, and once checked the `verdict` (`supports_consent`, `objection_found` or `inconclusive`) |
 
 A refused `START` is answered with a `CONSENT_STATE` frame and the connection is
 closed with code `1008`; no meeting is created.
+
+#### 6.1.6 Screen Video
+
+A client can record the screen, window or browser tab its user shares, beside
+the meeting's audio. The video is stored with the meeting as its video
+recording, muxed with the audio when the meeting ends, and its key frames
+become the meeting's shared-screen slides
+([Meeting Video and Key Frames](meeting-video.md)). The Desktop Capture App, the Stream Audio/Video page and the
+browser extension send it this way.
+
+**Whether a client may send video.** One rule holds for every client,
+whatever `clientType` it sends: the deployment must record video (the
+`EnableVideoRecording` stack parameter), and **Meeting Recording › Record
+screen video from streaming clients** must be on, as it was when the meeting's
+`START` was handled. The setting is on by default and in the Standard,
+Internal meetings and Customer account presets, and off in the Team-hosted,
+Regulated, Regulated notify and Minimised content presets. To find out before offering video,
+send `CONSENT_SETTINGS` and read `videoAllowed` in the answer:
+
+```json
+{ "callEvent": "CONSENT_SETTINGS", "clientType": "STREAM_AUDIO" }
+```
+
+```json
+{ "event": "CONSENT_SETTINGS", "available": true, "mode": "off", "videoAllowed": true }
+```
+
+`videoAllowed` is in every `CONSENT_SETTINGS` answer, including one with
+`available: false`. It is the same for every client, and is read afresh for
+each answer.
+
+**The video connection.** Open a second WebSocket to the same endpoint, with
+the same user's tokens, after the audio connection's `START` has been sent and
+while its audio is streaming. Its first frame is:
+
+```json
+{ "callEvent": "START_VIDEO", "callId": "550e8400-e29b-41d4-a716-446655440000", "videoTimeOffsetMs": 1800 }
+```
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `callEvent` | `string` | **Yes** | `"START_VIDEO"` |
+| `callId` | `string` | **Yes** | The `callId` of the meeting whose audio this connection's user is streaming on this server |
+| `videoTimeOffsetMs` | `number` | No | How many milliseconds after the audio started the video's first frame was captured (0 to 3,600,000; default 0). Lines the video and its key frames up with the transcript |
+| `videoResume` | `boolean` | No | `true` on a reconnect that continues the same encoder's byte stream (see below) |
+| `handlesRefusal` | `boolean` | No | `true` from a client that stops its video, without reconnecting, on a final refusal (below). Such a client is refused when screen video is off; one that does not send it has its stream accepted and discarded instead. Every current LMA client sends it; Desktop Capture App builds from before this release do not |
+
+Every binary frame after it is a chunk of one fragmented MP4 stream: H.264
+video only, no audio, the initialization segment first. Send chunks as the
+encoder produces them. Key frames (H.264 IDR pictures) must be no more than two
+seconds apart, because only they are sampled for key frames; LMA's clients
+capture at 5 frames a second. End the stream with:
+
+```json
+{ "callEvent": "END_VIDEO", "callId": "550e8400-e29b-41d4-a716-446655440000" }
+```
+
+and close the connection. Ending the audio with `END` also finishes the video:
+the server waits up to two minutes for `END_VIDEO`, then finalizes with what it
+received.
+
+**When it is refused.** The server closes the video connection with code
+`1008` when:
+
+| Close reason | Meaning |
+|---|---|
+| `no active call for callId` | No audio session of this `callId` is live on this server. Send `START_VIDEO` only once the audio is streaming |
+| `not authorized for callId` | The meeting's audio is being streamed by another user |
+| `meeting consent does not allow capture` | The meeting's [consent](#615-meeting-consent-frames) does not allow capture yet, or no longer does. In opt-in, wait for the `CONSENT_STATE` with `status: "granted"` on the audio connection before sending `START_VIDEO` |
+| `screen video is not enabled for this client` | Meeting Recording › Record screen video from streaming clients is off, on a deployment that records video, and the `START_VIDEO` sent `handlesRefusal: true`. The wording is kept as it was, because clients match on it |
+
+With the setting off, a `START_VIDEO` without `handlesRefusal: true` is not
+refused: it is accepted and discarded, gets no `VIDEO_STARTED`, and nothing of
+it is kept (no video, key frames or upload). The transcriber counts each one as
+the `ScreenVideoStreamsWithheld` metric ([Monitoring](monitoring.md)).
+
+A refused video stream does not affect the audio: stop the video, tell the
+user, and carry on streaming audio. A client should not reconnect a refused
+video stream. On a deployment that does not record video
+(`EnableVideoRecording=false`) a `START_VIDEO` is accepted and discarded, from
+every client and whatever the setting, and gets no `VIDEO_STARTED`; so is one that arrives after the
+meeting's video, or its mux, has ended. The settings answer's `videoAllowed` is
+`false` in both of the first two cases, so a client that reads it first sends
+no video.
+
+**Consent.** An objection ends
+the meeting and its video: the video recorded until then is kept with the
+meeting, and the server closes the video connection with code `1008` (`meeting
+consent does not allow capture`). Do not reconnect it.
+
+**Reconnecting.** A video connection that drops without `END_VIDEO` is held for
+two minutes. Reconnect with a new `START_VIDEO` for the same `callId`: with
+`videoResume: true` when the encoder carried on and the chunks continue the same
+byte stream (send every chunk produced since the drop, in order and with no gap,
+since a gap leaves the rest of the stream undecodable; do not
+send the initialization segment again), or without it when the encoder started
+again, in which case the stream begins with its own initialization segment.
+See [Reconnection](#reconnection) for how a restarted stream's key frames are
+placed.
+
+When the server has a video session for the stream, it answers the
+`START_VIDEO` on the video connection with:
+
+```json
+{ "event": "VIDEO_STARTED", "callId": "550e8400-e29b-41d4-a716-446655440000" }
+```
+
+From then on, a connection that drops can resume the stream (`videoResume:
+true`); before it, the server may have no session for it, so start the stream
+again from its initialization segment. A client that reads no frames on its
+video connection can ignore it. A stream sent to a deployment that does not
+record video (`EnableVideoRecording=false`) gets no `VIDEO_STARTED`, whatever
+client sends it, since it is discarded.
+
+**Continued meetings.** A meeting continued with `sessionNumber` (see
+[Continuing an existing meeting](#continuing-an-existing-meeting)) records the
+video of each session separately, and places the later session's key frames
+after the earlier sessions' on the transcript's timeline. The `START_VIDEO` is
+the same; the server takes the session from the audio connection.
 
 #### Full CallMetaData Schema
 
@@ -509,7 +755,7 @@ For reference, here is the complete TypeScript type used by the server:
 ```typescript
 type CallMetaData = {
   callId: string;           // UUID v4
-  callEvent: string;        // "START" | "SPEAKER_CHANGE" | "END"
+  callEvent: string;        // "START" | "SPEAKER_CHANGE" | "END" | "START_VIDEO" | "END_VIDEO" | consent frames
   localSpeakerName?: string;  // Speaker name for microphone channel (ch_1); older name agentId
   remoteSpeakerName?: string; // Speaker name for meeting channel (ch_0); older name fromNumber
   toNumber?: string;        // Older clients only: stored as SystemPhoneNumber, otherwise unused
@@ -520,6 +766,9 @@ type CallMetaData = {
   diarizeMicChannel?: boolean;     // START only: diarize ch_1 (microphone)
   consent?: object;         // START only: the client's consent step (6.1.5)
   clientType?: string;      // START only: STREAM_AUDIO | BROWSER_EXTENSION | DESKTOP_APP (Capture Context)
+  sessionNumber?: number;   // START only: the session reopenMeeting allowed, to continue a meeting
+  videoTimeOffsetMs?: number; // START_VIDEO only: ms from the start of the audio to the first video frame
+  videoResume?: boolean;    // START_VIDEO only: the stream continues the previous connection's bytes
   channels?: {              // Server-managed; do not send from client
     [channelId: string]: {
       currentSpeakerName: string | null;
@@ -548,8 +797,10 @@ The engine is the one the meeting is expected to start with when its record is
 created. If another one transcribes it — Amazon Transcribe taking over because
 no MicroVM could be started, or an opt-in meeting that waited for consent while
 the engine setting changed — the server writes the transcription fields again
-when transcription starts. The `clientType` is the client's own statement: it is
-informational, and does not change how the meeting is processed. All four fields are absent on meetings recorded before LMA stored
+when transcription starts. The `clientType` is the client's own statement. Apart
+from deciding which [screen video](#616-screen-video) settings apply
+and what the video's key frames are recorded as, it does not change how the
+meeting is processed. All four fields are absent on meetings recorded before LMA stored
 them, and a client that does not send `clientType` keeps working unchanged.
 
 ### 6.2 Binary Messages (Audio Data)
@@ -742,6 +993,7 @@ speaking on both channels therefore gets a different number on each.
 | Missing authorization | `401` | No `authorization` header or query parameter provided |
 | Invalid Bearer format | `401` | Token is not in `Bearer <token>` format |
 | Expired/invalid JWT | `401` | Token failed Cognito verification |
+| Too many requests | `429` | The client address made more requests in the minute than the [request rate limit](#request-rate-limit) allows; retry after the `retry-after` seconds |
 | Server overloaded | `503` | Health check failing due to CPU threshold exceeded |
 
 ### Runtime Errors
@@ -754,6 +1006,7 @@ speaking on both channels therefore gets a different number on each.
 | WebSocket error (network) | Server logs the error and forces a close, triggering automatic end-of-call cleanup. |
 | Client disconnects unexpectedly | Server holds the meeting for 60 seconds for the client to reconnect (see [Reconnection](#reconnection)); if it does not, the server writes the call end event and cleans up resources. |
 | Meeting consent refuses the meeting, or stops it | Server sends a `CONSENT_STATE` frame with `captureAllowed: false` and closes the connection with code `1008`. See [Meeting Consent Frames](#615-meeting-consent-frames). |
+| START names a meeting the caller may not add to, or a session that was not allowed | Server sends a `CONSENT_STATE` frame with `captureAllowed: false` and closes the connection with code `1008`. See [Who may start a meeting, or add to one](#who-may-start-a-meeting-or-add-to-one). |
 
 ### Reconnection
 
@@ -814,7 +1067,7 @@ A client that reconnects should therefore:
   as ended, rather than send START for it again, which would start a second
   session (below).
 
-LMA's own clients do this. The Stream Audio page and its embeddable variants
+LMA's own clients do this. The Stream Audio/Video page and its embeddable variants
 reconnect after 1, 2 and 4 seconds and then every 5 seconds, fetch tokens for
 each connection, send the START again, and then send up to the last 3 seconds of
 audio captured while disconnected (older audio is dropped). If no connection
@@ -828,9 +1081,11 @@ does not reconnect: a dropped connection stops its capture.
 The held meeting lives on the transcriber task that served it. With more than
 one task (`TranscriberDesiredTaskCount` above 1), a reconnection can reach a
 different task, which starts a second session for the same `callId`: its
-transcript starts again from zero, and its audio recording is stored beside the
-meeting's first one (`<callId>_<timestamp>.wav` under the recordings prefix)
-rather than replacing it, while the meeting keeps its first recording. The same
+transcript starts again from zero (from the session's offset, for a
+[continued meeting](#continuing-an-existing-meeting)), and its audio recording is stored beside the
+session's first one (`<callId>_<timestamp>.wav` under the recordings prefix, or
+`<callId>_s<n>_<timestamp>.wav` within a continued session) rather than
+replacing it, while the meeting keeps the session's first recording. The same
 happens to a reconnection after the 60 seconds.
 
 ---
@@ -1143,6 +1398,7 @@ These environment variables configure the server and are provided here for refer
 | `WS_LOG_LEVEL` | `info` | Server log level. Set from the stack's `LogLevel` parameter |
 | `LOG_FORMAT` | `json` | `json` writes one JSON record per line (see [Log Format](troubleshooting.md#log-format)); `text` writes readable `pino-pretty` lines, for a local run |
 | `WS_LOG_INTERVAL` | `120` | Seconds between periodic health check log entries |
+| `REQUEST_RATE_LIMIT_PER_MINUTE` | `300` | HTTP requests (WebSocket upgrade attempts included) each client address may make per minute; see [Request Rate Limit](#request-rate-limit). Not set by the CloudFormation template |
 
 ---
 

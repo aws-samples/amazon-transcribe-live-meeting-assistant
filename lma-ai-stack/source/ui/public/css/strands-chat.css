@@ -1,0 +1,647 @@
+/*
+ * Copyright (c) 2025 Amazon.com
+ * This file is licensed under the MIT-0 License.
+ * See the LICENSE file in the project root for full license information.
+ */
+
+/* Styles for strands-chat.html, served from this origin so the page needs no inline style. */
+/*
+ * Colours are variables, so the frame follows the meeting page's light or dark
+ * mode: the page sends STRANDS_THEME, which sets the `dark` class on <html>.
+ * The values follow the Cloudscape palette the page itself uses.
+ */
+:root {
+    --chat-bg: #ffffff;
+    --chat-text: #0f141a;
+    --chat-text-secondary: #656871;
+    --chat-border: #c6c6cd;
+    --chat-divider: #e9ebed;
+    --chat-assistant-bg: #f3f3f7;
+    --chat-user-bg: #006ce0;
+    --chat-user-text: #ffffff;
+    --chat-link: #006ce0;
+    --chat-accent: #006ce0;
+    --chat-accent-hover: #002b66;
+    --chat-chip-bg: #f0fbff;
+    --chat-chip-text: #002b66;
+    --chat-chip-border: #b8e7ff;
+    --chat-code-bg: rgba(0, 0, 0, 0.05);
+    --chat-context-bg: #f0fbff;
+    --chat-thinking-bg: #f9f9fb;
+    --chat-thinking-head: #f3f3f7;
+    --chat-error-bg: #db0000;
+    color-scheme: light;
+}
+:root.dark {
+    --chat-bg: #161d26;
+    --chat-text: #dedee3;
+    --chat-text-secondary: #a4a4ad;
+    --chat-border: #656871;
+    --chat-divider: #333843;
+    --chat-assistant-bg: #232b37;
+    --chat-user-bg: #42b4ff;
+    --chat-user-text: #0f141a;
+    --chat-link: #42b4ff;
+    --chat-accent: #42b4ff;
+    --chat-accent-hover: #75cfff;
+    --chat-chip-bg: #1e2a3a;
+    --chat-chip-text: #b8e7ff;
+    --chat-chip-border: #33475e;
+    --chat-code-bg: rgba(255, 255, 255, 0.08);
+    --chat-context-bg: #1e2a3a;
+    --chat-thinking-bg: #1b232d;
+    --chat-thinking-head: #232b37;
+    --chat-error-bg: #d63f38;
+    color-scheme: dark;
+}
+body {
+    font-family: 'Open Sans', 'Helvetica Neue', Roboto, Arial, sans-serif;
+    font-size: 14px;
+    line-height: 20px;
+    margin: 0;
+    padding: 0;
+    background-color: var(--chat-bg);
+    color: var(--chat-text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+.chat-container {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    background: var(--chat-bg);
+    overflow: hidden;
+}
+.chat-messages {
+    flex: 1;
+    padding: 12px 14px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.message {
+    max-width: 88%;
+    padding: 8px 12px;
+    border-radius: 12px;
+    word-wrap: break-word;
+}
+.message.user {
+    background-color: var(--chat-user-bg);
+    color: var(--chat-user-text);
+    align-self: flex-end;
+    margin-left: auto;
+}
+.message.assistant {
+    background-color: var(--chat-assistant-bg);
+    color: var(--chat-text);
+    align-self: flex-start;
+}
+.message.error {
+    background-color: var(--chat-error-bg);
+    color: white;
+    align-self: flex-start;
+}
+/* Markdown formatting styles */
+.message.assistant h1,
+.message.assistant h2,
+.message.assistant h3,
+.message.assistant h4,
+.message.assistant h5,
+.message.assistant h6 {
+    margin-top: 0.5em;
+    margin-bottom: 0.5em;
+}
+.message.assistant p {
+    margin: 0.5em 0;
+}
+.message.assistant ul,
+.message.assistant ol {
+    margin: 0.5em 0;
+    padding-left: 1.5em;
+}
+.message.assistant li {
+    margin: 0.25em 0;
+}
+.message.assistant code {
+    background-color: var(--chat-code-bg);
+    padding: 2px 4px;
+    border-radius: 3px;
+    font-family: 'Courier New', monospace;
+    font-size: 0.9em;
+}
+.message.assistant pre {
+    background-color: var(--chat-code-bg);
+    padding: 8px;
+    border-radius: 4px;
+    overflow-x: auto;
+}
+.message.assistant pre code {
+    background-color: transparent;
+    padding: 0;
+}
+.message.assistant blockquote {
+    border-left: 3px solid var(--chat-accent);
+    padding-left: 1em;
+    margin: 0.5em 0;
+    color: var(--chat-text-secondary);
+}
+.message.assistant strong {
+    font-weight: 600;
+}
+.message.assistant em {
+    font-style: italic;
+}
+.message.assistant a {
+    color: var(--chat-link);
+    text-decoration: underline;
+}
+/* Suggestion buttons styling */
+.suggestions-container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 0;
+    justify-content: flex-start;
+}
+.suggestions-container:empty {
+    display: none;
+}
+.suggestion-button {
+    padding: 3px 10px;
+    background-color: var(--chat-chip-bg);
+    color: var(--chat-chip-text);
+    border: 1px solid var(--chat-chip-border);
+    border-radius: 12px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    transition: background-color 0.2s;
+}
+.suggestion-button:hover {
+    border-color: var(--chat-accent);
+}
+.suggestion-button:active {
+    transform: translateY(1px);
+}
+.more-button {
+    background: none;
+    border: none;
+    color: var(--chat-link);
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px;
+    text-decoration: none;
+}
+.more-button:hover {
+    color: var(--chat-accent-hover);
+}
+.input-container {
+    padding: 10px 12px;
+    border-top: 1px solid var(--chat-divider);
+    display: flex;
+    gap: 8px;
+}
+/* min-width: 0, so a narrow panel shrinks the field rather than pushing Send out of view. */
+.input-field {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 12px;
+    border: 1px solid var(--chat-border);
+    border-radius: 8px;
+    outline: none;
+    font: inherit;
+    background: var(--chat-bg);
+    color: var(--chat-text);
+}
+.input-field:focus {
+    border-color: var(--chat-accent);
+    box-shadow: 0 0 0 1px var(--chat-accent);
+}
+.send-button {
+    flex: none;
+    padding: 6px 16px;
+    background-color: var(--chat-accent);
+    color: var(--chat-user-text);
+    border: none;
+    border-radius: 20px;
+    cursor: pointer;
+    font: inherit;
+    font-weight: 700;
+}
+.send-button:hover {
+    background-color: var(--chat-accent-hover);
+    color: #ffffff;
+}
+.send-button:disabled {
+    background-color: var(--chat-border);
+    cursor: not-allowed;
+}
+.loading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--chat-text-secondary);
+    font-style: italic;
+}
+.loading::after {
+    content: '';
+    width: 16px;
+    height: 16px;
+    border: 2px solid var(--chat-divider);
+    border-top: 2px solid var(--chat-accent);
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+}
+@keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+/* Thinking process container styles */
+.thinking-container {
+    background-color: var(--chat-thinking-bg);
+    border: 1px solid var(--chat-divider);
+    border-radius: 12px;
+    margin: 10px 0;
+    max-width: 80%;
+    align-self: flex-start;
+    overflow: clip;
+}
+
+.thinking-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 12px;
+    background-color: var(--chat-thinking-head);
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 0.2s;
+}
+
+.thinking-header:hover {
+    background-color: var(--chat-divider);
+}
+
+.thinking-current-step {
+    font-size: 13px;
+    color: var(--chat-text-secondary);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+}
+
+.thinking-toggle {
+    font-size: 12px;
+    color: var(--chat-text-secondary);
+    font-weight: 500;
+}
+
+.thinking-details {
+    padding: 16px;
+    display: none;
+    max-height: 400px;
+    overflow-y: auto;
+    background-color: var(--chat-bg);
+}
+
+.thinking-details.expanded {
+    display: block;
+}
+
+.thinking-step {
+    padding: 12px;
+    margin-bottom: 8px;
+    border-left: 3px solid #007bff;
+    background-color: #f8f9fa;
+    border-radius: 4px;
+    font-size: 13px;
+}
+
+.thinking-step.reasoning {
+    border-left-color: #007bff;
+    background-color: #e7f3ff;
+}
+
+.thinking-step.tool-use {
+    border-left-color: #28a745;
+    background-color: #e8f5e9;
+}
+
+.thinking-step.tool-result {
+    border-left-color: #17a2b8;
+    background-color: #e0f7fa;
+}
+
+.thinking-step.tool-result.error {
+    border-left-color: #dc3545;
+    background-color: #ffebee;
+}
+
+.thinking-step.status {
+    border-left-color: #ffc107;
+    background-color: #fff8e1;
+}
+
+.thinking-step-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-weight: 600;
+    font-size: 13px;
+    color: #212529;
+}
+
+.thinking-step-content {
+    font-size: 12px;
+    color: #495057;
+    margin-left: 24px;
+    line-height: 1.5;
+}
+
+.thinking-step-timestamp {
+    font-size: 11px;
+    color: #6c757d;
+    margin-left: 24px;
+    margin-top: 4px;
+}
+
+.tool-params {
+    background-color: #e9ecef;
+    padding: 8px;
+    border-radius: 4px;
+    font-family: 'Courier New', monospace;
+    font-size: 11px;
+    margin-top: 4px;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.thinking-spinner {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border: 2px solid #f3f3f3;
+    border-top: 2px solid #007bff;
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+}
+/* The full-size view of a frame (see openKeyframeOverlay). */
+.lma-keyframe-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.75);
+    cursor: zoom-out;
+}
+.lma-keyframe-overlay img {
+    max-width: 96vw;
+    max-height: 96vh;
+    border-radius: 4px;
+}
+.lma-keyframe-overlay.with-actions {
+    flex-direction: column;
+    gap: 10px;
+}
+.lma-keyframe-overlay.with-actions img {
+    max-height: calc(96vh - 48px);
+}
+.lma-keyframe-overlay button {
+    padding: 6px 14px;
+    border: 0;
+    border-radius: 16px;
+    background: #ffffff;
+    color: #0f141a;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+/* A frame of the shared screen in an answer (see resolveKeyframes). */
+img.lma-keyframe {
+    display: block;
+    max-width: 100%;
+    min-height: 40px;
+    margin: 6px 0;
+    border: 1px solid var(--chat-divider);
+    border-radius: 6px;
+    background: var(--chat-assistant-bg);
+    cursor: zoom-in;
+}
+
+/* What the next question is about (a guidance card, a whiteboard panel), above the composer. */
+.ask-context {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0 12px;
+    margin-top: 8px;
+    padding: 8px 12px;
+    border-left: 3px solid var(--chat-accent);
+    background-color: var(--chat-context-bg);
+    border-radius: 6px;
+    font-size: 12px;
+    color: var(--chat-text);
+}
+.ask-context[hidden] {
+    display: none;
+}
+.ask-context-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.ask-context-label {
+    font-weight: 600;
+}
+.ask-context-excerpt {
+    color: var(--chat-text-secondary);
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+.ask-context-remove {
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 16px;
+    line-height: 1;
+    padding: 0 2px;
+    color: var(--chat-text-secondary);
+}
+.ask-context-remove:hover {
+    color: var(--chat-text);
+}
+/* The quoted context under a question that carried one. */
+.message.user .message-context {
+    display: block;
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.4);
+    font-size: 12px;
+    opacity: 0.9;
+}
+/* Actions under a finished answer. */
+.answer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: -8px;
+    align-self: flex-start;
+}
+.answer-action {
+    padding: 2px 10px;
+    background: var(--chat-bg);
+    color: var(--chat-link);
+    border: 1px solid var(--chat-chip-border);
+    border-radius: 12px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+}
+.answer-action:hover {
+    background-color: var(--chat-chip-bg);
+}
+.answer-action:disabled {
+    color: var(--chat-text-secondary);
+    cursor: default;
+}
+
+:root.dark .thinking-step,
+:root.dark .thinking-step.reasoning,
+:root.dark .thinking-step.tool-use,
+:root.dark .thinking-step.tool-result,
+:root.dark .thinking-step.tool-result.error,
+:root.dark .thinking-step.status {
+    background-color: var(--chat-assistant-bg);
+}
+:root.dark .thinking-step-header {
+    color: var(--chat-text);
+}
+:root.dark .thinking-step-content,
+:root.dark .thinking-step-timestamp {
+    color: var(--chat-text-secondary);
+}
+:root.dark .tool-params {
+    background-color: var(--chat-code-bg);
+    color: var(--chat-text);
+}
+/* The welcome message, before anything is asked: compact, so a short panel keeps room for the conversation. */
+.chat-messages > .message.assistant:first-child {
+    padding: 6px 10px;
+    font-size: 13px;
+    line-height: 18px;
+}
+.chat-messages > .message.assistant:first-child p {
+    margin: 0;
+}
+.chat-messages > .message.assistant:first-child .suggestions-container {
+    padding: 6px 0 0;
+    gap: 4px;
+}
+/* One row at the composer, never repeated under the answers: the meeting
+   playbook's quick actions, then the chat buttons. It keeps to one line; the
+   buttons that do not fit are in the More menu at its end (js/strands-chat.js). */
+.composer-suggestions {
+    flex: none;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 12px 0;
+    overflow: hidden;
+    border-top: 1px solid var(--chat-divider);
+}
+.composer-suggestions .suggestion-button,
+.composer-suggestions .more-button {
+    flex: none;
+    white-space: nowrap;
+}
+.composer-suggestions [hidden] {
+    display: none;
+}
+/* A playbook's quick action: outlined in the accent colour, set apart from the chat buttons. */
+.suggestion-button.quick-action {
+    background-color: var(--chat-bg);
+    color: var(--chat-link);
+    border-color: var(--chat-accent);
+}
+.row-separator {
+    flex: none;
+    width: 1px;
+    height: 16px;
+    margin: 0 2px;
+    background-color: var(--chat-border);
+}
+/* The divider above the composer is the row's while the row has buttons, and the composer's own otherwise. */
+.composer-suggestions:not(:empty) + .ask-context + .input-container,
+.composer-suggestions:not(:empty) + .input-container {
+    border-top: 0;
+}
+.chat-container {
+    position: relative;
+}
+.more-menu {
+    position: absolute;
+    right: 12px;
+    z-index: 10;
+    min-width: 160px;
+    max-width: calc(100% - 24px);
+    max-height: 60vh;
+    overflow-y: auto;
+    padding: 4px 0;
+    background-color: var(--chat-bg);
+    color: var(--chat-text);
+    border: 1px solid var(--chat-border);
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+}
+.more-menu[hidden] {
+    display: none;
+}
+.more-menu-heading {
+    padding: 4px 12px 2px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--chat-text-secondary);
+}
+.more-menu-separator {
+    margin: 4px 0;
+    border-top: 1px solid var(--chat-divider);
+}
+.more-menu-item {
+    display: block;
+    width: 100%;
+    padding: 4px 12px;
+    background: none;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+}
+.more-menu-item:hover,
+.more-menu-item:focus-visible {
+    background-color: var(--chat-chip-bg);
+    outline: none;
+}
+.more-menu-item.quick-action {
+    color: var(--chat-link);
+}

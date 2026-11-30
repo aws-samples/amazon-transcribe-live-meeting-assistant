@@ -8,6 +8,7 @@ title: "Stack Updates & Upgrades"
 
 - [Overview](#overview)
 - [Update Steps](#update-steps)
+  - [If an Update Rolls Back](#if-an-update-rolls-back)
 - [Template URLs by Region](#template-urls-by-region)
 - [Building from Source](#building-from-source)
 - [What Is Preserved Across Updates](#what-is-preserved-across-updates)
@@ -47,6 +48,13 @@ The CLI auto-selects the correct template for your region and streams deployment
 4. Enter the template URL for your region (see table below).
 5. Review and adjust parameters as needed.
 6. Click **Next** twice, check the IAM acknowledgement boxes, and click **Update stack**.
+
+### If an Update Rolls Back
+
+Find the first failure in the Events tab of the nested stack that failed. Two failures have a known remedy:
+
+- The ASR MicroVM stack reports that the MicroVM terminated before it started: run the same update again once the stack is in `UPDATE_ROLLBACK_COMPLETE`. See [Update Rolls Back With "MicroVM terminated before it started"](troubleshooting.md#update-rolls-back-with-microvm-terminated-before-it-started).
+- The retry itself fails at once with `NAME_CONFLICT_VALIDATION` on a log group: delete the log group it names and run the update again. See [Update Fails Because a Log Group Already Exists](troubleshooting.md#update-fails-because-a-log-group-already-exists).
 
 ## Template URLs by Region
 
@@ -373,7 +381,7 @@ or renamed.**
   preference applies. The meeting's `CustomerPhoneNumber` and
   `SystemPhoneNumber` attributes and GraphQL fields are unchanged.
   `CustomerPhoneNumber` holds the name given for the other participants (the
-  Stream Audio page's participant name, or "Virtual Participant"), which the
+  Stream Audio/Video page's participant name, or "Virtual Participant"), which the
   transcript shows in place of the placeholder speaker name, and it is passed to
   the start-of-call and end-of-call Lambda hooks as before. In the meeting list's
   Excel export, the column that held it is now `remoteParticipantName` (it was
@@ -383,7 +391,7 @@ or renamed.**
   `remoteSpeakerName` (the meeting audio). The older `agentId` and `fromNumber`
   are still accepted in every message, and `toNumber` is still accepted and
   stored, so existing clients need no change; if a message carries both
-  spellings, the documented one is used. The Stream Audio page, the embeddable
+  spellings, the documented one is used. The Stream Audio/Video page, the embeddable
   components, the browser extension and the sample CLI client send the new
   names. The Desktop Capture Apps still send the older ones, so they keep
   working against deployments of earlier versions. When a START names no remote

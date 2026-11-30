@@ -67,8 +67,12 @@ vi.mock('../../hooks/use-meeting-consent', () => ({ default: () => ({ consent: n
 vi.mock('../../hooks/use-strands-chat-bridge', () => ({ default: () => undefined }));
 vi.mock('../virtual-participant-layout/VNCViewer', () => ({ default: () => <div data-testid="vnc" /> }));
 vi.mock('../mcp-servers', () => ({ default: () => null }));
-vi.mock('../common/generate-s3-presigned-url', () => ({
-  default: vi.fn().mockResolvedValue('https://signed.example/x'),
+vi.mock('../common/recording-links', async (importOriginal) => ({
+  ...(await importOriginal()),
+  meetingRecordingLinks: () => ({
+    load: async () => [],
+    sign: vi.fn().mockResolvedValue('https://signed.example/x'),
+  }),
 }));
 
 // eslint-disable-next-line import/first
@@ -123,9 +127,9 @@ describe('the vp-details embed', () => {
         </MemoryRouter>,
       );
 
-    it('opens the assistant panel when the embed asks for the chat', async () => {
+    it('opens the Live panel when the embed asks for the chat', async () => {
       renderEmbed(['transcript', 'chat']);
-      const button = await screen.findByRole('button', { name: /^Assistant/ });
+      const button = await screen.findByRole('button', { name: /^Live panel/ });
       expect(button.getAttribute('aria-pressed')).toBe('true');
       expect(document.querySelector('iframe[src*="strands-chat.html"]')).not.toBeNull();
     });
@@ -134,7 +138,7 @@ describe('the vp-details embed', () => {
       const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
       onTestFinished(() => width.mockRestore());
       renderEmbed(['transcript']);
-      const button = await screen.findByRole('button', { name: /^Assistant/ });
+      const button = await screen.findByRole('button', { name: /^Live panel/ });
       expect(button.getAttribute('aria-pressed')).toBe('false');
       expect(document.querySelector('iframe[src*="strands-chat.html"]')).toBeNull();
     });

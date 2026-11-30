@@ -102,7 +102,10 @@ def test_the_meeting_record_is_kept_when_its_recording_is_not_deleted(monkeypatc
     monkeypatch.setattr(index, "delete_metering_records", lambda callid: 0)
     monkeypatch.setattr(index, "delete_keyframes", lambda callid: 0)
     monkeypatch.setattr(index, "delete_consent_evidence", lambda callid: 0)
-    monkeypatch.setattr(index, "delete_video_recordings", lambda callid, url: 0)
+    monkeypatch.setattr(index, "delete_chat_attachments", lambda callid: 0)
+    monkeypatch.setattr(index, "delete_video_recordings", lambda callid, url, _earlier: 0)
+    monkeypatch.setattr(index, "delete_meeting_notifications", lambda callid: 0)
+    monkeypatch.setattr(index, "delete_meeting_whiteboards", lambda callid: 0)
     executed = []
 
     class _Session:

@@ -8,7 +8,10 @@
 // the stored row, and the updateScheduledVirtualParticipant input for what
 // changed.
 
+import { vpPreparationChanges, vpPreparationForm } from '../common/meeting-preparation';
 import { meetingConsentInput } from './meeting-consent-options';
+import { guidanceChoiceOf, guidanceEditInput } from './guidance-options';
+import { playbookChoiceOf, playbookEditInput } from '../meeting-playbooks/playbook-choice';
 import {
   EDIT_MIN_LEAD_MINUTES,
   browserTimeZone,
@@ -46,8 +49,11 @@ export const editFormFrom = (vp) => ({
     meetingPassword: '',
     ...formDateAndTime(vp.meetingTime),
     agenda: vp.agenda || '',
+    preparation: vpPreparationForm(vp),
   },
   consentChoice: consentChoiceOf(vp),
+  guidanceChoice: guidanceChoiceOf(vp),
+  playbookChoice: playbookChoiceOf(vp),
   // Absent on rows the form did not write: the launch default is on.
   enableVideoRecording: vp.enableVideoRecording !== false,
   useZoomLogin: vp.useStoredZoomAccount === true,
@@ -60,7 +66,7 @@ export const editFormFrom = (vp) => ({
  */
 export const scheduledEditInput = (
   vp,
-  { form, consentChoice, enableVideoRecording, useZoomLogin },
+  { form, consentChoice, guidanceChoice = undefined, playbookChoice = undefined, enableVideoRecording, useZoomLogin },
   { zoomChoiceOffered },
 ) => {
   const input = {};
@@ -90,11 +96,20 @@ export const scheduledEditInput = (
   const agenda = (form.agenda || '').trim();
   if (agenda !== (vp.agenda || '').trim()) input.agenda = agenda;
 
+  // Labels, audience, meeting context and checklist: each sent when changed,
+  // and sent empty to remove it.
+  if (form.preparation) Object.assign(input, vpPreparationChanges(form.preparation, vp));
+
   if (consentChoice !== consentChoiceOf(vp)) {
     const consent = meetingConsentInput(consentChoice);
     input.consentMode = consent.consentMode || '';
     if (consent.consentRule) input.consentRule = consent.consentRule;
   }
+
+  // Live guidance: sent when changed, and null to go back to the deployment's setting.
+  if (guidanceChoice !== undefined) Object.assign(input, guidanceEditInput(guidanceChoice, vp));
+  // The meeting playbook: sent when changed, and null to go back to the profile's default.
+  if (playbookChoice !== undefined) Object.assign(input, playbookEditInput(playbookChoice, vp));
 
   if (enableVideoRecording !== (vp.enableVideoRecording !== false)) {
     input.enableVideoRecording = enableVideoRecording;

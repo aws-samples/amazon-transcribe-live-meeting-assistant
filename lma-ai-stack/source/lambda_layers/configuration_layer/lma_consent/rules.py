@@ -76,6 +76,18 @@ EVENT_SOURCES: Tuple[str, ...] = ("chat", "voice", "ui")
 #: The source of the timeline entry an attestation adds. Not a participant's
 #: reply, so it never counts towards ``each_participant``.
 SOURCE_ATTESTATION = "attestation"
+#: The source of an event that records a consent given in advance, for an
+#: attendee matched to the meeting's participant list (lma_consent.advance), and
+#: of the objection recorded when that consent is withdrawn during the meeting.
+#: A consent from this source counts only while the participant has no other
+#: reply on the record: any reply they give in the meeting, and above all an
+#: objection, is the one that counts (see :func:`latest_replies`).
+SOURCE_PRE_MEETING = "pre_meeting"
+#: How an attendee was matched to the participant list, for a consent given in
+#: advance: their display name in the meeting, compared as replies are
+#: (:func:`normalize_name`), with one listed person of that name. A display
+#: name is what the platform shows, not a verified identity.
+MATCH_DISPLAY_NAME = "display_name"
 
 NOTICE_CHANNELS: Tuple[str, ...] = ("chat", "voice", "banner", "invite")
 ATTESTATION_METHODS: Tuple[str, ...] = ("verbal", "chat", "invite_terms")
@@ -97,6 +109,12 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
         "{LMA_USER} would like to record and transcribe this meeting ({meeting}) with Live "
         "Meeting Assistant. Nothing is recorded or transcribed until everyone has agreed."
     ),
+    # Added to the notice a client shows, posts or speaks whenever the meeting's
+    # video is recorded, and recorded with it.
+    "videoNoticeText": (
+        "Video of the meeting, including shared screens and any visible camera feeds, "
+        "is also recorded."
+    ),
     "consentPhrases": "I consent, I agree, I accept",
     "objectionPhrases": (
         "I object, I do not consent, I don't consent, I do not agree, I don't agree, "
@@ -116,6 +134,21 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     # replies and objections said aloud and addressed to LMA, listening on the
     # meeting's transcription engine while consent is awaited.
     "readSpokenReplies": True,
+    # Consent given in advance (lma_consent.advance), read by the advance
+    # consent resolver: whether a signed-in person may consent before a
+    # meeting, the longest such a consent may count for, the text they agree
+    # to, and whether the sign-in device's IP address and user agent are kept
+    # with it.
+    "advanceConsentEnabled": True,
+    "advanceConsentMaxDays": 365,
+    "advanceConsentText": (
+        "I agree that {organizer} may record and transcribe {scope} with Live Meeting "
+        "Assistant, including what I say, what I type in the meeting chat and, where "
+        "the meeting's video is recorded, my camera feed and any screen I share. I can "
+        "withdraw this consent at any time on the My consents page, and I can still "
+        "object during any meeting."
+    ),
+    "keepAdvanceConsentDeviceDetails": False,
 }
 
 # Bounds on each part of one meeting's record. They bound each list; the record
@@ -138,6 +171,32 @@ MAX_STATUS_HISTORY = 100
 #: what it may; test_rules holds to that.
 MAX_RECORD_BYTES = 150_000
 
+#: How a reply was linked to the transcript speaker who gave it
+#: (``SpeakerLink.Basis``). ``same_segment``: the reply is that speaker's own
+#: final line of the transcript, so the line's channel and speaker as stored
+#: are the speaker. Recorded by the capture client that wrote the line, when the
+#: reply is recorded; never worked out afterwards from a name.
+SPEAKER_LINK_SAME_SEGMENT = "same_segment"
+#: ``platform_identity``: a chat reply whose sender the meeting platform gave the
+#: same participant id as the transcript speaker's rows carry
+#: (``PlatformParticipantId`` on the segment). Recorded by the Virtual
+#: Participant on the joins whose platform gives that id with both, naming the
+#: speaker most recently written with it; never worked out from a name.
+SPEAKER_LINK_PLATFORM_IDENTITY = "platform_identity"
+SPEAKER_LINK_BASES: Tuple[str, ...] = (
+    SPEAKER_LINK_SAME_SEGMENT,
+    SPEAKER_LINK_PLATFORM_IDENTITY,
+)
+#: A meeting platform's participant id, as a segment and a link carry it.
+MAX_PLATFORM_ID_LENGTH = 256
+#: The channels a linked line may be on: the meeting's speech.
+SPEAKER_LINK_CHANNELS: Tuple[str, ...] = ("REMOTE", "LOCAL")
+_STORED_SPEECH_CHANNEL = {"CALLER": "REMOTE", "AGENT": "LOCAL"}
+MAX_SEGMENT_ID_LENGTH = 128
+#: A stored speaker: a display name with the speech engine's voice label.
+MAX_SPEAKER_LENGTH = 120
+_VOICE_LABEL = re.compile(r"\s*\(spk_\d+\)$")
+
 _SPACES = re.compile(r"\s+")
 _NOT_WORD = re.compile(r"[^\w']+")
 
@@ -153,6 +212,121 @@ def normalize_name(name: Any) -> str:
         return ""
     folded = unicodedata.normalize("NFKC", name).casefold()
     return _SPACES.sub(" ", folded).strip()
+
+
+def speaker_link(
+    value: Any,
+    participant_name: Any,
+    source: Any,
+    linked_at: str,
+    linked_by: str,
+) -> Tuple[Optional[Dict[str, Any]], str]:
+    """``(link, "")`` to store on a reply, or ``(None, why not)``.
+
+    ``value`` is what the capture client sent, by its ``Basis``
+    (``same_segment`` when it gives none):
+
+    * ``same_segment``: the ``SegmentId``, ``Channel`` and ``Speaker`` of the
+      transcript line the reply was read from, as it wrote them. Only a reply
+      said aloud (``source`` ``voice``) is one of the meeting's transcript
+      lines, so only it can be linked this way. The line's speaker, without the
+      speech engine's voice label, must be the reply's participant name
+      (compared as replies are, by :func:`normalize_name`): the two come from
+      one attribution, so a difference means the client named the reply and the
+      line differently, and then neither is taken as the other.
+    * ``platform_identity``: the ``PlatformParticipantId`` the meeting platform
+      gave the chat reply's sender, and the ``Channel`` and ``Speaker`` of the
+      transcript speaker most recently written with that id. Only a chat reply
+      (``source`` ``chat``). Names are not compared: the id is the link.
+
+    The link names the speaker; whether the transcript still confirms it is
+    decided by whoever reads the record (lma_speakers.participants).
+    """
+    if not isinstance(value, Mapping):
+        return None, "no link was given"
+    basis = value.get("Basis") or SPEAKER_LINK_SAME_SEGMENT
+    if basis not in SPEAKER_LINK_BASES:
+        return None, f"Basis must be one of {', '.join(SPEAKER_LINK_BASES)}"
+    channel = clip(value.get("Channel"), 32) or ""
+    channel = _STORED_SPEECH_CHANNEL.get(channel, channel)
+    if channel not in SPEAKER_LINK_CHANNELS:
+        return None, f"Channel must be one of {', '.join(SPEAKER_LINK_CHANNELS)}"
+    speaker = clip(value.get("Speaker"), MAX_SPEAKER_LENGTH + 1)
+    if not speaker or len(speaker) > MAX_SPEAKER_LENGTH:
+        return None, f"Speaker must be 1 to {MAX_SPEAKER_LENGTH} characters"
+    if basis == SPEAKER_LINK_PLATFORM_IDENTITY:
+        return _platform_identity_link(value, source, channel, speaker, linked_at, linked_by)
+    if source != "voice":
+        return None, "only a reply said aloud is a line of the transcript"
+    segment_id = clip(value.get("SegmentId"), MAX_SEGMENT_ID_LENGTH + 1)
+    if not segment_id or len(segment_id) > MAX_SEGMENT_ID_LENGTH:
+        return None, f"SegmentId must be 1 to {MAX_SEGMENT_ID_LENGTH} characters"
+    base = _VOICE_LABEL.sub("", speaker)[:MAX_NAME_LENGTH]
+    name = normalize_name(participant_name)
+    if not name or normalize_name(base) != name:
+        return None, "the line's speaker is not the reply's participant"
+    return {
+        "Basis": SPEAKER_LINK_SAME_SEGMENT,
+        "SegmentId": segment_id,
+        "Channel": channel,
+        "Speaker": speaker,
+        "LinkedAt": linked_at,
+        "LinkedBy": linked_by,
+    }, ""
+
+
+def _platform_identity_link(
+    value: Mapping[str, Any],
+    source: Any,
+    channel: str,
+    speaker: str,
+    linked_at: str,
+    linked_by: str,
+) -> Tuple[Optional[Dict[str, Any]], str]:
+    """A ``platform_identity`` link (see :func:`speaker_link`), or why not."""
+    if source != "chat":
+        return None, "only a chat reply is linked by its sender's platform id"
+    platform_id = clip(value.get("PlatformParticipantId"), MAX_PLATFORM_ID_LENGTH + 1)
+    if not platform_id or len(platform_id) > MAX_PLATFORM_ID_LENGTH:
+        return None, f"PlatformParticipantId must be 1 to {MAX_PLATFORM_ID_LENGTH} characters"
+    return {
+        "Basis": SPEAKER_LINK_PLATFORM_IDENTITY,
+        "PlatformParticipantId": platform_id,
+        "Channel": channel,
+        "Speaker": speaker,
+        "LinkedAt": linked_at,
+        "LinkedBy": linked_by,
+    }, ""
+
+
+def without_platform_ids(record: Optional[Mapping[str, Any]]) -> Tuple[Dict[str, Any], bool]:
+    """The record with no reply's link holding a platform participant id, and whether one did.
+
+    Used when a meeting's transcript is deleted: the segments that carried the
+    ids are gone, and the consent record keeps no copy. A link keeps its basis
+    and when it was made; it names no speaker once the transcript is gone.
+    """
+    out = dict(record or {})
+    changed = False
+    events = []
+    for event in out.get("Events") or []:
+        link = event.get("SpeakerLink") if isinstance(event, Mapping) else None
+        if isinstance(link, Mapping) and "PlatformParticipantId" in link:
+            kept = {key: item for key, item in link.items() if key != "PlatformParticipantId"}
+            event = {**event, "SpeakerLink": kept}
+            changed = True
+        events.append(event)
+    if changed:
+        out["Events"] = events
+    return out, changed
+
+
+def _link_key(event: Mapping[str, Any]) -> Optional[Tuple[str, str]]:
+    """The speaker a reply is linked to, as its channel and speaker as stored."""
+    link = event.get("SpeakerLink")
+    if not isinstance(link, Mapping) or not link.get("Basis"):
+        return None
+    return (str(link.get("Channel") or ""), str(link.get("Speaker") or "").strip())
 
 
 def split_phrases(value: Any) -> List[str]:
@@ -276,24 +450,48 @@ def override_permitted(
     )
 
 
-def latest_decisions(events: Sequence[Mapping[str, Any]]) -> Dict[str, str]:
-    """Each participant's latest reply, keyed by normalised name.
+def _is_advance_consent(event: Mapping[str, Any]) -> bool:
+    """A consent given in advance, recorded for a matched attendee."""
+    return event.get("Source") == SOURCE_PRE_MEETING and event.get("Decision") == DECISION_CONSENT
 
-    Attestation entries are not a participant's reply and are left out. Events
-    are taken in the order they were recorded, which the resolver serialises
-    with a version check, rather than by the ``OccurredAt`` a client reports:
+
+def latest_replies(events: Sequence[Mapping[str, Any]]) -> Dict[str, Mapping[str, Any]]:
+    """Each participant's deciding reply, keyed by normalised name.
+
+    The latest reply in the order recorded, which the resolver serialises with
+    a version check, rather than by the ``OccurredAt`` a client reports:
     clients' clocks and timestamp formats differ, and the order of recording is
-    the one every reader of the record sees.
+    the one every reader of the record sees. Attestation entries are not a
+    participant's reply and are left out.
+
+    A consent given in advance (source ``pre_meeting``) is the deciding reply
+    only for a participant with no other reply: whatever they say in the
+    meeting, before or after it was recorded, counts instead, so an objection
+    always wins over a consent given in advance.
     """
-    latest: Dict[str, str] = {}
+    latest: Dict[str, Mapping[str, Any]] = {}
+    advance: Dict[str, Mapping[str, Any]] = {}
     for event in events or []:
         if event.get("Source") == SOURCE_ATTESTATION:
             continue
         name = normalize_name(event.get("ParticipantName"))
-        decision = event.get("Decision")
-        if name and decision in DECISIONS:
-            latest[name] = decision
+        if not name or event.get("Decision") not in DECISIONS:
+            continue
+        if _is_advance_consent(event):
+            advance[name] = event
+        else:
+            latest[name] = event
+    for name, event in advance.items():
+        latest.setdefault(name, event)
     return latest
+
+
+def latest_decisions(events: Sequence[Mapping[str, Any]]) -> Dict[str, str]:
+    """Each participant's deciding reply's decision, keyed by normalised name.
+
+    See :func:`latest_replies` for which reply decides.
+    """
+    return {name: str(event["Decision"]) for name, event in latest_replies(events).items()}
 
 
 def consented_outside_chat(record: Optional[Mapping[str, Any]]) -> List[str]:
@@ -306,14 +504,10 @@ def consented_outside_chat(record: Optional[Mapping[str, Any]]) -> List[str]:
     """
     if not record:
         return []
-    latest: Dict[str, Tuple[str, Any]] = {}
-    for event in record.get("Events") or []:
-        if event.get("Source") == SOURCE_ATTESTATION:
-            continue
-        name = normalize_name(event.get("ParticipantName"))
-        decision = event.get("Decision")
-        if name and decision in DECISIONS:
-            latest[name] = (decision, event.get("Source"))
+    latest = {
+        name: (event.get("Decision"), event.get("Source"))
+        for name, event in latest_replies(record.get("Events") or []).items()
+    }
     listed: List[str] = []
     for name in record.get("Participants") or []:
         decision, source = latest.get(normalize_name(name), (None, None))
@@ -323,17 +517,31 @@ def consented_outside_chat(record: Optional[Mapping[str, Any]]) -> List[str]:
 
 
 def _deciding_positions(events: Sequence[Mapping[str, Any]]) -> set:
-    """Each participant's latest reply and the latest attestation entry."""
+    """Each participant's latest reply and latest consent given in advance, each
+    linked speaker's latest reply, and the latest attestation entry.
+
+    A linked speaker's latest reply is what the meeting export gives as that
+    speaker's consent, so it is kept although a later reply under the same name
+    is the one the status counts.
+    """
     keep, seen = set(), set()
     for position in range(len(events) - 1, -1, -1):
         event = events[position]
+        keys: List[Tuple[str, ...]] = []
         if event.get("Source") == SOURCE_ATTESTATION:
-            key: Tuple[str, ...] = ("attestation",)
+            keys.append(("attestation",))
         else:
-            key = ("reply", normalize_name(event.get("ParticipantName")))
-        if key not in seen:
-            seen.add(key)
-            keep.add(position)
+            # A consent given in advance decides only without another reply,
+            # so the latest of each kind is kept (latest_replies).
+            kind = "advance" if _is_advance_consent(event) else "reply"
+            keys.append((kind, normalize_name(event.get("ParticipantName"))))
+            link = _link_key(event)
+            if link is not None:
+                keys.append(("speaker",) + link)
+        for key in keys:
+            if key not in seen:
+                seen.add(key)
+                keep.add(position)
     return keep
 
 
@@ -374,7 +582,18 @@ def record_size(record: Mapping[str, Any]) -> int:
 
 #: What a reply keeps when nothing else is left to shrink: enough to decide the
 #: status and to say when and where it was made.
-_ESSENTIAL_EVENT_FIELDS = ("ParticipantName", "Decision", "Source", "OccurredAt")
+#: The event's id stays too: get_meeting_consent finds a platform_identity
+#: link's stored id by it.
+_ESSENTIAL_EVENT_FIELDS = ("EventId", "ParticipantName", "Decision", "Source", "OccurredAt")
+#: What a speaker link keeps then: the line it names, how and when it was made.
+_ESSENTIAL_LINK_FIELDS = (
+    "Basis",
+    "SegmentId",
+    "PlatformParticipantId",
+    "Channel",
+    "Speaker",
+    "LinkedAt",
+)
 
 
 def fit_to_budget(record: Dict[str, Any], limit: int = MAX_RECORD_BYTES) -> Dict[str, Any]:
@@ -391,8 +610,12 @@ def fit_to_budget(record: Dict[str, Any], limit: int = MAX_RECORD_BYTES) -> Dict
     5. the names once listed but not present now;
     6. the replies the evidence check read in each image, and the participants it
        found no consent from, keeping its verdict;
-    7. every reply's other fields (its id, who recorded it and when), and each
-       evidence image's note and check summary.
+    7. every reply's other fields (who recorded it and when), each
+       evidence image's note and check summary, and the speaker link of every
+       reply that is neither a participant's nor a linked speaker's latest;
+    8. the remaining speaker links, oldest first. The status never depends on
+       one; a reply without its link is no longer given as its speaker's in
+       the meeting export.
 
     Raises:
         RecordFull: the record is still over ``limit`` after all of that.
@@ -446,14 +669,34 @@ def fit_to_budget(record: Dict[str, Any], limit: int = MAX_RECORD_BYTES) -> Dict
             verification["ConsentedOutsideChat"] = []
     if record_size(record) <= limit:
         return record
-    # 7. The replies kept, down to who, how, where and when.
-    record["Events"] = [
-        {key: event.get(key) for key in _ESSENTIAL_EVENT_FIELDS} for event in record["Events"]
-    ]
+    # 7. The replies kept, down to who, how, where and when, and the speaker
+    #    link of each reply the export's per-speaker consent is read from.
+    linked = _deciding_positions(record["Events"])
+    shrunk = []
+    for position, event in enumerate(record["Events"]):
+        entry = {key: event.get(key) for key in _ESSENTIAL_EVENT_FIELDS}
+        link = event.get("SpeakerLink")
+        if position in linked and isinstance(link, Mapping) and link.get("Basis"):
+            entry["SpeakerLink"] = {
+                key: link.get(key) for key in _ESSENTIAL_LINK_FIELDS if key in link
+            }
+        shrunk.append(entry)
+    record["Events"] = shrunk
     for entry in record.get("Evidence") or []:
         entry["Note"] = None
         if isinstance(entry.get("Verification"), dict):
             entry["Verification"]["Summary"] = None
+    if record_size(record) <= limit:
+        return record
+    # 8. The speaker links, oldest first. The status never depends on one: a
+    #    reply that loses its link is only no longer given as its speaker's.
+    size = record_size(record)
+    for event in record["Events"]:
+        if size <= limit:
+            break
+        if event.get("SpeakerLink") is not None:
+            size -= piece(event["SpeakerLink"]) + len('"SpeakerLink":,')
+            event.pop("SpeakerLink")
     if record_size(record) <= limit:
         return record
     raise RecordFull(

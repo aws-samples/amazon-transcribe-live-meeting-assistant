@@ -13,6 +13,8 @@ title: "Troubleshooting"
   - [Log Format](#log-format)
 - [Common Issues](#common-issues)
   - [Deployment Fails on Nested Stack](#deployment-fails-on-nested-stack)
+  - [Update Rolls Back With "MicroVM terminated before it started"](#update-rolls-back-with-microvm-terminated-before-it-started)
+  - [Update Fails Because a Log Group Already Exists](#update-fails-because-a-log-group-already-exists)
   - [Meeting Stuck In Progress](#meeting-stuck-in-progress)
   - [No Transcription Appearing](#no-transcription-appearing)
   - [Discarded Transcript Records](#discarded-transcript-records)
@@ -164,6 +166,29 @@ that has no quotes in it.
 
 Navigate to the specific failed nested stack and check its Events tab for the root cause. The parent stack typically shows a generic "nested stack failed" error that is not actionable on its own.
 
+### Update Rolls Back With "MicroVM terminated before it started"
+
+An update can fail in the ASR MicroVM nested stack (`ASRMICROVMSTACK`) while it builds the ASR MicroVM image, with the image reporting that the MicroVM terminated before it started, and the whole update then rolls back. The image build's snapshot step can run out of time while the speech model loads; it is not caused by your parameters and usually succeeds on the next attempt (tracked in [#1119](https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant/issues/1119)).
+
+Wait until the stack is back in `UPDATE_ROLLBACK_COMPLETE`, then run the same update again (`lma-cli deploy ... --wait`, or **Update** in the CloudFormation console with the same template and parameters).
+
+### Update Fails Because a Log Group Already Exists
+
+After an update that rolled back, the next update of a stack deployed from an earlier template can fail before any resource changes, with an event such as:
+
+```
+NAME_CONFLICT_VALIDATION: Resource of type 'AWS::Logs::LogGroup' with identifier
+'/<stack name>/lambda/S3BucketCleanupFunction' already exists
+```
+
+The rollback deleted the function's log group, and the function's last log lines then created the group again outside the stack. The functions that CloudFormation calls during a rollback (its custom resources) are no longer allowed to create log groups, so a rollback of the current template leaves none behind. A stack that is already in this state, because the rollback happened under an earlier template, recovers as follows:
+
+1. Note the log group name from the event (in the example, `/<stack name>/lambda/S3BucketCleanupFunction`). The group holds only the log lines of the rolled-back attempt.
+2. Delete that log group, in the CloudWatch console or with `aws logs delete-log-group --log-group-name "/<stack name>/lambda/S3BucketCleanupFunction" --region <region>`.
+3. Run the update again.
+
+If the event names a different log group under `/<stack name>/lambda/`, the same steps apply to it.
+
 ### Meeting Stuck In Progress
 
 A meeting leaves the "In Progress" state when an end-of-meeting event reaches
@@ -176,7 +201,7 @@ its shutdown never runs:
   doing so (automatic cleanup on uncaught errors was added in v0.3.0).
 - **Uploaded recording**: `upload_meeting_finalizer` sends it when the Amazon
   Transcribe batch job reaches `COMPLETED` or `FAILED`.
-- **Streamed audio** (Stream Audio tab, Desktop Capture App, browser
+- **Streamed audio** (Stream Audio/Video tab, Desktop Capture App, browser
   extension): the WebSocket server sends it when the connection closes. If the
   Fargate task hosting the connection goes away without running its close
   handler, the `StaleMeetingReaper` Lambda ends the meeting instead. It runs
@@ -232,6 +257,15 @@ time and hold up every later meeting on its shard; those records are copied to t
 same queue individually, since skipping one does not fail the invocation and so
 never reaches the mapping's own destination.
 
+An event for a meeting that has been deleted is not retried either, and is not
+copied to the queue. A meeting's last events (its END, its recording links, a
+late transcript segment or a summary) can still be on the stream when its owner,
+or an integration test, deletes it. When one of them fails, the processor reads
+the meeting again a second later; if it is no longer stored, the event is logged
+at INFO (`... event for a meeting that is not stored; dropping the record ...`,
+with the `call_id`) and skipped. An event for a meeting whose START is in the
+same batch is always retried, because its meeting may simply not be written yet.
+
 An empty queue is the normal state. If there are messages on it, read them with
 **SQS console → the queue → Send and receive messages → Poll for messages**, or
 `aws sqs receive-message --queue-url <url> --max-number-of-messages 10`. Two
@@ -286,7 +320,7 @@ the sequence numbers involved.
 
 ### VP Stuck at MANUAL_ACTION_REQUIRED
 
-This status means the VP hit a CAPTCHA, 2FA prompt, SSO redirect, an unknown consent dialog, or another Zoom verification step that needs human input. To resolve:
+This status means the VP hit a CAPTCHA, 2FA prompt, SSO redirect, an unknown consent dialog, or another Zoom verification step that needs human input. Once the VP is in the meeting, a dialog the watchdog cannot classify (a panel loading, a feature tip) does not set this status; a CAPTCHA, sign-in, SSO or blocked dialog still does. To resolve:
 
 1. Open the meeting detail page for the affected VP (the Flashbar alert at the top of the LMA UI links directly to it).
 2. Open the **Live Virtual Participant View** panel and toggle **View Only** off so the noVNC viewer accepts your input.

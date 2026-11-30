@@ -15,10 +15,12 @@ Checked statically (no AWS):
   createVirtualParticipant writes ExpiresAfter from
   MeetingRecordExpirationInDays, counted from the later of now and the
   scheduled time;
-- the summary Lambda is told whether the transcript knowledge base exists.
+- the summary Lambda is told whether the transcript knowledge base exists;
+- a meeting's record and its row in the meetings list are written together by
+  createCall with the same ExpiresAfter, and no other meeting write sets it.
 
-The expiry the create resolver writes is also evaluated by AppSync itself when
-LMA_EVALUATE_APPSYNC=1 is set (see test_shared_with_access_evaluated.py).
+The expiries the create resolvers write are also evaluated by AppSync itself
+when LMA_EVALUATE_APPSYNC=1 is set (see test_shared_with_access_evaluated.py).
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from ai_stack_templates import flattened
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAIN = REPO_ROOT / "lma-main.yaml"
@@ -64,11 +67,12 @@ def main() -> dict:
 
 @pytest.fixture(scope="module")
 def ai_stack() -> dict:
-    return _resources(AI_STACK)
+    # The AI stack with its nested templates' resources inlined; see ai_stack_templates.
+    return flattened()["Resources"]
 
 
 def _create_vp_request(ai_stack: dict) -> str:
-    request = ai_stack["CreateVirtualParticipantResolver"]["Properties"]["RequestMappingTemplate"]
+    request = ai_stack["CreateVirtualParticipantAppSyncFunction"]["Properties"]["RequestMappingTemplate"]
     assert isinstance(request, dict) and "Fn::Sub" in request
     return request["Fn::Sub"]
 
@@ -110,6 +114,7 @@ def test_the_content_retention_rules_are_unchanged(main: dict) -> None:
         "TranscriptRetention": {"Ref": "TranscriptionExpirationInDays"},
         "VideoKeyframeRetention": {"Ref": "TranscriptionExpirationInDays"},
         "ConsentEvidenceRetention": {"Ref": "TranscriptionExpirationInDays"},
+        "ChatAttachmentRetention": {"Ref": "TranscriptionExpirationInDays"},
         "VideoChunkCleanup": 1,
         "PendingUploadCleanup": 7,
     }
@@ -200,3 +205,256 @@ def test_the_summary_lambda_is_told_whether_there_is_a_transcript_knowledge_base
 ) -> None:
     variables = ai_stack["BedrockSummaryLambda"]["Properties"]["Environment"]["Variables"]
     assert variables["TRANSCRIPT_KB_ID"] == {"Ref": "BedrockKnowledgeBaseID"}
+
+
+# ── a meeting's record and its row in the meetings list ─────────────────────
+#
+# The meetings list reads the list rows (cls#<date>#s#<shard>) and then the
+# records (c#<CallId>). A list row that outlived its record would be listed
+# with nothing behind it, so the two are written together and expire together.
+
+SCHEMA = REPO_ROOT / "lma-ai-stack" / "source" / "appsync" / "schema.graphql"
+
+
+def _create_call_request(ai_stack: dict) -> str:
+    request = ai_stack["CreateCallAppSyncResolver"]["Properties"]["RequestMappingTemplate"]
+    assert isinstance(request, dict) and "Fn::Sub" in request
+    return request["Fn::Sub"]
+
+
+def test_a_meetings_list_row_expires_with_its_record(ai_stack: dict) -> None:
+    vtl = _create_call_request(ai_stack)
+    # One transaction writes both items.
+    assert '"operation" : "TransactWriteItems"' in vtl
+    record, listed = vtl.split('"operation": "PutItem"')[1:3]
+    # The record stores the whole input, ExpiresAfter included ...
+    assert '"attributeValues": $util.dynamodb.toMapValuesJson($ctx.args.input)' in record
+    # ... and the list row the same ExpiresAfter.
+    assert '"ExpiresAfter": $util.dynamodb.toDynamoDBJson($ctx.args.input.ExpiresAfter)' in listed
+    assert '"PK": $util.dynamodb.toDynamoDBJson($listPk)' in listed
+
+
+def test_the_meetings_table_expires_items_on_expires_after(ai_stack: dict) -> None:
+    props = ai_stack["EventSourcingTable"]["Properties"]
+    assert props["TimeToLiveSpecification"] == {"AttributeName": "ExpiresAfter", "Enabled": True}
+    # The list index carries the expiry with the row.
+    [index] = props["GlobalSecondaryIndexes"]
+    assert "ExpiresAfter" in index["Projection"]["NonKeyAttributes"]
+
+
+def test_only_create_call_sets_a_meetings_expiry() -> None:
+    """No later write can move the record's ExpiresAfter away from its list row's.
+
+    The meeting's update mutations write each field of their input onto the
+    record (updateCall.request.vtl), so an input type that declared ExpiresAfter
+    would let one change the record's expiry and not the list row's. The inputs
+    that declare it are createCall's and those of items in other partitions.
+    """
+    schema = SCHEMA.read_text(encoding="utf-8")
+    declaring = set()
+    for match in re.finditer(r"^input (\w+) \{(.*?)^\}", schema, re.MULTILINE | re.DOTALL):
+        if re.search(r"^\s*ExpiresAfter\s*:", match.group(2), re.MULTILINE):
+            declaring.add(match.group(1))
+    assert declaring == {
+        "CreateCallInput",
+        "AddTranscriptSegmentInput",
+        "AddVideoKeyframeInput",
+        "AddChatAttachmentInput",
+        "PublishMeetingNotificationInput",
+    }, "an input type that writes a meeting record must not set ExpiresAfter"
+
+
+@pytest.mark.real_aws
+@pytest.mark.skipif(
+    os.environ.get("LMA_EVALUATE_APPSYNC") != "1",
+    reason="evaluates the template with the AppSync API; set LMA_EVALUATE_APPSYNC=1 to run",
+)
+def test_appsync_gives_the_record_and_its_list_row_the_same_expiry(ai_stack: dict) -> None:
+    import boto3
+
+    # ${!x} is CloudFormation's escape for a literal ${x}.
+    template = _create_call_request(ai_stack).replace("${EventSourcingTable}", "meetings")
+    template = template.replace("${!", "${")
+    expires = int(time.time()) + 90 * 86400
+    context = {
+        "arguments": {
+            "input": {
+                "CallId": "m 1",
+                "CreatedAt": "2026-11-29T13:05:00.000Z",
+                "ExpiresAfter": expires,
+                "Owner": "owner@example.com",
+            }
+        },
+        "identity": {"username": "owner@example.com", "sub": "s"},
+    }
+    result = boto3.client("appsync").evaluate_mapping_template(
+        template=template, context=json.dumps(context)
+    )
+    assert "error" not in result, result.get("error")
+    # The template leaves trailing commas, which AppSync reads and json does not.
+    evaluated = re.sub(r",(\s*[}\]])", r"\1", result["evaluationResult"])
+    record, listed = json.loads(evaluated)["transactItems"]
+    assert record["key"] == {"PK": {"S": "c#m 1"}, "SK": {"S": "c#m 1"}}
+    assert listed["key"] == {
+        "PK": {"S": "cls#2026-11-29#s#03"},
+        "SK": {"S": "ts#2026-11-29T13:05:00.000Z#id#m 1"},
+    }
+    # The evaluator writes a number type's value unquoted.
+    assert int(record["attributeValues"]["ExpiresAfter"]["N"]) == expires
+    assert int(listed["attributeValues"]["ExpiresAfter"]["N"]) == expires
+
+
+# ── deleteCall and shareCall: the record and its own list row ───────────────
+
+# The resolvers that write a meeting's row in the meetings list from the
+# ListPK/ListSK they are given.
+LIST_ROW_RESOLVERS = ("DeleteCallAppSyncResolver", "ShareCallAppSyncResolver")
+LIST_ROW_CONDITION = "attribute_not_exists(#PK) OR #CallId = :callId"
+
+
+def _inline_request(ai_stack: dict, resolver: str) -> str:
+    request = ai_stack[resolver]["Properties"]["RequestMappingTemplate"]
+    assert isinstance(request, dict) and "Fn::Sub" in request
+    return request["Fn::Sub"]
+
+
+@pytest.mark.parametrize("resolver", LIST_ROW_RESOLVERS)
+def test_a_list_row_is_written_only_for_its_own_meeting(ai_stack: dict, resolver: str) -> None:
+    vtl = _inline_request(ai_stack, resolver)
+    record, listed = re.split(r'"operation": "(?:DeleteItem|UpdateItem)"', vtl)[1:3]
+    # The record's write has no condition of its own here.
+    assert '"condition"' not in record
+    # The list row's succeeds on a row that is gone or is this meeting's.
+    assert f'"expression": "{LIST_ROW_CONDITION}"' in listed
+    assert '":callId": $util.dynamodb.toDynamoDBJson($ctx.args.input.CallId)' in listed
+    assert '"PK": $util.dynamodb.toDynamoDBJson($listPk)' in listed
+    # And the keys must have the form createCall gives the meeting's row.
+    assert '!$listSk.endsWith("#id#${!ctx.args.input.CallId}")' in vtl
+
+
+def _evaluate(template: str, call_input: dict) -> dict:
+    import boto3
+
+    context = {"arguments": {"input": call_input}, "identity": {"sub": "s"}}
+    return boto3.client("appsync").evaluate_mapping_template(
+        template=template, context=json.dumps(context)
+    )
+
+
+def _evaluate_inline(ai_stack: dict, resolver: str, call_input: dict) -> dict:
+    # ${!x} is CloudFormation's escape for a literal ${x}.
+    template = _inline_request(ai_stack, resolver).replace("${EventSourcingTable}", "meetings")
+    return _evaluate(template.replace("${!", "${"), call_input)
+
+
+def _evaluate_delete_call(ai_stack: dict, call_input: dict) -> dict:
+    return _evaluate_inline(ai_stack, "DeleteCallAppSyncResolver", call_input)
+
+
+@pytest.mark.real_aws
+@pytest.mark.skipif(
+    os.environ.get("LMA_EVALUATE_APPSYNC") != "1",
+    reason="evaluates the template with the AppSync API; set LMA_EVALUATE_APPSYNC=1 to run",
+)
+def test_appsync_deletes_the_record_and_its_own_list_row(ai_stack: dict) -> None:
+    list_key = {"ListPK": "cls#2026-11-29#s#03", "ListSK": "ts#2026-11-29T13:05:00.000Z#id#m 1"}
+    result = _evaluate_delete_call(ai_stack, {"CallId": "m 1", **list_key})
+    assert "error" not in result, result.get("error")
+    # The template leaves trailing commas, which AppSync reads and json does not.
+    evaluated = re.sub(r",(\s*[}\]])", r"\1", result["evaluationResult"])
+    record, listed = json.loads(evaluated)["transactItems"]
+    assert record["key"] == {"PK": {"S": "c#m 1"}, "SK": {"S": "c#m 1"}}
+    assert "condition" not in record
+    assert listed["key"] == {"PK": {"S": list_key["ListPK"]}, "SK": {"S": list_key["ListSK"]}}
+    assert listed["condition"] == {
+        "expression": LIST_ROW_CONDITION,
+        "expressionNames": {"#PK": "PK", "#CallId": "CallId"},
+        "expressionValues": {":callId": {"S": "m 1"}},
+    }
+
+
+@pytest.mark.real_aws
+@pytest.mark.skipif(
+    os.environ.get("LMA_EVALUATE_APPSYNC") != "1",
+    reason="evaluates the template with the AppSync API; set LMA_EVALUATE_APPSYNC=1 to run",
+)
+def test_appsync_shares_the_record_and_its_own_list_row(ai_stack: dict) -> None:
+    list_key = {"ListPK": "cls#2026-11-29#s#03", "ListSK": "ts#2026-11-29T13:05:00.000Z#id#m 1"}
+    call_input = {"CallId": "m 1", **list_key, "SharedWith": ["ana@example.com"]}
+    result = _evaluate_inline(ai_stack, "ShareCallAppSyncResolver", call_input)
+    assert "error" not in result, result.get("error")
+    evaluated = re.sub(r",(\s*[}\]])", r"\1", result["evaluationResult"])
+    record, listed = json.loads(evaluated)["transactItems"]
+    assert record["key"] == {"PK": {"S": "c#m 1"}, "SK": {"S": "c#m 1"}}
+    assert listed["key"] == {"PK": {"S": list_key["ListPK"]}, "SK": {"S": list_key["ListSK"]}}
+    assert listed["condition"]["expression"] == LIST_ROW_CONDITION
+    assert listed["condition"]["expressionValues"] == {":callId": {"S": "m 1"}}
+
+
+@pytest.mark.real_aws
+@pytest.mark.skipif(
+    os.environ.get("LMA_EVALUATE_APPSYNC") != "1",
+    reason="evaluates the template with the AppSync API; set LMA_EVALUATE_APPSYNC=1 to run",
+)
+@pytest.mark.parametrize("resolver", LIST_ROW_RESOLVERS)
+@pytest.mark.parametrize(
+    "list_key",
+    [
+        {"ListPK": "cls#2026-11-29#s#03", "ListSK": "ts#2026-11-29T13:05:00.000Z#id#m 2"},
+        {"ListPK": "c#m 1", "ListSK": "c#m 1"},
+        {"ListPK": "cls#2026-11-29#s#03", "ListSK": "m 1"},
+        {"ListPK": "trs#m 1", "ListSK": "ts#2026-11-29T13:05:00.000Z#id#m 1"},
+        {"ListPK": "", "ListSK": ""},
+    ],
+)
+def test_appsync_refuses_list_keys_that_are_not_the_meetings_row(
+    ai_stack: dict, resolver: str, list_key: dict
+) -> None:
+    result = _evaluate_inline(ai_stack, resolver, {"CallId": "m 1", **list_key})
+    assert result.get("error"), result.get("evaluationResult")
+    assert "meetings list" in result["error"]["message"]
+
+
+# ── transcript segment writes ───────────────────────────────────────────────
+
+SEGMENT_TEMPLATES = ("deleteTranscriptSegment.request.vtl", "shareTranscriptSegment.request.vtl")
+
+
+def _segment_template(name: str) -> str:
+    return (REPO_ROOT / "lma-ai-stack" / "source" / "appsync" / name).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", SEGMENT_TEMPLATES)
+def test_a_segment_write_checks_its_key_is_in_a_transcript(name: str) -> None:
+    template = _segment_template(name)
+    guard = '#if( !$util.defaultIfNull($ctx.args.input.PK, "").startsWith("trs#") )'
+    assert guard in template
+    # Before the request it guards.
+    assert template.index(guard) < template.index('"version"')
+
+
+@pytest.mark.real_aws
+@pytest.mark.skipif(
+    os.environ.get("LMA_EVALUATE_APPSYNC") != "1",
+    reason="evaluates the template with the AppSync API; set LMA_EVALUATE_APPSYNC=1 to run",
+)
+@pytest.mark.parametrize("name", SEGMENT_TEMPLATES)
+def test_appsync_writes_a_transcript_segment_by_its_key(name: str) -> None:
+    key = {"PK": "trs#m 1", "SK": "ts#2026-11-29T13:05:00.000Z#id#seg-1"}
+    result = _evaluate(_segment_template(name), {**key, "SharedWith": "[ana@example.com]"})
+    assert "error" not in result, result.get("error")
+    evaluated = re.sub(r",(\s*[}\]])", r"\1", result["evaluationResult"])
+    assert json.loads(evaluated)["key"] == {"PK": {"S": key["PK"]}, "SK": {"S": key["SK"]}}
+
+
+@pytest.mark.real_aws
+@pytest.mark.skipif(
+    os.environ.get("LMA_EVALUATE_APPSYNC") != "1",
+    reason="evaluates the template with the AppSync API; set LMA_EVALUATE_APPSYNC=1 to run",
+)
+@pytest.mark.parametrize("name", SEGMENT_TEMPLATES)
+@pytest.mark.parametrize("pk", ["c#m 1", "cls#2026-11-29#s#03", "kf#m 1", ""])
+def test_appsync_refuses_a_segment_key_outside_a_transcript(name: str, pk: str) -> None:
+    result = _evaluate(_segment_template(name), {"PK": pk, "SK": "x", "SharedWith": "[]"})
+    assert result.get("error"), result.get("evaluationResult")
+    assert "transcript" in result["error"]["message"]

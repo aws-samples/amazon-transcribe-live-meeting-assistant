@@ -83,6 +83,7 @@ export const PROFILE = 'custom';
 // A section a later release adds and this map does not know is shown by its key.
 const SECTION_LABELS = {
   summary_prompt_templates: 'Transcript summary prompts',
+  summary_profiles: 'Summary profiles',
   nova_sonic_config: 'Nova Sonic',
   chat_buttons: 'Chat buttons',
   asr_engine: 'Transcription engine',
@@ -95,6 +96,7 @@ const SECTION_LABELS = {
   retention: 'Retention',
   meeting_consent: 'Meeting consent',
   meeting_agenda: 'Meeting agenda',
+  meeting_sharing: 'Meeting sharing',
   virtual_participant: 'Virtual Participant',
 };
 

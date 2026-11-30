@@ -9,11 +9,14 @@
  * the user's own choice, per user, and the live meetings they have seen.
  */
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import useRememberedChoice from './use-remembered-choice';
+import useLivePanelLayout from './use-live-panel-layout';
 import useAssistantPanel, {
   MAX_SEEN_LIVE,
   OPEN_STORAGE_KEY,
+  browserLocalStorage,
   SEEN_LIVE_STORAGE_KEY,
   initialAssistantOpen,
   rememberLiveMeeting,
@@ -147,5 +150,40 @@ describe('useAssistantPanel', () => {
     act(() => result.current.setOpen(false));
     act(() => result.current.setOpen(true));
     expect(storedAssistantOpen('alice')).toBe(false);
+  });
+});
+
+describe('a browser that refuses access to its storage', () => {
+  // Reading window.localStorage itself throws where storage is blocked for the site.
+  const blockStorage = () =>
+    vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    });
+
+  it('is given no storage, rather than an error', () => {
+    const blocked = blockStorage();
+    try {
+      expect(browserLocalStorage()).toBeNull();
+    } finally {
+      blocked.mockRestore();
+    }
+    expect(browserLocalStorage()).toBe(window.localStorage);
+  });
+
+  it('keeps the choices for the page only', () => {
+    const blocked = blockStorage();
+    try {
+      expect(storedAssistantOpen('alice')).toBeNull();
+      expect(() => storeAssistantOpen('alice', true)).not.toThrow();
+      expect(initialAssistantOpen({ callId: 'm1', isLive: true, username: 'alice' })).toBe(true);
+      const choice = renderHook(() => useRememberedChoice('lma-test-choice', 'alice', { agenda: false }));
+      expect(choice.result.current[0]).toEqual({ agenda: false });
+      act(() => choice.result.current[1]({ agenda: true }));
+      expect(choice.result.current[0]).toEqual({ agenda: true });
+      const layout = renderHook(() => useLivePanelLayout({ username: 'alice' }));
+      expect(layout.result.current).toBeTruthy();
+    } finally {
+      blocked.mockRestore();
+    }
   });
 });

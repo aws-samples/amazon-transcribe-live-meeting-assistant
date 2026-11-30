@@ -17,6 +17,7 @@ import { startZoomSdkServer, ZoomSdkServerHandle } from './zoom-sdk-server.js';
 import { POSITIONAL_CLICK_TIMEOUT_MS } from './prejoin-actions.js';
 import { applyZoomPersonalLink } from './zoom-join-link.js';
 import { createLogger } from './logger.js';
+import { FirstAttendeeWait } from './first-attendee-wait.js';
 
 const log = createLogger('zoom-sdk');
 
@@ -44,6 +45,8 @@ function buildSignature(clientId: string, clientSecret: string, meetingNumber: s
 /** One chat message as the in-page listener queues it (zoom-sdk-server.ts). */
 export interface ZoomSdkChat {
     senderName: string;
+    /** The sender's participant id, the active speaker's `userId`, when the payload gives one. */
+    senderId?: string | null;
     text: string;
     id?: string | number | null;
     time?: string | number | null;
@@ -246,6 +249,28 @@ export default class ZoomSdk {
         }, 10_000);
     }
 
+    private leftMeeting = false;
+
+    /** The outcome of the one leave this handler makes; asked again, it answers the same. */
+    private leaveOutcome: boolean | null = null;
+
+    /**
+     * Leave the meeting through the Meeting SDK. Called on this handler's own
+     * way out and for a VP stopped from LMA (index.ts); runs once. True when the
+     * SDK was asked to leave (it does not report completion).
+     */
+    public async leaveMeeting(page: Page): Promise<boolean> {
+        if (this.leftMeeting) return this.leaveOutcome ?? false;
+        if (page.isClosed()) return false;
+        this.leftMeeting = true;
+        try {
+            this.leaveOutcome = (await page.evaluate(() => (window as any).__lmaLeave())) === true;
+        } catch {
+            this.leaveOutcome = false;
+        }
+        return this.leaveOutcome;
+    }
+
     public async initialize(page: Page, opts: MeetingInitOptions = {}): Promise<ExitInfo> {
         const prepareAvatar = opts.prepareAvatar ?? (async () => {});
 
@@ -391,16 +416,21 @@ export default class ZoomSdk {
         let lastSpeaker = '';
         let consecutiveLonely = 0;
         const POLLS_BEFORE_LONELY = 2;
+        // Until somebody else has been counted, a lonely count does not end the
+        // meeting before the first-attendee wait is over (first-attendee-wait.ts).
+        const firstAttendee = new FirstAttendeeWait();
+        let firstAttendeeWaitReported = false;
         let pollsSinceLonelyCheck = 0;
         const monitorTimer = setInterval(async () => {
             if (this.ended || page.isClosed()) return;
-            let snap: { speaker: string; chats: ZoomSdkChat[]; count: number; domCount: number; status: number; selfLeave: number | null } | null;
+            let snap: { speaker: string; speakerId: string; chats: ZoomSdkChat[]; count: number; domCount: number; status: number; selfLeave: number | null } | null;
             try {
                 snap = await page.evaluate(() => {
                     const w = window as any;
                     const chats = w.__lmaChatQueue.splice(0, w.__lmaChatQueue.length);
                     return {
                         speaker: w.__lmaActiveSpeaker || '',
+                        speakerId: w.__lmaActiveSpeakerId || '',
                         chats,
                         count: w.__lmaParticipantCount,
                         domCount: typeof w.__lmaParticipantCountDom === 'function' ? w.__lmaParticipantCountDom() : -1,
@@ -423,10 +453,12 @@ export default class ZoomSdk {
                 return;
             }
 
-            if (snap.speaker && snap.speaker !== lastSpeaker) {
-                lastSpeaker = snap.speaker;
+            // Told apart by name and id: two participants may share a name.
+            const speakerKey = `${snap.speaker}\u0000${snap.speakerId}`;
+            if (snap.speaker && speakerKey !== lastSpeaker) {
+                lastSpeaker = speakerKey;
                 if (snap.speaker !== details.scribeIdentity && snap.speaker !== details.scribeName) {
-                    await transcriptionService.speakerChange(snap.speaker).catch(() => {});
+                    await transcriptionService.speakerChange(snap.speaker, snap.speakerId || null).catch(() => {});
                 }
             }
 
@@ -441,8 +473,9 @@ export default class ZoomSdk {
                 const audience = zoomSdkChatAudience(chat.receiverId, chat.receiverName);
                 // Which LMA VP the message is for, when there are several
                 // (chat-addressing.ts). One for another VP, or the bare "LMA"
-                // with several here, is meeting chat only.
-                const route = chatAddressing.route(rawBody, sender);
+                // with several here, is meeting chat only. A private message,
+                // or one whose payload names no receiver, is not acted on at all.
+                const route = chatAddressing.route(rawBody, sender, audience);
                 if (!route.act) {
                     meetingChat.offer({
                         platform: 'zoom-sdk',
@@ -458,7 +491,7 @@ export default class ZoomSdk {
                 // Read with its address reduced to "LMA".
                 const body = route.text;
                 // A consent reply, or "LMA start" while consent is withheld.
-                if (await meetingConsent.handleChat(sender, body)) continue;
+                if (await meetingConsent.handleChat(sender, body, chat.senderId ?? null)) continue;
                 if (matchesEndCommand(body)) {
                     log.info(`[zoom-sdk] asked to leave by ${sender || 'a participant'} (message of ${String(body ?? '').length} characters)`);
                     await this.sendMessages(page, exitMessagesFor(sender));
@@ -530,9 +563,15 @@ export default class ZoomSdk {
                 // is absent (domCount === -1), so a missed onUserJoin can't
                 // falsely strand the VP as "alone".
                 const effectiveCount = snap.domCount >= 0 ? snap.domCount : snap.count;
+                firstAttendee.note(effectiveCount);
                 if (effectiveCount <= 1) {
                     consecutiveLonely += 1;
-                    if (consecutiveLonely >= POLLS_BEFORE_LONELY) {
+                    if (consecutiveLonely >= POLLS_BEFORE_LONELY && !firstAttendee.mayLeaveAlone()) {
+                        if (!firstAttendeeWaitReported) {
+                            firstAttendeeWaitReported = true;
+                            log.info(`[zoom-sdk] nobody else has joined yet (count=${effectiveCount}) — waiting up to ${Math.round(firstAttendee.remainingMs() / 1000)} s more for the first attendee`);
+                        }
+                    } else if (consecutiveLonely >= POLLS_BEFORE_LONELY) {
                         log.info(`[zoom-sdk] alone in meeting (count=${effectiveCount}) — leaving`);
                         details.start = false;
                         this.requestEnd({ reason: 'alone-in-meeting', trigger: 'sdk-participants' });
@@ -551,9 +590,7 @@ export default class ZoomSdk {
         clearInterval(monitorTimer);
         details.start = false;
 
-        try {
-            if (!page.isClosed()) await page.evaluate(() => (window as any).__lmaLeave());
-        } catch { /* noop */ }
+        await this.leaveMeeting(page);
         try {
             await this.server?.close();
         } catch { /* noop */ }

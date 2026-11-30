@@ -29,6 +29,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from ai_stack_templates import flattened
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAIN = REPO_ROOT / "lma-main.yaml"
@@ -66,7 +67,11 @@ _CACHE: dict[Path, dict] = {}
 
 def _resources(path: Path) -> dict:
     if path not in _CACHE:
-        _CACHE[path] = yaml.load(path.read_text(), Loader=_CfnLoader)
+        # The AI stack is read with its nested templates' resources inlined; see
+        # ai_stack_templates.
+        _CACHE[path] = (
+            flattened() if path == AI_STACK else yaml.load(path.read_text(), Loader=_CfnLoader)
+        )
     return _CACHE[path]["Resources"]
 
 
@@ -179,17 +184,26 @@ def _attached_roles(policy_name: str) -> set[str]:
 
 
 def _inline_covered(via) -> set[str]:
-    """SAM functions whose own Policies grant the key through `via` (or unscoped)."""
+    """Roles whose own policies grant the key through `via` (or unscoped).
+
+    A SAM function's Policies (its generated role), and the inline policies of
+    an IAM role in a nested template, which the parent's
+    RecordingsBucketEncryptionKeyPolicy cannot name.
+    """
     covered = set()
     for name, resource in _resources(AI_STACK).items():
-        if resource["Type"] != "AWS::Serverless::Function":
+        if resource["Type"] == "AWS::Serverless::Function":
+            statements, role = _statements(resource["Properties"].get("Policies", [])), f"{name}Role"
+        elif resource["Type"] == "AWS::IAM::Role":
+            statements, role = _statements(resource["Properties"].get("Policies", [])), name
+        else:
             continue
-        for statement in _statements(resource["Properties"].get("Policies", [])):
+        for statement in statements:
             if statement.get("Resource") != NESTED_CMK:
                 continue
             uses_key = _actions(statement) & {"kms:Decrypt", "kms:GenerateDataKey"}
             if _via(statement) in (via, None) and uses_key:
-                covered.add(f"{name}Role")
+                covered.add(role)
     return covered
 
 
@@ -257,7 +271,6 @@ def test_batch_transcription_output_names_the_key():
         ),
         (VP, "TaskRole", S3_VIA, {"kms:GenerateDataKey", "kms:Decrypt"}),
         (VP, "TaskRole", KINESIS_VIA, {"kms:GenerateDataKey"}),
-        (COGNITO, "CognitoAuthorizedRole", S3_VIA, {"kms:Decrypt"}),
         (BEDROCK_KB, "KnowledgeBaseServiceRole", S3_VIA, {"kms:Decrypt"}),
     ],
 )
@@ -275,12 +288,14 @@ def test_role_can_use_the_key_through_the_service(template, resource, via, actio
     assert actions <= set().union(*(_actions(s) for s in statements))
 
 
-def test_web_ui_key_grant_is_decrypt_only_for_this_bucket():
+def test_the_web_ui_identity_pool_role_grants_no_s3_or_kms_access():
+    """The web UI reads recordings through server-issued links (getMeetingRecordingLinks)."""
     role = _resources(COGNITO)["CognitoAuthorizedRole"]["Properties"]
-    (statement,) = _key_statements(role, NESTED_CMK, S3_VIA)
-    assert _actions(statement) == {"kms:Decrypt"}
-    context = statement["Condition"]["StringLike"]["kms:EncryptionContext:aws:s3:arn"]
-    assert len(context) == 2
+    assert "ManagedPolicyArns" not in role
+    actions = set().union(*(_actions(s) for s in _statements(role.get("Policies", []))))
+    assert actions, "the web UI role grants nothing"
+    granted = sorted(a for a in actions if a.lower().startswith(("s3:", "kms:")) or a == "*")
+    assert not granted, granted
 
 
 def test_only_the_upload_processor_uses_the_key_through_transcribe():

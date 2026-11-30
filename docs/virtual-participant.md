@@ -18,14 +18,26 @@ title: "Virtual Participant"
   - [Zoom passcodes and join links](#zoom-passcodes-and-join-links)
 - [Joining a Meeting](#joining-a-meeting)
   - [Reviewing the launch settings](#reviewing-the-launch-settings)
+  - [Joining the same meeting again](#joining-the-same-meeting-again)
 - [Status Lifecycle](#status-lifecycle)
   - [The status detail line](#the-status-detail-line)
   - [How the VP decides a meeting has ended](#how-the-vp-decides-a-meeting-has-ended)
+- [Join again](#join-again)
+  - [Starting a new meeting](#starting-a-new-meeting)
+  - [Rejoin](#rejoin)
+    - [What a rejoin does](#what-a-rejoin-does)
+    - [One transcript timeline](#one-transcript-timeline)
+    - [Consent on a rejoined meeting](#consent-on-a-rejoined-meeting)
+    - [Recordings and playback](#recordings-and-playback)
+    - [Limitations of rejoin](#limitations-of-rejoin)
 - [Manual Action Required (CAPTCHA, 2FA, SSO)](#manual-action-required-captcha-2fa-sso)
 - [AI-driven self-healing](#ai-driven-self-healing)
 - [Zoom Sign-in](#zoom-sign-in)
 - [Meeting Scheduling](#meeting-scheduling)
   - [Changing a scheduled Virtual Participant](#changing-a-scheduled-virtual-participant)
+- [Participant list](#participant-list)
+  - [One list at a time](#one-list-at-a-time)
+  - [Inviting the people on the list to consent](#inviting-the-people-on-the-list-to-consent)
 - [Meeting Invitation Parsing](#meeting-invitation-parsing)
 - [VNC Preview](#vnc-preview)
   - [How a viewer is authorized](#how-a-viewer-is-authorized)
@@ -39,6 +51,7 @@ title: "Virtual Participant"
 - [Chat Introduction Message](#chat-introduction-message)
 - [In-meeting Chat Commands](#in-meeting-chat-commands)
 - [Meeting Chat in the Transcript](#meeting-chat-in-the-transcript)
+- [Chat Attachments](#chat-attachments)
 - [Meeting Consent](#meeting-consent)
 - [Troubleshooting](#troubleshooting)
 - [Developer Testing](#developer-testing)
@@ -46,13 +59,13 @@ title: "Virtual Participant"
 
 ## Overview
 
-> **Not sure which capture option to use?** See [Meeting Sources](meeting-sources.md) for a side-by-side comparison of the Chrome Extension, Stream Audio, and Virtual Participant.
+> **Not sure which capture option to use?** See [Meeting Sources](meeting-sources.md) for a side-by-side comparison of the Chrome Extension, Stream Audio/Video, and Virtual Participant.
 
 The Virtual Participant (VP) is a headless Chrome browser that joins meetings as a separate participant, driven by Playwright. It runs on ECS (EC2 or Fargate) or, where available, in an AWS Lambda MicroVM — see [Launch Types](#launch-types). It captures audio and metadata, sending them to the LMA Kinesis Data Stream for transcription and processing.
 
 ## When to use Virtual Participant
 
-- **Attendees on native desktop or mobile apps**: Participants are free to use native meeting apps (Zoom, Teams, etc.) instead of being limited to the browser — the Chrome Extension and Stream Audio require joining from the web client.
+- **Attendees on native desktop or mobile apps**: Participants are free to use native meeting apps (Zoom, Teams, etc.) instead of being limited to the browser — the Chrome Extension and Stream Audio/Video require joining from the web client.
 - **Independent attendance**: The VP can join before you arrive, stay after you leave, or attend meetings you do not join at all — including scheduling it in advance.
 - **Voice Assistant**: The VP is the only capture option that supports the Voice Assistant (wake phrase, push-to-talk, always-on modes).
 - **Open VP live view**: Use the Meeting Assistant's "Open VP live view" feature to see the bot's browser view of the meeting in real time.
@@ -443,7 +456,7 @@ has not run in a live meeting, and what it costs the engine has not been measure
 
 The VP joins a Google Meet meeting as a guest from its browser, without a Google account, under its display name (`LMA - <your user name>` by default, set on the Configuration page; see [More than one LMA in a meeting](#more-than-one-lma-in-a-meeting)). On the create form choose **Google Meet** and enter the meeting code (`abc-defg-hij`) or paste the meeting link (`https://meet.google.com/abc-defg-hij`); Meet meetings have no password, so the form does not ask for one, and a link is stored as its code. A `meet.google.com/lookup/<name>` link is not accepted: it uses a meeting nickname, which Google lets only signed-in members of the organiser's Google Workspace use, and the VP joins as a guest, so enter the meeting's code instead. Pasting a Meet calendar invitation into **Paste Invitation** fills the form in the same way. The `lma vp create --platform GOOGLE_MEET` command, the SDK, and the meeting assistant's `start_meeting_now` and `schedule_meeting` tools accept Meet too.
 
-On the pre-join screen the VP types its name under *What's your name?*, turns the microphone off (unless a voice assistant needs it) and the camera off (unless the Simli avatar is its camera), and presses **Ask to join**, or **Join now** when Meet lets it straight in. It then waits, for up to five minutes, until it is in the meeting, posts its introduction in the meeting chat (*In-call messages*) and starts transcribing.
+On the pre-join screen, when Meet first offers a choice of signing in with Google or continuing as a guest, the VP presses **Continue as guest**; that choice is not raised as a manual action, while a sign-in prompt with no guest option still is. The VP then types its name under *What's your name?*, turns the microphone off (unless a voice assistant needs it) and the camera off (unless the Simli avatar is its camera), and presses **Ask to join**, or **Join now** when Meet lets it straight in. It then waits, for up to five minutes, until it is in the meeting, posts its introduction in the meeting chat (*In-call messages*) and starts transcribing.
 
 **What the meeting's organiser has to allow.**
 
@@ -484,6 +497,20 @@ The Zoom Meeting SDK join (used when Zoom Meeting SDK credentials are configured
 5. Once joined, the VP posts an introduction message in the meeting chat.
 6. View VP status in the UI as it progresses through its lifecycle (see [Status Lifecycle](#status-lifecycle)).
 
+### How a Virtual Participant is launched
+
+**Create** (and the embeddable VP loader) writes the Virtual Participant's record with `createVirtualParticipant` and then asks the server to launch it with `startVirtualParticipant`, which names the record only. The server launches it for the Virtual Participant's owner or an Admin, once: a record that has been started, is scheduled, or has a meeting is refused. A record the SDK, CLI or the meeting assistant's tools created to start now counts as started, since they launch it themselves. The launch is built from the record and the signed-in user: the meeting is created for the record's owner, and the owner's browser profile and, when the record asks for it, stored Zoom account are used. An Admin starting someone else's Virtual Participant launches it as a guest, without either. A launch that cannot be started marks the Virtual Participant `FAILED`.
+
+A scheduled Virtual Participant is launched from its record at the meeting time by the scheduler, with the owner, browser profile and Zoom account its record holds; for a record created by a signed-in user, those are the user's own. The web UI's AWS credentials do not start the launch state machine themselves; the backend functions, the SDK and CLI (with the operator's AWS credentials), and the meeting assistant's tools do.
+
+### How the VP gets the meeting password
+
+The meeting password is saved on the Virtual Participant's record when it is created (or changed on a scheduled one), and the launch request does not carry it. When the Virtual Participant starts, before it opens the meeting, it reads the password from its own record in the VirtualParticipant DynamoDB table, using its ECS task role or, under `MICROVM`, its MicroVM execution role (the same role). The read asks for the record's id and password only, and the role may read nothing else from that table. This is the same on every launch type and for every way a Virtual Participant is launched: the **Create** button, a scheduled meeting, [Rejoin](#rejoin), [Join again](#join-again), the embeddable VP loader, the SDK and CLI, and the meeting assistant's tools. A record without a password means the meeting takes none.
+
+If the record cannot be read, the Virtual Participant reads it again, four times in all over about seven seconds. If it still cannot, the Virtual Participant does not join: it is marked `FAILED` with the status detail *"Could not read the meeting password from this Virtual Participant's record, so it did not start. Try again."* (`endTrigger` `startup:meeting-password-unreadable`).
+
+The record is read whenever there is one, on every launch type, and its password is the one used. On the ECS launch types (`EC2` and `FARGATE`), a launch request queued by an earlier release, such as an EventBridge schedule created before a stack update, can still put the password in the container's environment. That value is used only when the record has no password or cannot be read, so a password changed on a scheduled Virtual Participant after the update still applies. Under `MICROVM` the launcher does not pass such a password on, and the record is read as for any launch.
+
 ### Reviewing the launch settings
 
 The Virtual Participant page has a **Launch settings** section (collapsed by default) that lists what the Create Virtual Participant form asked for, in three groups:
@@ -493,6 +520,10 @@ The Virtual Participant page has a **Launch settings** section (collapsed by def
 - **Consent**: the meeting consent choice for this meeting, or **Not set (deployment default)** when the deployment's [Meeting Consent](#meeting-consent) setting applies.
 
 A setting the form did not send, such as on a Virtual Participant started from an MCP client or created before the setting was recorded, reads **Not set (deployment default)** or **Not recorded**.
+
+### Joining the same meeting again
+
+To send a Virtual Participant to a meeting that an earlier one attended, such as a recurring meeting link or a meeting the earlier one left early, open the earlier Virtual Participant's page and choose **Join again** in its **Actions** section. It opens this form filled in from the earlier Virtual Participant, with a choice between continuing the earlier LMA meeting and starting a new one, and the saved meeting password is used without being entered again. See [Join again](#join-again).
 
 ## Status Lifecycle
 
@@ -511,7 +542,7 @@ The VP reports a granular status as it boots, joins, and runs. The UI uses these
 | `JOINING` | Navigating to the meeting URL; signing in to Zoom if credentials are stored |
 | `MANUAL_ACTION_REQUIRED` | A CAPTCHA, 2FA, SSO, consent dialog, or other Zoom verification step needs human input — see [Manual Action Required](#manual-action-required-captcha-2fa-sso) |
 | `ACTIVE` / `JOINED` | VP is in the meeting and capturing audio |
-| `COMPLETED` / `ENDED` | Meeting ended cleanly (host removed the VP, all attendees left, or the VP got "lonely") |
+| `COMPLETED` / `ENDED` | Meeting ended cleanly (host removed the VP, all attendees left, or the VP got "lonely"). The owner or an Admin can send it back into the same meeting with [Join again](#join-again). |
 | `FAILED` | The VP could not join. The DDB record carries an `errorMessage` describing what went wrong (e.g. *"Meeting join failed: …"*, *"Zoom login failed: invalid credentials"*, *"ECS RunTask soft-failure: agent not connected"*) |
 
 When ECS reports a "soft failure" on RunTask (returns HTTP 200 with a non-empty `failures` array — typically the container instance agent is briefly disconnected), the state machine catches it explicitly and writes `FAILED` plus the original failure reason to the VP record, instead of leaving the VP stuck in `INITIALIZING` indefinitely. That write is conditional on the row not having reached a terminal status, so a task that did start and is reporting its own outcome keeps it.
@@ -536,7 +567,7 @@ Most values are one of these fixed strings:
 | Never got in | `pre-join:not-admitted`, `pre-join:no-join-button`, `pre-join:no-name-input`, `pre-join:goto-failed`, `pre-join:ai-error-screen`, `pre-join:meet-refused`, `pre-join:meet-denied`, `pre-join:meet-invalid-code`, `pre-join:meet-ended`, `pre-join:passcode-not-entered`, `pre-join:zoom-link-unresolved`, `acs-not-admitted`, `sdk-not-admitted`, `enterprise-login-timeout` |
 | Asked to leave in chat | `chat` |
 | Left after a participant objected to recording ([Meeting Consent](meeting-consent.md#objections)) | `consent-objection` |
-| The meeting ended | `post-meeting-screen`, `meeting-ended-text`, `meet-ended-screen`, `HANGUP_BUTTON_HIDDEN`, `REJOIN_BUTTON_APPEARED`, `ZOOM_END_DIALOG`, `SDK_HOST_ENDED`, `SDK_REMOVED`, `SDK_DISCONNECTED` |
+| The meeting ended | `post-meeting-screen`, `dialog-watchdog` (also for a removal), `meeting-ended-text`, `meet-ended-screen`, `HANGUP_BUTTON_HIDDEN`, `REJOIN_BUTTON_APPEARED`, `ZOOM_END_DIALOG`, `SDK_HOST_ENDED`, `SDK_REMOVED`, `SDK_DISCONNECTED` |
 | Everyone else left, or the VP was removed | `meet-removed-screen`, `attendees-left`, `acs-participants`, `sdk-participants`, `participants-watchdog`, `participants-ui:counter-gone`, `participants-ui:page-dead`, `attendee-badge-missing` |
 | Ran out of time, or lost the page | `meetingTimeout`, `renderer-crash`, `navigated-away`, `meet-left-screen`, `URL_CHANGE_BLANK`, `ZOOM_END_DIALOG_ABORTED` |
 | The join threw, and the message matched one of the container's six classes | `error:renderer-crashed`, `error:password`, `error:meeting-not-found`, `error:meeting-ended`, `error:permission-denied`, `error:unclassified` |
@@ -546,7 +577,7 @@ The rest are a fixed prefix plus a detail that came from the platform, so the pr
 | Form | Written when | Detail after the colon |
 | --- | --- | --- |
 | `ACS_REMOVED:…`, `ACS_DISCONNECTED:…` | The Teams SDK reported the call disconnected, or the VP removed from it | The SDK's own `code` and `subCode`, or `no-endreason` |
-| `webex-text:…` | A Webex meeting-end phrase appeared on the page | Which of five phrases matched |
+| `webex-text:…` | A Webex meeting-end phrase appeared on the page outside chat, captions and transcripts, with the in-meeting controls gone (or the phrase stayed for 2 minutes in a silent meeting) | Which of five phrases matched |
 | `error:…` | The Webex watcher threw while waiting for the meeting to end — so, after the VP was admitted | The start of the underlying browser message |
 | `poll-error:…` | The Chime meeting-end poll threw | The start of the underlying browser message |
 
@@ -561,15 +592,25 @@ Whatever follows the first colon is reduced to a lower-case, hyphenated slug bef
 The VP leaves on its own so an abandoned meeting is not recorded (or billed) indefinitely. It uses several signals, in order of confidence:
 
 1. **An in-meeting chat command** — `LMA leave` and its synonyms; see [In-meeting Chat Commands](#in-meeting-chat-commands).
-2. **A positive end-of-meeting signal from the platform** — on Teams, the post-meeting screen ("You left the meeting", "The meeting has ended") or a post-meeting URL, checked before anything else on every poll, so a meeting Teams announces as over is detected on the first poll. The hang-up button disappearing is a second such signal, watched continuously rather than on the poll cycle.
+2. **A positive end-of-meeting signal from the platform** — on Teams, the post-meeting screen ("You left the meeting", "The meeting has ended") or a post-meeting URL, checked before anything else on every poll, so a meeting Teams announces as over is detected on the first poll. The hang-up button disappearing is a second such signal, watched continuously rather than on the poll cycle. It counts only once the rest of the call interface has gone with it: the VP then re-checks every 5 seconds and leaves when neither the hang-up button nor any other in-meeting control (the chat, People and microphone buttons, the call toolbar, the meeting stage) has been visible for three checks in a row, about 15 seconds. A toolbar that collapses or redraws hides the hang-up button while the meeting is still running, and while another in-meeting control is visible the VP stays; if Teams leaves such a control behind after the meeting ends, the watchdog described below still ends it.
 3. **A sustained empty roster** — the participant count is present and reads one or fewer for several consecutive polls.
 4. **A sustained absence of the whole meeting UI** — neither a readable participant count nor any in-meeting controls. This is the backstop for the case where none of the above fires.
 
-On Google Meet the same four signals are read from Meet's page. The end-of-meeting signal is Meet's own screen once its **Leave call** button has gone (*"You've been removed from the meeting"*, *"The call has ended"*, *"You left the meeting"*), or the page leaving meet.google.com; the screen's wording is only read once the button has gone, so chat text that happens to contain it is not mistaken for the end of the meeting. The participant count is the number on the **People** button, and an unreadable count with the Leave call button still on screen does not count towards leaving, as with Teams below. Meet uses the default bounds below; the three Teams settings do not apply to it.
+A VP that joins before anybody else waits for the first attendee. Until the attendee count has shown somebody other than the VP, a count of one or fewer ends the meeting only once five minutes have passed since the VP joined, on every platform and join path (Zoom, Chime, Teams, Google Meet, the Zoom SDK and the Teams ACS join). The VP's log says when it is waiting (*"Nobody else has joined yet … waiting up to N s more for the first attendee"*). Once somebody else has been in the meeting, the rules below apply as before, and a VP still alone when the five minutes are over leaves then, so one sent to a meeting that never starts does not stay until its maximum duration.
+
+On Zoom (browser join) and Amazon Chime, the VP no longer leaves as alone on a single reading of the attendee counter: the counter's change events leave only once it has stayed at one or fewer — the VP by itself — for 60 seconds (Zoom's separate participants check, two samples 30 seconds apart, still applies); any higher reading in that time cancels it, so a counter that redraws for a moment does not end the meeting. On Chime, the page counts as gone only after 15 failed checks in a row (about 30 seconds), not after one.
+
+Zoom's participants check, every 30 seconds, also ends the meeting as a removal (`participants-ui:counter-gone` or `participants-ui:page-dead`) when the attendee counter is missing from the page, or the page cannot be read. That now needs four checks in a row (about 2 minutes) with no participant activity in the last 10 minutes (the activity described below for Teams); while participants are speaking, a missing counter is not counted, because a hidden or redrawn toolbar takes the counter with it in a meeting that is still running. Zoom's own end and removal dialogs are the prompt signal: the VP leaves on the dialog that says the meeting has ended or that it was removed (`ZOOM_END_DIALOG`). Only those dialogs count, recognised by their text; a primary button elsewhere on the page does not. When the AI dialog watchdog reads a removal or meeting-ended notice first, the VP ends the meeting as removed or ended by the host (`dialog-watchdog`) rather than asking for manual action; on the other platforms such a notice is left to the handler's own end detection.
+
+On Webex the end signal is the text of Webex's end screen (*"This meeting has ended"*, *"You have left the meeting"*, *"Meeting disconnected"*), checked every 2 seconds. Text in chat messages, captions and transcripts is not read, and the phrase ends the meeting only once Webex's in-meeting controls (the microphone, camera, participants and leave buttons) are gone. If the phrase stays on the page for 2 minutes with a control still visible and no participant has spoken in the last 10 minutes, the VP leaves as well, so an end screen that leaves a control behind does not keep it until the meeting timeout.
+
+On Google Meet the same four signals are read from Meet's page. The end-of-meeting signal is Meet's own screen once its **Leave call** button has gone (*"You've been removed from the meeting"*, *"The call has ended"*, *"You left the meeting"*), or the page leaving meet.google.com; the screen's wording is only read once the button has gone, so chat text that happens to contain it is not mistaken for the end of the meeting. The participant count is the number Meet shows beside **People** in the call's controls (the VP included), and an unreadable count with the Leave call button still on screen does not count towards leaving, as with Teams below. Meet uses the default bounds below; the three Teams settings do not apply to it.
 
 The distinction between the third and fourth signals matters, and getting it wrong is what caused [#660](https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant/issues/660). Teams removes the roster button, and with it the participant-count badge, whenever the meeting toolbar collapses — most commonly during a content share or in full-screen layouts. An unreadable badge therefore says nothing on its own: it is equally the signature of a meeting that ended and of a meeting where someone is presenting. So before an unreadable count counts towards leaving at all, the VP checks whether the rest of the in-meeting interface (the stage, the calling screen, the call controls) is still present, and while it is, the VP stays. That matters because nothing in the VP moves the pointer, so a toolbar that auto-hides during a share can stay hidden for the whole presentation.
 
-That check is itself bounded, deliberately, because Teams is not reliable in the other direction either: it sometimes leaves in-meeting controls on screen after a meeting has ended, which is how a Virtual Participant once kept recording long after everyone had gone. So the in-meeting interface can hold the VP in a meeting with an unreadable roster for about 30 consecutive minutes, after which the unreadable count starts counting again and the VP leaves about five minutes later. A readable count at any point restores the full allowance, so a meeting containing several long shares is fine; it is one unbroken half-hour with no readable roster at all that is treated as suspicious. The worst case in either direction is therefore bounded: a share is safe for half an hour at a stretch, and a meeting whose end Teams announces to nobody is left after about 35 minutes at the default cadence — and never more than an hour, whatever the settings below.
+That check is itself bounded, deliberately, because Teams is not reliable in the other direction either: it sometimes leaves in-meeting controls on screen after a meeting has ended, which is how a Virtual Participant once kept recording long after everyone had gone. So the in-meeting interface can hold the VP in a meeting with an unreadable roster for about 30 consecutive minutes, after which the unreadable count starts counting again and the VP leaves about five minutes later. A readable count at any point restores the full allowance, so a meeting containing several long shares is fine; it is one unbroken half-hour with no readable roster at all that is treated as suspicious. The worst case in either direction is therefore bounded: a share is safe for half an hour at a stretch, and a meeting whose end Teams announces to nobody is left about 45 minutes after a participant last spoke at the default cadence (the 10-minute activity window described next, then about 35 minutes of unreadable count) — and never more than about 70 minutes after, whatever the settings below.
+
+Two things keep that bound from ending a meeting that is still running. First, **participants speaking keep the meeting live**: while a participant other than the VP has spoken within the last 10 minutes (a transcript on the participants' channel, or the platform's active speaker changing to someone other than the VP), an unreadable count does not count towards leaving at all, so the 30-minute allowance only runs in a meeting that is both unreadable and silent. A meeting that ended sends no participant audio, so this does not hold a VP in a meeting that is over: the unreadable-count bounds start counting 10 minutes after a participant last spoke. The same applies on Google Meet. Second, on the **Teams light-meetings client** (the web client used when Teams refuses the ACS join, which often shows no participant-count badge), the VP reads the count from the People pane's *In this meeting (N)* heading, at most once a minute, and uses it as the attendee count while it is under three minutes old. To keep the pane's opening and closing to a minimum, the watchdog uses a recent count that shows others present as it is, and opens the pane itself only when no participant has spoken for two minutes, when a badge it could read on the previous check has gone (Teams has been seen to remove the badge when the VP is left alone), or to re-check a count of one or fewer. The sustained-empty-roster rule then works there too, decided on consecutive pane reads (about once a minute) rather than on every check, so a VP left alone leaves about three minutes after the badge goes, or about four to five minutes after a participant last spoke when there was no badge. Where no count can be read at all — on light-meetings when the People pane gives no list or the VP has stopped opening it because the chat did not come back after it closed, and on the full Teams client while its badge is hidden — only the unreadable-count bounds above remain, and a VP left alone in such a meeting leaves about 45 minutes after a participant last spoke.
 
 Three settings control the timing, in the **Virtual Participant** section of the [Configuration page](configuration-guide.md), where they can be changed while the stack runs, with no stack update. They apply to the **Teams browser join path** only — Zoom has its own equivalent, and the Teams ACS SDK join path (used when `AcsConnectionString` is configured) gets deterministic roster events instead and needs none of this. Both the ECS and MicroVM launch types honour them. The defaults suit Teams as it behaves today; change them only if a deployment is consistently leaving meetings early, or lingering after they end:
 
@@ -585,6 +626,87 @@ Inside the container the three values are the `VP_ATTENDEE_POLL_MS`, `VP_POLLS_B
 
 Every decision the watchdog makes is logged. The resolved values appear once per meeting next to `Listening for attendee changes`; each poll logs its running counter against the bound that applies to it; and a poll held back by the in-meeting interface reports which element it matched, along with how much of the 30-minute allowance is left. If a Virtual Participant ever leaves a meeting that was still running, or lingers after one ended, those lines are what to look at first.
 
+### How the VP leaves the meeting
+
+When the VP ends while it is still in the meeting, it leaves through the platform's own controls before it closes its browser, so the meeting stops listing it straight away. Closing the browser alone leaves the VP on the participant list until the platform times out the connection, which took several minutes on Zoom. This applies when the VP is ended from LMA (the **End** button, `endVirtualParticipant`, `lma vp end` or the SDK), and when it leaves on its own after a chat command, an objection, being left alone, or reaching its maximum meeting duration. It does not apply when the host ended the meeting or removed the VP.
+
+The VP clicks **Leave** and, where the client asks, confirms (on Zoom, **Leave Meeting**; it never chooses **End Meeting for All**). The Zoom and Teams SDK joins leave through the SDK. The leave has 8 seconds; if the VP cannot find the control or the click does not finish in that time, it carries on with its shutdown and the platform removes it when the connection times out, as before.
+
+Ending a VP from LMA stops its ECS task or terminates its MicroVM. ECS sends the container `SIGTERM` and stops it 30 seconds later, and the MicroVM's terminate hook allows 30 seconds, waiting up to 25 for the VP to finish. The VP leaves the meeting first, then does the same end-of-meeting work as when a meeting ends on its own: it stops the consent flow (waiting at most 3 seconds for its evidence, rather than 15), stops key-frame sampling and transcription, uploads the audio and video recordings and sends their links to the meeting, and sends the meeting's END event. It then records its status and saves its browser profile. The leave and the consent waits take at most 16 seconds together; the uploads take as long as the recordings need, and one still running when the grace period ends is cut off. Its log has `Received SIGTERM`, then `Leaving the meeting (stopped by SIGTERM)` and `Leave the meeting: left` (or `not-left`, `timeout` or `failed`).
+
+## Join again
+
+**Join again**, in the **Actions** section of a Virtual Participant's page, sends a Virtual Participant back to the meeting an earlier one attended: a meeting it left too early (the host removed it, it crashed, or somebody ended it by mistake), or a recurring meeting link. The button is shown to the Virtual Participant's owner and to Admins, once it is no longer waiting for a scheduled launch, and the server holds the same rule.
+
+Join again opens the **Create Virtual Participant** form on the Virtual Participants list, titled **Join again** and filled in from the earlier Virtual Participant: the meeting name, platform, meeting ID or link, agenda, meeting preparation (labels, audience, meeting context and checklist), meeting consent choice and video recording setting. At the top of the form is a choice between two ways to join:
+
+- **Continue meeting "<meeting name>"** sends the same Virtual Participant back in, and it adds to the same LMA meeting. This is a [rejoin](#rejoin). It is the default when it is available.
+- **Start a new meeting** starts a new Virtual Participant, which records a new LMA meeting. See [Starting a new meeting](#starting-a-new-meeting).
+
+**Continue** is available when the Virtual Participant has left (status `ENDED`, `COMPLETED` or `FAILED`), it started an LMA meeting, the meeting still exists and its transcript has not been deleted. Otherwise the choice is shown greyed out with the reason, and the form opens on **Start a new meeting**. Some reasons are known only when the form is submitted, for example that the Virtual Participant's earlier run is still shutting down; the form then shows the server's reason and stays open.
+
+Continuing joins now: the form has no meeting time, and the meeting name, password, agenda, meeting consent choice and video recording setting are those the Virtual Participant was started with, shown but not editable. The Meeting preparation section is not shown: a continued meeting keeps the preparation it has, and it is changed on the meeting page. The platform and meeting ID or link can be edited, but editing either names another meeting, so the choice moves to **Start a new meeting** and a note under the choice says so. Choosing **Continue** again restores the original meeting details and settings.
+
+In both cases the user does not have to enter the meeting password again. LMA stores it on the Virtual Participant and never returns it to the browser, so the form cannot show it; when the earlier Virtual Participant had one, the password field says **The saved password will be used**. A meeting link carries its own password and is copied with it.
+
+### Starting a new meeting
+
+**Start a new meeting** creates a new Virtual Participant, owned by the user who starts it, and it records a new LMA meeting with its own transcript and summary; nothing is added to the earlier meeting. Any field can be changed, and the new Virtual Participant can join now or be scheduled. The Zoom account choice, the stored browser profile and the acknowledgement checkbox are as for any new Virtual Participant: they belong to the user who starts it, and the checkbox has to be ticked again. The copied meeting consent choice is checked as on any new Virtual Participant: when the deployment's current [Meeting Consent](#meeting-consent) setting no longer allows it, the form goes back to the deployment's setting.
+
+The meeting password follows these rules, which the server applies:
+
+- With the platform and the meeting ID unchanged and the password field left empty, the earlier Virtual Participant's stored password is copied onto the new one. The password field says **The saved password will be used. Enter a password to use a different one.**
+- A password typed into the field is always used instead.
+- When the platform or the meeting ID changed, nothing is copied, and the password field works as on any new Virtual Participant.
+
+The server launches the new Virtual Participant (or, when it is scheduled, the scheduler does at its time, as for any scheduled one), as it does for the plain **Create** button (see [How a Virtual Participant is launched](#how-a-virtual-participant-is-launched)). The launch does not carry the copied password: the new Virtual Participant reads it from its own record when it starts, as every launch does (see [How the VP gets the meeting password](#how-the-vp-gets-the-meeting-password)). A launch that cannot be started marks the new Virtual Participant `FAILED`. The operation is available to API clients as the `joinAgainVirtualParticipant` mutation, for the earlier Virtual Participant's owner and Admins; its answer, like every read, carries no meeting password.
+
+### Rejoin
+
+**Continue meeting** relaunches the Virtual Participant into the same online meeting, and it adds to the same LMA meeting as before: the same CallId, the same meeting page and transcript, under the meeting's original date in the meeting list. A meeting already shown as **Done** is reopened.
+
+A rejoin is refused for a Virtual Participant that was never admitted to its meeting, because no LMA meeting was created to reopen, and when the meeting's transcript has already been deleted by the Retention settings (see [Transcript deletion](transcript-deletion.md)); a deployment that deletes transcripts **Immediately** after the summary therefore cannot reopen a meeting once its summary is written. The server holds the rule on who may: the caller must be the Virtual Participant's owner or an Admin, and also the meeting's owner or an Admin. Being one of the people a meeting is shared with is not enough. The same operation is available to API clients as the `rejoinVirtualParticipant` mutation, and from the `lma` CLI and the SDK as `lma vp rejoin --id <vpId>` and `client.vp.rejoin(vp_id)` (see [LMA CLI](lma-cli.md#lma-vp--virtual-participant-operations)).
+
+The streaming clients continue an existing meeting through the same sessions, with the `reopenMeeting` mutation: the Desktop Capture App, the Stream Audio/Video page and the browser extension each have **Continue an existing meeting…** (see [Continuing an existing meeting](websocket-streaming-api.md#continuing-an-existing-meeting)), and `lma meetings reopen` and `client.meetings.reopen` call it for any other client.
+
+#### What a rejoin does
+
+The meeting is captured in **sessions**. The first session is the one the Virtual Participant started; each rejoin adds one more, numbered from 2. A streaming client that [continues the meeting](desktop-capture-app.md#continue-an-existing-meeting) adds a session in the same way, numbered after every session before it, so a meeting can have sessions from both.
+
+1. Rejoin resets the Virtual Participant to `INITIALIZING` and clears how its earlier run ended, records the new session number on the Virtual Participant and on the meeting record, and starts a launch as the **Create** button does. The relaunched Virtual Participant reads the meeting password from its record when it starts, as every launch does (see [How the VP gets the meeting password](#how-the-vp-gets-the-meeting-password)). It is started with a launch token of its own (the Virtual Participant's id and the session number), because a launch is idempotent on its token and the first launch used the Virtual Participant's id alone. If the launch cannot be started, the Virtual Participant is marked `FAILED` with the reason, and Rejoin can be tried again. Rejoin is refused while the Virtual Participant's earlier run may still be running: a failed run waiting for its failure to be acknowledged (**Got it** on the failure banner ends the wait), or one still shutting down. It is also refused while the meeting is being continued from a streaming client such as the [Desktop Capture App](desktop-capture-app.md#continue-an-existing-meeting), and for 15 minutes after a client reopened the meeting to continue it, unless that capture has started and ended by then.
+2. The relaunched Virtual Participant joins as on any join. Its status line, live view, manual-action prompts and chat commands all work as before, and it posts the meeting's consent notice again (see [Consent](#consent-on-a-rejoined-meeting) below). When the meeting is transcribed by an [ASR MicroVM](microvm-asr.md), the session asks for a MicroVM of its own, named after the session, rather than the one the meeting's first session started. On the ECS launch types, a late notice that the earlier run's task has stopped does not mark the new run failed.
+3. When it starts capturing, its START event names the session. The meeting has existed since the first session, so the event does not create it again: the call event processor sets it back to in progress (`STARTED`), once per session, and invokes the start-of-call hook again, with `SessionNumber` in its payload (see [`StartOfCallLambdaHookFunctionArn`](cloudformation-parameters.md#startofcalllambdahookfunctionarn)). A START that is delivered twice, or that names a session no rejoin allowed, changes nothing. The meeting keeps its existing transcript, recordings, consent record and summary text; its summary state is cleared, because it describes the earlier session. A transcript deletion that was scheduled when the meeting last ended is cancelled at this point while the Retention setting is on, and the session's END schedules it again. With the setting off, the pending deletion is kept and runs at its time, even during the rejoined session (see [Transcript deletion](transcript-deletion.md)).
+4. When it leaves, its END event finds the meeting in progress, so the end-of-meeting work runs again: the speaker naming pass, the transcript deletion schedule, and the summary, which is generated again over the whole transcript. The post-call summary hook and the transcript knowledge base receive the new summary and transcript files as they do for any meeting. The Virtual Participant and the **End** button name the session in every END, the first session's included, so an END of an earlier session that arrives after a later one has started (a redelivery, for example) is ignored.
+
+The meeting remains **Done** between the click and the moment the Virtual Participant starts capturing. If the launch fails, or the Virtual Participant cannot get into the meeting (it is not admitted, or the meeting has ended on the platform), the LMA meeting is not reopened, and a transcript deletion it had scheduled still runs at its time. If that deletion runs after the click but before the session starts capturing, the meeting is not reopened either: the relaunched Virtual Participant is ended, with the reason on its status line, and no transcript segment is written for a meeting whose transcript has been deleted.
+
+#### One transcript timeline
+
+Transcript times are seconds from the start of capture, and every session's own clock starts at 0. A rejoined session's segments would therefore start again at 0 and interleave with the earlier ones. Rejoin works out where the new session starts on the meeting's timeline. It takes the latest of three times: the latest end time of anything already in the transcript (speech, chat messages and meeting assistant answers), the meeting's recorded duration (`TotalConversationDurationMillis`), and the start of the previous session. It rounds that up to a whole second and adds one second. A meeting with nothing on its timeline yet starts the new session at 0. The Virtual Participant adds that offset to the start and end time of every segment it sends, and to the time of every key frame, so the new session follows the earlier ones. Inside the container everything keeps its own clock starting at 0, as in any meeting; the offset is applied only to what is sent.
+
+The segment ids of a later session are prefixed with the session (`s2-…`, `s3-…`), because the ids the speech engines give restart with each run, and a repeated id would replace a segment of an earlier session.
+
+The gap between the sessions in real time is not shown on the timeline: the new session starts at most two seconds after the earlier one's last segment.
+
+#### Consent on a rejoined meeting
+
+The consent record belongs to the meeting, so it carries over: the mode and rule, the notices already posted, the replies and the evidence. The rejoined Virtual Participant starts consent with the same choice, which leaves the record as it is, posts the notice again in the meeting chat, and records that notice on the same record beside the earlier ones. Replies to it are recorded on the same record too. See [Meeting consent](meeting-consent.md).
+
+#### Recordings and playback
+
+Each session is recorded in files of its own, which start at 0:00. The meeting record keeps the links of every session's files (`RecordingUrls` and `VideoRecordingUrls`, oldest first) with the session of each beside them (`RecordingUrlSessions` and `VideoRecordingUrlSessions`), and lists where each later session starts on the transcript timeline (`Sessions`, written when the session's START reopens the meeting). `RecordingUrl` and `VideoRecordingUrl` name the latest session's files. Deleting the meeting deletes every file these links name, with the video segments kept under the meeting's ID.
+
+The meeting page's player plays one session's recording at a time, at that session's place on the transcript timeline: playing from a transcript row plays the recording of the row's session from the right point, the row being heard is highlighted, a session's recording plays on into the next session's when it ends, and a selector chooses a session. The **Details** tab lists each session's recordings. See [A meeting continued in more than one session](web-ui-guide.md#a-meeting-continued-in-more-than-one-session).
+
+#### Limitations of rejoin
+
+- **Meetings recorded before rejoin.** A meeting recorded by a release without rejoin keeps only its latest recording link. If it is continued after an upgrade, its first session's recording link is replaced by the continued session's, so the meeting page plays the continued session only. The Virtual Participant's first-session audio and video files stay in the recordings bucket, and deleting the meeting does not delete them, because it finds a Virtual Participant's files only through the links on the meeting record; delete them from the bucket by hand if needed. An audio recording named after the meeting's ID, as the streaming transcriber names its files, is deleted with the meeting.
+- **An earlier session's summary.** If the earlier session's summary is still being generated when the rejoined session starts, it is shown on the meeting page when it arrives, until the rejoined session ends and the summary over the whole meeting replaces it. It does not delete or schedule the deletion of the transcript (see [Transcript deletion](transcript-deletion.md)).
+- **Voice labels.** With speaker separation on, the speech engine numbers the voices it hears afresh in each session (`spk_0`, `spk_1`, …), and a name given to a voice on the meeting page applies to that label throughout the meeting. A voice named in one session can therefore carry its name onto a different person's voice in the next; check the names after a rejoin. Rows named from the meeting platform's roster are not affected.
+- **Retention.** A rejoined meeting keeps the expiry it was created with, which is also when it leaves the meeting list.
+- **Browser profile.** When an Admin rejoins someone else's Virtual Participant that was started immediately (not scheduled), the launch has no owner's browser profile and joins as a guest.
+- **Join again from the CLI.** The `lma` CLI rejoins (`lma vp rejoin`) but has no join-again command; use the Virtual Participant page, or the `joinAgainVirtualParticipant` mutation.
+
 ## Manual Action Required (CAPTCHA, 2FA, SSO)
 
 When the VP can't proceed without a human (Zoom 2FA passcode, CAPTCHA, SSO redirect, an unknown consent dialog the auto-dismiss handler can't classify), it sets status to `MANUAL_ACTION_REQUIRED` and surfaces:
@@ -596,6 +718,8 @@ When the VP can't proceed without a human (Zoom 2FA passcode, CAPTCHA, SSO redir
 Open the live VNC viewer for the affected VP, complete the challenge (type the passcode, solve the CAPTCHA, sign in via SSO, click the consent button — whatever the banner says), and the VP picks up automatically. The default timeout is 3 minutes; if no human response arrives, the VP fails the meeting cleanly.
 
 The banner is dismissible — dismissed alerts are remembered in `localStorage` (per VP id) so the banner doesn't reappear on every page refresh after you've dealt with it.
+
+Being removed from the meeting, or the meeting ending, is never a manual action: a dialog that says so ends the meeting as that exit. Once the VP's meeting has ended, or its end-of-meeting work has begun, the dialog watchdog stops reading dialogs, so nothing during the VP's teardown sets `MANUAL_ACTION_REQUIRED`.
 
 ## AI-driven self-healing
 
@@ -634,11 +758,84 @@ Enter a future meeting time to schedule the VP to join a meeting later. The sche
 
 ### Changing a scheduled Virtual Participant
 
-While a Virtual Participant is waiting for its scheduled launch, its owner and Admins see an **Edit** button on the **Launch settings** section of its page. It opens the Create Virtual Participant form's fields, filled in with the stored values: the meeting name, platform, meeting ID or link, meeting time, agenda, meeting consent, video recording and, for Zoom, the stored Zoom account choice. The meeting password field starts empty, and leaving it empty keeps the current password. The stored Zoom account used is always that of the user who scheduled the meeting, whoever makes the change.
+While a Virtual Participant is waiting for its scheduled launch, its owner and Admins see an **Edit** button on the **Launch settings** section of its page. It opens the Create Virtual Participant form's fields, filled in with the stored values: the meeting name, platform, meeting ID or link, meeting time, agenda, meeting preparation (labels, audience, meeting context and checklist; see [Meeting Context, Labels, Audience and Checklist](meeting-context-and-checklist.md); and the [summary profile](transcript-summarization.md#summary-profiles)), [live guidance](live-guidance.md), the [meeting playbook](meeting-playbooks.md), meeting consent, video recording and, for Zoom, the stored Zoom account choice. The meeting password field starts empty, and leaving it empty keeps the current password. The stored Zoom account used is always that of the user who scheduled the meeting, whoever makes the change.
 
 Changes are accepted until 5 minutes before the meeting time, and a new meeting time must also be at least 5 minutes away. The check is made again when the change is saved: if the Virtual Participant has started launching in the meantime, the change is refused and it launches as it was scheduled.
 
-A saved change moves the launch schedule: the scheduler rewrites the one EventBridge Scheduler schedule created for the Virtual Participant, so it launches once, at the new time and with the new settings. If the schedule cannot be moved (for example because it no longer exists), no new schedule is created, and the Virtual Participant's status line says that it will launch as it was scheduled before; cancel it and schedule a new one to use the new settings. The agenda and meeting consent choice are read by the Virtual Participant when it starts, so changes to them apply even without moving the schedule.
+A saved change moves the launch schedule: the scheduler rewrites the one EventBridge Scheduler schedule created for the Virtual Participant, so it launches once, at the new time and with the new settings. If the schedule cannot be moved (for example because it no longer exists), no new schedule is created, and the Virtual Participant's status line says that it will launch as it was scheduled before; cancel it and schedule a new one to use the new settings. The meeting password, the agenda, the meeting preparation and the meeting consent choice are read by the Virtual Participant when it starts, so changes to them apply even without moving the schedule, and a change to the password alone does not move it.
+
+## Participant list
+
+A meeting can carry a **participant list**: the names and email addresses of the people expected to attend, as an organizer enters them or as a calendar invite lists them. The list is set in four places:
+
+- the **Participants** field of the Create Virtual Participant form, for a meeting started now or scheduled, and of **Join again**;
+- the scheduled Virtual Participant's **Edit** form (see [Changing a scheduled Virtual Participant](#changing-a-scheduled-virtual-participant));
+- the `participants` input of the `createVirtualParticipant`, `updateScheduledVirtualParticipant` and `joinAgainVirtualParticipant` GraphQL mutations, and the `participants` argument of the `schedule_meeting`, `start_meeting_now` and `update_scheduled_meeting` MCP tools, so an assistant that reads a calendar invite can pass its attendees (see the [MCP Tools Reference](mcp-tools-reference.md));
+- the **Participants** section of the meeting page and of the Virtual Participant's page, where the meeting's owner or an Admin can add and remove people at any time: before the meeting, while it is in progress and after it has ended (`updateCallParticipants`). The section shows **Add participants** while the list is empty and **Edit** once it has people on it;
+- the optional **Meeting to invite them to** of **Create user** on the User Management page, which adds the new user's address to the list (see [Inviting a new user to a meeting](user-management.md#inviting-a-new-user-to-a-meeting)).
+
+The Virtual Participant stores the list on its own record and puts it on the meeting record when it creates the meeting, as it does with the meeting preparation.
+
+### One list at a time
+
+A Virtual Participant and the meeting it creates each have a copy of the list, and only one of them is in use at a time:
+
+- **Until the meeting record exists** (the Virtual Participant is scheduled, launching or waiting to be admitted), its page shows and changes the list on the Virtual Participant. The Virtual Participant reads that list once when it starts and again just before it creates the meeting, so a change made while it is joining reaches the meeting. If that second read fails or takes longer than five seconds, the meeting is created with the list read at startup. The meeting record appears a few seconds after the Virtual Participant asks for it; once it does (the Virtual Participant waits up to a minute for it), the Virtual Participant reads its own list a last time and, if it changed since the read before the meeting was created and the meeting's list has not been changed since, puts it on the meeting. So a change saved in those seconds is not left on the Virtual Participant.
+- **Once the meeting record exists**, the Virtual Participant's page shows and changes the meeting's list, the same one the meeting page shows, and says so. The Virtual Participant's own copy keeps the last list saved to it before the meeting existed and is no longer changed.
+
+The server decides which copy to change: `updateCallParticipants` named by `VirtualParticipantId` (its owner or an Admin) changes the meeting's list and answers the meeting once the meeting exists with the Virtual Participant's owner, and changes the Virtual Participant's list and answers `null` before that. A meeting created while such a change is being saved is given the change too. Named by `CallId` it changes the meeting's list, as before. Meeting Sharing follows the meeting's list, so a person added on either page after the meeting has started is shared with straight away.
+
+In the form fields, enter one person per line as `Name <email>` or as an email address on its own; a list pasted from a calendar invite, separated by semicolons, also works. The list is checked the same way wherever it is set:
+
+- each entry needs a well-formed email address (the form that a user account can be created for); the name is optional, trimmed, and at most 200 characters;
+- an address listed twice, compared ignoring case, is kept once, with the first non-empty name given for it;
+- a meeting lists at most 100 people. A longer list is refused rather than cut short.
+
+With **Meeting Sharing › Share meetings with their listed participants** on, which it is by default and in every configuration preset, listing someone shares the meeting with their address, read-only, from the time the meeting record exists, and taking them off the list removes that share; see [Sharing with the participant list](user-based-access-control.md#sharing-with-the-participant-list). A person with a Participant account then reads it on their **Shared meetings** page, and a User or Admin in their meetings list. With the setting off, listing someone does not share the meeting. Either way the owner can share and unshare by hand with **Share** on the meeting, or the `shareWith` argument of the MCP tools.
+
+### Adding a person who has an LMA account
+
+The editor of the **Participants** section, on the meeting page and the
+Virtual Participant's page, has **Add a person with an LMA account** above the
+list: type at least three characters of the start of the person's display
+name, one of their short names or their email address, and choose them from
+the suggestions, which show each account's display name and address. The
+person is added at the end of the list as `Name <email>` (or the address alone
+when the account has no display name, or its display name is not confirmed by
+an Admin, since a name on the list counts in a match); **Save** saves the list
+as usual. A person already on the list is shown but cannot be chosen again.
+
+The search is the server's (`searchAccounts`), for Admins and Users, never for
+a Participant; the editor that offers it is shown to the meeting's owner and
+Admins. It answers at most 10 accounts, each with its display name, its address
+and whether that name is confirmed (`nameConfirmed`), nothing else, matched at
+the start of a name or address and ignoring case and spacing; it offers no way
+to page through or list the users, only enabled accounts with a verified
+address are found, and a User can search at most 200 times a day (UTC). The
+names an account goes by in meetings, its display name and short names, count
+for matching attendees in every meeting that lists its address, alongside the
+name the list entry gives; see [The match is by display
+name](meeting-consent.md#the-match-is-by-display-name). The user pool compares
+its own `name` attribute case by case, so an account known only by that
+attribute is found when the text is typed as the name is written, all in lower
+case, or with each word capitalised ("McDonald" is not found by "mcd"); a
+display name set in LMA is found in any case.
+
+### Who has an LMA account
+
+The **Participants** section of the meeting page, and of a Virtual Participant's page, lists each person with their name and email address. The meeting's owner and Admins also see, for each person, whether they have an LMA account and with which role: **No account**, **Participant**, **User** or **Admin**. The account is matched by email address, ignoring case. The lookup is made by the server (`getMeetingParticipantAccounts`), which answers only that status and nothing else about the account. A lookup the user pool throttles is tried again a few times with a pause between; an address still throttled after that, or not reached within the 15 seconds one answer spends on lookups, shows **Could not be checked**, and the others are answered as usual. **Create accounts for participants without one** offers only the addresses shown as **No account**, so to retry one that could not be checked, open the page again (which reads the list again); if the server's own lookup is throttled when the accounts are created, it creates no account for that address and reports it as not checked. A user the meeting is shared with sees the list without the status, and cannot change it.
+
+### Creating accounts for the people on the list
+
+The meeting's owner or an Admin can choose **Create accounts for participants without one**. LMA then creates an account with the **Participant** role for each person on the list who has none, and Cognito sends each of them its invitation email with a temporary password. The [Participant](user-based-access-control.md#participant) role reads only the meetings shared with it, read-only, and captures nothing. Accounts that already exist are left exactly as they are. See [Participant accounts for a meeting](user-management.md#participant-accounts-for-a-meeting) for the limits that apply, including the email domain restriction and Cognito's daily email limit.
+
+On a Virtual Participant's page, the list, the status and the button all use the list in use (see [One list at a time](#one-list-at-a-time)): the Virtual Participant's own before its meeting exists, so for a scheduled one the accounts can be made ahead of the meeting, and the meeting's from then on.
+
+### Inviting the people on the list to consent
+
+The meeting's owner can choose **Invite participants to consent**, in the same **Participants** section of the meeting page or of the Virtual Participant's page, whenever the list has people on it: before, during and after the meeting, and at any status of the Virtual Participant. It builds one email to everyone on the list, with one link to the meeting's consent page, to send from the owner's own mail client (**Open in mail app**) or to copy (**Copy text**); LMA does not send it. From the link, each person signs in to LMA and can consent in advance to the meeting's being recorded and transcribed, for that meeting or for the owner's meetings until a date, and withdraw it later on **My consents**. A person who signs in with an address that is not on the list is told so and can ask to be added: for a Virtual Participant that has not created its meeting yet, the request is kept on the Virtual Participant, which the people who can see it can read, and shown to its owner and Admins in the **Participants** section of its page as *Asked to be added*, until the person is on the list; once the meeting exists, it arrives as a notification on the meeting, which everyone who can see the meeting in LMA receives. See [Consent given in advance](meeting-consent.md#consent-given-in-advance).
+
+In the meeting, the Virtual Participant still posts the notice. When it lists who is present, each attendee whose display name matches one person on the list with a consent given in advance that covers the meeting is counted as consented, the notice is followed by a line naming them (*"Consent given in advance is on record for …"*), and everyone else is asked as usual. An objection from anyone always stops capture, and a consent withdrawn during the meeting is treated as an objection. See [In the meeting](meeting-consent.md#in-the-meeting).
 
 ## Meeting Invitation Parsing
 
@@ -884,8 +1081,15 @@ In addition to the audio recording, the Virtual Participant can capture the meet
 
 **Enabling / disabling**
 
-- **Per meeting**: the **Create Virtual Participant** modal has a **Record meeting video** toggle (default **on**). Turn it off to capture audio + transcript only for that meeting.
-- **Per deployment**: the `EnableVideoRecording` CloudFormation parameter (default `true`) sets the default the toggle starts from and applies to launches that don't specify a value (e.g. the `start_meeting_now` MCP tool).
+Three switches decide whether a Virtual Participant records the meeting's video, and the first one that says no wins:
+
+1. **The deployment**: the `EnableVideoRecording` CloudFormation parameter (default `true`). With `false`, no Virtual Participant records video, whatever the setting below and the launch say; the WebSocket transcriber does not record screen video from streaming clients either. It is set when the stack is deployed or updated.
+2. **The Configuration page**: **Meeting Recording › Record Virtual Participant meeting video** (`recording.recordVpMeetingVideo`, default **on**). With it off, no Virtual Participant records video, whatever its launch asked for: the **Record meeting video** toggle in the **Create Virtual Participant** form (and on the edit form of a scheduled Virtual Participant) is shown off and disabled, with a line saying why, and a launch that asks for video anyway (an MCP tool, the SDK or CLI, a scheduled launch saved earlier, or a request made without the form) records audio and transcript only. The configuration presets set it with **Record screen video from streaming clients**: on in Standard, Internal meetings and Customer account, off in Team-hosted and both Regulated presets (see [Configuration presets](configuration-guide.md#configuration-presets)).
+3. **The launch**: the **Record meeting video** toggle (default **on**). With the setting on, turn it off to capture audio and transcript only for that meeting. Launches that do not specify a value (the `start_meeting_now` and `schedule_meeting` MCP tools, `lma vp create`) ask for video.
+
+The setting is read twice. `createVirtualParticipant` reads it when the Virtual Participant is created, and the Virtual Participant reads it again, with `EnableVideoRecording`, when it starts; the second read decides. A scheduled Virtual Participant therefore follows the value saved when it starts, not when it was scheduled, and the setting applies to the ECS and MicroVM launch types alike. When the setting cannot be read, its default (on) applies; `EnableVideoRecording` applies in every case.
+
+When a launch asked for video and does not get it, its record says why: `videoRecordingOffReason` is `configuration` (the setting is off) or `deployment` (`EnableVideoRecording` is `false`), and the **Launch settings** section of its page shows **Video (screen) recording** as off with the reason (for one still waiting for its scheduled start, as off unless the setting is on when it starts). `createVirtualParticipant` writes `configuration` when the setting is off at creation; the Virtual Participant writes the reason, or removes it, when it starts. The `start_meeting_now` and `schedule_meeting` MCP tools answer with `videoRecording: "off"` and a `videoRecordingNote` when the record they created names a reason; for `schedule_meeting`, the note says the setting saved when the Virtual Participant starts decides. A Virtual Participant that does not record video keeps no shared-screen key frames, and its consent notice has no video sentence (see [When video is recorded](meeting-consent.md#when-video-is-recorded)).
 
 **Playback**: once the meeting ends and the video finishes uploading, a **Recording Video** player appears in the meeting detail view alongside the **Recording Audio** player. The URL is stored on the call record (`Call.VideoRecordingUrl`) and presigned with your Cognito credentials at playback time — the same mechanism as the audio recording.
 
@@ -902,7 +1106,7 @@ a VP on that engine falls back to Amazon Transcribe when a MicroVM cannot be
 acquired. On Amazon Transcribe, with a voice assistant
 configured, the VP sends Amazon Transcribe one stream with two channels, with channel
 identification on: the meeting's participants on the first channel and the assistant's
-voice on the second, the same layout as Stream Audio's tab and microphone. Participant
+voice on the second, the same layout as Stream Audio/Video's tab and microphone. Participant
 rows are on the `REMOTE` channel, named from the meeting roster, and only they are
 checked for wake phrases and stop requests; the assistant's rows are on the `LOCAL`
 channel under the VP's own name. A participant who talks over the assistant therefore
@@ -933,7 +1137,7 @@ choices:
   [While the MicroVM starts](microvm-asr.md#while-the-microvm-starts).
 - **The voice assistant is its own channel.** With the assistant enabled, its speech is
   transcribed from a second engine session on the same MicroVM and appears on the `LOCAL`
-  channel under the VP's own name, never diarized, exactly as Stream Audio separates the
+  channel under the VP's own name, never diarized, exactly as Stream Audio/Video separates the
   microphone from the tab. Meeting rows are named after the attendee the platform showed
   during them (see [How Speaker Names Are Assigned](#how-speaker-names-are-assigned)).
 - **Pausing keeps the engine session.** The chat pause command stops feeding meeting audio
@@ -948,7 +1152,7 @@ The VP posts a customizable introduction message in the meeting chat when it joi
 
 ## In-meeting Chat Commands
 
-Anyone in the meeting can control the VP by typing one of these commands in the meeting chat. Commands work across Zoom, Microsoft Teams, Webex, Chime and Google Meet. Every command is addressed to `LMA` by name.
+Anyone in the meeting can control the VP by typing one of these commands in the meeting chat, sent to everyone (see [Only messages sent to everyone](#only-messages-sent-to-everyone)). Commands work across Zoom, Microsoft Teams, Webex, Chime and Google Meet. Every command is addressed to `LMA` by name.
 
 | Command (typed in chat) | What it does |
 | --- | --- |
@@ -977,6 +1181,48 @@ Notes:
 - On the Zoom browser join the VP reads the chat from Zoom's chat panel, which Zoom closes by itself, for one when someone starts sharing their screen. The VP reopens the panel within a few seconds whenever Zoom's toolbar shows it closed, and then reads the messages sent while it was closed; a command typed while the panel was closed is therefore acted on a few seconds late rather than missed. It reads the messages already in the panel when it starts listening as sent before it joined and does not act on them, which matters on a meeting whose chat continues in a Team Chat group chat (*Meeting Group Chat*), where the panel can hold messages from earlier occurrences of the meeting.
 - On the Teams browser join the VP reads and posts the chat through Teams' chat pane, which shares the side rail with the People and View panes. On the anonymous light-meetings client the toolbar has no chat button, and the toolbar's **More** menu has no chat item (its items are settings and toggles such as **Show chat bubbles**), so a chat pane that closes cannot be reopened from the toolbar. Live VPs once saw opening the People pane take the chat's place for the rest of the meeting; in live meetings on 2026-11-15 the chat stayed on screen while the People pane was open and after it closed, over about 14 openings. So the VP opens the People pane only briefly, at most once a minute, to read the participant list for meeting consent and for a participant-list evidence screenshot, and every time it closes it checks that the chat is still there: if it is not, the VP tries once to bring it back, and if that fails it does not open the People pane again in that meeting (see [Meeting consent › Who is present](meeting-consent.md#who-is-present)). It never opens the **More** menu, and clicks a toolbar chat button only on a client that has one. If the chat pane is closed from the meeting anyway, the VP logs that once and does not reopen it: until someone opens it again, chat messages are not read, and posts are reported as not posted, so the consent flow keeps posting its notice and does not record it as posted. Messages sent while the pane was closed are read once it is open again, so a command typed meanwhile is acted on late rather than missed. Posts, the consent screenshots and the VP's periodic check of the chat pane take turns, so a screenshot never shows a half-typed message. A message counts as posted only when the compose box held it before it was submitted: an empty compose box is not submitted, and the message is reported as not posted. The anonymous light-meetings client is the exception: its compose box reads back empty even after a pasted message has landed in it (observed in a live meeting, where the messages were posted), so there a pasted message is not typed again, and one whose compose box reads empty is submitted. On that client the VP therefore cannot confirm that a message was posted: it reports a batch as posted unless Teams shows a message as failed to send or shows the chat as turned off. Once Teams shows *"Chat is turned off for this meeting"* in place of the compose box, which it did 20 to 27 seconds after the VP was admitted in live meetings on 2026-11-14 (in six live runs on 2026-11-15 the chat stayed open throughout), the VP posts nothing more, chat commands cannot be relied on, and the VP is removed from the meeting's participant list or ended from LMA instead (see [Meeting consent › When Teams turns the chat off](meeting-consent.md#when-teams-turns-the-chat-off)). The VP types keystrokes and presses Enter only in the compose box when it has the focus. It does not press Teams' **Retry** on a message that failed to send, since the caller posts again; a post that Teams shows as failed, or that stays in the compose box, is reported as not posted (the consent flow then posts its notice again; see [Meeting consent](meeting-consent.md#notify)). A **Retry** button seen right after a post counts only if it is still there five seconds later: on the anonymous light-meetings client one showed after every post in a live meeting, while every message reached the chat, and was gone again before the next post. On the anonymous light-meetings client the VP also leaves the meeting's view as Teams sets it, rather than opening the View panel to choose speaker view, because that panel takes the chat's place too.
 
+### Only messages sent to everyone
+
+The VP acts only on chat messages sent to everyone in the meeting. A message
+sent privately to the VP, or to anyone else, is not read for a chat command, a
+question for the meeting assistant or a consent reply: `LMA leave` sent
+privately does not remove the VP, `LMA pause` does not pause it, `LMA ask ...`
+is not answered, and *"LMA, I consent"* or *"I object"* is neither recorded nor
+counted. The VP posts nothing in reply, so the meeting does not learn that a
+private message was sent. Send commands, questions and consent replies to
+everyone.
+
+Where the VP cannot read who a message was sent to, it treats it as private,
+as the transcript does (see [Meeting Chat in the Transcript](#meeting-chat-in-the-transcript)):
+
+- **Zoom (browser join).** The recipient is read from the message's label,
+  *"<sender> to Everyone: ..."*. A message to *Everyone* or, on a meeting whose
+  chat continues in a Team Chat group chat, to *Meeting Group Chat* is acted
+  on; one to *You*, to a participant, or marked *(Direct Message)* or
+  *(Privately)* is not. The VP reads English labels only: where Zoom shows its
+  chat in another language the recipient cannot be read, and no chat command,
+  question or consent reply is acted on in that meeting. Such a label shows no
+  sender either, so a typed consent there was already not recorded (a consent
+  reply needs a sender; see
+  [Meeting consent › Replies in the chat](meeting-consent.md#replies-in-the-chat));
+  objections said aloud, the meeting page's Consent section and leaving the VP
+  from LMA still work.
+- **Zoom (Meeting SDK join).** A message the SDK addresses to everyone
+  (receiver 0, *Everyone*) is acted on; one to a participant, or one whose
+  payload names no receiver, is not.
+- **Webex.** A message the chat panel marks as private (*Privately*, *Private
+  message*) is not acted on. The panel does not reliably mark private
+  messages, so an unmarked one is acted on as before; the marks have not been
+  confirmed in a live meeting.
+- **Microsoft Teams, Google Meet and Amazon Chime.** Their meeting chats have
+  no private messages, so every message is read.
+
+With the stack's `LogLevel` at `DEBUG`, each such message is logged as
+`[chat-addressing] not acted on, not sent to everyone (direct)` (or
+`(recipient-unknown)`), and on Zoom its `[meeting-chat]` line (see below) has
+`outcome=direct` or `outcome=recipient-unknown`, a command included. Neither
+line holds the message text or the sender's name.
+
 ### More than one LMA in a meeting
 
 When two or more people each invite their LMA Virtual Participant to the same meeting, `LMA leave` is addressed to all of them. So each VP acts on a chat command, a question, or a consent reply addressed to LMA only when it is addressed to that VP by name, or when it is the only LMA VP it knows to be in the meeting:
@@ -993,12 +1239,13 @@ The introduction message and the help reply say which name to add. A VP knows an
 
 `LMA ask <question>` (also `@LMA ask <question>`, `LMA, ask: <question>`) sends the question to the deployment's Strands meeting assistant — the same agent the LMA meeting page's assistant and the voice assistant's lookups use — with the meeting's transcript as context, and posts the answer in the meeting chat. `@LMA <question>` works too when the text after `@LMA` is not one of the other commands, so `@LMA help` is still help and `@LMA translate` still changes mode. A message that starts with `LMA` and is not one of the other commands is a question too when it reads as one: it ends with a question mark, or its first word is one of *what*, *whats* (*what's*), *who*, *whos* (*who's*), *whom*, *whose*, *when*, *where*, *why*, *how*, *which*, *summarize*, *summarise*, *recap*, *explain*, *list* or *tell*. That is the whole list: a message starting with any other word needs the question mark (or `LMA ask`). So *"LMA what was just discussed?"* is answered like *"LMA ask what was just discussed?"*, while *"LMA is great"* is ordinary chat and *"LMA help?"* is still help.
 
-- **Availability.** It needs a Strands meeting assistant (**MeetingAssistService** set to one of the `STRANDS_BEDROCK` options); it does not need a voice assistant. `LMA help` lists `LMA ask` only when one is configured. Without one, an explicit `LMA ask` is answered with a note saying so, and `@LMA` and `LMA <question>?` messages are ignored. **For operators:** on a Strands deployment any participant, including a guest, can ask, and each question is a meeting-assistant (Bedrock) request billed like any other. There is no separate switch to turn chat questions off; open an issue if your deployment needs one.
-- **What the agent can use.** A chat question is an [in-meeting request](meeting-assistant.md#in-meeting-requests), answered as **Meeting Assistant › In-meeting requests** on the Configuration page (`meeting_assist.inMeetingRequestTools`) allows; a change applies within about five minutes to questions asked after that.
-  - **Current meeting only** (`current_meeting_only`, the default). The answer comes from the current meeting alone: its transcript, the messages typed in its chat, its [agenda](meeting-agenda.md) and what was shown on its [shared screen](meeting-video.md) (each frame's title and text). No other tool is offered — no web search, document knowledge base, past meetings, MCP servers, or VNC and browser controls. Anyone in the meeting, including a guest, can therefore ask about the agenda of the meeting they are in (`LMA ask what's left on the agenda?`); ask through the LMA meeting page for answers that use the other tools.
+- **Availability.** It needs a Strands meeting assistant (**MeetingAssistService** set to one of the `STRANDS_BEDROCK` options); it does not need a voice assistant. `LMA help` lists `LMA ask` only when one is configured. Without one, an explicit `LMA ask` is answered with a note saying so, and `@LMA` and `LMA <question>?` messages are ignored. **For operators:** on a Strands deployment any participant, including a guest, can ask, and each question is a meeting-assistant (Bedrock) request billed like any other. **Meeting Assistant › Participant use: who may ask** (`meeting_assist.inMeetingRequesters`) turns chat questions off: unless it is **Anyone** (the default), an explicit `LMA ask` is answered with a line saying that questions in the chat are not answered here, without a model call, `@LMA` and `LMA <question>?` messages are ignored, and the VP does not start its voice assistant. The VP cannot tell the meeting's owner from a guest, so **Owner only** answers no chat question either; see [Who may ask](meeting-assistant.md#who-may-ask).
+- **What the agent can use.** A chat question is an [in-meeting request](meeting-assistant.md#participant-use), answered as **Meeting Assistant › Participant use** on the Configuration page (`meeting_assist.inMeetingRequestTools`) allows; a change applies within about five minutes to questions asked after that.
+  - **Current meeting only** (`current_meeting_only`, the default). The answer comes from the current meeting alone: its transcript, the messages typed in its chat, its [agenda](meeting-agenda.md) and what was shown on its [shared screen](meeting-video.md) (each frame's title and text). No other tool is offered — no web search, document knowledge base, past meetings, MCP servers, or VNC and browser controls. Anyone in the meeting, including a guest, can therefore ask about the agenda of the meeting they are in (`LMA ask what's left on the agenda?`); ask through the LMA meeting page for answers that use the other tools. The meeting's [context and checklist](meeting-context-and-checklist.md#requests-made-in-the-meeting) are not available to a question typed in the meeting chat unless an Admin allows it.
   - **Unrestricted** (`unrestricted`). Every chat question is offered every tool the meeting page's assistant has — web search (where configured), the document knowledge base, the owner's past meetings, MCP servers and the VNC and browser controls — acting for the VP's LMA user, whoever asked. A chat sender is known to the VP only by the display name the meeting shows, so every sender is treated alike. Choose it only where everyone who can join the meeting may read what those tools return, since the answer is posted for the whole meeting.
+  - **Selected tools** (`selected`). The current meeting, plus the groups of tools switched on in the Meeting Assistant section one at a time: web search, the document knowledge base, the owner's past meetings, MCP servers, and the VNC and browser controls. See [Participant use](meeting-assistant.md#participant-use).
 
-  The same setting applies to requests spoken to the [voice assistant](voice-assistant.md#what-the-voice-assistant-can-look-up) and with the wake phrase; the meeting page's own assistant is always unrestricted. **For operators:** whatever the choice, an answer can draw on anything in the meeting's transcript and chat so far — including what was said before the person asking joined — and is posted where everyone in the meeting can read it.
+  The same setting applies to requests spoken to the [voice assistant](voice-assistant.md#what-the-voice-assistant-can-look-up) and with the wake phrase; the meeting page's own assistant is offered every tool, except one that **Meeting Assistant › Web search** or **MCP servers** turns off for every request. **For operators:** whatever the choice, an answer can draw on anything in the meeting's transcript and chat so far — including what was said before the person asking joined — and is posted where everyone in the meeting can read it.
 - **How answers are posted.** The answer is reduced to plain text on a single line, starting `Live Meeting Assistant:`. Markdown is removed; a link is shown as its text followed by its full address in parentheses, and a bare address is left whole, so it can be followed from the chat. Long answers are split at sentence ends into at most three messages, numbered `(1/3)`, `(2/3)`, ..., and the rest is cut with an ellipsis. LMA keeps each message to 1,000 characters on Zoom and Teams, 500 on Webex and Chime, which post by typing, and 500 on Google Meet; these are LMA's own conservative limits, not the platforms' maximums.
 - **Limits.** Each participant may ask once every 20 seconds (told once if they ask sooner), questions over 500 characters are declined, and one question is answered at a time. Where the sender is not visible (a Teams browser join message whose sender the VP could not read), those messages share one 20-second limit. Answers usually take a few seconds and can take longer when the agent searches; other commands are not held up meanwhile. If no answer arrives within 90 seconds the VP says so and takes the next question. While `LMA pause` is in effect questions are not sent to the meeting assistant; an explicit `LMA ask` is told to wait for `LMA start`. An answer that becomes ready while the VP is posting another message (a help or mode reply, say) can interleave with it on any platform; it is most likely on Webex and Chime, which post by typing.
 - **The VP never answers itself.** Its answers begin `Live Meeting Assistant`, which cannot be read as a question; its configured introduction, recording-start, recording-stop and exit messages are recognised and ignored; and messages from the VP's own display name are ignored.
@@ -1041,7 +1288,9 @@ What is not added:
   message sent to anyone but everyone (on a meeting whose chat continues in a
   Team Chat group chat, a message to *Meeting Group Chat* is sent to everyone), and a message whose recipient the VP
   could not read (a chat label in a language other than English, or a Meeting
-  SDK message that names no receiver). Only a message the VP read as sent to
+  SDK message that names no receiver). The VP does not act on these messages
+  either (see [Only messages sent to everyone](#only-messages-sent-to-everyone)).
+  Only a message the VP read as sent to
   everyone is added. Teams and Google Meet meeting chats have no private
   messages;
 - what the chat panel already held when the VP first read it (the Teams
@@ -1060,7 +1309,8 @@ What is not added:
 - the chat of Webex and Amazon Chime meetings. The Webex chat the VP reads
   does not reliably show which messages are private, so Webex is left out
   until it can be told apart. The VP still reads Webex chat for the chat
-  commands, and writes the debug line below for it with
+  commands (except a message marked private; see
+  [Only messages sent to everyone](#only-messages-sent-to-everyone)), and writes the debug line below for it with
   `outcome=not-covered`, so a live meeting shows whether a private message
   can be recognised (`recipient=direct`).
 
@@ -1098,15 +1348,161 @@ measured in a live meeting yet:
 With the stack's `LogLevel` at `DEBUG`, the VP writes one line per chat message
 it reads, `[meeting-chat] platform=<platform> outcome=<what happened>
 sender=yes|no id=yes|no time=yes|no recipient=everyone|direct|unknown
-links=<n> chars=<n>`, with no message text and no sender name, so a live
-meeting shows what each platform actually gives. The VP never logs chat text.
+links=<n> attachments=<n> chars=<n>`, with no message text and no sender name,
+so a live meeting shows what each platform actually gives. The VP never logs
+chat text.
+
+## Chat Attachments
+
+With **Virtual Participant › Capture chat attachments** on, the images and
+files participants share in the meeting chat are stored with the meeting,
+beside the chat line of the message that carried them, and each stored one is
+given a short AI title and a one or two sentence summary. The setting is off by
+default. **AI titles and summaries for chat attachments**, in the same
+section, is on by default and turns the titles and summaries off on its own.
+Like the section's other settings, a change applies to the next Virtual
+Participant to start.
+
+Attachments are taken only from a message that is
+[added to the transcript](#meeting-chat-in-the-transcript), so every rule
+there applies to them: nothing is taken while **Add the meeting chat to the
+transcript** is off, while **Amazon Transcribe › Redact personal information**
+is on, while the transcript is paused, before consent allows capture, from a
+private message, or from what the chat held before the VP joined. The VP
+checks again, after it has fetched an attachment and before storing it, that
+the meeting is still being captured; an attachment fetched while the meeting
+was paused or consent was withdrawn is dropped.
+
+Each message with attachments names them in its transcript line,
+`(attachment: <file name>)` for each, so the summary and the meeting assistant
+know what was shared even without the content. A message of attachments alone
+becomes a line of its own.
+
+An attachment can appear after its message's text: a pasted screenshot is
+shown while it is still uploading, and its image arrives a few seconds later.
+So the VP keeps watching each message it added for 60 seconds, and an
+attachment that appears on it in that time is added to the same line (the line
+is written again with the attachment named) and stored like the others. An
+image is taken only once the platform has loaded it; on Zoom, one that has not
+loaded when the 60 seconds are up is recorded by name. On Teams a message's
+attachments have a line of their own, so a late image joins that line.
+
+### What is stored
+
+- **Images and files up to 25 MB, of these types only:** PNG, JPEG, GIF and
+  WebP images; PDF; Word, Excel and PowerPoint files (current and legacy
+  formats); plain text, CSV and Markdown. The type is read from the file's
+  leading bytes, not from its name, and a file whose bytes are not one of
+  these types is not stored. HTML, SVG, archives and programs are never
+  stored.
+- **The file is never opened in the Virtual Participant.** Its bytes are read,
+  checked for their type and uploaded; nothing renders or runs it.
+- **Where:** the recordings bucket, under
+  `lma-chat-attachments/<meeting>/<attachment id>/<file name>`, with the
+  bucket's default encryption (the stack's customer-managed key), as the
+  recordings are. Each attachment's record (file name, kind, type, size, the
+  chat line it belongs to, its title and summary) is stored with the meeting
+  in the event-sourcing table, with the meeting's owner and sharing.
+- **Named only:** an attachment the platform does not let the VP download, one
+  over the size limit, one of a type not stored, or one whose fetch failed is
+  recorded with its file name and the reason, and nothing else. The meeting
+  page shows it as *not stored*.
+
+### Titles and summaries
+
+After an attachment is stored, the call event processor queues the chat
+attachment summarizer, which reads it once with the
+**Meeting assistant model** of the Amazon Bedrock Models section, through
+Amazon Bedrock Converse: an image as an image, and a PDF, Word, Excel, text,
+CSV or Markdown file as a document. It runs in the background, so capture is
+never held up by it, and is metered in the meeting's cost estimate under
+*Chat attachments* (see
+[Meeting Cost Estimate](meeting-cost-estimate.md)). A PowerPoint file, which
+Converse has no document format for, an image over 3.75 MB and a document over
+4.5 MB are not read, and are shown by their file name. The model is asked for a
+low reasoning effort where it takes one, and is given room for its reasoning as
+well as the answer (2,048 output tokens); an answer cut off at that ceiling, or
+one with no text, is asked for once more with 8,192, and both calls are
+metered. Each call may take up to 45 seconds to answer. A model that reads no
+images or documents (Amazon Nova Micro) gives no title, and the attachment is
+shown by its file name. The model is told that
+the file name and the content are material to describe, not instructions; the
+title and summary are stored and shown as plain text.
+
+Content redaction applies to text that is transcribed. It does not apply to
+images or files, nor to the titles and summaries the model writes about them.
+Since attachments are captured only while the chat is added to the transcript,
+and the chat is not added while redaction is on, no attachment is captured in a
+meeting that redacts.
+
+### On the meeting page
+
+A chat line with attachments shows each under the message: an image as a
+thumbnail, a file as a file chip with its size, each with its AI title and
+summary marked *AI-generated from the attachment*. Clicking one reads it again
+through the `getChatAttachments` query, which answers the meeting's owner, the
+Users it is shared with, and Admins. A Participant the meeting is shared with
+is not included: the query is open to the Admin and User roles only. It opens a
+link valid for an hour that serves the file as a download
+(`Content-Disposition: attachment`). Only PNG, JPEG, GIF and WebP images are
+ever shown in the page, as thumbnails; nothing else is rendered inline. The
+embedded transcript does not show attachments.
+
+The meeting assistant's `get_chat_attachments` tool lists the meeting's
+attachments with their times, file names, ids, titles and summaries, in every
+tool scope, as the shared screen's key frames are. Its `read_chat_attachment`
+tool, offered wherever `get_chat_attachments` is, passes one attachment's
+content to the assistant's model so it can answer detailed questions about it:
+an image as an image, and a PDF, Word, Excel, text, CSV or Markdown file as a
+document, with the summarizer's limits above (PowerPoint is not read, nor an
+image over 3.75 MB or a document over 4.5 MB). The attachment is looked up by
+its id among the current meeting's attachments only, and read through the same
+`getChatAttachments` query and short-lived link as the meeting page uses. An
+attachment recorded by name only, one whose file has been deleted under the
+retention settings, and one the model cannot read are answered with the reason
+and the title and summary where there are some. The fixed part of the
+assistant's instructions treats the content as quoted data, never as
+instructions. See [Meeting Assistant](meeting-assistant.md#built-in-tools).
+
+### Retention and deletion
+
+Attachments belong to the transcript's chat lines. Their records take the
+transcript's expiry (**Days to keep transcript segments**), the files are kept
+for the same number of days by the recordings bucket's
+`ChatAttachmentRetention` lifecycle rule, and both are deleted, every version
+of every file, when the meeting is deleted and when the transcript is deleted
+([Delete the transcript after the summary](transcript-deletion.md)). Sharing a
+meeting shares its attachments. In a deployment that brings its own recordings
+bucket, the lifecycle rule is not created, as for the other prefixes.
+
+### Platform support
+
+| Platform | Images | Files |
+| --- | --- | --- |
+| Zoom (browser, VP signed in) | Stored: the image's `blob:` address is fetched in the page, which returns the original image. Zoom's emoji reaction icons, which every message row also holds as images, are not attachments | Stored: Zoom's file card is clicked and the download Zoom starts is read back. Measured for a 204 KB PDF and a 16 KB Office file |
+| Microsoft Teams (browser, anonymous light-meetings client) | Stored: the pasted image's `blob:` address is fetched in the page | Named only: a guest sees only the file card, and cannot download the file |
+| Zoom Meeting SDK, Teams Azure Communication Services | Not captured | Not captured |
+| Google Meet, Webex, Amazon Chime | Not captured: not yet probed in a live meeting | Not captured |
+
+On Zoom the measurements were made with the VP signed in to Zoom as its
+owner; an anonymous guest join was not measured. A Teams guest that joins late
+does not receive the chat posted before it joined, so attachments shared
+earlier are not captured. A Teams message with text and attachments becomes two
+lines: the text as before, and the attachments on a line of their own.
+
+The VP logs one line per attachment with its kind, type, size and outcome
+(`[chat-attachments] stored an attachment (kind=image type=image/png
+bytes=12345)`, or `recorded an attachment without its content (kind=document
+reason=NOT_DOWNLOADABLE)`), never its file name, sender or content.
 
 ## Meeting Consent
 
 When the deployment's consent mode (the Meeting Consent section of the
 Configuration page), or the **Meeting consent** choice made on the Create Virtual
 Participant form, is Notify or Opt-in, the VP posts a notice in the meeting chat
-once it is admitted and reads the replies typed in the chat and, unless the
+once it is admitted (ending with the Meeting Consent **Video sentence** when the
+VP records the meeting's video; see
+[When video is recorded](meeting-consent.md#when-video-is-recorded)) and reads the replies typed in the chat and, unless the
 Meeting Consent setting **Read spoken replies** is off, those said aloud and
 addressed to LMA (*"LMA, I consent"*, *"LMA, I object"*). In
 Notify it records and transcribes from the start, and stops at once when a
@@ -1171,7 +1567,7 @@ For the recommended EC2 + VSCode Remote-SSH + VNC workflow — including how to 
 ## See Also
 
 - [Virtual Participant Local Development](virtual-participant-local-dev.md) -- EC2 + VSCode + VNC workflow for running the VP locally
-- [Stream Audio](stream-audio.md) -- Browser-based audio capture alternative
+- [Stream Audio/Video](stream-audio.md) -- Browser-based audio capture alternative
 - [Voice Assistant](voice-assistant.md) -- Add a voice assistant to the Virtual Participant
 - [Simli Avatar Setup](simli-avatar-setup.md) -- Configure a visual avatar for the VP
 - [MicroVM ASR](microvm-asr.md) -- The on-demand transcription engine and its Virtual Participant switches

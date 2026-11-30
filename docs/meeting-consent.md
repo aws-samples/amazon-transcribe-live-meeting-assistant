@@ -33,13 +33,15 @@ evidence check and the meeting page's Consent section are in place. The
 meeting chat, reads the replies typed there or said aloud, and withholds or
 stops recording and transcription accordingly (see
 [Virtual Participant](#virtual-participant)).
-**Stream Audio** and the **Desktop Capture App** run it too: they show the
+**Stream Audio/Video** and the **Desktop Capture App** run it too: they show the
 notice, ask the user to confirm, and the WebSocket transcriber records that on
 the meeting and withholds or stops recording and transcription accordingly (see
-[Stream Audio and the Desktop Capture App](#stream-audio-and-the-desktop-capture-app)).
-The browser extension does not run it yet; how the
+[Stream Audio/Video and the Desktop Capture App](#stream-audiovideo-and-the-desktop-capture-app)).
+The browser extension runs it as well (see [Meeting consent](browser-extension.md#meeting-consent)); how the
 transcriber treats a client that shows no consent step is a setting. See
 [Flows by capture method](#flows-by-capture-method).
+A person on a meeting's participant list can also consent before the meeting, signed in to LMA, and withdraw it on the **My consents** page (see
+[Consent given in advance](#consent-given-in-advance)).
 
 ## The three modes
 
@@ -111,7 +113,9 @@ addressed to LMA. See
 [Spoken replies](#spoken-replies).
 
 Each participant's **latest** reply is the one that counts: somebody who
-objected and then consented has consented, and the other way round. Replies are
+objected and then consented has consented, and the other way round. A consent
+given in advance counts only while the participant has no other reply (see
+[In the meeting](#in-the-meeting)). Replies are
 matched to participants by their display name in the meeting, compared without
 regard to case or extra spacing.
 
@@ -127,9 +131,9 @@ retention and privacy ones: **Internal meetings – notify participants** sets
 Notify, and **Regulated – consent required, transcript not retained** sets
 Opt-in with the each-participant rule, a stricter choice only per meeting,
 clients without a consent step refused and the Virtual Participant leaving
-after an objection. Under Regulated, Stream Audio and the Desktop Capture App
+after an objection. Under Regulated, Stream Audio/Video and the Desktop Capture App
 cannot collect each participant's consent, so Start is refused from them (see
-[Stream Audio and the Desktop Capture App](#stream-audio-and-the-desktop-capture-app)),
+[Stream Audio/Video and the Desktop Capture App](#stream-audiovideo-and-the-desktop-capture-app)),
 and a Virtual Participant on the
 Webex join never meets the each-participant rule and cannot move to
 owner-attests, so its meeting is not transcribed (see
@@ -143,7 +147,7 @@ it as it is.
 Regulated except the mode, which is Notify: capture runs from the start and
 stops when a participant objects, and a meeting may use Notify or the stricter
 Opt-in, not Off. Notify and objections work on every Virtual Participant join,
-and Stream Audio and the Desktop Capture App run their notify step and capture
+and Stream Audio/Video and the Desktop Capture App run their notify step and capture
 from Start, while clients without a consent step are still refused (see
 [Clients without a consent step](#clients-without-a-consent-step)). **Standard** puts
 back the shipped defaults. Apply one from
@@ -157,14 +161,19 @@ the `ConfigurationPreset` stack parameter; see
 | Consent rule (opt-in) | Each participant consents, or the meeting owner attests | Each participant consents |
 | Notice text (notify) | The notice a notify meeting posts | "{LMA_USER} is using Live Meeting Assistant to record and transcribe this meeting ({meeting}). If you do not agree, say so, and recording and transcription will stop." |
 | Consent request text (opt-in) | The request an opt-in meeting posts | "{LMA_USER} would like to record and transcribe this meeting ({meeting}) with Live Meeting Assistant. Nothing is recorded or transcribed until everyone has agreed." |
+| Video sentence | Added to the end of the notice or consent request whenever the meeting's video is recorded, by any client (see [When video is recorded](#when-video-is-recorded)); shown, posted or spoken with the notice and recorded with it | "Video of the meeting, including shared screens and any visible camera feeds, is also recorded." |
 | Consent phrases | Comma-separated phrases read as consent | I consent, I agree, I accept |
 | Objection phrases | Comma-separated phrases read as an objection | I object, I do not consent, I don't consent, I do not agree, I don't agree, do not record, don't record, stop recording |
 | Allow a different choice per meeting | Whether a meeting may be started with another mode, rule or notice | On |
 | Keep evidence screenshots | Whether evidence images stay with the meeting. Off: each image is deleted once its check is stored, and the Virtual Participant stores only images it has checked automatically, so it keeps no participant-list screenshots and none for objections recorded in LMA or said aloud (see [Evidence screenshots](#evidence-screenshots)) | On |
 | Evidence check model | The Amazon Bedrock vision model that checks evidence images; see [Checking evidence with a vision model](#checking-evidence-with-a-vision-model) | Amazon Nova Lite |
-| Streaming clients without a consent step | What the WebSocket transcriber does, in Notify or Opt-in, with a meeting from a client that shows no consent step: **Accept with a warning** (captured as before, with no consent record, and a warning logged) or **Refuse** (not recorded or transcribed, and the client is told why). See [Clients without a consent step](#clients-without-a-consent-step) | Accept with a warning |
+| Streaming clients without a consent step | What the WebSocket transcriber does, in Notify or Opt-in, with a meeting from a client that shows no consent step: **Accept with a warning** (captured as before, with no consent record, and a warning logged) or **Refuse** (not recorded or transcribed, and the client is told why). When the consent settings cannot be read, such a meeting is refused whichever is chosen. See [Clients without a consent step](#clients-without-a-consent-step) | Accept with a warning |
 | Virtual Participant leaves after an objection | Whether a Virtual Participant leaves the meeting after a participant objects, in the chat or aloud, rather than staying in it without recording | Off |
 | Read spoken replies | Whether a Virtual Participant also reads consent replies and objections said aloud and addressed to LMA, sending the meeting audio to the transcription engine while consent is awaited, or reads the chat only; see [Spoken replies](#spoken-replies) | On |
+| Allow consent given in advance | Whether a person on a meeting's participant list can consent before the meeting from its consent link, and manage it on My consents, and whether a Virtual Participant's meeting counts it for an attendee matched to the list. Off: no new one can be given and none is counted in a meeting; each person can still read and withdraw their own. See [Consent given in advance](#consent-given-in-advance) | On |
+| Longest consent given in advance, in days | How far ahead a consent for an organizer's meetings may run, and how long a consent for one meeting counts: 1 to 365 | 365 |
+| Consent text (given in advance) | The text a person agrees to, kept exactly with each consent; `{organizer}`, `{meeting}` and `{scope}` are filled in | "I agree that {organizer} may record and transcribe {scope} with Live Meeting Assistant, including what I say, what I type in the meeting chat and, where the meeting's video is recorded, my camera feed and any screen I share. I can withdraw this consent at any time on the My consents page, and I can still object during any meeting." |
+| Keep sign-in device details with consents given in advance | Whether a consent given in advance also keeps the request's IP address and the browser's user agent | Off |
 
 In the two texts, `{LMA_USER}` is the person using LMA in the meeting,
 `{meeting}` the meeting's name, and `{consent_phrase}` and `{objection_phrase}`
@@ -173,7 +182,7 @@ The shipped texts say nothing about how to reply, because each capture method
 reads replies in its own way: a Virtual Participant posts one line after the
 notice that gives the reply in the form it reads (see
 [How the Virtual Participant asks for replies](#how-the-virtual-participant-asks-for-replies)),
-and Stream Audio and the Desktop Capture App show the notice to the LMA user,
+and Stream Audio/Video and the Desktop Capture App show the notice to the LMA user,
 who confirms how everyone agreed. A customised text is posted as written,
 placeholders filled in, and the Virtual Participant's line still follows it, so
 a text customised before this line existed and that carries its own reply
@@ -188,7 +197,35 @@ The settings are read when they are needed, with no cache, because they decide
 whether a meeting may be captured. If they cannot be read, starting a meeting's
 consent fails rather than falling back to off, and so does reading a meeting
 that has no consent record; a meeting with a record is read without the
-settings, since its record decides its own gate.
+settings, since its record decides its own gate. A streaming client that sends
+no consent step is refused while they cannot be read; see
+[Clients without a consent step](#clients-without-a-consent-step).
+
+### When video is recorded
+
+Whenever a meeting's video is recorded, the notice (or the consent request in
+Opt-in) ends with the **Video sentence** setting, so the participants are told,
+and the notice the meeting's consent record keeps says so. The same setting is
+used by every client:
+
+- **Virtual Participant**, when it records the meeting's video: its **Record
+  meeting video** toggle is on, Meeting Recording › Record Virtual Participant
+  meeting video is on and the deployment records video (`EnableVideoRecording`).
+  The notice it posts and records then ends with the sentence (it asks the
+  consent API for it with `IncludesVideo` on `startMeetingConsent`); with any of
+  the three off, the notice has no video sentence (see
+  [Meeting Video Recording](virtual-participant.md#meeting-video-recording)).
+- **Desktop Capture App** (macOS and Windows), when **Also record screen
+  video** is on and the transcriber takes screen video.
+- **Stream Audio/Video page** and **browser extension**, while their **Also
+  record screen video** switch is on.
+
+The streaming clients read the sentence from the transcriber's
+`CONSENT_SETTINGS` answer (`videoNoticeText`), and use the shipped sentence
+with a transcriber that does not send it. On the Stream Audio/Video page and in
+the extension, the video switch is fixed once the notice has been copied,
+posted from the panel or confirmed as given, so the notice the meeting was
+given and the one the record keeps say the same thing about video.
 
 ## On the meeting page
 
@@ -283,10 +320,10 @@ replies are read.
 
 | Capture method | Notice | Replies | Status |
 |---|---|---|---|
-| **Virtual Participant** | Posted in the meeting chat when the Virtual Participant is admitted, and again when somebody joins | Read from the meeting chat by display name, and from what is said, under the name of the participant shown speaking; an attestation or an objection made in the meeting page's Consent section (or through the API); screenshots of the chat and the participant list kept as evidence | Available. See [Virtual Participant](#virtual-participant) for what each platform supports. |
-| **Stream Audio** | Shown to the LMA user, with a copy button, to read out or post in their meeting | Attested by the LMA user, who owns the meeting (opt-in is met by the rule **The meeting owner attests**); an objection is reported with **Participant objected** | Available. See [Stream Audio and the Desktop Capture App](#stream-audio-and-the-desktop-capture-app). |
-| **Desktop Capture App** (macOS and Windows) | As for Stream Audio, with a copy button | As for Stream Audio; evidence is a frame of the screen-video source selected in the app | Available in builds that include it. Earlier builds show no consent step and are treated as [clients without a consent step](#clients-without-a-consent-step). See [The Desktop Capture App](#the-desktop-capture-app). |
-| **Browser extension** | As for Stream Audio | As for Stream Audio | Not available yet; treated as a client without a consent step. |
+| **Virtual Participant** | Posted in the meeting chat when the Virtual Participant is admitted, and again when somebody joins; it names the attendees covered by a consent given in advance | Read from the meeting chat by display name, and from what is said, under the name of the participant shown speaking; an attestation or an objection made in the meeting page's Consent section (or through the API); a [consent given in advance](#in-the-meeting) for an attendee matched to the participant list; screenshots of the chat and the participant list kept as evidence | Available. See [Virtual Participant](#virtual-participant) for what each platform supports. |
+| **Stream Audio/Video** | Shown to the LMA user, with a copy button, to read out or post in their meeting | Attested by the LMA user, who owns the meeting (opt-in is met by the rule **The meeting owner attests**); an objection is reported with **Participant objected** | Available. See [Stream Audio/Video and the Desktop Capture App](#stream-audiovideo-and-the-desktop-capture-app). |
+| **Desktop Capture App** (macOS and Windows) | As for Stream Audio/Video, with a copy button | As for Stream Audio/Video; evidence is a frame of the screen-video source selected in the app | Available in builds that include it. Earlier builds show no consent step and are treated as [clients without a consent step](#clients-without-a-consent-step). See [The Desktop Capture App](#the-desktop-capture-app). |
+| **Browser extension** | As for Stream Audio/Video, with a copy button and **Post in meeting chat**, which counts as posted only once the user confirms the notice appeared | As for Stream Audio/Video | Available in builds that include it. Earlier builds show no consent step and are treated as [clients without a consent step](#clients-without-a-consent-step). See [Meeting consent](browser-extension.md#meeting-consent). |
 | **Upload Audio** | None: the recording already exists | — | Not applicable. A recording should only be uploaded with the consent its participants gave when it was made. |
 
 Until a capture method runs the flow, its meetings have no consent record. A
@@ -304,7 +341,10 @@ A capture client follows the same steps whichever method it is:
 3. **Post the notice** where participants will see it, and record that it was
    posted with `recordMeetingConsentNotice`.
 4. **Keep the participant list current** with `setMeetingConsentParticipants`
-   as people join and leave, leaving out LMA's own participant.
+   as people join and leave, leaving out LMA's own participant. A backend role's
+   list is also matched against consents given in advance (see
+   [In the meeting](#in-the-meeting)); a Virtual Participant sends its own
+   `VirtualParticipantId` with it.
 5. **Record each reply** that reads as consent or an objection (see
    [How a reply is read](#how-a-reply-is-read)) with
    `recordMeetingConsentEvent`, and any attestation the owner makes with
@@ -328,6 +368,7 @@ it then withholds capture until a later read succeeds (see
 [Choosing the mode for one meeting](#choosing-the-mode-for-one-meeting)). In every other mode it posts
 the notice in the meeting chat once it is admitted, records that it did, keeps
 the participant list on the record current, reads replies typed in the chat
+and sent to everyone (see [Replies in the chat](#replies-in-the-chat)),
 and listens for replies said aloud (see [Spoken replies](#spoken-replies)), and
 acts on `CaptureAllowed` in every answer the API gives.
 
@@ -431,6 +472,16 @@ started. Once the notice is
 recorded as posted and nobody has objected, the status is `granted`, and the VP
 keeps screenshots as evidence (see [Evidence screenshots](#evidence-screenshots)).
 When somebody joins later, the notice is posted again, at most once a minute.
+The re-posted notice starts with a line saying why it is posted again, so the
+people already in the meeting can tell it is for the newcomers: it names up to
+three of them where the platform's participant list gives their names (*"Cy Diaz
+and Dee Evans joined - resending the consent notice."*, with *"and 2 others"*
+beyond three), and reads *"New participant(s) detected - resending the consent
+notice."* where the platform gives only an attendee count. The line is joined to
+the start of the notice's first message and split with the notice, so it adds a
+message only when the notice is already close to the chat message length limit;
+it is part of the notice as it is recorded. The first notice to reach the chat,
+whether posted on admission or because somebody joined, has no such line.
 
 The VP records the notice as posted only once the platform reports that every
 message of it, the reply line included, is in the chat. When it is not (the
@@ -531,6 +582,15 @@ recorded in LMA. …"*.
 
 ### Replies in the chat
 
+Only a message sent to everyone in the meeting is read as a reply. A consent
+or an objection sent privately, to the VP or to anyone else, is not recorded
+or counted, and the VP posts nothing in reply to it. Where the VP cannot read
+who a message was sent to (a Zoom chat shown in a language other than English,
+or a Zoom Meeting SDK message naming no receiver), it does not read it as a
+reply either; reply aloud there, or use the meeting page's Consent section. On
+Webex a message the chat panel marks as private is not read; an unmarked one
+is. See [Only messages sent to everyone](virtual-participant.md#only-messages-sent-to-everyone).
+
 The VP compares a chat message with the phrases as it compares its chat
 commands: case, punctuation and spacing are ignored, phrases match only as
 whole words, and an `LMA` addressee may stand anywhere in the message. A
@@ -573,7 +633,7 @@ objection can only stop capture, never start it.
   one to tell people how to reply is not a reply (*'Reply "I consent" to agree,
   or "I object" to decline.'*, *'Type or say "LMA, I consent" or "LMA, I
   object".'*), and the shipped notices and reply lines, posted by another LMA in
-  the same meeting or pasted from Stream Audio, are not read as replies. A custom notice text should keep
+  the same meeting or pasted from Stream Audio/Video, are not read as replies. A custom notice text should keep
   `{objection_phrase}` in quotation marks for the same reason. A phrase outside the quotation marks still
   counts (*'LMA, "stop recording" please'* does not, *'Bo said "stop
   recording", and I agree: stop recording'* does), and the phrase typed on its
@@ -654,7 +714,9 @@ placeholder) is handled as a chat reply without a sender: a consent is not
 recorded, and under the each-participant rule the chat says *"Live Meeting
 Assistant heard consent said aloud but could not tell who said it, so it was
 not recorded."*; an objection still stops capture and is recorded for
-*Unidentified participant*. Each reply is recorded with `voice` as its source.
+*Unidentified participant*. Each reply is recorded with `voice` as its source,
+and one heard while capture runs is also recorded with the transcript line it
+was read from (see [Which speaker gave a reply](#which-speaker-gave-a-reply)).
 The VP's own voice assistant is never read: it is not in the meeting audio the
 VP listens to, it has its own channel or session on both engines, and a reply
 attributed to one of the VP's own names is ignored.
@@ -934,9 +996,9 @@ that objection's screenshots.
 - The screen recording does not resume once capture has been withheld after it
   started (see [Objections](#objections)).
 
-## Stream Audio and the Desktop Capture App
+## Stream Audio/Video and the Desktop Capture App
 
-Stream Audio sends a meeting's audio to the WebSocket transcriber, which
+Stream Audio/Video sends a meeting's audio to the WebSocket transcriber, which
 creates the meeting. Neither the page nor the user's browser can see the
 meeting's participants or its chat, so the consent step is the LMA user's own:
 they share the notice, and confirm that it was shared or, in opt-in, that
@@ -974,6 +1036,13 @@ page did not ask about, rather than treating it as a client without a consent
 step; the page then reads the settings again and shows the step. In **notify**, streaming may start without them; the notice is then not
 recorded as posted, so the meeting's status stays `pending`, which in notify
 still allows capture.
+
+With **Also record screen video** on (see
+[Screen Video](stream-audio.md#screen-video)), the notice ends with the
+deployment's **Video sentence** (see [When video is recorded](#when-video-is-recorded)),
+so the notice the consent record keeps says the screen was recorded. In opt-in the video starts
+only once the transcriber has granted the meeting's consent; an objection ends
+the video with the meeting, and what was recorded until then is kept.
 
 ### What the transcriber records, and when
 
@@ -1035,7 +1104,7 @@ exists and only a backend role may add evidence.
 
 An opt-in deployment whose rule is **Each participant consents** and that does
 not **allow a different choice per meeting** cannot be satisfied from Stream
-Audio or the Desktop Capture App, which have no participant list: the page or
+Audio/Video or the Desktop Capture App, which have no participant list: the page or
 the app says so and Start is refused.
 Use a Virtual Participant for such meetings, or allow a per-meeting choice.
 
@@ -1050,7 +1119,7 @@ without a step is then captured, since nothing says that a step is needed.
 
 The macOS and Windows apps show the same step in their panel (see
 [Meeting consent in the Desktop Capture App](desktop-capture-app.md#meeting-consent-notify-and-opt-in-deployments)),
-and the transcriber records and gates it exactly as for Stream Audio. The
+and the transcriber records and gates it exactly as for Stream Audio/Video. The
 differences:
 
 - **Reading the settings.** The app connects to the transcriber only when a
@@ -1058,7 +1127,7 @@ differences:
   its own when the user signs in, when the panel opens, and at Start if it has
   no answer yet. A transcriber that does not answer within six seconds is
   treated as one that predates the consent frames: no step is shown. The app
-  still sends its step with `START`, as mode Off, as Stream Audio does, so in an
+  still sends its step with `START`, as mode Off, as Stream Audio/Video does, so in an
   opt-in deployment the transcriber refuses the meeting and the app reads the
   settings again rather than being treated as a client without a consent step.
 - **Evidence** is one frame of the screen or window selected as the
@@ -1079,8 +1148,9 @@ differences:
 
 ### Clients without a consent step
 
-Clients that show no consent step — the browser extension, the Stream Audio
-embed (`#/embed?component=stream-audio`), Desktop Capture App builds from
+Clients that show no consent step — the Stream Audio
+embed (`#/embed?component=stream-audio`), browser extension builds and Desktop
+Capture App builds from
 before the consent step, and scripts written against the streaming API — send
 `START` without a
 `consent` field. In Notify or Opt-in the transcriber treats such a meeting by
@@ -1096,10 +1166,594 @@ the setting **Streaming clients without a consent step**:
 - **Refuse:** the meeting is not created, recorded or transcribed; the client is
   sent a `CONSENT_STATE` frame with the code `CONSENT_REQUIRED` and the
   connection is closed. A client without the consent step does not read that
-  frame either, so the browser extension and the Stream Audio embed show only
+  frame either, so the Stream Audio embed and older browser extension builds show only
   that the connection closed, and each reconnect is refused again. Choose this
   only once every client in use shows the consent step, and not while the
-  browser extension or the Stream Audio embed is in use.
+  Stream Audio embed or an older browser extension build is in use.
+
+When the transcriber cannot read the consent settings at a meeting's start, it
+does not know the mode or this setting, so it refuses a meeting from a client
+that sent no consent step, whatever the setting holds and whatever the mode is,
+including Off. The refusal is the one **Refuse** gives: the meeting is not
+created, recorded or transcribed, the client is sent a `CONSENT_STATE` frame
+with the code `CONSENT_REQUIRED` and a message saying that the consent settings
+could not be read, and the connection is closed. The transcriber logs the
+refusal, with the meeting's CallId, as a `[CONSENT]` warning after the warning
+that the settings could not be read; no metric counts it. This applies to a
+reconnect as well: a client without a consent step whose connection dropped
+mid-meeting is refused if the settings cannot be read when it reconnects.
+Starting the meeting again once the settings can be read captures it as the
+setting says. A client
+that sent a consent step is treated as before: its step is recorded in the mode
+it was shown for, and capture waits for the record.
+
+## Consent given in advance
+
+A person on a meeting's [participant list](virtual-participant.md#participant-list)
+can say, before the meeting, that they agree to its being recorded and
+transcribed. They do it signed in to LMA on the **My consents** page: from the
+meeting's **consent link**, for that meeting or its organizer's meetings, or
+with no link at all, for the meetings one organizer holds or for every meeting
+on this deployment, until a date (a **standing consent**; see
+[Giving consent without a link](#giving-consent-without-a-link)). They see and
+withdraw everything they gave on the same page. Every role has the page: an
+Admin, a User and a Participant each see their own consents only.
+
+My consents is an ordinary page of the web UI, in the same layout as the
+others: the side navigation (a Participant's shows their own pages), the
+notifications, breadcrumbs and a help panel (the **(i)** button). The **My
+consents** entry in the navigation, and every link to the page in LMA, opens it
+in the same tab.
+
+**After signing in, a Participant may land on My consents.** When the
+deployment takes consent given in advance, a Participant who signs in without
+a link and has no consent on record (in force or not) is taken to My consents
+rather than their home page, with an information banner: *"Meetings recorded
+with Live Meeting Assistant ask everyone for consent. You can record your
+choice here to avoid being asked in every meeting — for one meeting, for
+meetings with an organizer, or for all meetings on this deployment. You can
+change or withdraw it at any time, and you can still object in any meeting."*
+**Not now** dismisses the banner and does nothing else; nothing is recorded,
+and from then on signing in opens the home page. The banner is shown on My
+consents opened without a link, not on a meeting's consent page. The dismissal is kept in that
+browser's local storage, under the person's Cognito sub, so it is per person
+and per browser: it is a display preference, not a consent decision, so it is
+not stored on the server. Admins and Users are never redirected.
+
+### The meeting's consent link and the invitation
+
+A meeting's consent link opens My consents with the meeting named:
+`<web UI address>/#/consents?meeting=<CallId>`, or, for a Virtual Participant
+that has not created its meeting yet, `…/#/consents?vp=<Virtual Participant id>`.
+Once that Virtual Participant has created its meeting, its link is read as the
+meeting's, with the meeting's own participant list.
+
+The meeting's owner sends it. In the **Participants** section of the meeting
+page, or of a Virtual Participant's page, the owner (and only the owner, not an
+Admin or someone the meeting is shared with) has **Invite participants to
+consent** whenever the list has people on it: before, during and after the
+meeting. The list itself can be changed at any time, on either page (see
+[One list at a time](virtual-participant.md#one-list-at-a-time)), so people
+added once the meeting has started can be sent the link too. It shows one
+email to everyone on the list: the addresses, a subject
+and a text with the one link. **Open in mail app** opens it in the owner's own
+mail client (a `mailto:` link), and **Copy text** copies it. LMA does not send
+it. When the list is too long for a mail link, the mail app opens without the
+recipients and the page says so; copy the text instead.
+
+The **Create accounts for participants without one** button (see
+[Participant accounts for a meeting](user-management.md#participant-accounts-for-a-meeting))
+sends each new account Cognito's invitation, which then also names the meeting
+and gives its consent link, so a new Participant can consent once they have
+signed in. An Admin can do the same for one new account of any role from
+User Management, with **Create user**'s optional **Meeting to invite them to**,
+which also adds the address to the meeting's list (see
+[Inviting a new user to a meeting](user-management.md#inviting-a-new-user-to-a-meeting)).
+
+While **Allow consent given in advance** is on, every invitation LMA has
+Cognito send also mentions the **My consents** page, with a link to it: a
+Participant's has a short, neutral paragraph saying that meetings recorded with
+LMA ask everyone for consent, that the person can record a choice on My
+consents after signing in, for one meeting, for meetings with a particular
+organizer or for all meetings on this deployment, for a period they choose,
+that they can change or withdraw it at any time, and that they can still
+object in any meeting; a User's
+or an Admin's has one line saying where the page is. It never asks for
+consent. With the setting off, or when it cannot be read, nothing is said
+about it. See
+[What the invitation says about consent](user-management.md#what-the-invitation-says-about-consent).
+
+The page needs sign-in, and checks that the email address the user pool holds
+for the signed-in account (it must be verified) is on that meeting's participant
+list, compared ignoring case. So one link serves everybody on the list, and
+somebody who is sent it but is not on the list cannot consent with it. The
+accounts User Management and **Create accounts for participants without one**
+create have a verified address; an account without one (the stack's first
+Admin, for example, unless its address was verified) is told on My consents
+that it has no verified email address, and cannot give consent in advance.
+
+**Someone not on the list** is told *"You are not on this meeting's list"*,
+with the address they signed in with. Nothing about the meeting is shown to
+them, not even its name, and nothing is recorded about their consent. They may
+choose **Ask to be added**, with their name if they like. That is shown in LMA,
+never sent by email, to the people who see the meeting's participant list: its
+owner, the users it is shared with and Admins. The page says so before they ask.
+
+- For a meeting that exists, it is a [meeting notification](meeting-notifications.md)
+  of category `meeting` and type `participant_list_request`, with the person's
+  name and address and a button that copies them. Like every meeting
+  notification, it reaches everyone who can see the meeting in LMA, not only
+  its owner. A Participant the meeting is shared with does not receive meeting
+  notifications. Its owner and Admins also see it in the **Participants**
+  section of the meeting page's Details tab, and of its Virtual Participant's
+  page, as *Asked to be added*, read from that notification, until the person
+  is on the list.
+- For a Virtual Participant that has not created its meeting yet, it is kept on
+  the Virtual Participant, which the people who can see it can read (its owner,
+  the users it is shared with and Admins), and shown in the **Participants**
+  section of its page, as *Asked to be added*, to its owner and Admins, until
+  the person is on the list. The newest 20 are kept. When the Virtual
+  Participant creates its meeting, each one still waiting reaches the meeting
+  too, as below.
+
+The owner adds them to the list as usual. A person is asked for once per meeting
+in 30 days, however often they choose the button, and one person may ask at
+most 20 times a day.
+
+#### Asking to be added before the meeting exists
+
+A request kept on a Virtual Participant is published to its meeting when the
+Virtual Participant creates it. The call event processor creates the meeting
+from the Virtual Participant's START event; right after it does, it reads the
+Virtual Participant's requests and publishes each one from a person not on the
+participant list the meeting was created with, as the same
+`participant_list_request` notification a request made on the meeting is, with
+the same key for the same address. So the meeting's notifications show it,
+and a later request from that person, or the same request published again,
+updates that one notification rather than adding a second. This happens only
+for the Virtual Participant whose row names this meeting and whose owner owns
+it, and only on the START that created the meeting, not a redelivered one or a
+rejoined session's. The requests also stay on the Virtual Participant's page.
+
+A Virtual Participant puts the meeting's CallId on its row when it starts,
+before its meeting exists, so a request made between that moment and the
+meeting's creation is still kept on the row. A request kept while the meeting
+is being created could be missed by that read, so once a request is kept, the
+meeting is looked for again, and if it now exists the request is published to
+it as well. Both reads are consistent: the call event processor reads the
+Virtual Participant's row after the meeting is created, and the request is
+followed by a read of the row and then of the meeting. Whichever comes second,
+the meeting's creation or the request, the read after it sees the other, so the
+request reaches the meeting; when both publish it, the shared key makes the
+second update the first. A publish that fails at either
+point is logged and the request stays on the Virtual Participant's page; it
+does not fail the meeting's creation or the request.
+
+### What a consent covers
+
+A meeting's consent page offers two scopes:
+
+- **This meeting only.** It counts for the meeting the link names, by its
+  CallId or by the Virtual Participant that creates it, for at most the
+  deployment's longest period (365 days as shipped).
+- **Meetings organized by `<owner>`, until a date.** Every meeting owned in LMA
+  by the meeting's owner, until the end (23:59:59 UTC) of a date the person
+  chooses, at most **Longest consent given in advance, in days** ahead (365 as
+  shipped, never more). It can be limited to the meetings that carry one of the
+  meeting's [labels](meeting-context-and-checklist.md), key and value
+  compared exactly. A listed person therefore sees, on the consent page, the
+  meeting's name, its organizer and its labels; a Participant does not see the
+  labels anywhere else.
+
+On the meeting's consent page, a standing consent is for that meeting's owner;
+without a link the person names the organizer themselves (below). A new consent
+for the same thing (the same meeting, the same organizer and label, or every
+meeting on the deployment) replaces the one before it, which is kept marked
+**Replaced**.
+
+### Giving consent without a link
+
+Opened with no link (`<web UI address>/#/consents`), My consents offers
+**Give a standing consent**, to any signed-in person, whatever their role and
+whether or not they are on any meeting's participant list. Nothing is chosen
+for them; they pick one of:
+
+- **Meetings organized by one person, until a date.** The person types the
+  organizer's email address, the address the organizer signs in to LMA with
+  (LMA's usernames are email addresses). It is compared with each meeting's
+  owner ignoring case, and is kept in lower case. The page suggests the
+  organizers named on the person's own earlier consents, and nothing else. It
+  can be limited to the meetings with one label, typed as its name and value,
+  compared exactly.
+- **All meetings on this deployment, until a date.** Every meeting on the
+  deployment, whoever organizes it.
+
+Either runs to the end (23:59:59 UTC) of a date the person chooses, at most
+**Longest consent given in advance, in days** ahead: 365 as shipped and in the
+*Standard*, *Customer account*, *Internal meetings* and *Minimised content*
+presets, 180 in the two *Regulated* presets and *Team-hosted (external
+meetings)*. The setting is read when the consent is given, so
+a deployment that shortens it applies the new limit to consents given after the
+save.
+
+**The organizer is never looked up.** The page and the API answer the same
+whether or not anyone has the address typed: they do not say whether it
+belongs to an account, and offer no list of users or organizers to choose
+from. That keeps the user list from a Participant, who otherwise sees only the
+meetings shared with them. An address nobody organizes with simply covers no
+meeting.
+
+**The text is the deployment's.** A standing consent is given with the same
+**Consent text (given in advance)** as one from a meeting's link, shown before
+the person agrees and stored exactly as shown, with its SHA-256 hash and
+version, by the same hash check. Without a meeting, `{organizer}` is the
+address typed (or *the organizer of each meeting* for every meeting on the
+deployment), `{meeting}` reads *the meetings this consent covers*, and
+`{scope}` says what it covers, with the date: for example *every meeting on
+this Live Meeting Assistant deployment that I am listed for, until the end of
+2027-03-31 (UTC)*.
+
+**It counts only where the person is listed.** A standing consent, like every
+consent given in advance, counts in a meeting only for an attendee matched to
+the person on that meeting's participant list (see
+[In the meeting](#in-the-meeting)). It gives no access to any meeting, and an
+objection in the meeting still wins.
+
+**Allow consent given in advance** decides whether standing consents can be
+given, as it does for the consent link; with it off the page says so, and the
+person can still read and withdraw their own. There is no separate setting for
+which scopes are offered.
+
+### What is recorded
+
+The page shows the exact text the person agrees to, read from the server for
+the scope, date and label chosen, and the consent is stored only if that is
+still the text the server would store (by its hash); otherwise the page asks
+them to read it again. The text comes from **Consent text (given in advance)**,
+with `{organizer}`, `{meeting}` and `{scope}` filled in. Each consent is kept in
+the meetings table under the person's address and holds:
+
+| Field | Meaning |
+|---|---|
+| `Email`, `Subject`, `Username` | The address the user pool holds for the account, in lower case, the account's Cognito sub and its username |
+| `Scope` | `meeting`, `organizer` or `deployment` (every meeting on the deployment) |
+| `CallId`, `VirtualParticipantId`, `MeetingName` | The meeting it was given from, as named then; absent on a standing consent given without a link |
+| `Organizer`, `LabelKey`, `LabelValue` | The meeting's owner, or the address typed without a link, and the label an `organizer` consent is limited to; absent on a `deployment` consent |
+| `GrantedAt`, `ValidUntil` | When it was given, and until when it counts |
+| `WithdrawnAt`, `WithdrawnReason` | When it stopped counting, and why: `withdrawn`, `replaced`, `account_deleted`, `withdrawn_by_admin` (an Admin, on the person's behalf) or `erased` (withdrawn just before an Admin deleted the record) |
+| `WithdrawnBy`, `WithdrawnNote` | For a consent an Admin withdrew on the person's behalf: the Admin's username, and the note they gave, if any |
+| `ItemType` | `advance_consent`, which lists the consent in the meetings table's `TypeDateIndex` for the [All consents (admin)](#administering-consents-given-in-advance) view. Consents given before this was written get it from the stack update's backfill |
+| `NoticeText`, `NoticeHash`, `NoticeVersion` | The exact text agreed to, its SHA-256, and the first 12 hex digits of the SHA-256 of the configured wording it came from |
+| `Source` | `pre_meeting` |
+| `DeviceDetails` | Only with **Keep sign-in device details with consents given in advance** on: the request's source IP address and the browser's user agent |
+
+By default nothing about the device is kept. The setting is off in the shipped
+defaults and in every preset; decide it with whoever advises your organisation
+on consent records, since an IP address is personal data. My consents and the
+API say whether device details were kept with a consent, and never return them.
+
+The names an account goes by in meetings are kept in the same partition as its
+consents (`PK = pmc#<address>`, `SK = account-names`):
+
+| Field | Meaning |
+|---|---|
+| `Email`, `Subject` | The account's address in lower case and its Cognito sub; the names count only while that account holds the address |
+| `DisplayName`, `ShortNames` | The names, as described in [The match is by display name](#the-match-is-by-display-name) |
+| `ConfirmedNames` | Those of the names an Admin set or confirmed, as they are compared (trimmed, case-folded, spacing collapsed); only these count in a match |
+| `ConfirmedAccountName` | The user pool's `name` attribute as an Admin confirmed it, compared the same way; the attribute counts in a match only while it is still that value |
+| `ConfirmedBy`, `ConfirmedAt` | The Admin who last confirmed names, and when |
+| `UpdatedAt`, `UpdatedBy` | When they were last changed, and the username that changed them (the person or an Admin) |
+
+Each name of at least three characters also has a search entry for the
+participant list's account search (`PK = acn#<its first three characters>`),
+holding the name, the address and the display name, written and removed with
+the names. The names are not part of any meeting: a meeting's record keeps only
+which kind of name matched (`MatchedNameSource`), never the name's owner's
+address.
+
+A request to be added to a meeting's participant list is kept under the meeting
+(`PK = pmr#c#<CallId>` or `pmr#vp#<id>`, `SK = <address>`) for 30 days, with a
+pointer to it under the person's address (`PK = pmc#<address>`, `SK` the
+request's own key) that expires with it, so deleting everything kept for the
+person finds it.
+
+### Withdrawing
+
+**Withdraw** on My consents ends a consent at once: from then on it is no
+longer in force, and a meeting in progress that counted it records an objection
+from that attendee (see [In the meeting](#in-the-meeting)). The record stays, marked withdrawn with the time, so
+what the person agreed to and when they withdrew remain on record. Deleting an
+account in User Management withdraws the consents that account gave, with the
+reason `account_deleted`, or, with **Also permanently delete their consent
+records** ticked, erases them (see
+[Administering consents given in advance](#administering-consents-given-in-advance)).
+An Admin can also withdraw a consent on the person's behalf; My consents then
+shows it as *Withdrawn by an administrator*, with the Admin's note.
+
+**A consent belongs to the account that gave it.** Each consent keeps the
+Cognito sub of the account that gave it (`Subject`). A person's My consents
+lists, and they can withdraw, only the consents their own account gave, and a
+meeting counts a consent only when the account that holds the listed address
+now gave it. So a consent given by an account that was later deleted never
+counts for, and is never shown to, a new account created with the same
+address. When the user pool cannot be read while attendees are matched,
+nothing given in advance is counted in that listing.
+
+A consent is kept until **`MeetingRecordExpirationInDays`** (the stack parameter)
+days after it stopped counting, at its end date or when it was withdrawn,
+whichever came first, and is then removed by the table's time to live. It is not
+part of any meeting, so deleting a meeting does not delete it.
+
+### In the meeting
+
+A meeting a **Virtual Participant** joins counts consents given in advance,
+when **Allow consent given in advance** is on and the meeting runs in Notify or
+Opt-in:
+
+1. **The notice is always posted**, as in any meeting (see
+   [How the Virtual Participant asks for replies](#how-the-virtual-participant-asks-for-replies)).
+2. **The attendees are matched to the participant list.** Each time the
+   Virtual Participant lists who is present (`setMeetingConsentParticipants`),
+   the meeting consent resolver takes each attendee with no reply on the record
+   yet and compares their display name with the names each listed person goes
+   by, ignoring case and spacing, as replies are matched: the name their list
+   entry gives them, and, when an LMA account holds the listed address, that
+   account's display name and short names (see
+   [The match is by display name](#the-match-is-by-display-name)). An attendee
+   matches only when exactly one listed person goes by that name, only one
+   attendee shows it, and no other attendee present or already on the
+   meeting's consent record shows another name of the same person; a consent
+   already counted for one attendee is not counted for another.
+3. **A matched attendee with a consent that covers the meeting is recorded as
+   consented** (a `meeting` consent for this meeting, an `organizer` consent
+   for its owner and, when it names one, its label, or a `deployment`
+   consent), source `pre_meeting`, with the basis of the match
+   (`MatchBasis: display_name`), which of the person's names matched
+   (`MatchedNameSource`: `list`, `display_name` or `short_name`), the
+   consent's scope, when it was given and until when, and the hash and version
+   of its text (`PreMeeting` on the event). The person's address is not copied
+   to the meeting's record. In
+   Opt-in under the each-participant rule, capture starts once everyone present
+   is covered, by a consent given in advance or a reply in the meeting.
+4. **The Virtual Participant says who is covered.** Once the notice is in the
+   chat it posts *"Consent given in advance is on record for Bo Chen and Cy
+   Diaz. Anyone can still object: "LMA, I object"."*, by display name only, and
+   records that line with the notices. A notice posted again for newcomers ends
+   with the same line for everyone covered then.
+5. **Everyone else is asked as usual.** An attendee who does not match, or whose
+   listed address has no consent covering the meeting, goes through the
+   in-meeting flow: the notice, the reply line and the each-participant rule.
+
+**An objection wins.** A consent given in advance counts for an attendee only
+while they have no other reply on the record. Anything they say or type in the
+meeting decides instead, whenever it was recorded, so an objection always stops
+capture, as it does without consent given in advance; a consent in the meeting
+after an objection resumes it, as usual.
+
+**Withdrawing during a meeting.** When a person withdraws a consent on My
+consents, each meeting that counted it and has not ended records an objection
+from that attendee (source `pre_meeting`, *Withdrew the consent given in
+advance*). The Virtual Participant reads it within about 10 seconds, stops
+capture, and posts *"Bo Chen withdrew the consent they gave in advance. Live
+Meeting Assistant has stopped recording and transcribing."* A meeting that has
+ended is not changed. Deleting an account withdraws its consents for later
+meetings only.
+
+**When it is looked up.** An attendee is looked up when the Virtual Participant
+lists them as present, which it does whenever the list changes. A consent given
+while the person is already in the meeting is counted the next time the list
+changes; until then they can reply in the meeting.
+
+**Meeting scope and the consent link.** A consent for one meeting given from a
+Virtual Participant's link (`?vp=<id>`) counts for the meeting that Virtual
+Participant creates: it sends its own id with the participants it lists, which
+is used only when the Virtual Participant's record names this meeting.
+
+**A consent that replaced another.** Giving a new consent for the same thing
+replaces the earlier one; the new one takes over the meetings that counted the
+earlier one, so withdrawing it reaches them too. A withdrawal is passed to the
+50 meetings that most recently counted the consent.
+
+**Streaming clients do not count them.** Stream Audio/Video, the browser
+extension and the Desktop Capture App have no participant roster to match, so
+their meetings are decided by the LMA user's attestation or notice as before;
+consents given in advance are not looked up for them.
+
+### The match is by display name
+
+A meeting platform shows each attendee by a display name, so that is what LMA
+matches against the participant list. Each listed person goes by up to three
+kinds of name:
+
+| Name | Where it comes from | When it counts | `MatchedNameSource` |
+|---|---|---|---|
+| The list entry's name | The `Name` of a `Name <email>` entry on the meeting's participant list, typed by the organizer or added with the list editor's account search | Always, in that meeting | `list` |
+| The account's display name | **Your names in meetings** on My consents, or an Admin in User Management. When the account has none, the user pool's standard `name` attribute, when set | Once an Admin has set or confirmed it | `display_name` |
+| The account's short names | Up to five other names the person shows in meetings ("Bob" for "Robert Chen"), set in the same places | Once an Admin has set or confirmed it | `short_name` |
+
+The account's confirmed names apply in every meeting whose participant list has
+the account's address, so a list entry with no name, `ana@example.com` alone,
+can still match. A name typed on a meeting's list counts for that meeting in
+addition to the account's names, and the record says it was the list's name
+when the attendee showed that one.
+
+The same safety rule applies across all the names that count: an attendee is
+matched to a listed person only when exactly one person on the list goes by the
+name the attendee shows (in any of the three ways), only one attendee shows it,
+and no other attendee present, or already on the meeting's consent record from
+an earlier listing, shows another of that person's names. When two people on
+the list go by "Sam", nobody showing "Sam" is matched, and both are asked in
+the meeting as usual.
+
+**The names belong to the account.** They are kept with the account's
+consents given in advance, under its email address, with the account's Cognito
+sub, and they count only while the account that set them still holds that
+address. Deleting the account in User Management deletes its names. Each name
+is trimmed; control characters, `<` and `>` are refused; a display name is at
+most 100 characters, each short name at most 50; a name repeated, ignoring case
+and spacing, is kept once. The user pool's `name` attribute is read under the
+same rules, and one that breaks them is neither shown nor used. The web app's
+app clients do not let a signed-in user change their own `name` attribute:
+it is set by an Admin, in the user pool.
+
+**Who sets them, and who confirms them.** Each person sets their own on My
+consents, whatever their role; the names they add help others find them in the
+participant list's account search at once, and wait for an Admin to confirm
+them before they count in a match. An Admin sets names for any user in User
+Management, when creating the user or later with **Edit names**, and names an
+Admin saves are confirmed at once, as is the account's user pool `name` when no
+display name is saved. **Confirm names** (one user selected, shown when some of
+their names are not confirmed) confirms the user's names as the list shows
+them, and asks to refresh the list if the user changed them since
+(`setUserAccountNames` with `confirmOnly`); the **Names in meetings** column
+lists the names not confirmed yet, and My consents shows the person which of
+theirs are waiting, or, once none is, that their names are **Confirmed by an
+administrator**. A person changing their names keeps the confirmation of
+each name they kept unchanged; a name they add or change, or drop and add back,
+waits again. A Participant account created from a meeting's list (**Create
+accounts for participants without one**) goes by the name its list entry gives
+it, which is confirmed when an Admin creates the account and otherwise counts
+as the list entry's name in that meeting.
+
+**It is the weak link that remains.** Someone showing a listed person's name in
+the meeting would be counted under that person's consent. The record says so
+(`MatchBasis: display_name`, with the `MatchedNameSource`), the notice is still
+posted with the names it counted, evidence screenshots are kept as usual, and
+anyone, including the person whose name is shown, can object at any time. A
+short name that many people use ("Sam") makes a match less likely, not more:
+the safety rule refuses a name two listed people go by.
+
+**Names count once someone other than the account holder vouched for them.** A
+name counts for matching when the meeting's organizer typed it on that
+meeting's list, or when an Admin set or confirmed it for the account; a name
+the account holder set alone helps others find them and does not count until an
+Admin confirms it, and the user pool's `name` attribute counts only while it is
+the value an Admin confirmed. Every name that counts is then one set by someone
+responsible for the meeting's list or for the deployment. A name that collides
+with another listed person's counted name matches nobody.
+
+On a stack deployed from `develop` before confirmations, names kept then are
+not confirmed: until an Admin confirms them, one user at a time (**Confirm
+names**, or **Edit names** and **Save**), an attendee is matched only by the
+names the meeting's list gives, and the others are asked in the meeting as
+usual.
+
+**When the names cannot be read.** If the user pool or the names cannot be
+read while the Virtual Participant lists who is present, that listing counts
+no consent given in advance at all (matching on the list's names alone could
+match a name another listed person's account also goes by); the attendees are
+asked in the meeting as usual, and the next listing tries again. The meeting
+consent resolver keeps the user pool's answer for an address for up to five
+minutes, so an account deleted or disabled in that time can still count by its
+names until then; its consents stop counting when it is deleted.
+
+## Administering consents given in advance
+
+Admins see everyone's consents given in advance on the **My consents** page:
+a switch in the page header, shown to Admins only, chooses **My consents** (the
+Admin's own, as every role sees them) or **All consents (admin)**. The choice
+is kept in the address (`/#/consents?view=all`), so it survives a reload and
+can be linked; anyone else opening that address sees their own consents, and
+the server refuses the operations below to every role but Admin.
+
+**Listing and filtering.** The **All consents** view lists every consent, newest
+first, a page at a time (`listAllAdvanceConsents`): the person's address and
+the display name their account goes by in meetings, what it covers, its state
+(**In force**, **Expired** or **Withdrawn**, with who withdrew it), when it was
+given and until when it counts, and its text version and hash. **View
+details** shows the exact text agreed to, the meetings that counted it and
+when, and the earlier consents it replaced. The filters apply on the server:
+**Person** (the start of the address), **Scope** (one meeting, an organizer's
+meetings or every meeting), **State**, and **Counts until before** a date.
+**Export CSV** downloads the filtered set, at most 5,000 consents; narrow the
+filters for more. Each answer from the server reads a bounded stretch of the
+list, so with a narrow filter the view reads on until it has matches; a page
+that still says *No matches among the consents read so far* has more to
+search with the next page.
+
+When a page cannot be read completely (some consents, or the names their
+accounts go by, could not be read at that moment), the view shows the
+server's message with **Try again**, which reads it again; the export and the
+next page are retried the same way.
+
+**Withdrawing on a person's behalf.** **Withdraw** (one consent in force
+selected) has the same effect as the person's own withdrawal: from then on it
+does not count, and each meeting in progress that counted it records an
+objection from that attendee, which the Virtual Participant reads within about
+10 seconds and stops capture. It is recorded with `WithdrawnReason`
+`withdrawn_by_admin`, the Admin's username (`WithdrawnBy`) and an optional note
+of at most 500 characters (`WithdrawnNote`). The person's My consents shows it
+as *Withdrawn by an administrator*, with the note, and not which Admin.
+
+**Deleting consent records permanently.** For an erasure request, **Delete
+permanently** removes the selected consent record, and **Delete all for this
+person** every consent record kept under that address
+(`deleteAdvanceConsentRecords`). It is a separate action with a confirmation
+dialog that names what is deleted and has to be acknowledged. A consent still in
+force is withdrawn first, so the meetings in progress that counted it stop
+capture as above; then the consent items are removed, and cannot be restored.
+An audit entry is written in the meetings table (`PK = cnsaudit#<YYYY-MM>`)
+before anything is removed, with who deleted them, when and why, how many there
+were and how many were withdrawn first, whether every record for the person was
+asked for (`Extent` `person`) or only some (`selected`), and, for the person, a
+salted hash of their address (`EmailHash`, PBKDF2-HMAC-SHA256 with the random
+`EmailHashSalt` of that entry and the iteration count in `EmailHashMethod`), so
+an auditor can check whether a given address was erased without the entry
+holding the address. It holds nothing of the consents: not the address, the
+consent ids, the text, the scope or the dates. Its `Status` is `pending` until
+every item is removed, then `complete`, so an erasure that stops part way is
+still on record. The entry expires with the meeting records' retention
+(`MeetingRecordExpirationInDays` after the erasure, by the table's time to
+live).
+
+**Delete all for this person** (and deleting a user with the records ticked)
+also removes the names the person's account goes by in meetings, with their
+search entries (only those kept for the deleted account, for a deletion), and
+their requests to be added to meetings' participant lists; the audit entry
+records `NamesRemoved` and `RequestsRemoved`. The meeting notification that
+showed the owner a request (`participant_list_request`, with the person's name
+and address) is meeting data: it stays with the meeting and is deleted with it. For an address with more than
+1,000 records they go with the deletion that removes the last of them (the last
+**Delete the next ones**). If the names or requests cannot all be removed once
+the consents are gone, the view says so and the failure is logged (the audit
+entry records `NamesAndRequestsIncomplete`); the view offers no second attempt,
+since the person is no longer listed. A request to be added expires 30 days
+after it was made. The names stay in the meetings table under the address
+(`pmc#<address>`, `SK = account-names`, with their `acn#` search entries)
+until the account is deleted in User Management or an operator removes those
+items. **Delete all for this person** also removes a request kept on a Virtual
+Participant's row while the request is within its 30 days (its pointer under
+the address expires then); a copy on the row from an older request, and one
+left by a user deletion, goes with the row when the row expires. On a stack deployed
+from `develop` before this, a request made then has no pointer under the
+address and expires after its 30 days, and an audit entry written then keeps
+the fields it was written with (the address and consent ids, with no expiry);
+delete those entries by hand if they must not be kept. Deleting a user in User
+Management with **Also permanently delete their consent records** ticked does
+the same for the consents that account gave, after the account is deleted, with
+the audit entry's reason `account_deleted`. When the account's sub and address
+cannot be read, nothing is deleted and the deletion can be tried again. When
+its consents cannot be withdrawn or erased after the account is deleted, the
+deletion reports that the account was deleted but its consent records could not
+be processed, to be withdrawn or erased on the **All consents** view.
+
+One deletion removes at most 1,000 consent records. **Delete all for this
+person** for an address with more removes the newest 1,000; its audit entry's
+`Status` is `partial` (with `MoreRemain` set and the `Count` it removed), and
+the view says that more records remain and offers **Delete the next ones**,
+which deletes the next 1,000 with an audit entry of its own. Repeat until the
+result no longer says so. Deleting a user with the records ticked counts only
+the consents that account gave, and runs up to five such deletions, starting
+none after about 6 seconds; if records still remain, those in force are withdrawn, and
+it reports how many were deleted and that the rest are to be deleted on the
+**All consents** view.
+
+**Each meeting's own record is not changed.** A meeting that counted a consent
+keeps its consent events (its `Consent` record, with the consent's scope,
+dates, text hash and the attendee's display name, never the address) and its
+evidence; they stay with the meeting and are deleted with it, or when its
+retention (`MeetingRecordExpirationInDays`) ends. Delete the meeting itself for
+those.
 
 ## What is stored
 
@@ -1114,7 +1768,7 @@ holds:
 | `NoticeText` | The notice or request for this meeting, placeholders filled |
 | `NoticePostedAt`, `Notices` | When the notice was first posted; each posting, with its channel (`chat`, `voice`, `banner` or `invite`), text, time and who recorded it. The first posting and the latest 9 are kept |
 | `Participants`, `ParticipantsSeen` | Who is present now, as last listed, and everyone ever listed (the first 500) |
-| `Events` | Every reply and attestation in the order recorded: the participant's display name, `consent` or `objection`, where it was read (`chat`, `voice`, `ui` for an entry a signed-in user made, or `attestation`), the words when sent, when it happened, when it was recorded and by whom |
+| `Events` | Every reply and attestation in the order recorded: the participant's display name, `consent` or `objection`, where it was read (`chat`, `voice`, `ui` for an entry a signed-in user made, `attestation`, or `pre_meeting` for a consent given in advance and the objection recorded when it is withdrawn, with the consent's scope, times, text hash and version, the match's basis and which of the person's names matched in `PreMeeting`), the words when sent, when it happened, when it was recorded and by whom, and, for a reply linked to the transcript speaker who gave it, that speaker: the transcript line a reply said aloud was read from, or, for a chat reply on a join whose platform gives participant ids, the sender's platform participant id and the speaker last written with it (`SpeakerLink`; see [Which speaker gave a reply](#which-speaker-gave-a-reply)) |
 | `Attestation` | Who attested, how (`verbal`, `chat` or `invite_terms`), what they said, and when |
 | `Evidence` | The images kept: each one's id, kind (`screenshot` or `invitation`), where it is stored, when it was taken, a note, the vision model's check of it (`Verification`) when one ran, and when the image was deleted after its check (`ImageDeletedAt`) when screenshots are not kept |
 | `StatusHistory` | Each change of status or of `CaptureAllowed`, with the time and reason; the latest 100 are kept |
@@ -1155,6 +1809,103 @@ usually longer, so a record can go on listing images that have expired: their
 entries and anything stored about them remain, and a link to one leads nowhere.
 If the images are needed for as long as the record, keep the two retentions
 equal, or copy the images elsewhere before they expire.
+
+## Which speaker gave a reply
+
+A reply is recorded under the display name the meeting platform showed, which
+says who replied in the meeting but not which voice of the transcript it was.
+Where the Virtual Participant can tie the reply to a transcript speaker by
+something other than a name, LMA records that speaker with the reply when it is
+recorded, so the [meeting export](meeting-export.md#participants) and the MCP
+[`get_meeting_consent`](mcp-tools-reference.md#get_meeting_consent) tool can
+give each transcript speaker their own consent. A reply is never linked to a
+speaker afterwards, and never by comparing names. There are two ways a reply is
+linked, each named by its basis (`SpeakerLink.Basis`).
+
+**A reply said aloud (`same_segment`).** A reply said aloud to a Virtual
+Participant while the meeting is being transcribed, on every platform and with
+either transcription engine. Its words are a final line of the transcript the
+Virtual Participant writes itself, so the reply is recorded with that line's
+segment id, channel and speaker as stored (`SpeakerLink`, with when it was
+linked and by whom). It is linked only when the line's speaker, without the
+speech engine's voice label, is the participant the reply is recorded under,
+because the two were attributed together; the meeting consent resolver checks
+the same before storing the link. On Amazon Transcribe one result can be
+written as several lines with different speakers, and such a result is linked
+to none of them.
+
+**A reply typed in the chat (`platform_identity`).** On two joins the meeting
+platform gives each participant one stable id, both with the active speaker and
+with a chat message's sender:
+
+| Join | The id, for the active speaker and for a chat sender |
+|---|---|
+| Teams through Azure Communication Services | The participant's communication identifier, as Azure Communication Services flattens it |
+| Zoom Meeting SDK | The SDK's `userId` for the meeting, from its active-speaker event (documented by the SDK) and its chat message (`senderId` or `sender.userId`; the SDK does not document the chat message's fields, and they have not yet been confirmed in a live meeting) |
+
+On those joins the Virtual Participant writes the id on each row of speech it
+names after that participant (`PlatformParticipantId` on the transcript
+segment), only where the platform's active-speaker report that names the row
+also gives the id. When a chat reply's sender has the same id, the reply is
+recorded with the id and the channel and speaker as stored that the id was most
+recently written with (`SpeakerLink`, with the basis `platform_identity`). The
+display names are not compared: a chat name can differ from the name shown
+speaking, and two people can share one. A reply is not linked when no row of
+speech has carried the sender's id yet, or when the speaker it was last written
+with has also been written with another participant's id (one voice label over
+two people). If a join's chat message turns out to carry no sender id, or one
+that differs from the speaker's, its chat replies are recorded unlinked, as on
+every other join. The Virtual Participant's log says, for each chat reply,
+whether a sender id was present and whether the reply was linked (never the
+id).
+
+**What is not linked**, and why:
+
+| Reply | Why it has no link |
+|---|---|
+| Typed in the chat on any other join (Zoom, Teams and Google Meet in the browser, Chime, Webex) | The platform's page gives no participant id that is the same for a chat sender and for the speaker, and names are never compared. Google Meet gives one on the speaker's tile but none on a chat message |
+| Typed in the chat before the sender has spoken while the meeting is captured | No row of speech carries the sender's id yet. In an opt-in meeting nothing is captured until consent is given, so a chat reply made while consent is awaited is usually not linked; a later one is |
+| Said aloud while consent is awaited | It is heard on the Virtual Participant's separate listening session, which writes nothing to the transcript |
+| An objection with no speaker named (*Unidentified participant*) | There is no speaker to link it to |
+| Entered on the meeting page (`ui`), or an attestation | Neither is a line of the transcript; an attestation is about the whole meeting |
+| From Stream Audio/Video or the Desktop Capture App | Their objection is the LMA user's report, not speech, and their opt-in is the owner's attestation |
+
+**When a link counts.** The export and `get_meeting_consent` give a linked
+reply's speaker only while the transcript confirms the link. A `same_segment`
+link is confirmed while the transcript still holds the linked line, final, on
+the same channel, under exactly the same speaker as stored, and nobody has
+named that one line as another person's on the meeting page. A
+`platform_identity` link is confirmed while the transcript holds final lines on
+the linked channel, under exactly the linked speaker as stored, that carry the
+sender's id; none of that speaker's lines carries another participant's id; and
+nobody has named one of those lines as another person's on the meeting page.
+Renaming the voice on the meeting page does not change either link, because a
+line's stored speaker never changes; the participant keeps their consent under
+the new name. A voice merged with the linked one is not given its consent. If
+the same participant (by the name the record holds) later replies otherwise
+without a link to that speaker, for example by objecting in the chat after
+consenting aloud, the speaker's consent is reported as unknown, since the later
+reply is the one the record counts. In a meeting continued in more sessions, a
+`same_segment` link names its line by the session's own segment id (`s2-…`),
+and the record carries over with every link in it.
+
+**Retention.** A link is part of the reply's event, so it is kept and deleted
+with the consent record: deleted with the meeting, and kept when the transcript
+is deleted after the summary, as the rest of the record is. A `same_segment`
+link holds the line's segment id and stored speaker, not its words. The
+platform participant id is a personal identifier: it is stored on the
+transcript segments and on the chat reply's link only. It is not written to
+the logs at the default log level and is not sent to a Transcript Lambda hook;
+debug-level logging of whole incoming records, which a deployment turns on
+only for troubleshooting, includes it with the rest of the segment. It is never
+in the export or the `get_meeting_consent` answer, which give LMA's own
+`speakerId` instead. It follows the transcript: the segments are kept for
+**Days to keep transcript segments**, and deleting the transcript after the
+summary also removes the id from every reply's link, while the link keeps its
+basis and when it was made. Once the transcript is gone a link is still
+reported, but it no longer names a speaker. A link never changes the meeting's
+status: when the record has to be shrunk to fit, links are among the last
+things given up, oldest first.
 
 ## Checking evidence with a vision model
 
@@ -1267,7 +2018,7 @@ result is seen on the next read of the record.
 
 | Operation | Who |
 |---|---|
-| Read the record (`getMeetingConsent`, `Call.Consent`, `onUpdateMeetingConsent`) | The meeting's owner, the people it is shared with, Admins, and LMA's backend roles |
+| Read the record (`getMeetingConsent`, `Call.Consent`, `onUpdateMeetingConsent`) | The meeting's owner, the Users and Admins it is shared with, Admins, and LMA's backend roles. A Participant it is shared with reads the mode, rule, status, notice and replies through `getParticipantMeeting`, without the attestation statement, the evidence or the status history (see [What a Participant sees of a shared meeting](user-based-access-control.md#what-a-participant-sees-of-a-shared-meeting)) |
 | Read the deployment's mode, rule and **Allow a different choice per meeting** (`getMeetingConsentDefaults`) | Any signed-in user (Cognito user pool); it returns those three values only |
 | Start consent (`startMeetingConsent`) | The owner, an Admin, or a backend role |
 | Record that the notice was posted (`recordMeetingConsentNotice`) | The owner, an Admin, or a backend role |
@@ -1276,6 +2027,9 @@ result is seen on the next read of the record.
 | Attest (`attestMeetingConsent`) | The meeting's owner, or a backend role relaying the owner's attestation and naming them |
 | Add evidence (`addMeetingConsentEvidence`) | A backend role |
 | Check evidence with the vision model (`verifyMeetingConsentEvidence`) | The owner, an Admin, or a backend role. Where evidence screenshots are not kept, the check is what deletes the image |
+| Your own consents given in advance (`listMyAdvanceConsents`, `withdrawAdvanceConsent`) | Every signed-in role (Admin, User, Participant), each for the consents kept under the address the user pool holds for them only |
+| A meeting's consent page (`getAdvanceConsentInvitation`) and giving consent (`giveAdvanceConsent`) | Every signed-in role, for a meeting whose participant list has the caller's address. Anyone else is told only that they are not on the list |
+| Ask to be added (`askToBeAddedToMeeting`) | Every signed-in role, for a meeting whose list does not have the caller's address. It is shown in LMA to the people who see the meeting's participant list |
 
 The WebSocket transcriber's task role is one of LMA's backend roles. It is
 granted the six consent mutations it calls (`startMeetingConsent`,
@@ -1314,7 +2068,10 @@ fragment ConsentRecord on MeetingConsent {
   Mode Rule Status CaptureAllowed NoticeText NoticePostedAt
   Notices { Channel Text PostedAt PostedBy }
   Participants ParticipantsSeen
-  Events { EventId ParticipantName Decision Source Text OccurredAt RecordedAt RecordedBy }
+  Events {
+    EventId ParticipantName Decision Source Text OccurredAt RecordedAt RecordedBy
+    SpeakerLink { Basis SegmentId Channel Speaker LinkedAt LinkedBy }
+  }
   Attestation { AttestedBy Method Statement AttestedAt RecordedBy }
   Evidence {
     EvidenceId Kind S3Key CapturedAt AddedAt Note SignedUrl ImageDeletedAt
@@ -1334,7 +2091,7 @@ query {
     CaptureAllowed
     Consent { ...ConsentRecord }
     Settings {
-      Mode Rule NotifyNoticeText OptInNoticeText ConsentPhrases ObjectionPhrases
+      Mode Rule NotifyNoticeText OptInNoticeText VideoNoticeText ConsentPhrases ObjectionPhrases
       AllowPerMeetingOverride KeepEvidenceScreenshots VerifierModelId
     }
   }
@@ -1413,7 +2170,12 @@ Arguments that are checked:
   changed and the change is added to the status history; the participants
   listed and when consent was first started are kept.
 - Every other mutation is refused until consent has been started.
-- A backend role's reply names its `Source`, `chat` or `voice`. An attestation
+- A backend role's reply names its `Source`, `chat` or `voice`. A backend
+  role's reply said aloud may name the transcript line it was read from
+  (`SpeakerLink: { SegmentId, Channel, Speaker }`); it is stored only as
+  [Which speaker gave a reply](#which-speaker-gave-a-reply) describes, and a
+  link that is not stored never stops the reply being recorded. A signed-in
+  user's link is ignored. An attestation
   a backend role relays is recorded as the meeting owner's; `AttestedBy`, when
   given, must name the owner.
 - Names are cut at 100 characters, reply and statement texts at 500, notices
@@ -1429,6 +2191,66 @@ The rules that decide the status and the gate are in one Python module,
 which the resolver uses and a Python capture client or script can import; it
 also holds the reply classifier described above.
 
+### The operations for consent given in advance
+
+```graphql
+# The caller's own consents; Email is the address they are kept under.
+query { listMyAdvanceConsents { Enabled MaxDays Email Consents {
+  ConsentId Scope CallId VirtualParticipantId MeetingName Organizer LabelKey LabelValue
+  GrantedAt ValidUntil WithdrawnAt WithdrawnReason NoticeText NoticeHash NoticeVersion
+  Source Email Status DeviceDetailsKept
+} } }
+
+# A meeting's consent page, with the text for the scope asked for. Someone not
+# on the list gets Listed: false and nothing about the meeting.
+query {
+  getAdvanceConsentInvitation(CallId: "<CallId>", Scope: "organizer",
+                              ValidUntil: "2027-06-30", LabelKey: "engagement") {
+    Listed Requested Enabled Email ListedName MeetingName Organizer Labels { Key Value }
+    Scope ValidUntil LabelKey LabelValue NoticeText NoticeHash MaxDays
+    ActiveConsents { ConsentId Scope }
+  }
+}
+
+# The same choice, with the NoticeHash the query returned for it.
+mutation {
+  giveAdvanceConsent(input: { CallId: "<CallId>", Scope: "organizer",
+    ValidUntil: "2027-06-30", LabelKey: "engagement", NoticeHash: "<NoticeHash>" }) {
+    ConsentId Status ValidUntil
+  }
+}
+
+# A standing consent with no meeting named: "deployment", or "organizer" with
+# the organizer's address (and optionally LabelKey and LabelValue).
+query {
+  getAdvanceConsentInvitation(Scope: "deployment", ValidUntil: "2027-03-31") {
+    Scope ValidUntil NoticeText NoticeHash MaxDays ActiveConsents { ConsentId Scope }
+  }
+}
+mutation {
+  giveAdvanceConsent(input: { Scope: "organizer", Organizer: "owner@example.com",
+    LabelKey: "engagement", LabelValue: "acme", ValidUntil: "2027-03-31",
+    NoticeHash: "<NoticeHash>" }) { ConsentId Status Organizer }
+}
+
+mutation { withdrawAdvanceConsent(input: { ConsentId: "<ConsentId>" }) { ConsentId Status WithdrawnAt } }
+
+mutation { askToBeAddedToMeeting(input: { CallId: "<CallId>", Name: "Bo Chen" }) { Requested Listed } }
+```
+
+A meeting is named with exactly one of `CallId` and `VirtualParticipantId`.
+With a meeting named, `Scope` is `meeting` (the default) or `organizer`, and
+`LabelKey` must be one of the meeting's labels. With none, `Scope` is
+`organizer` (with `Organizer`, an email address, and optionally both
+`LabelKey` and `LabelValue`) or `deployment`, and the answer has `Listed:
+false` and nothing about any meeting. `ValidUntil`, written `YYYY-MM-DD`, is
+required for `organizer` and `deployment`, and may be at most the deployment's
+longest period ahead. A
+`giveAdvanceConsent` whose `NoticeHash` is not the hash of the text the server
+would store is refused, and nothing is stored. Withdrawing a consent that is not
+the caller's is refused as one that does not exist. A person may have at most
+100 consents in force at once.
+
 ## Limitations
 
 - **Display names are not verified identities.** Replies are matched to
@@ -1436,6 +2258,10 @@ also holds the reply classifier described above.
   themselves, two people can show the same name, and a guest's name is whatever
   they typed. A reply is recorded under the name its sender showed when it was
   sent, and two participants showing one name are counted as one.
+- **Most replies name no transcript speaker.** Only a reply said aloud while
+  the meeting is transcribed is linked to the speaker who said it; a chat reply
+  and every reply in a meeting whose consent is awaited are not. See
+  [Which speaker gave a reply](#which-speaker-gave-a-reply).
 - **Speech is read as words, and attributed by the speaker indicator.** A
   spoken reply is only as reliable as its transcript; a reply in a language the
   transcription is not set up for may not be read at all. It is recorded under
@@ -1448,7 +2274,7 @@ also holds the reply classifier described above.
 - **What LMA records is evidence, not a determination.** The record shows what
   was posted and what was replied, when; whether that amounts to consent where
   the meeting took place is for your organisation to decide.
-- **A streamed meeting's consent is the user's word.** Stream Audio and the
+- **A streamed meeting's consent is the user's word.** Stream Audio/Video and the
   Desktop Capture App cannot see the participants or the meeting chat, so an
   opt-in meeting from either is granted on the LMA user's attestation alone. An evidence screenshot is the
   only part of the record that shows what the participants saw or replied.
@@ -1458,6 +2284,14 @@ also holds the reply classifier described above.
   and who sent a chat message or is speaking come from the meeting page, and not every
   platform shows all three; see
   [What each platform supports](#what-each-platform-supports).
+- **An attendee is matched to a consent given in advance by display name.**
+  See [In the meeting](#in-the-meeting) for how the notice, the evidence and
+  an objection cover it.
+- **A consent given in advance is as good as the participant list and the
+  sign-in.** Anyone who can sign in to LMA with an address on a meeting's list
+  can consent for it: the list is what the meeting's owner or a calendar
+  invite gave, and the check is of the address the account holds, not of
+  who is at the keyboard.
 - **The record is meeting data.** It is kept and deleted with the meeting, and
   anyone the meeting is shared with can read it, including participants' names
   and replies.
@@ -1467,9 +2301,9 @@ also holds the reply classifier described above.
 - [Configuration Guide](configuration-guide.md) — the Meeting Consent section,
   and the [configuration presets](configuration-guide.md#configuration-presets)
   that set it
-- [Transcript Deletion After the Summary](transcript-deletion.md)
+- [Transcript and Recording Deletion After the Summary](transcript-deletion.md)
 - [Privacy and Data Handling Controls](privacy-and-data-handling.md) — the
   consent options together with retention and deletion
 - [Virtual Participant](virtual-participant.md)
-- [Stream Audio](stream-audio.md)
+- [Stream Audio/Video](stream-audio.md)
 - [User-Based Access Control](user-based-access-control.md) — who can read a meeting

@@ -26,6 +26,8 @@ is the role's trust policy, and the pipeline is what exercises it.
 from __future__ import annotations
 
 import json
+import os
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -41,6 +43,8 @@ import failure_cause  # noqa: E402
 import junit_summary  # noqa: E402
 import live_meeting  # noqa: E402
 import resume_rollback  # noqa: E402
+import shard  # noqa: E402
+import upstream_note  # noqa: E402
 
 # No test in this module sends a request to AWS (scripts/testing/no_real_aws.py).
 # Only this module: the rest of integ-tests/ calls a deployed stack on purpose and
@@ -1131,6 +1135,81 @@ def test_the_voice_enrollment_test_is_marked_as_an_optional_feature() -> None:
     )
 
 
+class _FakeCfn:
+    """list_stack_resources + describe_stacks, for the voice-enrollment probe."""
+
+    def __init__(self, asr_outputs):
+        self._asr_outputs = asr_outputs
+
+    def get_paginator(self, _name):
+        resources = [
+            {
+                "ResourceType": "AWS::CloudFormation::Stack",
+                "LogicalResourceId": "AISTACK",
+                "PhysicalResourceId": "arn:aws:cloudformation:us-east-1:123456789012:stack/ai/1",
+            }
+        ]
+        if self._asr_outputs is not None:
+            resources.append(
+                {
+                    "ResourceType": "AWS::CloudFormation::Stack",
+                    "LogicalResourceId": "ASRMICROVMSTACK",
+                    "PhysicalResourceId": "arn:aws:cloudformation:us-east-1:123456789012:stack/asr/1",
+                }
+            )
+        paginator = mock.Mock()
+        paginator.paginate.return_value = [{"StackResourceSummaries": resources}]
+        return paginator
+
+    def describe_stacks(self, StackName):
+        assert "asr" in StackName
+        return {
+            "Stacks": [
+                {
+                    "Outputs": [
+                        {"OutputKey": key, "OutputValue": value}
+                        for key, value in self._asr_outputs.items()
+                    ]
+                }
+            ]
+        }
+
+
+@pytest.mark.parametrize(
+    ("asr_outputs", "expected"),
+    [
+        (
+            {
+                "AsrModelBundleId": "parakeet-tdt-v3-live-nemotron35-sortformer",
+                "AsrSpeakerModelId": "none",
+            },
+            "the active bundle parakeet-tdt-v3-live-nemotron35-sortformer has none",
+        ),
+        (None, "ASR MicroVM engine"),
+        (
+            {"AsrModelBundleId": "parakeet-tdt-v3-titanet-small", "AsrSpeakerModelId": "titanet-small"},
+            None,
+        ),
+    ],
+)
+def test_the_voice_enrollment_probe_detects_a_stack_that_cannot_enroll(
+    monkeypatch: pytest.MonkeyPatch, asr_outputs, expected
+) -> None:
+    """Skipped with the real reason, not failed with advice to set EnableMicrovmAsr."""
+    import voice_enrollment_probe
+
+    monkeypatch.setattr(
+        voice_enrollment_probe.boto3, "client", lambda *_a, **_k: _FakeCfn(asr_outputs)
+    )
+    reason = voice_enrollment_probe.enrollment_unavailable_reason("lma-test", "us-east-1")
+    if expected is None:
+        assert reason is None
+    else:
+        assert expected in reason
+        if asr_outputs is not None:
+            assert "EnableMicrovmAsr" not in reason
+
+
 def test_the_google_meet_test_is_marked_as_an_external_meeting() -> None:
     """It needs LMA_TEST_MEET_URL, and Google Meet may turn its guest away.
 
@@ -1338,6 +1417,108 @@ def test_the_desktop_video_tests_are_opt_in_optional_features() -> None:
     assert "skipif" in names, names
 
 
+def test_the_browser_video_tests_are_opt_in_optional_features() -> None:
+    """They need LMA_TEST_BROWSER_VIDEO=1, and change two deployment-wide settings while they run."""
+    import test_browser_video
+
+    names = [m.name for m in test_browser_video.pytestmark]
+    assert "optional_feature" in names, names
+    assert "skipif" in names, names
+
+
+def test_the_stream_page_video_tests_are_opt_in_optional_features() -> None:
+    """They need LMA_TEST_STREAM_PAGE_VIDEO=1, Chromium and a display."""
+    import test_stream_page_video
+
+    names = [m.name for m in test_stream_page_video.pytestmark]
+    assert "optional_feature" in names, names
+    assert "skipif" in names, names
+
+
+def test_the_stream_page_audio_tests_are_opt_in_optional_features() -> None:
+    """They need LMA_TEST_STREAM_PAGE_AUDIO=1, Chromium and a display, and change two settings for the run."""
+    import test_stream_page_audio
+
+    names = [m.name for m in test_stream_page_audio.pytestmark]
+    assert "optional_feature" in names, names
+    assert "skipif" in names, names
+
+
+def test_the_stream_page_audio_tab_is_the_one_the_share_picks() -> None:
+    """The picker flag picks a tab by title, so the stand-in tab has to carry it."""
+    from stream_page_probe import MEETING_TAB_TITLE, meeting_tab_html
+
+    html = meeting_tab_html("remote.wav")
+    assert f"<title>{MEETING_TAB_TITLE}</title>" in html
+    assert 'src="remote.wav"' in html and "autoplay" in html and "loop" in html
+
+
+def test_the_stream_page_audio_probe_reads_the_frames_the_page_sent() -> None:
+    from stream_page_probe import AudioPageRun, _read_sent_frames
+
+    run = AudioPageRun()
+    _read_sent_frames(run, [
+        '{"callEvent": "CONSENT_SETTINGS"}',
+        '{"callEvent": "START", "callId": "Weekly - 1", "clientType": "STREAM_AUDIO"}',
+        b"\x00\x01", b"\x02\x03", "not json",
+    ])
+    assert run.start_frame["callId"] == "Weekly - 1"
+    assert run.audio_frames == 2
+    assert run.start_video_sent is False
+    _read_sent_frames(run, ['{"callEvent": "START_VIDEO", "callId": "Weekly - 1"}'])
+    assert run.start_video_sent is True
+
+
+def test_the_stream_page_probe_finds_the_meeting_in_the_page_link() -> None:
+    from stream_page_probe import _call_id_from
+
+    assert _call_id_from("#/calls/Weekly%20sync%20-%202026-11-24") == "Weekly sync - 2026-11-24"
+    assert _call_id_from("") is None
+
+
+def test_the_browser_video_probe_expects_a_key_frame_for_each_slide_it_showed() -> None:
+    """A slide counts once its first two seconds of video went out, placed after the session's offset."""
+    from browser_video_probe import Leg, expected_timestamps
+    from desktop_video_probe import LEAD_SECONDS, Media
+
+    media = Media(Path("."), (), [8, 8, 8], [0.0, 8.0, 16.0], b"", Path("x.mp4"))
+    leg = Leg(call_id="c", client_type="STREAM_AUDIO", fragments_sent=5)
+    # Ten seconds sent: the first two slides were shown, the third was not.
+    assert expected_timestamps(media, leg) == [LEAD_SECONDS, LEAD_SECONDS + 8.0]
+    assert expected_timestamps(media, leg, 100.0) == [100.0 + LEAD_SECONDS, 108.0 + LEAD_SECONDS]
+
+
+def test_the_browser_extension_probe_records_the_meeting_at_the_start_frame() -> None:
+    """The id is kept from the first START frame, so a later failure can still clean up."""
+    import browser_extension_probe as probe
+
+    result = probe.Result()
+    probe.record_start(result, bytes([0, 1]))
+    probe.record_start(result, "not json")
+    probe.record_start(result, json.dumps({"callEvent": "SPEAKER_CHANGE", "callId": "x"}))
+    assert result.call_id == ""
+    probe.record_start(result, json.dumps({"callEvent": "START", "callId": "m-1"}))
+    probe.record_start(result, json.dumps({"callEvent": "START", "callId": "m-2"}))
+    assert result.call_id == "m-1"
+    assert result.start_frame["callId"] == "m-1"
+    # A START without an id leaves nothing to clean up, not a meeting named "None".
+    nameless = probe.Result()
+    probe.record_start(nameless, json.dumps({"callEvent": "START", "callId": None}))
+    assert nameless.call_id == ""
+
+
+def test_the_browser_extension_probe_reports_a_failed_user_teardown() -> None:
+    import browser_extension_probe as probe
+
+    stack = probe.Stack(name="s", region="us-east-1", outputs={}, table="t")
+    failed = mock.Mock(returncode=1, stderr="user not found", stdout="")
+    with mock.patch.object(probe.subprocess, "run", return_value=failed):
+        with pytest.raises(RuntimeError, match="exited 1: user not found"):
+            probe.delete_test_user(stack, "t@example.com")
+    with mock.patch.object(probe.subprocess, "run", return_value=mock.Mock(returncode=0)):
+        probe.delete_test_user(stack, "t@example.com")
+
+
 def test_every_marker_used_in_the_suite_is_registered() -> None:
     """An unregistered marker is silently ignored, so the exemption would lapse."""
     registered = (Path(__file__).resolve().parent / "pytest.ini").read_text()
@@ -1358,11 +1539,133 @@ def test_the_meeting_consent_tests_are_opt_in_optional_features() -> None:
     assert "skipif" in names, names
 
 
+def test_the_guidance_checks_tests_are_opt_in_optional_features() -> None:
+    """They need LMA_TEST_GUIDANCE_CHECKS=1, and change a deployment-wide setting."""
+    import test_guidance_checks
+
+    names = [m.name for m in test_guidance_checks.pytestmark]
+    assert "optional_feature" in names, names
+    assert "skipif" in names, names
+
+
 def test_the_transcript_deletion_tests_are_opt_in_optional_features() -> None:
     """They need LMA_TEST_TRANSCRIPT_DELETION=1, and change a deployment-wide setting."""
     import test_transcript_deletion
 
     names = [m.name for m in test_transcript_deletion.pytestmark]
+    assert "optional_feature" in names, names
+    assert "skipif" in names, names
+
+
+def test_the_recording_deletion_tests_are_opt_in_optional_features() -> None:
+    """They need LMA_TEST_RECORDING_DELETION=1, and change a deployment-wide setting."""
+    import test_recording_deletion
+
+    names = [m.name for m in test_recording_deletion.pytestmark]
+    assert "optional_feature" in names, names
+    assert "skipif" in names, names
+
+
+def test_the_assistant_profile_tests_are_opt_in_optional_features() -> None:
+    """They need LMA_TEST_ASSISTANT_PROFILE=1, and change a deployment-wide setting."""
+    import test_assistant_profile
+
+    names = [m.name for m in test_assistant_profile.pytestmark]
+    assert "optional_feature" in names, names
+    assert "skipif" in names, names
+
+
+def test_the_assistant_skills_tests_are_opt_in_optional_features() -> None:
+    """They need LMA_TEST_ASSISTANT_SKILLS=1, change a deployment-wide setting and write a skill."""
+    import test_assistant_skills
+
+    names = [m.name for m in test_assistant_skills.pytestmark]
+    assert "optional_feature" in names, names
+    assert "skipif" in names, names
+
+
+def test_the_skills_log_line_reader_reads_the_assistants_line() -> None:
+    """The line strands_meeting_assist_function logs for each request offered skills."""
+    import assistant_profile_probe
+
+    match = assistant_profile_probe.SKILLS_LINE.search(
+        "Skills: offered=launch-review, notes not offered=integ-tests-zephyr-checklist"
+    )
+    assert match["offered"] == "launch-review, notes"
+    assert match["not_offered"] == "integ-tests-zephyr-checklist"
+    assert assistant_profile_probe.OFFERED_LINE.search("MCP servers: offered=a not offered=none")
+
+
+def test_the_meeting_export_test_runs_by_default() -> None:
+    """It writes and cleans up meetings of its own, so it needs no opt-in variable."""
+    import test_meeting_export
+
+    assert not getattr(test_meeting_export, "pytestmark", None)
+    assert test_meeting_export.SUMMARY_TIMEOUT_S >= 10 * 60
+
+
+def test_the_large_meeting_export_case_is_opt_in() -> None:
+    """The case that writes more than 6 MB of transcript needs LMA_TEST_LARGE_EXPORT=1."""
+    import test_meeting_export
+
+    case = test_meeting_export.test_a_large_export_is_answered_with_a_link_for_ten_minutes
+    (mark,) = [m for m in case.pytestmark if m.name == "skipif"]
+    assert mark.args == (os.environ.get("LMA_TEST_LARGE_EXPORT") != "1",)
+    assert "LMA_TEST_LARGE_EXPORT=1" in mark.kwargs["reason"]
+
+
+def _job_lines(name: str) -> list[str]:
+    """One job of .gitlab-ci.yml as lines, with comment lines removed.
+
+    The job runs to the next top-level key, whichever job that is. Comments are
+    dropped so a comment naming a variable cannot stand in for the variable.
+    """
+    config = (Path(__file__).resolve().parents[1] / ".gitlab-ci.yml").read_text()
+    lines = config.split(f"\n{name}:\n", 1)[1].splitlines()
+    job = []
+    for line in lines:
+        if re.match(r"^[^\s#].*:", line):
+            break
+        job.append(line)
+    assert job, f"could not locate the {name} job"
+    return [line for line in job if not line.lstrip().startswith("#")]
+
+
+def test_the_scheduled_run_includes_the_large_meeting_export_case() -> None:
+    """The nightly tests job opts in, so the >6 MB export runs every night.
+
+    The case has no exempting marker, so under `--no-skips` its skip would fail
+    the night rather than pass it; opting in here is what keeps it in the run.
+    """
+    lines = [line.strip() for line in _job_lines("nightly_integ_tests")]
+    assert 'LMA_TEST_LARGE_EXPORT: "1"' in lines
+    assert any("make integ-tests-nightly" in line for line in lines)
+
+
+def test_only_the_scheduled_tests_job_opts_in_to_the_large_export_case() -> None:
+    """Other jobs, including the merge-request checks, leave it to the nightly."""
+    config = (Path(__file__).resolve().parents[1] / ".gitlab-ci.yml").read_text()
+    code = [line for line in config.splitlines() if not line.lstrip().startswith("#")]
+    assert sum("LMA_TEST_LARGE_EXPORT" in line for line in code) == 1
+    workflows = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+    for workflow in workflows.glob("*.yml"):
+        assert "LMA_TEST_LARGE_EXPORT" not in workflow.read_text(), workflow.name
+
+
+def test_the_meeting_archive_test_is_an_opt_in_optional_feature() -> None:
+    """It needs LMA_TEST_MEETING_ARCHIVE=1, and writes a synthetic meeting of its own."""
+    import test_meeting_archive
+
+    names = [m.name for m in test_meeting_archive.pytestmark]
+    assert "optional_feature" in names, names
+    assert "skipif" in names, names
+
+
+def test_the_meeting_pack_test_is_an_opt_in_optional_feature() -> None:
+    """It needs LMA_TEST_MEETING_PACK=1, a browser and the test user, and writes a meeting of its own."""
+    import test_meeting_pack
+
+    names = [m.name for m in test_meeting_pack.pytestmark]
     assert "optional_feature" in names, names
     assert "skipif" in names, names
 
@@ -1442,6 +1745,24 @@ def test_consent_override_puts_back_the_saved_section() -> None:
     assert store.body == {"meeting_consent": saved}
 
 
+def test_a_second_override_saved_on_the_first_ones_profile_puts_back_its_own_section() -> None:
+    """test_stream_page_audio.py changes Recording and Meeting Consent in one run."""
+    import meeting_consent_probe
+
+    store = _FakeConfigurationStore({"recording": {"recordAudio": False}})
+    recording = meeting_consent_probe.ConsentSettingsOverride(store=store, section="recording")
+    consent = meeting_consent_probe.ConsentSettingsOverride(store=store, section="meeting_consent")
+    recording.save()
+    consent.save_on(recording.profile)
+    assert consent.profile == recording.profile and consent.had_section is False
+    recording.apply(recordAudio=True)
+    consent.apply(mode="notify")
+    assert store.body == {"recording": {"recordAudio": True}, "meeting_consent": {"mode": "notify"}}
+    consent.restore()
+    recording.restore()
+    assert store.body == {"recording": {"recordAudio": False}}
+
+
 def test_an_override_of_another_section_changes_only_that_section() -> None:
     """test_transcript_deletion.py overrides Retention with the same class."""
     import meeting_consent_probe
@@ -1501,8 +1822,8 @@ def test_an_override_on_a_deployment_running_on_its_default_uses_a_temporary_pro
     )
     calls: list = []
     store.create_profile = lambda name, **_: calls.append(("create", name)) or created.add(name)
-    store.activate_profile = lambda name: calls.append(("activate", name)) or setattr(store, "active", name)
-    store.delete_profile = lambda name: calls.append(("delete", name))
+    store.activate_profile = lambda name, updated_by: calls.append(("activate", name)) or setattr(store, "active", name)
+    store.delete_profile = lambda name, updated_by: calls.append(("delete", name))
     override = _override(store)
     override.save()
     assert calls == [("create", "integ-tests"), ("activate", "integ-tests")]
@@ -1534,11 +1855,11 @@ def _profiles_store(active: str, profiles: dict) -> tuple:
         calls.append(("create", name))
         stored[name] = {"ProfileOrigin": f"copied-from-{copy_from or 'default'}"}
 
-    def activate_profile(name):
+    def activate_profile(name, updated_by):
         calls.append(("activate", name))
         store.active = name
 
-    def delete_profile(name):
+    def delete_profile(name, updated_by):
         calls.append(("delete", name))
         stored.pop(name, None)
 
@@ -1591,3 +1912,791 @@ def test_an_operators_custom_profile_is_edited_in_place_not_replaced() -> None:
     override.save()
     assert calls == []
     assert override.profile == "custom"
+
+
+def test_the_stream_page_probe_opens_the_route_the_web_ui_serves_the_page_on() -> None:
+    """An unknown route shows the meetings list, so the probe would wait for a toggle that never appears."""
+    import stream_page_probe  # imports playwright only when a run starts
+
+    constants = (
+        Path(__file__).resolve().parents[1] / "lma-ai-stack" / "source" / "ui" / "src" / "routes" / "constants.js"
+    ).read_text(encoding="utf-8")
+    match = re.search(r"export const STREAM_AUDIO_PATH = '([^']+)';", constants)
+    assert match, "STREAM_AUDIO_PATH is not defined in the UI's routes/constants.js"
+    assert stream_page_probe.STREAM_PAGE_PATH == match.group(1)
+
+
+def _key_frame_default(name: str) -> int:
+    source = (
+        Path(__file__).resolve().parents[1]
+        / "lma-websocket-transcriber-stack" / "source" / "app" / "src" / "videokeyframes.ts"
+    ).read_text(encoding="utf-8")
+    match = re.search(rf"numberEnv\('{name}', ([0-9_]+)\)", source)
+    assert match, f"{name} has no default in videokeyframes.ts"
+    return int(match.group(1).replace("_", ""))
+
+
+#: The longest gap between the key frames a streaming client's encoder emits,
+#: each of which the transcriber samples (videokeyframes.ts). Set by the
+#: clients, not the transcriber; the Stream page asks for one every 1.8 s.
+KEY_FRAME_SAMPLE_MS = 2000
+
+
+def test_the_stream_page_slides_change_too_rarely_to_make_the_screen_busy() -> None:
+    """Slides that change sooner than KEYFRAME_BUSY_GAP_MS make the screen busy, and a busy slide is not reliably kept.
+
+    The detector sees a slide change only at the next key frame sample, two
+    seconds apart, so two detected changes can be up to one sample interval
+    closer together than SLIDE_SECONDS: a slide has to outlast the busy gap by
+    that interval as well.
+    """
+    import stream_page_probe  # imports playwright only when a run starts
+
+    busy_gap = _key_frame_default("KEYFRAME_BUSY_GAP_MS")
+    assert stream_page_probe.SLIDE_SECONDS * 1000 >= busy_gap + KEY_FRAME_SAMPLE_MS
+
+
+def test_every_two_stream_page_slides_differ_by_more_than_the_detectors_pixel_delta() -> None:
+    """Two slides whose grey levels are within the delta look like one slide to the detector."""
+    import stream_page_probe  # imports playwright only when a run starts
+
+    def grey(colour: str) -> float:  # the luma ffmpeg's format=gray keeps (BT.601)
+        r, g, b = (int(colour[i:i + 2], 16) for i in (1, 3, 5))
+        return 0.299 * r + 0.587 * g + 0.114 * b
+
+    delta = _key_frame_default("KEYFRAME_PIXEL_DELTA")
+    greys = [grey(c) for c in stream_page_probe.SLIDE_COLOURS]
+    closest = min(abs(a - b) for i, a in enumerate(greys) for b in greys[i + 1:])
+    # Three times the delta, for the encoder's and the scaler's rounding.
+    assert closest > 3 * delta, greys
+
+
+# ── the role access probe (test_role_access.py) ───────────────────────────────
+
+
+def _role_probe():
+    pytest.importorskip("graphql")
+    import role_access_probe  # pylint: disable=import-outside-toplevel
+
+    return role_access_probe
+
+
+def test_the_role_probe_builds_a_valid_call_for_every_query_and_mutation() -> None:
+    """A schema change the builder cannot follow fails here, not on a deployed stack."""
+    from graphql import parse, validate  # pylint: disable=import-outside-toplevel
+
+    role_probe = _role_probe()
+    schema = role_probe.load_schema()
+    operations = [
+        op for op in role_probe.matrix_roles(role_probe.load_matrix()) if not op.startswith("Subscription.")
+    ]
+    assert len(operations) > 100
+    invalid = {}
+    for operation in operations:
+        document, variables = role_probe.build_operation(schema, operation)
+        errors = validate(schema, parse(document))
+        if errors:
+            invalid[operation] = [str(error) for error in errors]
+        type_name, field_name = operation.split(".")
+        required = [
+            name for name, arg in schema.get_type(type_name).fields[field_name].args.items()
+            if str(arg.type).endswith("!")
+        ]
+        assert sorted(variables) == sorted(required), operation
+    assert not invalid, invalid
+
+
+def test_the_role_probe_calls_every_operation_as_every_role_that_is_refused_it() -> None:
+    role_probe = _role_probe()
+    matrix = role_probe.load_matrix()
+    calls = role_probe.plan_calls(matrix, role_probe.load_schema()).calls
+    refused = {(op, role) for op, role, expect_refused in calls if expect_refused}
+    for operation, admitted in role_probe.matrix_roles(matrix).items():
+        if operation.startswith("Subscription."):
+            continue
+        for role in matrix["roles"]:
+            assert ((operation, role) in refused) == (role not in admitted), (operation, role)
+    # Every Query and Mutation is refused to a Participant.
+    assert {op for op, role in refused if role == "Participant"} == {
+        op for op in role_probe.matrix_roles(matrix) if not op.startswith("Subscription.")
+    } - {op for op, roles in role_probe.matrix_roles(matrix).items() if "Participant" in roles}
+
+
+def test_the_role_probe_never_calls_a_mutation_as_a_role_it_admits() -> None:
+    role_probe = _role_probe()
+    calls = role_probe.plan_calls(role_probe.load_matrix(), role_probe.load_schema()).calls
+    assert not [c for c in calls if c[0].startswith("Mutation.") and not c[2]]
+
+
+def test_the_role_probe_recognises_only_the_field_refusal_as_a_refusal() -> None:
+    role_probe = _role_probe()
+    refusal = {
+        "data": {"getCall": None},
+        "errors": [{"errorType": "Unauthorized", "message": "Not Authorized to access getCall on type Query"}],
+    }
+    assert role_probe.refused_at_field(refusal, "Query.getCall")
+    assert not role_probe.refused_at_field(refusal, "Query.listUsers")
+    assert not role_probe.refused_at_field({"data": {"getCall": None}}, "Query.getCall")
+    assert not role_probe.refused_at_field(
+        {"errors": [{"errorType": "Lambda:Unhandled", "message": "Unauthorized: Only Admin users"}]},
+        "Mutation.createUser",
+    )
+    assert not role_probe.refused_at_field(None, "Query.getCall")
+
+
+def test_the_participant_page_probe_opens_the_route_the_web_ui_serves_shared_meetings_on() -> None:
+    import participant_page_probe  # imports playwright only when a run starts
+
+    constants = (
+        Path(__file__).resolve().parents[1] / "lma-ai-stack" / "source" / "ui" / "src" / "routes" / "constants.js"
+    ).read_text(encoding="utf-8")
+    match = re.search(r"export const SHARED_MEETINGS_PATH = '([^']+)';", constants)
+    assert match, "SHARED_MEETINGS_PATH is not defined in the UI's routes/constants.js"
+    assert participant_page_probe.SHARED_MEETINGS_PATH == match.group(1)
+    assert (
+        participant_page_probe.shared_meeting_url("https://d.example/", "Weekly sync+1")
+        == "https://d.example/#/shared-meetings/Weekly%20sync%2B1"
+    )
+
+
+def test_the_participant_page_probe_names_each_graphql_operation_the_page_sent() -> None:
+    from participant_page_probe import operation_name
+
+    def body(query: str) -> str:
+        return json.dumps({"query": query, "variables": {}})
+
+    assert (
+        operation_name(body("query GetParticipantMeeting($CallId: ID!) {\n getParticipantMeeting(CallId: $CallId) { CallId } }"))
+        == "getParticipantMeeting"
+    )
+    assert (
+        operation_name(body("mutation SendChatMessage($input: SendChatMessageInput!) { sendChatMessage(input: $input) { MessageId } }"))
+        == "sendChatMessage"
+    )
+    assert (
+        operation_name(body("query Q($d: ID!) { default: getChatButtonConfig(ChatButtonConfigId: $d) { ChatButtonConfigId } }"))
+        == "getChatButtonConfig"
+    )
+    assert operation_name(body("\n  query ListInstalledMCPServers {\n    listInstalledMCPServers { ServerId }\n  }")) == "listInstalledMCPServers"
+    assert operation_name("not json") is None
+    assert operation_name(None) is None
+
+
+# ── deleting the meetings a run made (meeting_cleanup) ──────────────────────
+
+
+class _FakeTable:
+    """The meetings table and its list index, in DynamoDB's JSON, for meeting_cleanup."""
+
+    def __init__(self, items=()):
+        self.items = {(i["PK"]["S"], i["SK"]["S"]): i for i in items}
+        self.deleted: list[tuple[str, str]] = []
+        # Rows the index still lists after the table dropped them (it lags the table).
+        self.index_lag: list[dict] = []
+
+    def add(self, *items: dict) -> None:
+        self.items.update({(i["PK"]["S"], i["SK"]["S"]): i for i in items})
+
+    def get_item(self, TableName, Key, ConsistentRead=False):  # noqa: N803 - boto3's names
+        item = self.items.get((Key["PK"]["S"], Key["SK"]["S"]))
+        return {"Item": item} if item else {}
+
+    def delete_item(self, TableName, Key):  # noqa: N803
+        self.deleted.append((Key["PK"]["S"], Key["SK"]["S"]))
+        self.items.pop((Key["PK"]["S"], Key["SK"]["S"]), None)
+
+    def query(self, **kwargs):
+        values = kwargs["ExpressionAttributeValues"]
+        if kwargs.get("IndexName"):
+            rows = [i for i in self.items.values() if i.get("ItemType", {}).get("S") == values[":type"]["S"]]
+            rows += self.index_lag
+            if ":sk" in values:
+                rows = [i for i in rows if i["SK"]["S"] == values[":sk"]["S"]]
+        else:
+            rows = [i for i in self.items.values() if i["PK"]["S"] == values[":pk"]["S"]]
+        return {"Items": [dict(r) for r in rows]}
+
+
+class _FakeLambda:
+    """The meeting controls function's deleteMeetings, as far as the table goes."""
+
+    DELETED = "Meetings deleted successfully"
+
+    def __init__(self, table: _FakeTable):
+        self.table = table
+        self.result = self.DELETED
+        self.events: list[dict] = []
+
+    def invoke(self, FunctionName, InvocationType, Payload):  # noqa: N803
+        import io  # pylint: disable=import-outside-toplevel
+
+        event = json.loads(Payload)
+        self.events.append(event)
+        if self.result == self.DELETED:
+            for call in event["arguments"]["input"]["Calls"]:
+                cid = call["CallId"]
+                for key in list(self.table.items):
+                    if key[0] in (f"c#{cid}", f"trs#{cid}") or key == (call["ListPK"], call["ListSK"]):
+                        self.table.items.pop(key)
+        return {"Payload": io.BytesIO(json.dumps({"Result": self.result}).encode())}
+
+
+def _meeting_items(call_id: str, created_at: str, owner: str = "owner@example.com") -> list[dict]:
+    """A meeting's record, its list row and a transcript item, as createCall and the processor write them."""
+    import meeting_cleanup  # pylint: disable=import-outside-toplevel
+
+    record = {
+        "PK": {"S": f"c#{call_id}"},
+        "SK": {"S": f"c#{call_id}"},
+        "CreatedAt": {"S": created_at},
+        "Owner": {"S": owner},
+    }
+    listed = {**meeting_cleanup.list_row_key(call_id, created_at), "CallId": {"S": call_id}, "ItemType": {"S": "call"}}
+    return [record, listed, {"PK": {"S": f"trs#{call_id}"}, "SK": {"S": "s#1"}}]
+
+
+def _own_run_state(monkeypatch, meeting_cleanup) -> None:
+    """Fresh tracking state for one test, the session's own put back afterwards.
+
+    These tests share a session with the live suites in a full run, whose
+    tracked CallIds and failures the end-of-run check still has to see.
+    """
+    monkeypatch.setattr(meeting_cleanup, "_TRACKED", set())
+    monkeypatch.setattr(meeting_cleanup, "_FAILURES", [])
+    monkeypatch.setattr(meeting_cleanup, "_TARGETS", {})
+
+
+@pytest.fixture
+def cleanup_target(monkeypatch):
+    """meeting_cleanup with its stack lookup replaced by fakes, and a run state of its own."""
+    import meeting_cleanup  # pylint: disable=import-outside-toplevel
+
+    _own_run_state(monkeypatch, meeting_cleanup)
+    table = _FakeTable()
+    lam = _FakeLambda(table)
+    target = meeting_cleanup.Target("stack", "table", "stack-MeetingControlsLambda", table, lam)
+    monkeypatch.setattr(meeting_cleanup, "target", lambda *args, **kwargs: target)
+    return meeting_cleanup, table, lam
+
+
+def test_the_plumbing_tests_leave_the_sessions_tracked_meetings_in_place(monkeypatch) -> None:
+    import meeting_cleanup  # pylint: disable=import-outside-toplevel
+
+    before = meeting_cleanup._TRACKED
+    with monkeypatch.context() as patch:
+        _own_run_state(patch, meeting_cleanup)
+        meeting_cleanup.track("made-in-a-plumbing-test")
+    assert meeting_cleanup._TRACKED is before
+    assert "made-in-a-plumbing-test" not in meeting_cleanup.tracked()
+
+
+def test_the_list_row_key_is_the_one_create_call_writes() -> None:
+    import meeting_cleanup  # pylint: disable=import-outside-toplevel
+
+    # Six shards a day: hour 13 is shard 03; the date and hour are read from the string.
+    assert meeting_cleanup.list_row_key("m 1", "2026-11-29T13:05:00.000Z") == {
+        "PK": {"S": "cls#2026-11-29#s#03"},
+        "SK": {"S": "ts#2026-11-29T13:05:00.000Z#id#m 1"},
+    }
+    assert meeting_cleanup.list_row_key("m", "2026-11-29T03:59:59+00:00")["PK"] == {"S": "cls#2026-11-29#s#00"}
+
+
+def test_a_stored_meeting_is_deleted_through_delete_meetings_with_its_list_row(cleanup_target) -> None:
+    meeting_cleanup, table, lam = cleanup_target
+    table.add(*_meeting_items("m1", "2026-11-29T13:05:00Z"))
+
+    assert meeting_cleanup.delete_meeting("stack", "m1") is True
+
+    [event] = lam.events
+    assert event["info"]["fieldName"] == "deleteMeetings"
+    assert event["identity"] == {"username": "owner@example.com", "groups": ["Admin"]}
+    assert event["arguments"]["input"]["Calls"] == [
+        {"CallId": "m1", "ListPK": "cls#2026-11-29#s#03", "ListSK": "ts#2026-11-29T13:05:00Z#id#m1"}
+    ]
+    assert table.items == {}
+    assert "m1" in meeting_cleanup.tracked()
+    assert meeting_cleanup.failures() == []
+
+
+def test_a_list_row_written_under_another_created_at_is_found_and_deleted(cleanup_target) -> None:
+    meeting_cleanup, table, lam = cleanup_target
+    record, _listed, segment = _meeting_items("m2", "2026-11-29T13:05:00Z")
+    # The list row a test wrote with a CreatedAt other than the record's.
+    other = {**meeting_cleanup.list_row_key("m2", "2026-11-29T01:00:00Z"), "CallId": {"S": "m2"}, "ItemType": {"S": "call"}}
+    table.add(record, other, segment)
+
+    assert meeting_cleanup.delete_meeting("stack", "m2") is True
+    assert lam.events[0]["arguments"]["input"]["Calls"][0]["ListPK"] == "cls#2026-11-29#s#00"
+    assert table.items == {}
+
+
+def test_what_is_left_of_a_meeting_without_its_record_is_deleted_by_key(cleanup_target) -> None:
+    meeting_cleanup, table, lam = cleanup_target
+    table.add(*_meeting_items("m3", "2026-11-29T13:05:00Z")[1:])  # the list row and a transcript item
+
+    assert meeting_cleanup.delete_meeting("stack", "m3", created_at="2026-11-29T13:05:00Z") is True
+    assert lam.events == []
+    assert table.items == {}
+
+
+def test_a_meeting_already_deleted_is_not_looked_for_across_the_whole_index(cleanup_target) -> None:
+    meeting_cleanup, table, lam = cleanup_target
+    scans = []
+    query = table.query
+
+    def counting_query(**kwargs):
+        if "IndexName" in kwargs and ":sk" not in kwargs["ExpressionAttributeValues"]:
+            scans.append(kwargs)
+        return query(**kwargs)
+
+    table.query = counting_query
+
+    assert meeting_cleanup.delete_meeting("stack", "gone", created_at="2026-11-29T13:05:00Z") is True
+    assert scans == []
+    assert lam.events == []
+
+
+def test_a_delete_the_function_refuses_is_recorded_rather_than_raised(cleanup_target) -> None:
+    meeting_cleanup, table, lam = cleanup_target
+    lam.result = "You don't have permission to share or delete one or more of the requested calls"
+    table.add(*_meeting_items("m4", "2026-11-29T13:05:00Z"))
+
+    assert meeting_cleanup.delete_meeting("stack", "m4") is False
+    assert len(meeting_cleanup.failures()) == 1
+    assert "m4" in meeting_cleanup.failures()[0]
+    with pytest.raises(meeting_cleanup.MeetingCleanupError):
+        meeting_cleanup.delete_meeting("stack", "m4", strict=True)
+
+
+def test_the_run_check_removes_and_reports_only_the_runs_own_orphaned_list_rows(cleanup_target) -> None:
+    meeting_cleanup, table, _lam = cleanup_target
+    ours = _meeting_items("ours", "2026-11-29T13:05:00Z")[1]
+    theirs = _meeting_items("theirs", "2026-11-29T13:06:00Z")[1]
+    kept = _meeting_items("kept", "2026-11-29T13:07:00Z")[:2]
+    table.add(ours, theirs, *kept)
+    # A row the table no longer holds, still listed by the index: not an orphan.
+    table.index_lag.append(_meeting_items("lagging", "2026-11-29T13:08:00Z")[1])
+    for call_id in ("ours", "kept", "lagging"):
+        meeting_cleanup.track(call_id)
+
+    problems = meeting_cleanup.check_run("stack")
+
+    assert len(problems) == 1
+    assert "of ours points at a meeting record that does not exist" in problems[0]
+    assert table.deleted == [(ours["PK"]["S"], ours["SK"]["S"])]
+    assert (theirs["PK"]["S"], theirs["SK"]["S"]) in table.items
+
+
+def test_the_run_check_reads_nothing_when_the_run_tracked_nothing(monkeypatch) -> None:
+    import meeting_cleanup  # pylint: disable=import-outside-toplevel
+
+    _own_run_state(monkeypatch, meeting_cleanup)
+
+    def no_stack(*args, **kwargs):
+        raise AssertionError("the check looked up the stack")
+
+    monkeypatch.setattr(meeting_cleanup, "target", no_stack)
+    assert meeting_cleanup.check_run("stack") == []
+
+
+# ── shards: the scheduled run splits the suite across jobs ───────────────────
+
+
+def test_every_file_is_placed_in_exactly_one_shard() -> None:
+    files = [f"test_{i:02d}.py" for i in range(40)]
+    weights = {f: float(i * 7 % 50) for i, f in enumerate(files)}
+    placed = shard.assign(files, 3, weights)
+    assert sorted(placed) == sorted(files)
+    assert set(placed.values()) == {1, 2, 3}
+
+
+def test_the_shard_assignment_does_not_depend_on_collection_order() -> None:
+    """Each shard job computes the assignment on its own, so all must agree."""
+    files = [f"test_{i:02d}.py" for i in range(25)]
+    weights = {f: float(i % 6) for i, f in enumerate(files)}
+    assert shard.assign(files, 2, weights) == shard.assign(list(reversed(files)), 2, weights)
+
+
+def test_shards_are_balanced_by_the_recorded_times() -> None:
+    weights = {"test_long.py": 900.0, "test_a.py": 300.0, "test_b.py": 300.0, "test_c.py": 300.0}
+    placed = shard.assign(sorted(weights), 2, weights)
+    assert placed["test_long.py"] != placed["test_a.py"]
+    assert placed["test_a.py"] == placed["test_b.py"] == placed["test_c.py"]
+
+
+def test_a_file_without_a_recorded_time_counts_as_the_median_file() -> None:
+    weights = {"test_a.py": 10.0, "test_b.py": 20.0, "test_c.py": 600.0}
+    placed = shard.assign([*weights, "test_new.py"], 2, weights)
+    # test_c alone on one shard; the new file (20 s) joins the light one.
+    assert placed["test_new.py"] == placed["test_a.py"] != placed["test_c.py"]
+
+
+@pytest.mark.parametrize("value", ["2", "0/2", "3/2", "1/0", "a/b"])
+def test_a_malformed_shard_value_is_rejected(value: str) -> None:
+    with pytest.raises(ValueError):
+        shard.parse_shard(value)
+
+
+def test_the_recorded_times_are_read_per_file_from_a_junit_report(tmp_path: Path) -> None:
+    report = tmp_path / "integ-tests-report-1.xml"
+    report.write_text(
+        '<testsuites><testsuite tests="3">'
+        '<testcase classname="test_a" name="test_one" time="2.5"/>'
+        '<testcase classname="test_a" name="test_two" time="1.5"/>'
+        '<testcase classname="test_b" name="test_three" time="9"/>'
+        "</testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    assert shard.weights_from_reports([report]) == {"test_a.py": 4.0, "test_b.py": 9.0}
+
+
+def test_the_committed_shard_weights_name_only_files_that_exist() -> None:
+    here = Path(__file__).resolve().parent
+    for name in shard.load_weights():
+        assert (here / name).is_file(), f"shard_weights.json names {name}, which does not exist"
+
+
+def test_the_shard_option_keeps_only_that_shards_files(tmp_path: Path) -> None:
+    """Through conftest's hook: the shards together run every test, once."""
+    import subprocess  # pylint: disable=import-outside-toplevel
+
+    here = Path(__file__).resolve().parent
+    (tmp_path / "conftest.py").write_text((here / "conftest.py").read_text(encoding="utf-8"))
+    for name in ("test_x", "test_y", "test_z"):
+        body = "def test_one():\n    pass\n\n\ndef test_two():\n    pass\n"
+        (tmp_path / f"{name}.py").write_text(body)
+    path = os.pathsep.join([str(here), os.environ.get("PYTHONPATH", "")])
+    env = {**os.environ, "PYTHONPATH": path}
+    ran: list[str] = []
+    for index in (1, 2):
+        result = subprocess.run(
+            [
+                sys.executable, "-m", "pytest", str(tmp_path), "--shard", f"{index}/2", "-v",
+                "-p", "no:cacheprovider", "--rootdir", str(tmp_path),
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+            cwd=tmp_path,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        ran += [line.split("::")[0] for line in result.stdout.splitlines() if " PASSED" in line]
+    assert sorted(ran) == sorted(["test_x.py", "test_y.py", "test_z.py"] * 2)
+
+
+def test_a_missing_shard_report_is_named_and_the_rest_are_counted(tmp_path: Path) -> None:
+    present = junit_summary.parse_report(_write(tmp_path, _PASSING_REPORT))
+    absent = junit_summary.parse_report(tmp_path / "integ-tests-report-2.xml")
+    merged = junit_summary.merge_reports([present, absent])
+    assert merged.problem is None
+    summary = junit_summary.build_summary(merged, stack="lma-integtest1", ok=False)
+    assert "3 passed, 0 failed" in summary
+    assert "integ-tests-report-2.xml" in summary
+
+
+def test_a_green_status_over_a_missing_shard_report_is_flagged(tmp_path: Path) -> None:
+    present = junit_summary.parse_report(_write(tmp_path, _PASSING_REPORT))
+    absent = junit_summary.parse_report(tmp_path / "integ-tests-report-2.xml")
+    merged = junit_summary.merge_reports([present, absent])
+    payload = junit_summary.build_payload(merged, status="success", job_url="", commit="abc")
+    assert payload["status"] != "✅ PASSED"
+
+
+def test_shard_reports_are_summed_into_one_run(tmp_path: Path, capsys) -> None:
+    one, two = tmp_path / "one", tmp_path / "two"
+    one.mkdir()
+    two.mkdir()
+    a = _write(one, _PASSING_REPORT)
+    b = _write(two, _FAILING_REPORT)
+    assert junit_summary.main(["--report", str(a), str(b), "--status", "failed"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert "5 passed, 2 failed" in payload["summary"]
+    assert "FAILED test_ws_stream_transcribes_to_meeting" in payload["summary"]
+
+
+def test_every_shard_is_named_by_the_report_job() -> None:
+    """parallel: on the shards, the shard count and the report lists must agree."""
+    tests = [line.strip() for line in _job_lines("nightly_integ_tests")]
+    (parallel,) = [line for line in tests if line.startswith("parallel:")]
+    shards = int(parallel.split(":", 1)[1])
+    report = [line.strip() for line in _job_lines("nightly_integ_report")]
+    assert f'NIGHTLY_TEST_SHARDS: "{shards}"' in report
+    expected = " ".join(f"integ-tests-report-{i}.xml" for i in range(1, shards + 1))
+    assert f"NIGHTLY_REPORTS: {expected}" in report
+    agents = " ".join(f"triage-report-{i}.txt" for i in range(1, shards + 1))
+    assert f"NIGHTLY_AGENT_REPORTS: {agents}" in report
+
+
+def test_only_the_report_job_posts_the_test_result() -> None:
+    tests = [line.strip() for line in _job_lines("nightly_integ_tests")]
+    assert "NIGHTLY_POST_WHEN: never" in tests
+    assert "allow_failure: true" in tests
+    report = [line.strip() for line in _job_lines("nightly_integ_report")]
+    assert "NIGHTLY_POST_WHEN: always" in report
+    assert "after_script: *nightly_slack_post" in report
+
+
+def _minutes(value: str) -> int:
+    match = re.fullmatch(r"(?:(\d+)h)?\s*(?:(\d+)m)?", value.strip())
+    assert match and any(match.groups()), value
+    return int(match.group(1) or 0) * 60 + int(match.group(2) or 0)
+
+
+@pytest.mark.parametrize(
+    "job", ["nightly_publish", "nightly_deploy", "nightly_integ_tests", "nightly_integ_report"]
+)
+def test_each_nightly_job_stops_its_script_before_its_timeout(job: str) -> None:
+    """A job killed at its timeout never runs its after_script, so it posts nothing."""
+    lines = [line.strip() for line in _job_lines(job)]
+    (timeout,) = [line.split(":", 1)[1] for line in lines if line.startswith("timeout:")]
+    (script,) = [
+        line.split(":", 1)[1] for line in lines if line.startswith("RUNNER_SCRIPT_TIMEOUT:")
+    ]
+    assert _minutes(timeout) - _minutes(script) >= 5, (job, timeout, script)
+    # And the job's whole hour stays inside the one-hour credentials.
+    assert _minutes(timeout) < 60
+
+
+# ── opt-in cases the nightly runs ─────────────────────────────────────────
+
+#: Markers whose skip --no-skips leaves a skip (conftest._is_deselected_by_marker).
+_EXEMPT_MARKERS = {"live", "optional_feature", "external_meeting"}
+
+
+def _opt_in_cases() -> list[tuple[str, str]]:
+    """Each (test, LMA_TEST_* variable) a ``skipif`` holds back unless the variable is set.
+
+    Only cases --no-skips would fail: one under an exempt marker, on the test or
+    its module, stays a skip and so needs nothing from the nightly.
+    """
+    import ast  # pylint: disable=import-outside-toplevel
+
+    found = []
+    for path in sorted(Path(__file__).resolve().parent.glob("test_*.py")):
+        tree = ast.parse(path.read_text())
+        module_marks: set[str] = set()
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(
+                getattr(target, "id", "") == "pytestmark" for target in node.targets
+            ):
+                module_marks |= set(re.findall(r"mark\.(\w+)", ast.unparse(node)))
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.FunctionDef) and node.name.startswith("test_")):
+                continue
+            decorators = [ast.unparse(d) for d in node.decorator_list]
+            marks = module_marks | {m for d in decorators for m in re.findall(r"mark\.(\w+)", d)}
+            if marks & _EXEMPT_MARKERS:
+                continue
+            for decorator in decorators:
+                if "skipif" in decorator:
+                    for variable in re.findall(r"LMA_TEST_[A-Z0-9_]+", decorator):
+                        found.append((f"{path.name}::{node.name}", variable))
+    return found
+
+
+def test_the_opt_in_cases_are_found() -> None:
+    """The scan below is not vacuous: it sees the opt-in cases known today."""
+    variables = {variable for _, variable in _opt_in_cases()}
+    assert {"LMA_TEST_LARGE_EXPORT", "LMA_TEST_PLAYBOOK_DEFAULT"} <= variables
+
+
+def test_the_nightly_turns_on_every_opt_in_case_it_would_otherwise_fail() -> None:
+    """An opt-in case with no exempt marker fails the nightly under --no-skips
+    unless the shards set its variable. Set it on nightly_integ_tests, or mark the
+    test ``optional_feature`` when the nightly stack cannot run it."""
+    shard_job = {line.strip() for line in _job_lines("nightly_integ_tests")}
+    missing = sorted(
+        {
+            f"{test} needs {variable}"
+            for test, variable in _opt_in_cases()
+            if f'{variable}: "1"' not in shard_job
+        }
+    )
+    assert not missing, missing
+
+
+# ── the note about the commit tested ──────────────────────────────────────
+
+_NOW = 1_800_000_000.0
+_HOUR = 3600
+
+
+def test_a_current_commit_has_no_note() -> None:
+    assert upstream_note.lag_note("a" * 40, "a" * 40, [], tested_on_upstream=True, now=_NOW) == ""
+
+
+def test_commits_merged_within_the_lag_have_no_note() -> None:
+    times = [int(_NOW - 3 * _HOUR), int(_NOW - _HOUR)]
+    assert upstream_note.lag_note("a" * 40, "b" * 40, times, tested_on_upstream=True, now=_NOW) == ""
+
+
+def test_a_tested_commit_days_behind_is_named_with_the_count_and_age() -> None:
+    times = [int(_NOW - 7 * 24 * _HOUR)] + [int(_NOW - _HOUR)] * 124
+    note = upstream_note.lag_note("a" * 40, "b" * 40, times, tested_on_upstream=True, now=_NOW)
+    assert "aaaaaaaa" in note and "bbbbbbbb" in note
+    assert "125 commits ahead" in note
+    assert "7 days old" in note
+
+
+def test_a_tested_commit_off_the_public_develop_is_named() -> None:
+    note = upstream_note.lag_note("a" * 40, "b" * 40, [], tested_on_upstream=False, now=_NOW)
+    assert "not on the public develop" in note
+
+
+def test_an_unreadable_upstream_writes_an_empty_note(tmp_path: Path) -> None:
+    out = tmp_path / "upstream-note.txt"
+    with mock.patch.object(upstream_note, "read_upstream", return_value=None):
+        assert upstream_note.main(["--tested", "a" * 40, "--out", str(out)]) == 0
+    assert out.read_text() == ""
+
+
+def test_the_note_is_shown_under_the_counts(tmp_path: Path) -> None:
+    report = junit_summary.parse_report(_write(tmp_path, _PASSING_REPORT))
+    summary = junit_summary.build_summary(report, stack="lma-integtest1", note="⚠️ This run tested old code")
+    lines = summary.splitlines()
+    assert lines[0].startswith("Stack lma-integtest1")
+    assert lines[1] == "⚠️ This run tested old code"
+
+
+def test_the_report_job_writes_the_note_and_the_post_reads_it() -> None:
+    report = "\n".join(_job_lines("nightly_integ_report"))
+    assert "integ-tests/upstream_note.py" in report
+    assert "--out upstream-note.txt" in report
+    config = (Path(__file__).resolve().parents[1] / ".gitlab-ci.yml").read_text()
+    assert "--note upstream-note.txt" in config
+
+
+# ── failures grouped by kind ──────────────────────────────────────────────
+
+_MIXED_REPORT = """<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+  <testsuite name="pytest" errors="1" failures="2" skipped="0" tests="4" time="60.0">
+    <testcase classname="t" name="test_ok" time="1.0"/>
+    <testcase classname="t" name="test_env" time="0.0">
+      <properties><property name="lma_failure_kind" value="environment"/></properties>
+      <error message="failed on setup with &quot;skipped under --no-skips, which this run forbids&quot;"/>
+    </testcase>
+    <testcase classname="t" name="test_meet" time="9.0">
+      <properties><property name="lma_failure_kind" value="external"/></properties>
+      <failure message="AssertionError: the VP did not join"/>
+    </testcase>
+    <testcase classname="t" name="test_lma" time="2.0">
+      <failure message="AssertionError: real"/>
+    </testcase>
+  </testsuite>
+</testsuites>
+"""
+
+
+def test_failures_are_listed_lma_first_then_run_setup_then_platform(tmp_path: Path) -> None:
+    report = junit_summary.parse_report(_write(tmp_path, _MIXED_REPORT))
+    summary = junit_summary.build_summary(report, stack="lma-integtest1", ok=False)
+    order = [
+        summary.index("LMA failures (1):"),
+        summary.index("FAILED test_lma"),
+        summary.index("Run setup"),
+        summary.index("ERROR test_env"),
+        summary.index("could not get into the third-party meeting"),
+        summary.index("FAILED test_meet"),
+    ]
+    assert order == sorted(order), summary
+
+
+def test_a_night_with_no_lma_failure_says_so_in_the_headline(tmp_path: Path) -> None:
+    body = _MIXED_REPORT.replace(
+        '<testcase classname="t" name="test_lma" time="2.0">\n      <failure message="AssertionError: real"/>\n    </testcase>',
+        '<testcase classname="t" name="test_lma" time="2.0"/>',
+    )
+    report = junit_summary.parse_report(_write(tmp_path, body))
+    payload = junit_summary.build_payload(report, status="failed", job_url="", commit="abc")
+    assert "only run setup or a meeting join" in payload["status"]
+
+
+def test_a_night_with_an_lma_failure_keeps_the_plain_headline(tmp_path: Path) -> None:
+    report = junit_summary.parse_report(_write(tmp_path, _MIXED_REPORT))
+    payload = junit_summary.build_payload(report, status="failed", job_url="", commit="abc")
+    assert payload["status"] == "❌ FAILED"
+
+
+def test_a_report_with_only_lma_failures_has_no_group_headings(tmp_path: Path) -> None:
+    report = junit_summary.parse_report(_write(tmp_path, _FAILING_REPORT))
+    summary = junit_summary.build_summary(report, stack="lma-integtest1", ok=False)
+    assert "LMA failures" not in summary
+
+
+def test_a_rewritten_skip_without_the_property_is_still_run_setup(tmp_path: Path) -> None:
+    body = _MIXED_REPORT.replace(
+        '<properties><property name="lma_failure_kind" value="environment"/></properties>', ""
+    )
+    report = junit_summary.parse_report(_write(tmp_path, body))
+    (env,) = [failure for failure in report.detail if failure.name == "test_env"]
+    assert env.group == "environment"
+
+
+def test_the_conftest_tags_run_setup_and_only_marked_meeting_joins(tmp_path: Path) -> None:
+    """Through the real conftest hook: the JUnit report carries the kinds.
+
+    An ``external_meeting`` test's failure is LMA's unless the test marks it.
+    """
+    import subprocess  # pylint: disable=import-outside-toplevel
+
+    here = Path(__file__).resolve().parent
+    for name in ("conftest.py", "pytest.ini"):
+        (tmp_path / name).write_text((here / name).read_text(encoding="utf-8"))
+    (tmp_path / "test_kinds.py").write_text(
+        "import pytest\n\n"
+        "@pytest.mark.skipif(True, reason='opt-in')\ndef test_env():\n    pass\n\n"
+        "import failure_kind\n\n"
+        "@pytest.fixture\ndef gap():\n    raise failure_kind.RunSetupGap('no secret')\n\n"
+        "def test_gap(gap):\n    pass\n\n"
+        "@pytest.mark.external_meeting\ndef test_ext(request):\n"
+        "    failure_kind.mark(request.node, 'external')\n    assert False\n\n"
+        "@pytest.mark.external_meeting\ndef test_meeting_lma():\n    assert False\n\n"
+        "def test_lma():\n    assert False\n"
+    )
+    xml = tmp_path / "r.xml"
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(here), os.environ.get("PYTHONPATH", "")])}
+    proc = subprocess.run(
+        [
+            sys.executable, "-m", "pytest", str(tmp_path), "--no-skips", "--stack-name", "x",
+            f"--junit-xml={xml}", "-p", "no:cacheprovider", "--rootdir", str(tmp_path),
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+        cwd=tmp_path,
+    )
+    report = junit_summary.parse_report(xml)
+    groups = {failure.name: failure.group for failure in report.detail}
+    assert groups == {
+        "test_env": "environment",
+        "test_gap": "environment",
+        "test_ext": "external",
+        "test_meeting_lma": "lma",
+        "test_lma": "lma",
+    }, proc.stdout + proc.stderr
+
+
+def test_a_group_cut_by_the_cap_is_still_named_with_its_count(tmp_path: Path) -> None:
+    cases = "".join(
+        f'<testcase classname="t" name="test_lma_{i}"><failure message="x"/></testcase>'
+        for i in range(junit_summary._MAX_FAILURES_LISTED + 2)  # pylint: disable=protected-access
+    )
+    cases += (
+        '<testcase classname="t" name="test_env"><properties>'
+        '<property name="lma_failure_kind" value="environment"/></properties>'
+        '<error message="skipped under --no-skips"/></testcase>'
+    )
+    body = f'<testsuites><testsuite name="p" tests="99" failures="99" errors="1">{cases}</testsuite></testsuites>'
+    report = junit_summary.parse_report(_write(tmp_path, body))
+    summary = junit_summary.build_summary(report, stack="s", ok=False)
+    assert "(not listed) Run setup" in summary and "(1):" in summary, summary
+
+
+def test_a_meet_vp_failure_is_marked_external_only_when_every_attempt_ended_cleanly() -> None:
+    source = (Path(__file__).resolve().parent / "test_meet_end_to_end.py").read_text()
+    guard = source.split('failure_kind.mark(request.node, "external")', 1)[0].rsplit("if not meeting", 1)[1]
+    assert '"left without joining (ENDED)"' in guard and '"left without joining (COMPLETED)"' in guard
+    assert "(FAILED)" not in guard

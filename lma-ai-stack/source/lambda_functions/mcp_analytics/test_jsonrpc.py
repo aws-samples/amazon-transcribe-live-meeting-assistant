@@ -8,7 +8,7 @@ import json
 import os
 import sys
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 # Set env vars before importing
 os.environ["LOG_LEVEL"] = "WARNING"
@@ -32,18 +32,19 @@ for mod_name in [
 import index  # noqa: E402
 
 
-def api_gw_event(body_dict, user_id="testuser", username="Test User", is_admin="false"):
-    """Create an API Gateway proxy event with MCP JSON-RPC body."""
+def api_gw_event(body_dict, user_id="testuser", username="Test User", is_admin="false", scope=None):
+    """Create an API Gateway proxy event with MCP JSON-RPC body.
+
+    `scope` is the key's scope as the authorizer passes it; None is a key
+    stored before keys had scopes, which the authorizer passes without one.
+    """
+    authorizer = {"userId": user_id, "username": username, "isAdmin": is_admin}
+    if scope is not None:
+        authorizer["scope"] = scope
     return {
         "httpMethod": "POST",
         "body": json.dumps(body_dict),
-        "requestContext": {
-            "authorizer": {
-                "userId": user_id,
-                "username": username,
-                "isAdmin": is_admin,
-            }
-        },
+        "requestContext": {"authorizer": authorizer},
     }
 
 
@@ -82,22 +83,70 @@ class TestMCPInitialize(unittest.TestCase):
 class TestMCPToolsList(unittest.TestCase):
     """Test MCP tools/list method."""
 
-    def test_tools_list_returns_all_tools(self):
-        """tools/list returns all 7 tools."""
+    def test_tools_list_returns_all_tools_to_a_read_write_key(self):
+        """tools/list offers a read-write key every tool."""
         body = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
-        result = index.lambda_handler(api_gw_event(body), None)
+        result = index.lambda_handler(api_gw_event(body, scope="read-write"), None)
 
         resp = json.loads(result["body"])
-        tools = resp["result"]["tools"]
-        self.assertEqual(len(tools), 7)
-        tool_names = [t["name"] for t in tools]
-        self.assertIn("search_lma_meetings", tool_names)
-        self.assertIn("get_meeting_transcript", tool_names)
-        self.assertIn("get_meeting_summary", tool_names)
-        self.assertIn("list_meetings", tool_names)
-        self.assertIn("schedule_meeting", tool_names)
-        self.assertIn("start_meeting_now", tool_names)
-        self.assertIn("get_virtual_participant_status", tool_names)
+        tool_names = {t["name"] for t in resp["result"]["tools"]}
+        self.assertEqual(tool_names, {tool["name"] for tool in index.TOOLS})
+        for name in (
+            "search_lma_meetings",
+            "get_meeting_transcript",
+            "get_meeting_summary",
+            "list_meetings",
+            "schedule_meeting",
+            "start_meeting_now",
+            "get_virtual_participant_status",
+            "push_meeting_guidance",
+            "delete_meeting",
+            "get_meeting_context",
+            "set_meeting_checklist",
+            "update_scheduled_meeting",
+            "get_meeting_consent",
+            "list_meeting_whiteboards",
+            "get_meeting_whiteboard",
+            "create_meeting_whiteboard",
+            "update_meeting_whiteboard",
+        ):
+            self.assertIn(name, tool_names)
+        self.assertEqual(len(tool_names), 37)
+        for removed in ("get_live_transcript", "unshare_meeting"):
+            self.assertNotIn(removed, tool_names)
+
+    def test_tools_list_offers_a_legacy_key_the_original_tools_and_the_read_tools(self):
+        """A key stored before keys had scopes keeps every tool it was offered."""
+        body = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
+        for scope in (None, "", "legacy"):
+            result = index.lambda_handler(api_gw_event(body, scope=scope), None)
+            names = {t["name"] for t in json.loads(result["body"])["result"]["tools"]}
+            for tool in index.MCP_TOOLS:
+                self.assertIn(tool["name"], names, scope)
+            self.assertIn("get_meeting_checklist", names)
+            self.assertIn("get_meeting_record", names)
+            for name in (
+                "push_meeting_guidance",
+                "delete_meeting",
+                "ask_meeting_assistant",
+                "set_meeting_context",
+                "update_scheduled_meeting",
+            ):
+                self.assertNotIn(name, names, scope)
+
+    def test_tools_list_offers_a_read_key_only_the_read_only_tools(self):
+        """A key with the read scope, or an unknown one, is offered the tools it may call."""
+        body = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
+        for scope in ("read", "admin", "READ-WRITE"):
+            result = index.lambda_handler(api_gw_event(body, scope=scope), None)
+            tools = json.loads(result["body"])["result"]["tools"]
+            self.assertTrue(tools, scope)
+            for tool in tools:
+                self.assertIs(tool["annotations"]["readOnlyHint"], True, (scope, tool["name"]))
+            names = {t["name"] for t in tools}
+            self.assertIn("get_meeting_consent", names)
+            self.assertNotIn("start_meeting_now", names)
+            self.assertNotIn("delete_meeting", names)
 
     def test_tools_have_input_schema(self):
         """Each tool has an inputSchema."""
@@ -207,6 +256,183 @@ class TestMCPToolCall(unittest.TestCase):
         resp = json.loads(result["body"])
         self.assertTrue(resp["result"].get("isError"))
         self.assertIn("Error", resp["result"]["content"][0]["text"])
+
+
+class TestKeyScopes(unittest.TestCase):
+    """Only a read-write key calls a tool that changes something."""
+
+    WRITE_TOOLS = [
+        "schedule_meeting",
+        "start_meeting_now",
+        "push_meeting_guidance",
+        "update_meeting_agenda",
+        "end_meeting",
+        "delete_meeting",
+        "ask_meeting_assistant",
+        "share_meeting",
+        "regenerate_meeting_summary",
+        "request_meeting_digest",
+        "end_virtual_participant",
+        "set_meeting_context",
+        "set_meeting_checklist",
+        "update_checklist_item",
+        "update_meeting_metadata",
+        "update_scheduled_meeting",
+        "create_meeting_whiteboard",
+        "update_meeting_whiteboard",
+    ]
+
+    def _call(self, name, arguments=None, scope=None, is_admin="false"):
+        body = {
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments or {"meetingId": "m1"}},
+        }
+        event = api_gw_event(body, user_id="alice@example.com", is_admin=is_admin, scope=scope)
+        return json.loads(index.lambda_handler(event, None)["body"])
+
+    def test_every_tool_is_classified_by_its_annotation(self):
+        """Each tool says whether it is read-only; the write list here is complete."""
+        writes = sorted(t["name"] for t in index.TOOLS if not index.is_read_only(t["name"]))
+        self.assertEqual(writes, sorted(self.WRITE_TOOLS))
+        for tool in index.TOOLS:
+            for hint in ("readOnlyHint", "destructiveHint", "idempotentHint"):
+                self.assertIn(hint, tool.get("annotations", {}), (tool["name"], hint))
+
+    def test_a_read_key_is_refused_every_write_tool_before_it_runs(self):
+        from tools import meeting_actions, schedule_meeting
+
+        meeting_actions.delete_meeting = MagicMock()
+        schedule_meeting.execute = MagicMock()
+        for scope in ("read", "admin", "READ-WRITE"):
+            for name in self.WRITE_TOOLS:
+                with self.subTest(scope=scope, tool=name):
+                    resp = self._call(name, scope=scope)
+                    self.assertTrue(resp["result"]["isError"])
+                    self.assertIn("read-write", resp["result"]["content"][0]["text"])
+        meeting_actions.delete_meeting.assert_not_called()
+        schedule_meeting.execute.assert_not_called()
+
+    def test_an_admin_read_key_is_refused_too(self):
+        """Being an Admin does not widen what a read or legacy key may do."""
+        for scope in ("read", None):
+            resp = self._call(
+                "delete_meeting",
+                {"meetingId": "m1", "confirm": True},
+                scope=scope,
+                is_admin="true",
+            )
+            self.assertTrue(resp["result"]["isError"], scope)
+
+    NEW_WRITE_TOOLS = [
+        name for name in WRITE_TOOLS if name not in ("schedule_meeting", "start_meeting_now")
+    ]
+
+    def test_a_read_key_is_held_to_its_scope_on_a_body_that_is_not_json_rpc(self):
+        """The API key endpoint applies the scope to an argument-shaped body too."""
+        from tools import list_meetings, schedule_meeting, start_meeting_now
+
+        schedule_meeting.execute = MagicMock()
+        start_meeting_now.execute = MagicMock()
+        bodies = [
+            {"meetingName": "W", "meetingPlatform": "ZOOM", "meetingId": "1"},
+            {
+                "meetingName": "W",
+                "meetingPlatform": "ZOOM",
+                "meetingId": "1",
+                "scheduledTime": "2099-01-01T10:00:00Z",
+            },
+        ]
+        for body in bodies:
+            result = index.lambda_handler(api_gw_event(body, scope="read"), None)
+            self.assertEqual(result["statusCode"], 403)
+            self.assertIn("read-write", json.loads(result["body"])["error"]["message"])
+        schedule_meeting.execute.assert_not_called()
+        start_meeting_now.execute.assert_not_called()
+        # A read tool in that shape is still answered.
+        list_meetings.execute = MagicMock(return_value={"meetings": []})
+        result = index.lambda_handler(api_gw_event({"limit": 5}, scope="read"), None)
+        self.assertEqual(result["statusCode"], 200)
+        # A legacy key keeps the original tools in that shape, as before.
+        start_meeting_now.execute = MagicMock(return_value={"virtualParticipantId": "vp1"})
+        result = index.lambda_handler(api_gw_event(bodies[0]), None)
+        self.assertEqual(result["statusCode"], 200)
+        start_meeting_now.execute.assert_called_once()
+
+    def test_a_legacy_key_keeps_schedule_meeting_and_start_meeting_now(self):
+        from tools import schedule_meeting, start_meeting_now
+
+        schedule_meeting.execute = MagicMock(return_value={"virtualParticipantId": "vp1"})
+        start_meeting_now.execute = MagicMock(return_value={"virtualParticipantId": "vp2"})
+        for scope in (None, "legacy"):
+            for name, module in (
+                ("schedule_meeting", schedule_meeting),
+                ("start_meeting_now", start_meeting_now),
+            ):
+                with self.subTest(scope=scope, tool=name):
+                    module.execute.reset_mock()
+                    resp = self._call(
+                        name,
+                        {"meetingName": "W", "meetingPlatform": "ZOOM", "meetingId": "1"},
+                        scope=scope,
+                    )
+                    self.assertNotIn("isError", resp["result"])
+                    module.execute.assert_called_once()
+
+    def test_a_legacy_key_is_refused_the_new_write_tools_before_they_run(self):
+        from tools import meeting_actions
+
+        meeting_actions.delete_meeting = MagicMock()
+        for scope in (None, "legacy"):
+            for name in self.NEW_WRITE_TOOLS:
+                with self.subTest(scope=scope, tool=name):
+                    resp = self._call(name, scope=scope)
+                    self.assertTrue(resp["result"]["isError"])
+                    text = resp["result"]["content"][0]["text"]
+                    self.assertIn("read-write", text)
+                    self.assertIn("before keys had scopes", text)
+        meeting_actions.delete_meeting.assert_not_called()
+
+    def test_a_legacy_key_calls_the_new_read_tools(self):
+        from tools import access, meeting_record
+
+        access.Caller = MagicMock(side_effect=lambda **kw: kw)
+        meeting_record.execute = MagicMock(return_value={"meetingId": "m1"})
+        resp = self._call("get_meeting_record", {"meetingId": "m1"}, scope=None)
+        self.assertNotIn("isError", resp["result"])
+        self.assertEqual(meeting_record.execute.call_args[0][0]["scope"], "legacy")
+
+    def test_a_read_write_key_reaches_the_tool_with_its_caller(self):
+        from tools import access, meeting_actions
+
+        access.Caller = MagicMock(side_effect=lambda **kw: kw)
+        meeting_actions.delete_meeting = MagicMock(return_value={"deleted": True})
+        resp = self._call(
+            "delete_meeting", {"meetingId": "m1", "confirm": True}, scope="read-write"
+        )
+        self.assertNotIn("isError", resp["result"])
+        caller, meeting_id = meeting_actions.delete_meeting.call_args[0]
+        self.assertEqual(meeting_id, "m1")
+        self.assertEqual(meeting_actions.delete_meeting.call_args[1], {"confirm": True})
+        self.assertEqual(
+            caller, {"user_id": "alice@example.com", "is_admin": False, "scope": "read-write"}
+        )
+
+    def test_a_read_key_calls_a_read_tool(self):
+        from tools import get_transcript
+
+        get_transcript.execute = MagicMock(return_value={"segments": []})
+        resp = self._call(
+            "get_meeting_transcript",
+            {"meetingId": "m1", "format": "json", "nextToken": "c", "maxSegments": 50},
+            scope="read",
+        )
+        self.assertNotIn("isError", resp["result"])
+        get_transcript.execute.assert_called_once()
+        kwargs = get_transcript.execute.call_args[1]
+        self.assertEqual((kwargs["next_token"], kwargs["max_segments"]), ("c", 50))
+        self.assertEqual(kwargs["user_id"], "alice@example.com")
 
 
 class TestUnknownMethod(unittest.TestCase):
@@ -379,7 +605,7 @@ class TestReadOnlyHintAnnotations(unittest.TestCase):
 
     def _get_tools(self):
         body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
-        result = index.lambda_handler(api_gw_event(body), None)
+        result = index.lambda_handler(api_gw_event(body, scope="read-write"), None)
         return json.loads(result["body"])["result"]["tools"]
 
     def test_read_only_tools_have_annotation(self):
@@ -399,6 +625,23 @@ class TestReadOnlyHintAnnotations(unittest.TestCase):
                     True,
                     f"{tool['name']} must NOT declare readOnlyHint=True",
                 )
+
+    # The tools that replace one of a meeting's preparation settings as a whole and
+    # clear it when sent an empty one (tool_definitions.py's docstring).
+    REPLACING_TOOLS = {
+        "update_meeting_agenda",
+        "update_scheduled_meeting",
+        "set_meeting_context",
+        "set_meeting_checklist",
+        "update_meeting_metadata",
+    }
+
+    def test_tools_that_replace_a_value_are_destructive_and_idempotent(self):
+        tools = {tool["name"]: tool["annotations"] for tool in self._get_tools()}
+        for name in self.REPLACING_TOOLS:
+            with self.subTest(tool=name):
+                self.assertIs(tools[name]["destructiveHint"], True)
+                self.assertIs(tools[name]["idempotentHint"], True)
 
 
 class TestJSONRPCResponseFormat(unittest.TestCase):
@@ -421,6 +664,179 @@ class TestJSONRPCResponseFormat(unittest.TestCase):
         self.assertEqual(body["id"], 42)
         self.assertEqual(body["error"]["code"], -32600)
         self.assertEqual(body["error"]["message"], "Invalid Request")
+
+
+class TestServerVersion(unittest.TestCase):
+    """serverInfo.version is the deployed LMA version, not a constant."""
+
+    def _version(self):
+        body = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
+        resp = json.loads(index.lambda_handler(api_gw_event(body), None)["body"])
+        return resp["result"]["serverInfo"]["version"]
+
+    def test_the_version_is_read_from_the_deployment(self):
+        with patch.dict(os.environ, {"LMA_VERSION": "0.4.2"}):
+            self.assertEqual(self._version(), "0.4.2")
+
+    def test_a_deployment_without_one_says_unknown(self):
+        with patch.dict(os.environ, {"LMA_VERSION": ""}):
+            self.assertEqual(self._version(), "unknown")
+
+
+def gateway_context(tool):
+    """The Lambda context the AgentCore Gateway invokes a target with."""
+    context = MagicMock()
+    context.client_context.custom = {"bedrockAgentCoreToolName": f"LMAAnalyticsTarget___{tool}"}
+    return context
+
+
+class TestGatewayRouting(unittest.TestCase):
+    """The gateway names the tool in the Lambda context; it serves the seven original tools."""
+
+    CLAIMS = {"sub": "user123", "cognito:username": "bob", "cognito:groups": "Users"}
+
+    def test_a_tool_other_than_the_original_seven_is_not_available(self):
+        from tools import meeting_actions, preparation
+
+        preparation.set_context = MagicMock()
+        meeting_actions.delete_meeting = MagicMock()
+        for name, arguments in (
+            ("set_meeting_context", {"meetingId": "m1", "context": "x"}),
+            ("delete_meeting", {"meetingId": "m1", "confirm": True}),
+            ("get_meeting_consent", {"meetingId": "m1"}),
+        ):
+            with self.subTest(tool=name):
+                event = bedrock_event(arguments, claims=self.CLAIMS)
+                result = index.lambda_handler(event, gateway_context(name))
+                self.assertEqual(result["statusCode"], 400)
+                message = json.loads(result["body"])["error"]["message"]
+                self.assertIn("not available on this endpoint", message)
+        preparation.set_context.assert_not_called()
+        meeting_actions.delete_meeting.assert_not_called()
+
+    def test_the_gateway_keeps_schedule_and_start_as_they_were(self):
+        from tools import schedule_meeting, start_meeting_now
+
+        schedule_meeting.execute = MagicMock(return_value={"virtualParticipantId": "vp1"})
+        start_meeting_now.execute = MagicMock(return_value={"virtualParticipantId": "vp2"})
+        base = {"meetingName": "W", "meetingPlatform": "ZOOM", "meetingId": "1"}
+        event = bedrock_event({**base, "shareWith": ["a@example.com"]}, claims=self.CLAIMS)
+        result = index.lambda_handler(event, gateway_context("start_meeting_now"))
+        self.assertEqual(result["statusCode"], 403)
+        self.assertIn("not available on this endpoint", result["body"])
+        start_meeting_now.execute.assert_not_called()
+        result = index.lambda_handler(
+            bedrock_event(base, claims=self.CLAIMS), gateway_context("start_meeting_now")
+        )
+        self.assertEqual(result["statusCode"], 200)
+        start_meeting_now.execute.assert_called_once()
+
+    def test_every_tool_has_a_handler(self):
+        self.assertEqual(set(index.TOOL_HANDLERS), {tool["name"] for tool in index.TOOLS})
+        self.assertEqual(index.GATEWAY_TOOL_NAMES, {tool["name"] for tool in index.MCP_TOOLS})
+
+    def test_an_original_tool_is_routed_by_its_name_whatever_its_arguments(self):
+        from tools import get_transcript
+
+        get_transcript.execute = MagicMock(return_value={"segments": []})
+        event = bedrock_event({"meetingId": "m1"}, claims=self.CLAIMS)
+        index.lambda_handler(event, gateway_context("get_meeting_transcript"))
+        self.assertEqual(get_transcript.execute.call_args[1]["meeting_id"], "m1")
+
+    def test_an_unknown_tool_name_is_refused(self):
+        event = bedrock_event({"meetingId": "m1"}, claims=self.CLAIMS)
+        result = index.lambda_handler(event, gateway_context("drop_everything"))
+        self.assertEqual(result["statusCode"], 400)
+
+    def test_a_named_call_without_an_identity_is_refused(self):
+        from tools import preparation
+
+        preparation.set_context = MagicMock()
+        event = bedrock_event({"meetingId": "m1", "context": "x"}, claims={})
+        result = index.lambda_handler(event, gateway_context("set_meeting_context"))
+        self.assertEqual(result["statusCode"], 403)
+        preparation.set_context.assert_not_called()
+
+    def test_a_call_without_a_tool_name_is_matched_by_its_arguments(self):
+        self.assertIsNone(index.gateway_tool_name(None))
+        self.assertIsNone(index.gateway_tool_name(MagicMock()))
+        self.assertEqual(index.gateway_tool_name(gateway_context("list_meetings")), "list_meetings")
+        self.assertEqual(
+            index.infer_tool({"virtualParticipantId": "v"}), "get_virtual_participant_status"
+        )
+
+
+class TestLegacyKeyPreparationArguments(unittest.TestCase):
+    """A legacy key keeps schedule_meeting and start_meeting_now with their original arguments."""
+
+    def _call(self, name, arguments, scope):
+        body = {
+            "jsonrpc": "2.0",
+            "id": 9,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments},
+        }
+        event = api_gw_event(body, user_id="alice@example.com", scope=scope)
+        return json.loads(index.lambda_handler(event, None)["body"])["result"]
+
+    def test_a_legacy_key_is_refused_the_preparation_arguments(self):
+        from tools import schedule_meeting, start_meeting_now
+
+        schedule_meeting.execute = MagicMock(return_value={"virtualParticipantId": "vp1"})
+        start_meeting_now.execute = MagicMock(return_value={"virtualParticipantId": "vp2"})
+        base = {"meetingName": "W", "meetingPlatform": "ZOOM", "meetingId": "1"}
+        for name in ("schedule_meeting", "start_meeting_now"):
+            for argument in index.PREPARATION_ARGUMENTS:
+                with self.subTest(tool=name, argument=argument):
+                    result = self._call(name, {**base, argument: "x"}, scope=None)
+                    self.assertTrue(result["isError"])
+                    self.assertIn("read-write", result["content"][0]["text"])
+        schedule_meeting.execute.assert_not_called()
+        start_meeting_now.execute.assert_not_called()
+        # Without them the legacy key keeps both tools.
+        result = self._call("start_meeting_now", base, scope=None)
+        self.assertNotIn("isError", result)
+
+
+SECURITY_HEADERS = {
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Content-Type-Options": "nosniff",
+    "Cross-Origin-Resource-Policy": "same-origin",
+}
+
+
+class TestResponseHeaders(unittest.TestCase):
+    """Every response carries the endpoint's security headers."""
+
+    def assert_security_headers(self, response):
+        for name, value in SECURITY_HEADERS.items():
+            self.assertEqual(response["headers"].get(name), value, name)
+        self.assertEqual(response["headers"]["Content-Type"], "application/json")
+
+    def test_response_builders_set_security_headers(self):
+        for response in (
+            index.jsonrpc_response(1, {}),
+            index.jsonrpc_error(1, -32601, "Method not found"),
+            index.success_response({"ok": True}),
+            index.error_response(400, "bad input"),
+        ):
+            self.assert_security_headers(response)
+
+    def test_handler_responses_set_security_headers(self):
+        self.assert_security_headers(
+            index.lambda_handler(api_gw_event({"jsonrpc": "2.0", "id": 1, "method": "ping"}), None)
+        )
+        notification = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+        self.assert_security_headers(index.lambda_handler(api_gw_event(notification), None))
+        no_caller = api_gw_event({"jsonrpc": "2.0", "id": 1, "method": "ping"}, user_id=None)
+        refused = index.lambda_handler(no_caller, None)
+        self.assertEqual(refused["statusCode"], 403)
+        self.assert_security_headers(refused)
+
+    def test_responses_do_not_share_one_headers_dict(self):
+        first = index.jsonrpc_response(1, {})
+        first["headers"]["X-Test"] = "1"
+        self.assertNotIn("X-Test", index.jsonrpc_response(2, {})["headers"])
 
 
 if __name__ == "__main__":

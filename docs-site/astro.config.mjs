@@ -56,14 +56,23 @@ export default defineConfig({
               slug: "microvm-asr",
             },
             { label: "Meeting Assistant", slug: "meeting-assistant" },
+            { label: "Meeting Assistant Skills", slug: "meeting-assistant-skills" },
             {
               label: "Transcript Summarization",
               slug: "transcript-summarization",
             },
             { label: "Meeting Agenda", slug: "meeting-agenda" },
+            {
+              label: "Meeting Context, Labels, Audience and Checklist",
+              slug: "meeting-context-and-checklist",
+            },
+            { label: "Meeting Notifications", slug: "meeting-notifications" },
+            { label: "Live Guidance", slug: "live-guidance" },
+            { label: "Meeting Whiteboards", slug: "meeting-whiteboards" },
+            { label: "Meeting Playbooks", slug: "meeting-playbooks" },
             { label: "Meeting Consent", slug: "meeting-consent" },
             {
-              label: "Transcript Deletion After the Summary",
+              label: "Transcript and Recording Deletion After the Summary",
               slug: "transcript-deletion",
             },
             { label: "Meeting Video and Key Frames", slug: "meeting-video" },
@@ -74,7 +83,7 @@ export default defineConfig({
           label: "Meeting Sources",
           items: [
             { label: "Meeting Sources Overview", slug: "meeting-sources" },
-            { label: "Stream Audio", slug: "stream-audio" },
+            { label: "Stream Audio/Video", slug: "stream-audio" },
             { label: "Browser Extension", slug: "browser-extension" },
             { label: "Desktop Capture App", slug: "desktop-capture-app" },
             { label: "Virtual Participant", slug: "virtual-participant" },
@@ -97,6 +106,7 @@ export default defineConfig({
               label: "MCP API Key Auth",
               slug: "mcp-api-key-auth",
             },
+            { label: "MCP Tools Reference", slug: "mcp-tools-reference" },
             { label: "Salesforce MCP", slug: "salesforce-mcp-setup" },
             {
               label: "Amazon QuickSuite MCP",
@@ -129,8 +139,16 @@ export default defineConfig({
               slug: "privacy-and-data-handling",
             },
             {
+              label: "Hosting Models",
+              slug: "hosting-models",
+            },
+            {
               label: "Security Scanning (SRT)",
               slug: "security-scanning",
+            },
+            {
+              label: "Security Testing",
+              slug: "security-testing",
             },
           ],
         },
@@ -148,6 +166,14 @@ export default defineConfig({
             {
               label: "Lambda Hook Functions",
               slug: "lambda-hook-functions",
+            },
+            {
+              label: "Meeting Lifecycle Events",
+              slug: "meeting-events",
+            },
+            {
+              label: "Solution Profile",
+              slug: "solution-profile",
             },
           ],
         },

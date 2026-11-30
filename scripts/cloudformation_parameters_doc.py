@@ -289,6 +289,10 @@ CLASSIFICATION: Dict[str, Classification] = {
     "PostCallSummaryLambdaHookFunctionArn": _c(
         RESOURCE, "Grants the meeting event processor permission to invoke the named function."
     ),
+    "EnableMeetingEvents": _c(
+        RESOURCE,
+        "Decides whether the meeting event bus and its publishing grants exist.",
+    ),
     # Amazon CloudFront Configuration
     "CloudFrontPriceClass": _c(
         RESOURCE,
@@ -296,6 +300,10 @@ CLASSIFICATION: Dict[str, Classification] = {
     ),
     "CloudFrontAllowedGeos": _c(
         RESOURCE, "Sets the geographic restriction of the web app's CloudFront distribution."
+    ),
+    "AllowedEmbedOrigins": _c(
+        RESOURCE,
+        "Sets the frame-ancestors directive and whether X-Frame-Options is sent, in the web app's CloudFront response headers policy.",
     ),
     # Retention Settings
     "EnableVideoRecording": _c(
@@ -317,6 +325,10 @@ CLASSIFICATION: Dict[str, Classification] = {
     "TranscriptionExpirationInDays": _c(
         RESOURCE,
         "Sets the lifecycle rules for transcript files and key-frame images on the recordings bucket, and is read by the functions that write transcript segments, to set when each expires.",
+    ),
+    "MeetingDataPointInTimeRecoveryDays": _c(
+        RESOURCE,
+        "Sets the point-in-time recovery of the tables that hold meeting content: off at 0, otherwise on with that recovery period.",
     ),
     "AudioRecordingExpirationInDays": _c(
         RESOURCE,

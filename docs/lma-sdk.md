@@ -148,6 +148,7 @@ Python SDK (no Cognito login required). The lifecycle is:
 | `has_zoom_credentials(user_sub, required=False)` | Whether the user has stored Zoom credentials | `bool` |
 | `get(vp_id)` | Fetch a VP row by id | `VpRow` |
 | `end(vp_id, reason="SDK requested termination", ended_by="SDK")` | End (stop) a running VP | `VpRow` |
+| `rejoin(vp_id)` | Send a VP that has left back into the same meeting, as a further capture session ([Rejoin](virtual-participant.md#rejoin)); the launch joins as a guest unless the VP was scheduled by its owner | `VpRow` (with `sessionNumber`, `sessionTimeOffset`) |
 | `list()` | List VPs visible to the calling IAM principal | `list[VpRow]` |
 | `wait_for_launch(vp_id, timeout_s=120.0, poll_interval_s=2.0)` | Poll until status leaves `INITIALIZING` | `VpRow` |
 | `scheduler_state_machine_arn` (property) | Resolved ARN of the VP scheduler state machine (auto-derived from the stack) | `str` |
@@ -197,6 +198,89 @@ result = client.vp.create(
 print(result.owner, result.zoom_credentials_used)
 ```
 
+### `client.meetings` — Meeting Operations
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| `reopen(call_id)` | Allow one more capture session on an existing meeting (`reopenMeeting`). `call_id` is the meeting ID or a link to the meeting's page | `MeetingSession` (`call_id`, `session_number`, `session_offset_seconds`, `reopened_at`) |
+
+```python
+from lma_sdk.exceptions import LMAAppSyncError
+
+try:
+    session = client.meetings.reopen("Weekly sync - 2026-11-19-10:00:00.000")
+except LMAAppSyncError as err:
+    print(err.error_type, err)   # e.g. MeetingInProgress, and the server's message
+else:
+    # Stream with callId=session.call_id and "sessionNumber": session.session_number
+    print(session.session_number, session.session_offset_seconds)
+```
+
+A streaming client continues the meeting by streaming with the meeting ID as
+its `callId` and `session_number` as `sessionNumber` in its START frame (see
+[Continuing an existing meeting](websocket-streaming-api.md#continuing-an-existing-meeting)).
+A refusal is raised as `LMAAppSyncError` with the server's message; its
+`error_type` is `MeetingNotFound`, `Unauthorized`, `TranscriptDeleted`,
+`MeetingInProgress`, `MeetingChanged` or `BadRequest`. `client.vp.rejoin`
+raises the server's refusal as `LMAAppSyncError` too. The same `client.meetings`
+also finds and deletes meetings by their labels; see
+[`client.meetings` — Meetings by Label](#clientmeetings--meetings-by-label).
+
+`client.vp.rejoin` and `client.meetings.reopen` call mutations that accept IAM callers only when they sign with an **assumed role** (an SSO or role profile, or a role on an instance or in CI); with an IAM user's access keys the server refuses them. A role is accepted as a backend role, which may rejoin any Virtual Participant and reopen any meeting, as it may end any Virtual Participant; the meeting records the role's ARN as who reopened it.
+
+### `client.meetings` — Meetings by Label
+
+Finds the meetings that carry given [labels](meeting-context-and-checklist.md)
+and deletes them, the operations behind
+[`lma meetings delete`](lma-cli.md#lma-meetings-delete--delete-meetings-by-label).
+
+```python
+from lma_sdk.operations.meetings import parse_labels
+
+labels = parse_labels(["engagement=acme"])        # {"engagement": "acme"}
+
+# The meetings jdoe may delete that carry every label: their own, or every
+# user's when jdoe is in the Admin group.
+for meeting in client.meetings.find_by_labels(labels, as_user="jdoe@example.com"):
+    print(meeting.call_id, meeting.owner, meeting.status)
+
+# A dry run unless confirm=True
+result = client.meetings.delete_by_labels(labels, as_user="jdoe@example.com", confirm=True)
+print(len(result.deleted), result.failed, result.skipped_in_progress)
+```
+
+`delete_by_labels` deletes each meeting through the meeting controls function's
+`deleteMeetings`, the per-meeting delete path the meetings list uses, so every
+part of the meeting is removed. A meeting in progress is never deleted and is
+returned in `skipped_in_progress`; a meeting that could not be deleted is in
+`failed` with the reason, and the rest are still deleted. The permissions it
+needs are listed under the CLI command.
+
+### `client.users` — Users for an Access Review
+
+Lists the stack's users with their role, status, last sign-in and last active time, the operation
+behind [`lma users list`](lma-cli.md#lma-users-list--list-users-for-an-access-review).
+
+```python
+review = client.users.list()
+if not review.last_sign_in_available:
+    print("Last sign-in times unavailable:", review.last_sign_in_unavailable_reason)
+for user in review.users:
+    # last_sign_in_at / last_active_at are None when nothing is recorded
+    print(user.email, user.role, user.status, user.enabled, user.created_at,
+          user.last_sign_in_at, user.last_active_at)
+```
+
+The role is `Admin` for a member of the `Admin` group and `User` otherwise. The
+last sign-in is the user's last interactive sign-in as the Cognito stack records
+it (see [Last sign-in](user-management.md#last-sign-in)). The last active time is
+the user's latest sign-in, token renewal or MCP API key use, recorded at most once
+every 15 minutes (see [Last active](user-management.md#last-active)). When the
+sign-in table cannot be found or read, the users are still returned, every
+`last_sign_in_at` and `last_active_at` is `None` and `last_sign_in_available` is
+`False`. The permissions it needs are
+listed under the CLI command.
+
 ### Data Models
 
 All models are Pydantic `BaseModel` subclasses defined in `lma_sdk.models`:
@@ -212,7 +296,12 @@ All models are Pydantic `BaseModel` subclasses defined in `lma_sdk.models`:
 - **`PublishConfig`** — bucket, prefix, region, stacks, force
 - **`VpRow`** — Virtual Participant row from AppSync (id, meeting fields, status, CallId, owner, VNC info)
 - **`VpLaunchResult`** — Result of `client.vp.create(...)` (id, status, call_id, elapsed_ms, sfn_execution_arn, …)
+- **`MeetingSession`** — Result of `client.meetings.reopen(...)` (call_id, session_number, session_offset_seconds, reopened_at)
 - **`VpStatus`** — Enum of VP lifecycle states (`INITIALIZING`, `JOINING`, `JOINED`, `ACTIVE`, `COMPLETED`, `ENDED`, `FAILED`, …)
+- **`MeetingRef`** — A meeting `client.meetings` found (call_id, owner, created_at, status, labels, and its list entry's keys)
+- **`MeetingDeleteResult`** — Result of `client.meetings.delete_by_labels(...)` (dry_run, user, scope, matched, skipped_in_progress, deleted, failed)
+- **`UserRecord`** — A user `client.users.list()` found (username, email, role, status, enabled, created_at, last_sign_in_at, last_active_at)
+- **`UserList`** — Result of `client.users.list()` (stack, region, account, user_pool_id, generated_at, last_sign_in_available, last_sign_in_unavailable_reason, users)
 
 
 ### Exceptions

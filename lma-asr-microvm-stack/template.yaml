@@ -58,8 +58,10 @@ Parameters:
       - parakeet-tdt-v3-live-titanet-small
       - parakeet-tdt-v3-live-nemotron35-titanet-small
       - parakeet-tdt-v3-sortformer
+      - parakeet-tdt-v2-sortformer
       - parakeet-tdt-v3-live-sortformer
       - parakeet-tdt-v3-live-nemotron35-sortformer
+      - parakeet-tdt-v3-live-kroko-sortformer
     Description: >-
       Which model bundle the MicroVM ASR engine is built from. A bundle names the
       ASR model, the speaker-embedding model and the turn-detection model TOGETHER
@@ -172,9 +174,13 @@ Mappings:
       MiB: 8192
     parakeet-tdt-v3-sortformer:
       MiB: 8192
+    parakeet-tdt-v2-sortformer:
+      MiB: 8192
     parakeet-tdt-v3-live-sortformer:
       MiB: 8192
     parakeet-tdt-v3-live-nemotron35-sortformer:
+      MiB: 8192
+    parakeet-tdt-v3-live-kroko-sortformer:
       MiB: 8192
 
 Resources:
@@ -253,7 +259,6 @@ Resources:
             Statement:
               - Effect: Allow
                 Action:
-                  - logs:CreateLogGroup
                   - logs:CreateLogStream
                   - logs:PutLogEvents
                 Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/${AWS::StackName}/lambda/*"
@@ -555,7 +560,6 @@ Resources:
                 Resource: !GetAtt AsrMicrovmImage.ImageArn
               - Effect: Allow
                 Action:
-                  - logs:CreateLogGroup
                   - logs:CreateLogStream
                   - logs:PutLogEvents
                 Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/${AWS::StackName}/lambda/*"

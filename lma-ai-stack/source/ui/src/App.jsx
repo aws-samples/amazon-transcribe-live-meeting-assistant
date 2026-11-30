@@ -14,6 +14,7 @@ import { AppContext } from './contexts/app';
 
 import useAwsConfig from './hooks/use-aws-config';
 import useCurrentSessionCreds from './hooks/use-current-session-creds';
+import useThemeMode from './hooks/use-theme-mode';
 
 import Routes from './routes/Routes';
 
@@ -28,6 +29,8 @@ const AppContent = () => {
   const { currentSession, currentCredentials } = useCurrentSessionCreds({});
   const [errorMessage, setErrorMessage] = useState();
   const [navigationOpen, setNavigationOpen] = useState(true);
+  // Light, dark or the browser's preference, the user's choice from the user menu.
+  const [themeMode, setThemeMode] = useThemeMode(user?.username);
 
   // eslint-disable-next-line react/jsx-no-constructed-context-values
   const appContextValue = {
@@ -40,6 +43,8 @@ const AppContent = () => {
     user,
     navigationOpen,
     setNavigationOpen,
+    themeMode,
+    setThemeMode,
   };
   logger.debug('appContextValue', appContextValue);
 

@@ -3,7 +3,7 @@
  * This file is licensed under the MIT-0 License.
  * See the LICENSE file in the project root for full license information.
  */
-import { util } from '@aws-appsync/utils';
+import { util, extensions } from '@aws-appsync/utils';
 
 /**
  * The getCall access rule for an operation that names a meeting by CallId:
@@ -14,15 +14,62 @@ import { util } from '@aws-appsync/utils';
  * Used as the resolver of the subscriptions whose messages carry no Owner or
  * SharedWith, so they cannot be filtered on them as subscription.js filters
  * meeting messages -- onSendChatMessage, onAddChatToken and onVNCPreviewToggle.
- * The meeting is read when the subscription is made; messages then reach it
- * through the CallId argument, which AppSync applies as a filter.
+ * The meeting is read when the subscription is made. onVNCPreviewToggle's
+ * messages then reach it through the CallId argument, which AppSync applies
+ * as a filter; the chat subscriptions set a filter of their own (below).
  *
  * Also the first function of the toggleVNCPreview pipeline, which names the
  * meeting as input.CallId: the write that follows runs only for a caller
  * accepted here.
  *
- * A signed-in caller who is not an Admin has to name the meeting.
+ * A signed-in caller who is not an Admin has to name the meeting. A
+ * Participant (who may subscribe to onAddChatToken only) is answered as an
+ * entry of SharedWith alone, not as the meeting's owner.
+ *
+ * The two chat subscriptions then deliver a message only to the person who
+ * asked the question it belongs to: each message carries the asker as
+ * Requester, and the subscription is filtered on the caller's own username
+ * (chatFilter), for an Admin as for anyone else. When a resolver sets a
+ * filter, AppSync does not apply the subscription's arguments on their own
+ * (measured), so the filter names the meeting and the message as well.
  */
+
+// The subscriptions whose messages belong to the person who asked.
+const CHAT_SUBSCRIPTIONS = ['onSendChatMessage', 'onAddChatToken'];
+
+function isChatSubscription(ctx) {
+    return CHAT_SUBSCRIPTIONS.includes(ctx.info && ctx.info.fieldName);
+}
+
+/**
+ * The filter of a chat subscription: the caller's own messages, of the
+ * meeting and the message the subscription names.
+ *
+ * @param {*} args the subscription's arguments
+ * @param {string} username the caller
+ * @returns {*} the filter, for util.transform.toSubscriptionFilter
+ */
+function chatFilter(args, username) {
+    const filter = { Requester: { eq: username } };
+    if (args.CallId) {
+        filter.CallId = { eq: args.CallId };
+    }
+    if (args.MessageId) {
+        filter.MessageId = { eq: args.MessageId };
+    }
+    return filter;
+}
+
+function setChatFilter(ctx) {
+    const { username } = ctx.identity || {};
+    if (typeof username !== 'string' || username.length === 0) {
+        util.unauthorized();
+    }
+    const filter = chatFilter(ctx.args, username);
+    // Kept in the stash too, where test_shared_with_access_evaluated.py reads it.
+    ctx.stash.subscriptionFilter = filter;
+    extensions.setSubscriptionFilter(util.transform.toSubscriptionFilter(filter));
+}
 
 // A Lambda calling with IAM credentials arrives as an assumed role; a signed-in
 // user arrives through Cognito. Same detection as getCall.response.vtl.
@@ -39,7 +86,15 @@ function isAdmin(identity) {
  * @returns {*} the request
  */
 export function request(ctx) {
-    if (isBackendRole(ctx.identity) || isAdmin(ctx.identity)) {
+    if (isBackendRole(ctx.identity)) {
+        runtime.earlyReturn(null);
+    }
+    if (isAdmin(ctx.identity)) {
+        // An Admin may open every meeting, so it is not read; a chat
+        // subscription is still held to the Admin's own questions.
+        if (isChatSubscription(ctx)) {
+            setChatFilter(ctx);
+        }
         runtime.earlyReturn(null);
     }
     // A subscription names the meeting as an argument; a mutation in its input.
@@ -92,8 +147,17 @@ export function response(ctx) {
         typeof username === 'string' &&
         username.length > 0 &&
         (meeting.Owner === username || sharedWithEntries(meeting.SharedWith).includes(username));
+    // A Participant reads the meetings shared with them only: owning one, as
+    // an account whose role changed may, is not enough (as for sendChatMessage).
+    const participant = Array.isArray(ctx.identity.groups) && ctx.identity.groups.includes('Participant');
+    if (allowed && participant && !sharedWithEntries(meeting.SharedWith).includes(username)) {
+        util.unauthorized();
+    }
     if (!allowed) {
         util.unauthorized();
+    }
+    if (isChatSubscription(ctx)) {
+        setChatFilter(ctx);
     }
     return null;
 }

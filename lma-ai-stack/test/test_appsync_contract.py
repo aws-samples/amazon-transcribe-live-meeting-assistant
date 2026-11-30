@@ -30,12 +30,20 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from ai_stack_templates import all_template_paths, flattened
 
 # graphql-core is a dev dependency of lib/lma_sdk, installed by
 # `make setup-cli-dev`. Imported unconditionally on purpose: skipping the whole
 # module when it is absent would let CI report green without having checked
 # anything.
-from graphql import build_ast_schema, parse, validate
+from graphql import (
+    GraphQLObjectType,
+    GraphQLScalarType,
+    build_ast_schema,
+    get_named_type,
+    parse,
+    validate,
+)
 from graphql.language.ast import (
     InterfaceTypeDefinitionNode,
     ObjectTypeDefinitionNode,
@@ -45,6 +53,8 @@ from graphql.language.ast import (
 REPO_ROOT = Path(__file__).resolve().parents[2]
 AI_STACK = REPO_ROOT / "lma-ai-stack"
 TEMPLATE = AI_STACK / "deployment" / "lma-ai-stack.yaml"
+# Every AI stack template file, the nested ones included; see ai_stack_templates.
+_ALL_TEMPLATES_TEXT = "\n".join(path.read_text() for path in all_template_paths())
 APPSYNC_DIR = AI_STACK / "source" / "appsync"
 SCHEMA = APPSYNC_DIR / "schema.graphql"
 UI_SRC = AI_STACK / "source" / "ui" / "src"
@@ -150,10 +160,37 @@ ADMIN_ONLY_FIELDS = [
     ("Mutation", "installMCPServer"),
     ("Mutation", "uninstallMCPServer"),
     ("Mutation", "updateMCPServer"),
+    ("Mutation", "updateMCPServerCredentials"),
+    # The MCP server library. Both fields also accept IAM-signed callers (the
+    # LMA SDK and CLI): the export as getNovaSonicConfig does, since it carries
+    # no credentials; the import by design, for an operator's principal granted
+    # appsync:GraphQL on the deployment's API (who may call it is documented in
+    # docs/mcp-servers.md, "Exporting and Importing the Server Library"). The
+    # stack's own roles with broad grants are denied it;
+    # test_mcp_library_import_scope.py holds that.
+    # mcp_server_manager re-checks the Admin group for a user-pool caller.
+    ("Query", "exportMCPServerLibrary"),
+    ("Mutation", "importMCPServerLibrary"),
+    # The meeting assistant's skills library: every write, and the export of the
+    # whole library. Each also accepts IAM-signed callers (the LMA SDK and CLI),
+    # as the MCP server library does, and skills_manager re-checks the Admin
+    # group for a user-pool caller. The stack's own roles with broad grants are
+    # denied the writes; test_mcp_library_import_scope.py holds that.
+    ("Mutation", "createSkill"),
+    ("Mutation", "updateSkill"),
+    ("Mutation", "deleteSkill"),
+    ("Mutation", "importSkill"),
+    ("Mutation", "importSkillLibrary"),
+    ("Query", "exportSkillLibrary"),
     ("Mutation", "initOAuthFlow"),
     ("Mutation", "handleOAuthCallback"),
     ("Mutation", "createUser"),
+    ("Mutation", "setUserRole"),
     ("Mutation", "deleteUser"),
+    ("Mutation", "setUserAccountNames"),
+    ("Query", "listAllAdvanceConsents"),
+    ("Mutation", "withdrawAdvanceConsentAsAdmin"),
+    ("Mutation", "deleteAdvanceConsentRecords"),
     ("Query", "getLLMPromptTemplate"),
     ("Query", "getNovaSonicConfig"),
     ("Query", "listUsers"),
@@ -181,8 +218,9 @@ ADMIN_ONLY_FIELDS = [
     ("Query", "getTroubleshootingJob"),
 ]
 
-# Reads every signed-in user performs in the course of using the product, so the
-# group argument is deliberately absent and adding one would remove a feature:
+# Reads every Admin and User performs in the course of using the product, so the
+# group argument names both roles and narrowing it would remove a feature (which
+# roles every field admits is held to role-matrix.json by test_role_matrix.py):
 #
 # * getChatButtonConfig -- the Meeting Assist chat panel renders its quick-action
 #   buttons from this record for whoever is viewing the meeting.
@@ -195,15 +233,28 @@ ADMIN_ONLY_FIELDS = [
 #   managing them is what belongs to the Admin group. `redact_server` in
 #   mcp_server_manager projects AuthConfig away on this path, and
 #   test_mcp_server_manager.py pins both that and the open read.
+# * listSkills / getSkill / exportSkill -- the meeting assistant's skills, as
+#   listInstalledMCPServers is: account-wide guidance that shapes the answers
+#   every user gets, holding no credential. Writing them belongs to the Admin
+#   group. test_skills_manager.py pins the open read.
 # * getMeetingConsentDefaults -- the Create Virtual Participant form reads the
 #   deployment's consent mode, rule and per-meeting-choice switch to show which
 #   consent choices apply. It returns those three values only.
+# * listSummaryProfiles -- the forms that choose a meeting's summary profile list
+#   the profiles a meeting may name: each one's name, label, description and
+#   whether it lists structured action items. Never its prompts.
+#   meeting_preparation_resolver/test_index.py pins the shape.
 UNRESTRICTED_READS = [
     ("Query", "getChatButtonConfig"),
     ("Query", "getAsrConfig"),
     ("Query", "getMeetingConsentDefaults"),
     ("Query", "listInstalledMCPServers"),
     ("Query", "getMCPServer"),
+    ("Query", "listSkills"),
+    ("Query", "getSkill"),
+    ("Query", "exportSkill"),
+    ("Query", "listSummaryProfiles"),
+    ("Query", "getVirtualParticipantVideoRecording"),
 ]
 
 # Everything else the schema declares. Listed so that the three lists together
@@ -225,10 +276,16 @@ OTHER_FIELDS = [
     ("Mutation", "updateCaptureContext"),
     ("Mutation", "updateTranscriptionPause"),
     ("Mutation", "addCallDetectedLanguage"),
+    ("Mutation", "startCallSession"),
     ("Mutation", "updateAgent"),
     ("Mutation", "addCallSummaryText"),
     ("Mutation", "addTranscriptSegment"),
     ("Mutation", "addVideoKeyframe"),
+    ("Mutation", "addChatAttachment"),
+    # A meeting notification, published by a backend with SigV4 (the hosted MCP
+    # server after checking the MCP caller may see the meeting); recipients come
+    # from the meeting in the resolver.
+    ("Mutation", "publishMeetingNotification"),
     ("Mutation", "addChatToken"),
     # One meeting at a time, authorized per meeting by the resolver against its
     # owner and share list rather than by group.
@@ -244,6 +301,63 @@ OTHER_FIELDS = [
     ("Mutation", "updateCallAgenda"),
     # Lambda resolver applying the same rule in `caller_may_edit`.
     ("Mutation", "deriveCallAgenda"),
+    # The preparation of one meeting: one Lambda resolver applies the same
+    # owner/share rule and restates it in the write's DynamoDB condition.
+    ("Mutation", "updateCallMeetingContext"),
+    ("Mutation", "updateCallChecklist"),
+    ("Mutation", "updateCallChecklistItem"),
+    ("Mutation", "updateCallLabels"),
+    ("Mutation", "updateCallAudience"),
+    ("Mutation", "updateCallSummaryProfile"),
+    ("Mutation", "updateCallGuidance"),
+    # The participant list of one meeting: the same Lambda resolver, on the
+    # narrower owner-or-Admin rule, restated in the write's DynamoDB condition.
+    ("Mutation", "updateCallParticipants"),
+    # Account status of, and Participant accounts for, the people on one
+    # meeting's list: the user management Lambda checks the caller owns the
+    # meeting (or is an Admin) and that each address is on its list.
+    ("Query", "getMeetingParticipantAccounts"),
+    ("Mutation", "createParticipantAccounts"),
+    # The participant list's account search: Admin and User; the user
+    # management Lambda answers at most ten accounts, by prefix, with their
+    # display name and address only, and counts a User's searches a day.
+    ("Query", "searchAccounts"),
+    # A Participant's read-only view: the Participant group only, and each
+    # meeting only when its SharedWith names the caller (participant_meeting_resolver).
+    ("Query", "listParticipantMeetings"),
+    ("Query", "getParticipantMeeting"),
+    ("Query", "getParticipantMeetingTranscript"),
+    ("Query", "getParticipantMeetingRecordings"),
+    # Recording links for Admins and Users, each meeting only for the callers
+    # getCall answers (participant_meeting_resolver's can_open).
+    ("Query", "getMeetingRecordingLinks"),
+    # Consent given in advance: every signed-in role, each acting on the
+    # caller's own records only, kept under the email address the user pool
+    # holds for them (advance_consent_resolver).
+    ("Query", "listMyAdvanceConsents"),
+    ("Query", "getAdvanceConsentInvitation"),
+    ("Mutation", "giveAdvanceConsent"),
+    ("Mutation", "withdrawAdvanceConsent"),
+    ("Mutation", "askToBeAddedToMeeting"),
+    ("Mutation", "updateMyAccountNames"),
+    # A digest of one meeting: a Lambda resolver applying the same rule in
+    # `caller_may_edit`.
+    ("Mutation", "requestMeetingDigest"),
+    # The whiteboards of one meeting: one Lambda resolver applies the getCall rule
+    # to the reads and restates the owner/share rule in each write transaction.
+    ("Query", "listMeetingWhiteboards"),
+    ("Query", "getMeetingWhiteboard"),
+    ("Query", "listMeetingWhiteboardVersions"),
+    ("Mutation", "createMeetingWhiteboard"),
+    ("Mutation", "updateMeetingWhiteboard"),
+    ("Mutation", "deleteMeetingWhiteboard"),
+    ("Mutation", "updateCallWhiteboards"),
+    ("Mutation", "requestWhiteboardUpdate"),
+    # A meeting's playbook: the same Lambda resolver lets the meeting's owner and
+    # Admins apply one (and refuses Participants), and answers the options with
+    # the getCall rule when a meeting is named.
+    ("Query", "meetingPlaybookOptions"),
+    ("Mutation", "applyMeetingPlaybook"),
     # The consent record of one meeting: one Lambda resolver applies each
     # operation's rule against the meeting's owner and share list, and the
     # evidence mutation accepts backend roles only.
@@ -254,6 +368,10 @@ OTHER_FIELDS = [
     ("Mutation", "attestMeetingConsent"),
     ("Mutation", "addMeetingConsentEvidence"),
     ("Mutation", "verifyMeetingConsentEvidence"),
+    # An archive of one meeting's files: a Lambda resolver applying getCall's
+    # rule, which reads an archive back only for the caller who started it.
+    ("Mutation", "prepareMeetingArchive"),
+    ("Query", "getMeetingArchive"),
     ("Mutation", "deleteCall"),
     ("Mutation", "shareCall"),
     ("Mutation", "unshareCall"),
@@ -269,6 +387,17 @@ OTHER_FIELDS = [
     ("Mutation", "updateVirtualParticipant"),
     ("Mutation", "updateScheduledVirtualParticipant"),
     ("Mutation", "endVirtualParticipant"),
+    # Lambda resolver: the Virtual Participant's owner or an Admin; the launch is
+    # built from the row and the caller (start.py).
+    ("Mutation", "startVirtualParticipant"),
+    # Lambda resolver: the Virtual Participant's owner or an Admin, who must also
+    # be the meeting's owner or an Admin (rejoin.py).
+    ("Mutation", "rejoinVirtualParticipant"),
+    # Lambda resolver: the source Virtual Participant's owner or an Admin; the
+    # new one belongs to the caller (join_again.py).
+    ("Mutation", "joinAgainVirtualParticipant"),
+    # Lambda resolver (meeting_reopen_resolver): the meeting's owner or an Admin.
+    ("Mutation", "reopenMeeting"),
     ("Mutation", "deleteVirtualParticipants"),
     ("Mutation", "shareVirtualParticipant"),
     ("Mutation", "unshareVirtualParticipant"),
@@ -287,17 +416,30 @@ OTHER_FIELDS = [
     ("Mutation", "setMyZoomCredentials"),
     ("Mutation", "deleteMyZoomCredentials"),
     ("Mutation", "deleteMyChromeProfile"),
+    # The caller's own view of one meeting's notifications (after the meeting's
+    # access check), and their own muted categories.
+    ("Mutation", "updateMyMeetingNotificationState"),
+    ("Mutation", "updateMyNotificationPreferences"),
+    ("Query", "getMyMeetingNotificationState"),
+    ("Query", "getMyNotificationPreferences"),
     # Reads scoped to the caller, to one meeting, or to the caller's own record.
     ("Query", "getCall"),
     # One meeting's cost estimate, authorized in the resolver by getCall's rule.
     ("Query", "getCallCost"),
+    # One meeting's live guidance status, authorized in the resolver by the
+    # digest's rule (owner, users it is shared with, Admins).
+    ("Query", "meetingGuidanceStatus"),
     ("Query", "voiceEnrollmentTerms"),
     ("Query", "getTranscriptSegments"),
     ("Query", "getTranscriptSegmentsWithSentiment"),
     # One meeting's key frames, authorized in the resolver by getCall's rule.
     ("Query", "getVideoKeyframes"),
+    # One meeting's chat attachments, authorized in the resolver by getCall's rule.
+    ("Query", "getChatAttachments"),
     # One meeting's consent record, authorized in the resolver by getCall's rule.
     ("Query", "getMeetingConsent"),
+    # One meeting's notifications, after meetingAccess.js applies getCall's rule.
+    ("Query", "listMeetingNotifications"),
     ("Query", "listCallsDateRange"),
     ("Query", "getCallCount"),
     ("Query", "queryKnowledgeBase"),
@@ -351,15 +493,16 @@ def test_administrative_operation_is_restricted_to_the_admin_group(
 
 
 @pytest.mark.parametrize("type_name,field_name", UNRESTRICTED_READS, ids=lambda part: str(part))
-def test_read_used_by_every_signed_in_user_is_available_to_every_group(
+def test_read_used_by_every_admin_and_user_is_available_to_both(
     type_name: str, field_name: str, field_nodes: dict[tuple[str, str], object]
 ) -> None:
-    """Narrowing one of these to a group would remove a feature for most users."""
+    """Narrowing one of these to the Admin group would remove a feature for most users."""
     field = field_nodes.get((type_name, field_name))
     assert field is not None, f"{SCHEMA.name} no longer declares {type_name}.{field_name}"
-    assert _cognito_groups(field) == (), (
-        f"{type_name}.{field_name} is read by every signed-in user, so its "
-        f"@aws_cognito_user_pools directive must not name a group"
+    groups = _cognito_groups(field) or ()
+    assert {"Admin", "User"} <= set(groups), (
+        f"{type_name}.{field_name} is read by every Admin and User, so its "
+        f'@aws_cognito_user_pools directive must name both "Admin" and "User"; it names {list(groups)}'
     )
 
 
@@ -463,7 +606,7 @@ class Resolver:
 
 def _load_resolvers() -> list[Resolver]:
     resolvers: list[Resolver] = []
-    for block in _RESOURCE_SPLIT.split(TEMPLATE.read_text()):
+    for block in _RESOURCE_SPLIT.split(_ALL_TEMPLATES_TEXT):
         if "Type: AWS::AppSync::Resolver" not in block:
             continue
         logical_id = block.split(":", 1)[0].strip()
@@ -520,6 +663,110 @@ def test_resolver_mapping_template_files_exist(resolver: Resolver) -> None:
         assert path.is_file(), f"{resolver.logical_id} references missing file {location}"
 
 
+#: Fields served by a Lambda whose result holds an AWSJSON value, and the test
+#: that runs the handler and checks each such value reaches the client encoded
+#: once. AppSync serializes an AWSJSON value as JSON whatever it is, so a handler
+#: that returns the value's JSON text, under `$util.toJson($ctx.result)`, has it
+#: arrive encoded twice: the client's one parse gives text, not the object.
+LAMBDA_AWSJSON_FIELDS = {
+    ("Query", "exportMCPServerLibrary"): "mcp_server_manager/test_awsjson_encoding.py",
+    ("Query", "listInstalledMCPServers"): "mcp_server_manager/test_awsjson_encoding.py",
+    ("Query", "getMCPServer"): "mcp_server_manager/test_awsjson_encoding.py",
+    ("Mutation", "createSkill"): "skills_manager/test_awsjson_encoding.py",
+    ("Mutation", "updateSkill"): "skills_manager/test_awsjson_encoding.py",
+    ("Mutation", "deleteSkill"): "skills_manager/test_awsjson_encoding.py",
+    ("Query", "listSkills"): "skills_manager/test_awsjson_encoding.py",
+    ("Query", "getSkill"): "skills_manager/test_awsjson_encoding.py",
+    ("Query", "exportSkill"): "skills_manager/test_awsjson_encoding.py",
+    ("Query", "exportSkillLibrary"): "skills_manager/test_awsjson_encoding.py",
+    ("Query", "meetingPlaybookOptions"): "meeting_whiteboards/test_awsjson_encoding.py",
+}
+
+
+# Read with the AI stack's nested templates inlined, so a resolver whose data
+# source is declared in one (named through `!GetAtt <Stack>.Outputs.<Name>`)
+# resolves to that data source; see ai_stack_templates.
+_FLAT_RESOURCES = flattened()["Resources"]
+
+
+def _getatt_target(value) -> str | None:
+    target = value.get("Fn::GetAtt") if isinstance(value, dict) else None
+    if isinstance(target, list):
+        return str(target[0])
+    if isinstance(target, str):
+        return target.split(".", 1)[0]
+    return None
+
+
+def _lambda_backed(resolver: Resolver) -> bool:
+    """Whether a Lambda data source serves the resolver, directly or in its pipeline."""
+    properties = _FLAT_RESOURCES[resolver.logical_id].get("Properties") or {}
+    pipeline = (properties.get("PipelineConfig") or {}).get("Functions") or []
+    candidates = [properties] + [
+        _FLAT_RESOURCES[function_id].get("Properties") or {}
+        for function_id in map(_getatt_target, pipeline)
+        if function_id in _FLAT_RESOURCES
+    ]
+    return any(
+        ((_FLAT_RESOURCES.get(_getatt_target(c.get("DataSourceName"))) or {}).get("Properties") or {})
+        .get("Type")
+        == "AWS_LAMBDA"
+        for c in candidates
+    )
+
+
+def test_lambda_backed_detection_sees_data_sources_in_nested_templates() -> None:
+    """Guards the selector below, which must find a Lambda data source wherever it is declared.
+
+    getAsrConfig's data source is declared in a nested template. The resolver of
+    a meeting preparation field such as updateCallLabels is in the AI stack's own
+    template, but its data source (the meeting preparation Lambda's) is in the
+    nested one. listInstalledMCPServers is the control: its resolver and its data
+    source are both in the AI stack's own template. All three are Lambda-backed.
+    """
+    assert _lambda_backed(_resolver("Query", "getAsrConfig"))
+    assert _lambda_backed(_resolver("Mutation", "updateCallLabels"))
+    assert _lambda_backed(_resolver("Query", "listInstalledMCPServers"))
+
+
+def _holds_awsjson(graphql_type, seen: tuple[str, ...] = ()) -> bool:
+    named = get_named_type(graphql_type)
+    if isinstance(named, GraphQLScalarType):
+        return named.name == "AWSJSON"
+    if isinstance(named, GraphQLObjectType) and named.name not in seen:
+        return any(
+            _holds_awsjson(field.type, seen + (named.name,)) for field in named.fields.values()
+        )
+    return False
+
+
+def test_every_lambda_backed_awsjson_field_has_an_encoding_test(schema) -> None:
+    """A Lambda field whose result holds AWSJSON is run through its template in a test.
+
+    The static view cannot tell an object from its JSON text in a handler's
+    return value, so the check is the evaluated one named here; this test makes
+    sure a new field of that kind gets one.
+    """
+    found = {
+        (resolver.type_name, resolver.field_name)
+        for resolver in RESOLVERS
+        if _lambda_backed(resolver)
+        and _holds_awsjson(schema.type_map[resolver.type_name].fields[resolver.field_name].type)
+    }
+    assert found, "found no Lambda field holding AWSJSON; the data source parser is broken"
+    assert found == set(LAMBDA_AWSJSON_FIELDS), (
+        "for a new Lambda field whose result holds AWSJSON, add a test that runs the "
+        "handler and parses each AWSJSON value once (as in "
+        "mcp_server_manager/test_awsjson_encoding.py), and list it in LAMBDA_AWSJSON_FIELDS"
+    )
+    functions = AI_STACK / "source" / "lambda_functions"
+    for (type_name, field_name), test_file in LAMBDA_AWSJSON_FIELDS.items():
+        text = (functions / test_file).read_text()
+        assert f'("{type_name}", "{field_name}")' in text, (
+            f"{test_file} has no case for {type_name}.{field_name}"
+        )
+
+
 def test_resolvers_reading_the_input_argument_were_found() -> None:
     """Guards the inline-template extractor, as the resolver-count test does."""
     assert len(RESOLVERS_READING_INPUT) >= 5, (
@@ -557,7 +804,7 @@ def test_update_virtual_participant_writes_status_only_when_one_is_supplied() ->
     """
     resolver = _resolver("Mutation", "updateVirtualParticipant")
     status_set = re.search(
-        r'#if\( !\$util\.isNullOrBlank\(\$ctx\.args\.input\.status\) \)\s*\n\s*'
+        r"#if\( !\$util\.isNullOrBlank\(\$ctx\.args\.input\.status\) \)\s*\n\s*"
         r'\$util\.qr\( \$expSet\.put\("#status", ":status"\) \)',
         resolver.block,
     )
@@ -729,10 +976,17 @@ def test_the_prompt_template_resolvers_both_name_the_field_they_serve() -> None:
         )
 
 
+# Files in appsync/ that are not resolver code and are never deployed.
+NOT_DEPLOYED = {
+    # Who may call each field; read by the tests that hold the schema to it.
+    "role-matrix.json",
+}
+
+
 def test_every_appsync_source_file_is_referenced_by_the_template() -> None:
     """An unreferenced resolver file is never uploaded, so it silently does nothing."""
-    referenced = set(re.findall(r"\.\./source/appsync/([\w.\-]+)", TEMPLATE.read_text()))
-    on_disk = {path.name for path in APPSYNC_DIR.iterdir() if path.is_file()}
+    referenced = set(re.findall(r"\.\./source/appsync/([\w.\-]+)", _ALL_TEMPLATES_TEXT))
+    on_disk = {path.name for path in APPSYNC_DIR.iterdir() if path.is_file()} - NOT_DEPLOYED
     assert not (on_disk - referenced), (
         f"files in {APPSYNC_DIR.name}/ that no template resource references: "
         f"{sorted(on_disk - referenced)}"
@@ -813,3 +1067,213 @@ def test_ui_operation_validates_against_the_schema(body: str, schema) -> None:
     """Each UI document selects only fields, arguments and types the schema declares."""
     errors = validate(schema, parse(body))
     assert not errors, "\n".join(error.message for error in errors)
+
+
+# ── operations the hosted MCP server sends ──────────────────────────────────
+
+MCP_TOOLS_DIR = AI_STACK / "source" / "lambda_functions" / "mcp_analytics" / "tools"
+
+# A triple-quoted Python string whose content opens with an operation keyword
+# and a name: the GraphQL documents the MCP tools send to AppSync.
+_PY_OPERATION = re.compile(r'"""\s*((?:query|mutation)\s+\w+\s*[({].*?)"""', re.S)
+
+
+def _subscribed_call_fields() -> str:
+    source = (MCP_TOOLS_DIR / "call_fields.py").read_text()
+    return re.search(r'SUBSCRIBED_CALL_FIELDS = """(.*?)"""', source, re.S).group(1)
+
+
+# The publish helper the MCP tools call (guidance.push) sends its mutation from
+# the configuration layer, with the MCP server function's role.
+NOTIFICATIONS_HELPER = (
+    AI_STACK
+    / "source"
+    / "lambda_layers"
+    / "configuration_layer"
+    / "lma_notifications"
+    / "__init__.py"
+)
+
+
+def _mcp_operations() -> list[tuple[str, str]]:
+    operations = []
+    for path in [*sorted(MCP_TOOLS_DIR.glob("*.py")), NOTIFICATIONS_HELPER]:
+        if path.name.startswith("test_"):
+            continue
+        for body in _PY_OPERATION.findall(path.read_text()):
+            # A document that selects the Call fields onUpdateCall subscribers
+            # need names them by a placeholder (tools/call_fields.py).
+            body = body.replace("__SUBSCRIBED_CALL_FIELDS__", _subscribed_call_fields())
+            named = re.search(r"\b(?:query|mutation)\s+(\w+)", body)
+            operations.append((f"{path.name}::{named.group(1)}", body))
+    return operations
+
+
+MCP_OPERATIONS = _mcp_operations()
+
+
+def test_mcp_operations_were_found() -> None:
+    """Guards the extractor: the meeting tools send at least these."""
+    names = {label.split("::")[1] for label, _ in MCP_OPERATIONS}
+    for name in (
+        "ListMeetingNotifications",
+        "PublishMeetingNotification",
+        "UpdateCallAgenda",
+        "UpdateScheduledVirtualParticipant",
+        "EndVirtualParticipant",
+        "GetCallCost",
+        "GetVideoKeyframes",
+        "GetChatAttachments",
+        "GetMeetingConsent",
+        "UpdateCallMeetingContext",
+        "UpdateCallChecklist",
+        "UpdateCallChecklistItem",
+        "UpdateCallLabels",
+        "UpdateCallAudience",
+    ):
+        assert name in names, name
+
+
+@pytest.mark.parametrize(
+    "body", [body for _, body in MCP_OPERATIONS], ids=[label for label, _ in MCP_OPERATIONS]
+)
+def test_mcp_operation_validates_against_the_schema(body: str, schema) -> None:
+    """Each MCP tool document selects only fields, arguments and types the schema declares."""
+    errors = validate(schema, parse(body))
+    assert not errors, "\n".join(error.message for error in errors)
+
+
+def test_mcp_signed_mutations_are_the_ones_its_role_may_call() -> None:
+    """Every mutation an MCP tool sends is named in the function's appsync:GraphQL grant."""
+    block = next(
+        b
+        for b in _RESOURCE_SPLIT.split(_ALL_TEMPLATES_TEXT)
+        if b.startswith("MCPServerAnalyticsFunction:")
+    )
+    granted = set(re.findall(r"/types/Mutation/fields/(\w+)", block))
+    sent = set()
+    for _, body in MCP_OPERATIONS:
+        if body.lstrip().startswith("mutation"):
+            sent.update(re.findall(r"\{\s*(\w+)\s*\(", body)[:1])
+    assert sent, "no mutations found in the MCP tools"
+    assert sent <= granted, f"sent but not granted: {sorted(sent - granted)}"
+
+
+# ── meeting notifications reach the meeting page as the meeting's messages do ──
+
+
+def test_meeting_notifications_are_filtered_on_owner_and_shared_with() -> None:
+    """onMeetingNotification uses subscription.js, and the page selects both fields."""
+    subscription = _resolver("Subscription", "onMeetingNotification")
+    assert "CodeS3Location: ../source/appsync/subscription.js" in subscription.block
+    page = (UI_SRC / "graphql" / "queries" / "onMeetingNotification.js").read_text()
+    selection = page[page.index("onMeetingNotification(") :]
+    assert re.search(r"\bOwner\b", selection) and re.search(r"\bSharedWith\b", selection)
+    assert re.search(r"\bCallId\b", selection)
+
+
+def test_meeting_notifications_are_published_by_backend_roles_only(field_nodes) -> None:
+    """The mutation carries no Cognito directive, so a signed-in user cannot call it."""
+    assert _cognito_groups(field_nodes[("Mutation", "publishMeetingNotification")]) is None
+
+
+def test_the_publish_pipeline_reads_the_meeting_first_and_writes_last() -> None:
+    resolver = _resolver("Mutation", "publishMeetingNotification")
+    order = re.findall(r"!GetAtt (\w+)AppSyncFunction\.FunctionId", resolver.block)
+    assert order == [
+        "NotificationPublishMeeting",
+        "NotificationPublishRate",
+        "NotificationPublishDedup",
+        "NotificationPublishWrite",
+    ]
+
+
+@pytest.mark.parametrize(
+    "type_name, field",
+    [
+        ("Query", "listMeetingNotifications"),
+        ("Query", "getMyMeetingNotificationState"),
+        ("Mutation", "updateMyMeetingNotificationState"),
+    ],
+)
+def test_a_meetings_notifications_are_read_after_its_access_check(type_name, field) -> None:
+    """meetingAccess.js decides from the meeting as it is now, before any read or write."""
+    resolver = _resolver(type_name, field)
+    order = re.findall(r"!GetAtt (\w+)\.FunctionId", resolver.block)
+    assert order[0] == "MeetingAccessAppSyncFunction", order
+
+
+def test_the_published_recipients_come_from_the_meeting_and_are_never_stored() -> None:
+    meeting = (APPSYNC_DIR / "notificationPublishMeeting.js").read_text()
+    write = (APPSYNC_DIR / "notificationPublishWrite.js").read_text()
+    # The meeting row is read, and its access stashed for the answer.
+    assert "key: util.dynamodb.toMapValues({ PK: key, SK: key })" in meeting
+    assert "Owner: meeting.Owner" in meeting
+    # The write stores the publisher's fields only.
+    fields = re.search(r"REQUIRED_FIELDS = \[(.*?)\];.*?OPTIONAL_FIELDS = \[(.*?)\];", write, re.S)
+    stored = fields.group(1) + fields.group(2)
+    assert "Owner" not in stored and "SharedWith" not in stored
+    # And the input type offers no way to name them.
+    sdl = SCHEMA.read_text()
+    publish_input = sdl[sdl.index("input PublishMeetingNotificationInput {") :]
+    publish_input = publish_input[: publish_input.index("}")]
+    assert "Owner" not in publish_input and "SharedWith" not in publish_input
+
+
+def _block_between(text: str, begin: str, end: str) -> str:
+    return text[text.index(begin) + len(begin) : text.index(end)]
+
+
+def test_mutation_actions_are_the_same_on_the_server_and_in_the_page() -> None:
+    """A MUTATION button names an action both sides know, or the publish is refused."""
+    server = _block_between(
+        (APPSYNC_DIR / "notificationPublishMeeting.js").read_text(),
+        "// BEGIN notificationMutationActions",
+        "// END notificationMutationActions",
+    )
+    page = _block_between(
+        (UI_SRC / "components" / "meeting-notifications" / "notification-actions.js").read_text(),
+        "// BEGIN notificationMutationActions",
+        "// END notificationMutationActions",
+    )
+    # The top-level keys of each object: four spaces in the resolver, two in the page.
+    server_names = re.findall(r"^    (\w+): \[", server, re.M)
+    page_names = re.findall(r"^  (\w+): \{", page, re.M)
+    assert server_names, "no action found in the resolver's list"
+    assert sorted(server_names) == sorted(page_names)
+    # A name inherited by every object is never taken for an action.
+    assert (
+        "Object.keys(MUTATION_ACTIONS).includes(name)"
+        in (APPSYNC_DIR / "notificationPublishMeeting.js").read_text()
+    )
+
+
+def test_the_user_view_is_keyed_by_the_callers_identity() -> None:
+    for name in ("myMeetingNotificationState.js", "myNotificationPreferences.js"):
+        text = (APPSYNC_DIR / name).read_text()
+        assert "ctx.identity && ctx.identity.username" in text, name
+        assert "args.Username" not in text and "input.Username" not in text, name
+
+
+def test_the_notifications_read_stays_inside_the_notification_rows() -> None:
+    text = (APPSYNC_DIR / "listMeetingNotifications.js").read_text()
+    assert "begins_with(SK, :prefix)" in text and "':prefix': 'n#'" in text
+
+
+def test_enum_bodies_carry_no_comments(schema_sdl: str) -> None:
+    """AppSync rejects a # comment inside an enum body that graphql-core accepts."""
+    for match in re.finditer(r"^enum (\w+)\s*\{(.*?)^\}", schema_sdl, re.M | re.S):
+        assert "#" not in match.group(2), f"enum {match.group(1)} has a comment in its body"
+
+
+def test_transcript_bound_categories_are_the_publish_helpers() -> None:
+    """The resolver refuses, and keeps the expiry of, the categories the helper and the transcript deletion treat as quoting the transcript."""
+    import importlib.util
+
+    text = (APPSYNC_DIR / "notificationPublishMeeting.js").read_text()
+    block = _block_between(text, "// BEGIN transcriptBoundCategories", "// END transcriptBoundCategories")
+    in_resolver = set(re.findall(r"'([a-z][a-z0-9_-]*)'", block))
+    spec = importlib.util.spec_from_file_location("lma_notifications_for_contract", NOTIFICATIONS_HELPER)
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    assert in_resolver == set(helper.TRANSCRIPT_BOUND_CATEGORIES)

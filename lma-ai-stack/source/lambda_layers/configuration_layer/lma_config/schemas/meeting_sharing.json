@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lma:configuration/meeting_sharing",
+  "title": "Meeting sharing",
+  "description": "Whether a meeting is shared with the people on its participant list.",
+  "sectionLabel": "Meeting Sharing",
+  "appliesText": "A saved change applies to the next change of any meeting's record: a meeting that starts, or whose participant list changes, after the save.",
+  "order": 14,
+  "collapsible": true,
+  "defaultExpanded": false,
+  "mergeStrategy": "merge",
+  "type": "object",
+  "properties": {
+    "shareWithListedParticipants": {
+      "order": 0,
+      "type": "boolean",
+      "title": "Share meetings with their listed participants",
+      "description": "Share each meeting, read-only, with the people on its participant list, and keep the shares in step with the list."
+    }
+  },
+  "additionalProperties": false
+}

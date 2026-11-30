@@ -18,6 +18,15 @@ Parameters:
     Type: String
     Description: AISTACK Stack ARN
 
+  QueryKnowledgeBaseResolverFunction:
+    Type: String
+    Default: ""
+    Description: >-
+      Name of the AI stack's transcript knowledge base query function, which
+      is in its Lambda resolvers nested stack; lma-main.yaml always passes it.
+      Empty only when this template is deployed outside lma-main.yaml, and the
+      function is then looked up in the AI stack by its logical ID.
+
   COGNITOSTACK:
     Type: String
     Description: COGNITOSTACK Stack ARN
@@ -74,6 +83,11 @@ Parameters:
     Type: String
     Default: ""
     Description: The DynamoDB table name for MCP server configurations
+
+  SkillsTableName:
+    Type: String
+    Default: ""
+    Description: The DynamoDB table name for the meeting assistant's skills (empty for none)
 
   FetchTranscriptFunctionArn:
     Type: String
@@ -150,9 +164,9 @@ Parameters:
   # Inputs for the troubleshooting agent. Each defaults to empty so a
   # standalone deployment of this template still creates a stack. The agent is
   # created when the two table names are supplied, because without them it has
-  # nothing to read; AppSyncApiId is optional and gates only the grants that
-  # name this deployment's API — see ShouldDeployTroubleshootingAgent and
-  # HasAppSyncApiId below.
+  # nothing to read; AppSyncApiId is optional: it scopes the meeting
+  # assistant's grants to this deployment's API and gates the troubleshooting
+  # agent's — see ShouldDeployTroubleshootingAgent and HasAppSyncApiId below.
   VirtualParticipantTableName:
     Type: String
     Default: ""
@@ -171,9 +185,9 @@ Parameters:
     Type: String
     Default: ""
     Description: >-
-      (Optional) AppSync GraphQL API id. Used to scope the troubleshooting
-      agent's read of the API's service-managed log group to this deployment's
-      API.
+      (Optional) AppSync GraphQL API id. Scopes the meeting assistant's and the
+      troubleshooting agent's GraphQL access, and the troubleshooting agent's
+      read of the API's service-managed log group, to this deployment's API.
 
   EventSourcingTableName:
     Type: String
@@ -208,6 +222,7 @@ Parameters:
 
 Conditions:
   ShouldUseStrandsBedrock: !Equals [!Ref MeetingAssistService, "STRANDS_BEDROCK"]
+  HasSkillsTable: !Not [!Equals [!Ref SkillsTableName, ""]]
   ShouldUseStrandsBedrockWithKBCreate: !Equals [!Ref MeetingAssistService, "STRANDS_BEDROCK_WITH_KB (Create)"]
   ShouldUseStrandsBedrockWithKBExisting: !Equals [!Ref MeetingAssistService, "STRANDS_BEDROCK_WITH_KB (Use Existing)"]
   ShouldUseStrandsBedrockWithKB: !Or [
@@ -360,6 +375,16 @@ Resources:
                   - "dynamodb:UpdateItem"
                 Resource:
                   - !Sub "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${MCPServersTableName}"
+              # Read-only, on the skills table: the skills this answer may use.
+              - !If
+                - HasSkillsTable
+                - Effect: Allow
+                  Action:
+                    - "dynamodb:Query"
+                    - "dynamodb:GetItem"
+                  Resource:
+                    - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${SkillsTableName}"
+                - !Ref AWS::NoValue
               # Read-only, on the shared configuration table: the agent's and
               # the knowledge bases' models are read from it. KMSPolicy below
               # covers decrypting it.
@@ -425,15 +450,53 @@ Resources:
               - Effect: Allow
                 Action:
                   - "appsync:GraphQL"
+                # On this deployment's own GraphQL API. lma-main.yaml always
+                # supplies its id. A standalone deployment of this template
+                # without one names the fields on the account's APIs; unlike
+                # the troubleshooting agent's grant, which is left out without
+                # an id, these stay because the assistant cannot answer
+                # without them.
                 Resource:
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/addChatToken"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/toggleVNCPreview"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/executeMCPCommand"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/publishMCPResult"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Query/fields/getMCPCommand"
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Mutation/fields/addChatToken"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Mutation/fields/toggleVNCPreview"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Mutation/fields/executeMCPCommand"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Mutation/fields/publishMCPResult"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Query/fields/getMCPCommand"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
                   # get_meeting_frames: the meeting's key frames, with signed
                   # links to their images (docs/meeting-video.md).
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Query/fields/getVideoKeyframes"
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Query/fields/getVideoKeyframes"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
+                  # get_chat_attachments: the meeting's chat attachments, with
+                  # their AI titles and summaries (docs/virtual-participant.md).
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Query/fields/getChatAttachments"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
+                  # The whiteboard tools, for the meeting page's own chat:
+                  # read the meeting's whiteboards, make one, change one
+                  # (docs/meeting-whiteboards.md). Never delete.
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Query/fields/listMeetingWhiteboards"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Query/fields/getMeetingWhiteboard"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Mutation/fields/createMeetingWhiteboard"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Mutation/fields/updateMeetingWhiteboard"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
               - Effect: Allow
                 Action:
                   - "appsync:EventPublish"
@@ -463,6 +526,27 @@ Resources:
                     ForAllValues:StringLike:
                       "dynamodb:LeadingKeys":
                         - "mtr#*"
+          - !Ref AWS::NoValue
+        # The per-meeting count of chat attachment reads (read_chat_attachment):
+        # UpdateItem only, and only under the atr# partitions of the meeting
+        # table, which hold that count and nothing else.
+        - !If
+          - HasEventSourcingTable
+          - PolicyName: ChatAttachmentReadsPolicy
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action: "dynamodb:UpdateItem"
+                  Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${EventSourcingTableName}"
+                  Condition:
+                    ForAllValues:StringLike:
+                      "dynamodb:LeadingKeys":
+                        - "atr#*"
+                    StringEqualsIfExists:
+                      "dynamodb:ReturnValues":
+                        - "NONE"
+                        - "UPDATED_NEW"
           - !Ref AWS::NoValue
 
   StrandsMeetingAssistFunction:
@@ -511,6 +595,7 @@ Resources:
           EVENT_API_HTTP_URL: !Ref EventApiHttpUrl
           ENABLE_STREAMING: "true"
           MCP_SERVERS_TABLE: !Ref MCPServersTableName
+          SKILLS_TABLE: !Ref SkillsTableName
           AWS_ACCOUNT_ID: !Ref AWS::AccountId
           KMS_KEY_ID: !Ref CustomerManagedEncryptionKeyArn
           BEDROCK_GUARDRAIL_ID: !Ref BedrockGuardrailId
@@ -519,6 +604,9 @@ Resources:
           # disables metering (see call_metering.py).
           METERING_TABLE_NAME: !Ref EventSourcingTableName
           METERING_EXPIRATION_DAYS: !Ref MeetingRecordExpirationInDays
+          # Who reads a meeting (Owner, SharedWith), for the past meetings
+          # live guidance research may search. Read-only: DynamoDBPolicy.
+          MEETINGS_TABLE_NAME: !Ref EventSourcingTableName
       Code: ./src
       LoggingConfig:
         LogGroup:
@@ -893,13 +981,22 @@ Resources:
             Principal:
               Service: lambda.amazonaws.com
         Version: 2012-10-17
-      ManagedPolicyArns:
-        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
       PermissionsBoundary: !If
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
         - !Ref AWS::NoValue
       Policies:
+        # Writes to its own declared log group only. No logs:CreateLogGroup:
+        # see the custom resource section of lma-ai-stack/test/test_log_destinations.py.
+        - PolicyName: FunctionLogGroup
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt SetupFunctionLogGroup.Arn
         - PolicyName: InlinePolicy
           PolicyDocument:
             Version: "2012-10-17"
@@ -953,7 +1050,7 @@ Resources:
           - id: W92
             reason: Customer can choose reserved concurrency based on their requirement.
           - id: W58
-            reason: Managed policy already provides access to CloudWatch logs.
+            reason: "Log write permissions are granted inline on the execution role"
     # checkov:skip=CKV_AWS_116: "DLQ not required for setup/configuration function"
     # checkov:skip=CKV_AWS_117: "Function does not require VPC access as it only interacts with AWS services via APIs"
     # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it scales based on demand"
@@ -985,6 +1082,7 @@ Resources:
     Properties:
       ServiceToken: !GetAtt SetupFunction.Arn
       AISTACK: !Ref AISTACK
+      QueryKnowledgeBaseResolverFunction: !Ref QueryKnowledgeBaseResolverFunction
       COGNITOSTACK: !Ref COGNITOSTACK
       MeetingAssistService: !Ref MeetingAssistService
       StrandsMeetingAssistFunction: !If

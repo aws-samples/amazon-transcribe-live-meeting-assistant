@@ -22,12 +22,13 @@ from aws_lambda_powertools.utilities.typing import LambdaContext
 # local imports
 from batch_item_failures import SequenceTrackingBatchProcessor, send_discarded_records
 from botocore.config import Config as BotoCoreConfig
-from event_processor import execute_process_event_api_mutation
+from event_processor import execute_process_event_api_mutation, queue_pending_live_runs
 from graphql_helpers import describe_exception, traceback_frames
 
 # from the configuration layer
 from lma_metering import MeteringWriter, comprehend_units
 from metrics_utils.emf import METRICS
+from pure import call_ids_started_in
 
 # pylint: enable=import-error
 
@@ -112,6 +113,9 @@ async def process_event(event) -> SequenceTrackingBatchProcessor:
         ),
         # called for each record right before the context manager exits
         api_mutation_fn=execute_process_event_api_mutation,
+        # which meetings the batch creates, so an event for a meeting that is
+        # no longer stored can be dropped rather than redelivered
+        started_calls_fn=call_ids_started_in,
     ) as processor:
         await processor.handle_event(event=event)
 
@@ -145,7 +149,13 @@ def _handle(event) -> Dict[str, List[Dict[str, str]]]:
     """Process one Kinesis batch. See :func:`handler`."""
     LOGGER.debug("lambda event", extra={"event": event})
 
-    processor = EVENT_LOOP.run_until_complete(process_event(event=event))
+    try:
+        processor = EVENT_LOOP.run_until_complete(process_event(event=event))
+    finally:
+        # Live guidance and whiteboard runs, now that the segments they read
+        # are stored; also when the batch failed, so that a run its gate row
+        # marks as queued is invoked and clears the mark.
+        queue_pending_live_runs()
     event_processor_results: Dict[str, List[Any]] = processor.results
     LOGGER.debug("event processor results", extra=dict(event_results=event_processor_results))
 

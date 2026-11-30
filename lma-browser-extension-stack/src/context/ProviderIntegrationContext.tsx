@@ -10,6 +10,9 @@ import { useSettings } from './SettingsContext';
 import { useUserContext } from './UserContext';
 import { WebSocketHook } from 'react-use-websocket/dist/lib/types';
 import { applyMuteAndPause, formatTimestamp, MeetingMetadata, MetadataForTab, mergeMetadataForTab, platformFromBaseUrl, ReportSource, UNKNOWN_PLATFORM } from '../lib/capture';
+import { refusalMessage, reopenMeeting } from '../lib/continue-meeting';
+import { CONSENT_MODE_OPT_IN, OBJECTION_NOT_SENT, captureStopped, consentPayload, emptyStep, parseServerFrame, transcriberUrl, withoutConsent } from '../lib/consent';
+import { VIDEO_OFF, VideoState, createPanelVideo } from '../lib/panel-video';
 
 // A control frame of the WebSocket streaming API (docs/websocket-streaming-api.md).
 // The meeting-audio speaker is reported as it changes, by SPEAKER_CHANGE, so the
@@ -22,6 +25,11 @@ type Call = {
   callId: string,
   samplingRate: number,
   activeSpeaker: string,
+  // Only to continue an existing meeting: the capture session reopenMeeting
+  // allowed, with the meeting's own ID as callId.
+  sessionNumber?: number,
+  // The consent step (lib/consent.ts), sent with every START.
+  consent?: Record<string, unknown>,
 }
 
 const initialIntegration = {
@@ -32,12 +40,28 @@ const initialIntegration = {
   paused: false,
   setPaused: (pauseValue: boolean) => { },
   fetchMetadata: () => { },
-  startTranscription: (user: any, userName: string, meetingTopic: string) => { },
+  // `continueMeeting`: the meeting ID or link of an existing meeting to continue.
+  // `consent`: the consent step's START field (lib/consent.ts consentPayload).
+  // `video`: whether to also record the meeting tab as screen video (lib/panel-video.ts).
+  startTranscription: async (user: any, userName: string, meetingTopic: string, continueMeeting?: string, consent?: Record<string, unknown>, video?: boolean) => { },
+  // Why capture did not start, or stopped: a reopenMeeting refusal, or the
+  // transcriber's. Empty otherwise.
+  startError: "",
+  setStartError: (message: string) => { },
   stopTranscription: () => { },
   metadata: { userName: "", meetingTopic: "" } as MeetingMetadata,
   platform: "n/a",
   activeSpeaker: "n/a",
-  sendRecordingMessage: () => { }
+  sendRecordingMessage: () => { },
+  // The last CONSENT_STATE frame of this capture, or null.
+  consentFrame: null as Record<string, any> | null,
+  // Posts text in the meeting chat of the active tab; false when it could not be sent.
+  postInMeetingChat: async (text: string) => false as boolean,
+  // A participant objected: tells the transcriber, which ends the meeting, and stops capturing.
+  reportObjection: (participantName: string) => { },
+  // This capture's screen video, and Stop video.
+  videoState: VIDEO_OFF as VideoState,
+  stopVideo: () => { },
 };
 const IntegrationContext = createContext(initialIntegration);
 
@@ -55,6 +79,43 @@ function IntegrationProvider({ children }: any) {
   const [shouldConnect, setShouldConnect] = useState(false);
   const [muted, setMuted] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [startError, setStartError] = useState("");
+  const [consentFrame, setConsentFrame] = useState<Record<string, any> | null>(null);
+  // Set when the transcriber has ended the meeting (its consent, or an
+  // objection reported here): stopping then sends no END.
+  const skipEndRef = useRef(false);
+
+  // Screen video of the meeting tab (lib/panel-video.ts): asked for at
+  // startTranscription, started once START is sent and consent allows capture.
+  const wantVideoRef = useRef(false);
+  // The tab whose recorder captures this meeting.
+  const capturedTabRef = useRef<number | undefined>(undefined);
+  const [videoState, setVideoState] = useState<VideoState>(VIDEO_OFF);
+  const userRef = useRef(user);
+  userRef.current = user;
+  const panelVideoRef = useRef<ReturnType<typeof createPanelVideo> | null>(null);
+  if (panelVideoRef.current === null) {
+    panelVideoRef.current = createPanelVideo({
+      openSocket: async () => new WebSocket(transcriberUrl(settings.wssEndpoint as string, userRef.current)),
+      // To the recorder in the captured tab only, as StartTranscription is
+      // sent: every open tab has a recorder.
+      sendToRecorder: (message) => {
+        const tabId = capturedTabRef.current;
+        if (tabId !== undefined && chrome.tabs) chrome.tabs.sendMessage(tabId, message).catch(() => undefined);
+      },
+      onState: (state) => setVideoState(state),
+      log: (message) => console.log(`LMA video: ${message}`),
+    });
+  }
+  const panelVideo = panelVideoRef.current;
+  // The meeting ID or link to continue, from startTranscription until the
+  // capture has started.
+  const continueMeetingRef = useRef<string | undefined>(undefined);
+  // Whether this capture's START has been sent: the tab's audio is held back
+  // until it has, since the transcriber drops audio that arrives before START
+  // (the tab starts sending once it reports its sampling rate, and a continued
+  // meeting is reopened between the two).
+  const startSentRef = useRef(false);
 
   const { sendMessage, readyState, getWebSocket } = useWebSocket(settings.wssEndpoint as string, {
     queryParams: {
@@ -64,6 +125,20 @@ function IntegrationProvider({ children }: any) {
     },
     onOpen: (event) => {
       console.log(event);
+    },
+    onMessage: (event) => {
+      // A START refused for the meeting it names, or capture the transcriber
+      // stopped; it then closes the connection.
+      const refusal = refusalMessage(event.data);
+      if (refusal) setStartError(refusal);
+      const frame = parseServerFrame(event.data);
+      if (frame?.event === 'CONSENT_STATE') {
+        setConsentFrame(frame);
+        // The transcriber has ended the meeting and closes the connection:
+        // nothing more is sent for it, END included.
+        if (captureStopped(frame)) skipEndRef.current = true;
+        if (frame.status === "granted" && frame.captureAllowed !== false) panelVideoRef.current?.granted();
+      }
     },
     onClose: (event) => {
       console.log(event);
@@ -176,20 +251,47 @@ function IntegrationProvider({ children }: any) {
     return {};
   }, [settings]);
 
-  const startTranscription = useCallback(async (user: any, userName: string, meetingTopic: string) => {
+  // True when the tab's reader was asked to post, not that the notice appeared:
+  // the user's answer in the panel decides whether it counts as posted.
+  const postInMeetingChat = useCallback(async (text: string) => {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (!tab || !tab.id) return false;
+    try {
+      await chrome.tabs.sendMessage(tab.id, { action: "SendChatMessage", message: text });
+      return true;
+    } catch (error) {
+      console.log("Unable to send the chat message to this tab", error);
+      return false;
+    }
+  }, []);
+
+  const startTranscription = useCallback(async (user: any, userName: string, meetingTopic: string, continueMeeting?: string, consent?: Record<string, unknown>, video?: boolean) => {
+    wantVideoRef.current = video === true;
     if (await checkTokenExpired(user)) {
       login();
       return;
     }
+    setStartError("");
+    // Continuing a meeting: reopened once the tab's capture has started, just
+    // before START (the SamplingRate message below), so a capture that never
+    // starts leaves no session allowed (reopenMeeting holds the meeting for an
+    // allowed session for 15 minutes).
+    continueMeetingRef.current = continueMeeting;
+    startSentRef.current = false;
+    skipEndRef.current = false;
+    setConsentFrame(null);
 
     setShouldConnect(true);
-    const callMetadata = {
+    const callMetadata: Call = {
       callEvent: 'START',
       clientType: 'BROWSER_EXTENSION',
       localSpeakerName: userName,
       callId: `${meetingTopic} - ${formatTimestamp(new Date())}`,
       samplingRate: 8000,
-      activeSpeaker: 'n/a'
+      activeSpeaker: 'n/a',
+      // Always sent, as mode off when the settings were not read, so an opt-in
+      // deployment refuses a START this panel did not ask about.
+      consent: consent ?? consentPayload(null, emptyStep(), { lmaUser: userName, meetingName: meetingTopic, noticeText: '' }),
     }
 
     setCurrentCall(callMetadata);
@@ -198,7 +300,8 @@ function IntegrationProvider({ children }: any) {
       if (chrome.runtime) {
         const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
         if (tab.id) {
-          const response = await chrome.tabs.sendMessage(tab.id, { action: "StartTranscription" });
+          capturedTabRef.current = tab.id;
+          const response = await chrome.tabs.sendMessage(tab.id, { action: "StartTranscription", video: wantVideoRef.current });
           // We send a message here, but not actually start the stream until we receive a new message with the sample rate.
         }
       }
@@ -212,17 +315,38 @@ function IntegrationProvider({ children }: any) {
       if (chrome.runtime) {
         chrome.runtime.sendMessage({ action: "StopTranscription" });
       }
-      if (readyState === ReadyState.OPEN) {
+      if (readyState === ReadyState.OPEN && !skipEndRef.current) {
         currentCall.callEvent = 'END';
-        sendMessage(JSON.stringify(currentCall));
+        sendMessage(JSON.stringify(withoutConsent(currentCall)));
         getWebSocket()?.close();
       }
       setShouldConnect(false);
       setIsTranscribing(false);
+      panelVideoRef.current?.end();
       setPaused(false);
       sendStopMessage();
     }
   }, [readyState, shouldConnect, isTranscribing, paused, setIsTranscribing, getWebSocket, sendMessage, setPaused, sendStopMessage, sendRecordingMessage]);
+
+  const reportObjection = useCallback((participantName: string) => {
+    if (readyState === ReadyState.OPEN) {
+      sendMessage(JSON.stringify({
+        callEvent: 'CONSENT_OBJECTION',
+        ...(participantName ? { participantName } : {}),
+        source: 'voice',
+      }));
+      // The transcriber ends the meeting on the objection and closes the
+      // connection, so no END is sent; capture stops here at once. The panel
+      // says so now, as the connection closes before the transcriber's answer.
+      skipEndRef.current = true;
+      setConsentFrame({ event: 'CONSENT_STATE', status: 'objected', captureAllowed: false });
+    } else {
+      // The extension does not reconnect, so the objection cannot reach the
+      // transcriber: capture stops, and the user is told to record it.
+      setStartError(OBJECTION_NOT_SENT);
+    }
+    stopTranscription();
+  }, [readyState, sendMessage, stopTranscription]);
 
   useEffect(() => {
     if (chrome.runtime) {
@@ -238,13 +362,28 @@ function IntegrationProvider({ children }: any) {
           );
         } else if (request.action === "SamplingRate") {
           // This event should only bubble up once at the start of recording in the injected code
+          const continueMeeting = continueMeetingRef.current;
+          continueMeetingRef.current = undefined;
+          if (continueMeeting !== undefined) {
+            const result = await reopenMeeting(settings.graphqlEndpoint, user.id_token, continueMeeting);
+            if (result.error !== undefined) {
+              setStartError(result.error);
+              chrome.runtime.sendMessage({ action: "StopTranscription" });
+              setShouldConnect(false);
+              return;
+            }
+            currentCall.callId = result.session.callId;
+            currentCall.sessionNumber = result.session.sessionNumber;
+          }
           currentCall.samplingRate = request.samplingRate;
           currentCall.callEvent = 'START';
           sendMessage(JSON.stringify(currentCall));
+          startSentRef.current = true;
           setIsTranscribing(true);
+          panelVideo.begin(currentCall.callId, wantVideoRef.current, (currentCall.consent as { mode?: string } | undefined)?.mode === CONSENT_MODE_OPT_IN);
           sendRecordingMessage();
         } else if (request.action === "AudioData") {
-          if (readyState === ReadyState.OPEN) {
+          if (readyState === ReadyState.OPEN && startSentRef.current) {
             const audioData = await dataUrlToBytes(request.audio, muted, paused);
             sendMessage(audioData);
           }
@@ -252,7 +391,12 @@ function IntegrationProvider({ children }: any) {
           currentCall.callEvent = 'SPEAKER_CHANGE';
           currentCall.activeSpeaker = request.active_speaker;
           setActiveSpeaker(request.active_speaker);
-          sendMessage(JSON.stringify(currentCall));
+          sendMessage(JSON.stringify(withoutConsent(currentCall)));
+        } else if (["VideoStarted", "VideoChunk", "VideoStopped", "VideoUnavailable"].includes(request.action)) {
+          // Only from the recorder in the tab being captured.
+          if (sender && sender.tab && sender.tab.id === capturedTabRef.current) {
+            panelVideo.onRecorderMessage(request);
+          }
         } else if (request.action === "MuteChange") {
           setMuted(request.mute);
         }
@@ -264,7 +408,8 @@ function IntegrationProvider({ children }: any) {
     // `metadata` is deliberately absent: the handler no longer reads it, and
     // including it re-registered the listener on every reader report.
   }, [currentCall, readyState, muted, paused, activeSpeaker, isTranscribing, setMuted,
-    setActiveSpeaker, sendMessage, setPlatform, setIsTranscribing, sendRecordingMessage, updateMetadata
+    setActiveSpeaker, sendMessage, setPlatform, setIsTranscribing, sendRecordingMessage, updateMetadata,
+    settings, user
   ]);
 
   // Follow the user to another meeting tab. Needed because reports from tabs the
@@ -286,7 +431,9 @@ function IntegrationProvider({ children }: any) {
     <IntegrationContext.Provider value={{
       currentCall, isTranscribing, muted, setMuted, paused, setPaused,
       fetchMetadata, startTranscription, stopTranscription, metadata, platform,
-      activeSpeaker, sendRecordingMessage
+      activeSpeaker, sendRecordingMessage, startError, setStartError,
+      consentFrame, postInMeetingChat, reportObjection,
+      videoState, stopVideo: panelVideo.stop
     }}>
       {children}
     </IntegrationContext.Provider>

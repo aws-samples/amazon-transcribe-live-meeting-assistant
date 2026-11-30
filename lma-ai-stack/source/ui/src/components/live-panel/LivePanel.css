@@ -1,0 +1,611 @@
+/*
+ * The Live panel (MeetingAssistantPanel with a feed): a header with the
+ * status line, the guidance feed, a divider and the assistant chat (whose row
+ * of buttons at the composer starts with the playbook's quick actions), in one
+ * column as tall as the panel. Colours follow
+ * Cloudscape's light and dark modes.
+ */
+.meeting-assistant.live-panel .meeting-assistant-header {
+  padding: 6px 8px 6px 16px;
+}
+
+.live-panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Beside the title while the meeting is in progress. */
+.live-panel-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #00802f;
+  box-shadow: 0 0 0 0 rgba(0, 128, 47, 0.5);
+  animation: live-panel-pulse 2.4s ease-out infinite;
+}
+
+@keyframes live-panel-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(0, 128, 47, 0.45);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(0, 128, 47, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(0, 128, 47, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-panel-dot,
+  .live-tab-live-dot {
+    animation: none;
+  }
+}
+
+.live-panel-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The feed takes what it needs, up to its share of the panel; the chat takes the rest. */
+.live-panel-feed {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.live-panel-feed-only {
+  flex: 1 1 auto;
+}
+
+.live-panel-split {
+  flex: none;
+  height: 7px;
+  margin: 0 12px;
+  cursor: row-resize;
+  border-top: 1px solid #e9ebed;
+  position: relative;
+}
+
+.live-panel-split::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 1px;
+  width: 32px;
+  height: 3px;
+  margin-left: -16px;
+  border-radius: 2px;
+  background: #c6c6cd;
+}
+
+.live-panel-split:hover::after,
+.live-panel-split:focus-visible::after {
+  background: #006ce0;
+}
+
+.live-panel-split:focus-visible,
+.live-panel-edge:focus-visible {
+  outline: 2px solid #006ce0;
+  outline-offset: -2px;
+}
+
+/* The panel's left edge: dragged to change its width. */
+.live-panel-edge {
+  position: absolute;
+  top: 16px;
+  bottom: 16px;
+  left: -8px;
+  width: 8px;
+  cursor: col-resize;
+  z-index: 1;
+  border-radius: 4px;
+}
+
+.live-panel-edge:hover {
+  background: rgba(0, 108, 224, 0.15);
+}
+
+/* While the edge or the divider is dragged, the chat frame does not take the pointer. */
+.live-panel-dragging .meeting-assistant-chat {
+  pointer-events: none;
+}
+
+.live-panel-dragging {
+  user-select: none;
+}
+
+/* The status line: one line of links, under the title. */
+.live-status {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  padding: 0 0 2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: #656871;
+}
+
+.live-status-sep {
+  color: #c6c6cd;
+}
+
+.live-status-part {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: #006ce0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.live-status-part:hover {
+  text-decoration: underline;
+}
+
+.live-status-part:focus-visible {
+  outline: 2px solid #006ce0;
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+
+.live-status-key {
+  color: #656871;
+}
+
+.live-status-part-live::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: #00802f;
+  vertical-align: 1px;
+}
+
+/* A part whose popover is open. */
+.live-status-part-open {
+  text-decoration: underline;
+}
+
+/* A part's control, opened in place under the status line. */
+.live-status-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: -8px;
+  right: 0;
+  max-width: 400px;
+  z-index: 20;
+  box-sizing: border-box;
+  padding: 10px 14px 14px;
+  border: 1px solid #c6c6cd;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 4px 16px rgba(0, 7, 22, 0.18);
+  font-size: 14px;
+  line-height: 20px;
+  color: #0f141a;
+}
+
+.live-status-popover:focus {
+  outline: none;
+}
+
+.live-status-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.live-status-popover-title {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.live-status-popover-close {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  font-size: 20px;
+  line-height: 28px;
+  color: #424650;
+  cursor: pointer;
+}
+
+.live-status-popover-close:hover {
+  background: #f3f3f7;
+}
+
+.live-status-popover-close:focus-visible {
+  outline: 2px solid #006ce0;
+  outline-offset: 1px;
+}
+
+/* The guidance feed. */
+.live-feed {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.live-feed-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 4px 10px;
+}
+
+.live-feed-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  border-radius: 4px;
+}
+
+.live-feed-toggle:focus-visible {
+  outline: 2px solid #006ce0;
+}
+
+.live-feed-count {
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: #f3f3f7;
+  color: #424650;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.live-feed-unseen {
+  padding: 0 6px;
+  border-radius: 9px;
+  background: #006ce0;
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.live-feed-scroll {
+  overflow-y: auto;
+  min-height: 0;
+  padding: 0 10px 8px;
+}
+
+.live-feed-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 0 6px 4px;
+  font-size: 12px;
+  color: #656871;
+}
+
+.live-feed-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 2px 6px 6px;
+  font-size: 13px;
+  color: #656871;
+}
+
+.live-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* "After the meeting" / "During the meeting": the heading of a group of cards. */
+.live-feed-phase {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #656871;
+}
+
+.live-feed-phase::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid #c6c6cd;
+}
+
+.live-card-list + .live-feed-phase {
+  margin-top: 4px;
+}
+
+.awsui-dark-mode .live-feed-phase::after {
+  border-top-color: #414d5c;
+}
+
+/* A card: its edge is the colour of its severity. */
+.live-card {
+  padding: 6px 8px 6px 10px;
+  border: 1px solid #e9ebed;
+  border-left: 3px solid #8c8c94;
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.live-card-suggestion {
+  border-left-color: #006ce0;
+}
+
+.live-card-warning {
+  border-left-color: #f2a100;
+}
+
+.live-card-urgent {
+  border-left-color: #db0000;
+  background: #fff7f7;
+}
+
+.live-card-new {
+  box-shadow: 0 0 0 1px #b8e7ff;
+  animation: live-card-arrive 0.4s ease-out;
+}
+
+/* A new card slides in at the top of the feed. */
+@keyframes live-card-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-card-new {
+    animation: none;
+  }
+}
+
+.live-card-dismissed {
+  opacity: 0.6;
+}
+
+.live-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  color: #656871;
+  font-size: 12px;
+}
+
+.live-card-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: #424650;
+  white-space: nowrap;
+}
+
+.live-card-time {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-card-new-pill {
+  margin-right: 6px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: #006ce0;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.live-card-title {
+  margin: 1px 0 2px;
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 20px;
+  color: #0f141a;
+}
+
+.live-card-body {
+  color: #0f141a;
+  overflow-wrap: anywhere;
+}
+
+.live-card-body p {
+  margin: 2px 0;
+}
+
+.live-card-body blockquote {
+  margin: 2px 0;
+  padding-left: 8px;
+  border-left: 2px solid #c6c6cd;
+  color: #424650;
+}
+
+.live-card-body ul,
+.live-card-body ol {
+  margin: 2px 0;
+  padding-left: 18px;
+}
+
+/* A long body is cut to three lines until Show more. */
+.live-card-body-clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.live-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  margin-top: 2px;
+  font-size: 12px;
+}
+
+.live-card-actions:empty {
+  display: none;
+}
+
+/* The Live tab's label, and its mark while the assistant keeps whiteboards up to date. */
+.live-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.live-tab-live {
+  display: inline-flex;
+  align-items: center;
+}
+
+.live-tab-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #00802f;
+}
+
+.live-tab-live-just .live-tab-live-dot {
+  animation: live-panel-pulse 1.2s ease-out 4;
+}
+
+/* Dark mode. */
+.awsui-dark-mode .live-panel-split {
+  border-top-color: #333843;
+}
+
+.awsui-dark-mode .live-panel-split::after {
+  background: #656871;
+}
+
+.awsui-dark-mode .live-status,
+.awsui-dark-mode .live-status-key,
+.awsui-dark-mode .live-feed-empty,
+.awsui-dark-mode .live-feed-hint,
+.awsui-dark-mode .live-feed-phase,
+.awsui-dark-mode .live-card-head {
+  color: #a4a4ad;
+}
+
+.awsui-dark-mode .live-status-part {
+  color: #42b4ff;
+}
+
+.awsui-dark-mode .live-status-popover {
+  background: #1b232d;
+  border-color: #424650;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  color: #dedee3;
+}
+
+.awsui-dark-mode .live-status-popover-close {
+  color: #c6c6cd;
+}
+
+.awsui-dark-mode .live-status-popover-close:hover {
+  background: #333843;
+}
+
+.awsui-dark-mode .live-feed-count {
+  background: #333843;
+  color: #dedee3;
+}
+
+.awsui-dark-mode .live-card {
+  background: #1b232d;
+  border-color: #333843;
+}
+
+.awsui-dark-mode .live-card-info {
+  border-left-color: #8c8c94;
+}
+
+.awsui-dark-mode .live-card-suggestion {
+  border-left-color: #42b4ff;
+}
+
+.awsui-dark-mode .live-card-warning {
+  border-left-color: #ffe347;
+}
+
+.awsui-dark-mode .live-card-urgent {
+  border-left-color: #ff7a7a;
+  background: #2a1a1d;
+}
+
+.awsui-dark-mode .live-card-kind,
+.awsui-dark-mode .live-card-body blockquote {
+  color: #c6c6cd;
+}
+
+.awsui-dark-mode .live-card-title,
+.awsui-dark-mode .live-card-body {
+  color: #dedee3;
+}
+
+.awsui-dark-mode .live-tab-live-dot,
+.awsui-dark-mode .live-status-part-live::before,
+.awsui-dark-mode .live-panel-dot {
+  background: #2bb534;
+}
+
+/* A control the status line led to, marked for a moment (CallPanel showControl). */
+.live-control-highlight {
+  border-radius: 16px;
+  animation: live-control-flash 2s ease-out;
+}
+
+@keyframes live-control-flash {
+  0%,
+  40% {
+    box-shadow: 0 0 0 3px #006ce0;
+  }
+  100% {
+    box-shadow: 0 0 0 3px rgba(0, 108, 224, 0);
+  }
+}

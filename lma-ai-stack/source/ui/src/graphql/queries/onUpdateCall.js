@@ -18,6 +18,75 @@ export default /* GraphQL */ `
       AgendaSource
       AgendaUpdatedBy
       AgendaUpdatedAt
+      Labels {
+        Key
+        Value
+      }
+      Audience
+      MeetingMetadataUpdatedAt
+      MeetingContext
+      MeetingContextUpdatedBy
+      MeetingContextUpdatedAt
+      Checklist {
+        ItemId
+        Text
+        Kind
+        Priority
+        Source
+        Status
+        StatusSource
+        Evidence {
+          SegmentId
+          StartTime
+          Quote
+        }
+        Note
+        UpdatedBy
+        UpdatedAt
+      }
+      ChecklistUpdatedAt
+      SummaryProfile
+      GuidanceEnabled
+      ActionItems {
+        Text
+        Owner
+        DueDate
+        DueText
+        StartTime
+        SegmentId
+      }
+      MeetingPlatform
+      WhiteboardsEnabled
+      Playbook {
+        SkillId
+        Name
+        DisplayName
+        Requested
+        AppliedAt
+        AppliedBy
+        Origin
+        Guidance {
+          Checks
+          Assertiveness
+          MaxItemsPer10Min
+        }
+        QuickActions {
+          Label
+          Prompt
+        }
+        Whiteboards {
+          WhiteboardId
+          Title
+          Template
+          Reused
+        }
+        Notes
+        Previous {
+          GuidanceEnabled
+          WhiteboardsEnabled
+        }
+      }
+      PlaybookUpdatedAt
       Status
       UpdatedAt
       CreatedAt
@@ -25,6 +94,18 @@ export default /* GraphQL */ `
       SystemPhoneNumber
       RecordingUrl
       VideoRecordingUrl
+      RecordingUrls
+      RecordingUrlSessions
+      VideoRecordingUrls
+      VideoRecordingUrlSessions
+      SessionNumber
+      SessionOffsetSeconds
+      SessionStartedNumber
+      Sessions {
+        SessionNumber
+        OffsetSeconds
+        StartedAt
+      }
       Owner
       SharedWith
       TotalConversationDurationMillis
