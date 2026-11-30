@@ -163,7 +163,7 @@ describe('page layouts', () => {
     (_name, file) => {
       const text = readFileSync(file, 'utf-8');
       expect(text).toContain('notifications={<Flashbar items={notifications} />}');
-      expect(text).toContain('useNotifications()');
+      expect(text).toMatch(/useNotifications\((\{ welcome: [^}]+ \})?\)/);
       expect(text).toContain('stickyNotifications={stickyNotifications}');
     },
   );

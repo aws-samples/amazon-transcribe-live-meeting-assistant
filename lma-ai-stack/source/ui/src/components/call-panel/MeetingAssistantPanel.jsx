@@ -28,9 +28,9 @@
  *   when the page asks the assistant about something on it (a guidance card, a
  *   whiteboard panel): the frame attaches it to the next question;
  * - to the frame: STRANDS_THEME with `dark`, once it has loaded and whenever the
- *   page changes between light and dark mode, and STRANDS_SEND_PROMPT with a
- *   text, from a quick action above the chat, which the frame sends as the next
- *   question;
+ *   page changes between light and dark mode, and STRANDS_QUICK_ACTIONS with
+ *   the playbook's quick actions and its name, once it has loaded and whenever
+ *   they change, which the frame shows first in its row of chat buttons;
  * - from the frame: STRANDS_ESCAPE (Escape pressed in the frame), which closes
  *   the panel, STRANDS_SHOW_IN_TRANSCRIPT with a FrameId, from the "Show in
  *   transcript" button under a frame the assistant showed, STRANDS_PIN_TO_WHITEBOARD
@@ -94,7 +94,7 @@ const MeetingAssistantPanel = ({
   // The Live panel (live-panel/, docs/web-ui-guide.md#the-live-panel): the
   // panel's title, whether the meeting is live (a dot beside the title), the
   // status line and the guidance feed above the chat, the playbook's quick
-  // actions above the composer, and the feed's share of the panel's height,
+  // actions (first in the chat's row of buttons at the composer), and the feed's share of the panel's height,
   // which the divider between the feed and the chat changes. Without a feed
   // the panel is the assistant chat alone, as a Participant's page shows it.
   title = 'Meeting assistant',
@@ -457,12 +457,18 @@ const MeetingAssistantPanel = ({
     if (frameLoadedRef.current) postTheme();
   }, [dark]);
 
-  // A quick action: its prompt is sent as the next question, as the chat's own
-  // buttons send theirs.
-  const sendPrompt = (prompt) => {
-    if (!prompt) return;
-    postToFrame({ type: 'STRANDS_SEND_PROMPT', text: prompt });
-  };
+  // The playbook's quick actions are the first buttons of the chat's own row at
+  // the composer: the frame is given them when it loads and whenever they change.
+  const quickActionsKey = JSON.stringify([quickActionsLabel, quickActions.map((a) => [a.label, a.prompt])]);
+  const postQuickActions = () =>
+    postToFrame({
+      type: 'STRANDS_QUICK_ACTIONS',
+      label: quickActionsLabel,
+      actions: quickActions.map(({ label, prompt }) => ({ label, prompt })),
+    });
+  useEffect(() => {
+    if (frameLoadedRef.current) postQuickActions();
+  }, [quickActionsKey]);
 
   // The divider between the feed and the chat, and the panel's edge: dragged
   // with the pointer (the frame is ignored meanwhile, so the drag is not lost
@@ -522,6 +528,7 @@ const MeetingAssistantPanel = ({
     frameLoadedRef.current = true;
     postHostFeatures();
     postTheme();
+    if (quickActions.length) postQuickActions();
     if (pendingContextRef.current) {
       postToFrame(pendingContextRef.current);
       pendingContextRef.current = null;
@@ -684,22 +691,6 @@ const MeetingAssistantPanel = ({
               onKeyDown={keySplit}
             />
           )}
-          {chatEnabled && quickActions.length > 0 && (
-            <div className="live-quick-actions" data-testid="live-quick-actions">
-              {quickActionsLabel && <span className="live-quick-actions-label">{quickActionsLabel}</span>}
-              {quickActions.map((action) => (
-                <button
-                  key={action.label}
-                  type="button"
-                  className="live-quick-action"
-                  title={action.prompt}
-                  onClick={() => sendPrompt(action.prompt)}
-                >
-                  {action.label}
-                </button>
-              ))}
-            </div>
-          )}
           {/*
           The `sandbox` list is deliberately exactly these two tokens.
 
@@ -858,9 +849,9 @@ MeetingAssistantPanel.propTypes = {
   feedShare: PropTypes.number,
   /** Called with a new share (and `{ remember }`) as the divider is moved; none, no divider. */
   onFeedShare: PropTypes.func,
-  /** The playbook's quick actions, `{ label, prompt }`, above the composer. */
+  /** The playbook's quick actions, `{ label, prompt }`: the first buttons in the chat's row at the composer. */
   quickActions: PropTypes.arrayOf(PropTypes.shape({ label: PropTypes.string, prompt: PropTypes.string })),
-  /** Shown before the quick actions: the playbook's name. */
+  /** The playbook's name, in each quick action's tooltip and over them in the row's More menu. */
   quickActionsLabel: PropTypes.string,
   conversationKey: PropTypes.string,
   /** Whether the assistant chat is shown (the meeting assistant is enabled for the deployment). */

@@ -15,7 +15,7 @@ import useCallsGraphQlApi from '../../hooks/use-calls-graphql-api';
 import useMeetingNotifications from '../../hooks/use-meeting-notifications';
 import useNotificationsDrawer from '../../hooks/use-notifications-drawer';
 import MeetingNotificationsPanel from '../meeting-notifications/MeetingNotificationsPanel';
-import { meetingCallIdOf } from '../meeting-notifications/meeting-route';
+import { isMeetingPagePath, meetingCallIdOf } from '../meeting-notifications/meeting-route';
 import { drawerView } from '../meeting-notifications/notification-views';
 import { MeetingNotificationsContext } from '../../contexts/meeting-notifications';
 
@@ -39,7 +39,8 @@ const CallAnalyticsLayout = () => {
   // Closed by default on a meeting's page (use-page-navigation.js).
   const navigation = usePageNavigation(location.pathname);
 
-  const notifications = useNotifications();
+  // No welcome message on a meeting's page: the room is the transcript's.
+  const notifications = useNotifications({ welcome: !isMeetingPagePath(location.pathname) });
   const stickyNotifications = useStickyNotifications();
   const [toolsOpen, setToolsOpen] = useState(false);
   const [selectedItems, setSelectedItems] = useState([]);

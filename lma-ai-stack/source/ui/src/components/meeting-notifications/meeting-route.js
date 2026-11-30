@@ -4,7 +4,7 @@
  * See the LICENSE file in the project root for full license information.
  */
 import { matchPath } from 'react-router-dom';
-import { CALLS_PATH } from '../../routes/constants';
+import { CALLS_PATH, SHARED_MEETINGS_PATH } from '../../routes/constants';
 
 /** The meeting a meeting page shows, from its path; null on the meeting list and the query page. */
 export const meetingCallIdOf = (pathname) => {
@@ -18,6 +18,13 @@ export const meetingCallIdOf = (pathname) => {
     // Not valid percent-encoding: taken as written.
   }
   return callId !== 'query' ? callId : null;
+};
+
+/** Whether a path is a meeting's page: its own (`/calls/<id>`) or a Participant's (`/shared-meetings/<id>`). */
+export const isMeetingPagePath = (pathname) => {
+  if (meetingCallIdOf(pathname)) return true;
+  const match = matchPath(`${SHARED_MEETINGS_PATH}/:callId`, pathname || '');
+  return Boolean(match?.params?.callId);
 };
 
 /** The address of a meeting's page, for a link. */

@@ -26,6 +26,7 @@ import { meetingTitle } from '../common/meeting-header';
 import usePageNavigation from '../../hooks/use-page-navigation';
 import useVoiceEnrollmentOffered from '../../hooks/use-voice-enrollment-offered';
 import useNotifications, { useStickyNotifications } from '../../hooks/use-notifications';
+import { isMeetingPagePath } from '../meeting-notifications/meeting-route';
 import { HOME_PATH, MY_CONSENTS_PATH, SHARED_MEETINGS_PATH, VOICE_ENROLLMENT_PATH } from '../../routes/constants';
 import ParticipantToolsPanel from './tools-panel';
 
@@ -108,7 +109,8 @@ export const ParticipantLayout = ({
   const { pathname } = useLocation();
   // Closed by default on a meeting's page (use-page-navigation.js).
   const navigation = usePageNavigation(pathname);
-  const notifications = useNotifications();
+  // No welcome message on a meeting's page: the room is the transcript's.
+  const notifications = useNotifications({ welcome: !isMeetingPagePath(pathname) });
   const stickyNotifications = useStickyNotifications();
   const voiceEnrollment = useVoiceEnrollmentOffered();
   const [ownToolsOpen, setOwnToolsOpen] = useState(false);

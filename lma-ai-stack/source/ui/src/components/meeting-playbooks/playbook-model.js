@@ -262,12 +262,12 @@ export const costSentence = (estimate) => {
 /** What happens, and when, once a playbook is applied to a meeting in progress. */
 export const TAKES_EFFECT =
   'Its whiteboards are made at once. Live guidance uses its checks from the next run, within a minute or two ' +
-  'of speech. Its quick actions appear above the assistant chat at once, and the assistant follows its ' +
-  'instructions from the next question.';
+  "of speech. Its quick actions appear first in the assistant chat's row of buttons at once, and the " +
+  'assistant follows its instructions from the next question.';
 
 /**
- * The meeting's quick actions, `{ label, prompt }`, as the Live panel shows
- * them above the assistant chat: trimmed, without empty ones, each label once.
+ * The meeting's quick actions, `{ label, prompt }`, as the assistant chat shows
+ * them first in its row of buttons: trimmed, without empty ones, each label once.
  */
 export const quickActions = (playbook) => {
   const seen = new Set();

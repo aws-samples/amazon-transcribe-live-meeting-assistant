@@ -286,7 +286,7 @@ from Amazon Translate while the transcript's **Translate** switch is on.
   images.
 - **Details** tab: the names on the participant list and the consent record,
   without the controls that record an objection or an attestation.
-- **Meeting assistant** panel, where the deployment has the meeting
+- **Assistant** panel, where the deployment has the meeting
   assistant, as on the owner's page: beside the tabs (over them on a narrow
   window), with the chat buttons for questions the current
   meeting can answer: **SUMMARIZE**, **ACTIONS**, **TOPICS**, **AGENDA CHECK**,

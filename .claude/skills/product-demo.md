@@ -470,8 +470,10 @@ Meet with nobody watching. Each of these cost at least one wasted take.
   in the WAV. Assistant answers take 15–40 seconds; without the gap the meeting
   races past the moment.
 - **Wait for an answer by counting it.** Before asking, count the chat panel's
-  "Complete" markers; the answer has arrived when the count goes up. Quick-action
-  buttons appear twice once MORE is open, so click the last match.
+  "Complete" markers; the answer has arrived when the count goes up. Quick actions and
+  chat buttons are in the chat frame's row (`#suggestionsContainer`); one that
+  does not fit is hidden there and listed in the **More** menu (`#moreMenu`),
+  so click **More** and then its menu item rather than the hidden button.
 - **Write the narration after you have seen the answer.** Mark a live answer's
   chapter with a placeholder `--say`, read the answer from the session's frames
   afterwards (`timeline.json` maps each mark to a frame), and replace the

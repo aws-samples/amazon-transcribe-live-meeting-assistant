@@ -59,7 +59,7 @@ meeting page at any time.
 The meeting page's **Summary** tab has an **Agenda** panel, beside the summary.
 It shows the items as a numbered list, with a badge for where the agenda came
 from and a line saying who last changed it and when, and under them the
-summary's agenda coverage once the summary has been written. A meeting with no
+summary's agenda coverage once the summary has been written, with each item marked by it (see **Coverage** below). A meeting with no
 agenda shows a single line, **Agenda: None**, with **Derive agenda** and **Add
 agenda** for those who can change it.
 
@@ -72,12 +72,12 @@ asks first); the automatic derivation pass writes only while a meeting has none.
 
 ### The agenda on the Transcript tab
 
-A meeting opens on its **Transcript** tab, which is where a live meeting is
-followed, so the agenda is shown there too, at the top of the tab above the
-transcript (and the player, after the meeting). It is a section that opens and
-closes, headed **Agenda** with the number of items, and holds the same numbered
-list with the same **Edit** and **Derive agenda** controls as the Summary tab's
-panel; a change made in either place shows in both.
+A live meeting is followed on its **Transcript** tab, so while it is live the
+agenda is shown there too, at the top of the tab above the transcript. It is a
+section that opens and closes, headed **Agenda** with the number of items, and
+holds the same numbered list with the same **Edit** and **Derive agenda**
+controls as the Summary tab's panel; a change made in either place shows in
+both.
 
 - **While the meeting is live** the agenda is folded, with the checklist, into
   one line above the transcript, so the newest transcript lines stay in view on
@@ -86,13 +86,14 @@ panel; a change made in either place shows in both.
   Clicking it opens the section in full in its place; folding the section puts
   the line back. Whether you keep it open is remembered for you in this
   browser.
-- **After the meeting** it is closed, and opens with a click. Opening or
-  closing it yourself holds for as long as the page stays on that meeting,
-  including when the meeting ends (an agenda opened from the line stays open);
-  choosing **Edit** opens it.
+- **After the meeting** it is no longer on the Transcript tab, also when the
+  meeting ends while the page is open: the agenda, with its coverage, is on the
+  **Summary** tab.
 - **Coverage**: once the summary has been written, each item is marked
   **Covered**, **Partly covered** or **Not covered**, read from the summary's
-  [AGENDA COVERAGE](#agenda-coverage-in-the-summary) section. Each line of
+  [AGENDA COVERAGE](#agenda-coverage-in-the-summary) section, beside the item
+  in the Summary tab's agenda (above the section's own text) and in the
+  progress of the line on the Transcript tab. Each line of
   that section is matched to the agenda item it names (ignoring case, the
   item's number and closing punctuation), or, for a line that gives no name, to
   the item whose number it gives, or else to the item in its position. The

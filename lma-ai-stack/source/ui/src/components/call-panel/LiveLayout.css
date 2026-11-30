@@ -180,22 +180,3 @@
     animation: none;
   }
 }
-
-/* The playbook's quick actions above the chat: one compact row that scrolls
-   sideways rather than taking a second line from the conversation. */
-.live-panel .live-quick-actions {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  padding: 4px 12px;
-  scrollbar-width: thin;
-}
-
-.live-panel .live-quick-actions-label,
-.live-panel .live-quick-action {
-  flex: none;
-  white-space: nowrap;
-}
-
-.live-panel .live-quick-action {
-  padding: 0 8px;
-}

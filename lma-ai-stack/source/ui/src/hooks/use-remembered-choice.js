@@ -13,7 +13,7 @@
  * window, an embed with storage blocked) the choice lasts for the page only.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { keyFor } from './use-assistant-panel';
+import { browserLocalStorage, keyFor } from './use-assistant-panel';
 
 export const readChoice = (storage, key, fallback) => {
   try {
@@ -32,9 +32,7 @@ export const writeChoice = (storage, key, value) => {
   }
 };
 
-const browserStorage = () => (typeof window === 'undefined' ? null : window.localStorage);
-
-const useRememberedChoice = (prefix, username, fallback, storage = browserStorage()) => {
+const useRememberedChoice = (prefix, username, fallback, storage = browserLocalStorage()) => {
   const key = keyFor(prefix, username);
   const [value, setValueState] = useState(() => readChoice(storage, key, fallback));
   useEffect(() => {

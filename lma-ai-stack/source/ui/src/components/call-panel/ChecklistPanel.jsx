@@ -16,9 +16,9 @@
  * See docs/meeting-context-and-checklist.md.
  *
  * Hidden when the meeting has none and the viewer cannot add one. On the
- * Transcript tab it is `collapsible`, closed until the viewer opens it; while
- * the meeting is live the page folds it, with the agenda, into one line
- * (LivePreparationStrip) and opens it from there (`expanded`).
+ * Transcript tab of a live meeting it is `collapsible`: the page folds it, with
+ * the agenda, into one line (LivePreparationStrip) and opens it from there
+ * (`expanded`). Once the meeting has ended it is on the Summary tab only.
  */
 import React, { useEffect, useRef, useState } from 'react';
 import {

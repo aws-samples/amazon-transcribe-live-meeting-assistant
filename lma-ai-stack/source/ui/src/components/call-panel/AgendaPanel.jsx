@@ -18,12 +18,13 @@
  * to edit or show. The summary's AGENDA COVERAGE section (`coverage`) is shown
  * under the items it is about.
  *
- * On the Transcript tab the same panel is `collapsible`: a section that opens
- * and closes, closed until the viewer opens it (`defaultExpanded`). There the
+ * On the Transcript tab of a live meeting the same panel is `collapsible`: a
+ * section that opens and closes, which the page folds into one line with the
+ * checklist (LivePreparationStrip) and opens from there (`expanded`); left to
+ * itself, it is closed until the viewer opens it (`defaultExpanded`). There the
  * coverage is shown as a status beside each item (Covered, Partly covered,
  * Not covered) when the section pairs one line with each item, rather than
- * as its text. While the meeting is live the page folds it into one line with
- * the checklist (LivePreparationStrip) and opens it from there (`expanded`).
+ * as its text. Once the meeting has ended the page shows it on the Summary tab only.
  */
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -240,8 +241,9 @@ const AgendaPanel = ({
     );
   }
 
-  // Beside each item on the Transcript tab, how far the meeting got with it.
-  const statuses = collapsible && !editing ? agendaCoverageStatuses(coverage, items) : null;
+  // Beside each item, how far the meeting got with it: on the Summary tab, where
+  // the agenda of an ended meeting is, above the coverage's own text.
+  const statuses = !editing ? agendaCoverageStatuses(coverage, items) : null;
 
   const body = (
     <SpaceBetween size="s">
