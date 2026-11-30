@@ -58,7 +58,14 @@ import { SessionLifecycle, parseReconnectGraceMs, recordedAudioSeconds } from '.
 import { pageSpeakersFor } from './calleventdata/speaker-fusion';
 import { bindLogContext, runWithLogContext, LogContext } from './utils/log-context';
 
-import { jwtVerifier, getAuthenticatedCaller } from './utils/jwt-verifier';
+import { checkBearer, getAuthenticatedCaller } from './utils/jwt-verifier';
+import { HEALTH_CHECK_PATH, registerRequestAuthentication } from './utils/request-auth';
+import {
+    VerifiedStartCaller,
+    refuseUnverifiedStart,
+    verifyStartIdentity,
+    withVerifiedOwner,
+} from './calleventdata/start-identity';
 
 import {
     noteStreamingSessionStarted,
@@ -255,23 +262,9 @@ const server = fastify({
 // register the @fastify/websocket plugin with the fastify server
 server.register(websocket);
 
-// Authenticate at onRequest, which runs BEFORE body parsing: authentication needs
-// only the headers, and rejecting early means an unauthenticated request never
-// gets a body buffered for it on a task that is also transcribing live meetings.
-server.addHook('onRequest', async (request, reply) => {
-    // A CORS preflight carries no credentials by design, so authenticating it
-    // would 401 every cross-origin call before the real request is ever made.
-    if (!request.url.includes('health') && request.method !== 'OPTIONS') {
-        const clientIP = getClientIP(request.headers);
-        server.log.debug(
-            `[AUTH]: [${clientIP}] - Received onRequest hook for authentication. ${describeRequest(
-                request
-            )}`
-        );
-
-        await jwtVerifier(request, reply);
-    }
-});
+// Every request except the load balancer's health check (and CORS preflights)
+// is authenticated before it is routed (utils/request-auth.ts).
+registerRequestAuthentication(server);
 
 // Setup Route for websocket connection.
 //
@@ -317,7 +310,7 @@ type HealthCheckRemoteInfo = {
 const healthCheckStats = new Map<string, HealthCheckRemoteInfo>();
 
 // Setup Route for health check
-server.get('/health/check', { logLevel: 'warn' }, (request, response) => {
+server.get(HEALTH_CHECK_PATH, { logLevel: 'warn' }, (request, response) => {
     const now = Date.now();
     const cpuUsage = (os.loadavg()[0] / os.cpus().length) * 100;
     const isHealthy = cpuUsage > CPU_HEALTH_THRESHOLD ? false : true;
@@ -520,14 +513,14 @@ let warnedNoMeetingApi = false;
  * What a START may do with the meeting it names (calleventdata/meeting-session.ts):
  * create it, add to it as its owner or an Admin, continue it in the session
  * reopenMeeting allowed, or nothing. A record that cannot be read after the
- * retries refuses the START, since it cannot be checked.
+ * retries refuses the START, since it cannot be checked. `caller` is the START's
+ * verified caller (calleventdata/start-identity.ts).
  */
 const checkMeetingAccess = async (
     clientIP: string,
     callMetaData: CallMetaData,
-    request: FastifyRequest
+    caller: VerifiedStartCaller
 ): Promise<MeetingAccess> => {
-    const caller = getAuthenticatedCaller(request);
     if (!graphqlCaller) {
         // No AppSync API (GRAPHQL_ENDPOINT), so no meeting record to read: the
         // START is taken as it comes, and no meeting can be continued.
@@ -706,6 +699,24 @@ const onTextMessage = async (
         // generate random metadata if none is provided
         callMetaData.callId = callMetaData.callId || randomUUID();
         bindLogContext({ callId: callMetaData.callId });
+
+        // The START's token is verified again and must name the user the
+        // connection was upgraded for. That user owns what the START creates;
+        // nothing in the frame does (calleventdata/start-identity.ts).
+        const identity = await verifyStartIdentity(auth, getAuthenticatedCaller(request), (value) =>
+            checkBearer(value)
+        );
+        if (!identity.ok) {
+            server.log.warn(
+                `[START]: [${clientIP}][${callMetaData.callId}] - Not capturing this meeting (${identity.refusal.code}): ${identity.reason}`
+            );
+            pendingConsentFrames.drop(ws);
+            sessions.dropAudio(ws);
+            refuseUnverifiedStart(identity, callMetaData.callId, (frame) => sendFrame(ws, frame), ws);
+            return;
+        }
+        const caller = identity.caller;
+        withVerifiedOwner(callMetaData, caller);
         callMetaData.fromNumber = callMetaData.fromNumber || DEFAULT_REMOTE_SPEAKER_NAME;
         callMetaData.toNumber = callMetaData.toNumber || DEFAULT_SYSTEM_LABEL;
         callMetaData.activeSpeaker =
@@ -755,7 +766,7 @@ const onTextMessage = async (
             const resumed = await sessions.resume(
                 ws,
                 callMetaData.callId,
-                getAuthenticatedCaller(request)?.sub,
+                caller.sub,
                 callMetaData,
                 async () => {
                     for (const frame of pendingConsentFrames.release(ws)) {
@@ -775,7 +786,7 @@ const onTextMessage = async (
         // anything is written for the meeting (calleventdata/meeting-session.ts).
         // The session's number and offset come from the meeting record, never
         // from the client.
-        const access = await checkMeetingAccess(clientIP, callMetaData, request);
+        const access = await checkMeetingAccess(clientIP, callMetaData, caller);
         if (access.kind === 'refuse') {
             // A record that could not be read does not end a session held on
             // this task: its reconnect resumes it, as it did before START read
@@ -881,7 +892,7 @@ const onTextMessage = async (
             ended: false,
             // From the VERIFIED token, not the message body — this is what
             // later authorizes START_VIDEO for the same callId.
-            ownerSub: getAuthenticatedCaller(request)?.sub,
+            ownerSub: caller.sub,
             recordedTranscriptionEngine: captureContext.TranscriptionEngine,
             captureSource: captureContext.CaptureSource,
         };
@@ -891,8 +902,8 @@ const onTextMessage = async (
         if (consentDecision.kind === 'consent' && clientConsent) {
             socketCallMap.consent = new ConsentSession(callMetaData.callId, consentDecision, clientConsent, {
                 api: consentApi,
-                callerUsername: getAuthenticatedCaller(request)?.username,
-                callerIsAdmin: (getAuthenticatedCaller(request)?.groups ?? []).includes('Admin'),
+                callerUsername: caller.username,
+                callerIsAdmin: caller.groups.includes('Admin'),
                 putEvidence: putConsentEvidence,
                 evidencePrefix: CONSENT_EVIDENCE_PREFIX,
                 send: (frame) => sendFrame(connection.ws, frame),

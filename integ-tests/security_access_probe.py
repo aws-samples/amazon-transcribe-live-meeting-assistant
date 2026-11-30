@@ -629,14 +629,20 @@ def wait_until(predicate, seconds: float, interval: float = 3.0) -> bool:
 # ── the WebSocket transcriber ──────────────────────────────────────────────
 
 
-def transcriber_upgrade_status(deployment: rbac.Deployment, authorization: str | None) -> int:
-    """The HTTP status of an upgrade with the given authorization value (None: no parameter)."""
+def transcriber_upgrade_status(deployment: rbac.Deployment, authorization: str | None, extra_query: str = "") -> int:
+    """The HTTP status of an upgrade with the given authorization value (None: no parameter).
+
+    ``extra_query`` is added to the query string as it is, before the authorization.
+    """
     import websockets  # pylint: disable=import-outside-toplevel
     from urllib.parse import quote  # pylint: disable=import-outside-toplevel
 
     url = deployment.outputs["LMAWebsocketEndpoint"]
+    query = [extra_query] if extra_query else []
     if authorization is not None:
-        url = f"{url}?authorization={quote(authorization)}"
+        query.append(f"authorization={quote(authorization)}")
+    if query:
+        url = f"{url}?{'&'.join(query)}"
 
     async def attempt() -> int:
         try:

@@ -472,6 +472,27 @@ def test_the_transcriber_admits_only_a_genuine_access_token(deployment, accounts
         REPORT.record(probe.SUITE_SURFACES, f"transcriber upgrade with {label}", "sec-other (User)", f"HTTP {expected}", f"HTTP {status}")
 
 
+def test_the_transcriber_authenticates_an_upgrade_whatever_its_query_string(deployment, accounts, recorded) -> None:
+    """The upgrade needs a genuine access token whatever else its query string carries."""
+    access = accounts["sec-other"].tokens["access"]
+    queries = ("x=1", "health", "next=/health/check", "path=/api/v1/ws")
+    cases = [(query, None, 401) for query in queries]
+    cases += [(query, "Bearer garbage", 401) for query in queries]
+    cases.append(("health", f"Bearer {access}", 101))
+    for extra_query, authorization, expected in cases:
+        credential = "no authorization" if authorization is None else "a genuine User access token (control)"
+        if authorization == "Bearer garbage":
+            credential = "a bearer value that is not a token"
+        status = probe.transcriber_upgrade_status(deployment, authorization, extra_query=extra_query)
+        REPORT.record(
+            probe.SUITE_SURFACES,
+            f"transcriber upgrade with query '{extra_query}' and {credential}",
+            "sec-other (User)",
+            f"HTTP {expected}",
+            f"HTTP {status}",
+        )
+
+
 def test_the_transcriber_refuses_a_start_for_a_meeting_the_caller_does_not_own(deployment, accounts, meeting, recorded) -> None:
     """A START naming an existing meeting adds to it, so only its owner or an Admin may send one."""
     for label in ("sec-other", "sec-shared"):
