@@ -84,6 +84,7 @@ import {
     timeFromMeetGroupHeader,
 } from './google-meet-page.js';
 import { createLogger } from './logger.js';
+import { composerHoldsWhole, createSendQueue, splitChatMessage } from './chat-send.js';
 import { FirstAttendeeWait } from './first-attendee-wait.js';
 
 /** Fresh page loads tried after Meet refuses the guest, before or just after the join click. */
@@ -95,6 +96,66 @@ export const MEET_REFUSAL_BACKOFF_MS = [4_000, 8_000, 15_000, 20_000];
 export const MEET_GUEST_CHOICE_PRESSES = 3;
 /** How long after pressing it a sign-in prompt is still taken to offer the guest path. */
 const MEET_GUEST_CHOICE_RECENT_MS = 30_000;
+
+/**
+ * The longest chat message the VP posts as one, when the compose box gives no
+ * `maxlength`. ASSUMPTION (verify live): Meet takes at least this many
+ * characters; the 330-character introduction was posted whole (2026-11-30).
+ */
+export const MEET_CHAT_MAX_LENGTH = 500;
+/** How often the compose box is read while a message goes in or out. */
+const MEET_CHAT_POLL_MS = 150;
+/** How long a posted message has to leave the compose box. */
+const MEET_CHAT_SENT_MS = 2000;
+/** How long typed keystrokes have to land: per character, and at least. */
+const MEET_CHAT_TYPED_MS_PER_CHAR = 120;
+const MEET_CHAT_TYPED_MIN_MS = 5000;
+
+/** Empty a compose box (a textarea or an editable element), in the page. */
+function clearComposerInPage(el: Element): void {
+    const node = el as HTMLTextAreaElement | HTMLElement;
+    node.focus();
+    if (node instanceof HTMLTextAreaElement) {
+        node.select();
+    } else {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+    }
+    if (document.execCommand('delete')) return;
+    if (node instanceof HTMLTextAreaElement) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+        setter?.call(node, '');
+        node.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+}
+
+/** Put `text` in a compose box in place of what it holds, as one input event, in the page. */
+function insertComposerTextInPage(el: Element, text: string): void {
+    const node = el as HTMLTextAreaElement | HTMLElement;
+    node.focus();
+    if (node instanceof HTMLTextAreaElement) {
+        node.select();
+    } else {
+        const sel = window.getSelection();
+        if (sel) {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            sel.removeAllRanges();
+            sel.addRange(range);
+        }
+    }
+    if (document.execCommand('insertText', false, text)) return;
+    // execCommand refused: set the value the way a framework sees it, through
+    // the native setter and an input event.
+    if (node instanceof HTMLTextAreaElement) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+        setter?.call(node, text);
+        node.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+}
 
 /** One tile as the speaker poll uses it: the reading, its id, and the level indicator's classes. */
 interface MeetTile extends MeetTileReading {
@@ -224,6 +285,8 @@ export default class GoogleMeet {
     // Logged once, so a host who turned chat off for participants is visible in
     // the log without a line per message.
     private chatUnavailableLogged = false;
+    // One chat post at a time (sendMessages).
+    private readonly sendQueue = createSendQueue();
     // When the VP last pressed Meet's "Continue as guest" (0: never), so the
     // dialog watchdog does not raise a sign-in prompt it classified just before
     // the press as a manual action.
@@ -455,98 +518,142 @@ export default class GoogleMeet {
      * Post chat messages. Non-fatal: the VP is in the meeting by the time this
      * runs, and a host can turn chat off for participants ("Let everyone send
      * messages"), in which case the composer is disabled and nothing is posted.
-     * Answers true when every message left the composer, false otherwise.
+     * Answers true when every message was posted, false otherwise.
+     *
+     * One post at a time (sendQueue): the introduction, the consent notice and
+     * a command's reply can be asked for together, and they share one compose
+     * box. Each message is posted whole, as one chat message, unless it is
+     * longer than Meet allows, when it is split at sentence ends, or between
+     * words (splitChatMessage).
      */
     private async sendMessages(page: Page, messages: string[]): Promise<boolean> {
         // So the meeting chat capture knows these when it reads them back.
         noteSentChat(messages);
+        return this.sendQueue(() => this.postMessages(page, messages));
+    }
+
+    private async postMessages(page: Page, messages: string[]): Promise<boolean> {
         try {
             await this.openChatPanel(page);
-            const found = await findElementWithFallback(
-                page,
-                [...MEET_SELECTORS.chatInput],
-                {
-                    intent: 'Google Meet in-call messages compose box (textarea labelled "Send a message")',
-                    platform: 'GOOGLE_MEET',
-                    step: 'meet.chat.input',
-                },
-                { maxRetries: 6, delayMs: 500 },
-            );
-            if (!found) {
-                log.warn('Could not locate the Meet chat input — skipping message post (non-fatal).');
-                return false;
-            }
-            const disabled = await found.element
-                .evaluate((el) => (el as HTMLTextAreaElement).disabled || el.getAttribute('aria-disabled') === 'true')
-                .catch(() => false);
-            if (disabled) {
-                if (!this.chatUnavailableLogged) {
-                    this.chatUnavailableLogged = true;
-                    log.warn('The Meet chat composer is disabled (the host may have turned chat off) — not posting.');
-                }
-                return false;
-            }
-            const composerText = () =>
-                found.element
-                    .evaluate((el) => ((el as HTMLTextAreaElement).value ?? el.textContent ?? '').trim())
-                    .catch(() => '');
             let all = true;
+            let posted = 0;
             for (const message of messages) {
-                // The whole message goes in at once, from inside the page. The
-                // browser runs with CloakBrowser's humanize layer, which turns
-                // Playwright's fill(), type() and insertText() into per-key
-                // typing; a ~250-character message then crawls in for most of a
-                // minute. execCommand('insertText') is one input event the
-                // composer handles like a paste, as on Zoom (zoom.ts).
-                await found.element
-                    .evaluate((el, text) => {
-                        const node = el as HTMLTextAreaElement | HTMLElement;
-                        node.focus();
-                        if (node instanceof HTMLTextAreaElement) {
-                            node.select();
-                        } else {
-                            const sel = window.getSelection();
-                            if (sel) {
-                                const range = document.createRange();
-                                range.selectNodeContents(node);
-                                sel.removeAllRanges();
-                                sel.addRange(range);
-                            }
-                        }
-                        if (document.execCommand('insertText', false, text as string)) return;
-                        // execCommand refused: set the value the way a framework
-                        // sees it, through the native setter and an input event.
-                        if (node instanceof HTMLTextAreaElement) {
-                            const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
-                            setter?.call(node, text as string);
-                            node.dispatchEvent(new Event('input', { bubbles: true }));
-                        }
-                    }, message)
-                    .catch(() => undefined);
-                const head = message.slice(0, Math.min(20, message.length));
-                if (!(await composerText()).includes(head)) {
-                    log.info('Composer did not take the message in one step — typing it.');
-                    await found.element.evaluate((el) => (el as HTMLElement).focus()).catch(() => undefined);
-                    await page.keyboard.type(message, { delay: 0 });
+                const composer = await this.findComposer(page);
+                if (!composer) {
+                    log.warn('Could not locate the Meet chat input — skipping message post (non-fatal).');
+                    return false;
                 }
-                await found.element.press('Enter');
-                await new Promise((r) => setTimeout(r, 300));
-                const left = await found.element
-                    .evaluate((el) => ((el as HTMLTextAreaElement).value ?? el.textContent ?? '').trim())
-                    .catch(() => '');
-                if (left) {
-                    await this.clickIfPresent(page, MEET_SELECTORS.chatSend, 'chat send');
-                    await new Promise((r) => setTimeout(r, 300));
-                    // Still in the composer after Enter and the Send button: not posted.
-                    if ((await composerText()).includes(head)) all = false;
+                if (composer === 'disabled') return false;
+                const limit = await composer
+                    .evaluate((el) => {
+                        const max = (el as HTMLTextAreaElement).maxLength;
+                        return typeof max === 'number' && max > 0 ? max : 0;
+                    })
+                    .catch(() => 0);
+                const pieces = splitChatMessage(message, limit || MEET_CHAT_MAX_LENGTH);
+                // A message posted in parts is read back as those parts.
+                if (pieces.length > 1) noteSentChat(pieces);
+                for (const piece of pieces) {
+                    if (await this.postOneMessage(page, piece)) posted += 1;
+                    else all = false;
                 }
             }
-            log.info(`Sent ${messages.length} chat message(s)${all ? '' : ' (at least one stayed in the composer)'}.`);
+            log.info(`Sent ${posted} chat message(s)${all ? '' : ' (at least one was not posted)'}.`);
             return all;
         } catch (e) {
             log.warn('sendMessages failed (non-fatal — VP remains in meeting):', e);
             return false;
         }
+    }
+
+    /**
+     * The chat compose box, looked up afresh: Meet re-renders it after a
+     * message is posted, so an element found for the previous message may no
+     * longer be the one on screen. 'disabled' when the host turned chat off.
+     */
+    private async findComposer(page: Page): Promise<ElementHandle<Element> | 'disabled' | null> {
+        const found = await findElementWithFallback(
+            page,
+            [...MEET_SELECTORS.chatInput],
+            {
+                intent: 'Google Meet in-call messages compose box (textarea labelled "Send a message")',
+                platform: 'GOOGLE_MEET',
+                step: 'meet.chat.input',
+            },
+            { maxRetries: 6, delayMs: 500 },
+        );
+        if (!found) return null;
+        const disabled = await found.element
+            .evaluate((el) => (el as HTMLTextAreaElement).disabled || el.getAttribute('aria-disabled') === 'true')
+            .catch(() => false);
+        if (disabled) {
+            if (!this.chatUnavailableLogged) {
+                this.chatUnavailableLogged = true;
+                log.warn('The Meet chat composer is disabled (the host may have turned chat off) — not posting.');
+            }
+            return 'disabled';
+        }
+        return found.element;
+    }
+
+    /**
+     * Post one message, whole. The compose box is emptied first, the message
+     * goes in, and it is submitted only once the box holds exactly that
+     * message: never a part of it, and never with text left from before.
+     * Answers true when the message left the box.
+     */
+    private async postOneMessage(page: Page, message: string): Promise<boolean> {
+        const composer = await this.findComposer(page);
+        if (!composer || composer === 'disabled') return false;
+        const composerText = (): Promise<string> =>
+            composer
+                .evaluate((el) => (el as HTMLTextAreaElement).value ?? el.textContent ?? '')
+                .catch(() => '');
+        const waitFor = async (check: (text: string) => boolean, ms: number): Promise<boolean> => {
+            const until = Date.now() + ms;
+            for (;;) {
+                if (check(await composerText())) return true;
+                if (Date.now() >= until) return false;
+                await new Promise((r) => setTimeout(r, MEET_CHAT_POLL_MS));
+            }
+        };
+        const empty = (text: string): boolean => text.trim().length === 0;
+
+        // Text left in the box (a message that did not go, or keystrokes from
+        // one) would be posted at the front of this one, so it is cleared.
+        if (!empty(await composerText())) {
+            log.info('The Meet chat compose box was not empty before posting — clearing it.');
+            await composer.evaluate(clearComposerInPage).catch(() => undefined);
+        }
+        // The whole message goes in at once, from inside the page. The browser
+        // runs with CloakBrowser's humanize layer, which turns Playwright's
+        // fill(), type() and insertText() into per-key typing with human
+        // timing and the odd corrected typo; a ~250-character message then
+        // crawls in for most of a minute. execCommand('insertText') is one input
+        // event the composer handles like a paste, as on Zoom (zoom.ts).
+        await composer.evaluate(insertComposerTextInPage, message).catch(() => undefined);
+        if (!(await waitFor((text) => composerHoldsWhole(text, message), 1000))) {
+            // Last resort: keystrokes. They arrive one at a time, so the box is
+            // watched until it holds the whole message before it is submitted.
+            log.info('Composer did not take the message in one step — typing it.');
+            await composer.evaluate(clearComposerInPage).catch(() => undefined);
+            await composer.evaluate((el) => (el as HTMLElement).focus()).catch(() => undefined);
+            await page.keyboard.type(message, { delay: 0 });
+            const typedMs = Math.max(MEET_CHAT_TYPED_MIN_MS, message.length * MEET_CHAT_TYPED_MS_PER_CHAR);
+            if (!(await waitFor((text) => composerHoldsWhole(text, message), typedMs))) {
+                log.warn(
+                    `The Meet chat compose box did not hold the whole message (${message.length} characters) — not posting it.`,
+                );
+                await composer.evaluate(clearComposerInPage).catch(() => undefined);
+                return false;
+            }
+        }
+        await composer.press('Enter').catch(() => undefined);
+        if (await waitFor(empty, MEET_CHAT_SENT_MS)) return true;
+        await this.clickIfPresent(page, MEET_SELECTORS.chatSend, 'chat send');
+        if (await waitFor(empty, MEET_CHAT_SENT_MS)) return true;
+        log.warn('The message stayed in the Meet chat compose box after Enter and the Send button.');
+        return false;
     }
 
     /**
