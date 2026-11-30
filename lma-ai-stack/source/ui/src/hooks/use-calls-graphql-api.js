@@ -246,6 +246,25 @@ export const mapTranscriptSegmentValue = (transcriptSegmentValue) => {
   };
 };
 
+/**
+ * Whether a meeting created at createdAtIso belongs in the meeting list's
+ * window: { startDateIso, endDateIso }, with `hours` when it is a "Last N
+ * hours" window.
+ *
+ * A "Last N hours" window ends now, not when it was chosen: its endDateIso is
+ * the time the page loaded it, and every meeting started since is in it. Only
+ * a custom window has a fixed end. A meeting with no CreatedAt, or a window
+ * with no bounds, is in the window.
+ */
+export const withinDateRange = (createdAtIso, range) => {
+  if (!createdAtIso) return true;
+  const { startDateIso, endDateIso, hours } = range || {};
+  if (!startDateIso || !endDateIso) return true;
+  const t = new Date(createdAtIso).getTime();
+  if (t < new Date(startDateIso).getTime()) return false;
+  return Boolean(hours) || t <= new Date(endDateIso).getTime();
+};
+
 const logger = new ConsoleLogger('useCallsGraphQlApi');
 
 // Matches the `limit` used server-side by the ListCallsGsiResolver.  One
@@ -284,17 +303,11 @@ const useCallsGraphQlApi = ({ initialDateRange } = {}) => {
   const { setErrorMessage } = useAppContext();
 
   /**
-   * Returns true iff a call (identified by CreatedAt) falls within the
-   * currently active dateRange.  Used by subscription handlers to drop
+   * Whether a call (identified by CreatedAt) falls within the currently active
+   * dateRange; see withinDateRange. Used by subscription handlers to drop
    * out-of-range events so the UI list stays consistent.
    */
-  const isWithinActiveRange = (createdAtIso) => {
-    if (!createdAtIso) return true; // permissive on missing data
-    const { startDateIso, endDateIso } = dateRangeRef.current || {};
-    if (!startDateIso || !endDateIso) return true;
-    const t = new Date(createdAtIso).getTime();
-    return t >= new Date(startDateIso).getTime() && t <= new Date(endDateIso).getTime();
-  };
+  const isWithinActiveRange = (createdAtIso) => withinDateRange(createdAtIso, dateRangeRef.current);
 
   /**
    * Replace calls in state with freshly fetched ones, keeping the fields an
