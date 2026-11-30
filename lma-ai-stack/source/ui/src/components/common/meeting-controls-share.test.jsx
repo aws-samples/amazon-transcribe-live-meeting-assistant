@@ -27,6 +27,7 @@ vi.mock('aws-amplify/api', () => ({
 
 // eslint-disable-next-line import/first
 import {
+  callsWithKeys,
   shareModal,
   SHARE_ACCESS_TEXT,
   SHARING_LIST_CHANGED_MESSAGE,
@@ -237,5 +238,45 @@ describe('typing addresses in the share dialog', () => {
     await waitFor(() =>
       expect(screen.getByText(SHARE_ACCESS_TEXT).closest('[role="dialog"]').className).toMatch(/awsui_hidden/),
     );
+  });
+});
+
+describe('sharing a meeting the meeting list does not hold', () => {
+  it('reads the meeting and names its list entry from its CreatedAt', async () => {
+    api.answer = () => Promise.resolve({ data: { shareMeetings: { Result: 'Meetings shared successfully' } } });
+    // getCall's copy: the meeting record, which carries no ListPK/ListSK.
+    const details = vi
+      .fn()
+      .mockResolvedValue([{ CallId: 'm1', CreatedAt: '2026-11-30T21:12:34.567Z', SharedWith: '[ana@example.com]' }]);
+    renderDialog(details, { calls: [] });
+    await addAndSubmit('ben@example.com');
+    await screen.findByText('Meetings shared successfully');
+    expect(api.calls[0].variables.input.Calls).toEqual([
+      {
+        CallId: 'm1',
+        ListPK: 'cls#2026-11-30#s#05',
+        ListSK: 'ts#2026-11-30T21:12:34.567Z#id#m1',
+        ExpectedSharedWith: ['ana@example.com'],
+      },
+    ]);
+  });
+});
+
+describe('callsWithKeys', () => {
+  it("takes the list's keys for a meeting it holds, without reading the meeting", async () => {
+    const read = vi.fn();
+    const keys = await callsWithKeys({
+      calls: [CALL],
+      selectedItems: [{ callId: 'm1' }],
+      getCallDetailsFromCallIds: read,
+    });
+    expect(keys).toEqual([{ CallId: 'm1', ListPK: CALL.ListPK, ListSK: CALL.ListSK }]);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('says the meeting could not be read when getCall returns nothing for it', async () => {
+    await expect(
+      callsWithKeys({ calls: [], selectedItems: [{ callId: 'm2' }], getCallDetailsFromCallIds: async () => [] }),
+    ).rejects.toThrow('The meeting m2 could not be read');
   });
 });
