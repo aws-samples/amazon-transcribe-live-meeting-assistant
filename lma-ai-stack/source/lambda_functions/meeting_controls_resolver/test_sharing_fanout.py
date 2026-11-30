@@ -675,6 +675,29 @@ def test_the_dialog_writes_only_the_list_row_of_the_meeting_it_shares(world) -> 
     )
 
 
+def test_the_dialog_writes_sharing_on_the_list_row_of_the_meeting_record(world) -> None:
+    # Another meeting whose CallId ends as this one's does, listed beside it.
+    other_key = {"PK": LIST_KEY["PK"], "SK": f"ts#{CREATED}#id#x#id#m1"}
+    table = world["use"](
+        MeetingsTable(
+            [meeting(), LIST_KEY.copy(), {**other_key, "CallId": "x#id#m1", "SharedWith": [CARL]}]
+        )
+    )
+    call = {"CallId": "m1", "ListPK": other_key["PK"], "ListSK": other_key["SK"]}
+    assert index.share_meetings([call], OWNER, ANA)["Result"] == "Meetings shared successfully"
+    assert table.items[(LIST_KEY["PK"], LIST_KEY["SK"])]["SharedWith"] == [ANA]
+    assert table.items[(other_key["PK"], other_key["SK"])]["SharedWith"] == [CARL]
+
+
+def test_a_share_of_a_record_without_created_at_writes_the_list_row_the_caller_named(world) -> None:
+    item = meeting()
+    item.pop("CreatedAt")
+    table = world["use"](MeetingsTable([item, LIST_KEY.copy()]))
+    call = {"CallId": "m1", "ListPK": LIST_KEY["PK"], "ListSK": LIST_KEY["SK"]}
+    assert index.share_meetings([call], OWNER, ANA)["Result"] == "Meetings shared successfully"
+    assert table.items[(LIST_KEY["PK"], LIST_KEY["SK"])]["SharedWith"] == [ANA]
+
+
 def test_the_handler_passes_the_expected_list_through(world, monkeypatch) -> None:
     table = world["use"](MeetingsTable([meeting(SharedWith=[ANA])]))
     monkeypatch.setattr(index, "verify_permissions", lambda event: True)
