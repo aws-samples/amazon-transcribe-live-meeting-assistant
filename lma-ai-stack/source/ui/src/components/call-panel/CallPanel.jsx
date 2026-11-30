@@ -2348,8 +2348,8 @@ export const CallPanel = ({
 
   // Answers the meeting assistant chat frame, and its requests for frames of
   // the shared screen; the embeddable chat panel uses the same two hooks.
-  // The meeting playbook's quick actions are the Live panel's, above the
-  // composer, for the people running the meeting (docs/meeting-playbooks.md).
+  // The meeting playbook's quick actions, first in the chat's row of buttons at
+  // the composer, for the people running the meeting (docs/meeting-playbooks.md).
   const playbook = participantMode ? null : meetingPlaybook(item);
   const playbookQuickActions = useMemo(() => quickActions(playbook), [playbook]);
   useStrandsChatBridge(item.callId, { onAnswerComplete, onQuestion });

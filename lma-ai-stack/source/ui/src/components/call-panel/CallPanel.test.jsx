@@ -2393,7 +2393,7 @@ describe('the Live panel', () => {
     pageWidth.mockRestore();
   });
 
-  it("shows the meeting's guidance above the chat, with the status line and the playbook's quick actions", () => {
+  it("shows the meeting's guidance above the chat with the status line, and no quick-action row of its own", () => {
     renderPage({ item: LIVE, notifications: notificationsOf([guidance, summaryReady]) });
     const panel = screen.getByTestId('live-panel');
     expect(within(panel).getByText('Live panel')).toBeTruthy();

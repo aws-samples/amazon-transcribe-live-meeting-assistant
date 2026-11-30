@@ -1083,7 +1083,14 @@ function layoutButtonRow() {
     const overflows = () => suggestionsContainer.scrollWidth > suggestionsContainer.clientWidth + 1;
     if (laidOutWidth > 0 && overflows()) {
         more.hidden = false;
-        for (let i = buttons.length - 1; i >= 0 && overflows(); i -= 1) buttons[i].hidden = true;
+        for (let i = buttons.length - 1; i >= 0 && overflows(); i -= 1) {
+            buttons[i].hidden = true;
+            // Without chat buttons shown, the separator goes too, and the room it took.
+            if (separator && !buttons[i].classList.contains('quick-action')
+                && buttons.every((b) => b.hidden || b.classList.contains('quick-action'))) {
+                separator.hidden = true;
+            }
+        }
     }
     if (separator) {
         const firstChat = buttons.find((button) => !button.classList.contains('quick-action'));

@@ -663,12 +663,12 @@ the top:
    [fact checks and lookups](live-guidance.md#fact-checks-and-lookups), and the
    notes an AI assistant pushed over MCP, as compact cards. See
    [Guidance in the Live panel](#guidance-in-the-live-panel) below.
-3. **Quick actions.** When the meeting runs a playbook, its quick actions are
-   the first buttons in the chat's row of buttons at the box you type in, set
-   apart from the [chat buttons](#chat-buttons) after them; each sends its
-   question to the assistant, and its tooltip names the playbook.
-4. **The meeting assistant's chat**, when the deployment has the meeting
-   assistant enabled; see [The assistant chat](#the-assistant-chat).
+3. **The meeting assistant's chat**, when the deployment has the meeting
+   assistant enabled; see [The assistant chat](#the-assistant-chat). When the
+   meeting runs a playbook, its **quick actions** are the first buttons in the
+   chat's row of buttons at the box you type in, set apart from the
+   [chat buttons](#chat-buttons) after them; each sends its question to the
+   assistant, and its tooltip names the playbook.
 
 **Opening, closing and sizing it.** **Live panel** in the header opens and
 closes it, as do the panel's **✕** and **Escape** while the keyboard focus is in
