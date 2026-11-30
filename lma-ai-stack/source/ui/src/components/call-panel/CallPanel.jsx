@@ -317,6 +317,16 @@ const CONSENT_RECORD_ID = 'meeting-consent-record';
 // key frames are the owner's (see participantMode on CallPanel).
 const NO_KEYFRAMES = async () => ({});
 
+// Where the Summary tab's other sections are, for the links above the summary.
+export const SUMMARY_TAB_SECTION_IDS = {
+  agenda: 'summary-tab-agenda',
+  chapters: 'summary-tab-chapters',
+  meetingContext: 'summary-tab-meeting-context',
+  checklist: 'summary-tab-checklist',
+  sentiment: 'summary-tab-sentiment',
+};
+const NO_PAGE_LINKS = [];
+
 const EDIT_AFTER_MEETING_REASON =
   'Available once the meeting has ended, so the end-of-meeting summary cannot replace your text.';
 
@@ -337,6 +347,7 @@ const SummaryBody = ({
   failed,
   empty,
   canRegenerate,
+  pageLinks,
 }) => {
   if (!sections.length && generating) {
     return (
@@ -362,7 +373,13 @@ const SummaryBody = ({
     );
   }
   return (
-    <SummarySections callId={callId} sections={sections} keyframes={keyframes} onKeyframeSelect={onKeyframeSelect} />
+    <SummarySections
+      callId={callId}
+      sections={sections}
+      keyframes={keyframes}
+      onKeyframeSelect={onKeyframeSelect}
+      pageLinks={pageLinks}
+    />
   );
 };
 
@@ -380,6 +397,9 @@ export const CallSummary = ({
   onKeyframeSelect = undefined,
   summaryProfiles = undefined,
   onSummaryProfileChange = undefined,
+  // The Summary tab's sections below the summary, linked from the line above
+  // the summary's own (see SummarySections).
+  pageLinks = NO_PAGE_LINKS,
 }) => {
   const summaryState = useMemo(() => parseSummaryState(item.callSummaryState), [item.callSummaryState]);
   // With a profile to choose, Regenerate asks which one to write the summary with.
@@ -668,6 +688,7 @@ export const CallSummary = ({
           failed={Boolean(failure) && !regenerating}
           empty={empty && !regenerating}
           canRegenerate={Boolean(onRegenerate) && !readOnly}
+          pageLinks={pageLinks}
         />
       )}
       {!editing && <ActionItemsTable items={item.actionItems} />}
@@ -3215,6 +3236,26 @@ export const CallPanel = ({
 
   // The owner's preparation panels: not on a Participant's page.
   const ownerPanels = !participantMode;
+  // The links to the tab's sections below the summary, in the order they
+  // appear, and only for those it shows (each panel's own rule for rendering
+  // nothing, repeated here). An empty agenda is a line above the summary, in
+  // view beside the links, and has none.
+  const sectionTarget = (key, content) => (
+    <div id={SUMMARY_TAB_SECTION_IDS[key]} className="summary-tab-target" tabIndex={-1}>
+      {content}
+    </div>
+  );
+  const pageLink = (key, label) => ({ label, targetId: SUMMARY_TAB_SECTION_IDS[key] });
+  const hasMeetingContext = typeof item.meetingContext === 'string' && Boolean(item.meetingContext.trim());
+  const showContextPanel = ownerPanels && (hasMeetingContext || (Boolean(savePreparation) && !speakerNamesReadOnly));
+  const showChecklistPanel = ownerPanels && ((item.checklist || []).filter(Boolean).length > 0 || canChangeChecklist);
+  const summaryPageLinks = [
+    ...(sideColumn && chapters.length ? [pageLink('chapters', 'Chapters')] : []),
+    ...(agendaItems.length ? [pageLink('agenda', 'Agenda')] : []),
+    ...(showContextPanel ? [pageLink('meetingContext', 'Meeting context')] : []),
+    ...(showChecklistPanel ? [pageLink('checklist', 'Checklist')] : []),
+    ...(enableSentimentAnalysis ? [pageLink('sentiment', 'Meeting Sentiment Analysis')] : []),
+  ];
   const summaryTab = (
     <SpaceBetween size="l">
       {ownerPanels && meetingLabels}
@@ -3246,26 +3287,33 @@ export const CallPanel = ({
               ? (name) => savePreparation('summaryProfile', { SummaryProfile: name === 'default' ? null : name })
               : undefined
           }
+          pageLinks={summaryPageLinks}
         />
         {sideColumn && (
           <SpaceBetween size="l">
-            <MeetingChapters chapters={chapters} onSelect={selectChapter} canPlayRecording={canPlayRecording} />
-            {agendaItems.length > 0 && agendaPanel}
+            {chapters.length > 0 &&
+              sectionTarget(
+                'chapters',
+                <MeetingChapters chapters={chapters} onSelect={selectChapter} canPlayRecording={canPlayRecording} />,
+              )}
+            {agendaItems.length > 0 && sectionTarget('agenda', agendaPanel)}
           </SpaceBetween>
         )}
       </Grid>
-      {ownerPanels && contextPanel}
-      {ownerPanels && checklistPanel}
-      {enableSentimentAnalysis && (
-        <Grid gridDefinition={[{ colspan: 12 }]}>
-          <CallStatsContainer
-            item={item}
-            callTranscriptPerCallId={callTranscriptPerCallId}
-            collapseSentiment={collapseSentiment}
-            setCollapseSentiment={setCollapseSentiment}
-          />
-        </Grid>
-      )}
+      {showContextPanel && sectionTarget('meetingContext', contextPanel)}
+      {showChecklistPanel && sectionTarget('checklist', checklistPanel)}
+      {enableSentimentAnalysis &&
+        sectionTarget(
+          'sentiment',
+          <Grid gridDefinition={[{ colspan: 12 }]}>
+            <CallStatsContainer
+              item={item}
+              callTranscriptPerCallId={callTranscriptPerCallId}
+              collapseSentiment={collapseSentiment}
+              setCollapseSentiment={setCollapseSentiment}
+            />
+          </Grid>,
+        )}
     </SpaceBetween>
   );
 

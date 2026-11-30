@@ -375,3 +375,9 @@ mark.transcript-search-match {
 .awsui-dark-mode .meeting-tabs-sticky {
   background: #0f141a;
 }
+
+/* A Summary tab section its link moves to: focused so the keyboard continues
+   from there, without drawing a ring round the whole panel. */
+.summary-tab-target:focus {
+  outline: none;
+}

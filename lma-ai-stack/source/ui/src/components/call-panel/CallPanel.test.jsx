@@ -101,6 +101,7 @@ import {
   MIN_TRANSCRIPT_HEIGHT_PX,
   STICKY_TABS_CLASS,
   stickyTabRow,
+  SUMMARY_TAB_SECTION_IDS,
   tabRowBottom,
 } from './CallPanel';
 // eslint-disable-next-line import/first
@@ -464,6 +465,64 @@ describe('the Summary tab', () => {
     expect(screen.queryByText('CHAPTERS')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Budget review' }));
     expect(selectedTab().textContent).toBe('Transcript');
+  });
+
+  const tocLinks = () =>
+    within(screen.getByRole('navigation', { name: 'Summary sections' }))
+      .getAllByRole('button')
+      .map((button) => button.textContent);
+  const PANELS = {
+    agenda: 'Introductions\nBudget',
+    agendaSource: 'ui',
+    meetingContext: '**Goal**: agree the budget',
+    checklist: [{ ItemId: 'q1', Text: 'Who owns the budget?', Kind: 'question', Priority: 'must', Status: 'open' }],
+  };
+
+  it("links the tab's other sections after the summary's own, in the order they appear", () => {
+    renderPage({ item: { ...ITEM, ...PANELS }, url: '/calls/m?tab=summary' });
+    expect(tocLinks()).toEqual([
+      'SUMMARY',
+      'SCREEN SHARE SUMMARY',
+      'Chapters',
+      'Agenda',
+      'Meeting context',
+      'Checklist',
+    ]);
+    const tab = screen.getByText('Sarah walked through the plan.').closest('[role="tabpanel"]');
+    const targets = [...tab.querySelectorAll('.summary-tab-target')].map((node) => node.id);
+    expect(targets).toEqual([
+      SUMMARY_TAB_SECTION_IDS.chapters,
+      SUMMARY_TAB_SECTION_IDS.agenda,
+      SUMMARY_TAB_SECTION_IDS.meetingContext,
+      SUMMARY_TAB_SECTION_IDS.checklist,
+    ]);
+  });
+
+  it('has no link for a section the tab does not show', () => {
+    renderPage({ url: '/calls/m?tab=summary' });
+    expect(tocLinks()).toEqual(['SUMMARY', 'SCREEN SHARE SUMMARY', 'Chapters']);
+    cleanup();
+    const noChapters = JSON.stringify({ SUMMARY: 'Sarah walked through the plan.', ACTIONS: 'Send the deck.' });
+    renderPage({ item: { ...ITEM, callSummaryText: noChapters }, url: '/calls/m?tab=summary' });
+    expect(tocLinks()).toEqual(['SUMMARY', 'ACTIONS']);
+  });
+
+  it('shows the links for a one-section summary when the tab has other sections', () => {
+    const summaryOnly = JSON.stringify({ SUMMARY: 'Sarah walked through the plan.' });
+    renderPage({ item: { ...ITEM, ...PANELS, callSummaryText: summaryOnly }, url: '/calls/m?tab=summary' });
+    expect(tocLinks()).toEqual(['SUMMARY', 'Agenda', 'Meeting context', 'Checklist']);
+  });
+
+  it('moves to and focuses the section a link names', () => {
+    renderPage({ item: { ...ITEM, ...PANELS }, url: '/calls/m?tab=summary' });
+    const toc = screen.getByRole('navigation', { name: 'Summary sections' });
+    Element.prototype.scrollIntoView.mockClear();
+    fireEvent.click(within(toc).getByRole('button', { name: 'Checklist' }));
+    const target = document.getElementById(SUMMARY_TAB_SECTION_IDS.checklist);
+    expect(within(target).getByTestId('checklist-panel')).toBeTruthy();
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+    expect(Element.prototype.scrollIntoView.mock.contexts).toEqual([target]);
+    expect(document.activeElement).toBe(target);
   });
 
   it('opens for a link saved when the tab was called Overview', () => {

@@ -16,6 +16,11 @@
  * viewer opens or closes is remembered, per section name, for every meeting
  * (localStorage, under SECTIONS_STORAGE_KEY).
  *
+ * The links also name the other sections on the meeting's Summary tab
+ * below the summary (chapters, agenda, meeting context and so on), passed in
+ * as page links: they follow the summary's own, and a click moves to that
+ * section and focuses it.
+ *
  * A closed section's text is not rendered, so the pictures of the shared
  * screen in it are read (and their links signed) only once it is opened.
  */
@@ -40,7 +45,21 @@ export const openByDefault = (sections, index) => {
   return hasSummary ? nameOf(sections[index].title) === 'SUMMARY' : index === 0;
 };
 
-const SummarySections = ({ callId = '', sections, keyframes = 'image', onKeyframeSelect = undefined }) => {
+/** Moves to, and focuses, a section of the page outside the summary, as its link was clicked. */
+export const jumpToPageSection = (targetId) => {
+  const target = document.getElementById(targetId);
+  if (!target) return;
+  target.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  target.focus?.({ preventScroll: true });
+};
+
+const SummarySections = ({
+  callId = '',
+  sections,
+  keyframes = 'image',
+  onKeyframeSelect = undefined,
+  pageLinks = [],
+}) => {
   const [remembered, setRemembered] = useLocalStorage(SECTIONS_STORAGE_KEY, {});
   const choices = remembered && typeof remembered === 'object' ? remembered : {};
   const isOpen = (index) => {
@@ -79,7 +98,7 @@ const SummarySections = ({ callId = '', sections, keyframes = 'image', onKeyfram
 
   return (
     <SpaceBetween size="xs">
-      {sections.length > 1 && (
+      {sections.length + pageLinks.length > 1 && (
         <div className="summary-toc">
           <nav aria-label="Summary sections">
             <ul className="summary-toc-list">
@@ -87,6 +106,13 @@ const SummarySections = ({ callId = '', sections, keyframes = 'image', onKeyfram
                 <li key={keys[index]}>
                   <Button variant="inline-link" onClick={() => jumpTo(section)}>
                     {section.title}
+                  </Button>
+                </li>
+              ))}
+              {pageLinks.map((link) => (
+                <li key={`page:${link.targetId}`}>
+                  <Button variant="inline-link" onClick={() => jumpToPageSection(link.targetId)}>
+                    {link.label}
                   </Button>
                 </li>
               ))}
@@ -132,11 +158,14 @@ const SummarySections = ({ callId = '', sections, keyframes = 'image', onKeyfram
   );
 };
 
+const pageLinkType = PropTypes.shape({ label: PropTypes.string.isRequired, targetId: PropTypes.string.isRequired });
+
 SummarySections.propTypes = {
   callId: PropTypes.string,
   sections: PropTypes.arrayOf(PropTypes.shape({ title: PropTypes.string, markdown: PropTypes.string })).isRequired,
   keyframes: PropTypes.oneOf(['image', 'link', 'text']),
   onKeyframeSelect: PropTypes.func,
+  pageLinks: PropTypes.arrayOf(pageLinkType),
 };
 
 export default SummarySections;
