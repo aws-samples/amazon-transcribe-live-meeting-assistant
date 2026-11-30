@@ -359,6 +359,69 @@ export function normalizeMeetText(text: string | null | undefined): string {
         .toLowerCase();
 }
 
+// ---------------------------------------------------------------------------
+// The guest choice before the name field
+// ---------------------------------------------------------------------------
+
+/**
+ * The wording of the control that joins without a Google account, when Meet
+ * offers it beside signing in, as a RegExp source matched ignoring case on the
+ * control's text or `aria-label` with apostrophes folded and spaces collapsed.
+ *
+ * Observed live (2026-11-30, from the VP's screen recording of a pre-join that
+ * ended without a name field): a browser that is not signed in to Google is
+ * shown a primary "Continue as guest" button, beside a panel "Or sign in to
+ * join" holding "Sign in with Google". "What's your name?" appears only after
+ * "Continue as guest" is pressed. The button's text may be followed by its
+ * arrow icon's ligature, so the pattern is anchored at the start only.
+ * ASSUMPTION (verify live): the other wordings are Google's for the same choice
+ * elsewhere and may appear in a later Meet release.
+ */
+export const MEET_GUEST_CHOICE_TEXT =
+    "^(?:continue|join|proceed) as (?:a )?guest\\b|^(?:continue|join) without (?:signing in|an account|a google account)\\b|^use without (?:an|a google) account\\b";
+
+/** Whether a control's text or label is the guest choice (MEET_GUEST_CHOICE_TEXT). */
+export function isMeetGuestChoiceLabel(text: string | null | undefined): boolean {
+    const normalized = normalizeMeetText(text);
+    return !!normalized && new RegExp(MEET_GUEST_CHOICE_TEXT, 'i').test(normalized);
+}
+
+/**
+ * The attribute findMeetGuestChoiceInPage sets on the guest choice it finds,
+ * so the handler can click that element through Playwright.
+ */
+export const MEET_GUEST_CHOICE_MARK = 'data-lma-guest-choice';
+
+/**
+ * Finds the visible guest choice on the page, in the page (passed whole to
+ * page.evaluate, so it must not use anything outside its own body). Looks at
+ * buttons and elements with a button or link role, by their visible text and
+ * their `aria-label`. Returns the matching text, or null when there is none.
+ * With `mark`, the element found is given the MEET_GUEST_CHOICE_MARK attribute.
+ */
+export function findMeetGuestChoiceInPage(args: { pattern: string; mark: string | null }): string | null {
+    const re = new RegExp(args.pattern, 'i');
+    const norm = (s: string | null | undefined): string =>
+        (s || '')
+            .replace(/[‘’ʼ]/g, "'")
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toLowerCase();
+    const candidates = Array.from(document.querySelectorAll('button, [role="button"], [role="link"]'));
+    for (const el of candidates) {
+        const r = (el as HTMLElement).getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        for (const raw of [(el as HTMLElement).innerText || el.textContent, el.getAttribute('aria-label')]) {
+            const text = norm(raw);
+            if (text && re.test(text)) {
+                if (args.mark) el.setAttribute(args.mark, '1');
+                return text;
+            }
+        }
+    }
+    return null;
+}
+
 /** Which screen this page text belongs to, or null when it is none of them. */
 export function classifyMeetScreenText(text: string | null | undefined): { screen: MeetScreen; phrase: string } | null {
     const normalized = normalizeMeetText(text);

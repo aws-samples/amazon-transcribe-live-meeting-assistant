@@ -130,6 +130,18 @@ for (let attempt = 0; attempt < 6 && !inCall; attempt += 1) {
   }
   await clickFirst(page, [page.getByRole('button', { name: /use microphone and camera/i })], 5000);
   await sleep(1500);
+  // Meet may first offer to sign in or continue as a guest; the name field
+  // comes after the guest choice (the VP's MEET_GUEST_CHOICE_TEXT).
+  if (
+    await clickFirst(
+      page,
+      [page.getByRole('button', { name: /^(?:continue|join) as (?:a )?guest\b|^continue without signing in\b/i })],
+      3000,
+    )
+  ) {
+    log('continued as guest');
+    await sleep(2000);
+  }
   const nameBox = page.getByRole('textbox', { name: /name/i });
   if (!(await nameBox.count())) {
     log('no name field');

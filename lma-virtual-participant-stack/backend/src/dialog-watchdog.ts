@@ -16,7 +16,10 @@
  *                                  are in dialog-decision.ts.
  *   - CAPTCHA / LOGIN_REQUIRED / SSO_REDIRECT / BLOCKED → escalate via
  *                                  setManualActionRequired so the React UI
- *                                  shows the VNC takeover banner.
+ *                                  shows the VNC takeover banner. A sign-in
+ *                                  prompt that the handler reports also
+ *                                  offers a guest path (guestPathOffered) is
+ *                                  left to the handler, which takes it.
  *   - OTHER                       → never clicked. Escalated only before
  *                                  the VP is in the meeting, and only when
  *                                  the model says a human is needed; once it
@@ -78,6 +81,13 @@ interface WatchdogOpts {
      * handlers' own end detection sees the same end.
      */
     onMeetingOver?: (reason: Extract<ExitReasonCode, 'removed-from-meeting' | 'host-ended'>) => void;
+    /**
+     * Asked when a dialog is classified LOGIN_REQUIRED: does the page offer to
+     * join without signing in, which the handler chooses itself? When it says
+     * yes, the prompt is not raised as a manual action. Optional: without it,
+     * every sign-in prompt is raised.
+     */
+    guestPathOffered?: () => Promise<boolean>;
 }
 
 /**
@@ -173,7 +183,23 @@ export function startDialogWatchdog(page: Page, opts: WatchdogOpts): () => void 
         const actionText = analysis.primaryActionSelector
             ? await readActionText(page, analysis.primaryActionSelector)
             : null;
-        const decision = decideDialogAction(analysis, opts.platform, actionText, meetingJoined(), meetingOver());
+        const guestPath =
+            analysis.type === 'LOGIN_REQUIRED' && opts.guestPathOffered
+                ? await opts.guestPathOffered().catch(() => false)
+                : false;
+        const decision = decideDialogAction(
+            analysis,
+            opts.platform,
+            actionText,
+            meetingJoined(),
+            meetingOver(),
+            guestPath,
+        );
+        if (guestPath && decision.kind === 'ignore') {
+            log.info(
+                `[dialog-watchdog ${opts.platform}] the sign-in prompt also offers to join as a guest; the handler takes that path, so no manual action`,
+            );
+        }
         if (decision.kind === 'meeting-over') {
             log.info(`[dialog-watchdog ${opts.platform}] the dialog ends the meeting (${decision.reason}); not a manual action`);
             if (meetingJoined()) opts.onMeetingOver?.(decision.reason);

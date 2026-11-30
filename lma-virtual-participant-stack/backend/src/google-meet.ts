@@ -14,7 +14,8 @@
  *      join at once; a refusal page ("You can't join this video call"), here or
  *      just after the join click in step 3, is retried with a fresh page load
  *      a few times (MEET_REFUSAL_RETRIES) before it ends the join.
- *   2. Fill "What's your name?", turn the microphone (unless a voice assistant
+ *   2. Press "Continue as guest" if Meet asks first whether to sign in or
+ *      continue as a guest, fill "What's your name?", turn the microphone (unless a voice assistant
  *      needs it) and the camera (unless the Simli avatar is the camera) off, and
  *      press "Ask to join", or "Join now" where the meeting lets guests straight in.
  *   3. Wait, bounded by `details.waitingTimeout`, until the in-meeting "Leave
@@ -61,6 +62,9 @@ import {
     MEET_IN_PAGE_SELECTORS,
     MEET_PEOPLE_COUNT_TEXT,
     MEET_SELECTORS,
+    MEET_GUEST_CHOICE_MARK,
+    MEET_GUEST_CHOICE_TEXT,
+    findMeetGuestChoiceInPage,
     MeetScreen,
     MeetTileReading,
     chooseMeetSpeaker,
@@ -85,6 +89,11 @@ import { FirstAttendeeWait } from './first-attendee-wait.js';
 export const MEET_REFUSAL_RETRIES = 4;
 /** The pause before each of those retries. */
 export const MEET_REFUSAL_BACKOFF_MS = [4_000, 8_000, 15_000, 20_000];
+
+/** Presses of Meet's "Continue as guest" per page load, before the name field is given up on. */
+export const MEET_GUEST_CHOICE_PRESSES = 3;
+/** How long after pressing it a sign-in prompt is still taken to offer the guest path. */
+const MEET_GUEST_CHOICE_RECENT_MS = 30_000;
 
 /** One tile as the speaker poll uses it: the reading, its id, and the level indicator's classes. */
 interface MeetTile extends MeetTileReading {
@@ -214,6 +223,10 @@ export default class GoogleMeet {
     // Logged once, so a host who turned chat off for participants is visible in
     // the log without a line per message.
     private chatUnavailableLogged = false;
+    // When the VP last pressed Meet's "Continue as guest" (0: never), so the
+    // dialog watchdog does not raise a sign-in prompt it classified just before
+    // the press as a manual action.
+    private guestChosenAt = 0;
 
     constructor() {
         this.endRequested = new Promise<ExitInfo>((resolve) => {
@@ -332,6 +345,45 @@ export default class GoogleMeet {
                 ['button[aria-label^="Turn off camera" i]', '[role="button"][aria-label^="Turn off camera" i]'],
                 'camera off',
             );
+        }
+    }
+
+    /**
+     * Whether Meet is offering to join without signing in: its guest choice is
+     * on the page, or the VP pressed it within MEET_GUEST_CHOICE_RECENT_MS.
+     * The dialog watchdog asks this about each sign-in prompt it classifies.
+     */
+    private async guestPathOffered(page: Page): Promise<boolean> {
+        if (this.guestChosenAt && Date.now() - this.guestChosenAt < MEET_GUEST_CHOICE_RECENT_MS) return true;
+        const found = await page
+            .evaluate(findMeetGuestChoiceInPage, { pattern: MEET_GUEST_CHOICE_TEXT, mark: null })
+            .catch(() => null);
+        return !!found;
+    }
+
+    /**
+     * Press Meet's "Continue as guest" when Meet shows it in place of the name
+     * field (MEET_GUEST_CHOICE_TEXT). Returns the text pressed, or null when the
+     * page shows no guest choice. Never throws.
+     */
+    private async chooseGuestPath(page: Page): Promise<string | null> {
+        try {
+            await page.evaluate((mark: string) => {
+                document.querySelectorAll(`[${mark}]`).forEach((el) => el.removeAttribute(mark));
+            }, MEET_GUEST_CHOICE_MARK);
+            const label = await page.evaluate(findMeetGuestChoiceInPage, {
+                pattern: MEET_GUEST_CHOICE_TEXT,
+                mark: MEET_GUEST_CHOICE_MARK,
+            });
+            if (!label) return null;
+            const handle = await page.$(`[${MEET_GUEST_CHOICE_MARK}]`);
+            if (!handle) return null;
+            this.guestChosenAt = Date.now();
+            await humanClick(page, handle);
+            this.guestChosenAt = Date.now();
+            return label;
+        } catch {
+            return null;
         }
     }
 
@@ -916,7 +968,9 @@ export default class GoogleMeet {
         // The AI dialog watchdog runs for the whole meeting (dialog-watchdog.ts):
         // a recording notice is acknowledged, and a CAPTCHA or sign-in wall is
         // raised as MANUAL_ACTION_REQUIRED for the user to clear in the live view.
-        startDialogWatchdog(page, { platform: 'GOOGLE_MEET' });
+        // Meet's choice of signing in or continuing as a guest is answered by
+        // the join below, so the watchdog is told when the page offers it.
+        startDialogWatchdog(page, { platform: 'GOOGLE_MEET', guestPathOffered: () => this.guestPathOffered(page) });
         // A "Leave site?" beforeunload prompt must never hold the page.
         page.on('dialog', async (dialog: any) => {
             try {
@@ -967,9 +1021,12 @@ export default class GoogleMeet {
         // the second retry on they are cleared and the reload arrives without
         // them, as the first load of the session did.
         let refusals = 0;
+        // Presses of "Continue as guest" since the page was last loaded.
+        let guestChoices = 0;
         const retryAfterRefusal = async (why: string): Promise<boolean> => {
             if (refusals >= MEET_REFUSAL_RETRIES) return false;
             refusals += 1;
+            guestChoices = 0;
             const pauseMs = MEET_REFUSAL_BACKOFF_MS[refusals - 1] ?? 20_000;
             log.warn(`${why} Retrying the page load (${refusals} of ${MEET_REFUSAL_RETRIES}) in ${pauseMs / 1000}s.`);
             await new Promise((r) => setTimeout(r, pauseMs));
@@ -1017,6 +1074,20 @@ export default class GoogleMeet {
                     if (handle && (await handle.isVisible().catch(() => false))) {
                         nameField = handle;
                         break;
+                    }
+                }
+                // A browser not signed in to Google may be asked first to sign
+                // in or to continue as a guest; the name field comes after the
+                // guest choice. Pressed again if the page still shows it a few
+                // seconds later, up to MEET_GUEST_CHOICE_PRESSES per page load.
+                if (!nameField && guestChoices < MEET_GUEST_CHOICE_PRESSES) {
+                    const chosen = await this.chooseGuestPath(page);
+                    if (chosen) {
+                        guestChoices += 1;
+                        log.info(`Google Meet offered to sign in or continue as a guest — pressed "${chosen}" (${guestChoices} of ${MEET_GUEST_CHOICE_PRESSES}).`);
+                        if (guestChoices === 1) await substep('Continuing as a guest…');
+                        await new Promise((r) => setTimeout(r, 2000));
+                        continue;
                     }
                 }
                 // Defensive fallback: a browser signed in to Google has no name
