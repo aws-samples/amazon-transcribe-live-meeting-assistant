@@ -60,6 +60,41 @@ def pytest_addoption(parser: pytest.Parser) -> None:
             "report green having checked nothing."
         ),
     )
+    parser.addoption(
+        "--shard",
+        action="store",
+        default=None,
+        metavar="K/N",
+        help=(
+            "Run only shard K of N: whole test files, balanced by the running "
+            "times in shard_weights.json (see shard.py). For the scheduled "
+            "pipeline, which runs the suite as N jobs."
+        ),
+    )
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Under ``--shard K/N``, deselect the tests of every other shard.
+
+    ``trylast`` so ``-m`` has already deselected what it will: every shard then
+    balances the same set of files and computes the same assignment.
+    """
+    value = config.getoption("--shard")
+    if not value:
+        return
+    import shard  # pylint: disable=import-outside-toplevel
+
+    try:
+        index, total = shard.parse_shard(value)
+    except ValueError as err:
+        raise pytest.UsageError(str(err)) from err
+    placed = shard.assign(sorted({item.path.name for item in items}), total, shard.load_weights())
+    keep = [item for item in items if placed[item.path.name] == index]
+    dropped = [item for item in items if placed[item.path.name] != index]
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+        items[:] = keep
 
 
 @pytest.hookimpl(hookwrapper=True)
