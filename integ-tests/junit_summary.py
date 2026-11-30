@@ -110,6 +110,29 @@ class _Failure:
     name: str
     kind: str  # "FAILED", "ERROR" or "SKIPPED"
     message: str
+    # "lma", "environment" or "external": the conftest's lma_failure_kind
+    # property (see FAILURE_KIND_PROPERTY there), unset meaning LMA's own.
+    group: str = "lma"
+
+
+#: The headings the failures are listed under, in this order. LMA's own come
+#: first: they are the ones that say the branch is broken. The other two need
+#: someone to fix the run or wait out a platform, not the code.
+_GROUP_HEADINGS = {
+    "lma": "LMA failures:",
+    "environment": "Run setup (a variable, secret or dependency the run lacks), not LMA:",
+    "external": "Third-party meeting platform, not LMA:",
+}
+
+
+def _group_of(case: ET.Element, message: str) -> str:
+    for prop in case.iter("property"):
+        if prop.get("name") == "lma_failure_kind" and prop.get("value") in _GROUP_HEADINGS:
+            return prop.get("value") or "lma"
+    # A report written before the property existed still says why.
+    if "skipped under --no-skips" in message:
+        return "environment"
+    return "lma"
 
 
 @dataclass
@@ -256,11 +279,13 @@ def parse_report(path: Path) -> _Report:
             for tag, kind in (("failure", "FAILED"), ("error", "ERROR"), ("skipped", "SKIPPED")):
                 for element in case.findall(tag):
                     outcome = kind.lower()
+                    message = _first_lines(_text_of(element))
                     report.detail.append(
                         _Failure(
                             name=name,
                             kind=kind,
-                            message=_first_lines(_text_of(element)),
+                            message=message,
+                            group=_group_of(case, message) if kind != "SKIPPED" else "lma",
                         )
                     )
             # Every case, not just the interesting ones: a reader wants to see
@@ -275,6 +300,17 @@ def parse_report(path: Path) -> _Report:
                 )
             )
     return report
+
+
+def _only_outside_lma(report: _Report) -> bool:
+    """Whether the report's failures are all run-setup or platform ones."""
+    failed = [failure for failure in report.detail if failure.kind != "SKIPPED"]
+    return (
+        not report.problem
+        and not report.gaps
+        and bool(failed)
+        and all(failure.group != "lma" for failure in failed)
+    )
 
 
 def merge_reports(reports: list[_Report]) -> _Report:
@@ -444,8 +480,20 @@ def build_summary(
             failure for failure in report.detail if failure.kind == "SKIPPED"
         ]
         if shown:
-            lines.append("")
-            for failure in shown[:_MAX_FAILURES_LISTED]:
+            # Grouped only when some failure is not LMA's own: a night whose
+            # every failure is LMA's reads as before.
+            grouped = any(failure.group != "lma" for failure in shown)
+            order = list(_GROUP_HEADINGS)
+            listed = sorted(shown, key=lambda failure: order.index(failure.group)) if grouped else shown
+            heading = None
+            for failure in listed[:_MAX_FAILURES_LISTED]:
+                if grouped and failure.group != heading:
+                    heading = failure.group
+                    lines.append("")
+                    lines.append(_GROUP_HEADINGS[heading])
+                elif heading is None and not grouped:
+                    heading = "lma"
+                    lines.append("")
                 lines.append(f"{failure.kind} {failure.name}")
                 if failure.message:
                     lines.append(f"    {failure.message}")
@@ -514,6 +562,8 @@ def build_payload(
 
     # A job that reports success while its report lists failures means the two
     # disagree; say so rather than posting a green headline over red detail.
+    if not ok and normalised not in ("canceled", "cancelled") and _only_outside_lma(report):
+        headline = "❌ FAILED (no LMA failure: run setup or meeting platform)"
     if ok and not report.problem and (report.failures or report.errors):
         headline = "⚠️ PASSED (report lists failures)"
     elif ok and not report.problem and report.gaps:

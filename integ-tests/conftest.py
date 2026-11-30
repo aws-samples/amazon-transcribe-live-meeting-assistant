@@ -114,15 +114,24 @@ def pytest_runtest_makereport(  # pylint: disable=unused-argument
     so both the call and setup phases are handled.
     """
     outcome = yield
-    if not item.config.getoption("--no-skips"):
-        return
     report = outcome.get_result()
-    if report.skipped and not _is_deselected_by_marker(item):
+    if item.config.getoption("--no-skips") and report.skipped and not _is_deselected_by_marker(item):
         reason = getattr(report, "longrepr", None)
         report.outcome = "failed"
         report.longrepr = (
             f"skipped under --no-skips, which this run forbids: {reason}"
         )
+        item.user_properties.append((FAILURE_KIND_PROPERTY, "environment"))
+    elif report.failed and item.get_closest_marker("external_meeting") is not None:
+        item.user_properties.append((FAILURE_KIND_PROPERTY, "external"))
+
+
+#: The JUnit property naming what kind of failure a failed case is (on the item:
+#: pytest writes a case's properties from its teardown report), read by
+#: junit_summary.py to group the night's failures: ``environment`` (the run
+#: lacked something the test needs: a variable, a secret, a dependency) or
+#: ``external`` (a test that joins a third-party meeting). Unset is LMA's own.
+FAILURE_KIND_PROPERTY = "lma_failure_kind"
 
 
 def _is_deselected_by_marker(item: pytest.Item) -> bool:
