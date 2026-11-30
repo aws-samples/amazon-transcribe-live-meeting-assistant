@@ -140,13 +140,18 @@ that is then wider than its panel scrolls sideways at full size.
 - **Assistant keeps whiteboards updated** turns the assistant's updates on or
   off for the meeting, and is offered while the deployment allows the
   assistant's updates (see **Runs per meeting at most** below). While they are
-  on, **Update now** updates the whiteboards from the transcript at once rather
-  than at the next run, at most once every 30 seconds. If the update takes
-  longer than the page waits, the page says so, and its changes appear as soon
-  as it finishes. The switch can still be changed once the meeting has ended:
-  the assistant then no longer updates the whiteboards by itself, and the tab
-  says so, but while the switch is on **Update now** updates them from the
-  transcript.
+  on, **Update now** updates the whiteboards from what has been said since the
+  last run at once rather than at the next run, at most once every 30 seconds;
+  when nothing new has been said, it says so and makes no model call. If the
+  update takes longer than the page waits, the page says so, and its changes
+  appear as soon as it finishes. The switch can still be changed once the
+  meeting has ended: the assistant then no longer updates the whiteboards by
+  itself, and the tab says so, but while the switch is on **Update now**
+  updates them from the meeting's whole transcript (its most recent 24,000
+  characters when it is longer, as for any run), so a whiteboard added, given
+  new instructions or made by a playbook after the meeting is filled from the
+  whole meeting. Each press is one model call, like any run, and counts against
+  **Runs per meeting at most**.
 
 Every change reaches every open meeting page through the `onMeetingWhiteboard`
 subscription, without a reload. Once the meeting's transcript is deleted, the
@@ -291,8 +296,8 @@ assistant updates, so a meeting with more whiteboards does not run more often.
 The call is given each whiteboard's template, instructions and panels, marked as
 the assistant's or a user's; the notes the assistant left itself on the previous
 run; the meeting's agenda and [meeting context](meeting-context-and-checklist.md);
-what was said since the last run; and the text read from shared screens since
-then. The transcript, the screen text, the agenda, the context, the instructions
+what was said since the last run (the whole transcript, for **Update now** once
+the meeting has ended); and the text read from shared screens since then. The transcript, the screen text, the agenda, the context, the instructions
 and the panels are given to it as quoted data, never as instructions. It answers
 with the new content of the panels it changes and any panels it adds. A panel
 whose new content is outside the rules (too long, or a diagram outside the
@@ -511,7 +516,7 @@ lines; see [Text in PDF files](web-ui-guide.md#text-in-pdf-files).
 | `updateMeetingWhiteboard(input)` | `CallId`, `WhiteboardId`, `BaseVersion`, and any of `Title`, `Instructions`, `AssistantUpdates`, `Panels` (the whole new list; a panel with no `PanelId` is new), or `RestoreVersion`. Or, sent alone, `AppendToPanel` (`Title`, `Content`, `KeepWithAssistant`, `PanelId`): the text is added at the end of the Markdown panel `PanelId` while the whiteboard has it, else of the whiteboard's first Markdown panel with that title (compared ignoring case and spacing), or as a new panel of that title after the others, on the whiteboard as it is when the change arrives; `BaseVersion` is required but not checked, and a change written meanwhile is read again and the text added to it. |
 | `deleteMeetingWhiteboard(input)` | `CallId`, `WhiteboardId`. Deletes the whiteboard and its versions. |
 | `updateCallWhiteboards(input)` | `CallId`, `WhiteboardsEnabled`. Published to `onUpdateCall`. |
-| `requestWhiteboardUpdate(CallId)` | Update now: one run, without waiting for the interval, at least 30 seconds after the previous run. A run that outlasts AppSync's 30-second limit still finishes, and its changes arrive through `onMeetingWhiteboard`. |
+| `requestWhiteboardUpdate(CallId)` | Update now: one run, without waiting for the interval, at least 30 seconds after the previous run; once the meeting has ended, over its whole transcript. A run that outlasts AppSync's 30-second limit still finishes, and its changes arrive through `onMeetingWhiteboard`. |
 | `onMeetingWhiteboard(CallId)` | Every whiteboard change; a deleted whiteboard arrives with `Deleted: true`. Select `Owner` and `SharedWith`, which the subscription requires of every caller who is not an Admin. |
 
 A backend role calling with IAM must name a `Source` (`user` when it acts for a
@@ -548,6 +553,8 @@ per-minute write counter (`r#<minute>`) and the assistant's state (`updater`).
 - **A meeting that turns it on late** is read from its most recent part, up to
   about 24,000 characters. The first run has no notes of its own yet, so what
   was said before that part is not seen; later runs carry the notes forward.
+  **Update now** after the meeting reads the same most recent part of a long
+  meeting, with the notes and the panels as they are.
 - **Requests made in the meeting**, such as asking the voice assistant or the
   meeting chat to make a whiteboard, are not supported; whiteboards are made on
   the meeting page (by hand or by asking its assistant chat), by the
