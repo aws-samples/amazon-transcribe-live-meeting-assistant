@@ -1039,19 +1039,29 @@ or the chapters, a whiteboard).
   meeting is shared with who are not on that list (each address once, whatever
   its case), none ticked until you tick them; the files to attach; and the size of the email once encoded, about
   a third more than the files. Above 20 MB it warns that many mail services
-  refuse a message that large, and suggests unticking the slides.
-  - **Create email draft (.eml)** saves an email draft: To: the recipients, the
+  refuse a message that large, and suggests unticking the slides. **Copy
+  recipients** copies the chosen recipients' addresses, separated by commas, to
+  paste into a mail app's To field; it is not offered when there are no
+  recipients.
+  - **Create email draft (.eml)** saves an email file: To: the recipients, the
     subject *<meeting name> summary*, the summary as the body (the meeting's
     name and facts, then every section in the
     [reading order](#summary-section-order), as HTML and as plain text), and the
     chosen files attached. In the HTML body each link is followed by its address
     in brackets, unless its text already is that address, so a reader can see
-    where a link goes before opening it. Open it in your mail app to edit and send
-    it. The file is marked `X-Unsent: 1`, the header Outlook reads to open a saved
-    message as a draft rather than as a message received. A mail app that does
-    not read that header opens the file as a received message, which most can
-    turn into a new one to send (for example **Edit as New Message** in
-    Thunderbird, or **Send Again** in Apple Mail).
+    where a link goes before opening it. The file is marked `X-Unsent: 1`, the
+    header that asks a mail app to open a saved message as a draft rather than
+    as a message received. Not every mail app reads it, and the dialog says, under
+    **How the file opens**, what to do in each of the common ones:
+    - **Outlook for Windows** opens it as a draft to edit and send.
+    - **Apple Mail** opens it as a message received. **Message › Send Again**
+      (⇧⌘D) makes it a draft with the same recipients and attachments.
+    - **Outlook for Mac** opens it as a message received, offering only Reply,
+      Reply All and Forward. **Forward** keeps the attachments; paste the
+      recipients (**Copy recipients**) into its To field.
+
+    Other mail apps can usually turn a message received into a new one to send
+    in the same way (for example **Edit as New Message** in Thunderbird).
   - **Open in mail app (no attachments)** opens your mail app with a new
     message to the same recipients, with the subject *<meeting name> summary* (it
     was the Meeting ID) and the summary as its body. A message opened this way cannot carry

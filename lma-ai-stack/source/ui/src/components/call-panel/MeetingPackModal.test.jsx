@@ -255,7 +255,40 @@ describe('Email participants', () => {
     expect(message).toContain('Subject: Weekly sync summary');
     expect(message.match(/Content-Type: application\/pdf/g)).toHaveLength(2);
     expect(message).not.toContain('Slides-');
-    expect(await screen.findByText(/Open it in your mail app/)).toBeTruthy();
+    expect(await screen.findByText(/Open it in your mail app, then send it as described/)).toBeTruthy();
+    expect(within(dialog()).queryByText(/Outlook opens it as a draft, with the files attached/)).toBeNull();
+  });
+
+  it('says how each mail app opens the file, and promises a draft only for Outlook for Windows', () => {
+    openEmail();
+    const steps = within(screen.getByTestId('mail-app-steps'))
+      .getAllByRole('listitem')
+      .map((li) => li.textContent);
+    expect(steps).toEqual([
+      'Outlook for Windows opens it as a draft to edit and send.',
+      'Apple Mail opens it as a message received: choose Message › Send Again (⇧⌘D) for a draft ' +
+        'with the recipients and files.',
+      'Outlook for Mac opens it as a message received: choose Forward, which keeps the files, ' +
+        'then paste the recipients.',
+    ]);
+    expect(within(dialog()).getByText(/Nothing is sent from LMA/)).toBeTruthy();
+  });
+
+  it('copies the chosen recipients as a comma-separated list of addresses', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    openEmail({ item: { ...ITEM, sharedWith: ['carl@example.com'] } });
+    fireEvent.click(within(dialog()).getByLabelText('carl@example.com'));
+    fireEvent.click(within(dialog()).getAllByRole('button', { name: /Remove/ })[0]);
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Copy recipients' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('bo@example.org, carl@example.com'));
+    expect(await within(dialog()).findByText('Recipients copied')).toBeTruthy();
+  });
+
+  it('offers no recipients to copy when there are none', () => {
+    openEmail({ item: { ...ITEM, participants: [] } });
+    expect(within(dialog()).queryByRole('button', { name: 'Copy recipients' })).toBeNull();
+    expect(screen.queryByTestId('copy-recipients')).toBeNull();
   });
 
   it('leaves out a recipient taken off the list', async () => {
