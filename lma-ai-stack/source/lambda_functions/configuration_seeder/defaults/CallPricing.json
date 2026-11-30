@@ -1485,12 +1485,6 @@
         "url": "https://aws.amazon.com/bedrock/pricing/",
         "detail": "The model's Global cross-Region inference price. Listed per million tokens; divided by 1,000,000."
       },
-      "bedrock/global.anthropic.claude-sonnet-5-5": {
-        "basis": "estimate",
-        "retrieved": "2026-11-09",
-        "url": "https://aws.amazon.com/bedrock/pricing/",
-        "detail": "The Price List API lists no Claude Sonnet 5.5 product for ap-northeast-1. The Global price read for us-east-1 is used: every Global Claude price read was the same in each region that lists the model."
-      },
       "bedrock/jp.amazon.nova-2-lite-v1:0": {
         "basis": "price-list-api",
         "offer": "AmazonBedrock",
@@ -1621,6 +1615,12 @@
         "retrieved": "2026-11-09",
         "url": "https://aws.amazon.com/transcribe/pricing/",
         "detail": "Tiered by monthly volume; this is the first tier 0-15000000 seconds (0-250K min) of 3 tiers, the highest price."
+      },
+      "bedrock/global.anthropic.claude-sonnet-5-5": {
+        "basis": "estimate",
+        "retrieved": "2026-11-09",
+        "url": "https://aws.amazon.com/bedrock/pricing/",
+        "detail": "The Price List API lists no Claude Sonnet 5.5 product for ap-northeast-1. The Global price read for us-east-1 is used: every Global Claude price read was the same in each region that lists the model."
       }
     },
     "us-gov-west-1": {
