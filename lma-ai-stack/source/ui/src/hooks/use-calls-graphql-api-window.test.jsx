@@ -13,11 +13,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
-const api = vi.hoisted(() => ({ handlers: {}, getCall: null }));
+const api = vi.hoisted(() => ({ handlers: {}, getCall: null, listed: [] }));
 
 vi.mock('aws-amplify/api', () => ({
   generateClient: () => ({
-    graphql: ({ query }) => {
+    graphql: ({ query, variables }) => {
+      if (/listCallsDateRange\(/.test(query)) api.listed.push(variables);
       const subscription = query.match(/subscription\s+\w*\s*\{\s*(\w+)/);
       if (subscription) {
         return {
@@ -35,7 +36,7 @@ vi.mock('aws-amplify/api', () => ({
 
 vi.mock('../contexts/app', () => ({ default: () => ({ setErrorMessage: vi.fn() }) }));
 
-const { default: useCallsGraphQlApi, withinDateRange } = await import('./use-calls-graphql-api');
+const { default: useCallsGraphQlApi, queryEndIso, withinDateRange } = await import('./use-calls-graphql-api');
 
 const HOUR = 3600 * 1000;
 const iso = (ms) => new Date(ms).toISOString();
@@ -49,6 +50,31 @@ const relativeWindow = () => {
 beforeEach(() => {
   api.handlers = {};
   api.getCall = null;
+  api.listed = [];
+});
+
+describe('queryEndIso', () => {
+  it('reads a "Last N hours" window to now, and a custom window to its own end', () => {
+    const now = new Date('2026-11-30T12:00:00.000Z');
+    expect(queryEndIso(relativeWindow(), now)).toBe('2026-11-30T12:00:00.000Z');
+    expect(queryEndIso({ startDateIso: 'a', endDateIso: '2026-11-29T00:00:00.000Z' }, now)).toBe(
+      '2026-11-29T00:00:00.000Z',
+    );
+  });
+});
+
+describe('reloading the meeting list', () => {
+  it('reads a "Last N hours" window to the time of the reload', async () => {
+    const range = relativeWindow();
+    const { result } = renderHook(() => useCallsGraphQlApi({ initialDateRange: range }));
+    await waitFor(() => expect(api.listed.length).toBeGreaterThan(0));
+    // Refresh, as the meeting list's Refresh button does.
+    act(() => result.current.setIsCallsListLoading(true));
+    await waitFor(() => expect(api.listed.length).toBeGreaterThan(1));
+    api.listed.forEach((variables) => {
+      expect(variables.endDateTime > range.endDateIso).toBe(true);
+    });
+  });
 });
 
 describe('withinDateRange', () => {
