@@ -3,9 +3,17 @@
  * This file is licensed under the MIT-0 License.
  * See the LICENSE file in the project root for full license information.
  */
+import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
 
-import { resolveStatusDescription, VP_STATUS_CONFIG } from './VirtualParticipantDetails';
+import {
+  BADGE_COLORS,
+  resolveStatusDescription,
+  statusDetailMessage,
+  StatusDetails,
+  VP_STATUS_CONFIG,
+} from './VirtualParticipantDetails';
 
 // VirtualParticipantDetails.jsx calls generateClient() / ConsoleLogger at module
 // load; stub aws-amplify so importing the module under test stays side-effect free.
@@ -97,5 +105,50 @@ describe('STATUS_CONFIG', () => {
         expect(config[key], `${status}.${key}`).toBeTruthy();
       });
     });
+  });
+
+  it('gives every status a colour a Cloudscape badge renders', () => {
+    Object.entries(VP_STATUS_CONFIG).forEach(([status, config]) => {
+      expect(BADGE_COLORS, `${status}.color`).toContain(config.color);
+    });
+  });
+});
+
+describe('the detail line under the status heading', () => {
+  const prompting = {
+    status: 'MANUAL_ACTION_REQUIRED',
+    // A join step written after the prompt was raised.
+    errorMessage: 'Loading the Google Meet join screen…',
+    manualActionMessage: 'Solve the CAPTCHA in the live view.',
+  };
+
+  it("shows a pending prompt's own message, not the join step reported since", () => {
+    expect(statusDetailMessage(prompting)).toBe('Solve the CAPTCHA in the live view.');
+    render(
+      <StatusDetails
+        status={prompting.status}
+        updatedAt="2026-11-30T10:00:00Z"
+        statusMessage={statusDetailMessage(prompting)}
+      />,
+    );
+    expect(screen.getByText('Manual action required')).toBeTruthy();
+    expect(screen.getByText('Solve the CAPTCHA in the live view.')).toBeTruthy();
+    expect(screen.queryByText(/Loading the Google Meet join screen/)).toBeNull();
+  });
+
+  it("falls back to the status's default when a prompt has no message", () => {
+    const vp = { ...prompting, manualActionMessage: null };
+    expect(statusDetailMessage(vp)).toBeNull();
+    expect(resolveStatusDescription(vp.status, 'MICROVM', statusDetailMessage(vp))).toBe(
+      VP_STATUS_CONFIG.MANUAL_ACTION_REQUIRED.description,
+    );
+  });
+
+  it('shows the join step while joining, and no error text for a failed VP', () => {
+    expect(statusDetailMessage({ status: 'JOINING', errorMessage: 'Loading the Google Meet join screen…' })).toBe(
+      'Loading the Google Meet join screen…',
+    );
+    expect(statusDetailMessage({ status: 'FAILED', errorMessage: 'boom' })).toBeNull();
+    expect(statusDetailMessage(null)).toBeNull();
   });
 });

@@ -281,9 +281,24 @@ const STATUS_CONFIG = {
     description: 'User interaction needed in VNC viewer',
     icon: 'status-warning',
     type: 'warning',
-    color: 'orange',
+    // A Cloudscape Badge colour: an unknown name such as 'orange' renders as
+    // pale text with no badge fill.
+    color: 'severity-medium',
   },
 };
+
+/** The colours a Cloudscape Badge renders; a STATUS_CONFIG colour must be one of them. */
+export const BADGE_COLORS = [
+  'blue',
+  'grey',
+  'green',
+  'red',
+  'severity-critical',
+  'severity-high',
+  'severity-medium',
+  'severity-low',
+  'severity-neutral',
+];
 
 export const VP_STATUS_CONFIG = STATUS_CONFIG;
 
@@ -326,6 +341,17 @@ export const resolveStatusDescription = (status, launchType, statusMessage) => {
   const byType = DESCRIPTION_BY_LAUNCH_TYPE[lt]?.[status];
   if (byType) return byType;
   return (STATUS_CONFIG[status] || STATUS_CONFIG.FAILED).description;
+};
+
+// The detail line under the status heading. A join step the VP reports while
+// a prompt is pending is progress, not what the person is asked to do, so a
+// MANUAL_ACTION_REQUIRED status shows the prompt's own message (or the
+// status's default); FAILED shows the status's default, its error being in
+// the troubleshooting panel.
+export const statusDetailMessage = (vp) => {
+  if (!vp || vp.status === 'FAILED') return null;
+  if (vp.status === 'MANUAL_ACTION_REQUIRED') return vp.manualActionMessage || null;
+  return vp.errorMessage || null;
 };
 
 export const StatusBadge = ({ status }) => {
@@ -1072,7 +1098,7 @@ const VirtualParticipantDetails = () => {
         status={vpDetails.status}
         updatedAt={vpDetails.updatedAt}
         scheduledFor={vpDetails.scheduledFor}
-        statusMessage={vpDetails.status === 'FAILED' ? null : vpDetails.errorMessage}
+        statusMessage={statusDetailMessage(vpDetails)}
         launchType={launchType}
       />
 
