@@ -111,6 +111,8 @@ const MEET_CHAT_SENT_MS = 2000;
 /** How long typed keystrokes have to land: per character, and at least. */
 const MEET_CHAT_TYPED_MS_PER_CHAR = 120;
 const MEET_CHAT_TYPED_MIN_MS = 5000;
+/** Characters typed between checks for a goodbye, in the keystroke fallback. */
+const MEET_CHAT_TYPED_RUN = 20;
 
 /** Empty a compose box (a textarea or an editable element), in the page. */
 function clearComposerInPage(el: Element): void {
@@ -624,8 +626,10 @@ export default class GoogleMeet {
      * Post one message, whole. The compose box is emptied first, the message
      * goes in, and it is submitted only once the box holds exactly that
      * message: never a part of it, and never with text left from before.
-     * Answers true when the message left the box. `stopped` ends the wait for
-     * typed keys early, when the VP is leaving.
+     * Answers true when the message left the box. `stopped` (the VP is
+     * leaving) cuts the insert and the typing short; once Enter is pressed,
+     * the wait for the box to clear is never cut short, so a message that is
+     * going is neither sent twice nor counted as not posted.
      */
     private async postOneMessage(
         page: Page,
@@ -639,11 +643,11 @@ export default class GoogleMeet {
             composer
                 .evaluate((el) => (el as HTMLTextAreaElement).value ?? el.textContent ?? '')
                 .catch(() => '');
-        const waitFor = async (check: (text: string) => boolean, ms: number): Promise<boolean> => {
+        const waitFor = async (check: (text: string) => boolean, ms: number, stoppable = true): Promise<boolean> => {
             const until = Date.now() + ms;
             for (;;) {
                 if (check(await composerText())) return true;
-                if (Date.now() >= until || stopped()) return false;
+                if (Date.now() >= until || (stoppable && stopped())) return false;
                 await new Promise((r) => setTimeout(r, MEET_CHAT_POLL_MS));
             }
         };
@@ -677,7 +681,15 @@ export default class GoogleMeet {
             log.info('Composer did not take the message in one step — typing it.');
             await clear();
             await composer.evaluate((el) => (el as HTMLElement).focus()).catch(() => undefined);
-            await page.keyboard.type(wanted, { delay: 0 });
+            // In short runs, so a goodbye asked for meanwhile need not wait for
+            // the whole message to be typed.
+            for (let i = 0; i < wanted.length; i += MEET_CHAT_TYPED_RUN) {
+                if (stopped()) {
+                    await clear();
+                    return false;
+                }
+                await page.keyboard.type(wanted.slice(i, i + MEET_CHAT_TYPED_RUN), { delay: 0 });
+            }
             const typedMs = Math.max(MEET_CHAT_TYPED_MIN_MS, wanted.length * MEET_CHAT_TYPED_MS_PER_CHAR);
             if (!(await waitFor((text) => composerHoldsWhole(text, wanted), typedMs))) {
                 log.warn(
@@ -688,9 +700,9 @@ export default class GoogleMeet {
             }
         }
         await composer.press('Enter').catch(() => undefined);
-        if (await waitFor(empty, MEET_CHAT_SENT_MS)) return true;
+        if (await waitFor(empty, MEET_CHAT_SENT_MS, false)) return true;
         await this.clickIfPresent(page, MEET_SELECTORS.chatSend, 'chat send');
-        if (await waitFor(empty, MEET_CHAT_SENT_MS)) return true;
+        if (await waitFor(empty, MEET_CHAT_SENT_MS, false)) return true;
         log.warn('The message stayed in the Meet chat compose box after Enter and the Send button.');
         return false;
     }

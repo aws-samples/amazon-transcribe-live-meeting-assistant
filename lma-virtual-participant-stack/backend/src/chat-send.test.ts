@@ -11,6 +11,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { composerHoldsWhole, createSendQueue, splitChatMessage } from './chat-send.js';
 
 const NOTICE =
@@ -100,4 +101,17 @@ test('the send queue runs one post at a time, in order, and goes on after a fail
     await assert.rejects(b, /started/);
     assert.equal(await c, 'notice');
     assert.deepEqual(events, ['start intro', 'end intro', 'start started', 'end started', 'start notice', 'end notice']);
+});
+
+test('on Google Meet the goodbye is posted as the last message, and other posts give way to it', () => {
+    // The wiring that cannot be driven without a page, checked in the source.
+    const meet = readFileSync(new URL('../src/google-meet.ts', import.meta.url), 'utf8');
+    assert.match(meet, /this\.sendMessages\(page, exitMessagesFor\(sender\), \{ last: true \}\)/);
+    assert.match(meet, /if \(last\) this\.chatClosing = true;/);
+    assert.match(meet, /const stopped = \(\): boolean => this\.chatClosing && !last;/);
+    // Typed keys are checked against a goodbye between short runs.
+    assert.match(meet, /for \(let i = 0; i < wanted\.length; i \+= MEET_CHAT_TYPED_RUN\) \{\s*if \(stopped\(\)\)/);
+    // Once Enter is pressed, the wait for the box to clear is not cut short.
+    const afterEnter = meet.slice(meet.indexOf("await composer.press('Enter')"));
+    assert.match(afterEnter, /^[^]*?waitFor\(empty, MEET_CHAT_SENT_MS, false\)[^]*?waitFor\(empty, MEET_CHAT_SENT_MS, false\)/);
 });
