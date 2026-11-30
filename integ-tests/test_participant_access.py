@@ -523,6 +523,9 @@ PARTICIPANT_PAGE_OPERATIONS = {
     "getParticipantMeetingTranscript",
     "getParticipantMeetingRecordings",
     "sendChatMessage",
+    # The page asks whether voice enrollment is offered, to show its link
+    # (lma-ai-stack/source/ui/src/hooks/use-voice-enrollment-offered.js).
+    "voiceEnrollmentTerms",
 }
 
 

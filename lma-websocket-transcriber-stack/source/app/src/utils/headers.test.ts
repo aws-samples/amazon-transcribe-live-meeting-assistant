@@ -5,18 +5,13 @@
  */
 
 /**
- * Tests for HTTP header canonicalization and client-IP extraction.
- *
- * `getClientIP` feeds the `[AUTH]` and `[NEW CONNECTION]` log lines in index.ts
- * and nothing else. It returns the leftmost `X-Forwarded-For` entry, which is a
- * log-fidelity choice and not an authorization input. These tests pin that
- * behaviour so it stays a deliberate choice: the invariant is that this value is
- * used for logging only, and anything that wants to make a decision from a
- * client address needs a source it can rely on rather than this one.
+ * Tests for HTTP header canonicalization. The client address in log lines is
+ * `request.ip`, which Fastify resolves through the server's `trustProxy`
+ * setting (see request-auth.ts and its tests), not a value read here.
  */
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { canonicalizeHeaderFieldValue, getClientIP, queryCanonicalizedHeaderField } from './headers';
+import { canonicalizeHeaderFieldValue, queryCanonicalizedHeaderField } from './headers';
 
 test('surrounding whitespace is stripped from a header value', () => {
     assert.equal(canonicalizeHeaderFieldValue('  10.0.0.1  '), '10.0.0.1');
@@ -47,33 +42,4 @@ test('a missing header queries as null rather than undefined', () => {
     // Callers branch on truthiness, so null and undefined behave the same here —
     // but the declared return type is `string | null` and this keeps it honest.
     assert.equal(queryCanonicalizedHeaderField({}, 'x-forwarded-for'), null);
-});
-
-test('the client IP is the first entry of X-Forwarded-For', () => {
-    // With a proxy chain, the leftmost entry is the original client as reported by
-    // the first proxy.
-    assert.equal(getClientIP({ 'x-forwarded-for': '203.0.113.7, 10.0.0.1, 10.0.0.2' }), '203.0.113.7');
-});
-
-test('a single-entry X-Forwarded-For is returned as-is', () => {
-    assert.equal(getClientIP({ 'x-forwarded-for': '203.0.113.7' }), '203.0.113.7');
-});
-
-test('an absent or empty X-Forwarded-For reports "unknown"', () => {
-    // Direct connections (health checks, in-VPC callers) have no such header, and
-    // the log line must still be well formed.
-    assert.equal(getClientIP({}), 'unknown');
-    assert.equal(getClientIP({ 'x-forwarded-for': '' }), 'unknown');
-    assert.equal(getClientIP({ 'x-forwarded-for': undefined }), 'unknown');
-});
-
-test('only the whole field is trimmed, not each entry', () => {
-    // Documenting a wart rather than asserting an ideal. Canonicalization trims the
-    // FIELD, so leading padding goes; but the split on ',' does not trim each
-    // entry, so padding before the separator survives into the logged value.
-    // Harmless for a log line, which is the only consumer — but if this value ever
-    // feeds a comparison or an allowlist, entries need trimming first.
-    assert.equal(getClientIP({ 'x-forwarded-for': '  203.0.113.7 , 10.0.0.1' }), '203.0.113.7 ');
-    // The common case is unaffected: ELB emits ", " so the first entry is clean.
-    assert.equal(getClientIP({ 'x-forwarded-for': '203.0.113.7, 10.0.0.1' }), '203.0.113.7');
 });

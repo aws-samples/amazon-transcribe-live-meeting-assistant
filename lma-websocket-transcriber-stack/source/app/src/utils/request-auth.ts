@@ -5,7 +5,6 @@
  */
 import rateLimit from '@fastify/rate-limit';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { getClientIP } from './headers';
 import { describeRequest } from './log-redaction';
 import { AccessTokenVerifier, jwtVerifier } from './jwt-verifier';
 
@@ -130,7 +129,7 @@ export const registerRequestAuthentication = (
             return;
         }
         server.log.debug(
-            `[AUTH]: [${getClientIP(request.headers)}] - Received onRequest hook for authentication. ${describeRequest(
+            `[AUTH]: [${request.ip}] - Received onRequest hook for authentication. ${describeRequest(
                 request
             )}`
         );
