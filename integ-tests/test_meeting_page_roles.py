@@ -98,3 +98,14 @@ def test_the_theme_chosen_in_the_user_menu_is_applied_and_remembered(observed) -
 def test_an_ended_meeting_opens_on_its_summary(observed) -> None:
     assert observed["owner_ended_tab"] == "Summary", observed
     assert observed["participant_ended_tab"] == "Summary", observed
+
+
+def test_a_meetings_page_shows_no_welcome_message_and_the_meeting_list_shows_it(observed) -> None:
+    assert observed["welcome_on_meeting_page"] == 0, observed
+    assert observed["welcome_on_meeting_list"] is True, observed
+
+
+def test_the_agenda_is_above_a_live_transcript_and_on_the_summary_alone_once_ended(observed) -> None:
+    assert observed["live_agenda_part"] == 1, observed
+    assert observed["ended_summary_agenda"] is True, observed
+    assert observed["ended_transcript_agenda"] == 0, observed

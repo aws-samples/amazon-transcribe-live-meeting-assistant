@@ -311,12 +311,10 @@ window.addEventListener('message', (event) => {
     } else if (event.data?.type === 'STRANDS_THEME') {
         // The page's light or dark mode, which this frame follows.
         document.documentElement.classList.toggle('dark', event.data.dark === true);
-    } else if (event.data?.type === 'STRANDS_SEND_PROMPT') {
-        // A quick action above the chat: sent as the next question, as a chat button's prompt is.
-        const { text } = event.data;
-        if (typeof text !== 'string' || !text.trim() || sendButton.disabled) return;
-        messageInput.value = text.slice(0, 4000);
-        sendMessage();
+    } else if (event.data?.type === 'STRANDS_QUICK_ACTIONS') {
+        // The meeting playbook's quick actions, first in the row at the composer.
+        playbookActions = playbookActionsFrom(event.data);
+        renderButtonRow();
     }
 });
 
@@ -326,6 +324,11 @@ window.addEventListener('message', (event) => {
 document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     if (document.querySelector('.lma-keyframe-overlay')) return;
+    // So does the row's More menu while it is open.
+    if (!moreMenu.hidden) {
+        closeMoreMenu({ returnFocus: true });
+        return;
+    }
     window.parent.postMessage({ type: 'STRANDS_ESCAPE' }, PARENT_ORIGIN);
 });
 
@@ -978,132 +981,220 @@ async function fetchButtonConfiguration() {
     });
 }
 
-function renderSuggestionButtons(config) {
-    const container = document.getElementById('suggestionsContainer');
-    container.replaceChildren();
+// The row of buttons at the composer: the meeting playbook's quick actions
+// first (STRANDS_QUICK_ACTIONS from the page), then the chat buttons from the
+// configuration. It is one line: whatever does not fit the panel's width is
+// listed, in the same order, in the More menu at the end of the row.
+const suggestionsContainer = document.getElementById('suggestionsContainer');
+const moreMenu = document.getElementById('moreMenu');
+let chatButtons = [];
+let playbookActions = { label: '', actions: [] };
+let laidOutWidth = -1;
 
-    if (!config || Object.keys(config).length === 0) {
-        renderDefaultButtons();
-        return;
-    }
-
-    // Sort buttons by sequence number (N# prefix)
-    const sortedButtons = Object.entries(config)
+// An "N#LABEL" key is a button, ordered by N; a prompt that is empty or
+// "NONE" hides it.
+function chatButtonsFromConfig(config) {
+    return Object.entries(config || {})
         // As above: a button is an "N#LABEL" key, so this renderer states
         // that for itself rather than trusting what it was handed.
         .filter(([key]) => /^\d+#/.test(key))
-        .sort((a, b) => {
-            const getSequence = (key) => {
-                const match = key.match(/^(\d+)#/);
-                return match ? parseInt(match[1]) : 999;
-            };
-            return getSequence(a[0]) - getSequence(b[0]);
-        });
+        .sort((a, b) => parseInt(a[0], 10) - parseInt(b[0], 10))
+        .filter(([, prompt]) => typeof prompt === 'string' && prompt.trim() !== '' && prompt.toUpperCase() !== 'NONE')
+        .map(([key, prompt]) => ({ label: key.replace(/^\d+#/, ''), prompt }));
+}
 
-    // Show first 4 buttons, hide rest initially
-    const visibleCount = 4;
-    let hasHiddenButtons = false;
+// The quick actions the page sent: `{ label, prompt }` strings, at most 20.
+function playbookActionsFrom(data) {
+    const actions = (Array.isArray(data?.actions) ? data.actions : [])
+        .filter((action) => typeof action?.label === 'string' && action.label.trim()
+            && typeof action.prompt === 'string' && action.prompt.trim())
+        .slice(0, 20)
+        .map((action) => ({ label: action.label.slice(0, 100), prompt: action.prompt.slice(0, 4000) }));
+    return { label: typeof data?.label === 'string' ? data.label.slice(0, 200) : '', actions };
+}
 
-    sortedButtons.forEach(([key, prompt], index) => {
-        // Skip if prompt is empty or "NONE"
-        if (!prompt || prompt.trim() === '' || prompt.toUpperCase() === 'NONE') {
-            return;
+function askButtonPrompt(prompt) {
+    closeMoreMenu();
+    if (sendButton.disabled) return;
+    messageInput.value = prompt;
+    messageInput.focus();
+    sendMessage();
+}
+
+function rowButton(entry, quickAction) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = quickAction ? 'suggestion-button quick-action' : 'suggestion-button';
+    button.setAttribute('data-prompt', entry.prompt);
+    button.textContent = entry.label;
+    button.title = quickAction && playbookActions.label ? `${playbookActions.label}: ${entry.prompt}` : entry.prompt;
+    button.addEventListener('click', () => askButtonPrompt(entry.prompt));
+    return button;
+}
+
+function renderButtonRow() {
+    closeMoreMenu();
+    suggestionsContainer.replaceChildren();
+    const quick = playbookActions.actions.map((entry) => rowButton(entry, true));
+    const chat = chatButtons.map((entry) => rowButton(entry, false));
+    if (!quick.length && !chat.length) return;
+    quick.forEach((button) => suggestionsContainer.appendChild(button));
+    if (quick.length && chat.length) {
+        // Between the playbook's quick actions and the chat buttons.
+        const separator = document.createElement('span');
+        separator.className = 'row-separator';
+        separator.setAttribute('aria-hidden', 'true');
+        suggestionsContainer.appendChild(separator);
+    }
+    chat.forEach((button) => suggestionsContainer.appendChild(button));
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'more-button';
+    more.id = 'moreButton';
+    more.textContent = 'More';
+    more.setAttribute('aria-haspopup', 'menu');
+    more.setAttribute('aria-expanded', 'false');
+    more.setAttribute('aria-controls', 'moreMenu');
+    more.hidden = true;
+    more.addEventListener('click', () => (moreMenu.hidden ? openMoreMenu() : closeMoreMenu()));
+    more.addEventListener('keydown', (event) => {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            openMoreMenu(event.key === 'ArrowUp' ? 'last' : 'first');
         }
-
-        // Extract label from key (remove N# prefix)
-        const label = key.replace(/^\d+#/, '');
-
-        const button = document.createElement('button');
-        button.className = 'suggestion-button';
-        button.setAttribute('data-prompt', prompt);
-        button.textContent = label;
-
-        if (index >= visibleCount) {
-            button.classList.add('extra-suggestion');
-            button.style.display = 'none';
-            hasHiddenButtons = true;
-        }
-
-        button.addEventListener('click', () => {
-            messageInput.value = prompt;
-            messageInput.focus();
-            sendMessage();
-        });
-
-        container.appendChild(button);
     });
+    suggestionsContainer.appendChild(more);
+    layoutButtonRow();
+}
 
-    // Add MORE button if there are hidden buttons
-    if (hasHiddenButtons) {
-        const moreButton = document.createElement('button');
-        moreButton.className = 'more-button';
-        moreButton.id = 'moreButton';
-        moreButton.textContent = 'MORE';
-        moreButton.addEventListener('click', () => {
-            const extraButtons = document.querySelectorAll('.extra-suggestion');
-            extraButtons.forEach(btn => {
-                btn.style.display = 'inline-block';
-            });
-            moreButton.style.display = 'none';
-            // The row wraps once every button is shown.
-            container.classList.add('expanded');
-        });
-        container.appendChild(moreButton);
+// Every button in the row while it fits; otherwise the More button and as
+// many buttons from the start as fit beside it, so the playbook's quick
+// actions are the last to move into the menu.
+function layoutButtonRow() {
+    const more = document.getElementById('moreButton');
+    laidOutWidth = suggestionsContainer.clientWidth;
+    if (!more) return;
+    closeMoreMenu();
+    const buttons = [...suggestionsContainer.querySelectorAll('.suggestion-button')];
+    const separator = suggestionsContainer.querySelector('.row-separator');
+    buttons.forEach((button) => { button.hidden = false; });
+    if (separator) separator.hidden = false;
+    more.hidden = true;
+    const overflows = () => suggestionsContainer.scrollWidth > suggestionsContainer.clientWidth + 1;
+    if (laidOutWidth > 0 && overflows()) {
+        more.hidden = false;
+        for (let i = buttons.length - 1; i >= 0 && overflows(); i -= 1) buttons[i].hidden = true;
+    }
+    if (separator) {
+        const firstChat = buttons.find((button) => !button.classList.contains('quick-action'));
+        const quick = buttons.filter((button) => button.classList.contains('quick-action'));
+        const lastQuick = quick[quick.length - 1];
+        separator.hidden = !firstChat || firstChat.hidden || !lastQuick || lastQuick.hidden;
     }
 }
 
-function renderDefaultButtons() {
-    // Fallback to hardcoded default buttons (commented out, no defaults for now)
-    const defaultButtons = [
-        // { label: 'SUMMARIZE', prompt: 'Summarize this meeting' },
-        // { label: 'ACTIONS', prompt: 'What were the action items?' },
-        // { label: 'TOPICS', prompt: 'What topics were discussed?' },
-        // { label: 'ASK ASSISTANT!', prompt: 'Please respond to the last question or instruction in this meeting.' },
-        // { label: 'FACT CHECK', prompt: 'Can you fact-check the recent statements made in this meeting?', hidden: true },
-        // { label: 'DISCUSSED BEFORE?', prompt: 'Based on what we\'re discussing in this meeting, have we talked about this topic in previous meetings?', hidden: true },
-        // { label: 'FIND DOCS', prompt: 'Based on the current meeting discussion, are there any relevant company documents or policies?', hidden: true }
-    ];
+function moreMenuItems() {
+    return [...moreMenu.querySelectorAll('[role="menuitem"]')];
+}
 
-    const container = document.getElementById('suggestionsContainer');
-    container.replaceChildren();
-
-    let hasHiddenButtons = false;
-
-    defaultButtons.forEach(({ label, prompt, hidden }) => {
-        const button = document.createElement('button');
-        button.className = 'suggestion-button';
-        button.setAttribute('data-prompt', prompt);
-        button.textContent = label;
-
-        if (hidden) {
-            button.classList.add('extra-suggestion');
-            button.style.display = 'none';
-            hasHiddenButtons = true;
+function openMoreMenu(focus = 'first') {
+    const more = document.getElementById('moreButton');
+    const hidden = [...suggestionsContainer.querySelectorAll('.suggestion-button')].filter((b) => b.hidden);
+    if (!more || !hidden.length) return;
+    moreMenu.replaceChildren();
+    let group = null;
+    hidden.forEach((button) => {
+        const quickAction = button.classList.contains('quick-action');
+        const groupName = quickAction ? 'quick' : 'chat';
+        if (group !== groupName) {
+            if (group !== null) {
+                const rule = document.createElement('div');
+                rule.className = 'more-menu-separator';
+                rule.setAttribute('role', 'separator');
+                moreMenu.appendChild(rule);
+            }
+            if (quickAction && playbookActions.label) {
+                const heading = document.createElement('div');
+                heading.className = 'more-menu-heading';
+                heading.setAttribute('role', 'presentation');
+                heading.textContent = playbookActions.label;
+                moreMenu.appendChild(heading);
+            }
+            group = groupName;
         }
-
-        button.addEventListener('click', () => {
-            messageInput.value = prompt;
-            messageInput.focus();
-            sendMessage();
-        });
-
-        container.appendChild(button);
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = quickAction ? 'more-menu-item quick-action' : 'more-menu-item';
+        item.setAttribute('role', 'menuitem');
+        item.tabIndex = -1;
+        item.textContent = button.textContent;
+        item.title = button.title;
+        const prompt = button.getAttribute('data-prompt');
+        item.addEventListener('click', () => askButtonPrompt(prompt));
+        moreMenu.appendChild(item);
     });
+    // Just above the row, inside the frame.
+    const container = moreMenu.parentElement;
+    const offset = container.getBoundingClientRect().bottom - suggestionsContainer.getBoundingClientRect().top;
+    moreMenu.style.bottom = `${Math.max(0, offset)}px`;
+    moreMenu.hidden = false;
+    more.setAttribute('aria-expanded', 'true');
+    const items = moreMenuItems();
+    (focus === 'last' ? items[items.length - 1] : items[0])?.focus();
+}
 
-    if (hasHiddenButtons) {
-        const moreButton = document.createElement('button');
-        moreButton.className = 'more-button';
-        moreButton.id = 'moreButton';
-        moreButton.textContent = 'MORE';
-        moreButton.addEventListener('click', () => {
-            const extraButtons = document.querySelectorAll('.extra-suggestion');
-            extraButtons.forEach(btn => {
-                btn.style.display = 'inline-block';
-            });
-            moreButton.style.display = 'none';
-        });
-        container.appendChild(moreButton);
+function closeMoreMenu({ returnFocus = false } = {}) {
+    if (moreMenu.hidden) return;
+    moreMenu.hidden = true;
+    moreMenu.replaceChildren();
+    const more = document.getElementById('moreButton');
+    if (more) {
+        more.setAttribute('aria-expanded', 'false');
+        if (returnFocus) more.focus();
     }
+}
+
+moreMenu.addEventListener('keydown', (event) => {
+    const items = moreMenuItems();
+    const at = items.indexOf(document.activeElement);
+    if (event.key === 'Escape') {
+        // The menu takes Escape for itself: the panel stays open.
+        event.preventDefault();
+        closeMoreMenu({ returnFocus: true });
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        items[(at + step + items.length) % items.length]?.focus();
+    } else if (event.key === 'Home' || event.key === 'End') {
+        event.preventDefault();
+        (event.key === 'Home' ? items[0] : items[items.length - 1])?.focus();
+    } else if (event.key === 'Tab') {
+        closeMoreMenu();
+    }
+});
+// A click anywhere else closes the menu.
+document.addEventListener('click', (event) => {
+    if (moreMenu.hidden) return;
+    if (moreMenu.contains(event.target) || event.target?.id === 'moreButton') return;
+    closeMoreMenu();
+});
+// The panel's width changes (its edge dragged, the window resized): the row is laid out again.
+if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+        if (suggestionsContainer.clientWidth !== laidOutWidth) layoutButtonRow();
+    }).observe(suggestionsContainer);
+}
+window.addEventListener('resize', () => layoutButtonRow());
+
+function renderSuggestionButtons(config) {
+    chatButtons = chatButtonsFromConfig(config);
+    renderButtonRow();
+}
+
+// No configuration could be read: no chat buttons, and the playbook's quick actions still.
+function renderDefaultButtons() {
+    chatButtons = [];
+    renderButtonRow();
 }
 
 sendButton.addEventListener('click', sendMessage);

@@ -118,12 +118,13 @@ removes it.
 - **Meeting context** is a panel on the **Summary** tab, below the summary. It
   shows the context as Markdown, with who last changed it and when; **Edit**
   (or **Add context**) opens it for editing.
-- **Checklist** is a panel on the **Summary** tab and a section at the top of
-  the **Transcript** tab. While the meeting is live that section is folded, with
+- **Checklist** is a panel on the **Summary** tab and, while the meeting is
+  live, a section at the top of the **Transcript** tab. That section is folded, with
   the agenda, into one line (*Checklist · 1 of 3 covered · Next: Every story has
   an owner*, the next being the first open or partly covered **must** item, else
   the first open or partly covered one), which opens it in full with a click; whether you keep it
-  open is remembered for you in this browser.
+  open is remembered for you in this browser. Once the meeting has ended the
+  checklist is on the Summary tab only.
   Each item shows its status, its priority and kind, its text, who set it and
   when (marked when the status came from the assistant), its note, and its
   evidence. A piece of evidence with a time is a link: it opens the Transcript

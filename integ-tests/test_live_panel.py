@@ -87,9 +87,11 @@ def test_guidance_that_arrives_while_the_page_is_open_comes_first_marked_new(obs
     assert wide["drawer_opened_by_itself"] is False, wide
 
 
-def test_the_playbooks_quick_actions_are_above_the_chat(observed) -> None:
+def test_the_playbooks_quick_actions_lead_the_chats_one_row_of_buttons(observed) -> None:
     assert observed["wide"]["quick_actions"] == observed["playbook_quick_actions"], observed
     assert observed["wide"]["quick_actions"], observed
+    assert observed["wide"]["quick_actions_first"] is True, observed
+    assert observed["wide"]["panel_quick_action_row"] == 0, observed
 
 
 def test_ask_the_assistant_attaches_the_card_to_the_next_question(observed) -> None:

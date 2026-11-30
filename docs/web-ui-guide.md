@@ -310,10 +310,10 @@ The tab a meeting opens on. Real-time transcription displayed with:
   its **Edit** controls, and folding the full section puts the part back. Which
   of the two you keep open is remembered for you in this browser. A live meeting
   without an agenda or checklist shows its part, with **Add an agenda** or **Add
-  a checklist**, to those who can change it. After the meeting each is a section
-  that opens and closes, closed until you open it, with the agenda's coverage
-  (*Covered*, *Partly covered*, *Not covered*) once the summary has been written.
-  A Participant's page has the agenda only. See
+  a checklist**, to those who can change it. Once the meeting has ended they are
+  no longer on the Transcript tab: the agenda, with its coverage (*Covered*,
+  *Partly covered*, *Not covered*) once the summary has been written, and the
+  checklist are on the **Summary** tab. A Participant's page has the agenda only. See
   [The agenda on the Transcript tab](meeting-agenda.md#the-agenda-on-the-transcript-tab)
 - Speaker names and timestamps for each segment; select a name to rename that
   voice (see [Naming the voices](transcription-and-translation.md#naming-the-voices))
@@ -527,7 +527,7 @@ pass over chat messages, since they were typed rather than heard.
   Chat messages are searched too, and their matching words highlighted. The
   search reads only the lines shown, so with **Speech only** or **Chat only**
   (below) it finds matches in the speech or in the chat alone.
-- **Speakers** — one multiselect beside the search, which shows **All speakers**
+- **Speakers** — one multiselect on the toolbar's second row, under the search, which shows **All speakers**
   until you choose some. Choosing speakers shows only their segments (and hides
   the assistant's answers); **All** beside it, or clearing the choice, shows
   everything again. The search works within the speakers chosen.
@@ -664,8 +664,9 @@ the top:
    notes an AI assistant pushed over MCP, as compact cards. See
    [Guidance in the Live panel](#guidance-in-the-live-panel) below.
 3. **Quick actions.** When the meeting runs a playbook, its quick actions are
-   one compact row of buttons above the chat, which scrolls sideways when they
-   do not fit; each sends its question to the assistant.
+   the first buttons in the chat's row of buttons at the box you type in, set
+   apart from the [chat buttons](#chat-buttons) after them; each sends its
+   question to the assistant, and its tooltip names the playbook.
 4. **The meeting assistant's chat**, when the deployment has the meeting
    assistant enabled; see [The assistant chat](#the-assistant-chat).
 
@@ -756,9 +757,11 @@ panel; see [Meeting Notifications](meeting-notifications.md#on-the-meeting-page)
   Opening another meeting starts a conversation about that meeting.
 - **What it offers:** answers streamed as the Strands agent writes them, and
   [chat shortcut buttons](#chat-buttons) for common requests (Summary, Action
-  Items, Topic and more), in one row above the box you type in (it scrolls
-  sideways when they do not fit; **MORE** shows the rest). They are not repeated
-  under the answers.
+  Items, Topic and more), in one row above the box you type in, after the
+  meeting playbook's quick actions. The row stays on one line: the buttons that
+  do not fit the panel's width are listed in the **More** menu at its end (the
+  chat buttons go there first, the quick actions last, under the playbook's
+  name). They are not repeated under the answers.
 - **The newest answer is shown from its start.** As an answer arrives the chat
   follows it down, but never past its first line, so a long answer is read from
   the top; what was asked before is a scroll up. At 1440x900 a short answer is

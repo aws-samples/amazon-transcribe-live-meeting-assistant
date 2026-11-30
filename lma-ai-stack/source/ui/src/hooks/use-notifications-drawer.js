@@ -4,6 +4,7 @@
  * See the LICENSE file in the project root for full license information.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { browserLocalStorage } from './use-assistant-panel';
 
 export const NOTIFICATIONS_DRAWER_ID = 'meeting-notifications';
 export const SIZE_STORAGE_KEY = 'lma-meeting-notifications-size';
@@ -30,7 +31,7 @@ const readSize = (storage) => {
  * is remembered in this browser. `liveArrivals` is the drawer's count of
  * notifications that arrived while the page was open.
  */
-const useNotificationsDrawer = ({ callId, liveArrivals, storage = window.localStorage }) => {
+const useNotificationsDrawer = ({ callId, liveArrivals, storage = browserLocalStorage() }) => {
   const [open, setOpen] = useState(false);
   const [badge, setBadge] = useState(false);
   const [size, setSize] = useState(() => readSize(storage));

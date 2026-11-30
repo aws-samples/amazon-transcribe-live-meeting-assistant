@@ -18,7 +18,7 @@ Then, at 1500 pixels wide:
    notification and not the guidance;
 3. a guidance item published while the page is open appears at the top of the
    feed, marked New, without the drawer opening by itself;
-4. the playbook's quick actions are buttons above the chat;
+4. the playbook's quick actions are the first buttons of the chat's one row at the composer;
 5. Ask the assistant on a card attaches it to the chat's next question;
 6. Dismiss removes a card;
 7. the Live tab is marked while the assistant keeps the whiteboards up to date;
@@ -39,6 +39,7 @@ docs/web-ui-guide.md#the-live-panel.
 
 from __future__ import annotations
 
+import contextlib
 import re
 import time
 import urllib.parse
@@ -97,8 +98,22 @@ def _wide(pw, app_url, username, password, call_id, publish_live) -> dict[str, A
         seen["status"] = page.get_by_test_id("live-status").inner_text()
         seen["cards_before"] = _titles(page)
         seen["panel_text_has_meeting_notice"] = MEETING_TITLE in panel.inner_text()
-        quick = page.get_by_test_id("live-quick-actions")
-        seen["quick_actions"] = [b.inner_text() for b in quick.get_by_role("button").all()] if quick.count() else []
+        # The quick actions are the first buttons of the chat frame's one row at
+        # the composer; those that do not fit are hidden there and listed in its
+        # More menu, so their text is read whether or not they are shown.
+        chat = page.frame_locator("iframe.meeting-assistant-chat")
+        with contextlib.suppress(Exception):  # none arriving is reported as no quick actions
+            chat.locator("#suggestionsContainer .quick-action").first.wait_for(
+                state="attached", timeout=PAGE_WAIT_MS
+            )
+        row = chat.locator("#suggestionsContainer .suggestion-button")
+        classes = [c or "" for c in row.evaluate_all("(buttons) => buttons.map((b) => b.className)")]
+        texts = row.all_text_contents()
+        seen["quick_actions"] = [t for t, c in zip(texts, classes) if "quick-action" in c]
+        seen["quick_actions_first"] = all(
+            "quick-action" in c for c in classes[: len(seen["quick_actions"])]
+        )
+        seen["panel_quick_action_row"] = page.get_by_test_id("live-quick-actions").count()
         seen["live_tab_live"] = page.get_by_test_id("live-tab-live").count() > 0
 
         # Time for the page's subscription to be acknowledged, then a live arrival.

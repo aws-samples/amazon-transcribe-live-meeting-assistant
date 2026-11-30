@@ -1179,7 +1179,7 @@ const TranscriptToolbar = ({
   const canEdit = Boolean(onEditSpeaker && editableSpeakers?.size);
   // The names, grouped by platform name; one plain chip per name when the
   // caller has not grouped them. Shown on request (Names), for naming the
-  // speakers in place; the filter is the one multiselect beside the search.
+  // speakers in place; the filter is the one multiselect on the row under the search.
   const entries = chipEntries ?? speakerNames.map((name) => ({ type: 'name', name, keys: [] }));
   const hasGroups = entries.some((entry) => entry.type === 'group');
   const [namesOpen, setNamesOpen] = useState(false);
@@ -3022,26 +3022,25 @@ export const CallPanel = ({
   // eslint-disable-next-line react/jsx-props-no-spreading
   const agendaPanel = <AgendaPanel {...agendaProps} />;
 
-  // The agenda again at the top of the Transcript tab, where a live meeting is
-  // followed. While the meeting is live it is one part of the one-line
-  // LivePreparationStrip, with the checklist, and opens in full from there
-  // (which of them are open is remembered for the user); after the meeting it
-  // is a section that opens and closes, closed until the viewer opens it. A
-  // meeting without an agenda shows it while it is live and the viewer can
-  // change it, and nothing otherwise (the Summary tab keeps that line).
+  // The agenda again at the top of the Transcript tab while the meeting is
+  // live, where it is followed: one part of the one-line LivePreparationStrip,
+  // with the checklist, which opens in full from there (which of them are open
+  // is remembered for the user). A meeting without an agenda shows the part
+  // when the viewer can change it. Once the meeting is over the agenda is on
+  // the Summary tab only, beside the summary's coverage of it.
   const canChangeAgenda = !speakerNamesReadOnly && Boolean(sendUpdateCallAgenda || sendDeriveCallAgenda);
-  const showTranscriptAgenda = agendaItems.length > 0 || (isLive && canChangeAgenda);
+  const showTranscriptAgenda = isLive && (agendaItems.length > 0 || canChangeAgenda);
   const agendaOpenLive = isLive && preparationOpen?.agenda === true;
   const transcriptAgenda =
-    showTranscriptAgenda && (!isLive || agendaOpenLive) ? (
+    showTranscriptAgenda && agendaOpenLive ? (
       <AgendaPanel
         // eslint-disable-next-line react/jsx-props-no-spreading
         {...agendaProps}
         // Opened from the strip, an empty agenda is a section that folds back into it.
-        compactWhenEmpty={!isLive}
+        compactWhenEmpty={false}
         collapsible
-        expanded={isLive ? true : undefined}
-        onExpandedChange={isLive ? (open) => setPreparationPart('agenda', open) : undefined}
+        expanded
+        onExpandedChange={(open) => setPreparationPart('agenda', open)}
       />
     ) : null;
 
@@ -3181,19 +3180,19 @@ export const CallPanel = ({
   };
   // eslint-disable-next-line react/jsx-props-no-spreading
   const checklistPanel = <ChecklistPanel {...checklistProps} />;
-  // The checklist again at the top of the Transcript tab, where a live meeting
-  // is followed, as the agenda is.
+  // The checklist again at the top of the Transcript tab while the meeting is
+  // live, as the agenda is, and on the Summary tab only once it is over.
   const canChangeChecklist = !speakerNamesReadOnly && Boolean(savePreparation);
-  const showTranscriptChecklist = hasChecklist || (isLive && canChangeChecklist);
+  const showTranscriptChecklist = isLive && (hasChecklist || canChangeChecklist);
   const checklistOpenLive = isLive && preparationOpen?.checklist === true;
   const transcriptChecklist =
-    showTranscriptChecklist && (!isLive || checklistOpenLive) ? (
+    showTranscriptChecklist && checklistOpenLive ? (
       <ChecklistPanel
         // eslint-disable-next-line react/jsx-props-no-spreading
         {...checklistProps}
         collapsible
-        expanded={isLive ? true : undefined}
-        onExpandedChange={isLive ? (open) => setPreparationPart('checklist', open) : undefined}
+        expanded
+        onExpandedChange={(open) => setPreparationPart('checklist', open)}
       />
     ) : null;
   // The folded parts while the meeting is live: a Participant's page has no checklist.

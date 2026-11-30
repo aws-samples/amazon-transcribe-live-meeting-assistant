@@ -552,26 +552,96 @@ img.lma-keyframe {
     padding: 6px 0 0;
     gap: 4px;
 }
-/* The chat buttons: one row at the composer, never repeated under the answers.
-   It scrolls sideways rather than taking a second line, until MORE shows every button. */
+/* One row at the composer, never repeated under the answers: the meeting
+   playbook's quick actions, then the chat buttons. It keeps to one line; the
+   buttons that do not fit are in the More menu at its end (js/strands-chat.js). */
 .composer-suggestions {
     flex: none;
     flex-wrap: nowrap;
+    align-items: center;
     gap: 4px;
     padding: 6px 12px 0;
-    overflow-x: auto;
+    overflow: hidden;
     border-top: 1px solid var(--chat-divider);
-    scrollbar-width: thin;
-}
-.composer-suggestions.expanded {
-    flex-wrap: wrap;
 }
 .composer-suggestions .suggestion-button,
 .composer-suggestions .more-button {
     flex: none;
     white-space: nowrap;
 }
-.composer-suggestions + .ask-context + .input-container,
-.composer-suggestions + .input-container {
+.composer-suggestions [hidden] {
+    display: none;
+}
+/* A playbook's quick action: outlined in the accent colour, set apart from the chat buttons. */
+.suggestion-button.quick-action {
+    background-color: var(--chat-bg);
+    color: var(--chat-link);
+    border-color: var(--chat-accent);
+}
+.row-separator {
+    flex: none;
+    width: 1px;
+    height: 16px;
+    margin: 0 2px;
+    background-color: var(--chat-border);
+}
+/* The divider above the composer is the row's while the row has buttons, and the composer's own otherwise. */
+.composer-suggestions:not(:empty) + .ask-context + .input-container,
+.composer-suggestions:not(:empty) + .input-container {
     border-top: 0;
+}
+.chat-container {
+    position: relative;
+}
+.more-menu {
+    position: absolute;
+    right: 12px;
+    z-index: 10;
+    min-width: 160px;
+    max-width: calc(100% - 24px);
+    max-height: 60vh;
+    overflow-y: auto;
+    padding: 4px 0;
+    background-color: var(--chat-bg);
+    color: var(--chat-text);
+    border: 1px solid var(--chat-border);
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+}
+.more-menu[hidden] {
+    display: none;
+}
+.more-menu-heading {
+    padding: 4px 12px 2px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--chat-text-secondary);
+}
+.more-menu-separator {
+    margin: 4px 0;
+    border-top: 1px solid var(--chat-divider);
+}
+.more-menu-item {
+    display: block;
+    width: 100%;
+    padding: 4px 12px;
+    background: none;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+}
+.more-menu-item:hover,
+.more-menu-item:focus-visible {
+    background-color: var(--chat-chip-bg);
+    outline: none;
+}
+.more-menu-item.quick-action {
+    color: var(--chat-link);
 }

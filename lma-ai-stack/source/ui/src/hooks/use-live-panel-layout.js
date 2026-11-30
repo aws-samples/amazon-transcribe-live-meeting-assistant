@@ -15,7 +15,7 @@
  * whole on a laptop's screen.
  */
 import { useCallback, useState } from 'react';
-import { keyFor } from './use-assistant-panel';
+import { browserLocalStorage, keyFor } from './use-assistant-panel';
 
 export const WIDTH_KEY = 'lma-live-panel-width';
 export const FEED_SHARE_KEY = 'lma-live-panel-feed-share';
@@ -63,7 +63,7 @@ const write = (storage, key, value) => {
 
 export { keyFor };
 
-const useLivePanelLayout = ({ username = '', storage = window.localStorage } = {}) => {
+const useLivePanelLayout = ({ username = '', storage = browserLocalStorage() } = {}) => {
   const widthKey = keyFor(WIDTH_KEY, username);
   const shareKey = keyFor(FEED_SHARE_KEY, username);
   const foldedKey = keyFor(FEED_FOLDED_KEY, username);
