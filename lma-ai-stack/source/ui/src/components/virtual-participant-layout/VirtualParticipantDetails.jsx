@@ -287,7 +287,8 @@ const STATUS_CONFIG = {
   },
 };
 
-/** The colours a Cloudscape Badge renders; a STATUS_CONFIG colour must be one of them. */
+/** The colours a Cloudscape Badge renders (as of @cloudscape-design/components 3.0.1421); a
+ * STATUS_CONFIG colour must be one of them. */
 export const BADGE_COLORS = [
   'blue',
   'grey',
@@ -1092,8 +1093,9 @@ const VirtualParticipantDetails = () => {
           generic status-detail channel: a human-readable exit reason on
           COMPLETED, and live progress sub-steps during the long in-progress
           phases (e.g. "Waiting to be admitted…" within JOINING) so the VP
-          doesn't look frozen. Surface it for both; on FAILED it's the real
-          error and is shown in the troubleshooting card instead. */}
+          doesn't look frozen. statusDetailMessage picks the line: the
+          prompt's own message while MANUAL_ACTION_REQUIRED, none on FAILED
+          (its error is in the troubleshooting card). */}
       <StatusDetails
         status={vpDetails.status}
         updatedAt={vpDetails.updatedAt}
@@ -1108,7 +1110,7 @@ const VirtualParticipantDetails = () => {
           history={vpDetails.statusHistory}
           currentStatus={vpDetails.status}
           currentTimestamp={vpDetails.updatedAt}
-          currentStatusMessage={vpDetails.status === 'FAILED' ? null : vpDetails.errorMessage}
+          currentStatusMessage={statusDetailMessage(vpDetails)}
         />
       )}
 
