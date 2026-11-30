@@ -2700,3 +2700,26 @@ def test_a_meet_vp_failure_is_marked_external_only_when_every_attempt_ended_clea
     guard = source.split('failure_kind.mark(request.node, "external")', 1)[0].rsplit("if not meeting", 1)[1]
     assert '"left without joining (ENDED)"' in guard and '"left without joining (COMPLETED)"' in guard
     assert "(FAILED)" not in guard
+
+
+# ── develop from the public repository ────────────────────────────────────
+
+
+def test_the_develop_sync_runs_only_from_its_own_schedule() -> None:
+    lines = [line.strip() for line in _job_lines("sync_develop")]
+    assert '- if: $CI_PIPELINE_SOURCE == "schedule" && $SYNC_DEVELOP == "true"' in lines
+    assert "- python3 scripts/ci/sync_develop.py --push-url \"$PUSH_URL\"" in lines
+
+
+def test_no_other_job_joins_the_develop_sync_schedule() -> None:
+    """Every other job a schedule can start names its own schedule variable."""
+    import yaml  # pylint: disable=import-outside-toplevel
+
+    config = yaml.safe_load((Path(__file__).resolve().parents[1] / ".gitlab-ci.yml").read_text())
+    for name, job in config.items():
+        if not isinstance(job, dict) or "stage" not in job or name == "sync_develop":
+            continue
+        for rule in job.get("rules") or []:
+            condition = rule.get("if", "") if isinstance(rule, dict) else ""
+            if "schedule" in condition and rule.get("when") != "never":
+                assert "NIGHTLY_INTEG" in condition or "ZAP_DAST" in condition, (name, condition)

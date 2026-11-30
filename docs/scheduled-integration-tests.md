@@ -570,6 +570,29 @@ holds a `resource_group` so two runs, or two shards, cannot race on the same
 stack, and is `interruptible: false` so a cancellation cannot skip the cleanup the mutating
 tests do in a `finally`.
 
+### Optional: keep develop in step with GitHub
+
+The schedule runs this GitLab project's `develop`. GitLab pull mirroring is not
+available on this instance, so without this `develop` moves only when someone
+pushes it. The `sync_develop` job fast-forwards it to the public GitHub
+repository's `develop` (`scripts/ci/sync_develop.py`). It only ever
+fast-forwards: when `develop` here has commits of its own it pushes nothing and
+fails, naming them.
+
+1. Protect `develop` (**Settings > Repository > Protected branches**), with
+   Maintainers allowed to push and merge and force push off.
+2. Create a project access token (**Settings > Access tokens**): role
+   Maintainer, scope `write_repository` only, the longest expiry allowed.
+3. Store it as the CI/CD variable `DEVELOP_SYNC_TOKEN`, **masked** and
+   **protected**.
+4. Add a second schedule on `develop` with the single variable
+   `SYNC_DEVELOP` = `true`, hourly, and at least once shortly before the
+   nightly (for example `45 * * * *` in the nightly's time zone).
+
+When the token nears its expiry, create a new one and replace the variable's
+value. A failed sync shows on that schedule's pipelines; a nightly that tests a
+commit more than a day behind also says so in its Slack post.
+
 ### 6. Optional: the Slack notification
 
 The job builds its message with `integ-tests/junit_summary.py` and posts it with

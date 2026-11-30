@@ -1159,3 +1159,37 @@ zap_dast:
       - zap-reports/*/summary.md
       - zap-reports/*/summary.json
     expire_in: 1 month
+
+# ── develop from the public repository ─────────────────────────────────────
+# GitLab pull mirroring is not available on this instance, so develop here
+# moved only when someone pushed it, and the nightly could test the same old
+# commit for days. This job fast-forwards it to the public GitHub repository's
+# develop (scripts/ci/sync_develop.py). Only ever a fast-forward: when develop
+# here has commits of its own the job pushes nothing and fails, naming them.
+#
+# Runs from its own pipeline schedule, with SYNC_DEVELOP=true and no other
+# variable, so no other job joins that pipeline. Its push is a push to
+# develop, so it starts the usual branch pipeline.
+#
+# DEVELOP_SYNC_TOKEN is a masked, protected project variable: a project access
+# token with write_repository only, which may push to the protected develop.
+# It expires; docs/scheduled-integration-tests.md says how to renew it.
+sync_develop:
+  stage: scheduled_integration
+  timeout: 10m
+  interruptible: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $SYNC_DEVELOP == "true"
+  variables:
+    GIT_DEPTH: "1"
+  before_script: []
+  script:
+    - |
+      if [ -z "$DEVELOP_SYNC_TOKEN" ]; then
+        echo "DEVELOP_SYNC_TOKEN is not set (or this ref is not protected); see docs/scheduled-integration-tests.md" >&2
+        exit 1
+      fi
+    # This project's own URL, as the runner cloned it, with the token in place
+    # of the job's credentials. The token is masked in the log.
+    - PUSH_URL=$(echo "$CI_REPOSITORY_URL" | sed -E "s#//[^@]*@#//oauth2:${DEVELOP_SYNC_TOKEN}@#")
+    - python3 scripts/ci/sync_develop.py --push-url "$PUSH_URL"
