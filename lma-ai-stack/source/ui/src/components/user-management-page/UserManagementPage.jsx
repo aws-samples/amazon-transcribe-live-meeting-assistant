@@ -168,6 +168,11 @@ NamesFields.propTypes = {
 /** Whether some of a user's names in meetings wait for an Admin to confirm them. */
 export const hasUnconfirmedNames = (item) => (item?.unconfirmedNames || []).length > 0;
 
+// The notice above the table when names wait for an administrator to confirm them.
+export const unconfirmedNamesNotice = (count) =>
+  `${count} ${count === 1 ? 'user has' : 'users have'} names waiting for confirmation. Names a user sets ` +
+  'count toward recognising them against consent given in advance only after an administrator confirms them.';
+
 /** The Names in meetings cell: the names, and whether some are not confirmed yet. */
 export const NamesCell = ({ item }) => {
   const text = namesSummary(item.displayName, item.shortNames, item.accountName);
@@ -259,6 +264,7 @@ const UserManagementPage = () => {
   const [lastSignInAvailable, setLastSignInAvailable] = useState(true);
   const [loading, setLoading] = useState(false);
   const [filterText, setFilterText] = useState('');
+  const [onlyUnconfirmed, setOnlyUnconfirmed] = useState(false);
   const [selected, setSelected] = useState([]);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
@@ -317,10 +323,15 @@ const UserManagementPage = () => {
 
   const tableColumns = useMemo(() => columnDefinitions(lastSignInAvailable), [lastSignInAvailable]);
 
+  const unconfirmedCount = useMemo(() => users.filter(hasUnconfirmedNames).length, [users]);
+  // Once no user has names waiting, the notice goes and the table shows everyone again.
+  const showingUnconfirmed = onlyUnconfirmed && unconfirmedCount > 0;
+
   const filteredUsers = useMemo(() => {
-    if (!filterText) return users;
+    const shown = showingUnconfirmed ? users.filter(hasUnconfirmedNames) : users;
+    if (!filterText) return shown;
     const q = filterText.toLowerCase();
-    return users.filter(
+    return shown.filter(
       (u) =>
         (u.email || '').toLowerCase().includes(q) ||
         (u.username || '').toLowerCase().includes(q) ||
@@ -328,7 +339,7 @@ const UserManagementPage = () => {
         (u.status || '').toLowerCase().includes(q) ||
         namesSummary(u.displayName, u.shortNames, u.accountName).toLowerCase().includes(q),
     );
-  }, [users, filterText]);
+  }, [users, filterText, showingUnconfirmed]);
 
   // The meetings the form offers, read when it opens; a paste works without them.
   const loadInvitableMeetings = async () => {
@@ -566,6 +577,19 @@ const UserManagementPage = () => {
       {success && (
         <Alert type="success" dismissible onDismiss={() => setSuccess(null)}>
           {success}
+        </Alert>
+      )}
+
+      {unconfirmedCount > 0 && (
+        <Alert
+          type="info"
+          action={
+            <Button onClick={() => setOnlyUnconfirmed(!showingUnconfirmed)}>
+              {showingUnconfirmed ? 'Show all users' : 'Show only these'}
+            </Button>
+          }
+        >
+          {unconfirmedNamesNotice(unconfirmedCount)}
         </Alert>
       )}
 
