@@ -25,7 +25,7 @@ test('the dialog watchdog decides with the admission flag', () => {
 
 test('the dialog watchdog decides, and escalates, with the meeting-over flag', () => {
     const watchdog = readFileSync(new URL('../src/dialog-watchdog.ts', import.meta.url), 'utf8');
-    assert.match(watchdog, /decideDialogAction\([^;]*meetingOver\(\)\)/);
+    assert.match(watchdog, /decideDialogAction\([^;]*meetingOver\(\)\s*[,)]/);
     assert.match(watchdog, /const escalate = async[\s\S]{0,200}?if \(meetingOver\(\)\)/);
 });
 
