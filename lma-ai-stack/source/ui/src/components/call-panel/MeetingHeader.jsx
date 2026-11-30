@@ -60,6 +60,12 @@ import { CallCostBreakdown, costSummaryText } from './CallCostPanel';
 import { ASSISTANT_PANEL_ID } from './MeetingAssistantPanel';
 import MeetingDownloadMenu from './MeetingDownloadMenu';
 
+// The share and delete controls as components of their own, so their state hooks
+// belong to them: whether the header shows them (canManage) can change after the
+// first render, and the header's own hooks must be the same on every render.
+const ShareControl = (props) => shareModal(props);
+const DeleteControl = (props) => deleteModal(props);
+
 /** How many speakers are named in the header before the rest are counted. */
 export const MAX_SPEAKER_CHIPS = 6;
 /** How long the header says what a share did, and that the link was copied. */
@@ -224,7 +230,10 @@ const MeetingHeader = ({
                   own items, and a fragment would make these one item. */}
               {!participantMode && [
                 ...(canManage
-                  ? [<React.Fragment key="share">{shareModal({ ...controls, triggerText: 'Share' })}</React.Fragment>]
+                  ? [
+                      // eslint-disable-next-line react/jsx-props-no-spreading -- the controls the share dialog takes
+                      <ShareControl key="share" {...controls} triggerText="Share" />,
+                    ]
                   : []),
                 <MeetingDownloadMenu
                   key="download"
@@ -261,9 +270,8 @@ const MeetingHeader = ({
                   : []),
                 ...(canManage
                   ? [
-                      <React.Fragment key="delete">
-                        {deleteModal({ ...controls, hideTrigger: true, openRequest: deleteRequest })}
-                      </React.Fragment>,
+                      // eslint-disable-next-line react/jsx-props-no-spreading -- the controls the delete dialog takes
+                      <DeleteControl key="delete" {...controls} hideTrigger openRequest={deleteRequest} />,
                     ]
                   : []),
               ]}
