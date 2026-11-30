@@ -873,8 +873,8 @@ nightly_deploy:
 # it is split by the per-file times in integ-tests/shard_weights.json into
 # thirds of about 22.
 #
-# allow_failure, so the second shard runs, and nightly_integ_report reports,
-# whatever the first one did. The pipeline's verdict is nightly_integ_report's,
+# allow_failure, so every later shard runs, and nightly_integ_report reports,
+# whatever an earlier one did. The pipeline's verdict is nightly_integ_report's,
 # which fails when any shard failed or left no result.
 nightly_integ_tests:
   stage: scheduled_integration
@@ -899,7 +899,7 @@ nightly_integ_tests:
   variables:
     <<: *nightly_variables
     NIGHTLY_STAGE: tests
-    # nightly_integ_report posts for both shards.
+    # nightly_integ_report posts for every shard.
     NIGHTLY_POST_WHEN: never
     # The script stops here, leaving the after_script time to record this
     # shard's status and summary, so a shard that overruns is reported as one.

@@ -44,6 +44,7 @@ import junit_summary  # noqa: E402
 import live_meeting  # noqa: E402
 import resume_rollback  # noqa: E402
 import shard  # noqa: E402
+import upstream_note  # noqa: E402
 
 # No test in this module sends a request to AWS (scripts/testing/no_real_aws.py).
 # Only this module: the rest of integ-tests/ calls a deployed stack on purpose and
@@ -2504,20 +2505,18 @@ def test_the_nightly_turns_on_every_opt_in_case_it_would_otherwise_fail() -> Non
     """An opt-in case with no exempt marker fails the nightly under --no-skips
     unless the shards set its variable. Set it on nightly_integ_tests, or mark the
     test ``optional_feature`` when the nightly stack cannot run it."""
-    shard = {line.strip() for line in _job_lines("nightly_integ_tests")}
+    shard_job = {line.strip() for line in _job_lines("nightly_integ_tests")}
     missing = sorted(
         {
             f"{test} needs {variable}"
             for test, variable in _opt_in_cases()
-            if f'{variable}: "1"' not in shard
+            if f'{variable}: "1"' not in shard_job
         }
     )
     assert not missing, missing
 
 
 # ── the note about the commit tested ──────────────────────────────────────
-
-import upstream_note  # noqa: E402  pylint: disable=wrong-import-position
 
 _NOW = 1_800_000_000.0
 _HOUR = 3600

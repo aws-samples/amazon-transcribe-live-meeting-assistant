@@ -580,8 +580,8 @@ def main(argv: list[str] | None = None) -> int:
         nargs="+",
         default=None,
         help=(
-            "Path to the triage agent's report. Appended under a 'Triage' "
-            "heading when the file exists and is non-empty; a missing file is "
+            "Paths to the triage agents' reports, one per shard. Each is appended "
+            "under a 'Triage' heading when it exists and is non-empty; a missing file is "
             "not an error, because the agent is advisory and may not have run."
         ),
     )

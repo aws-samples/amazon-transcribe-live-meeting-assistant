@@ -111,7 +111,7 @@ secret cannot report green. It takes the Cognito user from Secrets Manager via
 `docs/scheduled-integration-tests.md`. When asked to debug a failing nightly,
 start from the JUnit report on the pipeline, not the job log.
 
-The `nightly_integ_report` job's `after_script` summarises both shards' reports
+The `nightly_integ_report` job's `after_script` summarises every shard's reports
 with `integ-tests/junit_summary.py` and posts it to Slack via a masked `SLACK_WEBHOOK_URL`, on a pass as well as a
 failure; the payload is also printed in the log and kept as `slack-payload.json`.
 Two things to know before changing it: the four payload keys (`status`, `commit`,

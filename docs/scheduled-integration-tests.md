@@ -78,7 +78,9 @@ the oldest is more than a day old, the post carries a line naming the tested
 commit, how many commits it is behind and since when. Push `develop` to GitLab
 when you see it.
 
-**An overrun is still reported.** A GitLab job that reaches its `timeout` is
+**An overrun is still reported.** (This needs GitLab Runner 16.4 or later, which
+reads `RUNNER_SCRIPT_TIMEOUT`; an older runner ignores it without a word. The
+nightly's runners report 18.8 at the top of each job log.) A GitLab job that reaches its `timeout` is
 killed outright and its `after_script`, which is where the Slack post is, never
 runs. So each job also sets `RUNNER_SCRIPT_TIMEOUT` at least five minutes below
 its `timeout`: the script is stopped first and the `after_script` still runs.
@@ -146,7 +148,7 @@ Four independent paths, so a red nightly cannot go unnoticed:
 1. **Slack.** Each job's `after_script` can post to a channel, and exactly one
    of them does per run: `nightly_publish` and `nightly_deploy` post only when
    they fail, the test shards never post, and `nightly_integ_report` posts pass
-   or fail for both shards together. The message carries
+   or fail for all shards together. The message carries
    the stack name, the counts, the template that was deployed, **every check
    that ran and how it ended**, the assertion messages of any failures, and a
    link to the job — or, when an earlier stage failed, which stage it was,
@@ -532,7 +534,7 @@ reported as a failure.
 roughly twenty when every wait runs to its limit. Each test shard is capped at 50
 minutes so that it stays inside the one-hour credential ceiling. Check the
 shards' recent durations before turning this on, and add a shard (see [Why
-three jobs and not one](#why-three-jobs-and-not-one)) rather than raising the
+three stages and not one job](#why-three-stages-and-not-one-job)) rather than raising the
 cap, which that ceiling rules out.
 
 Run it by hand against the same stack:
@@ -550,8 +552,8 @@ AWS_PROFILE=<the test account> AWS_DEFAULT_REGION=us-west-2 LMA_TEST_VP_LIVE_MEE
 - **Target branch**: `develop`.
 - **Variables**: `NIGHTLY_INTEG` = `true`.
 
-Each test shard is capped at 50 minutes against an expected ~33 (27 of tests),
-holds a `resource_group` so two runs, or the two shards, cannot race on the same
+Each test shard is capped at 50 minutes against an expected ~25 (22 of tests),
+holds a `resource_group` so two runs, or two shards, cannot race on the same
 stack, and is `interruptible: false` so a cancellation cannot skip the cleanup the mutating
 tests do in a `finally`.
 
