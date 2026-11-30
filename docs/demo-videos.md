@@ -56,7 +56,7 @@ A playbook sets LMA up for one kind of meeting: its whiteboards, its guidance ch
 
 **Duration**: ~5 minutes
 
-https://github.com/user-attachments/assets/da12b5e1-582a-457f-94fe-4ae10a4df257
+https://github.com/user-attachments/assets/324d4573-5d4f-444a-9cd6-5bd5cfe87152
 
 **Related Documentation**: [Meeting Playbooks](./meeting-playbooks.md), [Meeting Whiteboards](./meeting-whiteboards.md), [Meeting Assistant Skills](./meeting-assistant-skills.md)
 

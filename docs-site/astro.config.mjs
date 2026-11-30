@@ -228,6 +228,7 @@ export default defineConfig({
             { label: "Blog Update Proposal", slug: "blog-update-proposal" },
             { label: "Cloudformation Service Role", slug: "cloudformation-service-role" },
             { label: "Dependency Upgrade Validation Runbook", slug: "dependency-upgrade-validation-runbook" },
+            { label: "Meeting Export", slug: "meeting-export" },
             { label: "Scheduled Integration Tests", slug: "scheduled-integration-tests" },
             { label: "Teams Acs Sdk", slug: "teams-acs-sdk" },
             { label: "Test Coverage", slug: "test-coverage" },
