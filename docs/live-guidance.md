@@ -330,6 +330,16 @@ meeting ends, live guidance makes one **final pass**:
   meeting has an agenda or an open checklist item and a run has read it before
   (it then reads for the items never reached).
 
+Measured on a deployed stack with the shipped cadence (90 seconds, 10 new
+segments) and Claude Haiku 5.5, on the synthetic kit's `wrap_up_gaps` meeting,
+whose every action has an owner and a date until its last three turns
+(2026-11-30). The one run while the meeting was in progress read the earlier
+part and raised nothing. Before the final pass, the meeting got no card at all.
+With it, the meeting got three after it ended: the two agenda items not
+reached, the integration session nobody was to schedule, and the documents
+nobody was to send. That is one meeting and one run of the model, so it is what
+was seen, not a guarantee.
+
 The final pass is queued by the call event processor when the meeting ends,
 with the same invocation that researches what waits. Its log line is a run's,
 with the trigger `meeting-ended`, and `repeats=` counts the cards it left out
