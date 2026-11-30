@@ -197,7 +197,8 @@ A Participant signs in to a home page with four pages beside it:
   deployment takes consent given in advance and they have no consent on
   record and have not dismissed it; otherwise the home page.
 - **Voice enrollment**: enrolling their own voice and deleting it again, as
-  every role can; see [Voice Enrollment](voice-enrollment.md).
+  every role can, where the deployment has voice enrollment on
+  (`EnableVoiceEnrollment`); see [Voice Enrollment](voice-enrollment.md).
 
 Nothing else: no meeting they are not on the sharing list of (owning a meeting
 is not enough for this role), no meeting sources (Stream Audio/Video, Upload

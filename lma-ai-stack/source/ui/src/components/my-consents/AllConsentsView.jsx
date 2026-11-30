@@ -625,9 +625,11 @@ const AllConsentsView = () => {
             </Box>
             <Box>
               A consent still in force is withdrawn first, so a meeting in progress that counted it stops capture. The
-              records are then removed and cannot be restored. An audit entry records who deleted them, when, the
-              address and the consent ids, without their content. Each meeting&apos;s own consent record is not changed:
-              it stays with the meeting and follows the meeting&apos;s retention.
+              records are then removed and cannot be restored. An audit entry records who deleted them, when, how many
+              were deleted and withdrawn first, and a salted hash of the address, so an auditor can check whether a
+              given address was erased. It holds nothing of the consents: not the address, the consent ids or their
+              content. Each meeting&apos;s own consent record is not changed: it stays with the meeting and follows the
+              meeting&apos;s retention.
             </Box>
             <Checkbox checked={understood} onChange={({ detail }) => setUnderstood(detail.checked)}>
               I understand this cannot be undone.

@@ -24,18 +24,23 @@ import { appLayoutLabels } from '../common/labels';
 import { NAV_HEADER } from '../common/navigation-items';
 import { meetingTitle } from '../common/meeting-header';
 import usePageNavigation from '../../hooks/use-page-navigation';
+import useVoiceEnrollmentOffered from '../../hooks/use-voice-enrollment-offered';
 import useNotifications, { useStickyNotifications } from '../../hooks/use-notifications';
 import { HOME_PATH, MY_CONSENTS_PATH, SHARED_MEETINGS_PATH, VOICE_ENROLLMENT_PATH } from '../../routes/constants';
 import ParticipantToolsPanel from './tools-panel';
 
 const PARTICIPANT_NAV_HEADER = { ...NAV_HEADER, href: `#${HOME_PATH}` };
 
-/** The Participant role's navigation: its pages and the documentation links. */
-export const participantNavigationItems = () => [
+/**
+ * The Participant role's navigation: its pages and the documentation links.
+ * Voice enrollment is listed only where the deployment offers it
+ * (`voiceEnrollment`, from useVoiceEnrollmentOffered), as for the other roles.
+ */
+export const participantNavigationItems = ({ voiceEnrollment = false } = {}) => [
   { type: 'link', text: 'Home', href: `#${HOME_PATH}` },
   { type: 'link', text: 'Shared meetings', href: `#${SHARED_MEETINGS_PATH}` },
   { type: 'link', text: 'My consents', href: `#${MY_CONSENTS_PATH}` },
-  { type: 'link', text: 'Voice enrollment', href: `#${VOICE_ENROLLMENT_PATH}` },
+  ...(voiceEnrollment ? [{ type: 'link', text: 'Voice enrollment', href: `#${VOICE_ENROLLMENT_PATH}` }] : []),
   {
     type: 'section',
     text: 'Resources',
@@ -105,6 +110,7 @@ export const ParticipantLayout = ({
   const navigation = usePageNavigation(pathname);
   const notifications = useNotifications();
   const stickyNotifications = useStickyNotifications();
+  const voiceEnrollment = useVoiceEnrollmentOffered();
   const [ownToolsOpen, setOwnToolsOpen] = useState(false);
   const open = toolsOpen === undefined ? ownToolsOpen : toolsOpen;
   const setOpen = setToolsOpen || setOwnToolsOpen;
@@ -116,7 +122,7 @@ export const ParticipantLayout = ({
         navigation={
           <SideNavigation
             header={PARTICIPANT_NAV_HEADER}
-            items={participantNavigationItems()}
+            items={participantNavigationItems({ voiceEnrollment })}
             activeHref={activeHref(pathname)}
           />
         }
@@ -146,27 +152,32 @@ ParticipantLayout.propTypes = {
 };
 
 /** The Participant home page. */
-export const ParticipantHome = () => (
-  <Container header={<Header variant="h1">Welcome to Live Meeting Assistant</Header>}>
-    <SpaceBetween size="s">
-      <Box variant="p">
-        The meetings their owners have shared with you are under{' '}
-        <Link href={`#${SHARED_MEETINGS_PATH}`}>Shared meetings</Link>: their transcript, live while a meeting is in
-        progress, its summary, the meeting chat, the recordings and the consent record. You can read them and ask the
-        meeting assistant about them; you cannot change them.
-      </Box>
-      <Box variant="p">
-        Under <Link href={`#${MY_CONSENTS_PATH}`}>My consents</Link> you can give consent before a meeting to its being
-        recorded and transcribed, for one meeting from the consent link its organizer sends you, or for the meetings one
-        organizer holds or every meeting on this deployment until a date, and withdraw it at any time.
-      </Box>
-      <Box variant="p">
-        Under <Link href={`#${VOICE_ENROLLMENT_PATH}`}>Voice enrollment</Link> you can enroll your own voice, so the
-        meetings you take part in can name you as their speaker, and delete it again.
-      </Box>
-    </SpaceBetween>
-  </Container>
-);
+export const ParticipantHome = () => {
+  const voiceEnrollment = useVoiceEnrollmentOffered();
+  return (
+    <Container header={<Header variant="h1">Welcome to Live Meeting Assistant</Header>}>
+      <SpaceBetween size="s">
+        <Box variant="p">
+          The meetings their owners have shared with you are under{' '}
+          <Link href={`#${SHARED_MEETINGS_PATH}`}>Shared meetings</Link>: their transcript, live while a meeting is in
+          progress, its summary, the meeting chat, the recordings and the consent record. You can read them and ask the
+          meeting assistant about them; you cannot change them.
+        </Box>
+        <Box variant="p">
+          Under <Link href={`#${MY_CONSENTS_PATH}`}>My consents</Link> you can give consent before a meeting to its
+          being recorded and transcribed, for one meeting from the consent link its organizer sends you, or for the
+          meetings one organizer holds or every meeting on this deployment until a date, and withdraw it at any time.
+        </Box>
+        {voiceEnrollment && (
+          <Box variant="p">
+            Under <Link href={`#${VOICE_ENROLLMENT_PATH}`}>Voice enrollment</Link> you can enroll your own voice, so the
+            meetings you take part in can name you as their speaker, and delete it again.
+          </Box>
+        )}
+      </SpaceBetween>
+    </Container>
+  );
+};
 
 /** What a Participant sees on any page other than theirs. */
 export const ParticipantAccessDenied = () => (

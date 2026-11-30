@@ -2758,3 +2758,33 @@ describe("the header's line of attributes", () => {
     expect(screen.getByTestId('meeting-cost-chip').closest('.meeting-header-slot-cost')).toBeTruthy();
   });
 });
+
+describe("the Participants section's requests to be added", () => {
+  const request = notificationFixture('r1', {
+    CallId: ITEM.callId,
+    Category: 'meeting',
+    Type: 'participant_list_request',
+    Title: 'Asked to be added to the participant list',
+    Actions: [{ Label: 'Copy name and address', Kind: 'COPY', Payload: '{"text":"Bea Ruiz <bea@example.com>"}' }],
+  });
+
+  it("shows the owner a request from the meeting's notifications", () => {
+    renderPage({
+      item: { ...ITEM, participants: [{ name: 'Ana Lima', email: 'ana@example.com' }] },
+      url: '/calls/m?tab=details',
+      notifications: notificationsOf([request]),
+    });
+    const section = screen.getByTestId('meeting-participants');
+    expect(within(section).getByText('Asked to be added')).toBeTruthy();
+    expect(section.textContent).toContain('Bea Ruiz <bea@example.com>');
+  });
+
+  it('shows no request once the person is on the list', () => {
+    renderPage({
+      item: { ...ITEM, participants: [{ name: 'Bea Ruiz', email: 'Bea@example.com' }] },
+      url: '/calls/m?tab=details',
+      notifications: notificationsOf([request]),
+    });
+    expect(within(screen.getByTestId('meeting-participants')).queryByText('Asked to be added')).toBeNull();
+  });
+});

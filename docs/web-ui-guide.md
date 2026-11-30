@@ -57,11 +57,11 @@ The left sidebar organizes the application into the following sections:
 - **My consents** — Every role's own consents given before meetings, and withdrawing them (see [Consent given in advance](meeting-consent.md#consent-given-in-advance)). An Admin also has a switch in its header, **My consents | All consents (admin)**: the **All consents** view lists, filters and exports everyone's consents given in advance, withdraws one on a person's behalf, and permanently deletes a person's consent records (`/#/consents?view=all`; see [Administering consents given in advance](meeting-consent.md#administering-consents-given-in-advance))
 
 ### A Participant's navigation
-A [Participant](user-based-access-control.md#participant) sees none of the sections above. Their navigation has four entries:
+A [Participant](user-based-access-control.md#participant) sees none of the sections above. Their navigation has four entries, or three where voice enrollment is off:
 - **Home** — What the Participant's account is for
 - **Shared meetings** — The meetings shared with them, each opening the [Meeting Detail Page](#meeting-detail-page) read-only (a link to a meeting's own page, `#/calls/<Meeting ID>`, opens this page of it, `#/shared-meetings/<Meeting ID>`): the header, the Summary, Transcript (with Auto-scroll and, once the meeting has ended, the player) and Details tabs, and the meeting assistant panel beside them, without the owner's panels and controls (see [The shared meeting's page](user-based-access-control.md#the-shared-meetings-page))
 - **My consents** — The consents they gave before meetings, and withdrawing them (see [Consent given in advance](meeting-consent.md#consent-given-in-advance))
-- **Voice enrollment** — Enrolling their own voice, and deleting it (see [Voice Enrollment](voice-enrollment.md))
+- **Voice enrollment** — Enrolling their own voice, and deleting it (see [Voice Enrollment](voice-enrollment.md)); listed, as **Enroll My Voice** is for the other roles, only when `EnableVoiceEnrollment` is `true`
 
 Their pages have the same frame as every other page: this navigation, the breadcrumbs, the notifications and the help panel at the right.
 
