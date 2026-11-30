@@ -95,7 +95,7 @@ test('the health check answers without a token', async () => {
     }
 });
 
-test('a path that only resembles the health check is authenticated', async () => {
+test('only the exact health check path is answered without a token', async () => {
     const app = await buildServer();
     try {
         for (const url of ['/health/check/', '/healthz', '/api/v1/ws/health/check', '/health/check/../../api/v1/ws']) {

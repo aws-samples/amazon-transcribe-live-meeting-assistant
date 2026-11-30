@@ -106,9 +106,9 @@ This exact path is the only one the server answers without an access token.
 
 ## 4. Authentication
 
-The WebSocket server requires a valid **Amazon Cognito JWT access token** for authentication. The token is verified against the LMA Cognito User Pool before the WebSocket upgrade is completed. Every request is authenticated this way except `GET /health/check` (and CORS preflight `OPTIONS` requests), whatever its query string contains.
+The WebSocket server requires a valid **Amazon Cognito JWT access token** for authentication. The token is verified against the LMA Cognito User Pool before the WebSocket upgrade is completed. Every request is authenticated this way except `GET /health/check` (and CORS preflight `OPTIONS` requests).
 
-The server verifies the connection's token again when it receives a START, and accepts the START only when the token is still valid and names the same user as the upgrade did. The meeting a START creates is owned by that user; nothing in the START frame chooses the owner. A START that fails this check is answered with a `CONSENT_STATE` frame with `captureAllowed: false` and code `CALLER_NOT_VERIFIED`, and the connection is closed with code `1008`. Reconnect with a fresh access token.
+The server verifies the connection's token again when it receives a START, and accepts the START only when the token is still valid and names the same user as the upgrade did. The meeting a START creates is owned by that user. A START that fails this check is answered with a `CONSENT_STATE` frame with `captureAllowed: false` and code `CALLER_NOT_VERIFIED`, and the connection is closed with code `1008`. Reconnect with a fresh access token.
 
 ### Required Tokens
 
@@ -281,8 +281,7 @@ Sent once at the beginning of a session to initialize the transcription.
 #### Who may start a meeting, or add to one
 
 A START whose `callId` names no meeting creates one, owned by the caller: the
-user the verified access token names. `localSpeakerName` (`agentId`) is the
-microphone channel's speaker name only; it does not decide who owns the meeting.
+user the verified access token names.
 
 A START whose `callId` names a meeting that already exists adds to that
 meeting, so the server accepts it only from that meeting's owner or an Admin

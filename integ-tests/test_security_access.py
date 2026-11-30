@@ -472,8 +472,8 @@ def test_the_transcriber_admits_only_a_genuine_access_token(deployment, accounts
         REPORT.record(probe.SUITE_SURFACES, f"transcriber upgrade with {label}", "sec-other (User)", f"HTTP {expected}", f"HTTP {status}")
 
 
-def test_the_transcriber_authenticates_an_upgrade_whatever_its_query_string(deployment, accounts, recorded) -> None:
-    """The upgrade needs a genuine access token whatever else its query string carries."""
+def test_transcriber_requires_a_token_on_every_route_except_health_check(deployment, accounts, recorded) -> None:
+    """Every route except the health check needs a genuine access token."""
     access = accounts["sec-other"].tokens["access"]
     queries = ("x=1", "health", "next=/health/check", "path=/api/v1/ws")
     cases = [(query, None, 401) for query in queries]
