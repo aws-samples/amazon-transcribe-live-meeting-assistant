@@ -122,7 +122,7 @@ key the price table is looked up by.
 | SlideText | `bedrock/<model id>` | as above | Key frame text extractor | The tokens of reading the text of each key frame of the shared screen, once per frame. See [Meeting Video and Key Frames](meeting-video.md#slide-text). |
 | ChatAttachments | `bedrock/<model id>` | as above | Chat attachment summarizer | The model call that gives each stored chat attachment its title and summary, once per attachment, while **AI titles and summaries for chat attachments** is on. See [Virtual Participant](virtual-participant.md#chat-attachments). |
 | VocabularySuggestions | `bedrock/<model id>` | as above | Vocabulary suggestions function | The one model call that reads a finished meeting for terms Amazon Transcribe probably misheard, while **Suggest custom vocabulary terms after each meeting** is on, shown as **Custom vocabulary suggestions**. A meeting with fewer than 150 words of final speech makes none. See [Custom vocabulary suggestions](transcription-and-translation.md#custom-vocabulary-suggestions). |
-| VoiceAssistant | `bedrock/amazon.nova-2-sonic-v1:0` | `speechInputTokens`, `speechOutputTokens`, `textInputTokens`, `textOutputTokens` | Virtual Participant | The deltas of Nova Sonic's own `usageEvent`s, written every five minutes and when the assistant stops. Recorded in the region Nova Sonic ran in, which `AmazonNovaSonicRegion` can make different from the stack's. |
+| VoiceAssistant | `bedrock/amazon.nova-2-5-sonic` (or the configured Nova Sonic model) | `speechInputTokens`, `speechOutputTokens`, `textInputTokens`, `textOutputTokens` | Virtual Participant | The deltas of Nova Sonic's own `usageEvent`s, written every five minutes and when the assistant stops. Recorded in the region Nova Sonic ran in, which `AmazonNovaSonicRegion` can make different from the stack's. |
 | VirtualParticipant | `fargate/x86_64`, `fargate/arm64` | `vcpuSeconds`, `gbSeconds` | Virtual Participant | The task's vCPU and memory (from the ECS task metadata endpoint) multiplied by how long the process ran, with Fargate's one-minute minimum. Image pull and task start-up before the process starts are not included. |
 | VirtualParticipant | `lambda-microvm/arm64` | `vcpuSeconds`, `gbSeconds` | Virtual Participant | The MicroVM image's 4 GiB (2 vCPUs) multiplied by how long the process ran. |
 | VirtualParticipant | `ec2/virtual-participant-host` | `runtimeSeconds` | Virtual Participant | The EC2 launch type's hosts are billed by the hour whether or not a meeting is running, so no share of a host is attributed to one meeting. The runtime is shown for reference with no cost. |
@@ -195,7 +195,8 @@ out the same way, by region, then service, then unit:
 ### Where the shipped prices come from
 
 Every shipped price was read from the AWS Price List API
-(`aws pricing get-products`, in us-east-1) on **2026-11-09**, from these offers:
+(`aws pricing get-products`, in us-east-1) on **2026-11-09**, except Amazon Nova
+2.5 Sonic's, read on **2026-11-30**. `pricesAsOf` is the earlier date. The offers:
 
 | Offer | Version | Prices |
 |---|---|---|
@@ -204,6 +205,7 @@ Every shipped price was read from the AWS Price List API
 | `AmazonECS` | 20261019224317 | AWS Fargate vCPU-hours and GB-hours, Linux x86 and ARM |
 | `AWSLambda` | 20261030234255 | AWS Lambda MicroVM vCPU-seconds and GB-seconds, x86 and ARM |
 | `AmazonBedrock` | 20261106184538 | Amazon Nova models, Nova Sonic |
+| `AmazonBedrock` | 20261129014822 | Amazon Nova 2.5 Sonic |
 | `AmazonBedrockFoundationModels` | 20261109180952 | Anthropic Claude models |
 
 Each entry's `sources` record names its usage type, for example
@@ -257,7 +259,7 @@ GovCloud (US-West):
 | Region | What is listed of its own |
 |---|---|
 | `us-east-1` | Everything; it is the base region (`default`). |
-| `us-west-2` | The same prices as us-east-1 except Nova 2 Sonic's text tokens. |
+| `us-west-2` | The same prices as us-east-1 except Nova 2 Sonic's text tokens and all of Nova 2.5 Sonic's. |
 | `eu-west-1` | The `eu.` Claude and Nova profiles, Nova 2 Lite's Global price from Europe, and Lambda MicroVMs. Nova Sonic is not offered in eu-west-1. |
 | `ap-northeast-1` | The `jp.` and `apac.` profiles, the in-region Nova Lite, Nova 2 Lite's Global price from Tokyo, Fargate, Lambda MicroVMs and Nova Sonic. |
 | `us-gov-west-1` | Transcribe, Comprehend, Fargate, Nova Lite, Micro and Pro, and the `us-gov.` profiles of Claude Haiku 5.5, Opus 5.5, Sonnet 4.5 and Sonnet 5.5. Lambda MicroVMs, Nova Sonic and the other Claude models are not offered in GovCloud, so they have no GovCloud price; a GovCloud deployment cannot run them. |

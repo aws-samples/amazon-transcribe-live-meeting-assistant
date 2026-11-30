@@ -138,7 +138,7 @@ These are the settings the page edits, under the names the configuration stores 
 | `systemPrompt` | String | Custom system prompt for the voice assistant | "You are Jamie, a friendly meeting assistant" |
 | `promptMode` | String | How to apply custom prompt: `base`, `inject`, or `replace` | `inject` |
 | `voiceId` | String | Nova Sonic voice ID (see available voices below) | `tiffany` |
-| `modelId` | String | Bedrock model ID | `amazon.nova-sonic-v1:0` |
+| `modelId` | String | Bedrock model ID. Defaults to Amazon Nova 2.5 Sonic; `amazon.nova-2-sonic-v1:0` selects Nova 2 Sonic | `amazon.nova-2-5-sonic` |
 | `endpointingSensitivity` | String | Turn-taking sensitivity: `HIGH`, `MEDIUM`, or `LOW` | `MEDIUM` |
 | `meetingMode` | String | Meeting behavior mode: `normal`, `group`, or `translator` (default: `normal`) | `group` |
 | `translatorLanguageA` | String | First language for Translator Mode (default: `English`) | `English` |

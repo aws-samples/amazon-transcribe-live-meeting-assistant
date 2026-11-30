@@ -110,12 +110,20 @@ def test_every_metered_unit_has_a_shipped_price(region: str) -> None:
     assert not missing, f"{region}: " + ", ".join(missing)
 
 
+@pytest.mark.parametrize("model_id", ("amazon.nova-2-5-sonic", "amazon.nova-2-sonic-v1:0"))
 @pytest.mark.parametrize("region", ("us-east-1", "us-west-2", "ap-northeast-1"))
-def test_the_voice_assistant_is_priced_where_nova_sonic_runs(region: str) -> None:
+def test_the_voice_assistant_is_priced_where_nova_sonic_runs(region: str, model_id: str) -> None:
     prices, _ = pricing.prices_for_region(SHIPPED, region)
-    entry = prices["bedrock/amazon.nova-2-sonic-v1:0"]
+    entry = prices[f"bedrock/{model_id}"]
     for unit in ("speechInputTokens", "speechOutputTokens", "textInputTokens", "textOutputTokens"):
         assert unit in entry, unit
+
+
+def test_the_shipped_voice_assistant_model_has_a_price() -> None:
+    defaults = SHIPPED_FILE.parent / "NovaSonicConfig.json"
+    model_id = json.loads(defaults.read_text(encoding="utf-8"))["modelId"]
+    prices, _ = pricing.prices_for_region(SHIPPED, SHIPPED["baseRegion"])
+    assert f"bedrock/{model_id}" in prices
 
 
 def test_govcloud_prices_what_it_offers_from_its_own_price_list() -> None:
@@ -171,7 +179,8 @@ def test_the_shipped_prices_are_dated_when_they_were_read() -> None:
         for services in SHIPPED["sources"].values()
         for source in services.values()
     }
-    assert dates == {SHIPPED["pricesAsOf"]}
+    assert min(dates) == SHIPPED["pricesAsOf"]
+    assert all(date in SHIPPED["source"] for date in dates)
     assert set(SHIPPED["pricedRegions"]) == set(LAUNCH_REGIONS) | {GOVCLOUD}
 
 
