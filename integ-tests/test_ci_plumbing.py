@@ -2442,7 +2442,9 @@ def _minutes(value: str) -> int:
     return int(match.group(1) or 0) * 60 + int(match.group(2) or 0)
 
 
-@pytest.mark.parametrize("job", ["nightly_publish", "nightly_deploy", "nightly_integ_tests"])
+@pytest.mark.parametrize(
+    "job", ["nightly_publish", "nightly_deploy", "nightly_integ_tests", "nightly_integ_report"]
+)
 def test_each_nightly_job_stops_its_script_before_its_timeout(job: str) -> None:
     """A job killed at its timeout never runs its after_script, so it posts nothing."""
     lines = [line.strip() for line in _job_lines(job)]
@@ -2453,3 +2455,61 @@ def test_each_nightly_job_stops_its_script_before_its_timeout(job: str) -> None:
     assert _minutes(timeout) - _minutes(script) >= 5, (job, timeout, script)
     # And the job's whole hour stays inside the one-hour credentials.
     assert _minutes(timeout) < 60
+
+
+# ── opt-in cases the nightly runs ─────────────────────────────────────────
+
+#: Markers whose skip --no-skips leaves a skip (conftest._is_deselected_by_marker).
+_EXEMPT_MARKERS = {"live", "optional_feature", "external_meeting"}
+
+
+def _opt_in_cases() -> list[tuple[str, str]]:
+    """Each (test, LMA_TEST_* variable) a ``skipif`` holds back unless the variable is set.
+
+    Only cases --no-skips would fail: one under an exempt marker, on the test or
+    its module, stays a skip and so needs nothing from the nightly.
+    """
+    import ast  # pylint: disable=import-outside-toplevel
+
+    found = []
+    for path in sorted(Path(__file__).resolve().parent.glob("test_*.py")):
+        tree = ast.parse(path.read_text())
+        module_marks: set[str] = set()
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(
+                getattr(target, "id", "") == "pytestmark" for target in node.targets
+            ):
+                module_marks |= set(re.findall(r"mark\.(\w+)", ast.unparse(node)))
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.FunctionDef) and node.name.startswith("test_")):
+                continue
+            decorators = [ast.unparse(d) for d in node.decorator_list]
+            marks = module_marks | {m for d in decorators for m in re.findall(r"mark\.(\w+)", d)}
+            if marks & _EXEMPT_MARKERS:
+                continue
+            for decorator in decorators:
+                if "skipif" in decorator:
+                    for variable in re.findall(r"LMA_TEST_[A-Z0-9_]+", decorator):
+                        found.append((f"{path.name}::{node.name}", variable))
+    return found
+
+
+def test_the_opt_in_cases_are_found() -> None:
+    """The scan below is not vacuous: it sees the opt-in cases known today."""
+    variables = {variable for _, variable in _opt_in_cases()}
+    assert {"LMA_TEST_LARGE_EXPORT", "LMA_TEST_PLAYBOOK_DEFAULT"} <= variables
+
+
+def test_the_nightly_turns_on_every_opt_in_case_it_would_otherwise_fail() -> None:
+    """An opt-in case with no exempt marker fails the nightly under --no-skips
+    unless the shards set its variable. Set it on nightly_integ_tests, or mark the
+    test ``optional_feature`` when the nightly stack cannot run it."""
+    shard = {line.strip() for line in _job_lines("nightly_integ_tests")}
+    missing = sorted(
+        {
+            f"{test} needs {variable}"
+            for test, variable in _opt_in_cases()
+            if f'{variable}: "1"' not in shard
+        }
+    )
+    assert not missing, missing

@@ -508,8 +508,10 @@ def build_payload(
 
     # A job that reports success while its report lists failures means the two
     # disagree; say so rather than posting a green headline over red detail.
-    if ok and not report.problem and (report.failures or report.errors or report.gaps):
+    if ok and not report.problem and (report.failures or report.errors):
         headline = "⚠️ PASSED (report lists failures)"
+    elif ok and not report.problem and report.gaps:
+        headline = "⚠️ PASSED (a shard has no report)"
 
     return {
         "status": headline,

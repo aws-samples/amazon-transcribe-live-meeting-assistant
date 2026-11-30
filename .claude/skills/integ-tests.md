@@ -101,8 +101,8 @@ LMA_TEST_VP_LIVE_MEETING=1 AWS_PROFILE=default make integ-tests STACK=lma-integt
 
 Stack resolution: `STACK=` → `$LMA_STACK_NAME` → `lma-integtest1` (deploy) / `LMA` (test-only).
 
-**On a schedule.** A nightly GitLab pipeline (`nightly_integ_tests 1/2` and
-`2/2`, each half of the files, then `nightly_integ_report`) runs
+**On a schedule.** A nightly GitLab pipeline (`nightly_integ_tests 1/3` to
+`3/3`, each a third of the files, then `nightly_integ_report`) runs
 `make integ-tests-nightly` against `lma-integtest1`, which is in **us-west-2** —
 not the region a default profile resolves to. That target tests an existing stack
 and never deploys one, and a *skipped* test fails it (`--no-skips`), so a lapsed

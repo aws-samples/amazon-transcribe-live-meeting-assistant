@@ -27,7 +27,7 @@
   "test_meeting_notifications.py": 137,
   "test_meeting_pack.py": 0,
   "test_meeting_participants.py": 47,
-  "test_meeting_playbooks.py": 61,
+  "test_meeting_playbooks.py": 481,
   "test_meeting_preparation.py": 14,
   "test_meeting_reopen.py": 9,
   "test_meeting_whiteboards.py": 473,
@@ -46,5 +46,5 @@
   "test_user_last_active.py": 13,
   "test_user_last_sign_in.py": 14,
   "test_vp_live_meeting.py": 0,
-  "test_vp_video_setting.py": 11
+  "test_vp_video_setting.py": 311
 }

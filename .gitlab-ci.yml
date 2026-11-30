@@ -468,9 +468,9 @@ ai_mr_review:
 # these jobs existed it ran only when someone remembered to.
 #
 # THREE STAGES, in order: publish → deploy → tests. The split is not cosmetic.
-# The tests run as two shard jobs, one after the other (each half of the suite,
-# see integ-tests/shard.py), and a last job, nightly_integ_report, that reads
-# both shards' reports and posts the night's result.
+# The tests run as three shard jobs, one after the other (each a third of the
+# suite, see integ-tests/shard.py), and a last job, nightly_integ_report, that
+# reads every shard's report and posts the night's result.
 #
 #   * It is what makes the nightly test THIS COMMIT. The stack is rebuilt from
 #     the scheduled ref and deployed before the suite runs, so a green nightly
@@ -546,7 +546,7 @@ ai_mr_review:
 # failure, so a lapsed secret or a dropped dependency reports red rather than
 # green having run nothing.
 
-# Shared by all three jobs. Anchored rather than repeated so the three cannot
+# Shared by every nightly job. Anchored rather than repeated so they cannot
 # drift apart — in particular the rule, where a mismatch would leave a job out
 # of the scheduled pipeline and silently skip a stage.
 .nightly_rules: &nightly_rules
@@ -584,7 +584,7 @@ ai_mr_review:
 # filter by pipeline SOURCE — so it would post every push pipeline to `develop`
 # as well, which is most of them and is not what anybody subscribed for. These
 # jobs are the only place that knows the run was the scheduled one, and the
-# tests job is the only place with the JUnit report to summarise.
+# report job is the only place with every shard's JUnit report to summarise.
 #
 # SLACK_WEBHOOK_URL is a MASKED CI variable, never a committed value: this
 # repository is public and a webhook URL is a bearer credential that lets
@@ -651,7 +651,7 @@ ai_mr_review:
     if [ "$NIGHTLY_POST_WHEN" = "never" ]; then
       echo "ℹ️ $CI_JOB_NAME is one shard of the suite — nightly_integ_report posts the night's result"
     elif [ "$NIGHTLY_POST_WHEN" = "on_failure" ] && [ "$CI_JOB_STATUS" = "success" ]; then
-      echo "ℹ️ $NIGHTLY_STAGE succeeded — the tests job posts the night's result"
+      echo "ℹ️ $NIGHTLY_STAGE succeeded — nightly_integ_report posts the night's result"
     elif [ -z "$SLACK_WEBHOOK_URL" ]; then
       echo "ℹ️ SLACK_WEBHOOK_URL not set — skipping the Slack post"
     elif [ "$CI_PIPELINE_SOURCE" != "schedule" ]; then
@@ -865,11 +865,12 @@ nightly_deploy:
     expire_in: 1 month
 
 # ── 3/3: run the suite against the stack just deployed ─────────────────────
-# Two jobs ("nightly_integ_tests 1/2" and "2/2"), each running half of the
+# Three jobs ("nightly_integ_tests 1/3" to "3/3"), each running a third of the
 # suite's files with its own hour of credentials; the resource group runs them
 # one after the other. The suite took about 54 minutes in one job by
-# 2026-11-28, past the cap below, so it is split by the per-file times in
-# integ-tests/shard_weights.json into two halves of about 27.
+# 2026-11-28, past the cap below, and about 66 with the opt-in cases below, so
+# it is split by the per-file times in integ-tests/shard_weights.json into
+# thirds of about 22.
 #
 # allow_failure, so the second shard runs, and nightly_integ_report reports,
 # whatever the first one did. The pipeline's verdict is nightly_integ_report's,
@@ -878,9 +879,9 @@ nightly_integ_tests:
   stage: scheduled_integration
   needs:
     - nightly_deploy
-  parallel: 2
+  parallel: 3
   allow_failure: true
-  # About 27 min per shard plus 3 of setup, and up to 3 for the triage agent;
+  # About 22 min per shard plus 3 of setup, and up to 10 for the triage agent;
   # the cap leaves room for a slow Transcribe stream without letting a wedged
   # run hold the schedule all day, and stays below the one-hour credential
   # ceiling. See the note above.
@@ -911,6 +912,15 @@ nightly_integ_tests:
     # short; the scheduled run is where it is meant to run, and under
     # --no-skips its skip would otherwise fail the night.
     LMA_TEST_LARGE_EXPORT: "1"
+    # The same for the profile's default playbook (test_meeting_playbooks.py,
+    # changes the active profile and waits up to seven minutes for it to
+    # apply) and the Virtual Participant video setting (test_vp_video_setting.py,
+    # launches a Virtual Participant). Opt-in for a local run; run every night.
+    LMA_TEST_PLAYBOOK_DEFAULT: "1"
+    LMA_TEST_VP_VIDEO_LAUNCH: "1"
+    # Each result line is written as the test ends, so the log's timestamps
+    # say when each test finished.
+    PYTHONUNBUFFERED: "1"
 
   # AWS credentials come from this GitLab instance's credential vendor, which
   # assumes $AWS_CREDS_TARGET_ROLE for the job and writes the result to the
@@ -1049,12 +1059,15 @@ nightly_integ_report:
     <<: *nightly_variables
     NIGHTLY_STAGE: tests
     NIGHTLY_POST_WHEN: always
+    # Its after_script is the night's only Slack post, so the script stops
+    # first, as on every nightly job.
+    RUNNER_SCRIPT_TIMEOUT: 10m
     # Must equal `parallel:` on nightly_integ_tests (test_ci_plumbing.py
     # checks it). The lists name every shard explicitly, so one with no
     # report is reported missing rather than left out of the counts.
-    NIGHTLY_TEST_SHARDS: "2"
-    NIGHTLY_REPORTS: integ-tests-report-1.xml integ-tests-report-2.xml
-    NIGHTLY_AGENT_REPORTS: triage-report-1.txt triage-report-2.txt
+    NIGHTLY_TEST_SHARDS: "3"
+    NIGHTLY_REPORTS: integ-tests-report-1.xml integ-tests-report-2.xml integ-tests-report-3.xml
+    NIGHTLY_AGENT_REPORTS: triage-report-1.txt triage-report-2.txt triage-report-3.txt
   before_script:
     - command -v curl >/dev/null 2>&1 || { apt-get update -y && apt-get install -y curl; }
   script:

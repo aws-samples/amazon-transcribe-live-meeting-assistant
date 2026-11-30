@@ -750,7 +750,7 @@ integ-tests-nightly: ## Integration tests for the scheduled pipeline: skips fail
 		exit 1; \
 	fi
 	$(PYTHON) -m pytest integ-tests/ --stack-name "$(INTEG_STACK)" -m "not live" \
-		--no-skips --junit-xml="$(INTEG_JUNIT)" $(if $(SHARD),--shard "$(SHARD)")
+		--no-skips --durations=30 --junit-xml="$(INTEG_JUNIT)" $(if $(SHARD),--shard "$(SHARD)")
 	@echo -e "$(GREEN)✅ Scheduled integration tests passed against '$(INTEG_STACK)'!$(NC)"
 
 integ-tests-live: ## Integration tests INCLUDING a real VP meeting join (Usage: make integ-tests-live STACK=<name> PLATFORM=ZOOM MEETING_ID=<id> [MEETING_PASSWORD=<pw>])

@@ -32,15 +32,15 @@ Three stages, in order, every night:
 |---|---|---|
 | `nightly_publish` | Builds the scheduled commit and uploads its artifacts | only if it fails |
 | `nightly_deploy` | Deploys those artifacts to `lma-integtest1` | only if it fails |
-| `nightly_integ_tests 1/2`, `2/2` | `make integ-tests-nightly SHARD=K/2` against that stack, one after the other: each runs half of the suite's files | never |
-| `nightly_integ_report` | Reads both shards' reports and statuses; fails if either shard did not pass or left no report | always |
+| `nightly_integ_tests 1/3` to `3/3` | `make integ-tests-nightly SHARD=K/3` against that stack, one after the other: each runs a third of the suite's files | never |
+| `nightly_integ_report` | Reads every shard's report and status; fails if any shard did not pass or left no report | always |
 
 So the stack is rebuilt from the scheduled ref before the suite runs, and a
 green nightly means **this branch** works — not that some older build still
 does. Exactly one Slack message arrives per run, from whichever stage decided
 the outcome.
 
-### Why three jobs and not one
+### Why three stages and not one job
 
 Two reasons, and the second one is a hard constraint rather than a preference.
 
@@ -54,19 +54,20 @@ at the cause. Each job re-enters the pipeline and gets its own fresh hour, and
 each carries a `timeout` **below** that hour, so credentials cannot expire
 mid-job. Anything added to these jobs has to preserve that. Don't merge them.
 
-The suite itself outgrew that hour (about 54 minutes by late November 2026),
-so it runs as two shard jobs, each with its own hour. `integ-tests/shard.py`
+The suite itself outgrew that hour (about 54 minutes by late November 2026,
+and about 66 with the opt-in cases the nightly turns on), so it runs as three
+shard jobs, each with its own hour. `integ-tests/shard.py`
 assigns whole test files to shards, longest first onto the lighter shard, by
 the seconds per file recorded in `integ-tests/shard_weights.json`; a file not
 listed there counts as the median file. Refresh the weights from a night's
 reports when the shards drift apart:
 
 ```bash
-python3 integ-tests/shard.py --update-weights integ-tests-report-1.xml integ-tests-report-2.xml
+python3 integ-tests/shard.py --update-weights integ-tests-report-1.xml integ-tests-report-2.xml integ-tests-report-3.xml
 ```
 
 When a shard nears its timeout, add a shard: raise `parallel:` on
-`nightly_integ_tests` and `NIGHTLY_TEST_SHARDS` and the two file lists on
+`nightly_integ_tests` and `NIGHTLY_TEST_SHARDS` and the file lists on
 `nightly_integ_report` together (a plumbing test checks they agree).
 
 **An overrun is still reported.** A GitLab job that reaches its `timeout` is
@@ -618,7 +619,7 @@ Run the schedule once by hand from the pipeline-schedules page ("Play") — whic
 counts as a scheduled run, so the Slack post happens too — and check four things
 on the resulting pipeline:
 
-1. `nightly_integ_tests 1/2`, `2/2` and `nightly_integ_report` ran at all. If the pipeline is empty, `NIGHTLY_INTEG` is
+1. `nightly_integ_tests 1/3` to `3/3` and `nightly_integ_report` ran at all. If the pipeline is empty, `NIGHTLY_INTEG` is
    not set to `true` on the schedule.
 2. The job's log shows the assumed-role ARN it is operating as, printed before any
    test runs. A failure here is credentials, not code.
@@ -635,8 +636,8 @@ on the resulting pipeline:
 ## Running the same thing locally
 
 ```bash
-# Exactly what the nightly runs, against the same stack (add SHARD=1/2 or
-# SHARD=2/2 for one shard's half of it):
+# Exactly what the nightly runs, against the same stack (add SHARD=1/3,
+# SHARD=2/3 or SHARD=3/3 for one shard's third of it):
 AWS_PROFILE=default AWS_DEFAULT_REGION=us-west-2 \
     LMA_TEST_USER_SECRET_ID=lma/integ-tests/cognito-user \
     make integ-tests-nightly STACK=lma-integtest1
