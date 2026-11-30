@@ -11,7 +11,7 @@
  * status, enabled and created are still shown.
  */
 import React from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import UserManagementPage, {
@@ -19,6 +19,7 @@ import UserManagementPage, {
   UNAVAILABLE_TEXT,
   lastActiveText,
   lastSignInText,
+  unconfirmedNamesNotice,
 } from './UserManagementPage';
 
 const { graphqlMock, state } = vi.hoisted(() => ({ graphqlMock: vi.fn(), state: { listUsers: null } }));
@@ -153,5 +154,46 @@ describe('lastSignInText', () => {
     expect(lastSignInText({}, true)).toBe(NOT_RECORDED_TEXT);
     expect(lastSignInText({ lastSignInAt: SIGNED_IN_AT }, false)).toBe(UNAVAILABLE_TEXT);
     expect(lastSignInText({ lastSignInAt: SIGNED_IN_AT }, true)).toBe(new Date(SIGNED_IN_AT).toLocaleString());
+  });
+});
+
+describe('UserManagementPage names waiting for confirmation', () => {
+  const waiting = (u, names) => ({ ...u, unconfirmedNames: names });
+  const third = { ...users[1], username: 'third@example.com', email: 'third@example.com' };
+
+  it('shows no notice when every name is confirmed', async () => {
+    render(<UserManagementPage />);
+    await screen.findByText('admin@example.com');
+    expect(screen.queryByText(/waiting for confirmation/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show only these' })).not.toBeInTheDocument();
+  });
+
+  it('counts the users with names waiting, singular and plural', async () => {
+    expect(unconfirmedNamesNotice(1)).toMatch(/^1 user has names waiting for confirmation\./);
+    expect(unconfirmedNamesNotice(2)).toMatch(/^2 users have names waiting for confirmation\./);
+
+    state.listUsers = {
+      users: [waiting(users[0], ['Ann']), waiting(users[1], ['Bo']), third],
+      lastSignInAvailable: true,
+    };
+    render(<UserManagementPage />);
+    expect(await screen.findByText(unconfirmedNamesNotice(2))).toBeInTheDocument();
+  });
+
+  it('shows only those users, and everyone again when cleared', async () => {
+    state.listUsers = { users: [users[0], waiting(users[1], ['Bo']), third], lastSignInAvailable: true };
+    render(<UserManagementPage />);
+    expect(await screen.findByText(unconfirmedNamesNotice(1))).toBeInTheDocument();
+    expect(screen.getByText('third@example.com')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show only these' }));
+    expect(screen.getByText('new@example.com')).toBeInTheDocument();
+    expect(screen.queryByText('admin@example.com')).not.toBeInTheDocument();
+    expect(screen.queryByText('third@example.com')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all users' }));
+    expect(screen.getByText('admin@example.com')).toBeInTheDocument();
+    expect(screen.getByText('third@example.com')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show only these' })).toBeInTheDocument();
   });
 });
