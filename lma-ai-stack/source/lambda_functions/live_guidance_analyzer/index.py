@@ -37,6 +37,12 @@ Reached two ways:
   meeting and the point so it is made once), which reaches the meeting at that
   point through a pause too. Its claim allows a run as little as
   MILESTONE_INTERVAL_SECONDS after the last; the runs-per-meeting cap holds.
+* **At the meeting's end** -- the call event processor invokes this function
+  once when a meeting ends (``Trigger: meeting-ended``). Its final pass
+  (final_pass) is one more run, under the same lease and cap whatever the
+  interval, over what no run read and the meeting as a whole; the cards it
+  publishes carry pure.AFTER_MEETING_REF, and none repeats a card raised before.
+  It then researches the fact checks and lookups still waiting.
 * **A digest on request** -- the meeting page's "Digest so far" button and the
   MCP tool ``request_meeting_digest``, through the ``requestMeetingDigest``
   AppSync mutation. The caller's own identity is checked here, as the agenda
@@ -951,7 +957,15 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
     until: float,
     needed: Optional[int] = None,
     trigger: str = "auto",
+    at_end: bool = False,
 ) -> Dict[str, Any]:
+    """One run under the lease ``state`` holds: read, ask the model, publish, release.
+
+    ``at_end`` is the final pass at the meeting's end (final_pass): it reads what
+    no run read, and the meeting as a whole for what its end settles; it is not
+    offered NOT_AFTER_MEETING_TYPES, publishes only cards not raised before, each
+    marked AFTER_MEETING_REF, and leaves the research to end_run.
+    """
     lease = state["LeaseUntil"]
     segments = pure.final_segments(
         read_segments(call_id), meeting.get("SpeakerIdentities"), meeting.get("CustomerPhoneNumber")
@@ -959,24 +973,44 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
     # A state row from before ShownSegmentIds was recorded is read by its marker alone.
     shown = _json_field(state, "ShownSegmentIds", []) if "ShownSegmentIds" in state else None
     fresh = live_pass.new_segments(segments, state.get("LastSegmentEndTime"), shown)
-    elapsed, started = meeting_clock(meeting, segments, now)
-    last_run = state.get("LastRunAt")
-    milestone = pure.crossed_milestone(
-        pure.planned_length(meeting),
-        float(last_run) - started if started is not None and last_run is not None else None,
-        elapsed,
-    )
-    if milestone is not None and started is None:
-        # Without the meeting's start the last run's meeting time is not known,
-        # so a point is not taken as newly passed.
-        milestone = None
-    if milestone is not None:
-        # Whatever is new, however little or nothing: the point is what is new.
-        needed, trigger = 0, MILESTONE_TRIGGER
+    if at_end:
+        # Read first here: whether the pass runs depends on the checks it may ask for.
+        research = _ResearchContext.read(call_id, settings, now)
+        run_settings = research.run_settings(settings)
+        skipped = pure.final_pass_skipped(
+            meeting,
+            settings,
+            len(fresh),
+            len(segments),
+            int(state.get("RunCount") or 0),
+            run_settings.check_kinds,
+        )
+        if skipped:
+            release(call_id, lease, ran=False, now=now)
+            return {"ran": False, "reason": skipped}
+        # The meeting time at its end: its last speech.
+        elapsed = max(s.end for s in segments)
+    else:
+        elapsed, started = meeting_clock(meeting, segments, now)
+        last_run = state.get("LastRunAt")
+        milestone = pure.crossed_milestone(
+            pure.planned_length(meeting),
+            float(last_run) - started if started is not None and last_run is not None else None,
+            elapsed,
+        )
+        if milestone is not None and started is None:
+            # Without the meeting's start the last run's meeting time is not known,
+            # so a point is not taken as newly passed.
+            milestone = None
+        if milestone is not None:
+            # Whatever is new, however little or nothing: the point is what is new.
+            needed, trigger = 0, MILESTONE_TRIGGER
 
-    if len(fresh) < (settings.min_new_segments if needed is None else needed):
-        release(call_id, lease, ran=False, now=now, unread=len(fresh))
-        return {"ran": False, "reason": f"{len(fresh)} new segments"}
+        if len(fresh) < (settings.min_new_segments if needed is None else needed):
+            release(call_id, lease, ran=False, now=now, unread=len(fresh))
+            return {"ran": False, "reason": f"{len(fresh)} new segments"}
+        research = _ResearchContext.read(call_id, settings, now)
+        run_settings = research.run_settings(settings)
 
     published: Dict[str, Dict[str, Any]] = _json_field(state, "Published", {})
     checklist = pure.checklist_items(meeting.get("Checklist"))
@@ -984,8 +1018,6 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
     if not fresh:
         transcript = "(nothing new has been said since the last run)"
     model_id = model_for(settings)
-    research = _ResearchContext.read(call_id, settings, now)
-    run_settings = research.run_settings(settings)
     system, messages = pure.build_request(
         meeting,
         run_settings,
@@ -995,6 +1027,7 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
         pure.render_shown(published, other_guidance(call_id)),
         research.done() if run_settings.check_kinds else None,
         transcript_from=fresh[0].start if fresh else None,
+        ended=at_end,
     )
     tool = pure.report_tool(run_settings.check_kinds)
     answer = call_model(call_id, model_id, system, messages, tool, RUN_MAX_TOKENS)
@@ -1023,9 +1056,21 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
         if not (c.item_id and c.type in pure.ITEM_BOUND_TYPES and c.item_id not in still_open)
     ]
     closed_by_run = len(analysis.candidates) - len(candidates)
-    allowed = [c for c in candidates if settings.allows(c.type)]
+    allowed = [
+        c
+        for c in candidates
+        if settings.allows(c.type) and not (at_end and c.type in pure.NOT_AFTER_MEETING_TYPES)
+    ]
     not_allowed = len(candidates) - len(allowed)
     candidates = allowed
+    repeats = 0
+    if at_end:
+        # After the meeting only new cards: one raised before, even withdrawn, is
+        # not raised again or updated, so a card under "After the meeting" is
+        # never one the people running the meeting already saw.
+        unseen = [c for c in candidates if c.dedup_key not in published]
+        repeats = len(candidates) - len(unseen)
+        candidates = [dataclasses.replace(c, after_meeting=True) for c in unseen]
     recent = pure.recent_publishes(_json_field(state, "PublishTimes", []), now)
     # Fact checks and lookups count toward the same cap; their times are kept
     # on the research row.
@@ -1065,7 +1110,7 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
     LOGGER.info(
         "Live guidance run for %s (%s): segments=%d changes=%d/%d candidates=%d published=%d "
         "dropped=%d reasons=%s below=%s reported=%s below_types=%s checks_from=%s "
-        "not_offered=%d closed=%d threshold=%.2f "
+        "not_offered=%d closed=%d repeats=%d threshold=%.2f "
         "checks queued=%d waiting=%d dropped=%s",
         call_id,
         trigger,
@@ -1082,6 +1127,7 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
         settings.checks_from,
         not_allowed,
         closed_by_run,
+        repeats,
         settings.confidence_threshold,
         len(research.new),
         len(research.pending),
@@ -1093,6 +1139,10 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
         "published": count,
         "dropped": analysis.dropped,
     }
+    if at_end:
+        # end_run researches what waits, under the rules for the meeting's end.
+        result["found"] = len(research.new)
+        return result
     if research.pending and research.can_research():
         try:
             result["research"] = drain(
@@ -1900,11 +1950,13 @@ def guidance_status(call_id: str, identity: Optional[Mapping[str, Any]] = None) 
 
 
 def end_run(call_id: str, until: float) -> Dict[str, Any]:
-    """The research run at the meeting's end: what still waits is researched and may be published.
+    """The run at the meeting's end: the final pass, then the research of what still waits.
 
     Queued by the call event processor when a meeting ends, as the whiteboards'
-    last run is. Nothing happens for a meeting with live guidance off, fact
-    checks and lookups off, or nothing waiting.
+    last run is. Nothing happens for a meeting with live guidance off. The final
+    pass (final_pass) reads what no run read and publishes its guidance marked as
+    raised after the meeting; then, with fact checks or lookups on, what waits
+    for research is researched and may be published.
     """
     meeting = read_meeting(call_id)
     # The meeting's settings, as its playbook changes them (meeting_settings).
@@ -1912,14 +1964,21 @@ def end_run(call_id: str, until: float) -> Dict[str, Any]:
     reason = why_not(meeting, settings, allow_ended=True)
     if reason or meeting is None:
         return {"ran": False, "reason": reason}
+    final = final_pass(call_id, meeting, settings, until)
+    result: Dict[str, Any] = {
+        "ran": final.get("ran") is True,
+        "final": final,
+        "found": int(final.get("found") or 0),
+    }
+    if not result["ran"]:
+        result["reason"] = final.get("reason")
     if not settings.check_kinds or not MEETING_ASSIST_FUNCTION_ARN:
-        return {"ran": False, "reason": "fact checks and lookups are off"}
+        return result
+    if not pending_checks(_research_lease().read(call_id)):
+        return result
     segments = pure.final_segments(
         read_segments(call_id), meeting.get("SpeakerIdentities"), meeting.get("CustomerPhoneNumber")
     )
-    found = final_candidates(call_id, meeting, settings, segments)
-    if not pending_checks(_research_lease().read(call_id)):
-        return {"ran": False, "reason": "nothing waits for research", "found": found}
     research = drain(
         call_id, settings, segments, until=until, at_end=True, expires=_expiry(meeting)
     )
@@ -1931,23 +1990,24 @@ def end_run(call_id: str, until: float) -> Dict[str, Any]:
     ):
         time.sleep(LEASE_WAIT_SECONDS)
     research["deferred"] = len(pending_checks(_research_lease().read(call_id)))
-    return {"ran": True, "found": found, "research": research}
+    return {**result, "ran": True, "research": research}
 
 
-def final_candidates(
-    call_id: str,
-    meeting: Mapping[str, Any],
-    settings: pure.Settings,
-    segments: Sequence[pure.Segment],
-) -> int:
-    """At the meeting's end, the candidates in what no run read: how many were queued.
+def final_pass(
+    call_id: str, meeting: Mapping[str, Any], settings: pure.Settings, until: float
+) -> Dict[str, Any]:
+    """At the meeting's end, one more run over what no run read; its result.
 
     The runs follow speech at most every interval, so the meeting's last
-    minutes may never have been read. This reads them once, under the run
-    lease (whatever the interval), and asks for candidates only: the meeting is
-    over, so no other guidance and no checklist change is published.
+    minutes may never have been read, and what is raised at a wrap-up (an
+    action with no owner, agenda items not reached) would get no card. This is
+    a run like the others (_analyse with ``at_end``), under the run lease and
+    counted against **Runs per meeting at most**, whatever the interval: it
+    waits for a run that still holds the meeting, and starts none once the
+    meeting has used its runs.
     """
     state = None
+    now = time.time()
     for _attempt in range(END_LEASE_ATTEMPTS):
         now = time.time()
         state = _lease().claim(
@@ -1964,59 +2024,15 @@ def final_candidates(
             break
         time.sleep(LEASE_WAIT_SECONDS)
     if state is None:
-        return 0
-    lease = state["LeaseUntil"]
+        return {"ran": False, "reason": "the meeting's runs are used, or another run holds it"}
     try:
-        shown = _json_field(state, "ShownSegmentIds", []) if "ShownSegmentIds" in state else None
-        fresh = live_pass.new_segments(segments, state.get("LastSegmentEndTime"), shown)
-        research = _ResearchContext.read(call_id, settings, now)
-        run_settings = research.run_settings(settings)
-        if not fresh or not run_settings.check_kinds:
-            release(call_id, lease, ran=False, now=now)
-            return 0
-        transcript, names = pure.transcript_block(fresh)
-        system, messages = pure.build_request(
-            meeting,
-            run_settings,
-            str(state.get("RollingSummary") or ""),
-            transcript,
-            max(s.end for s in segments),
-            "(the meeting has ended: report checks only)",
-            research.done(),
-        )
-        answer = call_model(
-            call_id,
-            model_for(settings),
-            system,
-            messages,
-            pure.report_tool(run_settings.check_kinds),
-            RUN_MAX_TOKENS,
-        )
-        research.add(answer.get("checks") if isinstance(answer, Mapping) else None, names, now)
-        research.persist(call_id, meeting)
-        last_marker = state.get("LastSegmentEndTime")
-        release(
-            call_id,
-            lease,
-            ran=True,
-            now=now,
-            LastSegmentEndTime=live_pass.next_marker(fresh, last_marker),
-            ShownSegmentIds=json.dumps(
-                live_pass.shown_after_run(segments, last_marker, shown, fresh)
-            ),
+        return _analyse(
+            call_id, meeting, settings, state, now, until, trigger=END_TRIGGER, at_end=True
         )
     except Exception:  # pylint: disable=broad-except
-        LOGGER.exception("The end-of-meeting read of %s failed", call_id)
-        release(call_id, lease, ran=True, now=now)
-        return 0
-    LOGGER.info(
-        "Live guidance at the end of %s: segments=%d checks queued=%d dropped=%s",
-        call_id,
-        len(fresh),
-        len(research.new),
-        json.dumps(checks.drop_counts(research.drops)),
-    )
-    return len(research.new)
+        LOGGER.exception("The final live guidance pass of %s failed", call_id)
+        release(call_id, state["LeaseUntil"], ran=True, now=now)
+        return {"ran": False, "reason": "the run failed"}
 
 
 def handler(event, context):

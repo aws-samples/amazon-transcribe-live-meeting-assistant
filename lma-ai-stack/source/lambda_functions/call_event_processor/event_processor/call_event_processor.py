@@ -488,8 +488,8 @@ def queue_guidance_run(call_id: str, trigger: str = "auto") -> None:
     """Queue a live guidance run for a meeting, fire-and-forget.
 
     ``trigger`` is ``auto`` for a run from the transcript, or ``meeting-ended``
-    for the run at the meeting's end, which researches the fact checks and
-    lookups still waiting.
+    for the run at the meeting's end: a final pass over what no run read, then
+    the research of the fact checks and lookups still waiting.
 
     Asynchronous for the reason queue_agenda_derivation gives. The analyzer
     decides for itself whether a run is due -- another environment may have
@@ -2974,10 +2974,11 @@ async def _process_event_api_mutation(
         if MEETING_WHITEBOARDS_ARN and not was_already_ended:
             queue_whiteboard_run(message.get("CallId"), "final")
 
-        # Live guidance's run at the end: the fact checks and lookups still
-        # waiting are researched. The analyzer returns at once, with no model
-        # call, for a meeting with live guidance or both types off, or nothing
-        # waiting.
+        # Live guidance's run at the end: a final pass over what no run read,
+        # whose cards are marked as raised after the meeting, then the fact
+        # checks and lookups still waiting are researched. The analyzer returns
+        # at once, with no model call, for a meeting with live guidance off, and
+        # makes none when nothing is left to read or research.
         if LIVE_GUIDANCE_ANALYZER_ARN and not was_already_ended:
             queue_guidance_run(message.get("CallId"), "meeting-ended")
 

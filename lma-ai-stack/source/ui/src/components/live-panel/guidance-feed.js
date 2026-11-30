@@ -109,6 +109,30 @@ export const stableOrder = (items, placed, now) => {
   return [...added, ...kept];
 };
 
+/**
+ * The ref live guidance's final pass, at the meeting's end, puts on its cards
+ * (live_guidance_analyzer pure.AFTER_MEETING_REF), and the heading the feed
+ * shows them under.
+ */
+export const AFTER_MEETING_REF = 'phase:after-meeting';
+export const AFTER_MEETING_LABEL = 'After the meeting';
+export const DURING_MEETING_LABEL = 'During the meeting';
+
+/** Whether a card was raised after the meeting ended, by the final pass. */
+export const isAfterMeeting = (notification) =>
+  Array.isArray(notification?.Refs) && notification.Refs.includes(AFTER_MEETING_REF);
+
+/**
+ * The feed's cards in two groups, each in the order given: those raised after
+ * the meeting, then the others. A group is empty when no card is in it.
+ */
+export const byPhase = (items) => {
+  const after = [];
+  const during = [];
+  (items || []).forEach((item) => (isAfterMeeting(item) ? after : during).push(item));
+  return { after, during };
+};
+
 /** A fact check's verdict words in its title ("Possibly inaccurate: …"), and the correction its sources give. */
 const SOURCES_SAY = /\*\*What the sources say:\*\*\s*([^\n]+)/;
 /** The verdicts a fact check's title starts with (live_guidance_analyzer checks.TITLE_PREFIX). */

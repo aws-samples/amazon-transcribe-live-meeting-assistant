@@ -710,6 +710,11 @@ meeting assistant chat.
   keeps its place, so nothing moves while you read; a new card arrives at the
   top, marked **New**, and a card live guidance updates stays where it is,
   marked **updated**.
+- **After the meeting.** When a meeting ends, live guidance reads it once more
+  (see [How often it runs](live-guidance.md#how-often-it-runs)). The cards that
+  final pass raises, such as an action agreed in the last minute with no owner,
+  are shown first, under an **After the meeting** heading, and the cards raised
+  while the meeting was in progress follow under **During the meeting**.
 - **A card** shows its kind (**Question to ask**, **Fact check**, **Lookup**,
   **Time check**, and so on, or **Note** for one an AI assistant pushed), how
   long ago it arrived, its title and its text, with an edge in the colour of

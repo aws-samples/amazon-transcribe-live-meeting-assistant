@@ -92,6 +92,13 @@ ITEM_BOUND_TYPES = ("ask_question", "uncovered_topic", "time_check", "risk_probe
 PRIORITY_RANK = {"must": 0, "should": 1, "could": 2}
 FIRST_TYPES = ("time_check", "ask_question")
 
+#: The ref on every card the final pass at a meeting's end publishes, which the
+#: meeting page shows under "After the meeting". Refs are opaque strings to the
+#: notifications, so the mark needs no field of its own.
+AFTER_MEETING_REF = "phase:after-meeting"
+#: The types the final pass is not offered: once a meeting is over, no time is left.
+NOT_AFTER_MEETING_TYPES = ("time_check",)
+
 DEFAULT_PROMPT = """You are a meeting coach watching a live meeting for the people running it. \
 They are busy talking; you notice what they would want to know and say it briefly.
 
@@ -661,6 +668,35 @@ def render_checklist(items: Sequence[Mapping[str, Any]]) -> str:
     return "\n".join(lines) or "(no checklist)"
 
 
+def final_pass_skipped(  # pylint: disable=too-many-arguments
+    meeting: Mapping[str, Any],
+    settings: Settings,
+    fresh: int,
+    said: int,
+    runs: int,
+    check_kinds: Sequence[str] = (),
+) -> Optional[str]:
+    """Why the final pass at a meeting's end makes no model call, or None when it runs.
+
+    ``fresh`` is the finished segments no run read, ``said`` the meeting's
+    finished segments in all, ``runs`` the runs it has had. A meeting that never
+    had enough said for a first run (``minNewSegments``) is not read at its end
+    either. With nothing unread, the pass runs only for what the end itself
+    settles: agenda items or open checklist topics never reached, when the
+    meeting is given uncovered_topic and a run has read it before.
+    """
+    if said < settings.min_new_segments:
+        return f"{said} segments in the meeting"
+    open_items = any(eligible(item) for item in checklist_items(meeting.get("Checklist")))
+    if not (settings.run_types or check_kinds or open_items):
+        return "nothing to report"
+    if fresh:
+        return None
+    if runs and settings.allows("uncovered_topic") and (meeting.get("Agenda") or open_items):
+        return None
+    return "nothing new since the last run"
+
+
 def render_shown(published: Mapping[str, Mapping[str, Any]], notes: Sequence[str]) -> str:
     lines = [
         f"- subject={entry.get('subject')} type={entry.get('type')}: {entry.get('title')}"
@@ -676,13 +712,19 @@ def time_line(
     planned: Optional[float],
     slots: Sequence[AgendaSlot] = (),
     transcript_from: Optional[float] = None,
+    ended: bool = False,
 ) -> str:
     """The run's time facts: meeting time now, the planned length, the agenda's timing.
 
     ``transcript_from`` is the meeting time of the first line in the transcript
-    shown, when what came before it is only in the summary so far.
+    shown, when what came before it is only in the summary so far. ``ended``: the
+    meeting is over, and ``elapsed`` is when it ended.
     """
-    line = f"Time into the meeting: {format_elapsed(elapsed)}."
+    line = (
+        f"The meeting has ended, at {format_elapsed(elapsed)}."
+        if ended
+        else f"Time into the meeting: {format_elapsed(elapsed)}."
+    )
     if planned:
         share = min(999, round(100 * elapsed / (planned * 60)))
         shown = f"{planned:g}" if isinstance(planned, float) else str(planned)
@@ -786,6 +828,24 @@ different figures); 0.8 when it follows plainly from what was said, such as date
 no slack; 0.6 or less when you are inferring a risk nobody pointed to."""
 
 
+#: What the final pass at a meeting's end is told, in the part of the request that
+#: changes between runs. The meeting is over, so a gap still open stays open:
+#: the calibration for a topic still being discussed (CHECKS_GUIDE) no longer
+#: holds it back, and the whole meeting, through the summary so far, is read for
+#: agenda items never reached and actions without an owner or a date.
+FINAL_PASS_INSTRUCTIONS = """<meeting_ended>
+The meeting has ended: this is the last run, and the people who ran the meeting read its \
+guidance afterwards, as what to follow up. Nothing more will be said, so a gap still open \
+now stays open: an action agreed in the last lines with no owner or no date, or a question \
+asked there that nobody answered, is a gap at 0.9 when the meeting ended without it, even \
+though the conversation never moved on from it. Read the meeting as a whole, the summary so \
+far and the transcript together, for agenda items and checklist topics it never reached \
+(one uncovered_topic naming each) and for actions agreed anywhere in it with no owner or no \
+date. Report nothing already in <guidance_shown>, under its subject or another. Report no \
+time_check. Word a question as one to settle after the meeting.
+</meeting_ended>"""
+
+
 def checks_block(settings: Settings) -> str:
     """The run's ``<guidance_checks>``: the types it runs, what each looks for, how sure."""
     types = settings.run_types
@@ -819,6 +879,7 @@ def build_request(  # pylint: disable=too-many-arguments
     shown: str,
     checks_done: Optional[str] = None,
     transcript_from: Optional[float] = None,
+    ended: bool = False,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """The Converse ``system`` and ``messages`` for one run.
 
@@ -829,6 +890,10 @@ def build_request(  # pylint: disable=too-many-arguments
     With a check kind on (``settings.check_kinds``), the instructions ask for
     candidates to research too, and ``checks_done`` (the checks already made or
     waiting) is shown so they are not reported again.
+
+    ``ended``: the final pass at the meeting's end, told so in the part that
+    changes between runs (FINAL_PASS_INSTRUCTIONS), so the cached part is the
+    same as every other run's.
     """
     kinds = settings.check_kinds
     if kinds:
@@ -859,10 +924,12 @@ def build_request(  # pylint: disable=too-many-arguments
         planned_length(meeting),
         agenda_slots(meeting.get("Agenda")),
         transcript_from if summary else None,
+        ended=ended,
     )
     current = (
         f"{timing}\n\n"
-        f"<summary_so_far>\n{summary or '(this is the first run)'}\n</summary_so_far>\n\n"
+        + (f"{FINAL_PASS_INSTRUCTIONS}\n\n" if ended else "")
+        + f"<summary_so_far>\n{summary or '(this is the first run)'}\n</summary_so_far>\n\n"
         f"<guidance_shown>\n{shown}\n</guidance_shown>\n\n"
         + (f"<checks_done>\n{checks_done or '(none yet)'}\n</checks_done>\n\n" if kinds else "")
         + f"<transcript>\n{transcript}\n</transcript>"
@@ -945,10 +1012,13 @@ class Candidate:  # pylint: disable=too-many-instance-attributes
     priority: str
     question: Optional[str] = None
     dedup_key: str = ""
+    #: Published by the final pass at the meeting's end (AFTER_MEETING_REF).
+    after_meeting: bool = False
 
     def refs(self) -> List[str]:
         refs = [f"checklist:{self.item_id}"] if self.item_id else []
-        return refs + [f"segment:{segment_id}" for segment_id in self.segment_ids[:10]]
+        refs += [f"segment:{segment_id}" for segment_id in self.segment_ids[:10]]
+        return refs + [AFTER_MEETING_REF] if self.after_meeting else refs
 
     def actions(self) -> List[Dict[str, Any]]:
         actions: List[Dict[str, Any]] = []
