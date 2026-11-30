@@ -57,11 +57,11 @@ The left sidebar organizes the application into the following sections:
 - **My consents** — Every role's own consents given before meetings, and withdrawing them (see [Consent given in advance](meeting-consent.md#consent-given-in-advance)). An Admin also has a switch in its header, **My consents | All consents (admin)**: the **All consents** view lists, filters and exports everyone's consents given in advance, withdraws one on a person's behalf, and permanently deletes a person's consent records (`/#/consents?view=all`; see [Administering consents given in advance](meeting-consent.md#administering-consents-given-in-advance))
 
 ### A Participant's navigation
-A [Participant](user-based-access-control.md#participant) sees none of the sections above. Their navigation has four entries:
+A [Participant](user-based-access-control.md#participant) sees none of the sections above. Their navigation has four entries, or three where voice enrollment is off:
 - **Home** — What the Participant's account is for
 - **Shared meetings** — The meetings shared with them, each opening the [Meeting Detail Page](#meeting-detail-page) read-only (a link to a meeting's own page, `#/calls/<Meeting ID>`, opens this page of it, `#/shared-meetings/<Meeting ID>`): the header, the Summary, Transcript (with Auto-scroll and, once the meeting has ended, the player) and Details tabs, and the meeting assistant panel beside them, without the owner's panels and controls (see [The shared meeting's page](user-based-access-control.md#the-shared-meetings-page))
 - **My consents** — The consents they gave before meetings, and withdrawing them (see [Consent given in advance](meeting-consent.md#consent-given-in-advance))
-- **Voice enrollment** — Enrolling their own voice, and deleting it (see [Voice Enrollment](voice-enrollment.md))
+- **Voice enrollment** — Enrolling their own voice, and deleting it (see [Voice Enrollment](voice-enrollment.md)); listed, as **Enroll My Voice** is for the other roles, only when `EnableVoiceEnrollment` is `true`
 
 Their pages have the same frame as every other page: this navigation, the breadcrumbs, the notifications and the help panel at the right.
 
@@ -310,10 +310,10 @@ The tab a meeting opens on. Real-time transcription displayed with:
   its **Edit** controls, and folding the full section puts the part back. Which
   of the two you keep open is remembered for you in this browser. A live meeting
   without an agenda or checklist shows its part, with **Add an agenda** or **Add
-  a checklist**, to those who can change it. After the meeting each is a section
-  that opens and closes, closed until you open it, with the agenda's coverage
-  (*Covered*, *Partly covered*, *Not covered*) once the summary has been written.
-  A Participant's page has the agenda only. See
+  a checklist**, to those who can change it. Once the meeting has ended they are
+  no longer on the Transcript tab: the agenda, with its coverage (*Covered*,
+  *Partly covered*, *Not covered*) once the summary has been written, and the
+  checklist are on the **Summary** tab. A Participant's page has the agenda only. See
   [The agenda on the Transcript tab](meeting-agenda.md#the-agenda-on-the-transcript-tab)
 - Speaker names and timestamps for each segment; select a name to rename that
   voice (see [Naming the voices](transcription-and-translation.md#naming-the-voices))
@@ -527,7 +527,7 @@ pass over chat messages, since they were typed rather than heard.
   Chat messages are searched too, and their matching words highlighted. The
   search reads only the lines shown, so with **Speech only** or **Chat only**
   (below) it finds matches in the speech or in the chat alone.
-- **Speakers** — one multiselect beside the search, which shows **All speakers**
+- **Speakers** — one multiselect on the toolbar's second row, under the search, which shows **All speakers**
   until you choose some. Choosing speakers shows only their segments (and hides
   the assistant's answers); **All** beside it, or clearing the choice, shows
   everything again. The search works within the speakers chosen.
@@ -663,11 +663,12 @@ the top:
    [fact checks and lookups](live-guidance.md#fact-checks-and-lookups), and the
    notes an AI assistant pushed over MCP, as compact cards. See
    [Guidance in the Live panel](#guidance-in-the-live-panel) below.
-3. **Quick actions.** When the meeting runs a playbook, its quick actions are
-   one compact row of buttons above the chat, which scrolls sideways when they
-   do not fit; each sends its question to the assistant.
-4. **The meeting assistant's chat**, when the deployment has the meeting
-   assistant enabled; see [The assistant chat](#the-assistant-chat).
+3. **The meeting assistant's chat**, when the deployment has the meeting
+   assistant enabled; see [The assistant chat](#the-assistant-chat). When the
+   meeting runs a playbook, its **quick actions** are the first buttons in the
+   chat's row of buttons at the box you type in, set apart from the
+   [chat buttons](#chat-buttons) after them; each sends its question to the
+   assistant, and its tooltip names the playbook.
 
 **Opening, closing and sizing it.** **Live panel** in the header opens and
 closes it, as do the panel's **✕** and **Escape** while the keyboard focus is in
@@ -756,9 +757,11 @@ panel; see [Meeting Notifications](meeting-notifications.md#on-the-meeting-page)
   Opening another meeting starts a conversation about that meeting.
 - **What it offers:** answers streamed as the Strands agent writes them, and
   [chat shortcut buttons](#chat-buttons) for common requests (Summary, Action
-  Items, Topic and more), in one row above the box you type in (it scrolls
-  sideways when they do not fit; **MORE** shows the rest). They are not repeated
-  under the answers.
+  Items, Topic and more), in one row above the box you type in, after the
+  meeting playbook's quick actions. The row stays on one line: the buttons that
+  do not fit the panel's width are listed in the **More** menu at its end (the
+  chat buttons go there first, the quick actions last, under the playbook's
+  name). They are not repeated under the answers.
 - **The newest answer is shown from its start.** As an answer arrives the chat
   follows it down, but never past its first line, so a long answer is read from
   the top; what was asked before is a scroll up. At 1440x900 a short answer is
@@ -1036,19 +1039,29 @@ or the chapters, a whiteboard).
   meeting is shared with who are not on that list (each address once, whatever
   its case), none ticked until you tick them; the files to attach; and the size of the email once encoded, about
   a third more than the files. Above 20 MB it warns that many mail services
-  refuse a message that large, and suggests unticking the slides.
-  - **Create email draft (.eml)** saves an email draft: To: the recipients, the
+  refuse a message that large, and suggests unticking the slides. **Copy
+  recipients** copies the chosen recipients' addresses, separated by commas, to
+  paste into a mail app's To field; it is not offered when there are no
+  recipients.
+  - **Create email draft (.eml)** saves an email file: To: the recipients, the
     subject *<meeting name> summary*, the summary as the body (the meeting's
     name and facts, then every section in the
     [reading order](#summary-section-order), as HTML and as plain text), and the
     chosen files attached. In the HTML body each link is followed by its address
     in brackets, unless its text already is that address, so a reader can see
-    where a link goes before opening it. Open it in your mail app to edit and send
-    it. The file is marked `X-Unsent: 1`, the header Outlook reads to open a saved
-    message as a draft rather than as a message received. A mail app that does
-    not read that header opens the file as a received message, which most can
-    turn into a new one to send (for example **Edit as New Message** in
-    Thunderbird, or **Send Again** in Apple Mail).
+    where a link goes before opening it. The file is marked `X-Unsent: 1`, the
+    header that asks a mail app to open a saved message as a draft rather than
+    as a message received. Not every mail app reads it, and the dialog says, under
+    **How the file opens**, what to do in each of the common ones:
+    - **Outlook for Windows** opens it as a draft to edit and send.
+    - **Apple Mail** opens it as a message received. **Message › Send Again**
+      (⇧⌘D) makes it a draft with the same recipients and attachments.
+    - **Outlook for Mac** opens it as a message received, offering only Reply,
+      Reply All and Forward. **Forward** keeps the attachments; paste the
+      recipients (**Copy recipients**) into its To field.
+
+    Other mail apps can usually turn a message received into a new one to send
+    in the same way (for example **Edit as New Message** in Thunderbird).
   - **Open in mail app (no attachments)** opens your mail app with a new
     message to the same recipients, with the subject *<meeting name> summary* (it
     was the Meeting ID) and the summary as its body. A message opened this way cannot carry

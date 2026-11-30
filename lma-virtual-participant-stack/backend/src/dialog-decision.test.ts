@@ -22,6 +22,7 @@ import {
     manualActionMessage,
     meetingOverReason,
     NO_AUDIO_WARNING,
+    recheckAfterDecision,
 } from './dialog-decision.js';
 
 const consent = (overrides: Partial<DialogAnalysis> = {}): DialogAnalysis => ({
@@ -295,4 +296,44 @@ test('a removal notice naming the VP as you, the user or this user is read as it
     ]) {
         assert.equal(meetingOverReason({ type: 'BLOCKED', message }), 'removed-from-meeting', message);
     }
+});
+
+test('a sign-in prompt that also offers a guest path is left to the handler', () => {
+    const login: DialogAnalysis = {
+        type: 'LOGIN_REQUIRED',
+        message: 'User must sign in with Google or continue as guest to join the meeting.',
+        needsHuman: true,
+    };
+    assert.deepEqual(decideDialogAction(login, 'GOOGLE_MEET', null, false, false, true), { kind: 'ignore' });
+});
+
+test('a sign-in prompt without a guest path still goes to a human', () => {
+    const login: DialogAnalysis = {
+        type: 'LOGIN_REQUIRED',
+        message: 'Sign in to join this meeting.',
+        needsHuman: true,
+    };
+    assert.equal(decideDialogAction(login, 'GOOGLE_MEET', null).kind, 'escalate');
+    assert.equal(decideDialogAction(login, 'GOOGLE_MEET', null, false, false, false).kind, 'escalate');
+});
+
+test('a guest path does not stop a CAPTCHA, SSO or blocked dialog going to a human', () => {
+    for (const type of ['CAPTCHA', 'SSO_REDIRECT', 'BLOCKED'] as const) {
+        const analysis: DialogAnalysis = { type, message: 'Needs a person.', needsHuman: true };
+        assert.equal(decideDialogAction(analysis, 'GOOGLE_MEET', null, false, false, true).kind, 'escalate', type);
+    }
+});
+
+test('a sign-in prompt left alone for its guest path is looked at again, and raised once the guest path is gone', () => {
+    const login: DialogAnalysis = { type: 'LOGIN_REQUIRED', message: 'Sign in to join.', needsHuman: true };
+    const first = decideDialogAction(login, 'GOOGLE_MEET', null, false, false, true);
+    assert.equal(recheckAfterDecision(first, true), true);
+    const later = decideDialogAction(login, 'GOOGLE_MEET', null, false, false, false);
+    assert.equal(later.kind, 'escalate');
+    assert.equal(recheckAfterDecision(later, false), false);
+});
+
+test('a dialog handled without a guest path is remembered as handled', () => {
+    assert.equal(recheckAfterDecision({ kind: 'ignore' }, false), false);
+    assert.equal(recheckAfterDecision({ kind: 'escalate', message: 'x' }, true), false);
 });

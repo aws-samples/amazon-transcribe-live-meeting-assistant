@@ -35,6 +35,11 @@ export type CallStartEvent = CallEventBase<'START'> & Partial<CaptureContext> & 
     CustomerPhoneNumber: string,
     SystemPhoneNumber: string,
     AgentId: string | undefined,
+    /**
+     * The meeting's owner, the username of the caller the transcriber verified
+     * (start-identity.ts). The call event processor creates the meeting with it.
+     */
+    Owner?: string,
     /** The capture session, when one is named (meeting-session.ts). */
     SessionNumber?: number,
     AccessToken?: string,
@@ -169,6 +174,11 @@ export type CallMetaData = {
     agentId?: string,
     /** The documented spelling of `agentId`; copied onto it when the frame is read. */
     localSpeakerName?: string,
+    /**
+     * The meeting's owner: the verified caller's username, set by the server at
+     * START over anything the client sent (start-identity.ts).
+     */
+    owner?: string,
     /** The documented spelling of `fromNumber`; copied onto it when the frame is read. */
     remoteSpeakerName?: string,
     samplingRate: number,

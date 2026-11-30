@@ -11,7 +11,11 @@ import { render, screen, cleanup, fireEvent, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import createWrapper from '@cloudscape-design/components/test-utils/dom';
 
+const { voiceOffered } = vi.hoisted(() => ({ voiceOffered: { value: false } }));
+
 vi.mock('../components/call-analytics-top-navigation', () => ({ default: () => null }));
+// Whether the deployment offers voice enrollment (use-voice-enrollment-offered.test.js).
+vi.mock('../hooks/use-voice-enrollment-offered', () => ({ default: () => voiceOffered.value }));
 vi.mock('../contexts/app', () => ({
   default: () => ({ navigationOpen: false, setNavigationOpen: () => {} }),
 }));
@@ -60,7 +64,10 @@ const routesFor = (allowed) =>
 const renderAt = (pathname, element = <ParticipantRoutes />) =>
   render(<MemoryRouter initialEntries={[pathname]}>{element}</MemoryRouter>);
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  voiceOffered.value = false;
+});
 
 const HOME_TEXT = /The meetings their owners have shared with you are under/;
 
@@ -125,6 +132,24 @@ describe('a Participant', () => {
     expect(inApp.filter((a) => a.getAttribute('target') === '_blank')).toEqual([]);
     spy.mockRestore();
   });
+
+  it.each([
+    [true, true],
+    [false, false],
+  ])(
+    'lists Voice enrollment in the navigation and on the home page when it is offered: %s',
+    async (offered, listed) => {
+      voiceOffered.value = offered;
+      const app = await import('../contexts/app');
+      const spy = vi.spyOn(app, 'default').mockReturnValue({ navigationOpen: true, setNavigationOpen: () => {} });
+      renderAt('/home');
+      const nav = screen.getByRole('navigation', { name: 'Side navigation' });
+      expect(within(nav).queryByRole('link', { name: 'Voice enrollment' }) !== null).toBe(listed);
+      expect(within(nav).getByRole('link', { name: 'My consents' })).toBeTruthy();
+      expect(screen.queryByText(/you can enroll your own voice/) !== null).toBe(listed);
+      spy.mockRestore();
+    },
+  );
 
   it('follows a sign-in redirect only to a page of its own', () => {
     expect(afterSignIn('/consents?vp=abc')).toBe('/consents?vp=abc');

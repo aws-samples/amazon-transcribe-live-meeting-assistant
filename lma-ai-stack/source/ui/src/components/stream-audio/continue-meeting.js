@@ -98,8 +98,9 @@ export const reopenMeeting = async (client, input) => {
 };
 
 /**
- * The codes with which the transcriber refuses a START that names an existing
- * meeting (docs/websocket-streaming-api.md#who-may-start-a-meeting-or-add-to-one).
+ * The codes with which the transcriber refuses a START for the meeting it names,
+ * or for a caller it could not verify
+ * (docs/websocket-streaming-api.md#who-may-start-a-meeting-or-add-to-one).
  * Their message is shown with the form, whether or not a consent step is.
  */
 export const MEETING_REFUSALS = new Set([
@@ -108,4 +109,5 @@ export const MEETING_REFUSALS = new Set([
   'SESSION_NOT_ALLOWED',
   'TRANSCRIPT_DELETED',
   'MEETING_NOT_CHECKED',
+  'CALLER_NOT_VERIFIED',
 ]);

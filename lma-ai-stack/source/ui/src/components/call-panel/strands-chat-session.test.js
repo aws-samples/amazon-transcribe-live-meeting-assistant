@@ -206,3 +206,181 @@ describe('the conversation kept for the browser session', () => {
     frame.dom.window.close();
   });
 });
+
+describe("the playbook's quick actions in the row of chat buttons", () => {
+  const CONFIG = {
+    '1#SUMMARIZE': 'Summarize this meeting',
+    '2#ACTIONS': 'What are the action items?',
+    '3#TOPICS': 'What topics were discussed?',
+  };
+  const QUICK = {
+    type: 'STRANDS_QUICK_ACTIONS',
+    label: 'Sprint planning',
+    actions: [
+      { label: 'Scope vs capacity', prompt: 'Compare the scope with the capacity.' },
+      { label: 'Sprint summary', prompt: 'Summarize the sprint plan.' },
+    ],
+  };
+
+  // The frame once the page has answered its request for the chat buttons.
+  const withButtons = (config = CONFIG) => {
+    const frame = loadFrame();
+    const request = frame.posted.find(({ message }) => message?.type === 'STRANDS_BUTTON_CONFIG_REQUEST').message;
+    frame.fromPage({ type: 'STRANDS_BUTTON_CONFIG_RESPONSE', requestId: request.requestId, success: true, config });
+    return new Promise((done) => {
+      setTimeout(() => done(frame), 0);
+    });
+  };
+  const row = (frame) => frame.window.document.getElementById('suggestionsContainer');
+  const shownButtons = (frame) =>
+    [...row(frame).querySelectorAll('.suggestion-button')].filter((b) => !b.hidden).map((b) => b.textContent);
+  const chatRequests = (frame) =>
+    frame.posted
+      .filter(({ message }) => message?.type === 'STRANDS_CHAT_REQUEST')
+      .map(({ message }) => message.message);
+  // A row `width` pixels wide whose buttons are each 100 pixels wide, the More button 50 and the separator 8.
+  const sizeRow = (frame, width) => {
+    const element = row(frame);
+    Object.defineProperty(element, 'clientWidth', { configurable: true, get: () => width });
+    Object.defineProperty(element, 'scrollWidth', {
+      configurable: true,
+      get: () =>
+        [...element.children]
+          .filter((child) => !child.hidden)
+          .reduce((sum, child) => {
+            if (child.id === 'moreButton') return sum + 50;
+            return sum + (child.classList.contains('row-separator') ? 8 : 100);
+          }, 0),
+    });
+    frame.window.dispatchEvent(new frame.window.Event('resize'));
+  };
+
+  it('are the first buttons of the one row, set apart from the chat buttons', async () => {
+    const frame = await withButtons();
+    frame.fromPage(QUICK);
+    const buttons = [...row(frame).querySelectorAll('.suggestion-button')];
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      'Scope vs capacity',
+      'Sprint summary',
+      'SUMMARIZE',
+      'ACTIONS',
+      'TOPICS',
+    ]);
+    expect(buttons.map((b) => b.classList.contains('quick-action'))).toEqual([true, true, false, false, false]);
+    expect(row(frame).querySelector('.row-separator').previousElementSibling.textContent).toBe('Sprint summary');
+    expect(buttons[0].title).toBe('Sprint planning: Compare the scope with the capacity.');
+    // One row: nothing above the composer but it.
+    expect(frame.window.document.querySelectorAll('.suggestions-container')).toHaveLength(1);
+    expect(frame.errors).toEqual([]);
+    frame.dom.window.close();
+  });
+
+  it('send their question when pressed, as a chat button does', async () => {
+    const frame = await withButtons();
+    frame.fromPage(QUICK);
+    row(frame).querySelector('.quick-action').click();
+    expect(chatRequests(frame)).toEqual(['Compare the scope with the capacity.']);
+    frame.dom.window.close();
+  });
+
+  it('are shown without chat buttons, and are taken away when the page sends none', async () => {
+    const frame = await withButtons({});
+    frame.fromPage(QUICK);
+    expect(shownButtons(frame)).toEqual(['Scope vs capacity', 'Sprint summary']);
+    expect(row(frame).querySelector('.row-separator')).toBeNull();
+    frame.fromPage({ type: 'STRANDS_QUICK_ACTIONS', label: '', actions: [] });
+    // Nothing at all in the row, so it is not shown and the composer keeps its own divider.
+    expect(row(frame).childElementCount).toBe(0);
+    frame.dom.window.close();
+  });
+
+  it('ignore entries that are not a label and a prompt', async () => {
+    const frame = await withButtons({});
+    frame.fromPage({
+      type: 'STRANDS_QUICK_ACTIONS',
+      label: 'Retro',
+      actions: [{ label: 'Went well' }, { label: 7, prompt: 'x' }, null, { label: 'Next steps', prompt: 'List them.' }],
+    });
+    expect(shownButtons(frame)).toEqual(['Next steps']);
+    frame.dom.window.close();
+  });
+
+  it('keep to one line: what does not fit is in the More menu, the chat buttons first', async () => {
+    const frame = await withButtons();
+    frame.fromPage(QUICK);
+    const more = frame.window.document.getElementById('moreButton');
+    sizeRow(frame, 1000);
+    expect(more.hidden).toBe(true);
+    expect(shownButtons(frame)).toHaveLength(5);
+
+    // Room for two buttons and More.
+    sizeRow(frame, 260);
+    expect(more.hidden).toBe(false);
+    expect(shownButtons(frame)).toEqual(['Scope vs capacity', 'Sprint summary']);
+    expect(row(frame).querySelector('.row-separator').hidden).toBe(true);
+    more.click();
+    const menu = frame.window.document.getElementById('moreMenu');
+    expect(menu.hidden).toBe(false);
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    expect([...menu.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toEqual([
+      'SUMMARIZE',
+      'ACTIONS',
+      'TOPICS',
+    ]);
+    expect(frame.window.document.activeElement.textContent).toBe('SUMMARIZE');
+    // A resize that leaves the row's width as it was keeps the menu open.
+    frame.window.dispatchEvent(new frame.window.Event('resize'));
+    expect(menu.hidden).toBe(false);
+    menu.querySelectorAll('[role="menuitem"]')[1].click();
+    expect(chatRequests(frame)).toEqual(['What are the action items?']);
+    expect(menu.hidden).toBe(true);
+    frame.dom.window.close();
+  });
+
+  it('list the quick actions under the playbook name in the menu when they do not fit either', async () => {
+    const frame = await withButtons();
+    frame.fromPage(QUICK);
+    sizeRow(frame, 160);
+    expect(shownButtons(frame)).toEqual(['Scope vs capacity']);
+    frame.window.document.getElementById('moreButton').click();
+    const menu = frame.window.document.getElementById('moreMenu');
+    expect([...menu.children].map((child) => child.textContent)).toEqual([
+      'Sprint planning',
+      'Sprint summary',
+      '',
+      'SUMMARIZE',
+      'ACTIONS',
+      'TOPICS',
+    ]);
+    frame.dom.window.close();
+  });
+
+  it('close the More menu on Escape without closing the panel', async () => {
+    const frame = await withButtons();
+    sizeRow(frame, 160);
+    const more = frame.window.document.getElementById('moreButton');
+    more.click();
+    const menu = frame.window.document.getElementById('moreMenu');
+    const item = menu.querySelector('[role="menuitem"]');
+    item.dispatchEvent(new frame.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(menu.hidden).toBe(true);
+    expect(frame.window.document.activeElement).toBe(more);
+    expect(frame.posted.some(({ message }) => message?.type === 'STRANDS_ESCAPE')).toBe(false);
+    // With the menu closed, Escape closes the panel as before.
+    more.dispatchEvent(new frame.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(frame.posted.some(({ message }) => message?.type === 'STRANDS_ESCAPE')).toBe(true);
+    frame.dom.window.close();
+  });
+
+  it('leave the composer its own divider when the row is empty', () => {
+    const css = readFileSync(resolve(PUBLIC, 'css/strands-chat.css'), 'utf8');
+    const rules = css.match(/[^{}]*\.input-container\s*\{[^}]*border-top:\s*0[^}]*\}/g) || [];
+    expect(rules.length).toBeGreaterThan(0);
+    rules.forEach((rule) => {
+      const selectors = rule.slice(0, rule.indexOf('{')).split(',');
+      selectors
+        .filter((selector) => selector.includes('.composer-suggestions'))
+        .forEach((selector) => expect(selector).toContain('.composer-suggestions:not(:empty)'));
+    });
+  });
+});

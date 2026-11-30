@@ -197,7 +197,8 @@ A Participant signs in to a home page with four pages beside it:
   deployment takes consent given in advance and they have no consent on
   record and have not dismissed it; otherwise the home page.
 - **Voice enrollment**: enrolling their own voice and deleting it again, as
-  every role can; see [Voice Enrollment](voice-enrollment.md).
+  every role can, where the deployment has voice enrollment on
+  (`EnableVoiceEnrollment`); see [Voice Enrollment](voice-enrollment.md).
 
 Nothing else: no meeting they are not on the sharing list of (owning a meeting
 is not enough for this role), no meeting sources (Stream Audio/Video, Upload
@@ -285,7 +286,7 @@ from Amazon Translate while the transcript's **Translate** switch is on.
   images.
 - **Details** tab: the names on the participant list and the consent record,
   without the controls that record an objection or an attestation.
-- **Meeting assistant** panel, where the deployment has the meeting
+- **Assistant** panel, where the deployment has the meeting
   assistant, as on the owner's page: beside the tabs (over them on a narrow
   window), with the chat buttons for questions the current
   meeting can answer: **SUMMARIZE**, **ACTIONS**, **TOPICS**, **AGENDA CHECK**,

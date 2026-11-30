@@ -39,10 +39,16 @@ const vpOf = (overrides = {}) => ({
   ...overrides,
 });
 
-/** The server: `meeting` is the meeting record (null before it exists); `saved` what the write answers. */
-const serve = ({ meeting = null, saved = null } = {}) => {
+/**
+ * The server: `meeting` is the meeting record (null before it exists); `saved` what the write answers;
+ * `notifications` the meeting's notifications.
+ */
+const serve = ({ meeting = null, saved = null, notifications = [] } = {}) => {
   graphqlMock.mockReset();
   graphqlMock.mockImplementation(({ query }) => {
+    if (query.includes('listMeetingNotifications(')) {
+      return Promise.resolve({ data: { listMeetingNotifications: { Items: notifications, NextToken: null } } });
+    }
     if (query.includes('getCall(')) return Promise.resolve({ data: { getCall: meeting } });
     if (query.includes('updateCallParticipants(')) return Promise.resolve({ data: { updateCallParticipants: saved } });
     if (query.includes('getMeetingParticipantAccounts(')) {
@@ -148,6 +154,46 @@ describe('VpParticipants', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('shows the owner the requests to be added kept on the row and those made on its meeting', async () => {
+    serve({
+      meeting: { CallId: 'Weekly sync-1', Owner: OWNER, Participants: [ANA] },
+      notifications: [
+        {
+          NotificationId: 'n1',
+          Category: 'meeting',
+          Type: 'participant_list_request',
+          Actions: [{ Label: 'Copy name and address', Kind: 'COPY', Payload: '{"text":"Bea Ruiz <bea@example.com>"}' }],
+          CreatedAt: '2026-11-30T10:00:00.000Z',
+          ExpiresAt: null,
+        },
+      ],
+    });
+    render(
+      <VpParticipants
+        vp={vpOf({
+          status: 'ACTIVE',
+          CallId: 'Weekly sync-1',
+          participantListRequests: [{ name: 'Cy', email: 'cy@example.net' }],
+        })}
+        username={OWNER}
+      />,
+    );
+    const section = screen.getByTestId('meeting-participants');
+    await waitFor(() => expect(section.textContent).toContain('Bea Ruiz <bea@example.com>'));
+    expect(section.textContent).toContain('Cy <cy@example.net>');
+    expect(calls('listMeetingNotifications')[0].variables).toMatchObject({
+      callId: 'Weekly sync-1',
+      category: 'meeting',
+    });
+  });
+
+  it("does not read the meeting's notifications for a user who does not own it", async () => {
+    serve({ meeting: { CallId: 'Weekly sync-1', Owner: OWNER, Participants: [ANA] } });
+    render(<VpParticipants vp={vpOf({ status: 'ACTIVE', CallId: 'Weekly sync-1' })} username="other@example.com" />);
+    await waitFor(() => expect(calls('getCall')).toHaveLength(1));
+    expect(calls('listMeetingNotifications')).toHaveLength(0);
   });
 
   it('offers Add participants to a Virtual Participant with no list', () => {

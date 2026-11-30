@@ -21,8 +21,12 @@ the CallDataStream with a short transcript. Then, in headless Chromium:
    the meeting assistant); **Theme › Dark** in the user menu turns the page dark
    and is still applied after a reload, and **Theme › System** follows the
    browser's preference again;
-5. after the meeting's END, its page opens on the **Summary** tab, for the
-   owner and for the Participant.
+5. a first visit that opens on a meeting's page shows no welcome message there,
+   and the meeting list shows it next;
+6. while the meeting is live its agenda is a part of the one line above the
+   transcript; after its END its page opens on the **Summary** tab, for the
+   owner and for the Participant, with the agenda there and none on the
+   Transcript tab.
 
 No model is called by the page. The meeting is removed by its CallId, and the
 users deleted, at the end.
@@ -49,6 +53,8 @@ LINES = [
     ("Ana", "Then we launch on March fourth."),
 ]
 ACCOUNTS = (("owner", "User"), ("cohost", "User"), ("participant", "Participant"))
+AGENDA = "Launch date\nPricing tiers\nSupport plan"
+WELCOME = "Welcome to Live Meeting Assistant"
 
 
 def _put(deployment, record: dict) -> None:
@@ -74,6 +80,8 @@ def _start(deployment, call_id: str, owner: str, created_at: str) -> None:
             # With no access token the processor makes AgentId the Owner.
             "AgentId": owner,
             "CreatedAt": created_at,
+            "Agenda": AGENDA,
+            "AgendaSource": "scheduled",
             **_tokens(),
         },
     )
@@ -245,8 +253,18 @@ def run_probe(stack_name: str, region: str | None = None) -> dict:
                 )
                 seen["owner_line"] = _wait_line(page, LINES[0][1])
                 page.wait_for_timeout(2000)
+                seen["welcome_on_meeting_page"] = page.get_by_text(WELCOME, exact=True).count()
+                seen["live_agenda_part"] = page.locator(
+                    "[data-testid='live-preparation-strip'] [data-part='agenda']"
+                ).count()
                 _share_as_owner(page, users, seen)
                 _keyboard_and_theme(page, app_url, call_id, seen)
+                page.goto(_url(app_url, "/calls"))
+                try:
+                    page.get_by_text(WELCOME, exact=True).first.wait_for(timeout=PAGE_WAIT_MS)
+                    seen["welcome_on_meeting_list"] = True
+                except Exception:  # noqa: BLE001 - reported as not shown
+                    seen["welcome_on_meeting_list"] = False
                 context.close()
                 _cohost(browser, app_url, users, call_id, seen)
                 _participant(browser, app_url, users, call_id, seen, "participant_live")
@@ -255,6 +273,12 @@ def run_probe(stack_name: str, region: str | None = None) -> dict:
                 context, page = _signed_in(browser, app_url, users["owner"], _meeting_path(call_id))
                 page.wait_for_timeout(5000)
                 seen["owner_ended_tab"] = _selected_tab(page)
+                seen["ended_summary_agenda"] = page.get_by_text("Pricing tiers", exact=True).first.is_visible()
+                page.get_by_role("tab", name=re.compile("^Transcript")).first.click()
+                page.wait_for_timeout(2000)
+                seen["ended_transcript_agenda"] = page.locator(
+                    "[data-testid='agenda-collapsible'], [data-testid='live-preparation-strip']"
+                ).count()
                 context.close()
                 _participant(browser, app_url, users, call_id, seen, "participant_ended")
             finally:

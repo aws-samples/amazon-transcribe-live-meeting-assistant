@@ -26,20 +26,21 @@ runners and masked variables are where that belongs.
 
 ## What the nightly run does
 
-Three jobs, in order, every night:
+Three stages, in order, every night:
 
 | Job | Does | Posts to Slack |
 |---|---|---|
 | `nightly_publish` | Builds the scheduled commit and uploads its artifacts | only if it fails |
 | `nightly_deploy` | Deploys those artifacts to `lma-integtest1` | only if it fails |
-| `nightly_integ_tests` | `make integ-tests-nightly` against that stack | always |
+| `nightly_integ_tests 1/3` to `3/3` | `make integ-tests-nightly SHARD=K/3` against that stack, one after the other: each runs a third of the suite's files | never |
+| `nightly_integ_report` | Reads every shard's report and status; fails if any shard did not pass or left no report | always |
 
 So the stack is rebuilt from the scheduled ref before the suite runs, and a
 green nightly means **this branch** works — not that some older build still
 does. Exactly one Slack message arrives per run, from whichever stage decided
 the outcome.
 
-### Why three jobs and not one
+### Why three stages and not one job
 
 Two reasons, and the second one is a hard constraint rather than a preference.
 
@@ -51,8 +52,40 @@ all three stages would run past that and die on an expired token wherever the
 next AWS call happened to fall — a failure that points at the call rather than
 at the cause. Each job re-enters the pipeline and gets its own fresh hour, and
 each carries a `timeout` **below** that hour, so credentials cannot expire
-mid-job: an overrun is killed by its timeout and says so. Anything added to
-these jobs has to preserve that. Don't merge them.
+mid-job. Anything added to these jobs has to preserve that. Don't merge them.
+
+The suite itself outgrew that hour (about 54 minutes by late November 2026,
+and about 66 with the opt-in cases the nightly turns on), so it runs as three
+shard jobs, each with its own hour. `integ-tests/shard.py`
+assigns whole test files to shards, longest first onto the lighter shard, by
+the seconds per file recorded in `integ-tests/shard_weights.json`; a file not
+listed there counts as the median file. Refresh the weights from a night's
+reports when the shards drift apart:
+
+```bash
+python3 integ-tests/shard.py --update-weights integ-tests-report-1.xml integ-tests-report-2.xml integ-tests-report-3.xml
+```
+
+When a shard nears its timeout, add a shard: raise `parallel:` on
+`nightly_integ_tests` and `NIGHTLY_TEST_SHARDS` and the file lists on
+`nightly_integ_report` together (a plumbing test checks they agree).
+
+**A night on an old commit says so.** The schedule runs this GitLab project's
+`develop`, which is brought up to date by push. `nightly_integ_report` runs
+`integ-tests/upstream_note.py`, which compares the tested commit with the
+public repository's `develop`; when that holds commits the tested one lacks and
+the oldest is more than a day old, the post carries a line naming the tested
+commit, how many commits it is behind and since when. Push `develop` to GitLab
+when you see it.
+
+**An overrun is still reported.** (This needs GitLab Runner 16.4 or later, which
+reads `RUNNER_SCRIPT_TIMEOUT`; an older runner ignores it without a word. The
+nightly's runners report 18.8 at the top of each job log.) A GitLab job that reaches its `timeout` is
+killed outright and its `after_script`, which is where the Slack post is, never
+runs. So each job also sets `RUNNER_SCRIPT_TIMEOUT` at least five minutes below
+its `timeout`: the script is stopped first and the `after_script` still runs.
+A shard stopped this way records a failed status and, usually, no JUnit
+report; `nightly_integ_report` fails and its post names the missing report.
 
 **A build failure and a test failure are different news.** Keeping them in
 separate jobs is what lets the notification say which stage failed and what it
@@ -114,7 +147,8 @@ Four independent paths, so a red nightly cannot go unnoticed:
 
 1. **Slack.** Each job's `after_script` can post to a channel, and exactly one
    of them does per run: `nightly_publish` and `nightly_deploy` post only when
-   they fail, and `nightly_integ_tests` posts pass or fail. The message carries
+   they fail, the test shards never post, and `nightly_integ_report` posts pass
+   or fail for all shards together. The message carries
    the stack name, the counts, the template that was deployed, **every check
    that ran and how it ended**, the assertion messages of any failures, and a
    link to the job — or, when an earlier stage failed, which stage it was,
@@ -165,7 +199,7 @@ So when the suite fails, `integ-tests/failure_agent.py` runs Claude Code
 headless against Bedrock, hands it the JUnit report and the run's full output
 **on disk**, and lets it grep those, read the repository, and query the live
 stack. Its report is appended to the Slack message under a `🤖 Triage:`
-heading, and kept as the `triage-report.txt` artifact. On disk rather than in
+heading, and kept as the shard's `triage-report-<K>.txt` artifact. On disk rather than in
 the prompt because a nightly's output is tens of thousands of lines, most of
 them pytest progress: a file it greps costs almost nothing, where the same text
 as prompt tokens would not.
@@ -497,11 +531,11 @@ that does not start transcribing, and one that stays in an empty meeting are eac
 reported as a failure.
 
 ⚠️ **Mind the job's timeout.** The test adds about five minutes, and up to
-roughly twenty when every wait runs to its limit. The tests job is capped at 50
-minutes so that it stays inside the one-hour credential ceiling. If the nightly
-already runs close to that cap, or the Google Meet end-to-end test (about ten
-minutes) is enabled as well, check the job's recent durations before turning this
-on. Raising the cap is not an option, because of that ceiling.
+roughly twenty when every wait runs to its limit. Each test shard is capped at 50
+minutes so that it stays inside the one-hour credential ceiling. Check the
+shards' recent durations before turning this on, and add a shard (see [Why
+three stages and not one job](#why-three-stages-and-not-one-job)) rather than raising the
+cap, which that ceiling rules out.
 
 Run it by hand against the same stack:
 
@@ -518,9 +552,9 @@ AWS_PROFILE=<the test account> AWS_DEFAULT_REGION=us-west-2 LMA_TEST_VP_LIVE_MEE
 - **Target branch**: `develop`.
 - **Variables**: `NIGHTLY_INTEG` = `true`.
 
-The job is capped at 50 minutes against an expected ~40, holds a
-`resource_group` so two runs cannot race on the same stack, and is
-`interruptible: false` so a cancellation cannot skip the cleanup the mutating
+Each test shard is capped at 50 minutes against an expected ~25 (22 of tests),
+holds a `resource_group` so two runs, or two shards, cannot race on the same
+stack, and is `interruptible: false` so a cancellation cannot skip the cleanup the mutating
 tests do in a `finally`.
 
 ### 6. Optional: the Slack notification
@@ -595,7 +629,7 @@ Run the schedule once by hand from the pipeline-schedules page ("Play") — whic
 counts as a scheduled run, so the Slack post happens too — and check four things
 on the resulting pipeline:
 
-1. `nightly_integ_tests` ran at all. If the pipeline is empty, `NIGHTLY_INTEG` is
+1. `nightly_integ_tests 1/3` to `3/3` and `nightly_integ_report` ran at all. If the pipeline is empty, `NIGHTLY_INTEG` is
    not set to `true` on the schedule.
 2. The job's log shows the assumed-role ARN it is operating as, printed before any
    test runs. A failure here is credentials, not code.
@@ -603,8 +637,8 @@ on the resulting pipeline:
    `test_ws_stream_transcribes_to_meeting` as **passed** rather than skipped. A
    skip is reported as a failure, so this cannot be missed — but check it is
    present, because it is the reason the schedule exists.
-4. The end of the job log prints the summary and then `💬 Nightly result posted
-   to Slack`, and the message arrived in the channel with every variable filled
+4. The end of the `nightly_integ_report` log prints the summary and then
+   `💬 Nightly result posted to Slack`, and the message arrived in the channel with every variable filled
    in. A blank variable in the message means the names in the workflow and in
    `junit_summary.py` disagree; `ℹ️ SLACK_WEBHOOK_URL not set` on a run that
    should have posted usually means the variable is **protected**.
@@ -612,7 +646,8 @@ on the resulting pipeline:
 ## Running the same thing locally
 
 ```bash
-# Exactly what the nightly runs, against the same stack:
+# Exactly what the nightly runs, against the same stack (add SHARD=1/3,
+# SHARD=2/3 or SHARD=3/3 for one shard's third of it):
 AWS_PROFILE=default AWS_DEFAULT_REGION=us-west-2 \
     LMA_TEST_USER_SECRET_ID=lma/integ-tests/cognito-user \
     make integ-tests-nightly STACK=lma-integtest1

@@ -1251,6 +1251,21 @@ def segments_needed(
     return settings.min_new_segments
 
 
+def rereads_whole_transcript(meeting: Mapping[str, Any], trigger: str) -> bool:
+    """Whether this run reads the meeting's whole transcript rather than what is new:
+    Update now once the meeting has ended."""
+    return trigger == "request" and meeting.get("Status") == "ENDED"
+
+
+def too_few_reason(found: int, trigger: str, whole: bool) -> str:
+    """Why a run with too few segments made no model call, as Update now shows it."""
+    if whole:
+        return "The meeting has no transcript to update the whiteboards from."
+    if trigger == "request":
+        return "Nothing new has been said since the whiteboards were last updated."
+    return f"{found} new transcript segments"
+
+
 def why_not(
     meeting: Optional[Mapping[str, Any]], settings: rules.Settings, trigger: str
 ) -> Optional[str]:
@@ -1563,11 +1578,16 @@ def _update(  # pylint: disable=too-many-arguments,too-many-locals
     last_marker = state.get("LastSegmentEndTime")
     # A state row from before ShownSegmentIds was recorded is read by its marker alone.
     shown = _json_list(state.get("ShownSegmentIds")) if "ShownSegmentIds" in state else None
-    fresh = live_pass.new_segments(segments, last_marker, shown)
+    # Update now on a meeting that has ended reads its whole transcript (the
+    # most recent part when long, as any run's): the run at its end has read
+    # everything already, and a whiteboard added, given new instructions or
+    # made by a playbook since then is filled from the whole meeting.
+    whole = rereads_whole_transcript(meeting, trigger)
+    fresh = list(segments) if whole else live_pass.new_segments(segments, last_marker, shown)
     needed = segments_needed(meeting, settings, state, trigger)
     if len(fresh) < needed:
         LIVE.release(call_id, lease, ran=False, now=now, unread=len(fresh))
-        return {"ran": False, "reason": f"{len(fresh)} new transcript segments"}
+        return {"ran": False, "reason": too_few_reason(len(fresh), trigger, whole)}
     boards = read_boards(call_id)
     # The default whiteboard once per meeting: a meeting whose people have
     # deleted every whiteboard does not get it back at the next run. Not for a
@@ -1587,7 +1607,14 @@ def _update(  # pylint: disable=too-many-arguments,too-many-locals
     if not targets:
         LIVE.release(call_id, lease, ran=False, now=now, DefaultMade=1)
         return {"ran": False, "reason": "no whiteboard the assistant updates"}
-    screen, screen_marker = updater.screen_block(_frame_rows(call_id), state.get("LastScreenTime"))
+    last_screen = state.get("LastScreenTime")
+    # The whole meeting's screen text too, for a run over the whole transcript;
+    # its marker never moves back.
+    screen, screen_marker = updater.screen_block(
+        _frame_rows(call_id), None if whole else last_screen
+    )
+    if whole and last_screen is not None:
+        screen_marker = max(screen_marker, live_pass.seconds(last_screen))
     system, messages = updater.build_request(
         prompt=settings.prompt,
         meeting=meeting,
@@ -1596,6 +1623,7 @@ def _update(  # pylint: disable=too-many-arguments,too-many-locals
         transcript=updater.transcript_block(fresh),
         screen=screen,
         elapsed_seconds=max(s.end for s in segments),
+        whole_meeting=whole,
     )
     answer = call_model(
         call_id, model_for(settings), system, messages, run_max_tokens(len(targets))

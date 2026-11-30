@@ -140,6 +140,10 @@ export function manualActionMessage(
  *   VP's teardown has begun), every dialog is left alone. Nothing a human
  *   could do would keep the VP in the meeting, and the VP's final status is
  *   decided by its exit.
+ * - A sign-in prompt (LOGIN_REQUIRED) that also offers to join without an
+ *   account (`guestPathOffered`) is left alone: the platform handler takes
+ *   the guest path itself, so nobody needs to sign in. A sign-in prompt
+ *   without one still goes to a human.
  */
 export function decideDialogAction(
     analysis: DialogAnalysis,
@@ -147,6 +151,7 @@ export function decideDialogAction(
     actionText: string | null,
     inMeeting: boolean = false,
     meetingOver: boolean = false,
+    guestPathOffered: boolean = false,
 ): DialogDecision {
     const escalate = (): DialogDecision => ({
         kind: 'escalate',
@@ -166,7 +171,18 @@ export function decideDialogAction(
         if (media) return escalate();
     }
     if (inMeeting && analysis.type === 'OTHER') return { kind: 'ignore' };
+    if (analysis.type === 'LOGIN_REQUIRED' && guestPathOffered) return { kind: 'ignore' };
     return analysis.needsHuman ? escalate() : { kind: 'ignore' };
+}
+
+/**
+ * Whether the watchdog should look at the same dialog again rather than
+ * remember it as handled. A sign-in prompt left alone only because a guest
+ * path was offered is looked at again, so that if the guest path goes away and
+ * the prompt stays, it is raised then.
+ */
+export function recheckAfterDecision(decision: DialogDecision, guestPathOffered: boolean): boolean {
+    return guestPathOffered && decision.kind === 'ignore';
 }
 
 /**

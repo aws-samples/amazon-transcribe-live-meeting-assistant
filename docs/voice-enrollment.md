@@ -176,8 +176,10 @@ Admin and User when `EnableVoiceEnrollment` is `true`.
 
 A [Participant](user-based-access-control.md#participant) can enroll their own
 voice too, and delete it: **Voice enrollment** is in the navigation of every
-Participant, and its page says when enrollment is not available in the
-deployment. That is all a Participant can do here, as for every role: read the
+Participant when `EnableVoiceEnrollment` is `true` (the Participant's pages
+learn this from whether `voiceEnrollmentTerms` answers, since they do not read
+the deployment settings), and its page says when enrollment is not available in
+the deployment. That is all a Participant can do here, as for every role: read the
 terms, give consent, record the enrollment script, and withdraw consent, which
 deletes the voiceprint. They cannot revoke anybody else's, which only an Admin
 can do. The operations (`voiceEnrollmentTerms`, `grantVoiceConsent`,

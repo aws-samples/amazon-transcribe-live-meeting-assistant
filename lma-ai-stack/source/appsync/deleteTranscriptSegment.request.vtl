@@ -1,3 +1,8 @@
+## A transcript segment's item only: its PK is a meeting's transcript
+## partition, trs#<CallId>, as addTranscriptSegment writes it.
+#if( !$util.defaultIfNull($ctx.args.input.PK, "").startsWith("trs#") )
+  $util.error("PK must name a meeting's transcript", "ValidationError")
+#end
 {
   "version": "2018-05-29",
   "operation": "DeleteItem",

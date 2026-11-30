@@ -59,9 +59,12 @@ export type MeetingRefusalCode =
     | 'MEETING_NOT_FOUND'
     | 'SESSION_NOT_ALLOWED'
     | 'TRANSCRIPT_DELETED'
-    | 'MEETING_NOT_CHECKED';
+    | 'MEETING_NOT_CHECKED'
+    | 'CALLER_NOT_VERIFIED';
 
 export const MEETING_REFUSALS: Readonly<Record<MeetingRefusalCode, string>> = {
+    CALLER_NOT_VERIFIED:
+        'LMA could not confirm who is signed in for this capture, so it was not started. Sign in again, then start.',
     MEETING_NOT_OWNED: MEETING_NOT_OWNED_MESSAGE,
     MEETING_NOT_FOUND: 'There is no meeting with this ID to continue. Check the meeting ID and try again.',
     SESSION_NOT_ALLOWED:
@@ -107,13 +110,17 @@ export const callerOwnsMeeting = (record: MeetingRecordView, caller: MeetingCall
 
 /**
  * What a START may do. `record` is the meeting record (null when there is no
- * meeting with the CallId); `requested` the START's `sessionNumber`.
+ * meeting with the CallId); `caller` the verified caller, whose username a new
+ * meeting is created for; `requested` the START's `sessionNumber`.
  */
 export const decideMeetingAccess = (
     record: MeetingRecordView | null,
     caller: MeetingCaller | undefined,
     requested: unknown
 ): MeetingAccess => {
+    if (!caller?.username) {
+        return refuse('CALLER_NOT_VERIFIED');
+    }
     const session = requestedSessionNumber(requested);
     if (session === null) {
         return refuse('SESSION_NOT_ALLOWED');

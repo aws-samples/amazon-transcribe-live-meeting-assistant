@@ -252,7 +252,7 @@ beforeEach(() => {
     .forEach((key) => window.localStorage.removeItem(key));
 });
 
-// The transcript's speaker filter, one multiselect beside the search.
+// The transcript's speaker filter, one multiselect on the toolbar's row under the search.
 const speakerSelect = () => createWrapper(screen.getByTestId('transcript-toolbar')).findMultiselect();
 const chooseSpeaker = (name) => {
   const select = speakerSelect();
@@ -1945,7 +1945,7 @@ describe('the agenda on the Transcript tab', () => {
     expect(stripPart('agenda')).toBeTruthy();
   });
 
-  it('keeps an agenda opened from the strip open when the meeting ends while it is shown', () => {
+  it('leaves the Transcript tab for the Summary tab when the meeting ends while it is open', () => {
     const { rerender } = renderPage({ item: { ...LIVE, ...AGENDA } });
     fireEvent.click(stripPart('agenda'));
     expect(agendaToggle().getAttribute('aria-expanded')).toBe('true');
@@ -1960,7 +1960,8 @@ describe('the agenda on the Transcript tab', () => {
         />
       </MemoryRouter>,
     );
-    expect(agendaToggle().getAttribute('aria-expanded')).toBe('true');
+    expect(within(transcriptPanel()).queryByTestId('agenda-collapsible')).toBeNull();
+    expect(within(transcriptPanel()).queryByTestId('live-preparation-strip')).toBeNull();
   });
 
   it("moves the focus to the opened section's header, and back to its part when it is folded", () => {
@@ -1981,23 +1982,6 @@ describe('the agenda on the Transcript tab', () => {
     expect(document.activeElement).not.toBe(agendaToggle());
   });
 
-  it('leaves another ended meeting shown in the same panel with its agenda closed', () => {
-    const { rerender } = renderPage({ item: { ...LIVE, ...AGENDA } });
-    fireEvent.click(stripPart('agenda'));
-    rerender(
-      <MemoryRouter initialEntries={['/calls/m']}>
-        <CallPanel
-          item={{ ...ITEM, ...AGENDA, callId: 'another meeting' }}
-          callTranscriptPerCallId={TRANSCRIPT}
-          setToolsOpen={vi.fn()}
-          getCallDetailsFromCallIds={vi.fn()}
-          tabInUrl
-        />
-      </MemoryRouter>,
-    );
-    expect(agendaToggle().getAttribute('aria-expanded')).toBe('false');
-  });
-
   it('says how far the meeting got and what is next, when the coverage pairs a line with each item', () => {
     const coverage = '- Introductions: Covered\n- Budget: Partly covered\n- Hiring: Not covered';
     renderPage({ item: { ...LIVE, ...AGENDA, callSummaryText: JSON.stringify({ 'AGENDA COVERAGE': coverage }) } });
@@ -2006,10 +1990,16 @@ describe('the agenda on the Transcript tab', () => {
     expect(part.querySelector('.live-prep-next').textContent).toBe('· Next: Budget');
   });
 
-  it('is still there, closed, once the meeting has ended', () => {
-    renderPage({ item: { ...ITEM, ...AGENDA } });
-    expect(agendaToggle().getAttribute('aria-expanded')).toBe('false');
+  it('is on the Summary tab only once the meeting has ended', () => {
+    renderPage({ item: { ...ITEM, ...AGENDA }, url: '/calls/m?tab=transcript' });
+    expect(selectedTab().textContent).toBe('Transcript');
+    expect(within(transcriptPanel()).queryByTestId('agenda-collapsible')).toBeNull();
     expect(within(transcriptPanel()).queryByTestId('live-preparation-strip')).toBeNull();
+    expect(within(transcriptPanel()).queryByText('Budget')).toBeNull();
+    cleanup();
+    renderPage({ item: { ...ITEM, ...AGENDA }, url: '/calls/m?tab=summary' });
+    expect(selectedTab().textContent).toBe('Summary');
+    expect(screen.getByText('Hiring')).toBeTruthy();
   });
 
   it('offers Add agenda during a live meeting that has none, to a viewer who can change it', () => {
@@ -2132,12 +2122,26 @@ describe('the meeting preparation', () => {
     expect(screen.queryByTestId('live-preparation-strip')?.querySelector('[data-part="checklist"]') ?? null).toBeNull();
   });
 
-  it('shows the checklist on the Transcript tab, with evidence that opens the transcript there', () => {
+  it("shows an ended meeting's checklist on the Summary tab only, with evidence opening the transcript there", () => {
     callsContext.value = { calls: [], sendUpdateMeetingPreparation: vi.fn() };
-    renderPage({ item: { ...ITEM, ...PREPARED } });
+    renderPage({ item: { ...ITEM, ...PREPARED }, url: '/calls/m?tab=transcript' });
+    expect(selectedTab().textContent).toBe('Transcript');
+    const transcriptPanel = screen.getByTestId('transcript-scroll').closest('[role="tabpanel"]');
+    expect(screen.queryByTestId('checklist-collapsible')).toBeNull();
+    expect(within(transcriptPanel).queryByTestId('checklist-panel')).toBeNull();
+    expect(within(transcriptPanel).queryByText('Who owns the budget?')).toBeNull();
+    cleanup();
+    renderPage({ item: { ...ITEM, ...PREPARED }, url: '/calls/m?tab=summary' });
+    const panel = screen.getByTestId('checklist-panel');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Show the transcript at 1:04' }));
+    expect(selectedTab().textContent).toBe('Transcript');
+  });
+
+  it("shows a live meeting's checklist, opened from the strip, with evidence that opens the transcript there", () => {
+    callsContext.value = { calls: [], sendUpdateMeetingPreparation: vi.fn() };
+    renderPage({ item: { ...ITEM, ...PREPARED, recordingStatusLabel: IN_PROGRESS_STATUS } });
+    fireEvent.click(screen.getByTestId('live-preparation-strip').querySelector('[data-part="checklist"]'));
     const collapsible = screen.getByTestId('checklist-collapsible');
-    fireEvent.click(collapsible.querySelector('[aria-expanded]'));
-    expect(within(collapsible).getByRole('button', { name: 'Show the transcript at 1:04' })).toBeTruthy();
     fireEvent.click(within(collapsible).getByRole('button', { name: 'Show the transcript at 1:04' }));
     expect(selectedTab().textContent).toBe('Transcript');
   });
@@ -2389,7 +2393,7 @@ describe('the Live panel', () => {
     pageWidth.mockRestore();
   });
 
-  it("shows the meeting's guidance above the chat, with the status line and the playbook's quick actions", () => {
+  it("shows the meeting's guidance above the chat with the status line, and no quick-action row of its own", () => {
     renderPage({ item: LIVE, notifications: notificationsOf([guidance, summaryReady]) });
     const panel = screen.getByTestId('live-panel');
     expect(within(panel).getByText('Live panel')).toBeTruthy();
@@ -2400,14 +2404,9 @@ describe('the Live panel', () => {
     const status = within(panel).getByTestId('live-status');
     expect(status.textContent).toContain('Sprint planning');
     expect(status.textContent).toContain('Guidance on');
-    const quick = within(panel).getByTestId('live-quick-actions');
-    expect(
-      within(quick)
-        .getAllByRole('button')
-        .map((b) => b.textContent),
-    ).toEqual(['Scope vs capacity', 'Sprint summary']);
-    // The quick actions are the panel's, not the chat frame's own buttons as well.
-    expect(bridge.options.extraButtons).toBeUndefined();
+    // The quick actions are in the chat frame's one row of buttons, not a row of the panel's own.
+    expect(within(panel).queryByTestId('live-quick-actions')).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Scope vs capacity' })).toBeNull();
   });
 
   it('gives guidance most of the panel until the chat is used, then 40%', () => {
@@ -2449,15 +2448,17 @@ describe('the Live panel', () => {
     );
   });
 
-  it('sends a quick action to the chat frame as the next question', () => {
+  it("gives the chat frame the playbook's quick actions for its row of buttons when it loads", () => {
     renderPage({ item: LIVE, notifications: notificationsOf([]) });
     const chat = document.querySelector('iframe[src*="strands-chat.html"]');
     const post = vi.spyOn(chat.contentWindow, 'postMessage');
-    fireEvent.click(screen.getByRole('button', { name: 'Scope vs capacity' }));
-    expect(post).toHaveBeenCalledWith(
-      { type: 'STRANDS_SEND_PROMPT', text: 'Compare the scope with the capacity.' },
-      window.location.origin,
-    );
+    fireEvent.load(chat);
+    const sent = post.mock.calls.filter(([message]) => message?.type === 'STRANDS_QUICK_ACTIONS');
+    expect(sent).toHaveLength(1);
+    expect(sent[0][1]).toBe(window.location.origin);
+    expect(sent[0][0].label).toBe('Sprint planning');
+    expect(sent[0][0].actions.map((action) => action.label)).toEqual(['Scope vs capacity', 'Sprint summary']);
+    expect(sent[0][0].actions[0].prompt).toBe('Compare the scope with the capacity.');
   });
 
   it('turns live guidance off from the status line in place, without leaving the tab', async () => {
@@ -2756,5 +2757,35 @@ describe("the header's line of attributes", () => {
     expect(document.querySelector('.meeting-header-slot-consent')).toBeTruthy();
     expect(screen.queryByTestId('meeting-consent-indicator')).toBeNull();
     expect(screen.getByTestId('meeting-cost-chip').closest('.meeting-header-slot-cost')).toBeTruthy();
+  });
+});
+
+describe("the Participants section's requests to be added", () => {
+  const request = notificationFixture('r1', {
+    CallId: ITEM.callId,
+    Category: 'meeting',
+    Type: 'participant_list_request',
+    Title: 'Asked to be added to the participant list',
+    Actions: [{ Label: 'Copy name and address', Kind: 'COPY', Payload: '{"text":"Bea Ruiz <bea@example.com>"}' }],
+  });
+
+  it("shows the owner a request from the meeting's notifications", () => {
+    renderPage({
+      item: { ...ITEM, participants: [{ name: 'Ana Lima', email: 'ana@example.com' }] },
+      url: '/calls/m?tab=details',
+      notifications: notificationsOf([request]),
+    });
+    const section = screen.getByTestId('meeting-participants');
+    expect(within(section).getByText('Asked to be added')).toBeTruthy();
+    expect(section.textContent).toContain('Bea Ruiz <bea@example.com>');
+  });
+
+  it('shows no request once the person is on the list', () => {
+    renderPage({
+      item: { ...ITEM, participants: [{ name: 'Bea Ruiz', email: 'Bea@example.com' }] },
+      url: '/calls/m?tab=details',
+      notifications: notificationsOf([request]),
+    });
+    expect(within(screen.getByTestId('meeting-participants')).queryByText('Asked to be added')).toBeNull();
   });
 });

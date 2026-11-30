@@ -246,6 +246,33 @@ export const mapTranscriptSegmentValue = (transcriptSegmentValue) => {
   };
 };
 
+/**
+ * Whether a meeting created at createdAtIso belongs in the meeting list's
+ * window: { startDateIso, endDateIso }, with `hours` when it is a "Last N
+ * hours" window.
+ *
+ * A "Last N hours" window ends now, not when it was chosen: its endDateIso is
+ * the time the page loaded it, and every meeting started since is in it. Only
+ * a custom window has a fixed end. A meeting with no CreatedAt, or a window
+ * with no bounds, is in the window.
+ */
+export const withinDateRange = (createdAtIso, range) => {
+  if (!createdAtIso) return true;
+  const { startDateIso, endDateIso, hours } = range || {};
+  if (!startDateIso || !endDateIso) return true;
+  const t = new Date(createdAtIso).getTime();
+  if (t < new Date(startDateIso).getTime()) return false;
+  // Open-ended, so a CreatedAt a little ahead of this browser's clock is in it too.
+  return Boolean(hours) || t <= new Date(endDateIso).getTime();
+};
+
+/**
+ * The end the meeting list and count queries read a window to: now for a
+ * "Last N hours" window, so a reload of the list (Refresh) keeps the meetings
+ * started since the window was chosen; a custom window's own end otherwise.
+ */
+export const queryEndIso = (range, now = new Date()) => (range?.hours ? now.toISOString() : range?.endDateIso);
+
 const logger = new ConsoleLogger('useCallsGraphQlApi');
 
 // Matches the `limit` used server-side by the ListCallsGsiResolver.  One
@@ -260,7 +287,9 @@ const MAX_PAGES_PER_LOAD = 20;
 const SUMMARY_REFRESH_DELAY_MS = 5000;
 
 const useCallsGraphQlApi = ({ initialDateRange } = {}) => {
-  // dateRange is { startDateIso, endDateIso } — the active meeting-list window.
+  // dateRange is { startDateIso, endDateIso }, plus `hours` for a "Last N
+  // hours" window (open at its end; see withinDateRange) — the active
+  // meeting-list window.
   const [dateRange, setDateRange] = useState(initialDateRange || hoursToDateRange(DEFAULT_DATE_RANGE_HOURS));
   // Mirror of dateRange held in a ref so subscription callbacks (which close
   // over an old dateRange otherwise) always see the latest value.
@@ -284,17 +313,11 @@ const useCallsGraphQlApi = ({ initialDateRange } = {}) => {
   const { setErrorMessage } = useAppContext();
 
   /**
-   * Returns true iff a call (identified by CreatedAt) falls within the
-   * currently active dateRange.  Used by subscription handlers to drop
+   * Whether a call (identified by CreatedAt) falls within the currently active
+   * dateRange; see withinDateRange. Used by subscription handlers to drop
    * out-of-range events so the UI list stays consistent.
    */
-  const isWithinActiveRange = (createdAtIso) => {
-    if (!createdAtIso) return true; // permissive on missing data
-    const { startDateIso, endDateIso } = dateRangeRef.current || {};
-    if (!startDateIso || !endDateIso) return true;
-    const t = new Date(createdAtIso).getTime();
-    return t >= new Date(startDateIso).getTime() && t <= new Date(endDateIso).getTime();
-  };
+  const isWithinActiveRange = (createdAtIso) => withinDateRange(createdAtIso, dateRangeRef.current);
 
   /**
    * Replace calls in state with freshly fetched ones, keeping the fields an
@@ -515,13 +538,13 @@ const useCallsGraphQlApi = ({ initialDateRange } = {}) => {
    * (RBAC-filtered server-side).  Runs in parallel with loadCallsForDateRange
    * so the header can show the total even before the full list is paginated.
    */
-  const loadCallCountForDateRange = async (activeRange) => {
+  const loadCallCountForDateRange = async (activeRange, endDateTime) => {
     const { startDateIso, endDateIso } = activeRange || {};
     if (!startDateIso || !endDateIso) return;
     try {
       const response = await client.graphql({
         query: getCallCount,
-        variables: { startDateTime: startDateIso, endDateTime: endDateIso },
+        variables: { startDateTime: startDateIso, endDateTime: endDateTime || endDateIso },
       });
       // Abort if the user changed the range while we were waiting
       if (
@@ -559,15 +582,18 @@ const useCallsGraphQlApi = ({ initialDateRange } = {}) => {
       // the range while we're still paginating, stop early so we don't
       // populate the list with calls from a stale window.
       const activeRange = dateRange;
+      // One end for every page of this load (and the count), so the pages
+      // follow on from each other.
+      const endDateTime = queryEndIso(activeRange);
       // Fire-and-forget the count query in parallel with the list query.
-      loadCallCountForDateRange(activeRange);
+      loadCallCountForDateRange(activeRange, endDateTime);
       do {
         // eslint-disable-next-line no-await-in-loop
         const response = await client.graphql({
           query: listCallsDateRange,
           variables: {
             startDateTime: activeRange.startDateIso,
-            endDateTime: activeRange.endDateIso,
+            endDateTime,
             limit: LIST_PAGE_SIZE,
             nextToken,
           },

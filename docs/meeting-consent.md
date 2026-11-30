@@ -1284,7 +1284,10 @@ owner, the users it is shared with and Admins. The page says so before they ask.
   name and address and a button that copies them. Like every meeting
   notification, it reaches everyone who can see the meeting in LMA, not only
   its owner. A Participant the meeting is shared with does not receive meeting
-  notifications.
+  notifications. Its owner and Admins also see it in the **Participants**
+  section of the meeting page's Details tab, and of its Virtual Participant's
+  page, as *Asked to be added*, read from that notification, until the person
+  is on the list.
 - For a Virtual Participant that has not created its meeting yet, it is kept on
   the Virtual Participant, which the people who can see it can read (its owner,
   the users it is shared with and Admins), and shown in the **Participants**

@@ -176,6 +176,19 @@ describe('All consents (admin)', () => {
       await screen.findByText(/Deleted 2 consent records of ana@example.com, 1 of them withdrawn first/),
     ).toBeTruthy();
   });
+
+  it('describes the audit entry as the server writes it: counts and a salted hash of the address', async () => {
+    groups.value = ['Admin'];
+    answer(HANDLERS);
+    renderAt('/consents?view=all');
+    await selectFirst();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete all for this person' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Permanently delete consent records' });
+    const text = dialog.textContent;
+    expect(text).toContain('how many were deleted and withdrawn first, and a salted hash of the address');
+    expect(text).toContain('It holds nothing of the consents: not the address, the consent ids or their content.');
+    expect(text).not.toContain('the address and the consent ids, without their content');
+  });
 });
 
 describe('the export and the filters', () => {

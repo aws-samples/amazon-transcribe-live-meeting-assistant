@@ -42,10 +42,26 @@ const getListKeys = (callId, createdAt) => {
   return { listPK, listSK };
 };
 
-const callsWithKeys = (props) => {
-  const { calls } = props;
-  const callsKeys = props.selectedItems.map(({ callId }) => {
-    const call = calls.find((c) => c.CallId === callId);
+/**
+ * The selected meetings as shareMeetings and deleteMeetings name them: each
+ * with the key of its row in the meetings list (ListPK/ListSK) and its CallId.
+ *
+ * The keys are taken from the meeting list's copy when it has them, and are
+ * otherwise derived from the meeting's CreatedAt as createCall derives them. A
+ * meeting the list does not hold -- one opened on its own page that is outside
+ * the list's window, or that the list has not caught up with -- is read with
+ * getCall for its CreatedAt.
+ */
+export const callsWithKeys = async ({ calls, selectedItems, getCallDetailsFromCallIds }) => {
+  const known = new Map((calls || []).filter((c) => c?.CallId).map((c) => [c.CallId, c]));
+  const missing = selectedItems.map(({ callId }) => callId).filter((callId) => !known.has(callId));
+  if (missing.length && getCallDetailsFromCallIds) {
+    const read = await getCallDetailsFromCallIds(missing);
+    (read || []).filter((c) => c?.CallId).forEach((c) => known.set(c.CallId, c));
+  }
+  return selectedItems.map(({ callId }) => {
+    const call = known.get(callId);
+    if (!call) throw new Error(`The meeting ${callId} could not be read. Reload the page and try again.`);
 
     let listPK = call.ListPK;
     let listSK = call.ListSK;
@@ -61,7 +77,6 @@ const callsWithKeys = (props) => {
       CallId: call.CallId,
     };
   });
-  return callsKeys;
 };
 
 // The errorType shareMeetings fails with when a meeting's sharing list is no
@@ -90,7 +105,7 @@ export const sharingListChangedMessage = (err) => {
 // readSharedWith: each meeting's sharing list as the dialog read it, by CallId. A
 // meeting with one is shared only if its list is still that one.
 const invokeShareMeetings = async (props, currentRecipients, readSharedWith = {}) => {
-  const callsKeys = callsWithKeys(props).map((call) =>
+  const callsKeys = (await callsWithKeys(props)).map((call) =>
     readSharedWith[call.CallId] ? { ...call, ExpectedSharedWith: readSharedWith[call.CallId] } : call,
   );
   const response = await client.graphql({
@@ -105,7 +120,7 @@ const invokeShareMeetings = async (props, currentRecipients, readSharedWith = {}
 };
 
 const invokeDeleteMeetings = async (props) => {
-  const callsKeys = callsWithKeys(props);
+  const callsKeys = await callsWithKeys(props);
   const response = await client.graphql({
     query: deleteMeetings,
     variables: {

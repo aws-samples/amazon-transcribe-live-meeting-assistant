@@ -47,7 +47,9 @@ const client = generateClient();
 // VNC WebSocket URL is published by the backend in the vncEndpoint field
 // Format: wss://{api-id}.execute-api.{region}.amazonaws.com/prod
 
-const getVirtualParticipant = `
+// Exported for its test: a page opened while a prompt is pending reads the
+// prompt from this query, not only from the subscription.
+export const getVirtualParticipant = `
   query GetVirtualParticipant($id: ID!) {
     getVirtualParticipant(id: $id) {
       id
@@ -60,6 +62,10 @@ const getVirtualParticipant = `
       scheduleId
       status
       errorMessage
+      manualActionType
+      manualActionMessage
+      manualActionTimeoutSeconds
+      manualActionStartTime
       createdAt
       updatedAt
       owner
@@ -281,9 +287,25 @@ const STATUS_CONFIG = {
     description: 'User interaction needed in VNC viewer',
     icon: 'status-warning',
     type: 'warning',
-    color: 'orange',
+    // A Cloudscape Badge colour: an unknown name such as 'orange' renders as
+    // pale text with no badge fill.
+    color: 'severity-medium',
   },
 };
+
+/** The colours a Cloudscape Badge renders (as of @cloudscape-design/components 3.0.1421); a
+ * STATUS_CONFIG colour must be one of them. */
+export const BADGE_COLORS = [
+  'blue',
+  'grey',
+  'green',
+  'red',
+  'severity-critical',
+  'severity-high',
+  'severity-medium',
+  'severity-low',
+  'severity-neutral',
+];
 
 export const VP_STATUS_CONFIG = STATUS_CONFIG;
 
@@ -326,6 +348,17 @@ export const resolveStatusDescription = (status, launchType, statusMessage) => {
   const byType = DESCRIPTION_BY_LAUNCH_TYPE[lt]?.[status];
   if (byType) return byType;
   return (STATUS_CONFIG[status] || STATUS_CONFIG.FAILED).description;
+};
+
+// The detail line under the status heading. A join step the VP reports while
+// a prompt is pending is progress, not what the person is asked to do, so a
+// MANUAL_ACTION_REQUIRED status shows the prompt's own message (or the
+// status's default); FAILED shows the status's default, its error being in
+// the troubleshooting panel.
+export const statusDetailMessage = (vp) => {
+  if (!vp || vp.status === 'FAILED') return null;
+  if (vp.status === 'MANUAL_ACTION_REQUIRED') return vp.manualActionMessage || null;
+  return vp.errorMessage || null;
 };
 
 export const StatusBadge = ({ status }) => {
@@ -1066,13 +1099,14 @@ const VirtualParticipantDetails = () => {
           generic status-detail channel: a human-readable exit reason on
           COMPLETED, and live progress sub-steps during the long in-progress
           phases (e.g. "Waiting to be admitted…" within JOINING) so the VP
-          doesn't look frozen. Surface it for both; on FAILED it's the real
-          error and is shown in the troubleshooting card instead. */}
+          doesn't look frozen. statusDetailMessage picks the line: the
+          prompt's own message while MANUAL_ACTION_REQUIRED, none on FAILED
+          (its error is in the troubleshooting card). */}
       <StatusDetails
         status={vpDetails.status}
         updatedAt={vpDetails.updatedAt}
         scheduledFor={vpDetails.scheduledFor}
-        statusMessage={vpDetails.status === 'FAILED' ? null : vpDetails.errorMessage}
+        statusMessage={statusDetailMessage(vpDetails)}
         launchType={launchType}
       />
 
@@ -1082,7 +1116,7 @@ const VirtualParticipantDetails = () => {
           history={vpDetails.statusHistory}
           currentStatus={vpDetails.status}
           currentTimestamp={vpDetails.updatedAt}
-          currentStatusMessage={vpDetails.status === 'FAILED' ? null : vpDetails.errorMessage}
+          currentStatusMessage={statusDetailMessage(vpDetails)}
         />
       )}
 

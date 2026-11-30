@@ -188,29 +188,32 @@ export const writeCallEvent = async (
 /**
  * The meeting's START event, which creates its record. `captureContext` is how
  * the meeting is captured and transcribed (capture-context.ts), stored on the
- * record with it.
+ * record with it. `Owner` is the verified caller the START set on the metadata
+ * (start-identity.ts); `AgentId` is the microphone channel's speaker name.
  */
+export const callStartEventFor = (callMetaData: CallMetaData, captureContext?: CaptureContext): CallStartEvent => ({
+    EventType: 'START',
+    CallId: callMetaData.callId,
+    CustomerPhoneNumber: callMetaData.fromNumber || DEFAULT_REMOTE_SPEAKER_NAME,
+    SystemPhoneNumber: callMetaData.toNumber || DEFAULT_SYSTEM_LABEL,
+    AgentId: callMetaData.agentId,
+    Owner: callMetaData.owner,
+    CreatedAt: new Date().toISOString(),
+    // The capture session, when the START was given one (meeting-session.ts):
+    // a later session of an existing meeting reopens it.
+    ...sessionEventFields(callMetaData),
+    ...captureContext,
+    AccessToken: callMetaData.accessToken,
+    IdToken: callMetaData.idToken,
+    RefreshToken: callMetaData.refreshToken,
+});
+
 export const writeCallStartEvent = async (
     callMetaData: CallMetaData,
     server: FastifyInstance,
     captureContext?: CaptureContext
 ): Promise<void> => {
-    const callStartEvent: CallStartEvent = {
-        EventType: 'START',
-        CallId: callMetaData.callId,
-        CustomerPhoneNumber: callMetaData.fromNumber || DEFAULT_REMOTE_SPEAKER_NAME,
-        SystemPhoneNumber: callMetaData.toNumber || DEFAULT_SYSTEM_LABEL,
-        AgentId: callMetaData.agentId,
-        CreatedAt: new Date().toISOString(),
-        // The capture session, when the START was given one (meeting-session.ts):
-        // a later session of an existing meeting reopens it.
-        ...sessionEventFields(callMetaData),
-        ...captureContext,
-        AccessToken: callMetaData.accessToken,
-        IdToken: callMetaData.idToken,
-        RefreshToken: callMetaData.refreshToken,
-    };
-    await writeCallEvent(callStartEvent, server);
+    await writeCallEvent(callStartEventFor(callMetaData, captureContext), server);
 };
 
 /**

@@ -104,6 +104,7 @@ from pure import (  # noqa: E402
     guidance_settings,
     language_to_record,
     live_run_gate,
+    meeting_owner,
     min_segments_setting,
     normalize_event_keys,
     segment_analyses,
@@ -989,12 +990,9 @@ async def execute_create_call_mutation(
     CUSTOMER_PHONE_NUMBER = message.get("CustomerPhoneNumber", "")
     CALL_ID = message.get("CallId", "")
 
-    owner = get_owner_from_jwt(message.get("AccessToken"))
-    # If JWT decode fails (returns None), use AgentId as owner (for VP service calls)
-    if owner is None:
-        owner = message.get("AgentId", "system@lma.aws")
-        print(f"Using AgentId as owner: {owner}")
-    message.update({"Owner": owner})
+    # The transcriber's Owner, else a verified token's user, else AgentId (the
+    # Virtual Participant and upload paths, which send no token): pure.meeting_owner.
+    message.update({"Owner": meeting_owner(message, get_owner_from_jwt)})
     message.update(with_default_summary_profile(message))
 
     query = dsl_gql(

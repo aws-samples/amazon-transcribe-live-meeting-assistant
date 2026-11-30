@@ -25,7 +25,7 @@
                 <p><em>LMA Meeting Assistant is ready. Ask knowledge base questions or request a summary of the current meeting.</em></p>
             </div>
         </div>
-        <!-- The chat buttons: one row at the composer, loaded from the configuration. -->
+        <!-- One row at the composer: the meeting playbook's quick actions, then the chat buttons from the configuration. -->
         <div class="suggestions-container composer-suggestions" id="suggestionsContainer" role="group" aria-label="Chat buttons"></div>
         <div class="ask-context" id="askContext" hidden>
             <div class="ask-context-text">
@@ -38,6 +38,8 @@
             <input type="text" class="input-field" id="messageInput" placeholder="Type your question here..." />
             <button class="send-button" id="sendButton">Send</button>
         </div>
+        <!-- The buttons that do not fit the row, opened from its More button. -->
+        <div class="more-menu" id="moreMenu" role="menu" aria-label="More chat buttons" hidden></div>
     </div>
 
     <script src="js/strands-chat.js"></script>
