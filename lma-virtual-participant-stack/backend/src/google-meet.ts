@@ -15,9 +15,10 @@
  *      just after the join click in step 3, is retried with a fresh page load
  *      a few times (MEET_REFUSAL_RETRIES) before it ends the join.
  *   2. Press "Continue as guest" if Meet asks first whether to sign in or
- *      continue as a guest, fill "What's your name?", turn the microphone (unless a voice assistant
- *      needs it) and the camera (unless the Simli avatar is the camera) off, and
- *      press "Ask to join", or "Join now" where the meeting lets guests straight in.
+ *      continue as a guest. Fill "What's your name?", turn the microphone
+ *      (unless a voice assistant needs it) and the camera (unless the Simli
+ *      avatar is the camera) off, and press "Ask to join", or "Join now" where
+ *      the meeting lets guests straight in.
  *   3. Wait, bounded by `details.waitingTimeout`, until the in-meeting "Leave
  *      call" button appears. A declined or unanswered request, a refusal, and
  *      the deadline each end the join with their own `pre-join:` trigger.

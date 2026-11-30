@@ -131,7 +131,8 @@ for (let attempt = 0; attempt < 6 && !inCall; attempt += 1) {
   await clickFirst(page, [page.getByRole('button', { name: /use microphone and camera/i })], 5000);
   await sleep(1500);
   // Meet may first offer to sign in or continue as a guest; the name field
-  // comes after the guest choice (the VP's MEET_GUEST_CHOICE_TEXT).
+  // comes after the guest choice (the wordings seen live; a subset of the
+  // VP's MEET_GUEST_CHOICE_TEXT in google-meet-page.ts).
   if (
     await clickFirst(
       page,

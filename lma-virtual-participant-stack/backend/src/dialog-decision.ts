@@ -176,6 +176,16 @@ export function decideDialogAction(
 }
 
 /**
+ * Whether the watchdog should look at the same dialog again rather than
+ * remember it as handled. A sign-in prompt left alone only because a guest
+ * path was offered is looked at again, so that if the guest path goes away and
+ * the prompt stays, it is raised then.
+ */
+export function recheckAfterDecision(decision: DialogDecision, guestPathOffered: boolean): boolean {
+    return guestPathOffered && decision.kind === 'ignore';
+}
+
+/**
  * What to do when the watchdog's click on a dialog failed. A camera/microphone
  * dialog goes to a human, because it blocks the join; any other dialog is left
  * alone, as before the click was attempted.

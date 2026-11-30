@@ -395,7 +395,7 @@ export const MEET_GUEST_CHOICE_MARK = 'data-lma-guest-choice';
 /**
  * Finds the visible guest choice on the page, in the page (passed whole to
  * page.evaluate, so it must not use anything outside its own body). Looks at
- * buttons and elements with a button or link role, by their visible text and
+ * buttons, links and elements with a button or link role, by their visible text and
  * their `aria-label`. Returns the matching text, or null when there is none.
  * With `mark`, the element found is given the MEET_GUEST_CHOICE_MARK attribute.
  */
@@ -407,7 +407,7 @@ export function findMeetGuestChoiceInPage(args: { pattern: string; mark: string 
             .replace(/\s+/g, ' ')
             .trim()
             .toLowerCase();
-    const candidates = Array.from(document.querySelectorAll('button, [role="button"], [role="link"]'));
+    const candidates = Array.from(document.querySelectorAll('button, [role="button"], [role="link"], a[href]'));
     for (const el of candidates) {
         const r = (el as HTMLElement).getBoundingClientRect();
         if (r.width === 0 || r.height === 0) continue;

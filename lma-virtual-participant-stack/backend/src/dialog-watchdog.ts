@@ -46,7 +46,7 @@ import {
     scrollIntoViewAndClick,
 } from './ai-dom-resolver.js';
 import { details, type ExitReasonCode } from './details.js';
-import { decideAfterClickFailure, decideDialogAction } from './dialog-decision.js';
+import { decideAfterClickFailure, decideDialogAction, recheckAfterDecision } from './dialog-decision.js';
 import { createLogger } from './logger.js';
 
 const log = createLogger('dialog-watchdog');
@@ -195,7 +195,10 @@ export function startDialogWatchdog(page: Page, opts: WatchdogOpts): () => void 
             meetingOver(),
             guestPath,
         );
-        if (guestPath && decision.kind === 'ignore') {
+        if (recheckAfterDecision(decision, guestPath)) {
+            // Not remembered as handled: classified again on a later tick, and
+            // raised then if the prompt is still there without the guest path.
+            lastHandledHtml = '';
             log.info(
                 `[dialog-watchdog ${opts.platform}] the sign-in prompt also offers to join as a guest; the handler takes that path, so no manual action`,
             );
