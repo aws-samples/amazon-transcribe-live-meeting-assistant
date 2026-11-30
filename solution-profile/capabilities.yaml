@@ -1081,8 +1081,9 @@ capabilities:
       deletes users with the Admin, User or Participant role in the web app and
       changes a user's role, and self sign-up can be limited to one or more email
       domains. Each account can go by a display name and short names in meetings,
-      which the person sets on My consents and an Admin confirms. The User
-      Management page shows last sign-in and last activity for access reviews.
+      which the person sets on My consents and an Admin confirms; the User
+      Management page says how many users have names waiting and can list only
+      them. It also shows last sign-in and last activity for access reviews.
     evidence:
       - docs/user-management.md
       - docs/user-management.md#roles
