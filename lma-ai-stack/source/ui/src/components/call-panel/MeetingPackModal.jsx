@@ -14,9 +14,12 @@
  *   separate files.
  * - Email participants (`mode` 'email'): the meeting's participants as the
  *   recipients, the same files to attach, the total size with a warning when
- *   it is more than mail services commonly take, and two ways to send: an
- *   email draft (.eml) with the files attached, which the mail app opens to
- *   edit and send, or the mail app opened with the summary and no attachments.
+ *   it is more than mail services commonly take, the recipients to copy, and
+ *   two ways to send: an email file (.eml) with the files attached, with how
+ *   each common mail app opens it (Outlook for Windows as a draft; Apple Mail
+ *   and Outlook for Mac as a message received, made into one to send by Send
+ *   Again or Forward), or the mail app opened with the summary and no
+ *   attachments.
  *
  * A part the meeting does not have is not ticked and cannot be, and says why.
  * Nothing is sent from LMA; every file is saved to the viewer's computer.
@@ -28,6 +31,7 @@ import {
   Box,
   Button,
   Checkbox,
+  CopyToClipboard,
   FormField,
   Modal,
   RadioGroup,
@@ -70,6 +74,24 @@ const NO_PARTICIPANT_ADDRESS =
 const NO_PARTICIPANT_ADDRESS_SHARED =
   'No participant of this meeting has an email address. Choose users it is shared with below, or add ' +
   'recipients in your mail app.';
+
+/** The recipients as a list of addresses to paste into a mail app's To field. */
+export const recipientList = (recipients) => recipients.map(({ email }) => email).join(', ');
+
+/** How each common mail app opens the saved .eml file, and how to send it from there. */
+export const MAIL_APP_STEPS = [
+  { app: 'Outlook for Windows', step: 'opens it as a draft to edit and send.' },
+  {
+    app: 'Apple Mail',
+    step:
+      'opens it as a message received: choose Message › Send Again (⇧⌘D) for a draft with the ' +
+      'recipients and files.',
+  },
+  {
+    app: 'Outlook for Mac',
+    step: 'opens it as a message received: choose Forward, which keeps the files, then paste the recipients.',
+  },
+];
 
 const MeetingPackModal = ({
   mode,
@@ -157,7 +179,7 @@ const MeetingPackModal = ({
       save(emlBlob(message), name);
       setOutcome({
         type: 'success',
-        text: `Saved ${name}. Open it in your mail app: Outlook opens it as a draft, with the files attached, to edit and send.`,
+        text: `Saved ${name}. Open it in your mail app, then send it as described under "How the file opens".`,
       });
     } catch (error) {
       setOutcome({ type: 'error', text: 'The email draft could not be prepared.' });
@@ -308,6 +330,17 @@ const MeetingPackModal = ({
             </SpaceBetween>
           </FormField>
         )}
+        {mode === 'email' && allRecipients.length > 0 && (
+          <Box data-testid="copy-recipients">
+            <CopyToClipboard
+              variant="button"
+              textToCopy={recipientList(allRecipients)}
+              copyButtonText="Copy recipients"
+              copySuccessText="Recipients copied"
+              copyErrorText="The recipients could not be copied"
+            />
+          </Box>
+        )}
         {isLive(item) && <Alert type="info">{LIVE_NOTE}</Alert>}
         {partList}
         {sizeLine}
@@ -334,9 +367,20 @@ const MeetingPackModal = ({
           />
         )}
         {mode === 'email' && (
-          <Box variant="small" color="text-status-inactive">
-            The draft is a .eml file saved to your computer. Nothing is sent from LMA.
-          </Box>
+          <FormField
+            label="How the file opens"
+            description="The email is a .eml file saved to your computer. Nothing is sent from LMA."
+          >
+            <ul data-testid="mail-app-steps" style={{ margin: 0, paddingInlineStart: '1.25em' }}>
+              {MAIL_APP_STEPS.map(({ app, step }) => (
+                <li key={app}>
+                  <Box variant="small">
+                    <b>{app}</b> {step}
+                  </Box>
+                </li>
+              ))}
+            </ul>
+          </FormField>
         )}
         {outcome && outcome.type !== 'mailto' && (
           <Alert type={outcome.type} statusIconAriaLabel={outcome.type}>
