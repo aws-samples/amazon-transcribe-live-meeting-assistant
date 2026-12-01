@@ -51,6 +51,11 @@ type Call implements DynamoDbBase @aws_cognito_user_pools
 	Sentiment: SentimentAggregation
 	SystemPhoneNumber: String
 	Status: CallStatus
+	# Why the meeting could not be transcribed, as one short sentence for the
+	# meeting page (lma_upload_failures in the configuration layer). Written with
+	# the ENDED status by the END of an uploaded meeting whose transcription job
+	# could not be started or failed. Absent on every other meeting.
+	FailureReason: String
 	RecordingUrl: String
 	VideoRecordingUrl: String
 	# Every recording link the meeting has been given, oldest first, written
@@ -1819,6 +1824,9 @@ input UpdateCallStatusInput {
 	# queued, so the meeting reads as "summary in progress" from the same write
 	# that ends it. Same shape as Call.CallSummaryState.
 	CallSummaryState: String
+	# Written with the ENDED status of an uploaded meeting that could not be
+	# transcribed. See Call.FailureReason.
+	FailureReason: String
 }
 
 input UpdateRecordingUrlInput {

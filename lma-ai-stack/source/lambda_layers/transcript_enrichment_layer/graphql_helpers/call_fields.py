@@ -48,6 +48,20 @@ def _detected_languages(schema: DSLSchema) -> Tuple[DSLField, ...]:
     return ()
 
 
+def _failure_reason(schema: DSLSchema) -> Tuple[DSLField, ...]:
+    """Call.FailureReason, when the schema the API is running declares it.
+
+    Selected so that the ENDED status write of an uploaded meeting that could
+    not be transcribed publishes the reason to onUpdateCall, and a meeting page
+    open on it shows the reason without a reload. Conditional for the reason
+    _summary_state is.
+    """
+    # pylint: disable-next=protected-access
+    if "FailureReason" in schema.Call._type.fields:
+        return (schema.Call.FailureReason,)
+    return ()
+
+
 #: The fields the meeting page's player reads to play each capture session's
 #: recording at its place on the transcript timeline: every session's links,
 #: the session of each, and where each session starts.
@@ -109,6 +123,7 @@ def call_fields(schema: DSLSchema) -> Tuple[DSLField, ...]:
         schema.Call.SK,
         schema.Call.CallId,
         schema.Call.Status,
+        *_failure_reason(schema),
         schema.Call.CreatedAt,
         schema.Call.UpdatedAt,
         schema.Call.AgentId,

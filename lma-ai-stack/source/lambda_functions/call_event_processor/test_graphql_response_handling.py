@@ -3627,3 +3627,31 @@ def test_a_start_event_with_an_empty_participant_list_creates_the_meeting_with_a
     sent = print_ast(session.queries[0])
     assert "Participants: []" in sent
     assert emitted.counts.get(metric_names.MEETINGS_STARTED) == 1
+
+
+def test_an_end_with_a_failure_reason_stores_it_with_the_ended_status(schema):
+    """An uploaded meeting that could not be transcribed is ended with its reason:
+    the END's FailureReason reaches updateCallStatus, and the write selects it so
+    onUpdateCall delivers it to a meeting page that is open."""
+    reason = "Amazon Transcribe could not transcribe the file."
+    session = FakeSession(schema, {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}})
+    message = {
+        "EventType": "END",
+        "CallId": "call-1",
+        "AgentId": "someone@example.com",
+        "CustomerPhoneNumber": "Other Participant",
+        "FailureReason": reason,
+    }
+    run(cep.execute_update_call_status_mutation(message=message, appsync_session=session))
+    sent = print_ast(session.queries[0])
+    assert f'FailureReason: "{reason}"' in sent
+    assert "Status: ENDED" in sent
+    # Written in the input, and selected in the response.
+    assert sent.count("FailureReason") == 2
+
+
+def test_an_end_without_a_failure_reason_writes_none(schema):
+    session = FakeSession(schema, {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}})
+    message = {"EventType": "END", "CallId": "call-1", "AgentId": "someone@example.com"}
+    run(cep.execute_update_call_status_mutation(message=message, appsync_session=session))
+    assert "FailureReason:" not in print_ast(session.queries[0])

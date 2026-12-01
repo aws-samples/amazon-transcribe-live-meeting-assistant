@@ -391,6 +391,9 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # The meeting archive's tests validate the meeting export against its
     # published schema.
     ("docs/schemas/**", "lambdas"),
+    # The upload failure reasons' tests hold the sentences to the upload page
+    # (lma_upload_failures/test_lma_upload_failures.py).
+    ("docs/upload-audio.md", "layers"),
     # ...and the VP stack's own template: the IntroMessage default
     # (chat-commands.test.ts) and the MicroVM terminate-hook timeout
     # (microvm-supervisor.test.ts).

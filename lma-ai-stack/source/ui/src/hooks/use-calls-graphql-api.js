@@ -145,6 +145,10 @@ export const mergeCallUpdate = (existing, call) => ({
   // onUpdateCall); the pipeline's other updates leave it out. Every write is
   // the whole value, a resume included, so it is never cleared to empty.
   TranscriptionPause: call.TranscriptionPause || existing?.TranscriptionPause,
+  // Selected by getCall, onUpdateCall and the pipeline's writes, but written
+  // only with the END of an uploaded meeting that could not be transcribed, and
+  // never cleared, so an update without it keeps the stored reason.
+  FailureReason: call.FailureReason || existing?.FailureReason,
   // Selected by getCall and by the writes the meeting page and the Lambdas
   // make, but not by the Kinesis pipeline's updates or the list query, so an
   // update without it keeps the value. Every write of it is true or false.
