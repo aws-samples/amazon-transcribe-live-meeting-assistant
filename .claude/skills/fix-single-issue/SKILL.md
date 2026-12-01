@@ -1,6 +1,6 @@
 ---
 name: fix-single-issue
-description: "Use for 'fix #<number>': fix one GitHub issue end to end (branch from develop, fix with unit tests and integration tests for live-only behaviour, open a PR, wait for Lint and unit tests and the advisory AI review, squash-merge, sync GitLab develop, comment on the issue)."
+description: "Use for 'fix #<number>': fix one GitHub issue end to end (branch from develop, fix with unit tests and integration tests for live-only behaviour, open a PR, wait for Lint and unit tests and the advisory AI review; when asked to merge, squash-merge, sync GitLab develop and comment on the issue)."
 ---
 
 # Fix a Single Issue — LMA
@@ -10,6 +10,10 @@ Use this skill when asked to **fix one GitHub issue end to end**: "fix #1146",
 covers one issue (or a tight cluster in the same files), one branch from
 `develop`, one pull request, and the wait for its checks and the advisory AI
 review, iterating until both come back clean.
+
+**Merge only when the user asked for it.** "Fix this and merge it when it is
+green" covers sections 6 and 7; "open a PR" stops after section 5, with the PR
+reported as ready to merge and the issue comment left until it merges.
 
 Repository: `aws-samples/amazon-transcribe-live-meeting-assistant`. Every `gh`
 command below takes `-R aws-samples/amazon-transcribe-live-meeting-assistant`
@@ -256,8 +260,9 @@ since a head that passed is a `CHANGELOG.md` conflict resolution or a docs fix,
 that earlier run is the evidence; the new head is ready once its own required
 check reports.
 
-Merge when `Lint and unit tests` is green on the current head and no finding of
-the blocking or should-fix kind is unanswered:
+If the user asked for the merge, merge when `Lint and unit tests` is green on
+the current head and no finding of the blocking or should-fix kind is
+unanswered; otherwise stop here and report the PR as ready:
 
 ```bash
 gh pr merge <pr> -R $REPO --squash

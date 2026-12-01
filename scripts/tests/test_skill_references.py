@@ -4,9 +4,8 @@
 """Every file, make target and relative link a skill names exists.
 
 A skill is a procedure an agent follows, usually against a live stack, so no
-other test runs it, and several were ported from a sibling repository whose
-paths and targets differ. A reference that does not resolve sends a run looking
-for something that is not here. Enumerated from ``.claude/skills/``, so a new
+other test runs it, and a reference that does not resolve goes unnoticed until
+a run goes looking for something that is not here. Enumerated from ``.claude/skills/``, so a new
 skill is covered without an edit here.
 
 What is checked, per ``SKILL.md``:
