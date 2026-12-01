@@ -106,8 +106,8 @@ TIMED_TRANSCRIPT_PLACEHOLDER = "{timed_transcript}"
 # each, and the links shared in it as code lists them. A prompt naming either is
 # run only for a meeting whose transcript holds chat, and what the model writes
 # for it is never trusted with a link: every address is taken out of it, and the
-# links shared are appended as code found them (see chat_section). See
-# docs/transcript-summarization.md.
+# links and the files shared are appended as code found them (see chat_section).
+# See docs/transcript-summarization.md.
 CHAT_PLACEHOLDER = "{chat}"
 CHAT_LINKS_PLACEHOLDER = "{chat_links}"
 
@@ -129,6 +129,22 @@ MAX_LISTED_LINKS = 50
 
 #: What a chat section ends with when nobody shared a link.
 NO_LINKS_SHARED = "No links were shared in the chat."
+
+#: The most files a chat section lists; the rest are counted.
+MAX_LISTED_FILES = 50
+
+#: The link a listed file opens with: the meeting page reads the attachment
+#: again for a fresh signed link (SummaryMarkdown.jsx), as the chip under its
+#: chat line does, and every download writes the file name alone.
+ATTACHMENT_SCHEME = "attachment:"
+ATTACHMENT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+#: The shipped chat section's stored key (7#CHAT & SHARED LINKS), kept as it was
+#: first shipped so that a profile which changes the section or turns it off
+#: keeps doing so, and the title the summary writes it under.
+CHAT_SECTION_KEY = "CHAT & SHARED LINKS"
+CHAT_SECTION_TITLE = "CHAT, LINKS & FILES"
+SECTION_TITLES = {CHAT_SECTION_KEY: CHAT_SECTION_TITLE}
 
 # The answer for a meeting with nothing to summarise: no speech, no chat and no
 # text read from the shared screen. Returned without calling the model. The
@@ -371,7 +387,8 @@ def get_transcripts(callId):
     print(
         f"Fetched transcript: {len(transcript_json.get('transcript') or '')} characters, "
         f"{len(transcript_json.get('keyframes') or [])} key frame(s), "
-        f"{len(transcript_json.get('chatLinks') or [])} chat link(s)"
+        f"{len(transcript_json.get('chatLinks') or [])} chat link(s), "
+        f"{len(transcript_json.get('chatAttachments') or [])} chat attachment(s)"
     )
     return transcript_json
 
@@ -629,6 +646,39 @@ def links_list(chat_links):
     return "\n".join(lines)
 
 
+def files_list(chat_attachments):
+    """The files shared in the chat, one line each, or "".
+
+    "- [MM:SS] <sender>: [<file name>](attachment:<AttachmentId>): <AI title>"
+    for a stored file, which the meeting page opens; "<file name> (not stored)"
+    for one the VP recorded by name only. The name and the title come from the
+    meeting, so they are Markdown escaped, and the title has its addresses
+    taken out as the model's text does.
+    """
+    lines = []
+    for entry in chat_attachments or []:
+        if not isinstance(entry, dict):
+            continue
+        attachment_id = entry.get("attachmentId")
+        if not isinstance(attachment_id, str) or not ATTACHMENT_ID.match(attachment_id):
+            continue
+        name = listed_sender(entry.get("fileName")) if entry.get("fileName") else "attachment"
+        if entry.get("stored") is True:
+            line = f"[{name}]({ATTACHMENT_SCHEME}{attachment_id})"
+        else:
+            line = f"{name} (not stored)"
+        title = " ".join(strip_links(str(entry.get("title") or "")).split())
+        if title:
+            line += ": " + MARKDOWN_PUNCTUATION.sub(r"\\\1", title)
+        lines.append(
+            f"- {format_elapsed(entry.get('time'))} {listed_sender(entry.get('sender'))}: {line}"
+        )
+    if len(lines) > MAX_LISTED_FILES:
+        more = len(lines) - MAX_LISTED_FILES
+        lines = lines[:MAX_LISTED_FILES] + [f"- and {more} more"]
+    return "\n".join(lines)
+
+
 def without_links(text):
     """A section's text with every link and address taken out, key-frame pictures kept.
 
@@ -659,15 +709,18 @@ def without_links(text):
     return re.sub(r"\x00(\d+)\x00", restore, stripped)
 
 
-def chat_section(text, links_text):
-    """A section written from the chat, with its links as code found them.
+def chat_section(text, links_text, files_text=""):
+    """A section written from the chat, with its links and files as code found them.
 
     The model's text keeps no address, link or picture; the links shared are
     appended under "Links shared", so every address a reader sees in the section
-    is one a participant typed, unchanged.
+    is one a participant typed, unchanged, and the files shared, when there are
+    any, under "Files shared".
     """
     prose = without_links(text).strip()
     tail = f"**Links shared**\n{links_text}" if links_text else NO_LINKS_SHARED
+    if files_text:
+        tail += f"\n\n**Files shared**\n{files_text}"
     return f"{prose}\n\n{tail}" if prose else tail
 
 
@@ -761,6 +814,7 @@ def generate_summary(
     meeting_context=None,
     checklist=None,
     templates=None,
+    chat_attachments=None,
 ):
     # first check to see if this is one prompt, or many prompts as a json; or the
     # sections of the meeting's summary profile, already chosen (select_profile)
@@ -777,6 +831,7 @@ def generate_summary(
     slides_text = None
     chat_text = (chat or "").strip() if isinstance(chat, str) else ""
     links_text = links_list(chat_links)
+    files_text = files_list(chat_attachments)
     # The sections to write, after the ones with nothing to write from are left out.
     sections = []
     for item in templates:
@@ -832,8 +887,14 @@ def generate_summary(
         f"{sum(isinstance(prompt, list) for prompt in requests)} carry a prompt cache point"
     )
     result = {}
+    keys = {key for key, _template in sections}
     for (key, template), prompt in zip(sections, requests):
         from_chat = CHAT_PLACEHOLDER in template or CHAT_LINKS_PLACEHOLDER in template
+        # The section's title in the summary: its key, or the shipped chat
+        # section's current title unless another section already has that name.
+        title = SECTION_TITLES.get(key, key)
+        if title != key and title in keys:
+            title = key
         # The prompt carries the whole transcript, so it is logged at DEBUG only.
         logger.debug("Prompt: %s", prompt)
         response = call_bedrock(prompt, call_id, model_id)
@@ -841,12 +902,12 @@ def generate_summary(
         if SLIDES_PLACEHOLDER in template or SCREEN_SHARE_PLACEHOLDER in template:
             response = restore_picture_references(response, slides_text)
         if from_chat:
-            result[key] = chat_section(response, links_text)
+            result[title] = chat_section(response, links_text, files_text)
         elif chat_text:
             # The transcript this section read holds the chat's "[chat]" lines.
-            result[key] = without_links(response)
+            result[title] = without_links(response)
         else:
-            result[key] = response
+            result[title] = response
     if len(result.keys()) == 1:
         # there's only one summary in here, so let's return just that.
         # this may contain json or a string.
@@ -1106,6 +1167,7 @@ def handler(event, context):
             timed_transcript=transcript_json.get("timedTranscript"),
             chat=transcript_json.get("chat"),
             chat_links=transcript_json.get("chatLinks"),
+            chat_attachments=transcript_json.get("chatAttachments"),
             meeting_context=(metadata or {}).get("MeetingContext"),
             checklist=(metadata or {}).get("Checklist"),
             templates=choice.templates if choice else None,

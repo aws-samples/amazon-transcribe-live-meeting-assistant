@@ -570,6 +570,7 @@ SECTION_ORDER = [
         "SLIDES",
     ),
     (
+        "CHAT LINKS AND FILES",
         "CHAT AND SHARED LINKS",
         "CHAT SHARED LINKS",
         "CHAT AND LINKS",
@@ -614,6 +615,15 @@ def summary_sections(text: Any) -> List[Tuple[str, str]]:
 KEYFRAME_REFERENCE = re.compile(r"!\[([^\]\n]*)\]\(keyframe:([A-Za-z0-9_-]{1,64})\)")
 SAFE_LINK = re.compile(r"^(?:https?://|mailto:)[^\s\"'<>]+$", re.IGNORECASE)
 INLINE_LINK = re.compile(r"\[([^\]\n]*)\]\(([^)\s]+)\)")
+#: A file the chat section lists (bedrock_summary_lambda files_list), which the
+#: meeting page opens; the archive holds the files themselves under
+#: chat-attachments/, so its summary names each one by its text alone.
+ATTACHMENT_LINK = re.compile(r"\[((?:\\.|[^\]\\\n])*)\]\(attachment:[A-Za-z0-9_-]{1,64}\)")
+
+
+def without_attachment_links(markdown: str) -> str:
+    """A section's text with each file's link written as the file's name."""
+    return ATTACHMENT_LINK.sub(lambda match: match.group(1), markdown)
 
 
 def summary_markdown(
@@ -630,7 +640,8 @@ def summary_markdown(
     if not sections:
         parts.append("## Summary\n\nNot available")
     for name, body in sections:
-        parts.append(f"## {name}\n\n{KEYFRAME_REFERENCE.sub(frame, body).strip()}")
+        text = KEYFRAME_REFERENCE.sub(frame, without_attachment_links(body)).strip()
+        parts.append(f"## {name}\n\n{text}")
     return "\n\n".join(parts) + "\n"
 
 
@@ -717,7 +728,8 @@ def html_page(title: str, facts: List[Tuple[str, str]], body: str) -> str:
 def summary_html(title: str, facts, sections, frames: Mapping[str, str]) -> str:
     body = (
         "".join(
-            f"<section><h2>{html.escape(name)}</h2>{markdown_html(text, frames)}</section>"
+            f"<section><h2>{html.escape(name)}</h2>"
+            f"{markdown_html(without_attachment_links(text), frames)}</section>"
             for name, text in sections
         )
         or "<section><h2>Summary</h2><p>Not available</p></section>"

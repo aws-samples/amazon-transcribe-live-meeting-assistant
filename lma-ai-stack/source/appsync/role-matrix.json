@@ -61,7 +61,6 @@
         "Query.getTranscriptSegments",
         "Query.getTranscriptSegmentsWithSentiment",
         "Query.getVideoKeyframes",
-        "Query.getChatAttachments",
         "Query.getCallCost",
         "Query.meetingGuidanceStatus",
         "Query.getMeetingArchive",
@@ -139,6 +138,15 @@
         "Mutation.verifyMeetingConsentEvidence",
         "Subscription.onUpdateMeetingConsent"
       ],
+      "surfaces": [],
+      "uiRoutes": []
+    },
+    {
+      "id": "meeting-chat-attachments",
+      "title": "A meeting's stored chat attachments: their cards, AI titles and summaries, and downloading them",
+      "roles": ["Admin", "User", "Participant"],
+      "notes": "Admin: every meeting. User: their own meetings and those shared with them. Participant: the meetings shared with them, read-only, without the attachment's sharing list or storage key. Every role downloads through short-lived links the server signs on request, after the meeting-access check; no other attachment operation admits a Participant.",
+      "appsync": ["Query.getChatAttachments"],
       "surfaces": [],
       "uiRoutes": []
     },

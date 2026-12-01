@@ -4,7 +4,8 @@
 """Unit tests for the chat attachments resolver (no AWS calls).
 
 Asserted here: attachments are answered to exactly the callers ``getCall``
-answers; a link is signed only for an object in the meeting's own attachments
+answers, and to a Participant the meeting is shared with (without the sharing
+list and the object key), but not to a Participant who only owns it; a link is signed only for an object in the meeting's own attachments
 folder; every download link asks S3 for ``Content-Disposition: attachment``;
 only a raster image gets an inline preview link; a page token cannot be carried
 to another meeting.
@@ -40,6 +41,17 @@ ADMIN = {"claims": {"cognito:groups": ["Admin"], "sub": "a"}, "username": "admin
 OWNER = {"claims": {"sub": "o"}, "username": "owner@example.com"}
 FRIEND = {"claims": {"sub": "f"}, "username": "friend@example.com"}
 STRANGER = {"claims": {"sub": "x"}, "username": "x@example.com"}
+#: Participants, as the pre token generation trigger names them: the one role group.
+LISTED = {
+    "claims": {"cognito:groups": ["Participant"], "sub": "p"},
+    "username": "friend@example.com",
+}
+UNLISTED = {"claims": {"cognito:groups": ["Participant"], "sub": "q"}, "username": "x@example.com"}
+#: A Participant who owns the meeting (an account whose role was changed) and is not on its list.
+OWNING_PARTICIPANT = {
+    "claims": {"cognito:groups": ["Participant"], "sub": "o"},
+    "username": "owner@example.com",
+}
 BACKEND = {"userArn": "arn:aws:sts::123456789012:assumed-role/role/session", "username": "AROA"}
 
 
@@ -210,3 +222,46 @@ def test_a_page_token_cannot_be_carried_to_another_meeting(dynamo):
 def test_another_field_is_refused():
     with pytest.raises(index.BadRequestError):
         index.handler({"info": {"fieldName": "getCall"}, "arguments": {"callId": CALL}}, None)
+
+
+def test_a_participant_the_meeting_is_shared_with_reads_and_downloads_its_attachments(dynamo):
+    answer = call(LISTED)["ChatAttachments"]
+    assert len(answer) == 4
+    stored = next(a for a in answer if a["AttachmentId"] == "0000013000-bb")
+    assert params(stored["DownloadUrl"])["response-content-disposition"].startswith("attachment;")
+    assert stored["Title"] == "Whiteboard sketch"
+    [again] = call(LISTED, attachmentId="0000013000-bb")["ChatAttachments"]
+    assert again["DownloadUrl"]
+
+
+def test_a_participant_is_not_shown_the_sharing_list_or_the_object_key(dynamo):
+    for answer in (call(LISTED), call(LISTED, attachmentId="0000012500-aa")):
+        for attachment in answer["ChatAttachments"]:
+            assert "SharedWith" not in attachment and "S3Key" not in attachment, attachment
+    # Everyone else is answered with both, as before.
+    [owner_view] = call(OWNER, attachmentId="0000012500-aa")["ChatAttachments"]
+    assert owner_view["SharedWith"] == "friend@example.com" and owner_view["S3Key"]
+
+
+def test_a_participant_the_meeting_is_not_shared_with_is_refused(dynamo):
+    with pytest.raises(index.ForbiddenError):
+        call(UNLISTED)
+    with pytest.raises(index.ForbiddenError):
+        call(UNLISTED, attachmentId="0000013000-bb")
+    assert dynamo.queries == []
+
+
+def test_owning_the_meeting_is_not_enough_for_a_participant(dynamo):
+    with pytest.raises(index.ForbiddenError):
+        call(OWNING_PARTICIPANT)
+    with pytest.raises(index.ForbiddenError):
+        call(OWNING_PARTICIPANT, attachmentId="0000013000-bb")
+
+
+def test_an_admin_in_the_participant_group_too_is_an_admin(dynamo):
+    both = {
+        "claims": {"cognito:groups": ["Admin", "Participant"], "sub": "b"},
+        "username": "b@x.com",
+    }
+    attachments = call(both)["ChatAttachments"]
+    assert len(attachments) == 4 and all("SharedWith" in a for a in attachments)

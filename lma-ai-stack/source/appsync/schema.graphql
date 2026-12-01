@@ -755,9 +755,11 @@ type Query @aws_iam {
 	# exist, likewise without the paging arguments.
 	getVideoKeyframes(callId: ID!, limit: Int, nextToken: String, afterFrameId: ID, frameId: ID, frameIds: [ID]): VideoKeyframeList @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
 	# A meeting's chat attachments in time order, with signed links to their
-	# content, valid for an hour. Answered to the callers getCall answers.
+	# content, valid for an hour. Answered to the callers getCall answers, and
+	# to a Participant the meeting is shared with (its SharedWith names them),
+	# read-only and without the SharedWith and S3Key fields.
 	# attachmentId returns just that attachment, with fresh links.
-	getChatAttachments(callId: ID!, attachmentId: ID, nextToken: String): ChatAttachmentList @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	getChatAttachments(callId: ID!, attachmentId: ID, nextToken: String): ChatAttachmentList @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"]) @aws_iam
 	# The meeting's consent record with hour-long signed links to its evidence
 	# images, whether it may be recorded and transcribed now, and the
 	# deployment's consent settings. Answered to the callers getCall answers.

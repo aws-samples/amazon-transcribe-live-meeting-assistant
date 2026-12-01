@@ -10,10 +10,16 @@ The attachments are items under the meeting (``att#<CallId>``, written by the
 call event processor); their content is private objects in the recordings
 bucket, under the meeting's own folder. This answers the same callers
 ``getCall`` answers -- an Admin, the meeting's owner, somebody it is shared
-with, or a backend role signing with IAM -- and for them signs a GET for each
-stored attachment, so the people who can read the transcript can open the
-files without the browser's identity being given read access to the bucket.
-See docs/virtual-participant.md, "Chat attachments".
+with, or a backend role signing with IAM -- and a Participant the meeting is
+shared with, by the rule the Participant's own view of the meeting applies
+(participant_meeting_resolver's ``shared_meeting``: its SharedWith names them;
+owning it is not enough). For them it signs a GET for each stored attachment,
+so the people who can read the transcript can open the files without the
+browser's identity being given read access to the bucket. A Participant is
+answered without the attachment's sharing list and object key, which their
+view of the meeting does not show either. The answer is read-only: no other
+attachment operation admits a Participant. See docs/virtual-participant.md,
+"Chat attachments", and docs/user-based-access-control.md#participant.
 
 Two links are signed for a stored attachment:
 
@@ -55,6 +61,7 @@ EVENT_SOURCING_TABLE = os.environ.get("EVENT_SOURCING_TABLE", "")
 RECORDINGS_BUCKET = os.environ.get("RECORDINGS_BUCKET", "")
 ATTACHMENTS_PREFIX = os.environ.get("ATTACHMENTS_PREFIX", "lma-chat-attachments/")
 ADMIN_GROUP = os.environ.get("ADMIN_GROUP", "Admin")
+PARTICIPANT_GROUP = "Participant"
 LINK_SECONDS = int(os.environ.get("LINK_SECONDS", "3600"))
 
 PAGE_LIMIT = 200
@@ -133,7 +140,9 @@ def caller_of(event: Mapping[str, Any]) -> Dict[str, Any]:
 
     The rule ``getCall``'s resolver applies, as call_cost_resolver reads it: a
     request signed with IAM by one of LMA's own roles carries an assumed-role
-    ``userArn`` and no user-pool claims, and is the backend.
+    ``userArn`` and no user-pool claims, and is the backend. A caller in the
+    Participant group who is not an Admin is a Participant, the precedence
+    role-matrix.json's effectiveRole states.
     """
     identity = event.get("identity") or {}
     claims = identity.get("claims") or {}
@@ -145,6 +154,7 @@ def caller_of(event: Mapping[str, Any]) -> Dict[str, Any]:
         "username": str(identity.get("username") or ""),
         "subject": claims.get("sub") or identity.get("sub") or "",
         "is_admin": ADMIN_GROUP in groups,
+        "is_participant": PARTICIPANT_GROUP in groups and ADMIN_GROUP not in groups,
         "is_backend": not claims and ":assumed-role/" in user_arn,
     }
 
@@ -180,7 +190,10 @@ def require_call_access(caller: Mapping[str, Any], call_id: str) -> None:
     """The ``getCall`` rule: Admin, owner, shared-with, or the backend.
 
     The same check as video_keyframes_resolver's (each function is packaged on
-    its own); keep the two the same.
+    its own); keep the two the same. A Participant is answered only as an entry
+    of SharedWith, as participant_meeting_resolver's ``shared_meeting`` and
+    meetingAccess.js answer one: a Participant sees the meetings shared with
+    them, and owning one is not enough.
     """
     if caller["is_admin"] or caller["is_backend"]:
         return
@@ -197,7 +210,10 @@ def require_call_access(caller: Mapping[str, Any], call_id: str) -> None:
         shared_raw.get("S") or shared_raw.get("SS") or [v.get("S") for v in shared_raw.get("L", [])]
     )
     username = caller["username"]
-    if username and (owner == username or username in shared):
+    if caller.get("is_participant"):
+        if username and username in shared:
+            return
+    elif username and (owner == username or username in shared):
         return
     # The same answer for a meeting that does not exist as for one the caller
     # may not see, so the field cannot be used to test which meetings exist.
@@ -328,8 +344,24 @@ def decode_token(token: Optional[str], call_id: str) -> Optional[Dict[str, Any]]
     return {"PK": key["PK"], "SK": {"S": sort_key["S"]}}
 
 
-def get_chat_attachments(arguments: Mapping[str, Any]) -> Dict[str, Any]:
+#: What a Participant is not shown of an attachment: the meeting's sharing list,
+#: which their view of the meeting leaves out (participant_view.py), and where
+#: the content is stored, which they reach through the signed links alone.
+PARTICIPANT_HIDDEN_FIELDS = ("SharedWith", "S3Key")
+
+
+def for_caller(attachment: Dict[str, Any], caller: Mapping[str, Any]) -> Dict[str, Any]:
+    """The attachment as the caller is shown it."""
+    if not caller.get("is_participant"):
+        return attachment
+    return {k: v for k, v in attachment.items() if k not in PARTICIPANT_HIDDEN_FIELDS}
+
+
+def get_chat_attachments(
+    arguments: Mapping[str, Any], caller: Optional[Mapping[str, Any]] = None
+) -> Dict[str, Any]:
     """A page of the meeting's attachments in time order, or the one named."""
+    caller = caller or {}
     call_id = arguments["callId"]
     attachment_id = arguments.get("attachmentId")
     if attachment_id is not None:
@@ -340,7 +372,9 @@ def get_chat_attachments(arguments: Mapping[str, Any]) -> Dict[str, Any]:
             Key={"PK": {"S": f"att#{call_id}"}, "SK": {"S": f"a#{attachment_id}"}},
         ).get("Item")
         return {
-            "ChatAttachments": [to_attachment(found, call_id)] if found else [],
+            "ChatAttachments": (
+                [for_caller(to_attachment(found, call_id), caller)] if found else []
+            ),
             "nextToken": None,
         }
     query: Dict[str, Any] = {
@@ -355,7 +389,9 @@ def get_chat_attachments(arguments: Mapping[str, Any]) -> Dict[str, Any]:
         query["ExclusiveStartKey"] = start
     response = DYNAMODB.query(**query)
     return {
-        "ChatAttachments": [to_attachment(item, call_id) for item in response.get("Items", [])],
+        "ChatAttachments": [
+            for_caller(to_attachment(item, call_id), caller) for item in response.get("Items", [])
+        ],
         "nextToken": encode_token(response.get("LastEvaluatedKey")),
     }
 
@@ -369,5 +405,6 @@ def handler(event: Dict[str, Any], _context: Any) -> Dict[str, Any]:
     call_id = arguments.get("callId")
     if not isinstance(call_id, str) or not call_id:
         raise BadRequestError("callId is required")
-    require_call_access(caller_of(event), call_id)
-    return get_chat_attachments(arguments)
+    caller = caller_of(event)
+    require_call_access(caller, call_id)
+    return get_chat_attachments(arguments, caller)

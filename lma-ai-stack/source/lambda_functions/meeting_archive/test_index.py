@@ -891,3 +891,18 @@ def test_an_archive_that_cannot_be_removed_fails_the_build_and_offers_no_link(fa
     left = get(OWNER, answer["ArchiveId"])
     assert left["Status"] == "FAILED"
     assert left["DownloadUrl"] is None
+
+
+def test_the_chat_section_is_read_in_its_place_under_its_current_title() -> None:
+    text = json.dumps({"CHAT, LINKS & FILES": "chat", "SUMMARY": "summary"})
+    assert [name for name, _ in index.summary_sections(text)] == ["SUMMARY", "CHAT, LINKS & FILES"]
+
+
+def test_a_file_the_chat_section_lists_is_named_by_its_text_in_the_archive() -> None:
+    body = "**Files shared**\n- [00:20] Alice: [deck\\_v2.pdf](attachment:0000020000-aa): Q3 plan"
+    sections = [("CHAT, LINKS & FILES", body)]
+    markdown = index.summary_markdown("M", [], sections, {})
+    page = index.summary_html("M", [], sections, {})
+    for rendered in (markdown, page):
+        assert "attachment:" not in rendered
+        assert "deck" in rendered and "Q3 plan" in rendered

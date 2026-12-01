@@ -26,6 +26,13 @@
  * tab shows them as pictures, in sections that are read only once opened, and
  * with `onKeyframeSelect` a click on one shows it on the Screen share tab.
  *
+ * The chat section lists the files shared in the chat as
+ * `[<file name>](attachment:<AttachmentId>)`, a link no browser can follow
+ * either: it is shown as a download button that reads that attachment of this
+ * meeting through getChatAttachments, for a fresh signed link, and follows it,
+ * as the attachment's chip under its chat line does (use-chat-attachments.js).
+ * Without a meeting it is the file name alone.
+ *
  * Everything else renders as every other summary surface does, through the
  * shared rehype chain, with one difference: the only picture a summary shows is
  * a `keyframe:` one. Any other image, in any section, is shown as its alt text,
@@ -40,11 +47,21 @@ import { ConsoleLogger } from 'aws-amplify/utils';
 import { Button } from '@cloudscape-design/components';
 
 import { FRAME_ID, loadKeyframe, loadKeyframes } from '../../hooks/use-chat-keyframe-links';
+import { ATTACHMENT_ID, openChatAttachment } from '../../hooks/use-chat-attachments';
 import './SummaryMarkdown.css';
 
 const logger = new ConsoleLogger('SummaryMarkdown');
 
 const KEYFRAME_SCHEME = 'keyframe:';
+const ATTACHMENT_SCHEME = 'attachment:';
+
+/** The AttachmentId an `attachment:` link names, or null. */
+export const attachmentIdOf = (href) => {
+  if (typeof href !== 'string' || !href.startsWith(ATTACHMENT_SCHEME)) return null;
+  const id = href.slice(ATTACHMENT_SCHEME.length);
+  return ATTACHMENT_ID.test(id) ? id : null;
+};
+
 // A picture whose source is a frame, in the two forms the summary prompt and
 // the shared chain produce: markdown image syntax and an <img> tag. A picture in
 // any other form SummaryImage renders is not found here, and reads its own frame.
@@ -69,22 +86,33 @@ const SummaryFrames = createContext(null);
  * The shared chain's schema, with `keyframe:` as the only image source. A
  * source with no scheme at all passes a protocol check, so SummaryImage and
  * summaryUrlTransform refuse it as well; <picture> and <source> are left out
- * because a srcset is not checked for a protocol.
+ * because a srcset is not checked for a protocol. A link may also name an
+ * attachment of the meeting (`attachment:`), which SummaryLink shows as a
+ * button and never as an address.
  */
 export const summarySchema = {
   ...defaultSchema,
   tagNames: (defaultSchema.tagNames || []).filter((name) => name !== 'picture' && name !== 'source'),
-  protocols: { ...defaultSchema.protocols, src: ['keyframe'] },
+  protocols: {
+    ...defaultSchema.protocols,
+    href: [...(defaultSchema.protocols?.href || []), 'attachment'],
+    src: ['keyframe'],
+  },
 };
 
 export const summaryRehypePlugins = [rehypeRaw, [rehypeSanitize, summarySchema]];
 
-/** Keeps a `keyframe:` image source as it is and drops every other one; other URLs as react-markdown treats them. */
+/**
+ * Keeps a `keyframe:` image source as it is and drops every other one, keeps
+ * an `attachment:` link that names an attachment id, and treats other URLs as
+ * react-markdown does.
+ */
 export const summaryUrlTransform = (url, key, node) => {
   if (key === 'src' && node?.tagName === 'img') {
     const isFrame = typeof url === 'string' && url.startsWith(KEYFRAME_SCHEME);
     return isFrame && FRAME_ID.test(url.slice(KEYFRAME_SCHEME.length)) ? url : '';
   }
+  if (key === 'href' && attachmentIdOf(url)) return url;
   return defaultUrlTransform(url);
 };
 
@@ -172,7 +200,7 @@ KeyframeImage.propTypes = {
  * themselves are held by the summary's read (SummaryFrames), and a re-read after
  * a lapsed link by the picture.
  */
-const componentsFor = (callId, loadFrame, keyframes, onKeyframeSelect) => {
+const componentsFor = (callId, loadFrame, keyframes, onKeyframeSelect, openAttachment) => {
   // react-markdown's own props: its hast `node`, which is not a DOM attribute, and
   // the element's attributes.
   /* eslint-disable react/prop-types */
@@ -204,8 +232,36 @@ const componentsFor = (callId, loadFrame, keyframes, onKeyframeSelect) => {
     // Not a frame of this meeting: never fetched, whatever its address.
     return alt ? <span>{alt}</span> : null;
   };
+  // A file the chat section lists opens as its chip does; any other link as before.
+  // eslint-disable-next-line no-unused-vars
+  const SummaryLink = ({ node, href, title, children }) => {
+    const attachmentId = attachmentIdOf(href);
+    if (attachmentId === null) {
+      return (
+        <a href={href} title={title}>
+          {children}
+        </a>
+      );
+    }
+    if (!callId) return <span className="summary-attachment-text">{children}</span>;
+    return (
+      <span className="summary-attachment-link" data-attachment-id={attachmentId}>
+        <Button
+          variant="inline-link"
+          iconName="download"
+          onClick={() =>
+            Promise.resolve(openAttachment(callId, attachmentId)).catch((error) =>
+              logger.error('could not open the chat attachment', error),
+            )
+          }
+        >
+          {children}
+        </Button>
+      </span>
+    );
+  };
   /* eslint-enable react/prop-types */
-  return { img: SummaryImage };
+  return { img: SummaryImage, a: SummaryLink };
 };
 
 const SummaryMarkdown = ({
@@ -215,10 +271,11 @@ const SummaryMarkdown = ({
   loadFrames = loadKeyframes,
   keyframes = 'image',
   onKeyframeSelect = undefined,
+  openAttachment = openChatAttachment,
 }) => {
   const components = useMemo(
-    () => componentsFor(callId, loadFrame, keyframes, onKeyframeSelect),
-    [callId, loadFrame, keyframes, onKeyframeSelect],
+    () => componentsFor(callId, loadFrame, keyframes, onKeyframeSelect, openAttachment),
+    [callId, loadFrame, keyframes, onKeyframeSelect, openAttachment],
   );
   // Only pictures are read; a link or a caption needs no frame.
   const frameIds = useMemo(
@@ -271,6 +328,8 @@ SummaryMarkdown.propTypes = {
   keyframes: PropTypes.oneOf(['image', 'link', 'text']),
   // Called with the FrameId when a 'link' is followed, or a picture clicked.
   onKeyframeSelect: PropTypes.func,
+  // Opens a file the chat section lists: (callId, attachmentId).
+  openAttachment: PropTypes.func,
 };
 
 export default SummaryMarkdown;

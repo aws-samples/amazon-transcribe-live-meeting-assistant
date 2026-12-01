@@ -40,6 +40,14 @@ preparation are written to the meeting directly. Then:
 ``test_a_participant_is_refused_a_meeting_not_shared_with_them``
     The unlisted Participant is refused every view operation for the meeting,
     and both Participants are refused the member operations at the field.
+``test_the_participant_reads_and_downloads_the_shared_meetings_chat_attachments``
+    A chat attachment is stored as a Virtual Participant stores one (a file in
+    the meeting's attachments folder and the ADD_CHAT_ATTACHMENT event).
+    getChatAttachments answers the listed Participant with it, without the
+    sharing list or the object key, and with a link that downloads the file;
+    reading the one attachment gives a fresh link. The unlisted Participant is
+    refused both, and the listed Participant is refused, at the field, the
+    operations that store an attachment or archive the meeting's attachments.
 ``test_a_share_gives_every_transcript_line_the_new_sharing_list``
     Forty more transcript lines are written with the meeting's sharing list,
     then the owner shares the meeting with one more address through
@@ -55,9 +63,10 @@ preparation are written to the meeting directly. Then:
     A share the owner makes by hand stays when the list changes; the listed
     Participant's share goes when they are taken off it.
 
-Teardown deletes the users, and the meeting's record, list row, transcript
-items and daily counts, each by its own key. Needs pycognito, graphql-core and
-websockets (requirements.txt).
+The attachment test deletes the file it stored. Teardown deletes the users, and
+the meeting's record, list row, transcript and attachment items and daily
+counts, each by its own key. Needs pycognito, graphql-core and websockets
+(requirements.txt).
 """
 
 from __future__ import annotations
@@ -65,7 +74,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import re
 import time
+import urllib.request
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -512,16 +523,19 @@ async def _subscribe(
     return received
 
 
-#: What a Participant's page may ask the API over HTTP: the Participant view
-#: and the meeting assistant chat (subscriptions go over the WebSocket), and the
-#: read of their own consents with which the sign-in decides whether to open My
-#: consents first (SignInLanding.jsx).
+#: What a Participant's page may ask the API over HTTP: the Participant view,
+#: the meeting's chat attachments and the meeting assistant chat (subscriptions
+#: go over the WebSocket), and the read of their own consents with which the
+#: sign-in decides whether to open My consents first (SignInLanding.jsx).
 PARTICIPANT_PAGE_OPERATIONS = {
     "listMyAdvanceConsents",
     "listParticipantMeetings",
     "getParticipantMeeting",
     "getParticipantMeetingTranscript",
     "getParticipantMeetingRecordings",
+    # The chat attachments under their chat lines and in the summary's chat
+    # section (lma-ai-stack/source/ui/src/hooks/use-chat-attachments.js).
+    "getChatAttachments",
     "sendChatMessage",
     # The page asks whether voice enrollment is offered, to show its link
     # (lma-ai-stack/source/ui/src/hooks/use-voice-enrollment-offered.js).
@@ -668,6 +682,156 @@ def test_a_participant_is_refused_a_meeting_not_shared_with_them(
     # And the owner is refused the Participant view at the field.
     owner_call = probe.call(deployment, users["owner"], GET_MEETING, {"CallId": call_id})
     assert probe.refused_at_field(owner_call, "Query.getParticipantMeeting"), owner_call
+
+
+GET_ATTACHMENTS = """
+query GetChatAttachments($callId: ID!, $attachmentId: ID) {
+  getChatAttachments(callId: $callId, attachmentId: $attachmentId) {
+    ChatAttachments { AttachmentId SegmentId FileName Status Title DownloadUrl PreviewUrl SharedWith S3Key }
+  }
+}
+"""
+ADD_ATTACHMENT = """
+mutation AddChatAttachment($input: AddChatAttachmentInput!) {
+  addChatAttachment(input: $input) { AttachmentId }
+}
+"""
+PREPARE_ATTACHMENTS_ARCHIVE = """
+mutation PrepareMeetingArchive($CallId: ID!) {
+  prepareMeetingArchive(CallId: $CallId, Contents: CHAT_ATTACHMENTS) { ArchiveId }
+}
+"""
+GET_ARCHIVE = """
+query GetMeetingArchive($CallId: ID!, $ArchiveId: ID!) {
+  getMeetingArchive(CallId: $CallId, ArchiveId: $ArchiveId) { Status }
+}
+"""
+ATTACHMENT_NAME = "integ-participant-notes.md"
+ATTACHMENT_BODY = b"# Integ participant notes\n\n- one\n- two\n"
+ATTACHMENT_TIMEOUT_S = 60.0
+
+
+def _attachment_folder(call_id: str) -> str:
+    """The meeting's attachments folder, named as chat-attachments.ts names it."""
+    name = re.sub(r"_+$", "", re.sub(r"^_+", "", re.sub(r"[^a-zA-Z0-9_.]", "_", call_id)))
+    return f"lma-chat-attachments/{name}/"
+
+
+def _download(url: str) -> bytes:
+    with urllib.request.urlopen(url, timeout=30) as response:  # noqa: S310 - a link the stack signed
+        return response.read()
+
+
+def test_the_participant_reads_and_downloads_the_shared_meetings_chat_attachments(
+    deployment, users, meeting, shared
+) -> None:
+    call_id, _created, seeded = meeting
+    assert deployment.recordings_bucket, "the Cognito stack names no S3BucketName"
+    s3 = deployment.session.client("s3")
+    ddb = deployment.session.client("dynamodb")
+    table = deployment.ai_resources["EventSourcingTable"]
+    attachment_id = f"0000002000-{uuid.uuid4().hex[:8]}"
+    folder = _attachment_folder(call_id)
+    key = f"{folder}{attachment_id}/{ATTACHMENT_NAME}"
+    try:
+        s3.put_object(
+            Bucket=deployment.recordings_bucket,
+            Key=key,
+            Body=ATTACHMENT_BODY,
+            ContentType="text/markdown",
+            ContentDisposition="attachment",
+        )
+        now = datetime.now(timezone.utc).isoformat()
+        _put(
+            deployment,
+            {
+                "EventType": "ADD_CHAT_ATTACHMENT",
+                "CallId": call_id,
+                "AttachmentId": attachment_id,
+                "SegmentId": seeded["chat"],
+                "Timestamp": 2.0,
+                "FileName": ATTACHMENT_NAME,
+                "Platform": "zoom",
+                "Kind": "DOCUMENT",
+                "Status": "STORED",
+                "ContentType": "text/markdown",
+                "Size": len(ATTACHMENT_BODY),
+                "S3Key": key,
+                "Summarize": False,
+                "CreatedAt": now,
+                "AccessToken": "",
+                "IdToken": "",
+                "RefreshToken": "",
+            },
+        )
+        stored = wait_for(
+            lambda: ddb.get_item(
+                TableName=table,
+                Key={"PK": {"S": f"att#{call_id}"}, "SK": {"S": f"a#{attachment_id}"}},
+                ConsistentRead=True,
+            ).get("Item"),
+            timeout=ATTACHMENT_TIMEOUT_S,
+            interval=3.0,
+        )
+        assert stored, f"the attachment was not stored within {ATTACHMENT_TIMEOUT_S:.0f}s"
+
+        listed = users["listed"]
+        page = _data(
+            probe.call(deployment, listed, GET_ATTACHMENTS, {"callId": call_id}),
+            "getChatAttachments",
+        )
+        found = [a for a in page["ChatAttachments"] if a["AttachmentId"] == attachment_id]
+        assert len(found) == 1, page
+        attachment = found[0]
+        assert attachment["FileName"] == ATTACHMENT_NAME
+        assert attachment["SegmentId"] == seeded["chat"]
+        assert attachment["Status"] == "STORED"
+        assert attachment["SharedWith"] is None and attachment["S3Key"] is None, attachment
+        assert _download(attachment["DownloadUrl"]) == ATTACHMENT_BODY
+        one = _data(
+            probe.call(
+                deployment, listed, GET_ATTACHMENTS, {"callId": call_id, "attachmentId": attachment_id}
+            ),
+            "getChatAttachments",
+        )["ChatAttachments"]
+        assert [a["AttachmentId"] for a in one] == [attachment_id]
+        assert _download(one[0]["DownloadUrl"]) == ATTACHMENT_BODY
+
+        unlisted = users["unlisted"]
+        for variables in ({"callId": call_id}, {"callId": call_id, "attachmentId": attachment_id}):
+            refused = probe.call(deployment, unlisted, GET_ATTACHMENTS, variables)
+            assert "Unauthorized" in _errors(refused), refused
+            assert not (refused.get("data") or {}).get("getChatAttachments"), refused
+
+        for document, variables, operation in (
+            (
+                ADD_ATTACHMENT,
+                {
+                    "input": {
+                        "CallId": call_id,
+                        "AttachmentId": "0000009000-integ",
+                        "SegmentId": seeded["chat"],
+                        "Timestamp": 9.0,
+                        "Kind": "DOCUMENT",
+                        "FileName": "never-stored.txt",
+                        "Status": "NOT_STORED",
+                    }
+                },
+                "Mutation.addChatAttachment",
+            ),
+            (PREPARE_ATTACHMENTS_ARCHIVE, {"CallId": call_id}, "Mutation.prepareMeetingArchive"),
+            (GET_ARCHIVE, {"CallId": call_id, "ArchiveId": "integ"}, "Query.getMeetingArchive"),
+        ):
+            for user in (listed, unlisted):
+                response = probe.call(deployment, user, document, variables)
+                assert probe.refused_at_field(response, operation), (user.username, operation, response)
+    finally:
+        paginator = s3.get_paginator("list_object_versions")
+        for listing in paginator.paginate(Bucket=deployment.recordings_bucket, Prefix=folder):
+            for version in listing.get("Versions", []) + listing.get("DeleteMarkers", []):
+                s3.delete_object(
+                    Bucket=deployment.recordings_bucket, Key=version["Key"], VersionId=version["VersionId"]
+                )
 
 
 FANOUT_SEGMENTS = 40

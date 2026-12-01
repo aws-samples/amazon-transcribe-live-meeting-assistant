@@ -15,7 +15,7 @@ import React from 'react';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
-import SummaryMarkdown, { frameIdsIn } from './SummaryMarkdown';
+import SummaryMarkdown, { attachmentIdOf, frameIdsIn } from './SummaryMarkdown';
 
 const frame = (id) => ({
   FrameId: id,
@@ -239,5 +239,54 @@ describe('SummaryMarkdown shown as links or as text', () => {
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.getByText('Slide at 00:30')).toBeTruthy();
     expect(loadFrames).not.toHaveBeenCalled();
+  });
+});
+
+describe("the files the summary's chat section lists", () => {
+  const FILES =
+    '**Files shared**\n\n' +
+    '- [00:20] Alice: [deck\\_v2.pdf](attachment:0000020000-aa): Q3 plan\n' +
+    '- [00:40] Bob: [other](https://example.com/doc)';
+
+  it('opens each file of this meeting from a download button, as its chip does', async () => {
+    const openAttachment = vi.fn(async () => true);
+    render(
+      <SummaryMarkdown callId="m-1" loadFrames={framesLoader()} openAttachment={openAttachment}>
+        {FILES}
+      </SummaryMarkdown>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'deck_v2.pdf' }));
+    await waitFor(() => expect(openAttachment).toHaveBeenCalledWith('m-1', '0000020000-aa'));
+    expect(screen.getByText(/Q3 plan/)).toBeTruthy();
+    // No address is made of the attachment link; an ordinary link stays a link.
+    expect(document.querySelector('a[href^="attachment:"]')).toBeNull();
+    expect(screen.getByRole('link', { name: 'other' }).getAttribute('href')).toBe('https://example.com/doc');
+  });
+
+  it('shows the file name alone without a meeting to open it from', () => {
+    const openAttachment = vi.fn();
+    render(<SummaryMarkdown openAttachment={openAttachment}>{FILES}</SummaryMarkdown>);
+    expect(screen.queryByRole('button', { name: 'deck_v2.pdf' })).toBeNull();
+    expect(screen.getByText('deck_v2.pdf')).toBeTruthy();
+  });
+
+  it('opens nothing for a link whose id is not an attachment id', () => {
+    const openAttachment = vi.fn();
+    const links = '[x](attachment:../../etc) and [y](attachment:javascript:alert(1))';
+    render(
+      <SummaryMarkdown callId="m-1" openAttachment={openAttachment}>
+        {links}
+      </SummaryMarkdown>,
+    );
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(document.querySelector('a[href^="attachment:"]')).toBeNull();
+    expect(document.querySelector('a[href^="javascript:"]')).toBeNull();
+  });
+
+  it('reads attachment ids only from attachment links', () => {
+    expect(attachmentIdOf('attachment:0000020000-aa')).toBe('0000020000-aa');
+    expect(attachmentIdOf('attachment:../x')).toBeNull();
+    expect(attachmentIdOf('https://example.com')).toBeNull();
+    expect(attachmentIdOf(undefined)).toBeNull();
   });
 });

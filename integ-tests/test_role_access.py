@@ -224,6 +224,72 @@ def test_the_participant_view_answers_only_meetings_shared_with_the_caller(deplo
             assert probe.refused_at_field(refused, operation), (operation, role, refused)
 
 
+GET_CHAT_ATTACHMENTS = (
+    "query Probe($callId: ID!, $attachmentId: ID) "
+    "{ getChatAttachments(callId: $callId, attachmentId: $attachmentId) "
+    "{ ChatAttachments { AttachmentId DownloadUrl } } }"
+)
+#: The operations that store a chat attachment or archive a meeting's attachments,
+#: each naming the placeholder meeting: refused to a Participant at the field.
+ATTACHMENT_WRITE_CALLS = (
+    (
+        "Mutation.addChatAttachment",
+        (
+            "mutation Probe($input: AddChatAttachmentInput!) "
+            "{ addChatAttachment(input: $input) { AttachmentId } }"
+        ),
+        {
+            "input": {
+                "CallId": probe.PLACEHOLDER_ID,
+                "AttachmentId": "0000000000-probe",
+                "SegmentId": "probe",
+                "Timestamp": 0,
+                "Kind": "DOCUMENT",
+                "FileName": "probe.txt",
+                "Status": "NOT_STORED",
+            }
+        },
+    ),
+    (
+        "Mutation.prepareMeetingArchive",
+        (
+            "mutation Probe($CallId: ID!) "
+            "{ prepareMeetingArchive(CallId: $CallId, Contents: CHAT_ATTACHMENTS) { ArchiveId } }"
+        ),
+        {"CallId": probe.PLACEHOLDER_ID},
+    ),
+    (
+        "Query.getMeetingArchive",
+        (
+            "query Probe($CallId: ID!, $ArchiveId: ID!) "
+            "{ getMeetingArchive(CallId: $CallId, ArchiveId: $ArchiveId) { Status } }"
+        ),
+        {"CallId": probe.PLACEHOLDER_ID, "ArchiveId": "probe"},
+    ),
+)
+
+
+def test_a_participant_reads_chat_attachments_of_shared_meetings_only_and_changes_none(
+    deployment, users
+) -> None:
+    """getChatAttachments, as a list and for one attachment's fresh link, reaches the resolver
+    for a Participant, which refuses a meeting not shared with them and gives no link; every
+    operation that stores an attachment or archives a meeting's attachments refuses a
+    Participant at the field. test_participant_access.py reads and downloads the
+    attachments of a meeting that is shared with the Participant."""
+    participant = users["Participant"]
+    for attachment_id in (None, "0000000000-probe"):
+        variables = {"callId": probe.PLACEHOLDER_ID, "attachmentId": attachment_id}
+        answer = probe.call(deployment, participant, GET_CHAT_ATTACHMENTS, variables)
+        messages = " ".join(e.get("message", "") for e in answer.get("errors") or [])
+        assert not probe.refused_at_field(answer, "Query.getChatAttachments"), answer
+        assert "Unauthorized" in messages, answer
+        assert not (answer.get("data") or {}).get("getChatAttachments"), answer
+    for operation, document, variables in ATTACHMENT_WRITE_CALLS:
+        refused = probe.call(deployment, participant, document, variables)
+        assert probe.refused_at_field(refused, operation), (operation, refused)
+
+
 LIST_MY_CONSENTS = "query Probe { listMyAdvanceConsents { Email Consents { ConsentId Email } } }"
 WITHDRAW_CONSENT = (
     "mutation Probe($input: WithdrawAdvanceConsentInput!) "

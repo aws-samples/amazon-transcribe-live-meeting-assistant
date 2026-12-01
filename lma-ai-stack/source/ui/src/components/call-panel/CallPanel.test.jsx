@@ -2377,7 +2377,7 @@ describe('the Participant mode', () => {
     expect(selectedTab().textContent).toBe('Summary');
   });
 
-  it("renders the meeting page without the owner's controls but with Translate, and makes no request", async () => {
+  it("renders the page without the owner's controls, with Translate, reading only the chat attachments", async () => {
     renderMode(true);
     expect(tabLabels()).toEqual(['Summary', 'Transcript', 'Details']);
     expect(screen.getByText('Hello everyone.')).toBeTruthy();
@@ -2406,7 +2406,61 @@ describe('the Participant mode', () => {
         setTimeout(resolve, 50);
       });
     });
-    expect(responses.requests).toEqual([]);
+    // The attachments of a meeting shared with them, read-only; nothing else.
+    expect(responses.requests.length).toBeGreaterThan(0);
+    expect(responses.requests.every((query) => query.includes('getChatAttachments'))).toBe(true);
+  });
+
+  it('shows a Participant the stored attachments of a chat line, with their AI title, to download', async () => {
+    responses.attachments = [
+      {
+        CallId: OWNED.callId,
+        AttachmentId: '0000028000-aa',
+        SegmentId: 'chat-file',
+        FileName: 'plan.pdf',
+        Status: 'STORED',
+        Title: 'Q3 plan',
+        Summary: 'The plan for the quarter.',
+        DownloadUrl: 'https://signed.example/plan.pdf',
+      },
+    ];
+    const transcript = {
+      [OWNED.callId]: {
+        ...TRANSCRIPT[OWNED.callId],
+        MEETING_CHAT: {
+          segments: [
+            {
+              segmentId: 'chat-file',
+              createdAt: '2026-11-03T14:05:28.000Z',
+              channel: 'MEETING_CHAT',
+              speaker: 'Bo Chen',
+              transcript: '(attachment: plan.pdf)',
+              startTime: 28,
+              endTime: 28,
+              isPartial: false,
+            },
+          ],
+        },
+      },
+    };
+    render(
+      <MemoryRouter initialEntries={['/calls/m?tab=transcript']}>
+        <CallPanel
+          item={OWNED}
+          callTranscriptPerCallId={transcript}
+          setToolsOpen={vi.fn()}
+          getCallDetailsFromCallIds={vi.fn()}
+          tabInUrl
+          participantMode
+          participantMeeting={PARTICIPANT_MEETING}
+        />
+      </MemoryRouter>,
+    );
+    const card = await screen.findByTestId('chat-attachment');
+    expect(card.textContent).toContain('plan.pdf');
+    expect(card.textContent).toContain('Q3 plan');
+    expect(within(card).getByRole('button', { name: 'Download plan.pdf' })).toBeTruthy();
+    expect(responses.requests.some((query) => query.includes('getChatAttachments'))).toBe(true);
   });
 });
 

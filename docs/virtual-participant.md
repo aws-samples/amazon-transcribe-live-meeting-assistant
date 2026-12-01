@@ -1320,10 +1320,11 @@ to keep transcript segments**), and are deleted with it, including by
 
 The meeting summary uses them. Each message is part of the transcript the
 summary sections read, as a line beginning `[chat]`, and a meeting with chat
-gets a **CHAT & SHARED LINKS** section: what was discussed in the chat, and
-the links participants shared, listed from the messages themselves rather
-than written by the model. See
-[Chat and Shared Links](transcript-summarization.md#chat-and-shared-links).
+gets a **CHAT, LINKS & FILES** section: what was discussed in the chat, the
+links participants shared, listed from the messages themselves rather than
+written by the model, and the [chat attachments](#chat-attachments) stored
+with the meeting, listed from their records. See
+[Chat, Links and Files](transcript-summarization.md#chat-links-and-files).
 The summary is kept when the transcript is deleted, so the links it lists
 outlive the chat lines they came from. The meeting assistant reads them too:
 its `current_meeting_transcript` tool returns each message among the speech as
@@ -1441,12 +1442,24 @@ A chat line with attachments shows each under the message: an image as a
 thumbnail, a file as a file chip with its size, each with its AI title and
 summary marked *AI-generated from the attachment*. Clicking one reads it again
 through the `getChatAttachments` query, which answers the meeting's owner, the
-Users it is shared with, and Admins. A Participant the meeting is shared with
-is not included: the query is open to the Admin and User roles only. It opens a
-link valid for an hour that serves the file as a download
+Users it is shared with, Admins, and the Participants it is shared with. It
+opens a link valid for an hour that serves the file as a download
 (`Content-Disposition: attachment`). Only PNG, JPEG, GIF and WebP images are
 ever shown in the page, as thumbnails; nothing else is rendered inline. The
-embedded transcript does not show attachments.
+embedded transcript does not show attachments. The summary's
+**CHAT, LINKS & FILES** section lists the same attachments, each opening as
+its chip does.
+
+A Participant sees the attachments on the meetings shared with them, in
+Participant mode, as the owner sees them: the thumbnail or file chip, the AI
+title and summary, and the download. This is read-only and always on; there is
+no setting for it. The query answers a Participant only for a meeting whose
+sharing list names them (owning the meeting is not enough, as for the rest of
+a Participant's view), leaves out the attachment's sharing list and storage
+key, and signs the download link on the server after that check, exactly as it
+does for the owner. No other attachment operation admits a Participant: they
+cannot store an attachment or download a meeting's attachments as an archive.
+See [User-Based Access Control](user-based-access-control.md#participant).
 
 The meeting assistant's `get_chat_attachments` tool lists the meeting's
 attachments with their times, file names, ids, titles and summaries, in every

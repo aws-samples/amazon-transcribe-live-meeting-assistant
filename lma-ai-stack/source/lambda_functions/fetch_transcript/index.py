@@ -278,7 +278,8 @@ def speaker_namer_for(segments, metadata):
 # Asked for with IncludeChat, the messages typed in the meeting chat (channel
 # MEETING_CHAT, docs/virtual-participant.md#meeting-chat-in-the-transcript) are
 # interleaved with the speech as "[chat] <sender>: <text>", and returned on their
-# own as "chat" and "chatLinks". A message is typed by any participant, so it is
+# own as "chat" and "chatLinks", with the files shared in the chat that the VP
+# recorded as "chatAttachments" (chat_attachments). A message is typed by any participant, so it is
 # cleaned before it goes near a prompt: its line breaks become " / ", so it
 # stays on its one line and cannot start a line of its own that reads as speech,
 # and "<" and ">" become "‹" and "›", so it cannot close or open the tags that a
@@ -298,6 +299,12 @@ UNKNOWN_SENDER = "Unknown sender"
 MAX_CHAT_MESSAGE_CHARS = 1000
 MAX_CHAT_CHARS = 100_000
 MAX_CHAT_LINKS = 200
+#: The most chat attachments returned. The VP records far fewer in one meeting.
+MAX_CHAT_ATTACHMENTS = 200
+
+#: An attachment's id as the VP writes it (attachmentIdFor) and the
+#: chat attachments resolver accepts it.
+ATTACHMENT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 _CHAT_LINE_BREAKS = re.compile(r"\s*[\r\n\v\f\x1c\x1d\x1e\x85\u2028\u2029]+\s*")
 
@@ -376,6 +383,73 @@ def chat_links(rows):
             if len(links) >= MAX_CHAT_LINKS:
                 return links
     return links
+
+
+def get_chat_attachment_records(callid):
+    """The meeting's chat attachment items (PK "att#<CallId>", SK "a#<AttachmentId>").
+
+    The list is a supplement to the chat: when it cannot be read, the chat is
+    returned without it rather than not at all.
+    """
+    pk = "att#" + callid
+    items = []
+    start_key = None
+    for _ in range(MAX_TRANSCRIPT_PAGES):
+        query_args = {"KeyConditionExpression": Key("PK").eq(pk)}
+        if start_key:
+            query_args["ExclusiveStartKey"] = start_key
+        try:
+            response = ddbTable.query(**query_args)
+        except ClientError as err:
+            logger.warning(
+                "Could not read the chat attachments of %s: %s",
+                callid,
+                err.response["Error"]["Code"],
+            )
+            return []
+        items.extend(response.get("Items", []))
+        next_key = response.get("LastEvaluatedKey")
+        if not next_key or next_key == start_key or len(items) >= MAX_CHAT_ATTACHMENTS:
+            break
+        start_key = next_key
+    return [item for item in items if str(item.get("SK", "")).startswith("a#")]
+
+
+def _attachment_time(record):
+    try:
+        return max(0.0, float(record.get("Timestamp") or 0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def chat_attachments(records, chat_rows):
+    """The "chatAttachments" field: each file shared in the chat, with who shared it and when.
+
+    One entry per attachment record, in time order: its id, its file name and
+    AI title cleaned as a chat message is (they come from the meeting), whether
+    its content was stored (only a stored one can be opened), and the sender
+    and time of the chat line that carried it.
+    """
+    senders = {str(row.get("SegmentId")): chat_sender(row) for row in chat_rows}
+    out = []
+    for record in sorted(records, key=lambda r: (_attachment_time(r), str(r.get("AttachmentId")))):
+        attachment_id = record.get("AttachmentId")
+        if not isinstance(attachment_id, str) or not ATTACHMENT_ID.match(attachment_id):
+            continue
+        out.append(
+            {
+                "attachmentId": attachment_id,
+                "fileName": clean_chat_text(record.get("FileName"))[:MAX_CHAT_MESSAGE_CHARS]
+                or "attachment",
+                "title": clean_chat_text(record.get("Title"))[:MAX_CHAT_MESSAGE_CHARS],
+                "stored": record.get("Status") == "STORED",
+                "sender": senders.get(str(record.get("SegmentId")), UNKNOWN_SENDER),
+                "time": _attachment_time(record),
+            }
+        )
+        if len(out) >= MAX_CHAT_ATTACHMENTS:
+            break
+    return out
 
 
 def preprocess_transcripts(transcripts, condense, includeSpeaker, metadata=None, name_speaker=None):
@@ -532,6 +606,9 @@ def lambda_handler(event, context):
     if include_chat:
         response["chat"] = chat_document(chat_in_text, chat_omitted)
         response["chatLinks"] = chat_links(chat_rows)
+        response["chatAttachments"] = chat_attachments(
+            get_chat_attachment_records(callid) if chat_rows else [], chat_rows
+        )
     if data.get("IncludeSegments"):
         # Each segment's id and times, with its speaker as named: what the
         # summary's structured action items are placed on the timeline with.
@@ -544,7 +621,8 @@ def lambda_handler(event, context):
         f"over {len(transcripts)} segment(s)"
         + (
             f", {len(chat_in_text)} chat message(s) ({chat_omitted} left out), "
-            f"{len(response['chatLinks'])} link(s)"
+            f"{len(response['chatLinks'])} link(s), "
+            f"{len(response['chatAttachments'])} attachment(s)"
             if include_chat
             else ""
         )

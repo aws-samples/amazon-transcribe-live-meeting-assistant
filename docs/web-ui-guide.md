@@ -931,7 +931,8 @@ page, plain text and email) put the sections in this order:
 5. **CHAPTERS**
 6. **SCREEN SHARE SUMMARY** (**SLIDES PRESENTED** in a summary written by a
    0.4.0 pre-release)
-7. **CHAT & SHARED LINKS**
+7. **CHAT, LINKS & FILES** (**CHAT & SHARED LINKS** in a summary written
+   before it listed the files shared in the chat)
 8. Any other section, such as one from a custom prompt template, in the order
    of the prompt templates
 

@@ -2437,3 +2437,158 @@ def test_a_callers_own_prompt_is_answered_even_without_a_transcript(
         "summary": "an answer"
     }
     assert len(bedrock.requests) == 1
+
+
+# ── the files shared in the chat ─────────────────────────────────────────────
+
+CHAT_FILES = [
+    {
+        "attachmentId": "0000020000-aa",
+        "fileName": "deck.pdf",
+        "title": "Q3 launch plan",
+        "stored": True,
+        "sender": "Alice",
+        "time": 20.0,
+    },
+    {
+        "attachmentId": "0000065000-bb",
+        "fileName": "big.zip",
+        "title": "",
+        "stored": False,
+        "sender": "Bob",
+        "time": 65.0,
+    },
+]
+
+
+def test_the_files_shared_are_listed_by_code_each_opening_its_attachment() -> None:
+    assert index.files_list(CHAT_FILES) == (
+        "- [00:20] Alice: [deck.pdf](attachment:0000020000-aa): Q3 launch plan\n"
+        "- [01:05] Bob: big.zip (not stored)"
+    )
+
+
+def test_a_file_name_or_title_cannot_make_a_link_or_carry_an_address() -> None:
+    listed = index.files_list(
+        [
+            {
+                "attachmentId": "0000001000-aa",
+                "fileName": "[x](https://evil.example)",
+                "title": "see https://evil.example/y and [z](javascript:alert)",
+                "stored": True,
+                "sender": "A",
+                "time": 1,
+            }
+        ]
+    )
+    assert listed.startswith(
+        "- [00:01] A: [\\[x\\]\\(https://evil.example\\)](attachment:0000001000-aa): "
+    )
+    title = listed.split("): ", 1)[1].rsplit(": ", 1)[-1]
+    assert "evil.example/y" not in title and "javascript" not in title
+
+
+def test_an_entry_with_an_unexpected_id_is_not_listed() -> None:
+    assert index.files_list([{"attachmentId": "../x", "fileName": "x", "stored": True}]) == ""
+    assert index.files_list(["not an entry", None]) == ""
+
+
+def test_the_list_of_files_is_bounded() -> None:
+    many = [
+        {"attachmentId": f"{n:010d}-aa", "fileName": f"{n}.txt", "stored": True, "time": n}
+        for n in range(55)
+    ]
+    lines = index.files_list(many).split("\n")
+    assert len(lines) == index.MAX_LISTED_FILES + 1
+    assert lines[-1] == "- and 5 more"
+
+
+def test_a_chat_section_lists_the_files_shared_after_the_links(monkeypatch) -> None:
+    install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["- **Deck**: Alice shared the plan."]),
+        templates=ddb_item(**{"1#Chat": CHAT_PROMPT}),
+        custom=ddb_item(),
+    )
+    assert index.generate_summary(
+        "T", None, chat=CHAT, chat_links=CHAT_LINKS, chat_attachments=CHAT_FILES
+    ) == (
+        "- **Deck**: Alice shared the plan.\n\n"
+        "**Links shared**\n- [00:20] Alice: `https://example.com/deck`\n\n"
+        "**Files shared**\n"
+        "- [00:20] Alice: [deck.pdf](attachment:0000020000-aa): Q3 launch plan\n"
+        "- [01:05] Bob: big.zip (not stored)"
+    )
+
+
+def test_a_chat_section_without_files_lists_none(monkeypatch) -> None:
+    install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["Nothing of substance was discussed in the chat."]),
+        templates=ddb_item(**{"1#Chat": CHAT_PROMPT}),
+        custom=ddb_item(),
+    )
+    text = index.generate_summary("T", None, chat=CHAT, chat_links=[], chat_attachments=[])
+    assert "Files shared" not in text
+
+
+def test_only_a_section_written_from_the_chat_lists_the_files(monkeypatch) -> None:
+    install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["the summary", "the chat"]),
+        templates=ddb_item(**{"1#Summary": "S {transcript}", "2#Chat": CHAT_PROMPT}),
+        custom=ddb_item(),
+    )
+    result = json.loads(
+        index.generate_summary("T", None, chat=CHAT, chat_links=[], chat_attachments=CHAT_FILES)
+    )
+    assert result["Summary"] == "the summary"
+    assert "attachment:0000020000-aa" in result["Chat"]
+
+
+def test_the_shipped_chat_section_is_written_under_its_current_title(monkeypatch) -> None:
+    """Stored as 7#CHAT & SHARED LINKS, so a profile that changes it keeps doing so."""
+    assert index.CHAT_SECTION_KEY in _shipped_prompts()
+    install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["the summary", "the chat"]),
+        templates=ddb_item(**{"1#SUMMARY": "S {transcript}", "7#CHAT & SHARED LINKS": CHAT_PROMPT}),
+        custom=ddb_item(),
+    )
+    result = json.loads(index.generate_summary("T", None, chat=CHAT, chat_links=[]))
+    assert list(result) == ["SUMMARY", "CHAT, LINKS & FILES"]
+
+
+def test_a_section_already_named_like_the_chat_sections_title_keeps_both(monkeypatch) -> None:
+    install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["one", "two"]),
+        templates=ddb_item(
+            **{"1#CHAT, LINKS & FILES": "A {transcript}", "7#CHAT & SHARED LINKS": CHAT_PROMPT}
+        ),
+        custom=ddb_item(),
+    )
+    result = json.loads(index.generate_summary("T", None, chat=CHAT, chat_links=[]))
+    assert set(result) == {"CHAT, LINKS & FILES", "CHAT & SHARED LINKS"}
+
+
+def test_the_handler_passes_the_files_shared(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = []
+    monkeypatch.setattr(
+        index,
+        "generate_summary",
+        lambda transcript, override, refresh=False, call_id=None, agenda=None, **kw: (
+            seen.append(kw.get("chat_attachments")) or "a summary"
+        ),
+    )
+    client = FakeLambdaClient()
+    client.payload["chat"] = CHAT
+    client.payload["chatAttachments"] = CHAT_FILES
+    install(
+        monkeypatch,
+        templates=ddb_item(**{"1#Summary": "p"}),
+        custom=ddb_item(),
+        lambda_client=client,
+    )
+    index.handler({"CallId": CALL_ID}, None)
+    assert seen == [CHAT_FILES]
