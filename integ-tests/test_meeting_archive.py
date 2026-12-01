@@ -230,11 +230,18 @@ def _ai_function(stack, logical_id: str) -> str:
 
 
 def _invoke(stack, function: str, payload: dict):
-    response = stack.session.client("lambda").invoke(
-        FunctionName=function,
-        InvocationType="RequestResponse",
-        Payload=json.dumps(payload).encode("utf-8"),
-    )
+    from botocore.exceptions import ClientError
+
+    try:
+        response = stack.session.client("lambda").invoke(
+            FunctionName=function,
+            InvocationType="RequestResponse",
+            Payload=json.dumps(payload).encode("utf-8"),
+        )
+    except ClientError as error:
+        if error.response.get("Error", {}).get("Code") == "AccessDeniedException":
+            pytest.skip(f"the test's role may not invoke {function}")
+        raise
     body = json.loads(response["Payload"].read() or b"null")
     assert not response.get("FunctionError"), f"{function} failed: {body}"
     return body

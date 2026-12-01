@@ -196,7 +196,9 @@ Deleted, for the meeting, by **Delete the transcript after the summary**:
   the chat attachments. An archive still being prepared when the transcript is
   deleted is removed as soon as it is finished, and the meeting page says the
   transcript was deleted while it was being prepared; choosing the download
-  again prepares an archive without the transcript.
+  again prepares an archive without the transcript. A `get_meeting_export`
+  export file written while the transcript is being deleted is removed at once,
+  and the tool answers with an error asking for the export again.
 
 Kept:
 

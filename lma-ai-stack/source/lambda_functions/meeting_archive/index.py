@@ -1148,9 +1148,23 @@ def export_for_mcp(event: Mapping[str, Any]) -> Dict[str, Any]:
     # bucket's lifecycle rule empties after a day, and linked for ten minutes.
     # The caller's access was checked above, before anything was read.
     file_name = archive_file_name(call_id, "EXPORT")
-    key = f"{ARCHIVE_PREFIX}{posixify_filename(call_id)}/exports/{uuid.uuid4().hex}/{file_name}"
+    folder = f"{ARCHIVE_PREFIX}{posixify_filename(call_id)}/exports/{uuid.uuid4().hex}/"
+    key = f"{folder}{file_name}"
     body = export_text(document).encode("utf-8")
     S3.put_object(Bucket=RECORDINGS_BUCKET, Key=key, Body=body, ContentType="application/json")
+    # The meeting is read again, as a build does: a deletion of the meeting or
+    # of its transcript since it was read swept the folder before this file
+    # was written into it, so the file is removed and no link is given.
+    reason = outlived_by(call_id, meeting)
+    if reason is not None:
+        remove_folder(folder)
+        LOGGER.info("removed the meeting export of %s, since %s meanwhile", call_id, reason)
+        if reason == MEETING_DELETED:
+            raise ForbiddenError("Unauthorized: you do not have access to this meeting")
+        raise BadRequestError(
+            "The meeting's transcript was deleted while the export was being prepared. "
+            "Ask for it again for an export without it."
+        )
     expires = dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=EXPORT_LINK_SECONDS)
     LOGGER.info("meeting export of %s: %d bytes, answered with a link", call_id, len(body))
     return {
@@ -1379,12 +1393,18 @@ TRANSCRIPT_DELETED_MESSAGE = (
 def remove_archive(call_id: str, archive_id: str) -> int:
     """Delete every version of every object in the archive's folder; the number of keys.
 
-    The folder holds the archive, or the meeting export, and its status
-    object. The recordings bucket is versioned, so each version and delete
-    marker is listed and deleted, as meeting deletion deletes the meeting's
-    archive folder; a version S3 does not delete raises.
+    The folder holds the archive, or the meeting export, and its status object.
     """
-    folder = archive_folder(call_id, archive_id)
+    return remove_folder(archive_folder(call_id, archive_id))
+
+
+def remove_folder(folder: str) -> int:
+    """Delete every version of every object under ``folder``, a prefix ending in "/".
+
+    The recordings bucket is versioned, so each version and delete marker is
+    listed and deleted, as meeting deletion deletes the meeting's archive
+    folder; a version S3 does not delete raises. Returns the number of keys.
+    """
     entries: List[Dict[str, str]] = []
     for page in S3.get_paginator("list_object_versions").paginate(
         Bucket=RECORDINGS_BUCKET, Prefix=folder
@@ -1432,9 +1452,25 @@ def discard(status: Mapping[str, Any], reason: str) -> Dict[str, Any]:
     deleted the status object is written again, FAILED with a message, for the
     caller who is waiting for it; a deleted meeting's has no reader, since
     getMeetingArchive answers only for a meeting that exists.
+
+    A build is not retried, so when the removal fails the status object is
+    first written FAILED, so that no link is offered to the archive the
+    lifecycle rule is then left to remove, and the error is raised.
     """
     call_id, archive_id = status["CallId"], status["ArchiveId"]
-    removed = remove_archive(call_id, archive_id)
+    try:
+        removed = remove_archive(call_id, archive_id)
+    except Exception:  # noqa: BLE001 - recorded in the status, then raised
+        LOGGER.exception("could not remove archive %s of %s (%s)", archive_id, call_id, reason)
+        write_status(
+            {
+                **status,
+                "Status": FAILED,
+                "Message": "The archive could not be prepared.",
+                "UpdatedAt": now_iso(),
+            }
+        )
+        raise
     LOGGER.info(
         "removed archive %s of %s, since %s while it was built: %d objects",
         archive_id,

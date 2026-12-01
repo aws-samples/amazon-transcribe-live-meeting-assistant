@@ -872,12 +872,22 @@ def test_an_archive_nothing_overtakes_is_kept_with_its_ready_status(fakes):
     assert len(_in_folder(s3, answer["ArchiveId"])) == 2
 
 
-def test_an_archive_that_cannot_be_removed_fails_the_build(fakes, monkeypatch):
+def test_an_archive_that_cannot_be_removed_fails_the_build_and_offers_no_link(fakes, monkeypatch):
     dynamo, s3, lam = fakes()
-    prepare(OWNER)
-    _while_streaming(monkeypatch, lambda: setattr(dynamo, "meeting", None))
+    answer = prepare(OWNER)
+    original = index.write_status
+
+    def written(status):
+        original(status)
+        if status["Status"] == index.READY:
+            dynamo.meeting.update(TranscriptDeletedAt=s("2026-11-03T15:00:00.000Z"))
+
+    monkeypatch.setattr(index, "write_status", written)
     monkeypatch.setattr(
         s3, "delete_objects", lambda **kw: {"Errors": [{"Key": "k", "Code": "AccessDenied"}]}
     )
     with pytest.raises(RuntimeError, match="could not delete 1 version"):
         run_build(lam)
+    left = get(OWNER, answer["ArchiveId"])
+    assert left["Status"] == "FAILED"
+    assert left["DownloadUrl"] is None

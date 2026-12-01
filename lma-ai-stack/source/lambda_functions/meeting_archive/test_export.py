@@ -1069,6 +1069,41 @@ def test_a_large_export_is_answered_with_a_link_for_ten_minutes(fakes, monkeypat
     assert answer["sizeBytes"] == len(s3.stored[key])
 
 
+def _meanwhile(monkeypatch, change) -> None:
+    """Run ``change`` once the large export has been encoded, before it is written."""
+    original = index.export_text
+
+    def encoded(document):
+        text = original(document)
+        change()
+        return text
+
+    monkeypatch.setattr(index, "export_text", encoded)
+
+
+def test_a_large_export_whose_meeting_is_deleted_meanwhile_is_removed(fakes, monkeypatch) -> None:
+    dynamo, s3, _ = fakes(meeting=full_meeting(), parts=full_partitions())
+    monkeypatch.setattr(index, "EXPORT_INLINE_BYTES", 1000)
+    _meanwhile(monkeypatch, lambda: setattr(dynamo, "meeting", None))
+    with pytest.raises(RuntimeError, match="do not have access"):
+        mcp(mcp_identity("friend@example.com"))
+    assert s3.stored == {}
+
+
+def test_a_large_export_whose_transcript_is_deleted_meanwhile_is_removed(
+    fakes, monkeypatch
+) -> None:
+    dynamo, s3, _ = fakes(meeting=full_meeting(), parts=full_partitions())
+    monkeypatch.setattr(index, "EXPORT_INLINE_BYTES", 1000)
+    _meanwhile(
+        monkeypatch,
+        lambda: dynamo.meeting.update(TranscriptDeletedAt=s("2026-11-03T15:00:00.000Z")),
+    )
+    with pytest.raises(RuntimeError, match="transcript was deleted while the export"):
+        mcp(mcp_identity("friend@example.com"))
+    assert s3.stored == {}
+
+
 def test_the_size_is_measured_as_the_mcp_server_encodes_it(fakes) -> None:
     document = export_of(fakes)
     compact = len(json.dumps(document).encode())
