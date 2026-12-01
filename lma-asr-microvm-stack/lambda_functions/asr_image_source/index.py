@@ -7,8 +7,8 @@ CreateMicrovmImage takes a code artifact and a base image and has no build-arg
 passthrough, so the only way to make the model a CloudFormation parameter is to
 put the selection *inside* the code artifact. This custom resource resolves the
 stack's model parameters against the catalog shipped in the published source
-zip, rewrites ``model.env``, and republishes the zip under a key derived from the
-selection. Because the key changes with the selection, changing the model
+zip, rewrites ``model.env``, and republishes the zip under a key derived from its
+contents (see content_fingerprint). Because the key changes with the selection, changing the model
 parameter changes CodeArtifact.Uri and CloudFormation rebuilds the image.
 
 Selection is by BUNDLE, not by individual model. A bundle names the ASR model, the
@@ -508,6 +508,21 @@ def rewrite_zip(source: bytes, model_env: str) -> bytes:
     return out.getvalue()
 
 
+def content_fingerprint(archive: bytes) -> str:
+    """Hash of the names, modes and contents of the files in ``archive``.
+
+    Timestamps and compression are left out, so the same files give the same
+    fingerprint whichever publish wrote them and whatever key it used.
+    """
+    hasher = hashlib.sha256()
+    with zipfile.ZipFile(io.BytesIO(archive)) as zf:
+        for item in sorted(zf.infolist(), key=lambda info: info.filename):
+            hasher.update(f"{item.filename}\0{item.external_attr >> 16:o}\0".encode())
+            hasher.update(zf.read(item))
+            hasher.update(b"\0")
+    return hasher.hexdigest()[:16]
+
+
 def read_catalog(source: bytes) -> dict:
     with zipfile.ZipFile(io.BytesIO(source)) as src:
         return json.loads(src.read(CATALOG_MEMBER))
@@ -526,13 +541,16 @@ def build(properties: dict) -> tuple[str, dict]:
     selection = resolve(properties, read_catalog(source))
     model_env = render_model_env(selection)
 
-    fingerprint = hashlib.sha256(f"{source_key}\n{model_env}".encode()).hexdigest()[:16]
-    key = f"{dest_prefix}/asr-microvm-src-{fingerprint}.zip"
+    # The key follows the files the image is built from, not the published key,
+    # which carries the solution version: a publish that changes nothing the image
+    # uses leaves CodeArtifact.Uri, and so the image, as it is.
+    image_source = rewrite_zip(source, model_env)
+    key = f"{dest_prefix}/asr-microvm-src-{content_fingerprint(image_source)}.zip"
 
     s3.put_object(
         Bucket=dest_bucket,
         Key=key,
-        Body=rewrite_zip(source, model_env),
+        Body=image_source,
         ContentType="application/zip",
     )
     logger.info("Published ASR image source to s3://%s/%s", dest_bucket, key)

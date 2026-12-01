@@ -168,7 +168,9 @@ Navigate to the specific failed nested stack and check its Events tab for the ro
 
 ### Update Rolls Back With "MicroVM terminated before it started"
 
-An update can fail in the ASR MicroVM nested stack (`ASRMICROVMSTACK`) while it builds the ASR MicroVM image, with the image reporting that the MicroVM terminated before it started, and the whole update then rolls back. The image build's snapshot step can run out of time while the speech model loads; it is not caused by your parameters and usually succeeds on the next attempt (tracked in [#1119](https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant/issues/1119)).
+An update that publishes a new ASR MicroVM image can fail in the ASR MicroVM nested stack (`ASRMICROVMSTACK`) while the image is built or validated, with the image reporting that the MicroVM terminated before it started, and the whole update then rolls back. Two forms have been seen: the snapshot step runs out of time while the speech model loads, or the validation step ends after the MicroVMs report ready but before it has checked them. Neither is caused by your parameters, and the next attempt usually succeeds (tracked in [#1119](https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant/issues/1119)).
+
+An update publishes a new image only when it changes the files the image is built from or the model bundle, so most updates do not reach this step.
 
 Wait until the stack is back in `UPDATE_ROLLBACK_COMPLETE`, then run the same update again (`lma-cli deploy ... --wait`, or **Update** in the CloudFormation console with the same template and parameters).
 

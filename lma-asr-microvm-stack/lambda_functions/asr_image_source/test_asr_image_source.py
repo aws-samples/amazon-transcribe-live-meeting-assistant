@@ -370,6 +370,51 @@ def test_build_publishes_a_key_derived_from_the_selection() -> None:
     assert "model.env" in members(uploads[0]["Body"])
 
 
+def _build_key(source: bytes, source_location: str) -> str:
+    with mock.patch.object(
+        index.s3, "get_object", return_value={"Body": io.BytesIO(source)}
+    ), mock.patch.object(index.s3, "put_object"):
+        key, _ = index.build({"SourceLocation": source_location, "DestBucket": "stack-bucket"})
+    return key
+
+
+def test_the_key_follows_the_image_files_not_the_published_key() -> None:
+    """A publish under a new solution version, with the same files, keeps the image."""
+    source = make_source_zip()
+    first = _build_key(source, "artifacts/lma/0.4.1/lma-asr-microvm-stack/asr-microvm-src-a.zip")
+    second = _build_key(source, "artifacts/lma/0.4.2/lma-asr-microvm-stack/asr-microvm-src-b.zip")
+
+    assert second == first
+
+
+def test_the_key_ignores_zip_timestamps() -> None:
+    def zipped(date_time: tuple) -> bytes:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as zf:
+            for name, text in members(make_source_zip()).items():
+                zf.writestr(zipfile.ZipInfo(name, date_time=date_time), text)
+        return buffer.getvalue()
+
+    older = _build_key(zipped((2026, 1, 1, 0, 0, 0)), "artifacts/src.zip")
+    newer = _build_key(zipped((2026, 11, 30, 12, 0, 0)), "artifacts/src.zip")
+
+    assert newer == older
+
+
+def test_a_change_to_an_image_file_moves_the_key() -> None:
+    source = make_source_zip()
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as zf:
+        for name, text in members(source).items():
+            if name == "asr_server/ws_server.py":
+                text += "# changed\n"
+            zf.writestr(name, text)
+
+    assert _build_key(buffer.getvalue(), "artifacts/src.zip") != _build_key(
+        source, "artifacts/src.zip"
+    )
+
+
 def test_a_memory_disagreement_with_the_stack_fails_loudly() -> None:
     """The template carries its own copy of the bundle's memory.
 
