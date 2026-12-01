@@ -52,12 +52,17 @@ describe('extension packaging', () => {
 
   it('loads the side panel from one external module script and runs no inline script', () => {
     const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-    const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+    const page = new DOMParser().parseFromString(html, 'text/html');
+    const scripts = [...page.querySelectorAll('script')];
     expect(scripts).toHaveLength(1);
-    const [, attributes, body] = scripts[0];
-    expect(attributes).toContain('type="module"');
-    expect(attributes).toContain('src="/src/index.tsx"');
-    expect(body.trim()).toBe('');
+    expect(scripts[0].getAttribute('type')).toBe('module');
+    expect(scripts[0].getAttribute('src')).toBe('/src/index.tsx');
+    expect(scripts[0].textContent?.trim()).toBe('');
+    // No inline event handlers either (onload=..., onclick=...).
+    const handlers = [...page.querySelectorAll('*')]
+      .flatMap((el) => [...el.attributes].map((a) => a.name))
+      .filter((name) => name.startsWith('on'));
+    expect(handlers).toEqual([]);
   });
 
   it('keeps the version tokens the publish step replaces', () => {
