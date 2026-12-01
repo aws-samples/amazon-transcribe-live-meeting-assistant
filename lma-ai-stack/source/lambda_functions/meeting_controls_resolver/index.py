@@ -1674,11 +1674,66 @@ def _stream_deadline(context) -> float:
     return time.monotonic() + max(0.0, remaining - STREAM_MARGIN_SECONDS)
 
 
-def handle_meeting_stream(event: Mapping[str, Any], context=None) -> dict:
-    """The meetings table's stream: Meeting Sharing, and the items of unfinished shares.
+# DynamoDB names itself as the stream record's userIdentity when its time to
+# live removes an item, which tells an expiry from a deletion by a caller.
+TTL_PRINCIPAL = "dynamodb.amazonaws.com"
 
-    The event source mapping passes only writes of items whose PK starts c#;
-    of those, only meeting records (PK equal to SK) are read, and each meeting
+
+def _expired_meeting_id(record: Mapping[str, Any]) -> str | None:
+    """The CallId of a meeting record its time to live removed, else None."""
+    if record.get("eventName") != "REMOVE":
+        return None
+    identity = record.get("userIdentity") or {}
+    if identity.get("type") != "Service" or identity.get("principalId") != TTL_PRINCIPAL:
+        return None
+    keys = (record.get("dynamodb") or {}).get("Keys") or {}
+    pk = (keys.get("PK") or {}).get("S", "")
+    sk = (keys.get("SK") or {}).get("S", "")
+    if not pk.startswith("c#") or pk != sk or len(pk) <= 2:
+        return None
+    return pk[2:]
+
+
+def handle_expired_meetings(records) -> list:
+    """Delete the consent evidence images of meeting records their time to live removed.
+
+    The consent record is part of the meeting record, so its images are kept
+    exactly as long as the record: deleting a meeting deletes them first
+    (delete_meeting), and this deletes them, every version and delete marker,
+    when the record expires. The record is read first, consistently, so that a
+    meeting written again under the same CallId keeps its images. The
+    ConsentEvidenceRetention lifecycle rule is only a backstop for a removal
+    whose stream record could not be processed. Returns the batch item failures.
+    """
+    failures = []
+    for record in records:
+        call_id = _expired_meeting_id(record)
+        if call_id is None:
+            continue
+        try:
+            if _read_meeting(call_id):
+                logger.info("Meeting %s exists again; its consent evidence is kept", call_id)
+                continue
+            images = delete_consent_evidence(call_id)
+            logger.info("Meeting record %s expired; %d evidence image(s) deleted", call_id, images)
+        except Exception:  # noqa: BLE001 - reported for retry, the batch goes on
+            logger.exception("Could not delete the consent evidence of expired meeting %s", call_id)
+            failures.append(
+                {"itemIdentifier": (record.get("dynamodb") or {}).get("SequenceNumber", "")}
+            )
+    return failures
+
+
+def handle_meeting_stream(event: Mapping[str, Any], context=None) -> dict:
+    """The meetings table's stream: Meeting Sharing, the items of unfinished shares,
+    and the consent evidence of meeting records that expired.
+
+    A meeting record removed by its time to live has its consent evidence images
+    deleted (handle_expired_meetings); every other removal is passed over.
+
+    The event source mapping passes only writes, and time-to-live removals, of
+    items whose PK starts c#. Of the writes, only meeting records (PK equal to
+    SK) are read for sharing, and each meeting
     once per batch, from its latest record. The record in the stream decides
     whether anything is to be done, without a read: a participant list to share
     with, or a SharingFanout marker. When something is, the meeting is read
@@ -1699,7 +1754,7 @@ def handle_meeting_stream(event: Mapping[str, Any], context=None) -> dict:
             continue
         latest[pk[2:]] = record
     deadline = _stream_deadline(context)
-    failures = []
+    failures = handle_expired_meetings(event.get("Records") or [])
     enabled = None
     for call_id, record in latest.items():
         try:

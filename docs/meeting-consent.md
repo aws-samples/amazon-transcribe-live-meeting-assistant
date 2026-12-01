@@ -962,7 +962,7 @@ just before the automatic check deleted the image fails, and the entry then
 shows the same deleted state. The VP reads the setting from the consent API
 when consent starts; if it cannot, it treats the setting as off. An image whose
 automatic check fails, or that was uploaded but could not be added to the
-record, stays until the meeting is deleted or the lifecycle rule removes it.
+record, stays until the meeting is deleted or its record expires.
 Neither the screenshots nor the
 check ever hold up the meeting: a failure is logged and the meeting carries on.
 A VP keeps at most 24 images per meeting, below the record's 30, and takes no
@@ -1800,15 +1800,33 @@ share a folder, as they do for key frames.
 Only a backend role can add one, and only from that folder. `getMeetingConsent`
 signs an hour-long link to each image for whoever may read the meeting.
 
-Deleting a meeting deletes its consent record, which is part of the meeting
-row, and every image in its evidence folder. A lifecycle rule on
-`lma-consent-evidence/` also deletes the images after
-`TranscriptionExpirationInDays`, as for the key frames. The record itself is
-kept as long as the meeting record (`MeetingRecordExpirationInDays`), which is
-usually longer, so a record can go on listing images that have expired: their
-entries and anything stored about them remain, and a link to one leads nowhere.
-If the images are needed for as long as the record, keep the two retentions
-equal, or copy the images elsewhere before they expire.
+The images are kept exactly as long as the consent record they support, which
+is part of the meeting record and so is kept for **Retention › Days to keep
+meeting records**, at most `MeetingRecordExpirationInDays`. Deleting a meeting
+deletes every version of every image in its evidence folder, then the record.
+When the meeting record expires instead, DynamoDB's time to live removes it and
+the meetings table's stream passes the removal to the meeting controls
+function, which deletes every version and delete marker in the meeting's
+evidence folder shortly after the record is removed. DynamoDB
+removes an expired record within a few days of its expiry time, and the images
+go when it does. A shorter period set on the Configuration page applies to the
+records written after it, and their images follow them. The images do not
+depend on `TranscriptionExpirationInDays` or on the transcript's deletion after
+the summary.
+
+A lifecycle rule on `lma-consent-evidence/` (`ConsentEvidenceRetention`) is a
+backstop for an image whose removal could not be processed: the meeting
+controls function retries a failed deletion, and a stream record that still
+fails is described on the meeting sharing failures queue. The rule expires
+images after `MeetingRecordExpirationInDays` rounded up to whole days plus 14
+days (104 days with the default of 90), which is longer than any meeting record
+written with that parameter is kept. The stack computes the value when it is
+deployed or updated, since a lifecycle rule takes whole days and the parameter
+may be a part of one. Lowering `MeetingRecordExpirationInDays` on a stack update
+shortens the rule for existing images too, while meeting records written before
+the update keep the expiry they were written with; to keep their images as long
+as those records, lower the parameter only once the older records have expired,
+or copy the images elsewhere first.
 
 ## Which speaker gave a reply
 
@@ -1999,13 +2017,14 @@ chat panels are smaller, busier and partly hidden, so expect more `inconclusive`
 results from them, and choose a larger model if the default reads them poorly.
 
 **Keeping or deleting the image.** With **Keep evidence screenshots** on (the
-default), the image stays with the meeting until the meeting is deleted. With it
+default), the image stays with the meeting until the meeting is deleted or its
+record expires. With it
 off, the image is deleted as soon as its check is stored, and the entry keeps
 the check and `ImageDeletedAt`; such an entry cannot be checked again. The
 Virtual Participant then stores only images it has checked automatically (see
 [Evidence screenshots](#evidence-screenshots)). If the
 deletion fails, the check is still stored and the image is left for the
-meeting's deletion or the lifecycle rule to remove. If the image is deleted but
+meeting's deletion or expiry to remove. If the image is deleted but
 `ImageDeletedAt` cannot be recorded, the failure is logged with the evidence
 id, and the entry goes on looking as if its image were kept.
 

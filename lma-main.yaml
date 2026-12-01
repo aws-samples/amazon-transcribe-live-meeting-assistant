@@ -2069,8 +2069,16 @@ Resources:
       InlineCode: |
         import cfnresponse
         import json
+        import math
         import boto3
         from botocore.config import Config
+        # Days past a meeting record's retention before the ConsentEvidenceRetention
+        # lifecycle rule expires its images: DynamoDB removes an expired item
+        # within a few days of its ExpiresAfter, and the images go with it.
+        EVIDENCE_BACKSTOP_MARGIN_DAYS = 14
+        def evidence_backstop_days(meeting_record_days):
+          # A lifecycle rule takes whole days; the record's retention may be a part of one.
+          return math.ceil(float(meeting_record_days)) + EVIDENCE_BACKSTOP_MARGIN_DAYS
         def is_model_available(modelId):
           try:
               client = boto3.client('bedrock-runtime', config=Config(retries={'max_attempts': 50, 'mode': 'adaptive'}))
@@ -2109,7 +2117,11 @@ Resources:
                   reason = f"Model(s) '{failedModels}' not available or not enabled. Check that Amazon Bedrock is available in your region, and that required models ('{requiredmodels}') are activated in your Amazon Bedrock account"
             else:
               print(f"Request type is {event['RequestType']} - skipping")
-            cfnresponse.send(event, context, status, {}, reason=reason)
+            data = {}
+            if event['RequestType'] != "Delete":
+              data["ConsentEvidenceBackstopDays"] = str(evidence_backstop_days(
+                event['ResourceProperties'].get('MeetingRecordExpirationInDays', '90')))
+            cfnresponse.send(event, context, status, data, reason=reason)
       LoggingConfig:
         LogGroup:
           Ref: ValidateParametersFunctionLogGroup
@@ -2128,6 +2140,10 @@ Resources:
     Properties:
       ServiceToken: !GetAtt ValidateParametersFunction.Arn
       ModelValidation: !Ref ModelValidation
+      # Returned rounded up to whole days, plus a margin, as
+      # ConsentEvidenceBackstopDays: the RecordingsBucket's
+      # ConsentEvidenceRetention rule.
+      MeetingRecordExpirationInDays: !Ref MeetingRecordExpirationInDays
       # The shipped defaults of the Amazon Bedrock Models section that every
       # deployment calls (setting_defaults.json, held equal to these by
       # test_model_validation.py), and the knowledge base embedding model. The
@@ -2707,14 +2723,19 @@ Resources:
             Status: Enabled
             Prefix: "lma-chat-attachments/"
             ExpirationInDays: !Ref TranscriptionExpirationInDays
-          # Consent evidence images (docs/meeting-consent.md), kept for as many
-          # days as the key frames. The transcript's retention rather than the
-          # meeting record's because a lifecycle rule takes whole days, which the
-          # key-frame rule above already requires of this parameter.
+          # Consent evidence images (docs/meeting-consent.md) are kept exactly
+          # as long as their meeting record: deleting a meeting deletes them,
+          # and the meeting controls function deletes them, every version, when
+          # the record's time to live removes it. This rule is only a backstop
+          # for an image whose removal could not be processed, so it never
+          # expires one before its record: MeetingRecordExpirationInDays
+          # rounded up to whole days, plus 14 days for DynamoDB to remove the
+          # expired record (ValidateParameters computes it, since a lifecycle
+          # rule takes whole days and the parameter may be a part of one).
           - Id: ConsentEvidenceRetention
             Status: Enabled
             Prefix: "lma-consent-evidence/"
-            ExpirationInDays: !Ref TranscriptionExpirationInDays
+            ExpirationInDays: !GetAtt ValidateParameters.ConsentEvidenceBackstopDays
           - Id: PendingUploadCleanup
             Status: Enabled
             Prefix: "lma-uploads-pending/"
