@@ -390,10 +390,10 @@ final class CaptureController {
         mix.onLevels = { [weak self] mRMS, kRMS, connected, paused in
             DispatchQueue.main.async { self?.onLevels?(mRMS, kRMS, connected, paused) }
         }
-        mix.onMeter = { [weak self, weak mix] mRMS, kRMS, frames in
+        mix.onMeter = { [weak self, weak mix] reading in
             DispatchQueue.main.async {
                 guard let mix = mix else { return }
-                self?.observeSilence(meetingRMS: mRMS, micRMS: kRMS, frames: frames, mixer: mix)
+                self?.observeSilence(reading, mixer: mix)
             }
         }
 
@@ -541,13 +541,11 @@ final class CaptureController {
 
     // MARK: - Auto-stop after silence
 
-    /// One per-second meter reading from the active mixer (main queue). Paused is
-    /// asked of the mixer, which drains nothing while paused. A reading that
-    /// drained no frames holds the timer (SilenceAutoStop.observe).
-    private func observeSilence(meetingRMS: Float, micRMS: Float, frames: Int, mixer mix: StereoMixer) {
+    /// One per-second reading of the captured audio from the active mixer (main
+    /// queue). Paused is asked of the mixer.
+    private func observeSilence(_ reading: SilenceAutoStop.Reading, mixer mix: StereoMixer) {
         guard mixer === mix, state == .streaming else { return }
-        handleSilence(silenceTimer.observe(meetingRMS: meetingRMS, micRMS: micRMS,
-                                           paused: mix.isPaused, hasAudio: frames > 0))
+        handleSilence(silenceTimer.observe(reading, paused: mix.isPaused))
     }
 
     /// The user chose Keep recording: a full silence window starts again (main queue).

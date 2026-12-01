@@ -332,10 +332,10 @@ public static class Program
         if (silence.IsEnabled)
         {
             Console.WriteLine($"  auto-stop: after {SilenceAutoStop.Describe(silence.Minutes)} of silence");
-            mixer.OnMeter = (m, k, frames) =>
+            mixer.OnMeter = reading =>
             {
                 SilenceAutoStop.Event e;
-                lock (silenceLock) { e = silence.Observe(m, k, mixer.IsPaused, hasAudio: frames > 0); }
+                lock (silenceLock) { e = silence.Observe(reading, mixer.IsPaused); }
                 switch (e.Kind)
                 {
                     case SilenceAutoStop.EventKind.WarningStarted:

@@ -255,10 +255,9 @@ sigHandler.resume()
 var silenceTimer = SilenceAutoStop(minutes: config.autoStopSilenceMinutes ?? 0)
 if silenceTimer.isEnabled {
     print("  auto-stop: after \(SilenceAutoStop.describe(minutes: silenceTimer.minutes)) of silence")
-    mixer.onMeter = { meetingRMS, micRMS, frames in
+    mixer.onMeter = { reading in
         DispatchQueue.main.async {
-            switch silenceTimer.observe(meetingRMS: meetingRMS, micRMS: micRMS, paused: mixer.isPaused,
-                                        hasAudio: frames > 0) {
+            switch silenceTimer.observe(reading, paused: mixer.isPaused) {
             case .warningStarted(let secondsLeft):
                 print("⚠️  \(SilenceAutoStop.warningText(secondsLeft: secondsLeft))"
                       + (isatty(STDIN_FILENO) != 0 ? " Press 'k' + Enter to keep recording." : ""))

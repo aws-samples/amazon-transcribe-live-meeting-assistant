@@ -119,8 +119,32 @@ enum SilenceAutoStopSelfTest {
                   feed(&t, c, seconds: 1, paused: true).joined(separator: ","), "cleared")
         }
 
-        // A reading with no audio drained (a capture source delivered nothing)
-        // is not silence: it holds the timer, neither counting nor resetting.
+        // Readings from captured audio: a source that delivered nothing is a
+        // silent channel; only both delivering nothing means "no audio".
+        do {
+            let micOnly = SilenceAutoStop.reading(meetingSumSq: 0, meetingFrames: 0,
+                                                  micSumSq: 0.0001 * 48000, micFrames: 48000)
+            check("reading: no loopback frames, mic frames → has audio", "\(micOnly.hasAudio)", "true")
+            check("reading: missing channel reads 0", "\(micOnly.meetingRMS)", "0.0")
+            check("reading: RMS from sum of squares", String(format: "%.3f", micOnly.micRMS), "0.010")
+            let none = SilenceAutoStop.reading(meetingSumSq: 0, meetingFrames: 0, micSumSq: 0, micFrames: 0)
+            check("reading: neither source delivered → no audio", "\(none.hasAudio)", "false")
+            // Mic delivering quiet frames while loopback delivers none (the meeting
+            // app closed its call) times out.
+            var (t, c) = make(5)
+            let quietMic = SilenceAutoStop.reading(meetingSumSq: 0, meetingFrames: 0,
+                                                   micSumSq: 0.003 * 0.003 * 48000, micFrames: 48000)
+            var last = ""
+            for _ in 0..<300 {
+                c.now += 1
+                let e = t.observe(quietMic, paused: false)
+                if e != .none { last = describe(e) }
+            }
+            check("mic frames, no loopback frames: counts and times out", last, "timedOut")
+        }
+
+        // A second in which neither source delivered anything holds the timer,
+        // neither counting nor resetting.
         do {
             var (t, c) = make(5)
             _ = feed(&t, c, seconds: 200)

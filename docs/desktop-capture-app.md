@@ -156,9 +156,11 @@ turn it on, choose **5, 10, 15 or 30 minutes** (10 is preselected).
 - **What counts as silence.** Neither channel, the meeting (system) audio nor
   your microphone, has any sound for the whole period. A single second of sound
   on either channel starts the period again. A muted channel counts as silent.
-  A second in which the app received no audio at all from one of the sources
-  (for example, Windows delivers no system audio while nothing is playing) is
-  not counted as silence: the timer waits until audio arrives again.
+  Each channel is judged on what its source captured. A source that delivers
+  nothing counts as silent: Windows, for example, delivers no system audio at
+  all once nothing is playing, as after the meeting app ends the call. Only a
+  second in which neither the microphone nor the system audio delivered
+  anything is left out, and the timer waits for audio to arrive again.
 - **Paused time does not count.** While the recording is paused the timer is
   held at zero, and resuming starts a full period.
 - **A warning first.** One minute before the recording would stop, the app shows

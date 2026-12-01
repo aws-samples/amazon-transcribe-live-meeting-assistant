@@ -7,14 +7,15 @@ namespace LMA;
 /// behaviour as SilenceAutoStopSelfTest.swift. Pure and free of Windows APIs,
 /// so it builds and is tested anywhere .NET runs.
 ///
-/// The controller feeds it the per-second channel levels the mixer already
-/// computes for the level meters. "Silence" means BOTH channels stayed below
-/// <see cref="RmsThreshold"/> for the whole timeout; one level reading at or
-/// above the threshold on either channel starts the window again. Paused time
-/// does not count: while paused the timer is held at zero, so a resumed
-/// recording gets a full window. A reading in which the mixer drained no audio
-/// at all is not silence either: it holds the timer where it is.
-/// <see cref="WarningLead"/> seconds before the
+/// The controller feeds it, once a second, the level of what each capture
+/// source delivered that second (StereoMixer.OnMeter; see <see cref="ReadingOf"/>).
+/// "Silence" means BOTH channels stayed below <see cref="RmsThreshold"/> for the
+/// whole timeout; one reading at or above it on either channel starts the window
+/// again. A source that delivered nothing is silent (WASAPI loopback delivers
+/// nothing while nothing plays). Only a second in which NEITHER source delivered
+/// anything holds the timer, since nothing was heard to judge. Paused time does
+/// not count: while paused the timer is held at zero, so a resumed recording
+/// gets a full window. <see cref="WarningLead"/> seconds before the
 /// deadline it starts a warning, which ends on sound, on pause, or on
 /// <see cref="KeepRecording"/>. At the deadline it reports TimedOut once; the
 /// caller then performs the normal Stop.
@@ -77,6 +78,23 @@ public sealed class SilenceAutoStop
         };
     }
 
+    /// <summary>
+    /// One second of captured audio: each channel's RMS (0 for a channel whose
+    /// source delivered nothing) and whether either source delivered anything.
+    /// </summary>
+    public readonly record struct Reading(float MeetingRms, float MicRms, bool HasAudio);
+
+    /// <summary>The reading for one second from the sum of squares and the sample count each source delivered.</summary>
+    public static Reading ReadingOf(double meetingSumSq, int meetingFrames, double micSumSq, int micFrames)
+    {
+        static float Rms(double sumSq, int frames) => frames > 0 ? (float)Math.Sqrt(sumSq / frames) : 0f;
+        return new Reading(Rms(meetingSumSq, meetingFrames), Rms(micSumSq, micFrames),
+            meetingFrames > 0 || micFrames > 0);
+    }
+
+    /// <summary>One second's reading (see <see cref="ReadingOf"/>).</summary>
+    public Event Observe(Reading r, bool paused) => Observe(r.MeetingRms, r.MicRms, paused, r.HasAudio);
+
     /// <summary>The timeout in minutes (0 = off).</summary>
     public int Minutes { get; }
     public double Timeout { get; }
@@ -134,9 +152,8 @@ public sealed class SilenceAutoStop
 
     /// <summary>
     /// One level reading. `paused` holds the timer at zero. `hasAudio` false means
-    /// the mixer drained no audio in that reading (a capture source delivered
-    /// nothing, e.g. WASAPI loopback while nothing renders, so the levels are 0
-    /// without being measured): that time is neither counted nor resets the window.
+    /// neither source delivered any audio, so there was nothing to judge: that
+    /// time is neither counted nor resets the window.
     /// </summary>
     public Event Observe(float meetingRms, float micRms, bool paused, bool hasAudio = true)
     {
@@ -274,8 +291,31 @@ public sealed class SilenceAutoStop
             Feed(t, c, 250);
             Check("pausing during the warning clears it", Join(Feed(t, c, 1, paused: true)), "cleared");
         }
-        // A reading with no audio drained (a capture source delivered nothing)
-        // is not silence: it holds the timer, neither counting nor resetting.
+        // Readings from captured audio: a source that delivered nothing is a
+        // silent channel; only both delivering nothing means "no audio".
+        {
+            var micOnly = ReadingOf(0, 0, 0.0001 * 48000, 48000);
+            Check("reading: no loopback frames, mic frames → has audio", micOnly.HasAudio.ToString().ToLowerInvariant(), "true");
+            Check("reading: missing channel reads 0", F(micOnly.MeetingRms), "0.0");
+            Check("reading: RMS from sum of squares",
+                micOnly.MicRms.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture), "0.010");
+            Check("reading: neither source delivered → no audio",
+                ReadingOf(0, 0, 0, 0).HasAudio.ToString().ToLowerInvariant(), "false");
+            // Mic delivering quiet frames while loopback delivers none (the meeting
+            // app closed its call) times out.
+            var (t, c) = Make(5);
+            var quietMic = ReadingOf(0, 0, 0.003 * 0.003 * 48000, 48000);
+            var last = "";
+            for (int i = 0; i < 300; i++)
+            {
+                c.Now += 1;
+                var e = t.Observe(quietMic, false);
+                if (e.Kind != EventKind.None) last = e.ToString();
+            }
+            Check("mic frames, no loopback frames: counts and times out", last, "timedOut");
+        }
+        // A second in which neither source delivered anything holds the timer,
+        // neither counting nor resetting.
         {
             var (t, c) = Make(5);
             Feed(t, c, 200);

@@ -47,11 +47,17 @@ public sealed class StereoMixer
     /// </summary>
     public Action<float, float, bool, bool>? OnLevels; // (meetingRMS, micRMS, connected, paused)
     /// <summary>
-    /// The once-a-second meter reading with the number of frames it measured (0 =
-    /// nothing was drained that second, so the levels were not measured). Fired on
-    /// the timer thread. Feeds the auto-stop timer (SilenceAutoStop).
+    /// Once a second, the level of what each SOURCE captured that second, measured
+    /// as samples arrive rather than as they are drained (the drain only takes
+    /// frames both channels can supply, so one stalled source would hide the
+    /// other). Fired on the timer thread. Feeds the auto-stop timer (SilenceAutoStop).
     /// </summary>
-    public Action<float, float, int>? OnMeter; // (meetingRMS, micRMS, frames)
+    public Action<SilenceAutoStop.Reading>? OnMeter;
+    // Captured-audio accumulators for OnMeter (a muted channel adds frames, not energy).
+    private double _capMeetingSumSq;
+    private int _capMeetingFrames;
+    private double _capMicSumSq;
+    private int _capMicFrames;
 
     // --- Level metering (verifies both channels are actually live) ----------
     private float _meterMeetingPeak;
@@ -72,12 +78,31 @@ public sealed class StereoMixer
 
     public void AppendMeeting(float[] samples)
     {
-        lock (_lock) { _meeting.AddRange(samples); }
+        var sumSq = SumOfSquares(samples);
+        lock (_lock)
+        {
+            _meeting.AddRange(samples);
+            _capMeetingFrames += samples.Length;
+            if (!_meetingMuted) _capMeetingSumSq += sumSq;
+        }
     }
 
     public void AppendMic(float[] samples)
     {
-        lock (_lock) { _mic.AddRange(samples); }
+        var sumSq = SumOfSquares(samples);
+        lock (_lock)
+        {
+            _mic.AddRange(samples);
+            _capMicFrames += samples.Length;
+            if (!_micMuted) _capMicSumSq += sumSq;
+        }
+    }
+
+    private static double SumOfSquares(float[] samples)
+    {
+        double s = 0;
+        foreach (var x in samples) s += (double)x * x;
+        return s;
     }
 
     /// <summary>
@@ -221,6 +246,7 @@ public sealed class StereoMixer
         long sent;
         bool isConnected, muted;
         int tick;
+        SilenceAutoStop.Reading captured;
         lock (_lock)
         {
             frames = _meterFrames;
@@ -234,6 +260,8 @@ public sealed class StereoMixer
             _meterMeetingSumSq = 0; _meterMicSumSq = 0; _meterFrames = 0;
             _meterTick++;
             tick = _meterTick;
+            captured = SilenceAutoStop.ReadingOf(_capMeetingSumSq, _capMeetingFrames, _capMicSumSq, _capMicFrames);
+            _capMeetingSumSq = 0; _capMeetingFrames = 0; _capMicSumSq = 0; _capMicFrames = 0;
         }
 
         // Seconds of audio drained this interval (should be ~1.0 when healthy).
@@ -244,7 +272,7 @@ public sealed class StereoMixer
         // Feed a UI (tray meters) if attached. Values already reflect mute
         // (muted channels contribute zero energy).
         OnLevels?.Invoke((float)mRms, (float)kRms, isConnected, false);
-        OnMeter?.Invoke((float)mRms, (float)kRms, frames);
+        OnMeter?.Invoke(captured);
         Console.WriteLine(
             $"[meter {tick,3}s] {link} | ch0 meeting {Bar(mRms)} rms {mRms:F3} peak {mPeak:F3} | " +
             $"ch1 mic{micTag} {Bar(kRms)} rms {kRms:F3} peak {kPeak:F3} | {secs:F2}s, {kb:F0} KB");

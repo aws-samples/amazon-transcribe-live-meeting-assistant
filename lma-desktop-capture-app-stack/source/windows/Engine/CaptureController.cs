@@ -392,7 +392,7 @@ public sealed class CaptureController
         sock.OnConsentState = state => HandleConsentState(state, sock);
         sock.OnFatalAuth = HandleFatalAuth;
         mix.OnLevels = (m, k, connected, paused) => OnLevels?.Invoke(m, k, connected, paused);
-        mix.OnMeter = (m, k, frames) => ObserveSilence(m, k, frames, mix);
+        mix.OnMeter = reading => ObserveSilence(reading, mix);
 
         lock (_silenceLock) { _silence = new SilenceAutoStop(EffectiveAutoStopMinutes); }
         _socket = sock; _mixer = mix; _capture = cap;
@@ -540,18 +540,17 @@ public sealed class CaptureController
     // MARK: - Auto-stop after silence
 
     /// <summary>
-    /// One per-second meter reading from the active mixer (mixer timer thread).
-    /// Paused is asked of the mixer, which drains nothing while paused. A reading
-    /// that drained no frames holds the timer (SilenceAutoStop.Observe).
+    /// One per-second reading of the captured audio from the active mixer (mixer
+    /// timer thread). Paused is asked of the mixer.
     /// </summary>
-    private void ObserveSilence(float meetingRms, float micRms, int frames, StereoMixer mix)
+    private void ObserveSilence(SilenceAutoStop.Reading reading, StereoMixer mix)
     {
         if (!ReferenceEquals(_mixer, mix) || CurrentState.Kind != StateKind.Streaming) return;
         SilenceAutoStop.Event e;
         int minutes;
         lock (_silenceLock)
         {
-            e = _silence.Observe(meetingRms, micRms, mix.IsPaused, hasAudio: frames > 0);
+            e = _silence.Observe(reading, mix.IsPaused);
             minutes = _silence.Minutes;
         }
         HandleSilence(e, minutes);

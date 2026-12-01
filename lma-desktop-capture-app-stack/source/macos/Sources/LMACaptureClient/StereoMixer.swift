@@ -40,10 +40,16 @@ final class StereoMixer {
     /// Optional per-second level callback for a UI (RMS+peak in [0,1] per channel,
     /// plus link/mute/pause state). Fired on the mixer queue; hop to main in the UI.
     var onLevels: ((_ meetingRMS: Float, _ micRMS: Float, _ connected: Bool, _ paused: Bool) -> Void)?
-    /// The once-a-second meter reading with the number of frames it measured
-    /// (0 = nothing was drained that second, so the levels were not measured).
-    /// Fired on the mixer queue. Feeds the auto-stop timer (SilenceAutoStop).
-    var onMeter: ((_ meetingRMS: Float, _ micRMS: Float, _ frames: Int) -> Void)?
+    /// Once a second, the level of what each SOURCE captured that second, measured
+    /// as samples arrive rather than as they are drained (the drain only takes
+    /// frames both channels can supply, so one stalled source would hide the
+    /// other). Fired on the mixer queue. Feeds the auto-stop timer (SilenceAutoStop).
+    var onMeter: ((SilenceAutoStop.Reading) -> Void)?
+    // Captured-audio accumulators for onMeter (a muted channel adds frames, not energy).
+    private var capMeetingSumSq: Double = 0
+    private var capMeetingFrames = 0
+    private var capMicSumSq: Double = 0
+    private var capMicFrames = 0
 
     // --- Level metering (verifies both channels are actually live) ----------
     // Accumulated per drain; summarized ~1×/sec to stdout as a VU-style bar.
@@ -63,11 +69,27 @@ final class StereoMixer {
     }
 
     func appendMeeting(_ samples: [Float]) {
-        lock.lock(); meeting.append(contentsOf: samples); lock.unlock()
+        let sumSq = Self.sumOfSquares(samples)
+        lock.lock()
+        meeting.append(contentsOf: samples)
+        capMeetingFrames += samples.count
+        if !meetingMuted { capMeetingSumSq += sumSq }
+        lock.unlock()
     }
 
     func appendMic(_ samples: [Float]) {
-        lock.lock(); mic.append(contentsOf: samples); lock.unlock()
+        let sumSq = Self.sumOfSquares(samples)
+        lock.lock()
+        mic.append(contentsOf: samples)
+        capMicFrames += samples.count
+        if !micMuted { capMicSumSq += sumSq }
+        lock.unlock()
+    }
+
+    private static func sumOfSquares(_ samples: [Float]) -> Double {
+        var s: Double = 0
+        for x in samples { s += Double(x) * Double(x) }
+        return s
     }
 
     /// Mute/unmute the mic channel (ch1). When muted we still consume mic frames
@@ -191,6 +213,9 @@ final class StereoMixer {
         meterMeetingSumSq = 0; meterMicSumSq = 0; meterFrames = 0
         meterTick += 1
         let tick = meterTick
+        let captured = SilenceAutoStop.reading(meetingSumSq: capMeetingSumSq, meetingFrames: capMeetingFrames,
+                                               micSumSq: capMicSumSq, micFrames: capMicFrames)
+        capMeetingSumSq = 0; capMeetingFrames = 0; capMicSumSq = 0; capMicFrames = 0
         lock.unlock()
 
         // Seconds of audio drained this interval (should be ~1.0 when healthy).
@@ -201,7 +226,7 @@ final class StereoMixer {
         // Feed a UI (menu-bar meters) if attached. Values already reflect mute
         // (muted channels contribute zero energy).
         onLevels?(Float(mRms), Float(kRms), isConnected, false)
-        onMeter?(Float(mRms), Float(kRms), frames)
+        onMeter?(captured)
         print(String(format: "[meter %3ds] %@ | ch0 meeting %@ rms %.3f peak %.3f | ch1 mic%@ %@ rms %.3f peak %.3f | %.2fs, %.0f KB",
                      tick, link,
                      Self.bar(mRms), mRms, mPeak,

@@ -7,15 +7,18 @@ import Foundation
 /// does not. The Windows client's Engine/SilenceAutoStop.cs is the same logic
 /// and its self-test checks the same cases.
 ///
-/// The controller feeds it the per-second channel levels the mixer already
-/// computes for the level meters. "Silence" means BOTH channels stayed below
-/// `rmsThreshold` for the whole timeout; one level reading at or above the
-/// threshold on either channel starts the window again. Paused time does not
-/// count: while paused the timer is held at zero, so a resumed recording gets a
-/// full window. A reading in which the mixer drained no audio at all is not
-/// silence either: it holds the timer where it is. `warningLead` seconds before the deadline it starts a warning,
-/// which ends on sound, on pause, or on `keepRecording()`. At the deadline it
-/// reports `.timedOut` once; the caller then performs the normal Stop.
+/// The controller feeds it, once a second, the level of what each capture
+/// source delivered that second (StereoMixer.onMeter; see `reading`).
+/// "Silence" means BOTH channels stayed below `rmsThreshold` for the whole
+/// timeout; one reading at or above it on either channel starts the window
+/// again. A source that delivered nothing is silent (Windows loopback delivers
+/// nothing while nothing plays). Only a second in which NEITHER source
+/// delivered anything holds the timer, since nothing was heard to judge.
+/// Paused time does not count: while paused the timer is held at zero, so a
+/// resumed recording gets a full window. `warningLead` seconds before the
+/// deadline it starts a warning, which ends on sound, on pause, or on
+/// `keepRecording()`. At the deadline it reports `.timedOut` once; the caller
+/// then performs the normal Stop.
 ///
 /// Time comes from an injected monotonic clock (seconds). The step between two
 /// readings is capped at `maxStep`, so a gap in the readings (the machine
@@ -59,6 +62,24 @@ struct SilenceAutoStop {
         case warningCleared
         /// The whole timeout was silent: stop the recording. Reported once.
         case timedOut
+    }
+
+    /// One second of captured audio: each channel's RMS (0 for a channel whose
+    /// source delivered nothing) and whether either source delivered anything.
+    struct Reading: Equatable {
+        var meetingRMS: Float
+        var micRMS: Float
+        var hasAudio: Bool
+    }
+
+    /// The reading for one second from the sum of squares and the sample count
+    /// each source delivered.
+    static func reading(meetingSumSq: Double, meetingFrames: Int, micSumSq: Double, micFrames: Int) -> Reading {
+        func rms(_ sumSq: Double, _ frames: Int) -> Float {
+            frames > 0 ? Float((sumSq / Double(frames)).squareRoot()) : 0
+        }
+        return Reading(meetingRMS: rms(meetingSumSq, meetingFrames), micRMS: rms(micSumSq, micFrames),
+                       hasAudio: meetingFrames > 0 || micFrames > 0)
     }
 
     /// The timeout in minutes (0 = off).
@@ -114,11 +135,14 @@ struct SilenceAutoStop {
         "No audio detected. Recording stops in \(secondsLeft) s."
     }
 
+    /// One second's reading (see `reading`).
+    mutating func observe(_ r: Reading, paused: Bool) -> Event {
+        observe(meetingRMS: r.meetingRMS, micRMS: r.micRMS, paused: paused, hasAudio: r.hasAudio)
+    }
+
     /// One level reading. `paused` holds the timer at zero. `hasAudio` false
-    /// means the mixer drained no audio in that reading (a capture source
-    /// delivered nothing, e.g. Windows loopback while nothing renders, so the
-    /// levels are 0 without being measured): that time is neither counted nor
-    /// resets the window.
+    /// means neither source delivered any audio, so there was nothing to judge:
+    /// that time is neither counted nor resets the window.
     mutating func observe(meetingRMS: Float, micRMS: Float, paused: Bool, hasAudio: Bool = true) -> Event {
         guard isEnabled, !hasFired else { return .none }
         let now = clock()
