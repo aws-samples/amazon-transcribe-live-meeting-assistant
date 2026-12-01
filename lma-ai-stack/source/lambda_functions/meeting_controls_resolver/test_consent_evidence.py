@@ -148,3 +148,10 @@ def test_evidence_that_could_not_be_deleted_is_reported_for_retry(bucket) -> Non
     # The failing meeting is retried; the next one in the batch is still done.
     assert result == {"batchItemFailures": [{"itemIdentifier": "7"}]}
     assert ("lma-consent-evidence/m_10/chat.jpg", "v1") not in bucket.versions
+
+
+def test_expired_meetings_reached_after_the_deadline_are_reported_for_retry(bucket) -> None:
+    before = set(bucket.versions)
+    failures = index.handle_expired_meetings([removal("m 1", "3")], deadline=0.0)
+    assert failures == [{"itemIdentifier": "3"}]
+    assert bucket.versions == before

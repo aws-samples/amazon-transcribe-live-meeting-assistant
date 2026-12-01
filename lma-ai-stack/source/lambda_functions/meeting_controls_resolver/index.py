@@ -1674,9 +1674,10 @@ def _stream_deadline(context) -> float:
     return time.monotonic() + max(0.0, remaining - STREAM_MARGIN_SECONDS)
 
 
-# DynamoDB names itself as the stream record's userIdentity when its time to
+# DynamoDB names itself, by its service principal (dynamodb. and the
+# partition's domain), as the stream record's userIdentity when its time to
 # live removes an item, which tells an expiry from a deletion by a caller.
-TTL_PRINCIPAL = "dynamodb.amazonaws.com"
+TTL_PRINCIPAL_PREFIX = "dynamodb."
 
 
 def _expired_meeting_id(record: Mapping[str, Any]) -> str | None:
@@ -1684,7 +1685,8 @@ def _expired_meeting_id(record: Mapping[str, Any]) -> str | None:
     if record.get("eventName") != "REMOVE":
         return None
     identity = record.get("userIdentity") or {}
-    if identity.get("type") != "Service" or identity.get("principalId") != TTL_PRINCIPAL:
+    principal = identity.get("principalId") or ""
+    if identity.get("type") != "Service" or not principal.startswith(TTL_PRINCIPAL_PREFIX):
         return None
     keys = (record.get("dynamodb") or {}).get("Keys") or {}
     pk = (keys.get("PK") or {}).get("S", "")
@@ -1694,7 +1696,7 @@ def _expired_meeting_id(record: Mapping[str, Any]) -> str | None:
     return pk[2:]
 
 
-def handle_expired_meetings(records) -> list:
+def handle_expired_meetings(records, deadline: float | None = None) -> list:
     """Delete the consent evidence images of meeting records their time to live removed.
 
     The consent record is part of the meeting record, so its images are kept
@@ -1703,7 +1705,9 @@ def handle_expired_meetings(records) -> list:
     when the record expires. The record is read first, consistently, so that a
     meeting written again under the same CallId keeps its images. The
     ConsentEvidenceRetention lifecycle rule is only a backstop for a removal
-    whose stream record could not be processed. Returns the batch item failures.
+    whose stream record could not be processed. A record reached once the
+    deadline has passed is reported rather than started. Returns the batch item
+    failures.
     """
     failures = []
     for record in records:
@@ -1711,6 +1715,8 @@ def handle_expired_meetings(records) -> list:
         if call_id is None:
             continue
         try:
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TimeoutError("no time left in this invocation")
             if _read_meeting(call_id):
                 logger.info("Meeting %s exists again; its consent evidence is kept", call_id)
                 continue
@@ -1754,7 +1760,7 @@ def handle_meeting_stream(event: Mapping[str, Any], context=None) -> dict:
             continue
         latest[pk[2:]] = record
     deadline = _stream_deadline(context)
-    failures = handle_expired_meetings(event.get("Records") or [])
+    failures = handle_expired_meetings(event.get("Records") or [], deadline)
     enabled = None
     for call_id, record in latest.items():
         try:

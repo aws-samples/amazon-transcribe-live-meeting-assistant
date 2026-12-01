@@ -3995,7 +3995,7 @@ Resources:
       FilterCriteria:
         Filters:
           - Pattern: '{"eventName": ["INSERT", "MODIFY"], "dynamodb": {"Keys": {"PK": {"S": [{"prefix": "c#"}]}}}}'
-          - Pattern: '{"eventName": ["REMOVE"], "userIdentity": {"type": ["Service"], "principalId": ["dynamodb.amazonaws.com"]}, "dynamodb": {"Keys": {"PK": {"S": [{"prefix": "c#"}]}}}}'
+          - Pattern: '{"eventName": ["REMOVE"], "userIdentity": {"type": ["Service"], "principalId": [{"prefix": "dynamodb."}]}, "dynamodb": {"Keys": {"PK": {"S": [{"prefix": "c#"}]}, "SK": {"S": [{"prefix": "c#"}]}}}}'
 
   MeetingSharingFailuresQueue:
     Type: AWS::SQS::Queue

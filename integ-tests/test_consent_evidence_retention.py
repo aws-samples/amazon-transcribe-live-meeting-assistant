@@ -103,8 +103,8 @@ def test_the_meetings_stream_passes_expired_meeting_records_to_meeting_controls(
     ]
     expected = {
         "eventName": ["REMOVE"],
-        "userIdentity": {"type": ["Service"], "principalId": ["dynamodb.amazonaws.com"]},
-        "dynamodb": {"Keys": {"PK": {"S": [{"prefix": "c#"}]}}},
+        "userIdentity": {"type": ["Service"], "principalId": [{"prefix": "dynamodb."}]},
+        "dynamodb": {"Keys": {"PK": {"S": [{"prefix": "c#"}]}, "SK": {"S": [{"prefix": "c#"}]}}},
     }
     assert expected in patterns, (
         f"no filter passes time-to-live removals of meeting records: {patterns}"

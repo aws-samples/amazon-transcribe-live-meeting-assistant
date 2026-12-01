@@ -189,8 +189,8 @@ def test_expired_meeting_records_reach_the_meeting_controls_function(ai_stack: d
     assert removals == [
         {
             "eventName": ["REMOVE"],
-            "userIdentity": {"type": ["Service"], "principalId": ["dynamodb.amazonaws.com"]},
-            "dynamodb": {"Keys": {"PK": {"S": [{"prefix": "c#"}]}}},
+            "userIdentity": {"type": ["Service"], "principalId": [{"prefix": "dynamodb."}]},
+            "dynamodb": {"Keys": {"PK": {"S": [{"prefix": "c#"}]}, "SK": {"S": [{"prefix": "c#"}]}}},
         }
     ]
     # NEW_IMAGE: a REMOVE record carries the keys, which name the meeting.
