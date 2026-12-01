@@ -1397,6 +1397,18 @@ def test_the_live_meeting_tests_are_opt_in_external_meetings() -> None:
     assert "skipif" in names, names
 
 
+def test_the_consent_objection_leave_test_is_opt_in_twice_and_never_skips_once_switched_on() -> None:
+    """It needs a live meeting and LMA_TEST_CONSENT=1, as it changes Meeting Consent while it runs."""
+    import test_vp_consent_objection_leave as module
+
+    names = [m.name for m in module.pytestmark]
+    assert "external_meeting" in names and "optional_feature" in names, names
+    assert names.count("skipif") == 2, names
+    source = (Path(__file__).resolve().parent / "test_vp_consent_objection_leave.py").read_text()
+    assert "pytest.skip(" not in source
+    assert "importorskip" not in source
+
+
 def test_the_live_meeting_tests_never_skip_once_switched_on() -> None:
     """Once opted in, every way of not joining is a failure; a skip would pass under the marker."""
     source = (Path(__file__).resolve().parent / "test_vp_live_meeting.py").read_text()

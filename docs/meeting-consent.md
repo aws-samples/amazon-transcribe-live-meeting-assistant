@@ -168,7 +168,7 @@ the `ConfigurationPreset` stack parameter; see
 | Keep evidence screenshots | Whether evidence images stay with the meeting. Off: each image is deleted once its check is stored, and the Virtual Participant stores only images it has checked automatically, so it keeps no participant-list screenshots and none for objections recorded in LMA or said aloud (see [Evidence screenshots](#evidence-screenshots)) | On |
 | Evidence check model | The Amazon Bedrock vision model that checks evidence images; see [Checking evidence with a vision model](#checking-evidence-with-a-vision-model) | Amazon Nova Lite |
 | Streaming clients without a consent step | What the WebSocket transcriber does, in Notify or Opt-in, with a meeting from a client that shows no consent step: **Accept with a warning** (captured as before, with no consent record, and a warning logged) or **Refuse** (not recorded or transcribed, and the client is told why). When the consent settings cannot be read, such a meeting is refused whichever is chosen. See [Clients without a consent step](#clients-without-a-consent-step) | Accept with a warning |
-| Virtual Participant leaves after an objection | Whether a Virtual Participant leaves the meeting after a participant objects, in the chat or aloud, rather than staying in it without recording | Off |
+| Virtual Participant leaves after an objection | Whether a Virtual Participant leaves the meeting after any objection, rather than staying in it without recording: one typed in the chat or said aloud, one recorded in LMA (**Record an objection**, or `recordMeetingConsentEvent`), and a consent given in advance that is withdrawn during the meeting. See [Objections](#objections) | Off |
 | Read spoken replies | Whether a Virtual Participant also reads consent replies and objections said aloud and addressed to LMA, sending the meeting audio to the transcription engine while consent is awaited, or reads the chat only; see [Spoken replies](#spoken-replies) | On |
 | Allow consent given in advance | Whether a person on a meeting's participant list can consent before the meeting from its consent link, and manage it on My consents, and whether a Virtual Participant's meeting counts it for an attendee matched to the list. Off: no new one can be given and none is counted in a meeting; each person can still read and withdraw their own. See [Consent given in advance](#consent-given-in-advance) | On |
 | Longest consent given in advance, in days | How far ahead a consent for an organizer's meetings may run, and how long a consent for one meeting counts: 1 to 365 | 365 |
@@ -570,15 +570,35 @@ and while capture is still stopped by the first, is acted on and recorded once.
   not. It stops for the rest of the meeting the first time capture is withheld
   after it started, and what it recorded until then is kept on the meeting as
   usual.
-- With it on, the VP also posts its usual goodbye and leaves. Its status ends
+- With it on, the acknowledgement ends *"It will now leave the meeting."*; once
+  the objection's evidence screenshots are stored (or after 30 seconds, if they
+  take longer), the VP posts its usual goodbye and leaves. Its status ends
   `COMPLETED` with *"Left after <name> objected to recording."* and the end
   trigger `consent-objection`.
 
-An objection recorded somewhere else, by a signed-in user with **Record an
-objection** in the meeting page's Consent section or through the API
-(`recordMeetingConsentEvent`), reaches the VP at its next read of the record.
-It stops capture in the same way and posts *"An objection for <name> was
-recorded in LMA. …"*.
+An objection recorded somewhere else reaches the VP at its next read of the
+record, about every 10 seconds. That is an objection recorded by a signed-in
+user with **Record an objection** in the meeting page's Consent section or
+through the API (`recordMeetingConsentEvent`), and a consent given in advance
+that the person withdraws during the meeting (see [Consent given in
+advance](#consent-given-in-advance)). It stops capture in the same way and
+posts *"An objection for <name> was recorded in LMA. …"* or *"<name> withdrew
+the consent they gave in advance. …"*. With **Virtual Participant leaves after
+an objection** on, it takes the same path as an objection in the chat or said
+aloud: the message ends *"It will now leave the meeting."*, and the VP waits
+for the evidence screenshots, says goodbye and leaves. Those screenshots are
+not checked automatically, and are taken only where **Keep evidence
+screenshots** is on (see [Evidence screenshots](#evidence-screenshots)); where
+none are taken, the VP leaves straight after the message.
+
+The VP leaves once per meeting. Once it has decided to leave, a further
+objection, by any route, is recorded but does not start a second goodbye, and
+an objection or withdrawal that reaches it from the record in that time posts
+nothing more. Capture stays stopped until it has left. An objection that was
+already on the record when the VP started (a VP that restarted, or one launched
+after the objection) was acknowledged before and does not make it leave: it
+withholds capture as the record says, and only an objection recorded after the
+VP started is acted on.
 
 ### Replies in the chat
 
@@ -1535,9 +1555,11 @@ consents, each meeting that counted it and has not ended records an objection
 from that attendee (source `pre_meeting`, *Withdrew the consent given in
 advance*). The Virtual Participant reads it within about 10 seconds, stops
 capture, and posts *"Bo Chen withdrew the consent they gave in advance. Live
-Meeting Assistant has stopped recording and transcribing."* A meeting that has
-ended is not changed. Deleting an account withdraws its consents for later
-meetings only.
+Meeting Assistant has stopped recording and transcribing."* With **Virtual
+Participant leaves after an objection** on, the message ends *"It will now leave
+the meeting."* and the VP then leaves, as after any other objection (see
+[Objections](#objections)). A meeting that has ended is not changed. Deleting
+an account withdraws its consents for later meetings only.
 
 **When it is looked up.** An attendee is looked up when the Virtual Participant
 lists them as present, which it does whenever the list changes. A consent given

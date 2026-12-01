@@ -40,7 +40,10 @@
  * An objection read in the chat or heard stops capture at once, before
  * anything is written; a reply is otherwise only acted on through the record's answer, so
  * the VP and the record never disagree about whether the meeting is captured
- * for longer than one round trip.
+ * for longer than one round trip. With Virtual Participant leaves after an
+ * objection on, every new objection, whatever its source (the chat, speech, a
+ * signed-in user in LMA, or a consent given in advance that was withdrawn),
+ * ends with the same goodbye and leave, once.
  */
 import { details, matchesChatCommand } from './details.js';
 import {
@@ -700,6 +703,10 @@ export class MeetingConsentFlow {
                     // Sent only when true, so the input is unchanged for a VP recording no video.
                     ...(this.recordsVideo() ? { IncludesVideo: true } : {}),
                 });
+                // Before any read of the record can be applied (a poll may run
+                // while afterStart reads it back), so an objection that was on
+                // the record when this VP started is never taken for a new one.
+                this.acknowledgeObjectionsOnRecord(record);
                 this.started = true;
                 await this.afterStart(record);
                 return true;
@@ -765,11 +772,7 @@ export class MeetingConsentFlow {
         } catch (error) {
             log.warn(`[consent] could not read the consent settings back; using the configuration's phrases: ${String(error)}`);
         }
-        // Objections already on the record (a VP that restarted) have been
-        // acknowledged before; only new ones are acted on.
-        for (const event of record?.Events ?? []) {
-            if (event.Decision === 'objection' && event.EventId) this.handledObjections.add(event.EventId);
-        }
+        this.acknowledgeObjectionsOnRecord(record);
         // Replies read before consent started go on the record first, so the
         // record the gate is applied from already holds them.
         await this.flushPendingEvents();
@@ -807,6 +810,18 @@ export class MeetingConsentFlow {
             await this.callApi((api) => api.recordNotice(posted));
         }
         await this.syncRoster();
+    }
+
+    /**
+     * Objections already on the record when this VP started its consent (a VP
+     * that restarted, or one launched after an objection) were acknowledged
+     * before, by the VP that was there or by whoever launched this one after
+     * it; only new ones are acted on, so they do not make this VP leave.
+     */
+    private acknowledgeObjectionsOnRecord(record: ConsentRecord | null): void {
+        for (const event of record?.Events ?? []) {
+            if (event.Decision === 'objection' && event.EventId) this.handledObjections.add(event.EventId);
+        }
     }
 
     /** The meeting turned out to run in mode off: capture as the VP always has. */
@@ -1032,21 +1047,44 @@ export class MeetingConsentFlow {
             // consent they reply in the chat afterwards is new, not a repeat.
             this.localDecisions.set(normalizeParticipantName(event.ParticipantName), 'objection');
         }
+        // A VP that has already decided to leave (after an objection in the
+        // chat, aloud, or on the record) posts nothing more and leaves once.
+        const alreadyLeaving = this.leaving;
+        // Decided before the gate is applied, as in onObjection, so a VP about
+        // to leave never starts listening for replies it would not stay for.
+        const leaveNow = fresh.length > 0 && this.settings.leaveOnObjection && !this.leaving && !!this.io;
+        if (leaveNow) this.leaving = true;
 
         await this.announceAdvanceConsents();
         await this.setGate(record.CaptureAllowed === true, record);
 
-        for (const event of fresh) {
+        if (alreadyLeaving && fresh.length > 0) {
+            log.always(`[consent] ${fresh.length} more objection(s) on the record; the Virtual Participant is already leaving`);
+            return;
+        }
+        let evidence: Promise<unknown> = Promise.resolve();
+        for (const [index, event] of fresh.entries()) {
             // Recorded somewhere else: by a signed-in user, in the meeting
-            // page's Consent section or through the API.
+            // page's Consent section or through the API, or a consent given in
+            // advance that was withdrawn.
             const name = event.ParticipantName || 'A participant';
             log.always(`[consent] objection recorded for ${JSON.stringify(name)} (source ${event.Source})`);
+            const leaving = leaveNow && index === fresh.length - 1 ? ' It will now leave the meeting.' : '';
             await this.say([
-                event.Source === 'pre_meeting'
+                (event.Source === 'pre_meeting'
                     ? `${name} withdrew the consent they gave in advance. Live Meeting Assistant has stopped recording and transcribing.`
-                    : `An objection for ${name} was recorded in LMA. Live Meeting Assistant has stopped recording and transcribing.`,
+                    : `An objection for ${name} was recorded in LMA. Live Meeting Assistant has stopped recording and transcribing.`) +
+                    leaving,
             ]);
-            this.queueEvidence(`after an objection for ${name} was recorded in LMA`, false);
+            evidence = this.queueEvidence(`after an objection for ${name} was recorded in LMA`, false);
+        }
+        if (leaveNow) {
+            // Not awaited: this runs inside an API call (callApi), and the
+            // screenshots it waits for are stored by API calls queued behind it.
+            const objector = fresh[fresh.length - 1].ParticipantName || 'A participant';
+            void this.leaveAfterObjection(objector, evidence).catch((error) =>
+                log.error('[consent] could not leave the meeting after an objection:', error),
+            );
         }
         if (record.Status === 'granted' && previous?.Status !== 'granted' && this.noticePosted) {
             this.queueEvidence(grantEvidenceNote(record, this.plan.mode));
@@ -1076,7 +1114,9 @@ export class MeetingConsentFlow {
 
     /** Withholds or allows capture as the record says. */
     private async setGate(recordAllows: boolean, record: ConsentRecord): Promise<void> {
-        const allowed = recordAllows && !this.objectionAwaitingRecord;
+        // A VP leaving after an objection does not start capture again, even
+        // where a later reply on the record would allow it.
+        const allowed = recordAllows && !this.objectionAwaitingRecord && !this.leaving;
         if (!allowed) {
             if (!this.held) {
                 this.held = true;
@@ -1086,7 +1126,9 @@ export class MeetingConsentFlow {
             this.syncListening();
             await this.stopVideo();
             await this.writeDetail(
-                this.objectionAwaitingRecord ? 'Not recording: a participant objected to recording.' : this.detailFor(record),
+                this.objectionAwaitingRecord || this.leaving
+                    ? 'Not recording: a participant objected to recording.'
+                    : this.detailFor(record),
             );
             return;
         }
@@ -1418,11 +1460,20 @@ export class MeetingConsentFlow {
         ]);
         await this.recordEvent(event, true);
         const evidence = this.queueEvidence(`when ${name} objected`, event.Source !== 'voice');
-        if (leaveNow && this.io) {
-            await Promise.race([evidence, this.sleep(30_000)]);
-            await this.say(this.deps.exitMessages());
-            this.io.leave(name);
-        }
+        if (leaveNow) await this.leaveAfterObjection(name, evidence);
+    }
+
+    /**
+     * The goodbye and the leave after an objection, whatever its source, with
+     * Virtual Participant leaves after an objection on: once the objection's
+     * screenshots are stored (or after 30 s), the exit messages, then the
+     * platform's leave. Called once per meeting, by whoever set `leaving`.
+     */
+    private async leaveAfterObjection(objector: string, evidence: Promise<unknown>): Promise<void> {
+        await Promise.race([evidence, this.sleep(30_000)]);
+        if (this.stopped || !this.io) return;
+        await this.say(this.deps.exitMessages());
+        this.io.leave(objector);
     }
 
     /**
