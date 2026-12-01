@@ -81,12 +81,20 @@ Resources:
   VPCFlowLogsRole:
     Type: AWS::IAM::Role
     Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: W11
+            reason: >-
+              logs:DescribeLogGroups has no resource type, so it can only be granted
+              on "*". It is the only action in the policy on "*" and it returns log
+              group metadata, not log data.
       cdk_nag:
         rules_to_suppress:
           - id: AwsSolutions-IAM5
             reason: >-
-              The only wildcard is the log-stream suffix of the one log group this
-              stack declares for flow logs; the service names its streams.
+              The log-stream suffix of the one log group this stack declares for flow
+              logs (the service names its streams), and logs:DescribeLogGroups, which
+              has no resource type.
     Properties:
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
@@ -113,6 +121,12 @@ Resources:
                 Resource:
                   - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${VPCFlowLogsLogGroup}"
                   - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${VPCFlowLogsLogGroup}:*"
+              # In the delivery role's documented permission set. It cannot be
+              # limited to one group, and it reads metadata only.
+              - Effect: Allow
+                Action:
+                  - logs:DescribeLogGroups
+                Resource: "*"
   VPCFlowLog:
     Type: AWS::EC2::FlowLog
     Properties:
