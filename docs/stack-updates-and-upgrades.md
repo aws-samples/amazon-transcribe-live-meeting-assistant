@@ -15,6 +15,7 @@ title: "Stack Updates & Upgrades"
 - [What May Change](#what-may-change)
 - [Data Retention On Stack Deletion](#data-retention-on-stack-deletion)
 - [Version Migration Notes](#version-migration-notes)
+  - [v0.4.1](#v041)
   - [v0.4.0](#v040)
   - [v0.3.0](#v030)
   - [v0.2.0](#v020)
@@ -159,6 +160,141 @@ changing the parameter on an existing stack only takes effect once the stack
 update that carries it has completed.
 
 ## Version Migration Notes
+
+### v0.4.1
+
+**Update the stack, then reload every browser tab that had the web UI open.**
+Several 0.4.1 features apply only after a stack update (see
+[Update Steps](#update-steps)), including the WebSocket transcriber's
+authentication. The template and the web UI change in the same update, and no
+data needs migrating. Until a tab open from before the update is reloaded:
+
+- it may report "Not Authorized";
+- **Create** on the Virtual Participant page does not start Virtual Participants;
+- recordings do not play.
+
+The browser extension and the Desktop Capture App pick up the new roles when
+their tokens next refresh, within an hour; signing out and in again applies the
+change at once.
+
+**WebSocket clients send a user-pool access token on every connection.** Every
+request to the WebSocket transcriber, the WebSocket upgrade included, needs a
+valid access token of the LMA Cognito user pool; only `GET /health/check` and
+CORS preflights are answered without one. A client that connects without a valid
+access token is refused with HTTP 401:
+
+- Sign the client in to the LMA user pool and send its access token as the
+  `authorization` query parameter (or the `authorization` header), prefixed with
+  `Bearer `. See [Authentication](websocket-streaming-api.md#4-authentication).
+- Use a current token for each connection, reconnects included. The transcriber
+  verifies the connection's token again when it receives a START, and accepts the
+  START only while the token is valid and names the user the connection was opened
+  as; otherwise it answers with a `CONSENT_STATE` frame with code
+  `CALLER_NOT_VERIFIED` and closes the connection. Reconnect with a fresh access
+  token.
+- A meeting started over the transcriber is owned by the signed-in user. A START
+  whose `callId` names a meeting that already exists is accepted from that
+  meeting's owner or an Admin; any other is answered with code `MEETING_NOT_OWNED`.
+  A client that names its meetings itself and sees `MEETING_NOT_OWNED` should
+  start the meeting under another name. See
+  [Who may start a meeting, or add to one](websocket-streaming-api.md#who-may-start-a-meeting-or-add-to-one).
+
+**The transcriber limits HTTP requests per client address.** Each client address
+may make up to 300 HTTP requests a minute, WebSocket upgrade attempts included; a
+request over that is answered with HTTP 429. Messages on an open connection and
+the health check are not counted, so the limit affects only how often a client
+connects or reconnects. The limit is the `REQUEST_RATE_LIMIT_PER_MINUTE`
+environment variable of the transcriber's container. See
+[Request Rate Limit](websocket-streaming-api.md#request-rate-limit).
+
+**Customized clients that used the web UI's identity-pool credentials move to the
+GraphQL API.** The identity-pool role (`CognitoAuthorizedRole`) now grants no
+Amazon S3, AWS KMS or AWS Step Functions access.
+
+- A client that read recordings with those credentials calls
+  `getMeetingRecordingLinks`, which returns links signed for 15 minutes after
+  checking that the user can open the meeting. Recording files and the links
+  stored on meeting records are unchanged. See
+  [Recording Playback](user-based-access-control.md#recording-playback).
+- A client that started the Virtual Participant launch state machine calls
+  `createVirtualParticipant` and then `startVirtualParticipant`. The SDK, the CLI
+  (`lma vp create`) and the meeting assistant's tools launch with their own AWS
+  credentials and are unchanged, and Virtual Participants scheduled before the
+  update launch at their time as before. See
+  [How a Virtual Participant is launched](virtual-participant.md#how-a-virtual-participant-is-launched).
+
+**Other changes that can need action.** An unmodified deployment needs none of
+these; check each one that applies to yours.
+
+- **MCP Server client secret.** On a stack with `EnableMCP=true`, the secret is no
+  longer a stack output. A script that read the `MCPServerClientSecret` output
+  runs the AWS CLI command in the `MCPServerClientSecretCommand` output instead
+  (it needs `cognito-idp:DescribeUserPoolClient`). Integrations already set up
+  with the secret keep working. See
+  [Amazon Quick Suite MCP setup](amazon-quick-mcp-setup.md#step-1-gather-lma-mcp-server-configuration).
+- **Customized web UI that uses another origin.** The web UI's
+  Content-Security-Policy names only the origins the web UI uses. If you have
+  customized the web UI to load anything from, or call, another origin, add that
+  origin to `SecurityHeadersPolicy` in `lma-ai-stack/deployment/lma-ai-stack.yaml`
+  before you update; the browser refuses an origin the policy does not name, and
+  the refusal shows only in its developer console. See
+  [Response headers](infrastructure-and-security.md#response-headers).
+- **Pages that send messages to an embed.** Every embed accepts `postMessage`
+  messages only from the origins in its `allowedOrigins` query parameter, or from
+  LMA's own origin when the parameter is absent. A page on another origin passes
+  its own origin in `allowedOrigins`. To show embeds in iframes on your own
+  origins, list them in the new `AllowedEmbedOrigins` stack parameter. See
+  [Allowing your application to frame LMA](embeddable-components.md#allowing-your-application-to-frame-lma).
+- **MCP clients.** In the answers of `schedule_meeting`, `start_meeting_now` and
+  `get_virtual_participant_status`, `meetingId` is now the LMA meeting, and the
+  meeting platform's ID or join link is returned as `platformMeetingId`; a client
+  that read the platform's ID from `meetingId` reads `platformMeetingId`.
+  `get_meeting_transcript` with `format: json` returns
+  `{segments, nextToken, meetingStatus}`: call it again with `nextToken` until it
+  is `null`, or use `format: text` for the whole transcript in one answer. See
+  [MCP Tools Reference › Conventions](mcp-tools-reference.md#conventions) and
+  [get_meeting_transcript](mcp-tools-reference.md#get_meeting_transcript).
+- **Start-of-call Lambda hook.** A hook set with
+  `StartOfCallLambdaHookFunctionArn` is invoked again for each continued session
+  of a meeting a Virtual Participant continues (**Join again › Continue meeting**),
+  with the same CallId and a `SessionNumber` in its payload. A
+  hook that assumes one invocation per meeting checks `SessionNumber`. See
+  [Join again](virtual-participant.md#join-again).
+- **Virtual Participant video with `EnableVideoRecording=false`.** The parameter
+  now applies to every Virtual Participant launch, so with `false` no Virtual
+  Participant records video, including one whose launch asked for it. A
+  deployment that wants Virtual Participant video sets it to `true`. See
+  [Meeting Video Recording](virtual-participant.md#meeting-video-recording).
+- **Screen video from streaming clients.** The new setting **Meeting Recording ›
+  Record screen video from streaming clients** governs screen video from the
+  Stream Audio/Video page, the browser extension and the Desktop Capture App. It
+  is on by default and off in the Team-hosted (external meetings), Regulated –
+  consent required and Regulated – notify presets. A deployment started with one
+  of those presets through `ConfigurationPreset`, or using one of their Managed
+  profiles, turns the setting on if it wants that screen video. A Custom profile
+  made from one of those presets before this release reads the new default, on:
+  turn the setting off in that profile if screen video from streaming clients is
+  not wanted. See [Screen Video](websocket-streaming-api.md#616-screen-video) and
+  [Optional: record screen video](desktop-capture-app.md#optional-record-screen-video).
+- **Applying a preset resets the meeting assistant's Participant use.** Applying
+  Standard, Internal meetings – notify participants or either Regulated preset
+  now also puts **Meeting Assistant › Participant use** (released in 0.4.0 as
+  **In-meeting requests**) back to Current meeting only, and sets the related
+  meeting assistant and summary settings. A deployment that chose Unrestricted
+  or Selected tools and then applies one of these presets chooses it again. See
+  [Configuration presets](configuration-guide.md#configuration-presets).
+- **Meeting chat commands and consent replies.** Virtual Participants act only on
+  meeting chat messages sent to everyone; a chat command, an `LMA ask` question or
+  a consent reply sent privately is not acted on. Tell meeting participants to
+  send them to everyone. See
+  [Only messages sent to everyone](virtual-participant.md#only-messages-sent-to-everyone)
+  and [Replies in the chat](meeting-consent.md#replies-in-the-chat).
+- **Download the Desktop Capture App and the browser extension again** after the
+  update to get their new features, such as continuing an existing meeting; the
+  Desktop Capture App's option needs a copy downloaded from a stack at this
+  release or later. See
+  [Continue an existing meeting](desktop-capture-app.md#continue-an-existing-meeting)
+  and [Browser Extension](browser-extension.md#download-and-unzip-the-extension).
 
 ### v0.4.0
 
