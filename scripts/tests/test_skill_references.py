@@ -12,7 +12,8 @@ What is checked, per ``SKILL.md``:
 
 - a repository path in an inline code span (`` `scripts/x.py` ``) exists;
 - a ``make <target>`` in an inline code span or a fenced block names a target of
-  a tracked ``Makefile``;
+  a tracked ``Makefile`` (any of them: the targets are pooled, so this does not
+  check that the command is run from the right directory);
 - a relative Markdown link in the prose resolves from the skill's directory.
 
 Placeholders are skipped: a path or link holding ``<``, ``…``, ``...``, ``*`` or

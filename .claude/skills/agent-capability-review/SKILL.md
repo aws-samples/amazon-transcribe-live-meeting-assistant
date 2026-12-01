@@ -83,7 +83,7 @@ template that defines its function (`lma-ai-stack/deployment/`,
 | Voice assistant | `lma-virtual-participant-stack/backend/src/nova-agent.ts` (Amazon Nova Sonic), `elevenlabs-agent.ts` (third party), `voice-assistant.ts`, `tool-ack-clip.ts` | Speaks in the meeting and calls the meeting assistant as a tool; its input is meeting audio from anyone in the meeting |
 | Virtual Participant page automation | `lma-virtual-participant-stack/backend/src/ai-dom-resolver.ts` | A model reads the meeting platform's page and chooses an element to act on; the page is third-party content |
 | LMA as an MCP server | `lma-ai-stack/source/lambda_functions/mcp_analytics/` | The model is the client's, outside LMA; audit what each tool returns to it and what each action tool lets it do, and whose data |
-| Advisory AI PR review (development tooling, not the product) | `scripts/pr_review/ai_pr_review.py` | Reads pull request diffs, including from forks, and posts public comments; see [pr-review-ci](../pr-review-ci/SKILL.md) |
+| Advisory AI PR review (development tooling, not the product) | `scripts/pr_review/ai_pr_review.py` | Not found by the search above (it drives the `claude` CLI and lives under `scripts/`): confirm by hand that the file and `.github/workflows/ai-pr-review.yml` still exist. Reads pull request diffs, including from forks, and posts public comments; see [pr-review-ci](../pr-review-ci/SKILL.md) |
 
 Not model surfaces, but inputs to them: the ASR MicroVM engine
 (`lma-asr-microvm-stack/`) and Amazon Transcribe produce transcript text and

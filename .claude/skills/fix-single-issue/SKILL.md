@@ -12,8 +12,9 @@ covers one issue (or a tight cluster in the same files), one branch from
 review, iterating until both come back clean.
 
 **Merge only when the user asked for it.** "Fix this and merge it when it is
-green" covers sections 6 and 7; "open a PR" stops after section 5, with the PR
-reported as ready to merge and the issue comment left until it merges.
+green" covers all of sections 6 and 7; "open a PR" stops after the triage in
+section 6, with the PR reported as ready to merge and the issue comment left
+until it merges.
 
 Repository: `aws-samples/amazon-transcribe-live-meeting-assistant`. Every `gh`
 command below takes `-R aws-samples/amazon-transcribe-live-meeting-assistant`
@@ -250,7 +251,7 @@ otherwise correct finding, so check any specific figure before relying on it.
 If `Lint and unit tests` sits queued or in progress for more than 45 minutes,
 re-run it once (`gh run rerun <run-id> -R $REPO`) and say so in your report.
 
-## 6. Triage what comes back, then merge
+## 6. Triage what comes back; merge if asked
 
 Answer every review finding, with a fix or with the measurement that refutes it,
 in one batched push. Before you change anything for a red check, read the
