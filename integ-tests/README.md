@@ -357,9 +357,16 @@ picture), asks for its archive with `prepareMeetingArchive`, reads
 `getMeetingArchive` until it is ready, downloads the ZIP through the signed link
 and checks its files and `README.md` manifest. It does this for an Everything
 archive and, for a second synthetic meeting, a Key frames archive, which holds
-only the key frame and `README.md`. It deletes the meetings' items, the key
-frames and the archives afterwards. It is opt-in, and needs an assumed
-role, which AppSync treats as the backend.
+only the key frame and `README.md`. Two more tests check what removes an
+archive at once. One builds a Key frames archive and then invokes the transcript
+deletion function as a Retention schedule does (`Trigger: scheduled`, which
+deletes whatever the setting says, so no setting is changed), and checks that
+no version is left in the meeting's `lma-meeting-archives/` folder. The other
+puts a status object in place for a meeting that has no record, invokes the
+archive function's build for it, and checks that the build removed it. It
+deletes the meetings' items, the key frames and the archives afterwards. It is
+opt-in, and needs an assumed role, which AppSync treats as the backend, and
+permission to invoke the two functions.
 
 ```bash
 AWS_PROFILE=default LMA_TEST_MEETING_ARCHIVE=1 \

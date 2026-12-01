@@ -6,7 +6,9 @@ archive, its role, its AppSync wiring, and the lifecycle rule that removes the
 archives a day after they are written.
 
 Asserted here: the archives' prefix expires after one day, with unfinished
-multipart uploads; the function's role writes only under that prefix, reads
+multipart uploads; the function's role writes and deletes only under that
+prefix, and lists object versions only there; the transcript deletion
+function may delete every version under it too; the function's role reads
 only the meeting content prefixes an archive holds, lists only the archive
 prefix, reads only the meeting's own DynamoDB partitions, and invokes
 only itself; the role can use the bucket's key; both AppSync fields resolve
@@ -90,20 +92,63 @@ def test_archives_expire_a_day_after_they_are_written(main: dict) -> None:
 
 
 def test_the_function_writes_only_under_the_archive_prefix(ai_stack: dict) -> None:
-    for action in ("s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"):
+    writes = {
+        a
+        for s in _statements(ai_stack)
+        for a in s["Action"]
+        if a.startswith("s3:") and ("Put" in a or "Delete" in a or "Multipart" in a)
+    }
+    assert writes == {
+        "s3:PutObject",
+        "s3:AbortMultipartUpload",
+        "s3:ListMultipartUploadParts",
+        "s3:DeleteObject",
+        "s3:DeleteObjectVersion",
+    }
+    for action in writes:
         statements = _for_action(ai_stack, action)
         assert statements, action
         for statement in statements:
             assert _resources_of(statement) == [
                 f"arn:${{AWS::Partition}}:s3:::${{S3BucketName}}/{ARCHIVE_PREFIX}*"
             ]
-    writes = {
-        a
-        for s in _statements(ai_stack)
-        for a in s["Action"]
-        if a.startswith("s3:") and "Delete" in a
-    }
-    assert not writes, "the function deletes nothing"
+
+
+def test_the_function_lists_versions_only_under_the_archive_prefix(ai_stack: dict) -> None:
+    """An archive the meeting's deletion overtook is removed, every version of it."""
+    listing = _for_action(ai_stack, "s3:ListBucketVersions")
+    assert len(listing) == 1
+    assert _resources_of(listing[0]) == ["arn:${AWS::Partition}:s3:::${S3BucketName}"]
+    assert listing[0]["Condition"] == {"StringLike": {"s3:prefix": [f"{ARCHIVE_PREFIX}*"]}}
+
+
+def test_the_transcript_deletion_function_deletes_every_version_of_the_archives(
+    ai_stack: dict,
+) -> None:
+    """Deleting a transcript under the Retention settings deletes the meeting's archives."""
+    function = ai_stack["TranscriptDeletionFunction"]["Properties"]
+    assert function["Environment"]["Variables"]["ARCHIVE_PREFIX"] == ARCHIVE_PREFIX
+    role = ai_stack["TranscriptDeletionFunctionExecutionRole"]["Properties"]
+    statements = [
+        statement
+        for policy in role["Policies"]
+        if isinstance(policy, dict) and "PolicyDocument" in policy
+        for statement in policy["PolicyDocument"]["Statement"]
+    ]
+    deletes = [
+        resource
+        for statement in statements
+        if "s3:DeleteObjectVersion" in statement["Action"]
+        for resource in _resources_of(statement)
+    ]
+    assert f"arn:${{AWS::Partition}}:s3:::${{S3BucketName}}/{ARCHIVE_PREFIX}*" in deletes
+    listed = [
+        prefix
+        for statement in statements
+        if "s3:ListBucketVersions" in statement["Action"]
+        for prefix in statement["Condition"]["StringLike"]["s3:prefix"]
+    ]
+    assert f"{ARCHIVE_PREFIX}*" in listed
 
 
 def test_the_function_reads_only_the_content_an_archive_holds(ai_stack: dict) -> None:

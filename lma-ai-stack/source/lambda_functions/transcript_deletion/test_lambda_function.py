@@ -867,3 +867,60 @@ def test_the_whiteboards_are_deleted_after_the_meeting_records_the_deletion(aws,
     monkeypatch.setattr(lf, "delete_whiteboards", lambda c: order.append("whiteboards") or sweep(c))
     lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
     assert order == ["record", "whiteboards"]
+
+
+# ── archives prepared for download ──────────────────────────────────────────
+
+
+def _with_archives(aws):
+    name = lf.posixify_filename(CALL_ID)
+    folder = f"lma-meeting-archives/{name}/"
+    aws.s3.put(f"{folder}{'a' * 32}/status.json", count=2)
+    aws.s3.put(f"{folder}{'a' * 32}/meeting.zip")
+    aws.s3.put(f"{folder}{'b' * 32}/status.json")
+    aws.s3.put(f"{folder}exports/{'c' * 32}/meeting-export.json")
+    # A meeting whose id begins the same way keeps its archives.
+    aws.s3.put(f"lma-meeting-archives/{name}0/{'d' * 32}/status.json")
+    return folder
+
+
+def test_deleting_the_transcript_deletes_every_version_of_the_meeting_s_archives(aws):
+    folder = _with_archives(aws)
+    outcome = lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert not [k for k in aws.s3.versions if k.startswith(folder)]
+    name = lf.posixify_filename(CALL_ID)
+    assert f"lma-meeting-archives/{name}0/{'d' * 32}/status.json" in aws.s3.versions
+    # The archives are copies, not the meeting's transcript files: the count
+    # the meeting page shows is the fixture's three transcript files alone.
+    assert outcome["filesDeleted"] == 3
+
+
+def test_a_summary_written_while_the_meeting_is_live_keeps_the_archives(aws, monkeypatch):
+    folder = _with_archives(aws)
+    _set_delay(monkeypatch, 0)
+    _live_in_session(aws)
+    assert lf.handler({"CallId": CALL_ID, "Trigger": "summary-written"}, CONTEXT) == {
+        "action": "live"
+    }
+    assert [k for k in aws.s3.versions if k.startswith(folder)]
+
+
+def test_the_archives_are_deleted_after_the_meeting_records_the_deletion(aws, monkeypatch):
+    # An archive build reads the record again once its archive is written and
+    # removes the archive when TranscriptDeletedAt is set; sweeping only after
+    # that is set leaves no archive written in between.
+    order = []
+    record, sweep = lf.record_deletion, lf.delete_archives
+    monkeypatch.setattr(lf, "record_deletion", lambda *a: order.append("record") or record(*a))
+    monkeypatch.setattr(lf, "delete_archives", lambda c: order.append("archives") or sweep(c))
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert order == ["record", "archives"]
+
+
+def test_an_archive_that_cannot_be_deleted_fails_the_invocation_for_a_retry(aws, monkeypatch):
+    _with_archives(aws)
+    monkeypatch.setattr(lf, "delete_files", lambda call_id: [])
+    monkeypatch.setattr(lf, "delete_attachments", lambda call_id: 0)
+    aws.s3.fail_deletes = True
+    with pytest.raises(RuntimeError, match="download archives"):
+        lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)

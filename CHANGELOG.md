@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Deleting a meeting's transcript under the Retention settings also deletes the archives prepared from it.** When **Delete the transcript after the summary** deletes a meeting's transcript, it now deletes every archive prepared for download from that meeting as well (**Download › Everything (.zip)**, **Key frames (.zip)**, **All attachments (.zip)**, **Meeting export (.json)** and the MCP `get_meeting_export` tool's export file), every version, as deleting the meeting already did. An archive still being prepared at that moment is removed as soon as it is finished, and the meeting page says the transcript was deleted while it was being prepared; choose the download again for an archive without the transcript. **Delete the recordings after the summary** still leaves an archive already prepared to its one-day lifetime. See [Transcript and Recording Deletion After the Summary](docs/transcript-deletion.md#the-transcript).
+- **An archive whose meeting is deleted while it is being prepared is removed when it is finished.** It used to be written after the deletion and kept, with its status file, until the archive lifecycle rule removed it a day later. One that finishes in the few seconds between the deletion of the meeting's archive folder and that of its record is still left to the lifecycle rule. See [Privacy and Data Handling](docs/privacy-and-data-handling.md).
+- **The meeting archive documentation describes how archive builds use Lambda concurrency**: a build that has not finished 16 minutes after it was asked for is shown as failed, a failed build is not retried, and an operator can cap concurrent builds with reserved concurrency on the `<stack name>-MeetingArchive` function. See [Everything as one archive](docs/web-ui-guide.md#everything-as-one-archive).
+
 ### Fixed
 
 - **For contributors: the nightly's meeting events test no longer misses the Meeting Started event now and then.** The test made a temporary EventBridge rule and waited a fixed 15 seconds before starting its meeting, but a new rule can take longer than that to begin matching, so the first event the meeting published was sometimes not delivered and two `test_meeting_events` checks failed. The probe now puts an event of its own (source `lma.integ-test`) on the bus until the rule delivers it, and only then starts the meeting; it fails with a clear message if the rule delivers nothing within two minutes.

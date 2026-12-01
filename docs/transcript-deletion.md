@@ -188,7 +188,17 @@ Deleted, for the meeting, by **Delete the transcript after the summary**:
   client pushed with `push_meeting_guidance`;
 - the meeting's [whiteboards](meeting-whiteboards.md), every version of them
   and the assistant's notes, which are drawn from the transcript; this includes
-  whiteboards written entirely by hand.
+  whiteboards written entirely by hand;
+- every archive prepared for download from the meeting (**Download ›
+  Everything (.zip)**, **Key frames (.zip)**, **All attachments (.zip)** and
+  **Meeting export (.json)**, and the MCP `get_meeting_export` tool's export
+  file), every version, since an archive can hold a copy of the transcript and
+  the chat attachments. An archive still being prepared when the transcript is
+  deleted is removed as soon as it is finished, and the meeting page says the
+  transcript was deleted while it was being prepared; choosing the download
+  again prepares an archive without the transcript. A `get_meeting_export`
+  export file written while the transcript is being deleted is removed at once,
+  and the tool answers with an error asking for the export again.
 
 Kept:
 
@@ -360,7 +370,7 @@ them. Copies also pass through these places, each with its own lifetime:
 | The GraphQL API's log group, `/aws/appsync/apis/<api id>` | `CloudWatchLogsExpirationInDays` | Keep `AppSyncFieldLogLevel` at `ERROR` (the default) or `NONE`. At `DEBUG` or `ALL`, the API logs each request's content, transcript segments included |
 | Amazon Bedrock model invocation logging | As configured for the account | Off by default. If the account has it on, every prompt is logged, including summary prompts that contain the whole transcript |
 | The summary | Kept with the meeting | Summary prompts can be written not to quote the transcript; see [Transcript Summarization](transcript-summarization.md) |
-| A download archive (**Download › Everything (.zip)**) prepared before the deletion | One day after it was prepared, up to about two | Nothing; the archive's lifecycle rule removes it. A person who downloaded it, or a recording, keeps their copy |
+| A download archive (**Download › Everything (.zip)**) prepared before the recordings were deleted | One day after it was prepared, up to about two | Nothing; the archive's lifecycle rule removes it. Deleting the transcript deletes the meeting's archives at once (see [The transcript](#the-transcript)). A person who downloaded an archive, or a recording, keeps their copy |
 | The WebSocket transcriber's and the Virtual Participant's local working files | Removed by the container once the recording is stored | Nothing |
 
 ## Limitations

@@ -4722,6 +4722,8 @@ Resources:
           AUDIO_PREFIX: !Ref AudioFilePrefix
           VIDEO_PREFIX: lma-video-recordings/
           VIDEO_CHUNKS_PREFIX: lma-video-chunks/
+          # The meeting archive function's folder, deleted with the transcript.
+          ARCHIVE_PREFIX: lma-meeting-archives/
           TRANSCRIPT_KB_ID: !Ref BedrockKnowledgeBaseID
           SCHEDULE_GROUP_NAME: !Ref TranscriptDeletionScheduleGroup
           SCHEDULER_ROLE_ARN: !GetAtt TranscriptDeletionSchedulerRole.Arn
@@ -4788,9 +4790,10 @@ Resources:
                   - dynamodb:DeleteItem
                 Resource: !GetAtt EventSourcingTable.Arn
               # Every version of the meeting's transcript files, and of its
-              # chat attachments, which are deleted with the transcript; and of
-              # its audio and video recordings and the Virtual Participant's
-              # video segments, which are deleted under their own setting.
+              # chat attachments and download archives, which are deleted with
+              # the transcript; and of its audio and video recordings and the
+              # Virtual Participant's video segments, which are deleted under
+              # their own setting.
               - Effect: Allow
                 Action:
                   - s3:ListBucketVersions
@@ -4800,6 +4803,7 @@ Resources:
                     "s3:prefix":
                       - !Sub "${TranscriptFilePrefix}*"
                       - "lma-chat-attachments/*"
+                      - "lma-meeting-archives/*"
                       - !Sub "${AudioFilePrefix}*"
                       - "lma-video-recordings/*"
                       - "lma-video-chunks/*"
@@ -4810,6 +4814,7 @@ Resources:
                 Resource:
                   - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/${TranscriptFilePrefix}*"
                   - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/lma-chat-attachments/*"
+                  - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/lma-meeting-archives/*"
                   - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/${AudioFilePrefix}*"
                   - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/lma-video-recordings/*"
                   - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/lma-video-chunks/*"
@@ -6155,14 +6160,26 @@ Resources:
                   StringLike:
                     "s3:prefix":
                       - "lma-meeting-archives/*"
-              # The archives and their status objects, and nothing else, are written.
+              # The archives and their status objects, and nothing else, are
+              # written; and deleted, every version, when the meeting or its
+              # transcript was deleted while the archive was being built.
               - Effect: Allow
                 Action:
                   - s3:GetObject
                   - s3:PutObject
                   - s3:AbortMultipartUpload
                   - s3:ListMultipartUploadParts
+                  - s3:DeleteObject
+                  - s3:DeleteObjectVersion
                 Resource: !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/lma-meeting-archives/*"
+              - Effect: Allow
+                Action:
+                  - s3:ListBucketVersions
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}"
+                Condition:
+                  StringLike:
+                    "s3:prefix":
+                      - "lma-meeting-archives/*"
               # Its own second leg, the build.
               - Effect: Allow
                 Action:

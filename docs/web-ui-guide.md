@@ -1001,10 +1001,19 @@ Each archive being built is one asynchronous invocation of the
 1 GB of memory. The function has no reserved concurrency, so builds share the
 account's unreserved Lambda concurrency with LMA's other functions: many
 archives prepared at once use as many concurrent executions, and a build that
-Lambda throttles is retried from its asynchronous queue.
+Lambda throttles is retried from its asynchronous queue. A build that has not
+finished 16 minutes after it was asked for is shown as failed, even if a
+throttled one finishes later; choosing the download again starts a new one. A
+build that fails is not retried. To cap how many archives are built at once,
+an operator can set reserved concurrency on the function in the Lambda console;
+builds past the cap are throttled and wait in that queue. The stack does not
+set it, so check that it is still in place after a stack update.
 
-The archive is a temporary copy: it is deleted a day after it was written, and
-when the meeting is deleted. See
+The archive is a temporary copy: it is deleted a day after it was written, when
+the meeting is deleted, and when its transcript is deleted under the Retention
+settings (**Delete the transcript after the summary**). An archive that one of
+those deletions overtakes while it is being built is removed when the build
+finishes. See
 [Privacy and Data Handling](privacy-and-data-handling.md#copies-that-follow-their-own-lifetime).
 
 The meeting pack's PDF files are not in the archive either, since they are built
