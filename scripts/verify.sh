@@ -16,7 +16,7 @@
 #   python     cfn-lint, the pytest suites, the static template tests
 #   node-vp    Virtual Participant backend + WebSocket transcriber (tsc, tests, smoke)
 #   node-ui    React UI (eslint + vitest)
-#   node-ext   browser extension (tests + production build)
+#   node-ext   browser extension (tests + lint + production build)
 #
 # Each group is capped by `timeout`, so a hung check is reported as TIMEOUT rather
 # than blocking the run forever. Group work is dispatched with `xargs -P` and the
