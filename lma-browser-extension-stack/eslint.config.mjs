@@ -11,9 +11,10 @@
 import js from '@eslint/js';
 import globals from 'globals';
 import reactHooks from 'eslint-plugin-react-hooks';
+import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 
-export default tseslint.config(
+export default defineConfig(
   {
     // public/ is copied into the extension unbundled: the service worker, the
     // content scripts (including a vendored copy of mutation-summary) and the
@@ -22,7 +23,7 @@ export default tseslint.config(
   },
   {
     files: ['src/**/*.{js,ts,tsx}', '*.{js,mjs,mts}'],
-    extends: [js.configs.recommended, ...tseslint.configs.recommended],
+    extends: [js.configs.recommended, tseslint.configs.recommended],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',
