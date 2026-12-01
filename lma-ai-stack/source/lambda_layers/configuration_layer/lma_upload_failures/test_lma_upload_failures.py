@@ -42,6 +42,9 @@ def service_error(code: str, message: str) -> ClientError:
         ("Unable to access the S3 URI s3://bucket/lma-uploads-pending/x/y.mp3", uf.ACCESS),
         ("Language identification failed: no language was identified.", uf.LANGUAGE_NOT_IDENTIFIED),
         ("The requested language is not supported for this feature.", uf.LANGUAGE),
+        # Identification of something other than the language.
+        ("Channel identification failed.", uf.FAILED),
+        ("Speaker identification failed.", uf.FAILED),
         ("Something nobody has seen before.", uf.FAILED),
         ("", uf.FAILED),
         (None, uf.FAILED),
@@ -71,6 +74,19 @@ def test_a_failed_job_is_given_the_sentence_for_its_reason(failure_reason, expec
             uf.ACCESS,
         ),
         (service_error("BadRequestException", "BadRequest"), uf.NOT_STARTED),
+        # A request parameter's validation message is not about the file.
+        (
+            service_error(
+                "BadRequestException",
+                "Value at 'transcriptionJobName' failed to satisfy constraint: Member must "
+                "have length less than or equal to 200",
+            ),
+            uf.NOT_STARTED,
+        ),
+        (
+            service_error("BadRequestException", "Member must have size at most 64"),
+            uf.NOT_STARTED,
+        ),
         # botocore's own errors describe the request, not the file.
         (ParamValidationError(report="Invalid length for parameter X"), uf.NOT_STARTED),
         (NoCredentialsError(), uf.NOT_STARTED),

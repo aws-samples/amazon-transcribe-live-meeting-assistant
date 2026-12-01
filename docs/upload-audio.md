@@ -193,6 +193,9 @@ the meeting could not be transcribed and why (see
 ## Limits & Best Practices
 
 - **Max file size: 5 GB.** Enforced client-side and by the presigned S3 PUT.
+  Amazon Transcribe transcribes files of at most 2 GB: a larger file is
+  uploaded, then the meeting ends with the reason that the file is larger than
+  Amazon Transcribe accepts.
 - **Presigned URL TTL: 15 minutes.** Start the upload promptly after clicking
   the button; for very large files on slow networks, consider splitting or
   re-running.

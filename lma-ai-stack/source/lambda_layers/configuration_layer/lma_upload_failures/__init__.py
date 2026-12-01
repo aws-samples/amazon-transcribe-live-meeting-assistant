@@ -68,13 +68,16 @@ _ACCESS_CODES = frozenset(
 )
 
 #: A job's failure to identify the language, tried ahead of _RULES for a job that
-#: started. At the start, the same words name a language setting that could not
-#: be used, which LANGUAGE says.
+#: started, when the text also names the language (identification can be of other
+#: things, such as channels). At the start, the same words name a language
+#: setting that could not be used, which LANGUAGE says.
 _NOT_IDENTIFIED_WORDS = ("identify the language", "identification", "identified")
 
 #: The words of the service's text that choose a sentence, tried in this order:
 #: the first rule with a word in the text wins. The media format before the
-#: duration, because a file whose length cannot be read is a damaged file.
+#: duration, because a file whose length cannot be read is a damaged file. The
+#: size and duration rules name whole phrases: a request parameter's validation
+#: message speaks of a "length" or "size" too, and is not about the file.
 _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     (LANGUAGE, ("language",)),
     (ACCESS, ("access", "permission", "s3 uri", "kms", "forbidden", "not authorized")),
@@ -93,8 +96,8 @@ _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "media file",
         ),
     ),
-    (SIZE, ("file size", "too large", "size")),
-    (DURATION, ("duration", "too short", "too long", "length")),
+    (SIZE, ("file size", "too large")),
+    (DURATION, ("duration", "too short", "too long")),
 )
 
 
@@ -146,6 +149,6 @@ def job_failure_reason(failure_reason: Optional[str]) -> str:
     Change event carries it.
     """
     text = (failure_reason or "").lower()
-    if any(word in text for word in _NOT_IDENTIFIED_WORDS):
+    if "language" in text and any(word in text for word in _NOT_IDENTIFIED_WORDS):
         return LANGUAGE_NOT_IDENTIFIED
     return _classified(text) or FAILED

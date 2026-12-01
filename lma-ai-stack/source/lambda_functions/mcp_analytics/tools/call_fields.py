@@ -78,6 +78,7 @@ SUBSCRIBED_CALL_FIELDS = """
   }
   PlaybookUpdatedAt
   Status
+  FailureReason
   UpdatedAt
   CreatedAt
   CustomerPhoneNumber
