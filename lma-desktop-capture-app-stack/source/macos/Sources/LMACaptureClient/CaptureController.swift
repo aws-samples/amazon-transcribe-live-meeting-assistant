@@ -387,10 +387,13 @@ final class CaptureController {
         sock.onFatalAuth = { [weak self] msg in
             DispatchQueue.main.async { self?.handleFatalAuth(msg) }
         }
-        mix.onLevels = { [weak self, weak mix] mRMS, kRMS, connected, paused in
+        mix.onLevels = { [weak self] mRMS, kRMS, connected, paused in
+            DispatchQueue.main.async { self?.onLevels?(mRMS, kRMS, connected, paused) }
+        }
+        mix.onMeter = { [weak self, weak mix] mRMS, kRMS, frames in
             DispatchQueue.main.async {
-                self?.onLevels?(mRMS, kRMS, connected, paused)
-                if let mix = mix { self?.observeSilence(meetingRMS: mRMS, micRMS: kRMS, mixer: mix) }
+                guard let mix = mix else { return }
+                self?.observeSilence(meetingRMS: mRMS, micRMS: kRMS, frames: frames, mixer: mix)
             }
         }
 
@@ -538,19 +541,21 @@ final class CaptureController {
 
     // MARK: - Auto-stop after silence
 
-    /// One per-second level reading from the active mixer (main queue). The
-    /// mixer's own `paused` flag is not used: its once-a-second meter reading
-    /// reports false even while paused, so the mixer is asked directly.
-    private func observeSilence(meetingRMS: Float, micRMS: Float, mixer mix: StereoMixer) {
+    /// One per-second meter reading from the active mixer (main queue). Paused is
+    /// asked of the mixer, which drains nothing while paused. A reading that
+    /// drained no frames holds the timer (SilenceAutoStop.observe).
+    private func observeSilence(meetingRMS: Float, micRMS: Float, frames: Int, mixer mix: StereoMixer) {
         guard mixer === mix, state == .streaming else { return }
-        handleSilence(silenceTimer.observe(meetingRMS: meetingRMS, micRMS: micRMS, paused: mix.isPaused))
+        handleSilence(silenceTimer.observe(meetingRMS: meetingRMS, micRMS: micRMS,
+                                           paused: mix.isPaused, hasAudio: frames > 0))
     }
 
     /// The user chose Keep recording: a full silence window starts again (main queue).
     func keepRecording() {
         guard state == .streaming else { return }
-        handleSilence(silenceTimer.keepRecording())
-        log("Recording continues.")
+        let event = silenceTimer.keepRecording()
+        handleSilence(event)
+        if event == .warningCleared { log("Recording continues.") }
     }
 
     private func handleSilence(_ event: SilenceAutoStop.Event) {

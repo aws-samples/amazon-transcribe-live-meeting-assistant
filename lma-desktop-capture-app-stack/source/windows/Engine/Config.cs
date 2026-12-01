@@ -177,6 +177,7 @@ public sealed class Config
 
         int sr = int.TryParse(Value("sample-rate", "LMA_SAMPLE_RATE", "samplingRate", "48000"), out var p) ? p : 48000;
         var configuredCallId = Value("call-id", "LMA_CALL_ID");
+        var autoStopRaw = Value("auto-stop-silence", "LMA_AUTO_STOP_SILENCE");
 
         return new Config
         {
@@ -211,8 +212,8 @@ public sealed class Config
             ConsentNote = Value("consent-note", "LMA_CONSENT_NOTE"),
             StackName = Value("stack-name", "LMA_STACK_NAME", "stackName"),
             AppVersion = Value("app-version", "LMA_APP_VERSION", "appVersion"),
-            AutoStopSilenceRaw = Value("auto-stop-silence", "LMA_AUTO_STOP_SILENCE"),
-            AutoStopSilenceMinutes = SilenceAutoStop.ParseMinutes(Value("auto-stop-silence", "LMA_AUTO_STOP_SILENCE")),
+            AutoStopSilenceRaw = autoStopRaw,
+            AutoStopSilenceMinutes = SilenceAutoStop.ParseMinutes(autoStopRaw),
         };
     }
 

@@ -280,6 +280,12 @@ public sealed class TrayApp
             }
             catch { /* balloons can be suppressed by policy; never fatal */ }
         };
+        Notifier.DismissSink = () =>
+        {
+            if (_pendingNotifyAction == null) return;   // another balloon replaced it
+            _pendingNotifyAction = null;
+            try { _tray.HideBalloonTip(); } catch { /* best-effort */ }
+        };
         _tray.TrayBalloonTipClicked += (_, _) =>
         {
             var action = _pendingNotifyAction;

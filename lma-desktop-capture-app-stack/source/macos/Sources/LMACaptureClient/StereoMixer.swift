@@ -40,6 +40,10 @@ final class StereoMixer {
     /// Optional per-second level callback for a UI (RMS+peak in [0,1] per channel,
     /// plus link/mute/pause state). Fired on the mixer queue; hop to main in the UI.
     var onLevels: ((_ meetingRMS: Float, _ micRMS: Float, _ connected: Bool, _ paused: Bool) -> Void)?
+    /// The once-a-second meter reading with the number of frames it measured
+    /// (0 = nothing was drained that second, so the levels were not measured).
+    /// Fired on the mixer queue. Feeds the auto-stop timer (SilenceAutoStop).
+    var onMeter: ((_ meetingRMS: Float, _ micRMS: Float, _ frames: Int) -> Void)?
 
     // --- Level metering (verifies both channels are actually live) ----------
     // Accumulated per drain; summarized ~1×/sec to stdout as a VU-style bar.
@@ -197,6 +201,7 @@ final class StereoMixer {
         // Feed a UI (menu-bar meters) if attached. Values already reflect mute
         // (muted channels contribute zero energy).
         onLevels?(Float(mRms), Float(kRms), isConnected, false)
+        onMeter?(Float(mRms), Float(kRms), frames)
         print(String(format: "[meter %3ds] %@ | ch0 meeting %@ rms %.3f peak %.3f | ch1 mic%@ %@ rms %.3f peak %.3f | %.2fs, %.0f KB",
                      tick, link,
                      Self.bar(mRms), mRms, mPeak,

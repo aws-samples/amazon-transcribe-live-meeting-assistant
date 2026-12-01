@@ -391,11 +391,8 @@ public sealed class CaptureController
         }
         sock.OnConsentState = state => HandleConsentState(state, sock);
         sock.OnFatalAuth = HandleFatalAuth;
-        mix.OnLevels = (m, k, connected, paused) =>
-        {
-            OnLevels?.Invoke(m, k, connected, paused);
-            ObserveSilence(m, k, mix);
-        };
+        mix.OnLevels = (m, k, connected, paused) => OnLevels?.Invoke(m, k, connected, paused);
+        mix.OnMeter = (m, k, frames) => ObserveSilence(m, k, frames, mix);
 
         lock (_silenceLock) { _silence = new SilenceAutoStop(EffectiveAutoStopMinutes); }
         _socket = sock; _mixer = mix; _capture = cap;
@@ -543,18 +540,18 @@ public sealed class CaptureController
     // MARK: - Auto-stop after silence
 
     /// <summary>
-    /// One per-second level reading from the active mixer (mixer timer thread).
-    /// The callback's own `paused` flag is not used: the mixer's once-a-second
-    /// meter reading reports false even while paused, so the mixer is asked.
+    /// One per-second meter reading from the active mixer (mixer timer thread).
+    /// Paused is asked of the mixer, which drains nothing while paused. A reading
+    /// that drained no frames holds the timer (SilenceAutoStop.Observe).
     /// </summary>
-    private void ObserveSilence(float meetingRms, float micRms, StereoMixer mix)
+    private void ObserveSilence(float meetingRms, float micRms, int frames, StereoMixer mix)
     {
         if (!ReferenceEquals(_mixer, mix) || CurrentState.Kind != StateKind.Streaming) return;
         SilenceAutoStop.Event e;
         int minutes;
         lock (_silenceLock)
         {
-            e = _silence.Observe(meetingRms, micRms, mix.IsPaused);
+            e = _silence.Observe(meetingRms, micRms, mix.IsPaused, hasAudio: frames > 0);
             minutes = _silence.Minutes;
         }
         HandleSilence(e, minutes);
@@ -568,7 +565,7 @@ public sealed class CaptureController
         int minutes;
         lock (_silenceLock) { e = _silence.KeepRecording(); minutes = _silence.Minutes; }
         HandleSilence(e, minutes);
-        Log("Recording continues.");
+        if (e.Kind == SilenceAutoStop.EventKind.WarningCleared) Log("Recording continues.");
     }
 
     private void HandleSilence(SilenceAutoStop.Event e, int minutes)

@@ -119,6 +119,22 @@ enum SilenceAutoStopSelfTest {
                   feed(&t, c, seconds: 1, paused: true).joined(separator: ","), "cleared")
         }
 
+        // A reading with no audio drained (a capture source delivered nothing)
+        // is not silence: it holds the timer, neither counting nor resetting.
+        do {
+            var (t, c) = make(5)
+            _ = feed(&t, c, seconds: 200)
+            var events: [String] = []
+            for _ in 0..<600 {
+                c.now += 1
+                let e = t.observe(meetingRMS: 0, micRMS: 0, paused: false, hasAudio: false)
+                if e != .none { events.append(describe(e)) }
+            }
+            check("no audio drained: no warning or stop", events.joined(separator: ","), "")
+            check("no audio drained: the timer holds", "\(t.silentSeconds)", "200.0")
+            check("audio again: counting resumes", feed(&t, c, seconds: 40).joined(separator: ","), "warn:60")
+        }
+
         // A gap in the readings (sleep, a stalled mixer) counts at most maxStep.
         do {
             var (t, c) = make(5)

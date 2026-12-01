@@ -46,6 +46,12 @@ public sealed class StereoMixer
     /// plus link/pause state). Fired on the timer thread; hop to UI thread in the UI.
     /// </summary>
     public Action<float, float, bool, bool>? OnLevels; // (meetingRMS, micRMS, connected, paused)
+    /// <summary>
+    /// The once-a-second meter reading with the number of frames it measured (0 =
+    /// nothing was drained that second, so the levels were not measured). Fired on
+    /// the timer thread. Feeds the auto-stop timer (SilenceAutoStop).
+    /// </summary>
+    public Action<float, float, int>? OnMeter; // (meetingRMS, micRMS, frames)
 
     // --- Level metering (verifies both channels are actually live) ----------
     private float _meterMeetingPeak;
@@ -238,6 +244,7 @@ public sealed class StereoMixer
         // Feed a UI (tray meters) if attached. Values already reflect mute
         // (muted channels contribute zero energy).
         OnLevels?.Invoke((float)mRms, (float)kRms, isConnected, false);
+        OnMeter?.Invoke((float)mRms, (float)kRms, frames);
         Console.WriteLine(
             $"[meter {tick,3}s] {link} | ch0 meeting {Bar(mRms)} rms {mRms:F3} peak {mPeak:F3} | " +
             $"ch1 mic{micTag} {Bar(kRms)} rms {kRms:F3} peak {kPeak:F3} | {secs:F2}s, {kb:F0} KB");

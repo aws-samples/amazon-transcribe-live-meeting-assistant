@@ -12,7 +12,8 @@ import Foundation
 /// `rmsThreshold` for the whole timeout; one level reading at or above the
 /// threshold on either channel starts the window again. Paused time does not
 /// count: while paused the timer is held at zero, so a resumed recording gets a
-/// full window. `warningLead` seconds before the deadline it starts a warning,
+/// full window. A reading in which the mixer drained no audio at all is not
+/// silence either: it holds the timer where it is. `warningLead` seconds before the deadline it starts a warning,
 /// which ends on sound, on pause, or on `keepRecording()`. At the deadline it
 /// reports `.timedOut` once; the caller then performs the normal Stop.
 ///
@@ -113,13 +114,19 @@ struct SilenceAutoStop {
         "No audio detected. Recording stops in \(secondsLeft) s."
     }
 
-    /// One level reading. `paused` holds the timer at zero.
-    mutating func observe(meetingRMS: Float, micRMS: Float, paused: Bool) -> Event {
+    /// One level reading. `paused` holds the timer at zero. `hasAudio` false
+    /// means the mixer drained no audio in that reading (a capture source
+    /// delivered nothing, e.g. Windows loopback while nothing renders, so the
+    /// levels are 0 without being measured): that time is neither counted nor
+    /// resets the window.
+    mutating func observe(meetingRMS: Float, micRMS: Float, paused: Bool, hasAudio: Bool = true) -> Event {
         guard isEnabled, !hasFired else { return .none }
         let now = clock()
         let step = lastReading.map { min(max(0, now - $0), Self.maxStep) } ?? 0
         lastReading = now
-        guard !paused, Self.isSilent(meetingRMS), Self.isSilent(micRMS) else {
+        if paused { return restart() }
+        guard hasAudio else { return .none }
+        guard Self.isSilent(meetingRMS), Self.isSilent(micRMS) else {
             return restart()
         }
         silentSeconds += step

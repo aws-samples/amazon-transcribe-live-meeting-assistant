@@ -23,6 +23,30 @@ public static class Notifier
     /// </summary>
     public static Action<string, string, string?, Action?>? Sink;
 
+    /// <summary>
+    /// Takes down the balloon on screen if it carries an action (the auto-stop
+    /// warning) and disarms that action. Set by TrayApp.
+    /// </summary>
+    public static Action? DismissSink;
+
+    public static void DismissActionable()
+    {
+        var sink = DismissSink;
+        if (sink == null) return;
+        try
+        {
+            var app = Application.Current;
+            if (app?.Dispatcher != null && !app.Dispatcher.CheckAccess())
+                app.Dispatcher.BeginInvoke(sink);
+            else
+                sink();
+        }
+        catch
+        {
+            // Best-effort, like every notification.
+        }
+    }
+
     public static void Notify(string title, string body, string? openUrl = null, Action? onClick = null)
     {
         var sink = Sink;

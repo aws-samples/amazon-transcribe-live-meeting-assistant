@@ -396,6 +396,13 @@ final class MenuBarAppState: ObservableObject {
     /// replaces the Settings choice for this run; nil when there is none.
     var autoStopLaunchOverride: Int? { controller.config.autoStopSilenceMinutes }
 
+    /// A launch value that is not a number of minutes, ignored in favour of the
+    /// Settings choice; nil when there was none or it was valid.
+    var autoStopLaunchRejected: String? {
+        let raw = controller.config.autoStopSilenceRaw
+        return !raw.isEmpty && controller.config.autoStopSilenceMinutes == nil ? raw : nil
+    }
+
     /// Keep recording, from the panel's button or the warning notification.
     func keepRecording() {
         controller.keepRecording()
@@ -1406,6 +1413,11 @@ struct SettingsView: View {
                        + "(\(SilenceAutoStop.describe(minutes: launch)))."
                      : "This run was started with auto-stop turned off by --auto-stop-silence, which replaces "
                        + "the choice above.")
+                    .font(.caption2).foregroundColor(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let rejected = s.autoStopLaunchRejected {
+                Text("The launch value --auto-stop-silence \"\(rejected)\" is not a number of minutes, so "
+                     + "it was ignored and the choice above applies.")
                     .font(.caption2).foregroundColor(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }

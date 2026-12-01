@@ -848,6 +848,11 @@ public sealed class PanelView : Border
                 $"{SilenceAutoStop.WarningText(first)} Click here to keep recording.",
                 onClick: () => _c.KeepRecording());
         }
+        else if (secondsLeft == null && wasShowing)
+        {
+            // The warning ended: take its balloon down if it is still showing.
+            Notifier.DismissActionable();
+        }
         // Add or remove the warning row; a countdown tick only updates the text.
         if (wasShowing != (secondsLeft != null)) Refresh();
     }
@@ -1410,6 +1415,17 @@ public sealed class PanelView : Border
                       $"above ({SilenceAutoStop.Describe(launch)})."
                     : "This run was started with auto-stop turned off by --auto-stop-silence, which " +
                       "replaces the choice above.",
+                Foreground = new SolidColorBrush(Color.FromRgb(0xC0, 0x56, 0x00)),
+                FontSize = 10, TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 4),
+            });
+        }
+        else if (!string.IsNullOrEmpty(_c.Config.AutoStopSilenceRaw))
+        {
+            v.Children.Add(new TextBlock
+            {
+                Text = $"The launch value --auto-stop-silence \"{_c.Config.AutoStopSilenceRaw}\" is not a number " +
+                       "of minutes, so it was ignored and the choice above applies.",
                 Foreground = new SolidColorBrush(Color.FromRgb(0xC0, 0x56, 0x00)),
                 FontSize = 10, TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 4),

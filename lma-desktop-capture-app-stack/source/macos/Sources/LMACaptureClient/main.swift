@@ -250,14 +250,15 @@ sigHandler.setEventHandler {
 sigHandler.resume()
 
 // Auto-stop after N minutes of silence (--auto-stop-silence / LMA_AUTO_STOP_SILENCE):
-// the menu-bar app's SilenceAutoStop timer, fed by the meter's per-second levels.
+// the menu-bar app's SilenceAutoStop timer, fed by the meter's per-second readings.
 // On timeout it stops exactly as Ctrl-C does (END, then teardown) and exits 0.
 var silenceTimer = SilenceAutoStop(minutes: config.autoStopSilenceMinutes ?? 0)
 if silenceTimer.isEnabled {
     print("  auto-stop: after \(SilenceAutoStop.describe(minutes: silenceTimer.minutes)) of silence")
-    mixer.onLevels = { meetingRMS, micRMS, _, _ in
+    mixer.onMeter = { meetingRMS, micRMS, frames in
         DispatchQueue.main.async {
-            switch silenceTimer.observe(meetingRMS: meetingRMS, micRMS: micRMS, paused: mixer.isPaused) {
+            switch silenceTimer.observe(meetingRMS: meetingRMS, micRMS: micRMS, paused: mixer.isPaused,
+                                        hasAudio: frames > 0) {
             case .warningStarted(let secondsLeft):
                 print("⚠️  \(SilenceAutoStop.warningText(secondsLeft: secondsLeft))"
                       + (isatty(STDIN_FILENO) != 0 ? " Press 'k' + Enter to keep recording." : ""))
