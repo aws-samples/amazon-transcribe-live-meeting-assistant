@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **For contributors: the nightly's meeting events test no longer misses the Meeting Started event now and then.** The test made a temporary EventBridge rule and waited a fixed 15 seconds before starting its meeting, but a new rule can take longer than that to begin matching, so the first event the meeting published was sometimes not delivered and two `test_meeting_events` checks failed. The probe now puts an event of its own (source `lma.integ-test`) on the bus until the rule delivers it, and only then starts the meeting; it fails with a clear message if the rule delivers nothing within two minutes.
+
 ## [0.4.1] - 2026-11-30
 
 Upgrading from 0.4.0: update the stack, then check the items below, each described in full in its entry under Added or Changed.
