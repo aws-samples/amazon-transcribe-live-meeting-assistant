@@ -402,6 +402,19 @@ The MCP API Gateway includes the following security controls regardless of WAF e
 
 - Configurable **price class**: PriceClass_100 (North America and Europe), PriceClass_200 (adds Asia, Africa, Middle East), or PriceClass_All (all edge locations)
 - Optional **geographic restrictions** via ISO 3166-1 alpha-2 country codes to limit access by region
+- **Origin access control** for the web UI's S3 bucket: the distribution signs
+  its requests to the bucket with a CloudFront origin access control
+  (`WebAppOriginAccessControl` in `lma-main.yaml`), and the bucket policy
+  (`WebAppBucketPolicy` in `lma-ai-stack/deployment/lma-ai-stack.yaml`) allows
+  the CloudFront service principal, for distributions in the stack's account,
+  to read objects and list the bucket. Listing lets S3 answer 404 for a file
+  that does not exist; the distribution answers both 403 and 404 with the web
+  UI's `index.html`, which routes the request in the browser. The bucket is
+  otherwise private, with every public access block setting on, and refuses
+  requests that do not use TLS. The bucket policy also keeps a grant to the
+  origin access identity (OAI) the distribution used in releases up to 0.4.1,
+  so that the UI is served throughout an update from one of them; that
+  identity and its grant are removed in a later release.
 
 ### Response headers
 
