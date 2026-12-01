@@ -2108,7 +2108,13 @@ Resources:
               # Validate Bedrock model access
               failedModels = []
               requiredmodels = event['ResourceProperties'].get('BedrockModelIds', [])
-              if modelValidation == "true":
+              # An update that changes only MeetingRecordExpirationInDays (the
+              # evidence backstop below) does not check the models again.
+              old = event.get('OldResourceProperties') or {}
+              modelsChanged = event['RequestType'] != "Update" or any(
+                old.get(name) != event['ResourceProperties'].get(name)
+                for name in ('ModelValidation', 'BedrockModelIds'))
+              if modelValidation == "true" and modelsChanged:
                 for modelId in requiredmodels: 
                   if not is_model_available(modelId):
                     failedModels.append(modelId)

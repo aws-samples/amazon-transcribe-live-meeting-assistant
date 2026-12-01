@@ -158,7 +158,58 @@ def test_the_evidence_backstop_never_expires_images_before_their_record(monkeypa
     # kept, with time left for DynamoDB to remove the expired record.
     assert isinstance(backstop, int)
     assert backstop >= float(days) + module.EVIDENCE_BACKSTOP_MARGIN_DAYS
-    assert module.EVIDENCE_BACKSTOP_MARGIN_DAYS >= 7
+    # The documented margin (docs/meeting-consent.md, CHANGELOG): changing it is
+    # a reviewed edit of the docs as well.
+    assert module.EVIDENCE_BACKSTOP_MARGIN_DAYS == 14
+
+
+def _model_checks(monkeypatch, module) -> list:
+    checked = []
+    monkeypatch.setattr(module, "is_model_available", lambda model: checked.append(model) or False)
+    return checked
+
+
+def test_a_retention_only_update_does_not_check_the_models_again(monkeypatch) -> None:
+    module, sent = _validate_parameters_module(monkeypatch)
+    checked = _model_checks(monkeypatch, module)
+    models = {"ModelValidation": "true", "BedrockModelIds": ["m1"]}
+    module.handler(
+        {
+            "RequestType": "Update",
+            "ResourceProperties": {**models, "MeetingRecordExpirationInDays": "30"},
+            # As the first update after this change sends it: no backstop property yet.
+            "OldResourceProperties": dict(models),
+        },
+        None,
+    )
+    assert checked == []
+    assert sent == [("SUCCESS", {"ConsentEvidenceBackstopDays": "44"})]
+
+
+@pytest.mark.parametrize(
+    "request_type, old",
+    [
+        ("Create", None),
+        ("Update", {"ModelValidation": "false", "BedrockModelIds": ["m1"]}),
+        ("Update", {"ModelValidation": "true", "BedrockModelIds": ["m0"]}),
+    ],
+)
+def test_model_checks_run_on_create_and_when_the_models_change(monkeypatch, request_type, old) -> None:
+    module, sent = _validate_parameters_module(monkeypatch)
+    checked = _model_checks(monkeypatch, module)
+    event = {
+        "RequestType": request_type,
+        "ResourceProperties": {
+            "ModelValidation": "true",
+            "BedrockModelIds": ["m1"],
+            "MeetingRecordExpirationInDays": "30",
+        },
+    }
+    if old is not None:
+        event["OldResourceProperties"] = old
+    module.handler(event, None)
+    assert checked == ["m1"]
+    assert sent[0][0] == "FAILED"
 
 
 @pytest.mark.parametrize("request_type", ["Create", "Update"])

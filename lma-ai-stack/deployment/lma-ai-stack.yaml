@@ -3987,8 +3987,10 @@ Resources:
         - ReportBatchItemFailures
       # A record still failing after its retries is described here (which
       # shard, which sequence numbers), so that an ended meeting, whose record
-      # is not written again, can be shared or unshared by hand, or an expired
-      # meeting's evidence folder deleted by hand.
+      # is not written again, can be shared or unshared by hand. For an expired
+      # meeting the message names no CallId, and the stream keeps the record
+      # for 24 hours only; past that, the ConsentEvidenceRetention lifecycle
+      # rule in lma-main.yaml removes its evidence images.
       DestinationConfig:
         OnFailure:
           Destination: !GetAtt MeetingSharingFailuresQueue.Arn

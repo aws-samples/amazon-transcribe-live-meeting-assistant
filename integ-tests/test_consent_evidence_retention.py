@@ -107,7 +107,8 @@ def test_the_meetings_stream_passes_expired_meeting_records_to_meeting_controls(
         "dynamodb": {"Keys": {"PK": {"S": [{"prefix": "c#"}]}, "SK": {"S": [{"prefix": "c#"}]}}},
     }
     assert expected in patterns, (
-        f"no filter passes time-to-live removals of meeting records: {patterns}"
+        f"no filter passes time-to-live removals of meeting records (a stack deployed "
+        f"before evidence followed the meeting record has none): {patterns}"
     )
 
 
@@ -116,11 +117,15 @@ def test_the_evidence_lifecycle_rule_outlasts_the_meeting_record(stack) -> None:
     rules = stack.session.client("s3").get_bucket_lifecycle_configuration(
         Bucket=stack.recordings_bucket
     )["Rules"]
-    [rule] = [r for r in rules if r.get("ID") == "ConsentEvidenceRetention"]
+    found = [r for r in rules if r.get("ID") == "ConsentEvidenceRetention"]
+    assert len(found) == 1, f"no ConsentEvidenceRetention rule on {stack.recordings_bucket}"
+    [rule] = found
     assert rule["Status"] == "Enabled", rule
     days = rule["Expiration"]["Days"]
     assert days >= math.ceil(record_days) + MIN_MARGIN_DAYS, (
-        f"evidence expires after {days} days, meeting records are kept {record_days}"
+        f"evidence expires after {days} days, meeting records are kept {record_days}; "
+        "a stack deployed before evidence followed the meeting record still has the "
+        "TranscriptionExpirationInDays rule"
     )
 
 
