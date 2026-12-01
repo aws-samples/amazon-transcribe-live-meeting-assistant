@@ -62,6 +62,9 @@ const logger = new ConsoleLogger('MeetingPlayer');
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 const RESIGN_AFTER_MS = 60 * 1000;
 /** The waits before each new attempt at a recording that has not loaded yet: about 90 seconds in all. */
+// MediaError.MEDIA_ERR_DECODE. A link S3 refuses is reported as
+// MEDIA_ERR_SRC_NOT_SUPPORTED, so that code is retried like any other.
+const MEDIA_ERR_DECODE = 3;
 export const EARLY_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 15000, 30000, 30000];
 
 const MeetingPlayer = ({
@@ -146,16 +149,22 @@ const MeetingPlayer = ({
   }, [url, sign]);
 
   // Gives the element a fresh link. A link the same as the one it has would
-  // not reload it, so it is told to load again; a link asked for before the
-  // recording changed is not used.
+  // not reload it, so it is told to load again. The answer to a request made
+  // before the recording changed, a link or a failure, is not used.
   const resign = useCallback(() => {
     lastSignRef.current = Date.now();
     const asked = url;
-    return sign(url, { fresh: true }).then((signed) => {
-      if (asked !== urlRef.current) return;
-      if (signed === signedUrlRef.current) mediaRef.current?.load();
-      else setSignedUrl(signed);
-    });
+    sign(url, { fresh: true })
+      .then((signed) => {
+        if (asked !== urlRef.current) return;
+        if (signed === signedUrlRef.current) mediaRef.current?.load();
+        else setSignedUrl(signed);
+      })
+      .catch((error) => {
+        if (asked !== urlRef.current) return;
+        logger.error('could not sign the recording link', error);
+        setFailed(true);
+      });
   }, [url, sign]);
 
   const publish = useCallback(() => {
@@ -255,9 +264,11 @@ const MeetingPlayer = ({
       return;
     }
     // Not loaded yet: the file may not be readable yet, so wait and try again.
+    // A file the browser could fetch but not decode will not get better.
     if (!loadedOnceRef.current) {
       const attempt = earlyAttemptsRef.current;
-      if (attempt >= EARLY_RETRY_DELAYS_MS.length) {
+      const undecodable = media?.error?.code === MEDIA_ERR_DECODE;
+      if (undecodable || attempt >= EARLY_RETRY_DELAYS_MS.length) {
         setWaiting(false);
         setFailed(true);
         return;
@@ -267,10 +278,7 @@ const MeetingPlayer = ({
       clearTimeout(retryTimerRef.current);
       retryTimerRef.current = setTimeout(() => {
         retryTimerRef.current = null;
-        resign().catch((error) => {
-          logger.error('could not sign the recording link', error);
-          setFailed(true);
-        });
+        resign();
       }, EARLY_RETRY_DELAYS_MS[attempt]);
       return;
     }
@@ -280,7 +288,7 @@ const MeetingPlayer = ({
     }
     resumeRef.current = media ? { seconds: media.currentTime, play: playing } : null;
     loadingRef.current = true;
-    resign().catch(() => setFailed(true));
+    resign();
   };
 
   const onTimeUpdate = () => {
@@ -506,7 +514,9 @@ const MeetingPlayer = ({
         {(!signedUrl || waiting) && <Spinner />}
         {waiting && (
           <Box variant="small" color="text-body-secondary">
-            <span data-testid="meeting-player-waiting">Waiting for the recording to become available</span>
+            <span role="status" data-testid="meeting-player-waiting">
+              Waiting for the recording to become available
+            </span>
           </Box>
         )}
         {(markers.length > 0 || shareMarkers.length > 0) && (

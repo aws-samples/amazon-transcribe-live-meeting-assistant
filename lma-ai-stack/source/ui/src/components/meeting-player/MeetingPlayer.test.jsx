@@ -293,6 +293,43 @@ describe('MeetingPlayer', () => {
       expect(total).toBeLessThanOrEqual(120 * 1000);
     });
 
+    it('says at once that a recording the browser cannot decode could not be loaded', async () => {
+      const { media, sign } = await renderPlayer();
+      vi.useFakeTimers();
+      Object.defineProperty(media, 'error', { configurable: true, value: { code: 3 } });
+      fail(media);
+      expect(screen.getByText('The recording could not be loaded.')).toBeTruthy();
+      await wait(EARLY_RETRY_DELAYS_MS[0]);
+      expect(sign).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a failed fresh link for an earlier recording from failing the next one', async () => {
+      const { media, sign, rerender } = await renderPlayer();
+      vi.useFakeTimers();
+      let reject;
+      sign.mockImplementationOnce(
+        () =>
+          new Promise((resolveLink, rejectLink) => {
+            reject = rejectLink;
+          }),
+      );
+      fail(media);
+      await wait(EARLY_RETRY_DELAYS_MS[0]);
+      expect(sign).toHaveBeenCalledTimes(2);
+      rerender(
+        <MeetingPlayer
+          kind="video"
+          url="https://bucket.s3.us-east-1.amazonaws.com/other.mp4"
+          chapters={CHAPTERS}
+          sign={sign}
+        />,
+      );
+      await act(async () => {
+        reject(new Error('expired'));
+      });
+      expect(screen.queryByText('The recording could not be loaded.')).toBeNull();
+    });
+
     it('does not try again once the player has moved to another recording', async () => {
       const { media, sign, rerender } = await renderPlayer();
       vi.useFakeTimers();
