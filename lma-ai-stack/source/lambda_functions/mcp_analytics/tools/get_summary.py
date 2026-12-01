@@ -21,13 +21,18 @@ logger = logging.getLogger()
 # A picture of a key frame in a summary, which only the meeting page can show;
 # an MCP client gets its alt text (docs/meeting-video.md).
 KEYFRAME_IMAGE = re.compile(r"!\[([^\]\n]*)\]\(keyframe:[A-Za-z0-9_-]{1,64}\)")
+# A file the chat section lists, which only the meeting page opens; an MCP
+# client gets the file's name (docs/transcript-summarization.md). The name is
+# Markdown escaped, so it may hold an escaped "]".
+ATTACHMENT_LINK = re.compile(r"\[((?:\\.|[^\]\\\n])*)\]\(attachment:[A-Za-z0-9_-]{1,64}\)")
 
 
 def keyframe_images_as_text(text: Any) -> Any:
-    """A summary's key-frame pictures as their alt text."""
+    """A summary's key-frame pictures as their alt text, and its listed files as their names."""
     if not isinstance(text, str):
         return text
-    return KEYFRAME_IMAGE.sub(lambda match: f"({match.group(1)})", text)
+    text = KEYFRAME_IMAGE.sub(lambda match: f"({match.group(1)})", text)
+    return ATTACHMENT_LINK.sub(lambda match: match.group(1), text)
 
 
 def execute(

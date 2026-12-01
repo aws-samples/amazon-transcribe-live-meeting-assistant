@@ -66,6 +66,8 @@ GUIDANCE = "guidance"
 
 MAX_ALT_TEXT = 200
 KEYFRAME_IMAGE = re.compile(r"!\[([^\]\n]*)\]\(keyframe:[A-Za-z0-9_-]{1,64}\)")
+#: A file the chat section lists (index.ATTACHMENT_LINK): exported as its name.
+ATTACHMENT_LINK = re.compile(r"\[((?:\\.|[^\]\\\n])*)\]\(attachment:[A-Za-z0-9_-]{1,64}\)")
 
 
 def parse_include(value: Any) -> List[str]:
@@ -292,7 +294,10 @@ def summary_part(
             {
                 "key": key,
                 "label": section_label(key),
-                "markdown": KEYFRAME_IMAGE.sub(lambda m: f"({m.group(1)})", markdown or ""),
+                "markdown": KEYFRAME_IMAGE.sub(
+                    lambda m: f"({m.group(1)})",
+                    ATTACHMENT_LINK.sub(lambda m: m.group(1), markdown or ""),
+                ),
             }
             for key, markdown in sections
         ],

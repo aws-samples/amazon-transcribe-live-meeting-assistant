@@ -61,6 +61,8 @@ EVENT_SOURCING_TABLE = os.environ.get("EVENT_SOURCING_TABLE", "")
 RECORDINGS_BUCKET = os.environ.get("RECORDINGS_BUCKET", "")
 ATTACHMENTS_PREFIX = os.environ.get("ATTACHMENTS_PREFIX", "lma-chat-attachments/")
 ADMIN_GROUP = os.environ.get("ADMIN_GROUP", "Admin")
+# The role group's name is fixed in the Cognito stack, the schema's
+# cognito_groups and role-matrix.json, so it is not read from the environment.
 PARTICIPANT_GROUP = "Participant"
 LINK_SECONDS = int(os.environ.get("LINK_SECONDS", "3600"))
 
@@ -189,11 +191,13 @@ def shared_with_entries(value: object) -> list:
 def require_call_access(caller: Mapping[str, Any], call_id: str) -> None:
     """The ``getCall`` rule: Admin, owner, shared-with, or the backend.
 
-    The same check as video_keyframes_resolver's (each function is packaged on
-    its own); keep the two the same. A Participant is answered only as an entry
-    of SharedWith, as participant_meeting_resolver's ``shared_meeting`` and
-    meetingAccess.js answer one: a Participant sees the meetings shared with
-    them, and owning one is not enough.
+    For every role but a Participant, the same check as
+    video_keyframes_resolver's (each function is packaged on its own); keep
+    those parts the same. The Participant branch is this resolver's alone, as
+    getVideoKeyframes does not admit a Participant: one is answered only as an
+    entry of SharedWith, as participant_meeting_resolver's ``shared_meeting``
+    and meetingAccess.js answer one, since a Participant sees the meetings
+    shared with them and owning one is not enough.
     """
     if caller["is_admin"] or caller["is_backend"]:
         return

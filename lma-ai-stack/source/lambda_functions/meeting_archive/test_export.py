@@ -1172,3 +1172,11 @@ def test_the_everything_archive_holds_the_export_and_lists_it(fakes) -> None:
     ]
     assert whiteboard_reads
     assert all(q["ExpressionAttributeValues"][":prefix"]["S"] == "b#" for q in whiteboard_reads)
+
+
+def test_a_file_the_chat_section_lists_is_exported_as_its_name() -> None:
+    body = "**Files shared**\n- [00:20] Alice: [deck\\_v2.pdf](attachment:0000020000-aa): Q3 plan"
+    part = export.summary_part({}, [("CHAT, LINKS & FILES", body)], {})
+    markdown = part["sections"][0]["markdown"]
+    assert "attachment:" not in markdown
+    assert markdown == "**Files shared**\n- [00:20] Alice: deck\\_v2.pdf: Q3 plan"
