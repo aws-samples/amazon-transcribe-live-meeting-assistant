@@ -81,6 +81,7 @@ with mock.patch("boto3.client"), mock.patch("boto3.resource"):
     index = _load_by_path("upload_meeting_processor_index", HERE / "index.py")
     initiator = _load_by_path("upload_meeting_initiator_index", INITIATOR_DIR / "index.py")
 
+import lma_upload_failures as upload_failures  # noqa: E402 -- the layer, on sys.path above
 
 FROZEN_NOW = datetime(2025, 3, 4, 5, 6, 7, tzinfo=timezone.utc)
 
@@ -443,7 +444,8 @@ def test_a_job_that_cannot_be_started_ends_the_meeting_as_failed(env, monkeypatc
 
 def test_the_end_event_matches_the_one_stage_three_sends_for_a_failed_job(env, monkeypatch) -> None:
     """Stage 3's END carries the owner and party labels of the START and no
-    UpdatedAt, so the resolver stamps the time it applies it."""
+    UpdatedAt, so the resolver stamps the time it applies it, and the reason the
+    meeting page shows."""
     _, kinesis, _ = env
     monkeypatch.setattr(index, "transcribe_client", FakeTranscribe(transcribe_error("BadRequest")))
     index.lambda_handler(s3_event(), None)
@@ -455,8 +457,41 @@ def test_the_end_event_matches_the_one_stage_three_sends_for_a_failed_job(env, m
         "SystemPhoneNumber": "System",
         "AgentId": "bob@example.com",
         "CreatedAt": FROZEN_NOW.isoformat(),
+        "FailureReason": upload_failures.NOT_STARTED,
     }
     assert kinesis.calls[-1]["PartitionKey"] == CALL_ID
+
+
+def test_the_meeting_is_given_a_reason_in_words_not_the_service_text(env, monkeypatch) -> None:
+    """The END and the row carry a sentence for the meeting page; the service's
+    text, which can name the request's values, stays on the row for an operator."""
+    table, kinesis, _ = env
+    raw = ClientError(
+        {
+            "Error": {
+                "Code": "BadRequestException",
+                "Message": "Value 'xx-XX' at 'languageCode' failed to satisfy constraint",
+            }
+        },
+        "StartTranscriptionJob",
+    )
+    monkeypatch.setattr(index, "transcribe_client", FakeTranscribe(raw))
+    index.lambda_handler(s3_event(), None)
+    assert kinesis.payloads[-1]["FailureReason"] == upload_failures.LANGUAGE
+    failed = table.update_for("FAILED")
+    assert failed["FailureReason"] == upload_failures.LANGUAGE
+    assert "xx-XX" in failed["ErrorMessage"]
+
+
+def test_a_quota_error_on_the_last_attempt_reads_as_busy(env, monkeypatch) -> None:
+    table = FakeTable(job_row(Status="ERROR", StartAttempts=index.MAX_START_ATTEMPTS - 1))
+    monkeypatch.setattr(index, "job_table", table)
+    _, kinesis, _ = env
+    monkeypatch.setattr(
+        index, "transcribe_client", FakeTranscribe(transcribe_error("LimitExceededException"))
+    )
+    index.lambda_handler(s3_event(), None)
+    assert kinesis.payloads[-1]["FailureReason"] == upload_failures.BUSY
 
 
 @pytest.mark.parametrize(

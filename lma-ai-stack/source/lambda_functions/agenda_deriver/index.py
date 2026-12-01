@@ -138,6 +138,7 @@ _CALL_FIELDS = """
       }
       MeetingPlatform
       Status
+      FailureReason
       UpdatedAt
       CreatedAt
       CustomerPhoneNumber

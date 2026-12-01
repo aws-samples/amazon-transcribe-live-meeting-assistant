@@ -111,6 +111,7 @@ import { participantListRequests } from './participant-list-requests';
 import ConsentPanel from './ConsentPanel';
 import ConsentPauseAlert from './ConsentPauseAlert';
 import TranscriptionPauseAlert from './TranscriptionPauseAlert';
+import TranscriptionFailureAlert from './TranscriptionFailureAlert';
 import MeetingNotificationsInline from '../meeting-notifications/MeetingNotificationsInline';
 import CaptureContextPanel, { CONSENT_SETTING_ID } from './CaptureContextPanel';
 import { consentEnforced, hasRecordings } from '../common/meeting-context';
@@ -3663,6 +3664,7 @@ export const CallPanel = ({
           onShowRecord={showConsentRecordPanel ? showConsent : undefined}
         />
         <TranscriptionPauseAlert isLive={isLive} transcriptionPause={item.transcriptionPause} />
+        <TranscriptionFailureAlert failureReason={item.failureReason} />
         {notificationsInline && livePanelEnabled && <MeetingNotificationsInline notifications={otherNotifications} />}
         {whiteboardNotice && (
           <Alert

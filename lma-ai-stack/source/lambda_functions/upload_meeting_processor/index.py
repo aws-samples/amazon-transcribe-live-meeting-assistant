@@ -33,8 +33,10 @@ S3 fires an ObjectCreated:* notification that invokes this Lambda. We:
 When the job cannot be started, a throttling, quota or service error is left
 for Lambda's retry of the notification (the row records that START was sent, so
 the retry does not send it again). Any other error, or a retryable one on the
-last attempt, ends the meeting: the row becomes ``FAILED`` with the reason and an
-``END`` event follows, as Stage 3 does for a job that fails after it starts.
+last attempt, ends the meeting: an ``END`` event carrying the reason in words for
+the meeting page (``FailureReason``, see ``lma_upload_failures``), then the row
+``FAILED`` with the service's own text, as Stage 3 does for a job that fails
+after it starts.
 
 This Lambda does NOT finalize the meeting. Stage 3 (``upload_meeting_finalizer``)
 consumes the Transcribe completion event, injects per-utterance segments as
@@ -62,6 +64,11 @@ from botocore.exceptions import (
     EndpointConnectionError,
     ReadTimeoutError,
 )
+
+# pylint: disable=import-error
+from lma_upload_failures import start_failure_reason  # configuration layer
+
+# pylint: enable=import-error
 
 # ---------------------------------------------------------------------------
 # Environment
@@ -335,13 +342,14 @@ def _is_retryable(err: Exception) -> bool:
     return isinstance(err, TRANSIENT_BOTOCORE_ERRORS)
 
 
-def _emit_end_event(job: dict) -> None:
+def _emit_end_event(job: dict, failure_reason: str) -> None:
     """Put an ``END`` event on the Call Data Kinesis stream.
 
     The same event ``upload_meeting_finalizer`` sends when a transcription job
     fails, with the START event's owner attribution. ``UpdatedAt`` is left out so
     the resolver stamps the time it applies the event (see the finalizer's
-    ``_emit_end_event``).
+    ``_emit_end_event``). ``FailureReason`` is stored on the meeting record with
+    its ENDED status, for the meeting page.
     """
     call_id = job["CallId"]
     owner = job.get("Owner") or job.get("AgentId") or "system@lma.aws"
@@ -352,6 +360,7 @@ def _emit_end_event(job: dict) -> None:
         "SystemPhoneNumber": job.get("ToNumber") or "System",
         "AgentId": owner,
         "CreatedAt": datetime.now(timezone.utc).isoformat(),
+        "FailureReason": failure_reason,
     }
     logger.info("Emitting END to Kinesis: %s", json.dumps(end_event, default=str))
     kinesis_client.put_record(
@@ -364,14 +373,20 @@ def _emit_end_event(job: dict) -> None:
 def _fail_meeting(job: dict, err: Exception) -> None:
     """End the meeting whose transcription job could not be started.
 
-    As the finalizer does for a job that fails after it has started: the UploadJob
-    row becomes ``FAILED`` with the reason, and an END event moves the meeting out
-    of "In Progress". The handler skips a ``FAILED`` row, so a redelivered
-    notification does not start the job afterwards; the END is sent first, so a
-    row is ``FAILED`` only once its meeting has been ended.
+    As the finalizer does for a job that fails after it has started: an END event
+    moves the meeting out of "In Progress" and gives it the reason in words for
+    the meeting page, and the UploadJob row becomes ``FAILED`` with the service's
+    own text beside that reason. The handler skips a ``FAILED`` row, so a
+    redelivered notification does not start the job afterwards; the END is sent
+    first, so a row is ``FAILED`` only once its meeting has been ended.
     """
-    _emit_end_event(job)
-    _mark_job(job["CallId"], "FAILED", extra={"ErrorMessage": str(err)[:1024]})
+    failure_reason = start_failure_reason(err, retryable=_is_retryable(err))
+    _emit_end_event(job, failure_reason)
+    _mark_job(
+        job["CallId"],
+        "FAILED",
+        extra={"ErrorMessage": str(err)[:1024], "FailureReason": failure_reason},
+    )
 
 
 # ---------------------------------------------------------------------------

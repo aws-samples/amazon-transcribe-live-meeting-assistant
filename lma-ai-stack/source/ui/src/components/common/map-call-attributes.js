@@ -110,6 +110,9 @@ const mapCallsAttributes = (calls) => {
       // Whether transcription is paused from the meeting chat (LMA pause), as a
       // JSON string; read by TranscriptionPauseAlert.
       TranscriptionPause: transcriptionPause,
+      // Why an uploaded meeting could not be transcribed, one sentence; read by
+      // TranscriptionFailureAlert. Absent on every other meeting.
+      FailureReason: failureReason,
       TotalConversationDurationMillis: totalConversationDurationMillis = 0,
       Sentiment: storedSentiment = {},
       Owner: owner,
@@ -192,6 +195,7 @@ const mapCallsAttributes = (calls) => {
       transcriptionLanguage,
       speakerSeparation,
       transcriptionPause,
+      failureReason,
       detectedLanguages: Array.isArray(detectedLanguages) ? detectedLanguages.filter(Boolean) : [],
       totalConversationDurationMillis,
       conversationDurationTimeStamp: new Date(totalConversationDurationMillis).toISOString().substr(11, 8),
@@ -275,6 +279,8 @@ export const adoptMeetingCopy = (current, incoming) => {
     recordingFilesDeleted: keep('recordingFilesDeleted'),
     expiresAfter: keep('expiresAfter'),
     transcriptionPause: keep('transcriptionPause'),
+    // Not selected by the list query; never cleared once written.
+    failureReason: keep('failureReason'),
     // The session playback fields: every write published to onUpdateCall
     // selects them, but the meeting list's copy comes from listCallsDateRange,
     // which does not, and a Lambda or schema older than these fields publishes

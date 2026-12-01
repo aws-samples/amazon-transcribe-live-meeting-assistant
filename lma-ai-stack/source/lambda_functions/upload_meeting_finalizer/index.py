@@ -32,9 +32,11 @@ When a job completes successfully the finalizer:
 6. Updates the UploadJob row to ``COMPLETED`` (or ``FAILED`` on the error
    branch, with the reason from Transcribe).
 
-If the Transcribe job FAILED this function marks the UploadJob row as ``FAILED``
-with the ``FailureReason`` and still emits ``END`` so the meeting moves out of
-the "in progress" state in the UI. A future iteration could add a UI badge.
+If the Transcribe job FAILED, or its transcript cannot be read, this function
+emits ``END`` so the meeting moves out of the "in progress" state in the UI,
+with a ``FailureReason`` that the meeting page shows: a short sentence chosen by
+``lma_upload_failures``, never the service's own text. The UploadJob row is
+marked ``FAILED`` with the service's text as ``ErrorMessage`` beside it.
 """
 
 from __future__ import annotations
@@ -52,6 +54,7 @@ from botocore.exceptions import ClientError
 # pylint: disable=import-error
 from lma_channels import REMOTE  # configuration layer
 from lma_metering import MeteringWriter  # configuration layer
+from lma_upload_failures import TRANSCRIPT_UNREADABLE, job_failure_reason  # configuration layer
 
 # pylint: enable=import-error
 
@@ -380,12 +383,16 @@ def lambda_handler(event, context):  # noqa: ARG001
     # --- FAILED branch: surface the failure, emit END so UI moves on ---
     if job_status == "FAILED":
         logger.error("Transcribe job %s FAILED: %s", job_name, failure_reason)
+        user_reason = job_failure_reason(failure_reason)
         _mark_job(
             call_id,
             "FAILED",
-            extra={"ErrorMessage": (failure_reason or "Transcribe job failed")[:1024]},
+            extra={
+                "ErrorMessage": (failure_reason or "Transcribe job failed")[:1024],
+                "FailureReason": user_reason,
+            },
         )
-        _emit_end_event(job, call_id)
+        _emit_end_event(job, call_id, failure_reason=user_reason)
         return {"ok": False, "reason": failure_reason or "FAILED"}
 
     if job_status != "COMPLETED":
@@ -401,9 +408,12 @@ def lambda_handler(event, context):  # noqa: ARG001
         _mark_job(
             call_id,
             "FAILED",
-            extra={"ErrorMessage": f"Could not read transcript JSON: {err}"[:1024]},
+            extra={
+                "ErrorMessage": f"Could not read transcript JSON: {err}"[:1024],
+                "FailureReason": TRANSCRIPT_UNREADABLE,
+            },
         )
-        _emit_end_event(job, call_id)
+        _emit_end_event(job, call_id, failure_reason=TRANSCRIPT_UNREADABLE)
         return {"ok": False, "reason": str(err)}
 
     # The meeting's TranscriptionLanguage stays the identify mode START recorded;
@@ -474,9 +484,13 @@ def lambda_handler(event, context):  # noqa: ARG001
     return {"ok": True, "segments": len(segments), "recordingUrl": recording_s3_url}
 
 
-def _emit_end_event(job: dict, call_id: str) -> None:
+def _emit_end_event(job: dict, call_id: str, failure_reason: str | None = None) -> None:
     """Emit an END event on Kinesis. Reuses the same AgentId fallback path as
     the START event so the Owner attribution lines up.
+
+    ``failure_reason``, when the meeting could not be transcribed, is one of
+    ``lma_upload_failures``' sentences; it is stored on the meeting record as
+    ``FailureReason`` with the ENDED status, and the meeting page shows it.
 
     NOTE: ``UpdatedAt`` is intentionally omitted. ``updateCall.request.vtl``
     enforces ``existing.UpdatedAt < incoming.UpdatedAt``, and the
@@ -489,14 +503,14 @@ def _emit_end_event(job: dict, call_id: str) -> None:
     """
     owner = job.get("Owner") or job.get("AgentId") or "system@lma.aws"
     now = _now_iso()
-    _put_kinesis(
-        call_id,
-        {
-            "EventType": "END",
-            "CallId": call_id,
-            "CustomerPhoneNumber": job.get("FromNumber") or "Other Participant",
-            "SystemPhoneNumber": job.get("ToNumber") or "System",
-            "AgentId": owner,
-            "CreatedAt": now,
-        },
-    )
+    event = {
+        "EventType": "END",
+        "CallId": call_id,
+        "CustomerPhoneNumber": job.get("FromNumber") or "Other Participant",
+        "SystemPhoneNumber": job.get("ToNumber") or "System",
+        "AgentId": owner,
+        "CreatedAt": now,
+    }
+    if failure_reason:
+        event["FailureReason"] = failure_reason
+    _put_kinesis(call_id, event)

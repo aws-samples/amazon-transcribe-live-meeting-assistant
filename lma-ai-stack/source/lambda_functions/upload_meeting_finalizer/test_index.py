@@ -76,6 +76,8 @@ def _load_by_path(name: str, path: Path):
     return module
 
 
+import lma_upload_failures as upload_failures  # noqa: E402 -- the layer, on sys.path above
+
 with mock.patch("boto3.client"), mock.patch("boto3.resource"):
     index = _load_by_path("upload_meeting_finalizer_index", HERE / "index.py")
     processor = _load_by_path("upload_meeting_processor_index", PROCESSOR_DIR / "index.py")
@@ -741,6 +743,8 @@ def test_an_unreadable_transcript_fails_the_meeting_and_still_ends_it(h) -> None
     assert h.kinesis.event_types == ["END"]
     assert h.table.final["Status"] == "FAILED"
     assert "Could not read transcript JSON" in h.table.final["ErrorMessage"]
+    assert h.kinesis.only("END")["FailureReason"] == upload_failures.TRANSCRIPT_UNREADABLE
+    assert h.table.final["FailureReason"] == upload_failures.TRANSCRIPT_UNREADABLE
 
 
 # ---------------------------------------------------------------------------
@@ -948,6 +952,23 @@ def test_a_failed_transcription_still_ends_the_meeting(h) -> None:
     h.run(eventbridge_event(status="FAILED", FailureReason="Unsupported media format"))
     assert h.kinesis.event_types == ["END"]
     assert (h.s3.get_calls, h.s3.copies) == ([], [])
+
+
+def test_a_failed_transcription_gives_the_meeting_its_reason_in_words(h) -> None:
+    """The END carries a sentence for the meeting page, not Transcribe's text,
+    which can name the bucket and key; the row keeps both."""
+    raw = f"Unable to access the S3 URI s3://{BUCKET}/{PENDING_KEY}"
+    h.run(eventbridge_event(status="FAILED", FailureReason=raw))
+    end = h.kinesis.only("END")
+    assert end["FailureReason"] == upload_failures.ACCESS
+    assert BUCKET not in json.dumps(end)
+    assert h.table.final["FailureReason"] == upload_failures.ACCESS
+    assert h.table.final["ErrorMessage"] == raw
+
+
+def test_a_failure_with_no_reason_reads_as_a_failed_transcription(h) -> None:
+    h.run(eventbridge_event(status="FAILED"))
+    assert h.kinesis.only("END")["FailureReason"] == upload_failures.FAILED
 
 
 def test_a_failure_with_no_reason_still_records_something(h) -> None:

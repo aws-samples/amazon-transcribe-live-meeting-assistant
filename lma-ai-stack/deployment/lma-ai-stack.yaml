@@ -4256,6 +4256,10 @@ Resources:
           UPLOADS_PENDING_PREFIX: lma-uploads-pending/
           TRANSCRIPTS_PREFIX: !Ref TranscriptFilePrefix
           OUTPUT_ENCRYPTION_KMS_KEY_ID: !Ref CustomerManagedEncryptionKeyArn
+      # lma_upload_failures, for the reason a meeting whose transcription job
+      # cannot be started is given; pure Python, so compatible with arm64.
+      Layers:
+        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/UploadMeetingProcessorFunction

@@ -104,6 +104,7 @@ export default /* GraphQL */ `
       CreatedAt
       CustomerPhoneNumber
       Status
+      FailureReason
       SystemPhoneNumber
       UpdatedAt
       RecordingUrl

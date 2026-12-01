@@ -412,6 +412,8 @@ def test_docs_only_refuses_an_instruction_path_whatever_its_rule() -> None:
         ),
         # The meeting archive's tests validate the export against its schema.
         ("docs/schemas/meeting-export-v1.schema.json", "lambdas"),
+        # The upload failure reasons are held to the upload page.
+        ("docs/upload-audio.md", "lambdas"),
         (
             "lma-ai-stack/source/ui/src/components/virtual-participant-layout/ManualActionAlerts.jsx",
             "vp",
