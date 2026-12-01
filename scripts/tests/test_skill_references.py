@@ -20,10 +20,11 @@ Placeholders are skipped: a path or link holding ``<``, ``…``, ``...``, ``*`` 
 ``$``, and links inside code, which are examples of text to write elsewhere. A
 gitignored path (a file a tool generates) is accepted without existing.
 
-The files a skill names live all over the repository, and CI on a pull request
-runs this test only when skills, scripts/tests or the Makefile change
-(``scripts/ci/changed_areas.py``). A PR that only deletes a file a skill names
-is caught by the next full run on ``develop``.
+The files a skill names live all over the repository. On a pull request CI runs
+this file in the "Demo recorder tests" step (``make test-ux-recorder``), which
+``scripts/ci/changed_areas.py`` selects for skill, ``scripts/tests``, docs and
+template changes, and a ``Makefile`` change runs everything. A PR that only
+deletes another file a skill names is caught by the next full run on ``develop``.
 """
 
 from __future__ import annotations

@@ -21,9 +21,8 @@ command below takes `-R aws-samples/amazon-transcribe-live-meeting-assistant`
   PR, its checks and the AI review all live on GitHub, so push the branch to
   `github`. A plain `git push` goes to GitLab, where none of the checks this
   skill waits for run against your PR.
-- **Nothing on `develop` is required.** The branch has no required status
-  checks, so a red check does not stop `gh pr merge`. You are the gate: merge
-  only on the evidence in section 5.
+- **You are the gate.** Merge only on the evidence in sections 5 and 6; do not
+  treat the ability to run `gh pr merge` as a sign that the checks passed.
 - **`develop` is the default branch**, so `Fixes #N` in the PR body closes the
   issue on merge, with no comment. Write the closing comment yourself
   (section 7).
@@ -73,15 +72,15 @@ git worktree add ../lma-fix-<N> -b fix/<slug> github/develop
 Branch prefixes are `feature/`, `fix/`, `docs/`, `chore/` and `release/`
 (see the Git Workflow list in [code-review](../code-review/SKILL.md)).
 
-Keep the worktree, any virtual environment and any `npm install` off `/tmp`.
-On this kind of host `/tmp` is a tmpfs, and a few Python virtual environments
-and `node_modules` trees exhaust its inodes long before its bytes (`df -i /tmp`
+Keep the worktree, any virtual environment and any `npm install` off `/tmp`
+if `/tmp` is a tmpfs (`df -hT /tmp`): a few Python virtual environments and
+`node_modules` trees can exhaust its inodes long before its bytes (`df -i /tmp`
 shows it), after which unrelated commands fail with "No space left on device".
 Put scratch files in a directory next to the worktree, not inside it, and remove
 both when you are done.
 
-Two shell traps on this host: the interactive profile defines git aliases such
-as `gp` for `git push`, so never name a shell function or variable after one;
+Two shell traps to check for: if your shell profile defines git aliases such
+as `gp` for `git push`, never name a shell function or variable after one;
 and a background wait loop on `pgrep -f <command>` matches its own command line
 and never ends.
 

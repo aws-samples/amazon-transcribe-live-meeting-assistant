@@ -42,16 +42,15 @@ finding, suppression or file of this repository as an example.
 
 ## Where SRT runs
 
-- **GitLab CI only**, in the `srt_security_review` job of `.gitlab-ci.yml`, on
+- **In GitLab CI**, in the `srt_security_review` job of `.gitlab-ci.yml`, on
   merge requests that target `develop`. It runs `make srt-setup` then `make
   srt-scan` on a `size:large` runner and keeps the issue database, dashboard and
   scanner summaries as one-week artifacts.
-- **Not on GitHub.** `.github/workflows/code-checks.yml` does not run SRT, so a
-  GitHub pull request is merged without an SRT result, and nothing runs SRT on
-  a `develop` push. Run it locally when a change touches what it scans (Python,
+- **Locally**, before merging a GitHub pull request: `.github/workflows/code-checks.yml`
+  does not run SRT. Run it when a change touches what it scans (Python,
   templates, dependency manifests, workflows) and you need the answer before
   merging.
-- **Locally**, and as part of `make security-results`.
+- As part of `make security-results`.
 
 `scripts/srt/run.py` runs `./srt assess -y -p <repo> --no-diagrams
 --no-threat-models --no-license-update` and then looks for SRT's own summary

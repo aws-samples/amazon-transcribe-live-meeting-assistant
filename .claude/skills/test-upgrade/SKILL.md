@@ -27,9 +27,9 @@ name, and never point this at a stack someone else depends on.
 - **FROM** and **TO** versions, for example `0.4.0` and `0.4.1`, or TO = the
   current `develop`.
 - A **throwaway stack name**, for example `lma-upg-040-041`.
-- The **Region**: `us-east-1` for a fresh test stack. Other Regions in the
-  development account may be at their VPC quota, and a create that fails in
-  `VPCSTACK` costs a full build and a rollback. `us-east-1` also supports
+- The **Region**: one where the account has a free VPC (check the VPC quota
+  first; a create that fails in `VPCSTACK` costs a full build and a rollback),
+  `us-east-1` unless you have a reason otherwise. `us-east-1` also supports
   Lambda MicroVMs, so the ASR MicroVM stack deploys there by default.
 - An **admin email** you can read: stack creation emails the admin user a
   temporary password.
