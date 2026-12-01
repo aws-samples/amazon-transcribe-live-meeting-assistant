@@ -483,6 +483,9 @@ requested meeting's record names.
 The player asks for a fresh link when the one it has stops working (Amazon S3 refuses a
 request once the link has expired, and the player keeps requesting ranges as it plays) and
 carries on from the same place, so a recording longer than a link lasts plays to its end.
+A recording that has not loaded yet, such as one opened just as its meeting ends, is tried
+again with a fresh link after short, growing waits for about a minute and a half before
+the player says it could not be loaded.
 **Open file** on the Details tab and the recording entries of the **Download** menu ask
 for a link each time they are used.
 

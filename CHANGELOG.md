@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A meeting's recording could say "The recording could not be loaded." when it was opened just as the meeting ended, until the page was reloaded.** The player asked for a fresh link once when the recording failed to load, and gave up if it failed again within a minute, which it could when the recording was opened in the seconds after the meeting ended. A recording that has not loaded yet is now tried again with a fresh link after short, growing waits (a "Waiting for the recording to become available" note shows meanwhile) for about a minute and a half before the player shows the message; a recording the browser cannot decode shows it at once. See [User-Based Access Control](docs/user-based-access-control.md).
 - **For contributors: the nightly's meeting events test no longer misses the Meeting Started event now and then.** The test made a temporary EventBridge rule and waited a fixed 15 seconds before starting its meeting, but a new rule can take longer than that to begin matching, so the first event the meeting published was sometimes not delivered and two `test_meeting_events` checks failed. The probe now puts an event of its own (source `lma.integ-test`) on the bus until the rule delivers it, and only then starts the meeting; it fails with a clear message if the rule delivers nothing within two minutes.
 
 ## [0.4.1] - 2026-11-30
