@@ -92,10 +92,9 @@ if [ "${1:-}" = "--run-group" ]; then
       ;;
     node-ext)
       ensure_node_deps lma-browser-extension-stack || exit 1
-      # CI=true keeps react-scripts out of watch mode. CI=false for the build
-      # matches CodeBuild, which does not treat lint warnings as errors.
-      (cd lma-browser-extension-stack && CI=true npm test) || exit 1
-      (cd lma-browser-extension-stack && CI=false npm run build) || exit 1
+      (cd lma-browser-extension-stack && npm test) || exit 1
+      (cd lma-browser-extension-stack && npm run lint) || exit 1
+      (cd lma-browser-extension-stack && npm run build) || exit 1
       ;;
     *) echo "unknown group: $group" >&2; exit 2 ;;
   esac

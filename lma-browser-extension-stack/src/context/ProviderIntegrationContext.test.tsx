@@ -15,10 +15,9 @@ import { resetTranscriberTransport } from '../lib/transcriber-connection';
 
 const socket: { sent: any[], options: any, url: any } = { sent: [], options: null, url: null };
 
-jest.mock('react-use-websocket', () => {
-  const actual = jest.requireActual('react-use-websocket');
+vi.mock('react-use-websocket', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-use-websocket')>();
   return {
-    __esModule: true,
     ...actual,
     default: (url: any, options: any) => {
       socket.url = url;
@@ -32,7 +31,7 @@ jest.mock('react-use-websocket', () => {
   };
 });
 
-jest.mock('./SettingsContext', () => ({
+vi.mock('./SettingsContext', () => ({
   useSettings: () => ({
     wssEndpoint: 'wss://transcriber.example/api/v1/ws',
     graphqlEndpoint: 'https://api.example/graphql',
@@ -42,7 +41,7 @@ jest.mock('./SettingsContext', () => ({
 }));
 
 const USER = { access_token: 'access', id_token: 'id', refresh_token: 'refresh' };
-jest.mock('./UserContext', () => ({
+vi.mock('./UserContext', () => ({
   useUserContext: () => ({ user: USER, checkTokenExpired: async () => false, login: () => undefined }),
 }));
 
@@ -98,7 +97,7 @@ beforeEach(() => {
       onActivated: { addListener: () => undefined, removeListener: () => undefined },
     },
   };
-  window.alert = jest.fn();
+  window.alert = vi.fn();
 });
 
 const frames = () => socket.sent.filter((m) => typeof m === 'string').map((m) => JSON.parse(m));

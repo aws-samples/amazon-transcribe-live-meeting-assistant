@@ -215,7 +215,7 @@ them on the one thing the reader can get for free:
 | `make test-integ-plumbing` | scheduled-integration machinery, the security test helpers (`integ-tests/test_security_helpers.py`) and the security tooling tests in `scripts/security/tests` |
 | `make test-ux-recorder` | demo recorder, its stack-session helper and the storyboard file (render tests skip: no Pillow or ffmpeg) |
 | transcriber `npm test` + `npm run smoke` | tsc, eslint, node:test, Fastify boot |
-| browser extension `npm test` + `npm run build` | CRA tests and production build |
+| browser extension `npm test` + `npm run lint` + `npm run build` | vitest, eslint, and the `tsc` + Vite production build |
 | `make test-ci-tooling` | the CI step selection in `scripts/ci/changed_areas.py` |
 
 ⚠️ **On a pull request, only the steps the request's files need are run.**

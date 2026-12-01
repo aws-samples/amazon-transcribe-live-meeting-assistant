@@ -3,14 +3,16 @@
  * This file is licensed under the MIT-0 License.
  * See the LICENSE file in the project root for full license information.
  */
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-var-requires */
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import fs from 'fs';
 import path from 'path';
+import { createRequire } from 'module';
 
 // A plain script in the extension's public folder, loaded in the meeting tab and
 // in the recorder page; see its header.
 const RECORDER_DIR = path.join(__dirname, '../../public/content_scripts/recorder');
-const meetingTab = require('../../public/content_scripts/recorder/meeting-tab.js');
+// A CommonJS script, so it is loaded with Node's require rather than imported.
+const meetingTab = createRequire(import.meta.url)('../../public/content_scripts/recorder/meeting-tab.js');
 
 const EXTENSION = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
 

@@ -267,25 +267,23 @@ jobs:
         working-directory: lma-browser-extension-stack
         run: npm install --no-audit --no-fund
 
-      # CI=true keeps react-scripts out of interactive watch mode.
+      # vitest (`vitest run`, which does not watch).
       - name: Browser extension tests
         if: steps.areas.outputs.browser_extension != 'false'
         working-directory: lma-browser-extension-stack
-        env:
-          CI: 'true'
         run: npm test
 
-      # CI=false is required, not an oversight: GitHub Actions sets CI=true for
-      # every step, which makes react-scripts treat lint warnings as errors. The
-      # extension carries pre-existing warnings in six files, so a warnings-as-
-      # errors build fails here while the CodeBuild one (which sets no CI var)
-      # succeeds — the opposite of what this job is for. Clearing those warnings
-      # would let this be tightened.
+      # eslint 10 flat config (eslint.config.mjs). The side panel carries a
+      # backlog of warnings that the config reports without failing; errors fail.
+      - name: Browser extension lint
+        if: steps.areas.outputs.browser_extension != 'false'
+        working-directory: lma-browser-extension-stack
+        run: npm run lint
+
+      # `tsc` then `vite build` into build/, the same command CodeBuild runs.
       - name: Browser extension build
         if: steps.areas.outputs.browser_extension != 'false'
         working-directory: lma-browser-extension-stack
-        env:
-          CI: 'false'
         run: npm run build
 
       # Playwright's Chromium (~170 MB) and its version are fixed by the pin in

@@ -246,8 +246,8 @@ If that happens:
 
 Three layers cover the extension:
 
-- **Unit tests** (`npm test` in `lma-browser-extension-stack`) for the panel's
-  own logic.
+- **Unit tests** (`npm test` in `lma-browser-extension-stack`, vitest) for the
+  panel's own logic and for the source layout the build relies on.
 - **A browser smoke test** (`make test-browser-extension-e2e`, after `npm run
   build`), run by CI on every pull request that changes the extension. It loads
   the build into headless Chromium with Playwright and checks that the service
@@ -264,3 +264,28 @@ Three layers cover the extension:
 What none of them does is capture a real meeting platform's tab: the live test
 plays a recording into a local page, and the share prompt is accepted by a
 Chromium switch rather than by a person.
+
+## Building the extension from source
+
+The stack builds the extension for you (see [Download and unzip the
+extension](#download-and-unzip-the-extension)). To build it yourself, for
+example to test a change:
+
+```bash
+cd lma-browser-extension-stack
+npm install
+npm run build      # tsc, then vite build into build/
+```
+
+Only the side panel (`index.html` and `src/`) is bundled, by Vite, into
+`build/index.html` and `build/assets/`. Everything else the manifest names, such
+as the service worker, the content scripts and the recorder page, is copied from
+`public/` to `build/` unchanged. A local build carries the placeholder
+`public/lma_config.json`; the stack's build overwrites it with the stack's own
+before zipping `build/`. To try a local build against a deployed stack, copy the
+`lma_config.json` from the extension that stack serves into `build/`, then choose **Load unpacked** on
+`chrome://extensions` (or `edge://extensions`) and select the `build` folder.
+The manifest's version fields hold placeholders until the publish step fills
+them in, so Chrome refuses to load an unpacked source build unless you replace
+`<CHROME_VERSION_TOKEN>` in `build/manifest.json` with a dotted version such as
+`0.0.1` first.

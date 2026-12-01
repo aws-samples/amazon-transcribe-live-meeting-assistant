@@ -668,7 +668,7 @@ STEPS: dict[str, Step] = {
     "solution_profile": _step("Solution profile check and tests", "solution_profile"),
     "transcriber": _step("WebSocket transcriber tests and smoke test", "transcriber"),
     "browser_extension": _step(
-        "Browser extension tests, build and browser smoke test", "browser_extension"
+        "Browser extension tests, lint, build and browser smoke test", "browser_extension"
     ),
     # Separate jobs of the GitHub workflow, each gated as a whole; see
     # GITHUB_ONLY_STEPS.
