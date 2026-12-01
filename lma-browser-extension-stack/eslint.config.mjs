@@ -4,9 +4,10 @@
  * See the LICENSE file in the project root for full license information.
  */
 
-// The rule set the Create React App build applied: eslint's and
-// typescript-eslint's recommended rules (from the former .eslintrc.json) and
-// the two React Hooks rules of eslint-config-react-app. Run with `npm run lint`.
+// eslint's and typescript-eslint's recommended rules (from the former
+// .eslintrc.json, which the Create React App build applied) and, of
+// eslint-config-react-app's own rules, only the two React Hooks rules.
+// Run with `npm run lint`.
 import js from '@eslint/js';
 import globals from 'globals';
 import reactHooks from 'eslint-plugin-react-hooks';

@@ -283,8 +283,9 @@ as the service worker, the content scripts and the recorder page, is copied from
 `public/` to `build/` unchanged. A local build carries the placeholder
 `public/lma_config.json`; the stack's build overwrites it with the stack's own
 before zipping `build/`. To try a local build against a deployed stack, copy the
-`lma_config.json` from the extension that stack serves into `build/`, then choose **Load unpacked** on
-`chrome://extensions` (or `edge://extensions`) and select the `build` folder.
+`lma_config.json` from the extension that stack serves into `build/`, then
+choose **Load unpacked** on `chrome://extensions` (or `edge://extensions`) and
+select the `build` folder.
 The manifest's version fields hold placeholders until the publish step fills
 them in, so Chrome refuses to load an unpacked source build unless you replace
 `<CHROME_VERSION_TOKEN>` in `build/manifest.json` with a dotted version such as
