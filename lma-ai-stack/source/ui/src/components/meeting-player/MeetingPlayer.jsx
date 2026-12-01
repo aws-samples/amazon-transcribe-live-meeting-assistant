@@ -61,10 +61,10 @@ const logger = new ConsoleLogger('MeetingPlayer');
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 const RESIGN_AFTER_MS = 60 * 1000;
-/** The waits before each new attempt at a recording that has not loaded yet: about 90 seconds in all. */
 // MediaError.MEDIA_ERR_DECODE. A link S3 refuses is reported as
 // MEDIA_ERR_SRC_NOT_SUPPORTED, so that code is retried like any other.
 const MEDIA_ERR_DECODE = 3;
+/** The waits before each new attempt at a recording that has not loaded yet: about 90 seconds in all. */
 export const EARLY_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 15000, 30000, 30000];
 
 const MeetingPlayer = ({
@@ -150,7 +150,9 @@ const MeetingPlayer = ({
 
   // Gives the element a fresh link. A link the same as the one it has would
   // not reload it, so it is told to load again. The answer to a request made
-  // before the recording changed, a link or a failure, is not used.
+  // before the recording changed, a link or a failure, is not used. A failure
+  // to sign ends the attempts at once, as it does for the first link: it means
+  // the server would not give a link, which waiting for the file does not fix.
   const resign = useCallback(() => {
     lastSignRef.current = Date.now();
     const asked = url;
