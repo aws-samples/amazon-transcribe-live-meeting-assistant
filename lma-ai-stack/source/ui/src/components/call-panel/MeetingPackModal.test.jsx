@@ -331,6 +331,8 @@ describe('Email participants', () => {
     // A stored summary with no section in it: the draft's text would say only "Not available".
     openEmail({ item: { ...ITEM, callSummaryText: '{}' }, saveFile });
     const create = within(dialog()).getByRole('button', { name: 'Create email draft (.eml)' });
+    // Nor is there a summary for a message the mail app opens.
+    expect(within(dialog()).getByRole('button', { name: 'Open in mail app (no attachments)' }).disabled).toBe(true);
     expect(screen.queryByTestId('nothing-to-send')).toBeNull();
     fireEvent.click(checkbox('summary'));
     fireEvent.click(checkbox('slides'));

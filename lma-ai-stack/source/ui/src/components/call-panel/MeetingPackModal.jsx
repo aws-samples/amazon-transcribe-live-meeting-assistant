@@ -255,7 +255,7 @@ const MeetingPackModal = ({
       <Box float="right">
         <SpaceBetween direction="horizontal" size="xs">
           <Button onClick={onDismiss}>Close</Button>
-          <Button onClick={openInMailApp} disabled={!hasSummary}>
+          <Button onClick={openInMailApp} disabled={!draftHasSummary(item)}>
             Open in mail app (no attachments)
           </Button>
           <Button

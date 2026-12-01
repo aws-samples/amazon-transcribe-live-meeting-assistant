@@ -728,6 +728,8 @@ function removeLoadingMessage() {
 // until its answer is complete (or has failed). While any is, the row of
 // buttons at the composer is marked unavailable (setRowAnswering), so a button
 // pressed then says why rather than doing nothing.
+// Only the row waits: a question typed in the composer can still be sent
+// while an answer streams.
 let answersInProgress = 0;
 // An answer that has sent nothing for this long is taken to have ended, so a
 // stream that never completes does not leave the buttons unavailable for good.
