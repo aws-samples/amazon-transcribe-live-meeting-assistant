@@ -208,6 +208,7 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     ("**/CLAUDE.md", "agent_instructions"),
     ("**/AGENTS.md", "agent_instructions"),
     ("**/.claude/**", "agent_instructions"),
+    (".agents/**", "agent_instructions"),
     (".cline/**", "agent_instructions"),
     (".clinerules", "agent_instructions"),
     # The review harness, README included: it is what the AI review runs.

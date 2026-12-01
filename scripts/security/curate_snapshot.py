@@ -36,7 +36,7 @@ Usage::
     make security-results STACK=<name> REGION=<region> SNAPSHOT=1   # run everything, then this
 
 See docs/security-testing.md (Release snapshots) and
-.claude/skills/curate-security-results.md.
+.claude/skills/curate-security-results/SKILL.md.
 """
 
 from __future__ import annotations

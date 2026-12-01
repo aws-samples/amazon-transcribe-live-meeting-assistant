@@ -849,7 +849,7 @@ security-snapshot: ## Write security/test-results/<VERSION>/ from existing local
 	$(PYTHON) scripts/security/curate_snapshot.py $(SNAPSHOT_FLAGS) $(CURATE_ARGS)
 
 ##@ Product Demo Recording
-# Narrated demo videos of the web UI: see .claude/skills/product-demo.md. The
+# Narrated demo videos of the web UI: see .claude/skills/product-demo/SKILL.md. The
 # recording is driven by the agent between browser steps; these only check the
 # tools and prepare a sign-in.
 
@@ -867,7 +867,7 @@ endif
 	    --group $(if $(GROUP),$(GROUP),Admin) \
 	    $(if $(REGION),--region $(REGION),) \
 	    $(if $(EMAIL_DOMAIN),--email-domain $(EMAIL_DOMAIN),)
-	@echo -e "$(YELLOW)Record as described in .claude/skills/product-demo.md$(NC)"
+	@echo -e "$(YELLOW)Record as described in .claude/skills/product-demo/SKILL.md$(NC)"
 	@echo -e "$(YELLOW)Remember to run the teardown command printed above.$(NC)"
 
 ##@ UI Development

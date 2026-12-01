@@ -255,7 +255,7 @@ srt_security_review:
 # ── fast_checks: advisory AI review ────────────────────────────────────────
 # The GitLab counterpart of the `ai_pr_review` job in
 # .github/workflows/ai-pr-review.yml. Runs Claude Code (via Amazon Bedrock) over
-# the MR diff with .claude/skills/pr-review.md plus .claude/skills/pr-review-ci.md
+# the MR diff with .claude/skills/pr-review/SKILL.md plus .claude/skills/pr-review-ci/SKILL.md
 # and posts the result as an MR note. Both jobs run the same harness,
 # scripts/pr_review/ai_pr_review.py.
 #
@@ -275,7 +275,7 @@ srt_security_review:
 #
 # ⚠️ THIS REPOSITORY IS PUBLIC (the GitLab remote is a mirror of the public GitHub
 # repository, and an MR note here can be quoted into a PR there). The published
-# text is constrained by .claude/skills/pr-review-ci.md §2 and enforced by
+# text is constrained by .claude/skills/pr-review-ci/SKILL.md §2 and enforced by
 # `scan_for_disclosure` in the harness, which withholds a whole review rather than
 # publish a description of a weakness. See the header of
 # .github/workflows/ai-pr-review.yml for the full reasoning, including why the
@@ -404,8 +404,8 @@ ai_mr_review:
     - |
       TARGET="${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-develop}"
       git fetch -q origin "$TARGET"
-      ALWAYS=".claude/skills/pr-review.md CLAUDE.md"
-      HARNESS="scripts/pr_review/ai_pr_review.py .claude/skills/pr-review-ci.md"
+      ALWAYS=".claude/skills/pr-review/SKILL.md CLAUDE.md"
+      HARNESS="scripts/pr_review/ai_pr_review.py .claude/skills/pr-review-ci/SKILL.md"
       HARNESS="$HARNESS $ALWAYS"
 
       MISSING=""

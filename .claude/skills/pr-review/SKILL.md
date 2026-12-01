@@ -1,3 +1,8 @@
+---
+name: pr-review
+description: "Use for 'review <PR or MR URL>': a read-only structured review of a GitHub PR or GitLab MR answering whether it is a good PR, safe, good UX, free of security issues, well documented and safe to merge."
+---
+
 # PR / MR Review Skill — LMA
 
 Use this skill when the user asks to **review a pull request or merge request** —
@@ -13,7 +18,7 @@ typically with a prompt like:
 > Safe to merge?
 
 This skill is for reviewing **someone else's** PR/MR at a URL. It is distinct
-from `code-review.md`, which is the pre-commit self-review checklist applied to
+from `../code-review/SKILL.md`, which is the pre-commit self-review checklist applied to
 my own changes before returning them to the user.
 
 ## Ground Rules
@@ -128,7 +133,7 @@ the head ref so surrounding context is captured.
 ## Step 2 — Evaluate the six review questions
 
 Work through each question. Cross-reference the other LMA skills
-(`backend-lambda.md`, `frontend-ui.md`, `infrastructure.md`, `code-review.md`)
+(`../backend-lambda/SKILL.md`, `../frontend-ui/SKILL.md`, `../infrastructure/SKILL.md`, `../code-review/SKILL.md`)
 for stack-specific conventions.
 
 ### 1. Is this a good PR?
@@ -278,7 +283,7 @@ Legend:
   metadata rather than re-fetching.
 - If the user asks you to implement the requested changes, switch context:
   treat it as a new implementation task following the relevant skill files
-  and the `code-review.md` pre-commit checklist.
+  and the `../code-review/SKILL.md` pre-commit checklist.
 
 ## Quick Reference — Common Red Flags
 

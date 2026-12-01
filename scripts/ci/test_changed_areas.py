@@ -323,8 +323,8 @@ def test_docs_only_is_decided_by_the_primary_area() -> None:
         "docs/CLAUDE.md",
         "docs-site/AGENTS.md",
         "lma-ai-stack/source/ui/CLAUDE.md",
-        ".claude/skills/pr-review.md",
-        ".claude/skills/pr-review-ci.md",
+        ".claude/skills/pr-review/SKILL.md",
+        ".claude/skills/pr-review-ci/SKILL.md",
         ".claude/skills/x/README.md",
         ".claude/skills/x/SKILL.md",
         ".claude/settings.json",
@@ -477,7 +477,7 @@ def test_docs_only_refuses_an_instruction_path_whatever_its_rule() -> None:
         ("docs/monitoring.md", "pr_review"),
         ("CLAUDE.md", "pr_review"),
         ("CLAUDE.md", "demo_recorder"),
-        (".claude/skills/product-demo.md", "demo_recorder"),
+        (".claude/skills/product-demo/SKILL.md", "demo_recorder"),
         ("docs/demo-videos.md", "demo_recorder"),
         # The synthetic meeting kit's tests read the schema, the channel names and
         # the transcriber's START fields, and the meeting delete's partitions.
@@ -499,7 +499,7 @@ def test_docs_only_refuses_an_instruction_path_whatever_its_rule() -> None:
         ("utilities/websocket-client/src/index.ts", "ai_stack"),
         ("utilities/load-simulator/README_x.py", "ai_stack"),
         ("CLAUDE.md", "ai_stack"),
-        (".claude/skills/integ-tests.md", "ai_stack"),
+        (".claude/skills/integ-tests/SKILL.md", "ai_stack"),
         ("integ-tests/README_cases.md", "ai_stack"),
         ("integ-tests/notes.md", "ai_stack"),
         ("scripts/pr_review/README.md", "ai_stack"),

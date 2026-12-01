@@ -1,5 +1,5 @@
 # Python deps for the demo recorder (scripts/ux_recorder.py), used by the
-# product-demo skill (.claude/skills/product-demo.md). Kept out of every Lambda,
+# product-demo skill (.claude/skills/product-demo/SKILL.md). Kept out of every Lambda,
 # layer and CI requirements file: the recorder is a local developer tool. Its
 # CDP client and ux_test_session.py are stdlib-only. ffmpeg and ffprobe come from
 # the system, not pip. Check everything with `make ux-record-deps`. Install with:

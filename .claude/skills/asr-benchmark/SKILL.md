@@ -1,3 +1,8 @@
+---
+name: asr-benchmark
+description: "Use to compare ASR model bundles and Amazon Transcribe on a dev stack for cost and transcript quality, with the load simulator's asr-benchmark scenario (make asr-benchmark)."
+---
+
 # ASR Model Benchmark — LMA (cost and quality of model configurations)
 
 Use this skill when asked to **compare ASR models or bundles**, **benchmark the

@@ -4,7 +4,7 @@
 #
 # Advisory AI code review, the GitHub counterpart of `ai_mr_review` in
 # .gitlab-ci.yml. Runs Claude Code (via Amazon Bedrock) over the pull request diff
-# with .claude/skills/pr-review.md plus .claude/skills/pr-review-ci.md, and posts
+# with .claude/skills/pr-review/SKILL.md plus .claude/skills/pr-review-ci/SKILL.md, and posts
 # the result as a pull request comment.
 #
 # ⚠️ NOT A GATE. A model's opinion must not decide whether code merges — the
@@ -38,7 +38,7 @@
 #     that cost a round trip to obtain.
 #
 # The exception stops here. It does NOT extend to the review output, which is what
-# the output contract in .claude/skills/pr-review-ci.md §2 governs and what the guard
+# the output contract in .claude/skills/pr-review-ci/SKILL.md §2 governs and what the guard
 # enforces: a finding about the LMA product is published as the file, the line and
 # the control needed, with no account of what its absence permits.
 #
@@ -47,7 +47,7 @@
 # repository publishes, and a review comment is one of them. Three things follow,
 # and all three are deliberate:
 #
-#   1. THE CONTROL IS THE OUTPUT CONTRACT in .claude/skills/pr-review-ci.md §2: a
+#   1. THE CONTROL IS THE OUTPUT CONTRACT in .claude/skills/pr-review-ci/SKILL.md §2: a
 #      published security finding names the file, the line and the control that is
 #      needed — never the attack, the precondition, the flaw class, or what the
 #      control's absence would permit. That file is pinned to the target branch
@@ -324,8 +324,8 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git fetch -q origin "$TARGET_BRANCH"
           # Always present on the target branch; absence means a rename.
-          ALWAYS=".claude/skills/pr-review.md CLAUDE.md"
-          HARNESS="scripts/pr_review/ai_pr_review.py .claude/skills/pr-review-ci.md"
+          ALWAYS=".claude/skills/pr-review/SKILL.md CLAUDE.md"
+          HARNESS="scripts/pr_review/ai_pr_review.py .claude/skills/pr-review-ci/SKILL.md"
           HARNESS="$HARNESS $ALWAYS"
 
           MISSING=""

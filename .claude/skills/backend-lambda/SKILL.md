@@ -1,8 +1,13 @@
+---
+name: backend-lambda
+description: "Use when writing or changing a Python Lambda handler in lma-ai-stack/source/lambda_functions/: runtime, structure, logging, AWS clients, error handling and tests."
+---
+
 # Backend Lambda Development — LMA
 
 Conventions for writing or modifying Python Lambda functions in the
-Live Meeting Assistant project. Read alongside `infrastructure.md` (for the
-SAM resource pattern) and `code-review.md` (for the pre-commit checklist).
+Live Meeting Assistant project. Read alongside `../infrastructure/SKILL.md` (for the
+SAM resource pattern) and `../code-review/SKILL.md` (for the pre-commit checklist).
 
 ## Stack & Runtime
 - **Python**: 3.12
@@ -197,7 +202,7 @@ Key conventions:
    function behind an AppSync data source goes in
    `lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml` when it qualifies
    (the template header says what qualifies), see the AI stack resource budget
-   in `infrastructure.md`),
+   in `../infrastructure/SKILL.md`),
    following the canonical pattern:
    - Dedicated `AWS::Logs::LogGroup` with KMS encryption
    - `LoggingConfig.LogGroup` referencing it
@@ -205,7 +210,7 @@ Key conventions:
    - `PermissionsBoundary` `!If` conditional on the IAM role
    - All ARNs use `!Sub "arn:${AWS::Partition}:..."`
    - All AWS endpoints use `${AWS::URLSuffix}`
-4. See `infrastructure.md` for the full template snippet.
+4. See `../infrastructure/SKILL.md` for the full template snippet.
 
 ## Commands
 

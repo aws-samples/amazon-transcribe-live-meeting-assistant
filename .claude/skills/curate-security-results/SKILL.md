@@ -1,3 +1,8 @@
+---
+name: curate-security-results
+description: "Use to capture, update or publish a release's security test results: writes and checks the counts-only snapshot in security/test-results/<version>/ (make security-results SNAPSHOT=1, make security-snapshot)."
+---
+
 # Curate Security Results — LMA (the per-release, public-safe snapshot)
 
 Use this skill when asked to **capture the security results for a release**,
@@ -5,7 +10,7 @@ Use this skill when asked to **capture the security results for a release**,
 **curate the SRT / access test / ZAP output**. It produces
 `security/test-results/<version>/summary.md` and `summary.json`, which are
 committed to this **public** repository. Running the tests themselves is
-`.claude/skills/run-security-tests.md`; what each test checks is
+`.claude/skills/run-security-tests/SKILL.md`; what each test checks is
 `docs/security-testing.md`.
 
 ## What the snapshot may hold

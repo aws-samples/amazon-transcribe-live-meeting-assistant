@@ -101,8 +101,8 @@ required check reports (on a docs-only head it usually runs only a few short
 suites). Do not
 re-run CI, do not ask for a fresh AI review (on a docs-only push it posts a
 carry-over comment instead of calling the model; see
-`.claude/skills/pr-review-ci.md`), and do not run an integration deploy (see
-`.claude/skills/integ-tests.md` for when one is needed). `develop` pushes and the
+`.claude/skills/pr-review-ci/SKILL.md`), and do not run an integration deploy (see
+`.claude/skills/integ-tests/SKILL.md` for when one is needed). `develop` pushes and the
 nightly integration run cover everything afterwards.
 
 When a change is going to a PR anyway:
@@ -119,7 +119,7 @@ Still verify locally whatever CI does not cover: `make docker-build-check*`
 (needs Docker), the integration suite (`integ-tests/`, needs a live stack),
 mypy and bandit, `pip install -r` for requirements files CI never installs, and
 `npm ci` for the browser extension (CI's build path uses `npm install`, which
-hides a missing lockfile entry). See `.claude/skills/dependabot-prs.md` for the
+hides a missing lockfile entry). See `.claude/skills/dependabot-prs/SKILL.md` for the
 dependency-specific gaps.
 
 `make lint-python` runs `ruff --fix` and `ruff format` in place. Check
@@ -235,7 +235,7 @@ Where a **security-motivated** behaviour change needs a CHANGELOG entry,
 describe the new behaviour and any migration step rather than the prior
 shortcoming. This does not change how ordinary bug fixes are written —
 `### Fixed` entries still lead with the user-visible symptom and a sentence of
-cause, as `.claude/skills/prepare-changelog.md` requires.
+cause, as `.claude/skills/prepare-changelog/SKILL.md` requires.
 
 **This is about wording, not about withholding.** If users must act — rotate a
 credential, redeploy, change a stack parameter, or stop relying on a setting —
@@ -253,26 +253,31 @@ is never an acceptable substitute for one.
 ## Skill Files
 
 Project-specific coding patterns, checklists, and review workflows live in
-`.claude/skills/`. Consult the relevant skill file whenever a task touches
-the corresponding domain — these conventions take precedence over generic
-patterns.
+`.claude/skills/`, one directory per skill: `.claude/skills/<name>/SKILL.md`,
+opening with `name` (equal to the directory name) and `description` front
+matter. Claude Code and Cline register them as skills from there, so each can
+be invoked as `/<name>`; `.agents/skills` is a symlink to the same directory
+for assistants that look there, and there is no other copy.
+`scripts/tests/test_skill_format.py` checks the layout. Consult the relevant
+skill whenever a task touches the corresponding domain — these conventions
+take precedence over generic patterns.
 
 | Skill File | When to Use |
 |------------|-------------|
-| `.claude/skills/backend-lambda.md` | Writing Python Lambda handlers in `lma-ai-stack/source/lambda_functions/` |
-| `.claude/skills/frontend-ui.md` | React / Cloudscape UI changes in `lma-ai-stack/source/ui/` |
-| `.claude/skills/infrastructure.md` | CloudFormation / SAM templates, nested stacks, GovCloud rules |
-| `.claude/skills/code-review.md` | Pre-commit self-review checklist for your own changes |
-| `.claude/skills/pr-review.md` | Reviewing a GitHub PR or GitLab MR at a URL (e.g. `review <url>`) |
-| `.claude/skills/pr-review-ci.md` | The unattended (CI) variant of the above, run by `scripts/pr_review/ai_pr_review.py`. Read it alongside `pr-review.md` when changing either, and before changing what an automated review may publish |
-| `.claude/skills/dependabot-prs.md` | Triaging, verifying and merging Dependabot dependency PRs |
-| `.claude/skills/prepare-changelog.md` | Writing or updating CHANGELOG entries for a release |
-| `.claude/skills/integ-tests.md` | Running end-to-end integration tests against a live deployed stack (`make integ-tests`) |
-| `.claude/skills/asr-benchmark.md` | Comparing ASR model bundles and Amazon Transcribe on a dev stack for cost and transcript quality (`make asr-benchmark`) |
-| `.claude/skills/product-demo.md` | Recording a narrated product demo video of the web UI against a deployed stack (`scripts/ux_recorder.py`, `make ux-record-deps`) |
-| `.claude/skills/run-security-tests.md` | Running the live access tests, the OWASP ZAP scan or the whole security set against a stack (`make stacktest-rbac`, `make stacktest-zap`, `make security-results`), and where their results may go |
-| `.claude/skills/curate-security-results.md` | Writing and checking the counts-only security test snapshot committed for each release (`make security-results SNAPSHOT=1`, `make security-snapshot`, `security/test-results/<version>/`) |
+| `.claude/skills/backend-lambda/SKILL.md` | Writing Python Lambda handlers in `lma-ai-stack/source/lambda_functions/` |
+| `.claude/skills/frontend-ui/SKILL.md` | React / Cloudscape UI changes in `lma-ai-stack/source/ui/` |
+| `.claude/skills/infrastructure/SKILL.md` | CloudFormation / SAM templates, nested stacks, GovCloud rules |
+| `.claude/skills/code-review/SKILL.md` | Pre-commit self-review checklist for your own changes |
+| `.claude/skills/pr-review/SKILL.md` | Reviewing a GitHub PR or GitLab MR at a URL (e.g. `review <url>`) |
+| `.claude/skills/pr-review-ci/SKILL.md` | The unattended (CI) variant of the above, run by `scripts/pr_review/ai_pr_review.py`. Read it alongside `pr-review` when changing either, and before changing what an automated review may publish |
+| `.claude/skills/dependabot-prs/SKILL.md` | Triaging, verifying and merging Dependabot dependency PRs |
+| `.claude/skills/prepare-changelog/SKILL.md` | Writing or updating CHANGELOG entries for a release |
+| `.claude/skills/integ-tests/SKILL.md` | Running end-to-end integration tests against a live deployed stack (`make integ-tests`) |
+| `.claude/skills/asr-benchmark/SKILL.md` | Comparing ASR model bundles and Amazon Transcribe on a dev stack for cost and transcript quality (`make asr-benchmark`) |
+| `.claude/skills/product-demo/SKILL.md` | Recording a narrated product demo video of the web UI against a deployed stack (`scripts/ux_recorder.py`, `make ux-record-deps`) |
+| `.claude/skills/run-security-tests/SKILL.md` | Running the live access tests, the OWASP ZAP scan or the whole security set against a stack (`make stacktest-rbac`, `make stacktest-zap`, `make security-results`), and where their results may go |
+| `.claude/skills/curate-security-results/SKILL.md` | Writing and checking the counts-only security test snapshot committed for each release (`make security-results SNAPSHOT=1`, `make security-snapshot`, `security/test-results/<version>/`) |
 
-When asked to `review <PR/MR URL>`, follow `.claude/skills/pr-review.md` and
+When asked to `review <PR/MR URL>`, follow `.claude/skills/pr-review/SKILL.md` and
 produce a structured review answering the six questions (good PR / safe /
 good UX / no security issues / well documented / safe to merge).
