@@ -843,8 +843,8 @@ def test_partition_and_endpoint_literals_do_not_increase(raw: str):
             arn_literals += 1
         if "amazonaws.com" in line and "URLSuffix" not in line:
             endpoint_literals += 1
-    assert arn_literals <= 65, (
-        f"{arn_literals} lines hardcode 'arn:aws:' (was 65). Use "
+    assert arn_literals <= 56, (
+        f"{arn_literals} lines hardcode 'arn:aws:' (was 56). Use "
         f'!Sub "arn:${{AWS::Partition}}:..." instead.'
     )
     assert endpoint_literals <= 63, (
