@@ -50,6 +50,7 @@ below are tested against it, so the table and the deployed behaviour agree.
 | Meetings list and meeting pages: transcripts, summaries, recordings, key frames, notifications, whiteboards, archives and cost | Yes | Yes | No | Admin: every meeting. User: their own meetings and those shared with them. Recordings play and download through links the server signs on request (getMeetingRecordingLinks), after the same check as getCall. |
 | Editing, sharing, deleting and reopening meetings: speakers, summaries, agendas, preparation, labels, guidance and whiteboards | Yes | Yes | No | Admin: every meeting. User: the meetings each operation's own rule allows (sharing and deleting: their own). |
 | Meeting consent records | Yes | Yes | No | Admin: every meeting. User: the meetings they own or that are shared with them. |
+| A meeting's stored chat attachments: their cards, AI titles and summaries, and downloading them | Yes | Yes | Yes | Admin: every meeting. User: their own meetings and those shared with them. Participant: the meetings shared with them, read-only, without the attachment's sharing list or storage key. Every role downloads through short-lived links the server signs on request, after the meeting-access check; no other attachment operation admits a Participant. |
 | The meeting assistant chat on a meeting's page | Yes | Yes | Yes | Admin: every meeting. User: their own meetings and those shared with them. Participant: the meetings shared with them, answered with the tools approved for Participant use and from that meeting only, and not added to its transcript. For every role, a question and its streamed answer are delivered to the person who asked only. |
 | The Meetings Query Tool, the knowledge base, the chat buttons, the meeting page's chat notifications, and reading the installed MCP servers and skills | Yes | Yes | No |  |
 | Meeting sources: Stream Audio/Video, Upload Audio, the browser extension and the Desktop Capture App | Yes | Yes | No |  |
@@ -227,7 +228,16 @@ subscription to `addTranscriptSegment`, and is refused any selection beyond the
 fields `ParticipantTranscriptSegment` has: a field the meeting record gains in a later
 release reaches a Participant only when it is added to the allowlist and to the
 type. The member operations (`getCall`, `getTranscriptSegments`,
-`onAddTranscriptSegment` and every other) refuse a Participant at the field.
+`onAddTranscriptSegment` and every other) refuse a Participant at the field,
+with one exception: `getChatAttachments`, the read of a meeting's
+[chat attachments](virtual-participant.md#chat-attachments), admits every role.
+It answers a Participant only for a meeting whose sharing list names them (the
+same rule as their own operations: owning the meeting is not enough), without
+the attachment's sharing list or storage key, and with download links the
+server signs after that check, as it does for the owner. It is read-only, and
+always on for a shared meeting. A Participant is refused every other attachment
+operation: storing one (`addChatAttachment`) and the meeting archive
+(`prepareMeetingArchive`, `getMeetingArchive`).
 
 | Shown | What it holds |
 |---|---|
@@ -238,6 +248,7 @@ type. The member operations (`getCall`, `getTranscriptSegments`,
 | `ParticipantNames` | The names on the meeting's participant list; the people listed see each other's names. Never their email addresses |
 | `Consent` | The consent record's mode, rule, status, whether capture is allowed, the notice, and each reply: who replied, consent or objection, how and when |
 | Recordings | Whether the meeting has audio and video recordings (`HasAudioRecording`, `HasVideoRecording`), the capture sessions they are placed by (`Sessions`), and, from `getParticipantMeetingRecordings`, links to them signed for 15 minutes |
+| Chat attachments | From `getChatAttachments`: each stored image or file shared in the meeting chat, with its file name, kind, type, size, AI title and summary, the chat line it belongs to, a thumbnail link for an image and a download link, each signed for an hour; and the name and reason of one recorded by name only |
 | Deletions | When the transcript or the recordings were deleted under the Retention settings (`TranscriptDeletedAt`, `RecordingsDeletedAt`) |
 
 Not shown, as the owner's own material: the meeting context and its editor,
@@ -247,11 +258,10 @@ switch, the meeting assistant's answers (the wake phrase's and those in the
 meeting page's chat), the sharing list, the participant list's addresses, the
 recording links themselves, the consent record's attestation statement,
 evidence images, verification and status history, the per-line and overall
-sentiment, the cost estimate, the key frames of the shared screen and the chat
-attachments themselves (the meeting assistant panel can describe a key frame in
-words, list the chat attachments with their AI titles and summaries, and read
-an attachment's content to answer a question about it, as it does for a request
-made in the meeting), the capture and transcription details,
+sentiment, the cost estimate, the key frames of the shared screen (the
+meeting assistant panel can describe a key frame in words, as it does for a
+request made in the meeting), an attachment's sharing list and where it is
+stored, the capture and transcription details,
 and the metadata. The
 labels are treated as the owner's: they name engagements and internal
 references, and a Participant has nothing to filter by. The page offers no
@@ -263,14 +273,17 @@ speaker naming or reopening.
 A shared meeting opens on the same page an owner sees
 ([Meeting Detail Page](web-ui-guide.md#meeting-detail-page)), with the same header,
 tabs and meeting assistant panel, in a Participant mode. Everything on it comes
-from the Participant operations above, and the page makes no other request apart
-from Amazon Translate while the transcript's **Translate** switch is on.
+from the Participant operations above and `getChatAttachments`, and the page
+makes no other request apart from Amazon Translate while the transcript's
+**Translate** switch is on.
 
 - **Header**: the meeting's name, status, start, length, owner and the consent
   that applied, the speakers' names, and the **Assistant** button. Not the
   Share, Download, Diagnose or Delete actions, nor the cost estimate.
 - **Transcript** tab (the tab it opens on): the transcript with the meeting
-  chat lines among it, its search and speaker filter, and **Auto-scroll**,
+  chat lines among it, each chat line's stored attachments under it as on the
+  owner's page (a thumbnail or file chip, the AI title and summary, and a
+  download, read-only), its search and speaker filter, and **Auto-scroll**,
   which follows the newest line while the meeting is live. Once the meeting
   has ended, the player above it plays the recordings through the links the
   server signs (a link that lapses during a long listen is replaced), and a
@@ -283,7 +296,8 @@ from Amazon Translate while the transcript's **Translate** switch is on.
   the names the owner gave them, without the controls that name them.
 - **Summary** tab: the summary, its action items and chapters, and the agenda,
   read-only. The slides the summary names are named in words, without their
-  images.
+  images. The files the **CHAT, LINKS & FILES** section lists open as their
+  attachments do on the Transcript tab.
 - **Details** tab: the names on the participant list and the consent record,
   without the controls that record an objection or an attestation.
 - **Assistant** panel, where the deployment has the meeting

@@ -10,9 +10,20 @@ import { consentAsText } from './meeting-consent';
 // the meeting page shows as the frame itself; see SummaryMarkdown.jsx.
 const KEYFRAME_IMAGE = /!\[([^\]\n]*)\]\(keyframe:[A-Za-z0-9_-]{1,64}\)/g;
 
-/** A summary's key-frame pictures as their alt text, for text that leaves the page. */
+// A file the chat section lists, `[<file name>](attachment:<AttachmentId>)`,
+// which the meeting page opens (SummaryMarkdown.jsx). The name is Markdown
+// escaped, so it may hold an escaped "]".
+const ATTACHMENT_LINK = /\[((?:\\.|[^\]\\\n])*)\]\(attachment:[A-Za-z0-9_-]{1,64}\)/g;
+
+/**
+ * A summary's key-frame pictures as their alt text, and the files its chat
+ * section lists as their names, for text that leaves the page: a file is
+ * opened from the meeting page only.
+ */
 export const keyframeImagesAsText = (text) =>
-  typeof text === 'string' ? text.replace(KEYFRAME_IMAGE, (_match, alt) => `(${alt})`) : text;
+  typeof text === 'string'
+    ? text.replace(KEYFRAME_IMAGE, (_match, alt) => `(${alt})`).replace(ATTACHMENT_LINK, (_match, name) => name)
+    : text;
 
 export const getTextOnlySummary = (callSummaryText) => {
   if (!callSummaryText) {
@@ -204,8 +215,17 @@ export const SUMMARY_SECTION_ORDER = [
     ],
   },
   {
-    name: 'CHAT & SHARED LINKS',
-    aliases: ['CHAT AND SHARED LINKS', 'CHAT SHARED LINKS', 'CHAT AND LINKS', 'CHAT', 'CHAT SUMMARY', 'SHARED LINKS'],
+    // Written as CHAT & SHARED LINKS before it listed the files shared too.
+    name: 'CHAT, LINKS & FILES',
+    aliases: [
+      'CHAT LINKS AND FILES',
+      'CHAT AND SHARED LINKS',
+      'CHAT SHARED LINKS',
+      'CHAT AND LINKS',
+      'CHAT',
+      'CHAT SUMMARY',
+      'SHARED LINKS',
+    ],
   },
 ];
 

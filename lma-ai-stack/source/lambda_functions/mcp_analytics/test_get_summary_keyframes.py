@@ -58,3 +58,18 @@ def test_the_chat_section_and_its_links_reach_an_mcp_client_unchanged():
     text = json.dumps(summary)
     assert get_summary.keyframe_images_as_text(text) == text
     assert json.loads(get_summary.keyframe_images_as_text(text)) == summary
+
+
+def test_a_file_the_chat_section_lists_reaches_an_mcp_client_as_its_name():
+    import json
+
+    summary = {
+        "CHAT, LINKS & FILES": (
+            "**Files shared**\n- [00:20] Alice: [deck\\_v2.pdf](attachment:0000020000-aa): Q3 plan"
+        )
+    }
+    text = get_summary.keyframe_images_as_text(json.dumps(summary))
+    assert "attachment:" not in text
+    assert json.loads(text) == {
+        "CHAT, LINKS & FILES": "**Files shared**\n- [00:20] Alice: deck\\_v2.pdf: Q3 plan"
+    }

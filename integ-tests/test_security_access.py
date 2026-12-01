@@ -344,7 +344,9 @@ def test_meeting_scoped_operations_refuse_a_user_who_cannot_see_the_meeting(depl
     """Each operation that names the meeting: answered to its owner, refused to an unrelated User.
 
     prepareMeetingArchive builds an archive for a caller it admits, so it is
-    called only as the unrelated User.
+    called only as the unrelated User. getChatAttachments also admits a
+    Participant, for the meetings shared with them; the meeting is not shared
+    with sec-participant, so it is refused to them as well.
     """
     cases = {
         "getChatAttachments": probe.GET_ATTACHMENTS,
@@ -356,6 +358,8 @@ def test_meeting_scoped_operations_refuse_a_user_who_cannot_see_the_meeting(depl
     }
     for field_name, document in cases.items():
         callers = ("sec-other",) if field_name == "prepareMeetingArchive" else ("sec-owner", "sec-other")
+        if field_name == "getChatAttachments":
+            callers += ("sec-participant",)
         for label in callers:
             status, body = probe.as_user(deployment, accounts[label], document, {"id": meeting.call_id})
             refused = bool(body.get("errors")) and not (body.get("data") or {}).get(field_name)
@@ -363,7 +367,7 @@ def test_meeting_scoped_operations_refuse_a_user_who_cannot_see_the_meeting(depl
                 probe.SUITE_MEETING,
                 field_name,
                 label,
-                "refused" if label == "sec-other" else "answered",
+                "answered" if label == "sec-owner" else "refused",
                 "refused" if refused else "answered",
                 f"HTTP {status} {probe.error_text(body)}",
             )

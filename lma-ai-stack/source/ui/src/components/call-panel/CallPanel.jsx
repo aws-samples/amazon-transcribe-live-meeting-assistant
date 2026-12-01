@@ -1329,7 +1329,6 @@ const CallInProgressTranscript = ({
   playback = null,
   onSeek = null,
   onSaveSpeakerIdentities = undefined,
-  participantMode = false,
   controls = null,
 }) => {
   const containerRef = useRef();
@@ -1367,8 +1366,9 @@ const CallInProgressTranscript = ({
         .map((s) => s.segmentId),
     [chatSegments],
   );
-  // Not read on a Participant's page: the chat attachments are the owner's.
-  const chatAttachments = useChatAttachments(participantMode ? null : callId, segmentIdsWithAttachments);
+  // Read on a Participant's page too, for a meeting shared with them: the
+  // cards are read-only, and every download is a link the server signs.
+  const chatAttachments = useChatAttachments(callId, segmentIdsWithAttachments);
 
   const getSegments = () => {
     const currentTurnByTurnSegments = transcriptChannels
@@ -1874,7 +1874,6 @@ const CallTranscriptContainer = ({
   playback = null,
   onSeek = null,
   onSaveSpeakerIdentities = undefined,
-  participantMode = false,
 }) => {
   // Auto-scroll follows the newest line while the meeting runs, and the line
   // being heard once it has ended and there is a recording to play; it is on
@@ -1934,7 +1933,6 @@ const CallTranscriptContainer = ({
           playback={playback}
           onSeek={onSeek}
           onSaveSpeakerIdentities={onSaveSpeakerIdentities}
-          participantMode={participantMode}
           controls={
             // The transcript's downloads are in the page header's Download menu.
             <SpaceBetween direction="horizontal" size="m" alignItems="center">
@@ -3375,7 +3373,6 @@ export const CallPanel = ({
         readOnly={speakerNamesReadOnly}
         scrollRequest={transcriptScrollRequest}
         active={activeTab === TAB_TRANSCRIPT}
-        participantMode={participantMode}
       />
     </SpaceBetween>
   );

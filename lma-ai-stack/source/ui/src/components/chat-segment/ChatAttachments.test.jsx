@@ -8,7 +8,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import ChatAttachments, { ChatAttachment, ChatAttachmentsContext, notStoredText } from './ChatAttachments';
 import ChatSegment from './ChatSegment';
-import { attachmentsPending, groupBySegment } from '../../hooks/use-chat-attachments';
+import { attachmentsPending, groupBySegment, openChatAttachment } from '../../hooks/use-chat-attachments';
 
 const image = {
   AttachmentId: '0000012500-aa',
@@ -123,5 +123,30 @@ describe('reading the attachments again', () => {
     expect(attachmentsPending(groupBySegment([{ ...image, SummaryState: null }]), ['chat-1'])).toBe(true);
     expect(attachmentsPending(groupBySegment([{ ...image, SummaryState: null, Summarize: false }]), [])).toBe(false);
     expect(attachmentsPending(groupBySegment([card]), ['chat-1'])).toBe(false);
+  });
+});
+
+describe('opening an attachment', () => {
+  it('reads that one attachment again and follows its fresh link', async () => {
+    const assign = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, 'location', { value: { ...original, assign }, configurable: true });
+    try {
+      const load = vi.fn(async () => [{ AttachmentId: 'a1', DownloadUrl: 'https://signed.example/a1' }]);
+      expect(await openChatAttachment('m-1', 'a1', load)).toBe(true);
+      expect(load).toHaveBeenCalledWith('m-1', 'a1');
+      expect(assign).toHaveBeenCalledWith('https://signed.example/a1');
+      // Refused, or not stored: nothing to follow.
+      expect(
+        await openChatAttachment(
+          'm-1',
+          'a2',
+          vi.fn(async () => []),
+        ),
+      ).toBe(false);
+      expect(assign).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(window, 'location', { value: original, configurable: true });
+    }
   });
 });
