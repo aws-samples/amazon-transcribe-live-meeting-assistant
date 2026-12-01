@@ -401,6 +401,21 @@ def test_the_key_ignores_zip_timestamps() -> None:
     assert newer == older
 
 
+def test_the_key_follows_only_the_executable_bits_of_file_modes() -> None:
+    def zipped(mode: int) -> bytes:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as zf:
+            for name, text in members(make_source_zip()).items():
+                info = zipfile.ZipInfo(name)
+                info.external_attr = mode << 16
+                zf.writestr(info, text)
+        return buffer.getvalue()
+
+    key_644 = _build_key(zipped(0o644), "artifacts/src.zip")
+    assert _build_key(zipped(0o664), "artifacts/src.zip") == key_644
+    assert _build_key(zipped(0o755), "artifacts/src.zip") != key_644
+
+
 def test_a_change_to_an_image_file_moves_the_key() -> None:
     source = make_source_zip()
     buffer = io.BytesIO()

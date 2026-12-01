@@ -366,9 +366,10 @@ def _calculate_dir_hash(directory: str | Path) -> str:
 # Dockerfile, the source of each of its COPY instructions, and catalog.json, which
 # the AsrImageSource custom resource reads from the same zip to write model.env.
 # Only these paths are zipped and hashed into the image source key. That key is
-# what re-runs AsrImageSource and so rebuilds the image, so a change elsewhere in
-# source/ (tests, requirements-dev.txt, pyproject.toml, the calibration and smoke
-# scripts) publishes the same key and leaves the image alone.
+# what re-runs AsrImageSource, so a change elsewhere in source/ (tests,
+# requirements-dev.txt, pyproject.toml, the calibration and smoke scripts)
+# publishes the same key and does not re-run it. The image itself is rebuilt only
+# when the zip AsrImageSource writes changes (its content_fingerprint).
 # TestAsrMicrovmPackage checks this tuple against the Dockerfile's COPY sources.
 ASR_IMAGE_SOURCE_PATHS: tuple[str, ...] = (
     "Dockerfile",
@@ -381,7 +382,7 @@ ASR_IMAGE_SOURCE_PATHS: tuple[str, ...] = (
 )
 
 # AsrImageSource's own code decides what model.env the image is built with, so it
-# is part of the image key too. Its tests are not.
+# is part of the image source key too, and re-runs the resource. Its tests are not.
 ASR_IMAGE_RESOLVER_DIR = "lambda_functions/asr_image_source"
 
 _PACKAGE_SKIP_DIRS = frozenset(
@@ -1083,7 +1084,8 @@ class Publisher:
         is published here is the model-agnostic build context.
 
         The zip holds only ASR_IMAGE_SOURCE_PATHS and is named by
-        _asr_image_hash, so its key changes only when the image would. Each
+        _asr_image_hash, so its key changes only when what the image or its
+        model.env is built from does. Each
         Lambda zip is named by the hash of the files it holds.
         """
         stack_dir = project_dir / stack_def.name
