@@ -2,6 +2,9 @@
 title: "Custom Domain for the Web UI"
 ---
 
+<!-- Copyright (c) 2025 Amazon.com. This file is licensed under the MIT-0 License. -->
+<!-- See the LICENSE file in the project root for full license information. -->
+
 # Custom Domain for the Web UI
 
 By default the LMA web UI is served from the domain name CloudFront generates for
@@ -151,6 +154,8 @@ After setting a custom domain:
 
 - **Tell users the new URL.** Sign-in is per origin: a user signed in on the
   `cloudfront.net` name is signed out on the custom name until they sign in there.
+  Connecting an MCP server that signs in with OAuth returns to the custom name,
+  so start it from the custom name.
 - **Have users download the Chrome extension and the Desktop Capture App again**,
   so that their copy opens the web UI on the custom name.
 - **Update `OAuthCallbackUrl` wherever you registered it.** If you connected an
