@@ -91,7 +91,7 @@ If the buggy code was introduced after the last tag, the fix is intra-cycle → 
 
 ## Review the solution profile
 
-The [solution profile](../../docs/solution-profile.md) in `solution-profile/` is
+The [solution profile](../../../docs/solution-profile.md) in `solution-profile/` is
 attached to every final GitHub Release (a pre-release gets none), and a release
 build fails until a person has reviewed it for that release. Steps 2 to 4 apply
 only to a final `VERSION`; steps 1 and 5 apply to every release. Do this after the
