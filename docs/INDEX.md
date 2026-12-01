@@ -96,6 +96,7 @@ title: "LMA Documentation"
 ### Administration
 
 - [CloudFormation Parameters Reference](cloudformation-parameters.md) — Complete reference of all stack parameters by category
+- [Custom Domain for the Web UI](custom-domain.md) — Serving the web UI from your own domain name: the two stack parameters, the us-east-1 certificate, the DNS record you create, which URLs follow the domain, and removing it again
 - [Configuration Guide](configuration-guide.md) — For administrators: which settings can be changed from the web UI without redeploying, where, when a saved change applies, and what to do when a save is refused
 - [Unified Configuration Store](configuration-store.md) — The shared runtime-configuration table: its key layout, the compressed record body, the three caching tiers a section can declare, conditional saves, the section schemas every save is checked against, the revision history every save records, and deploy-time seeding
 - [Stack Updates & Upgrades](stack-updates-and-upgrades.md) — Updating existing stacks, template URLs, version migration notes

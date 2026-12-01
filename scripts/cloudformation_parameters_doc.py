@@ -305,6 +305,14 @@ CLASSIFICATION: Dict[str, Classification] = {
         RESOURCE,
         "Sets the frame-ancestors directive and whether X-Frame-Options is sent, in the web app's CloudFront response headers policy.",
     ),
+    "WebAppCustomDomainName": _c(
+        RESOURCE,
+        "Sets the alternate domain name and viewer certificate of the web app's CloudFront distribution, and the domain of the web UI URLs the stack emits: its output, the download links, the welcome email, the MCP OAuth callback and logout URLs, and the web app build.",
+    ),
+    "WebAppCustomDomainCertificateArn": _c(
+        RESOURCE,
+        "Sets the viewer certificate of the web app's CloudFront distribution when WebAppCustomDomainName is set.",
+    ),
     # Retention Settings
     "EnableVideoRecording": _c(
         RESOURCE,

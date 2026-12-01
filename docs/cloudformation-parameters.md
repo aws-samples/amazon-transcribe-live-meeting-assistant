@@ -61,11 +61,11 @@ disagree. The description under each parameter is the one the console shows.
 
 <!-- BEGIN GENERATED PARAMETER REFERENCE: edit lma-main.yaml or scripts/cloudformation_parameters_doc.py, then run that script -->
 
-The template declares 71 parameters.
+The template declares 73 parameters.
 
 | Kind | Parameters | What changing one does |
 |---|---|---|
-| Resource | 52 | Decides which resources the stack creates or how they are built: whether a nested stack or resource exists, an IAM permission, networking, capacity, a retention rule or an alarm. Changing it is a stack update that changes resources. |
+| Resource | 54 | Decides which resources the stack creates or how they are built: whether a nested stack or resource exists, an IAM permission, networking, capacity, a retention rule or an alarm. Changing it is a stack update that changes resources. |
 | Configuration page limit | 1 | The default and the upper limit of a setting an Admin can lower, and not raise, on the web UI's Configuration page while the stack runs; see [Retention: settings the stack limits](configuration-guide.md#retention-settings-the-stack-limits). Every reader uses the smaller of the saved value and the parameter's, so a stack update that lowers the parameter applies at once. |
 | Read at run time | 5 | Passed to application code as an environment variable or a deployment setting, and only read by that code. Changing it is a stack update that changes only the configuration of whatever reads it; for a value built into the web app, that means the web app is rebuilt. Where the entry says a value is checked while the stack deploys, a value that fails the check fails the update. |
 | Credential | 11 | A secret, the ARN of a secret, or the identifier paired with one. Values are stored in AWS Secrets Manager; see [Integration Credentials](infrastructure-and-security.md#integration-credentials). |
@@ -628,6 +628,8 @@ Create the LMA meeting event bus (named &lt;stack name&gt;-meeting-events) and p
 | [`CloudFrontPriceClass`](#cloudfrontpriceclass) | `PriceClass_100` | Resource |
 | [`CloudFrontAllowedGeos`](#cloudfrontallowedgeos) | (empty) | Resource |
 | [`AllowedEmbedOrigins`](#allowedembedorigins) | (empty) | Resource |
+| [`WebAppCustomDomainName`](#webappcustomdomainname) | (empty) | Resource |
+| [`WebAppCustomDomainCertificateArn`](#webappcustomdomaincertificatearn) | (empty) | Resource |
 
 ### `CloudFrontPriceClass`
 
@@ -658,6 +660,26 @@ Console label: *Origins Allowed to Embed the Web UI*
 - **Kind:** Resource. Sets the frame-ancestors directive and whether X-Frame-Options is sent, in the web app's CloudFront response headers policy.
 
 Comma separated list of https:// origins (no spaces, no paths) whose pages may show the web UI and its embeddable components in an iframe, for example https://crm.example.com,https://portal.example.org:8443. A host that starts with *. matches every subdomain of the rest of the host. Leave empty to allow only the web UI's own origin to frame its pages. See docs/embeddable-components.md.
+
+### `WebAppCustomDomainName`
+
+Console label: *Web UI Custom Domain Name (optional)*
+
+- **Default:** (empty)
+- **Allowed values:** Empty, or a fully qualified domain name such as lma.example.com, without a scheme, path, trailing dot or wildcard
+- **Kind:** Resource. Sets the alternate domain name and viewer certificate of the web app's CloudFront distribution, and the domain of the web UI URLs the stack emits: its output, the download links, the welcome email, the MCP OAuth callback and logout URLs, and the web app build.
+
+(Optional) Domain name to serve the web UI from, for example lma.example.com, as an alternate domain name of the web app's CloudFront distribution. The URLs the stack emits (the web UI URL, download links, the welcome email and the MCP OAuth callback) use it. Requires WebAppCustomDomainCertificateArn. After deploying, create a DNS record for the name that points at the CloudFrontDomainName output. Leave empty to serve the web UI from the distribution's own cloudfront.net domain. See docs/custom-domain.md.
+
+### `WebAppCustomDomainCertificateArn`
+
+Console label: *Web UI Custom Domain ACM Certificate ARN, in us-east-1 (optional)*
+
+- **Default:** (empty)
+- **Allowed values:** Empty, or the ARN of an ACM certificate in us-east-1 (arn:aws:acm:us-east-1:&lt;account&gt;:certificate/&lt;id&gt;)
+- **Kind:** Resource. Sets the viewer certificate of the web app's CloudFront distribution when WebAppCustomDomainName is set.
+
+(Optional) ARN of an AWS Certificate Manager certificate that covers WebAppCustomDomainName. It must be in us-east-1, the only Region CloudFront takes viewer certificates from, whichever Region the stack is in. Required when WebAppCustomDomainName is set, and must be empty when it is not.
 
 ## Configuration
 

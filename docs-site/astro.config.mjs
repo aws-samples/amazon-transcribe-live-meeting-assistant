@@ -185,6 +185,10 @@ export default defineConfig({
               slug: "cloudformation-parameters",
             },
             {
+              label: "Custom Domain for the Web UI",
+              slug: "custom-domain",
+            },
+            {
               label: "Configuration Guide",
               slug: "configuration-guide",
             },

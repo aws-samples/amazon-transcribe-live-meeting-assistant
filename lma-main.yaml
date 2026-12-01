@@ -418,6 +418,34 @@ Parameters:
       origins, where the host may start with *. followed by at least two labels; no paths,
       trailing slashes or other schemes
 
+  WebAppCustomDomainName:
+    Type: String
+    Default: ""
+    Description: >-
+      (Optional) Domain name to serve the web UI from, for example lma.example.com, as an
+      alternate domain name of the web app's CloudFront distribution. The URLs the stack emits
+      (the web UI URL, download links, the welcome email and the MCP OAuth callback) use it.
+      Requires WebAppCustomDomainCertificateArn. After deploying, create a DNS record for the
+      name that points at the CloudFrontDomainName output. Leave empty to serve the web UI from
+      the distribution's own cloudfront.net domain. See docs/custom-domain.md.
+    AllowedPattern: '^(|([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63})$'
+    ConstraintDescription: >-
+      Empty, or a fully qualified domain name such as lma.example.com, without a scheme,
+      path, trailing dot or wildcard
+
+  WebAppCustomDomainCertificateArn:
+    Type: String
+    Default: ""
+    Description: >-
+      (Optional) ARN of an AWS Certificate Manager certificate that covers
+      WebAppCustomDomainName. It must be in us-east-1, the only Region CloudFront takes viewer
+      certificates from, whichever Region the stack is in. Required when
+      WebAppCustomDomainName is set, and must be empty when it is not.
+    AllowedPattern: '^(|arn:aws[a-zA-Z-]*:acm:us-east-1:[0-9]{12}:certificate/[a-zA-Z0-9-]+)$'
+    ConstraintDescription: >-
+      Empty, or the ARN of an ACM certificate in us-east-1
+      (arn:aws:acm:us-east-1:<account>:certificate/<id>)
+
   ZoomMeetingSdkClientId:
     Type: String
     Default: ""
@@ -1080,6 +1108,8 @@ Metadata:
           - CloudFrontPriceClass
           - CloudFrontAllowedGeos
           - AllowedEmbedOrigins
+          - WebAppCustomDomainName
+          - WebAppCustomDomainCertificateArn
       - Label:
           default: Configuration
         Parameters:
@@ -1214,6 +1244,10 @@ Metadata:
         default: CloudFront Allowed Geographies
       AllowedEmbedOrigins:
         default: Origins Allowed to Embed the Web UI
+      WebAppCustomDomainName:
+        default: Web UI Custom Domain Name (optional)
+      WebAppCustomDomainCertificateArn:
+        default: Web UI Custom Domain ACM Certificate ARN, in us-east-1 (optional)
       MeetingRecordExpirationInDays:
         default: Meeting Record Expiration In Days
       TranscriptionExpirationInDays:
@@ -1274,6 +1308,21 @@ Metadata:
         default: Transcribe Concurrent Stream Alarm Threshold
 
 Rules:
+  # The web app distribution needs a certificate for an alternate domain name,
+  # and a certificate without a name would be attached to nothing.
+  WebAppCustomDomainNeedsCertificate:
+    RuleCondition: !Not [!Equals [!Ref WebAppCustomDomainName, ""]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref WebAppCustomDomainCertificateArn, ""]]
+        AssertDescription:
+          WebAppCustomDomainCertificateArn is required when WebAppCustomDomainName is set
+  WebAppCustomDomainCertificateNeedsName:
+    RuleCondition: !Not [!Equals [!Ref WebAppCustomDomainCertificateArn, ""]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref WebAppCustomDomainName, ""]]
+        AssertDescription:
+          WebAppCustomDomainName is required when WebAppCustomDomainCertificateArn is set
+
   # check required parameters
   StrandsBedrockKBUseExisting:
     RuleCondition:
@@ -3085,6 +3134,8 @@ Resources:
         CloudFrontPriceClass: !Ref CloudFrontPriceClass
         CloudFrontAllowedGeos: !Ref CloudFrontAllowedGeos
         AllowedEmbedOrigins: !Ref AllowedEmbedOrigins
+        WebAppCustomDomainName: !Ref WebAppCustomDomainName
+        WebAppCustomDomainCertificateArn: !Ref WebAppCustomDomainCertificateArn
         IsLambdaAgentAssistEnabled: "true"
         AgentAssistExistingLambdaFunctionArn: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:STRANDS-${AWS::StackName}-MeetingAssist"
         # Named rather than read from MEETINGASSISTSETUP's output, because that
@@ -4603,6 +4654,13 @@ Outputs:
   ApplicationCloudfrontEndpoint:
     Description: LMA User Interface URL
     Value: !GetAtt AISTACK.Outputs.CloudfrontEndpoint
+
+  WebAppCloudFrontDomainName:
+    Description: >-
+      Domain name of the web UI's CloudFront distribution. With
+      WebAppCustomDomainName set, this is the target of the DNS record (an alias,
+      or a CNAME) for the custom domain.
+    Value: !GetAtt AISTACK.Outputs.CloudFrontDomainName
 
   MeetingEventBusName:
     Condition: ShouldEnableMeetingEvents
