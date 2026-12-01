@@ -84,6 +84,24 @@ public sealed class PanelView : Border
         { Content = "Identify separate speakers in meeting audio", FontSize = 11 };
     private readonly CheckBox _diarizeMic = new()
         { Content = "Identify separate speakers on my microphone", FontSize = 11 };
+    // Auto-stop after a period of silence (SilenceAutoStop.cs). Off by default.
+    private readonly CheckBox _autoStopEnabled = new()
+        { Content = "Stop recording after a period of silence", FontSize = 11 };
+    private readonly ComboBox _autoStopMinutes = new() { FontSize = 11, Margin = new Thickness(0, 2, 0, 6) };
+    private bool _loadingAutoStopPicker;
+    // The warning while recording: countdown + Keep recording. Built once and
+    // re-added by Refresh() (see the note on long-lived rows below).
+    private readonly TextBlock _autoStopText = new()
+    {
+        FontSize = 11, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
+        Foreground = new SolidColorBrush(Color.FromRgb(0xC0, 0x56, 0x00)),
+    };
+    private readonly Button _keepRecording = new() { Content = "Keep recording", Padding = new Thickness(6, 1, 6, 1) };
+    private readonly DockPanel _autoStopRow = new() { LastChildFill = true, Margin = new Thickness(0, 2, 0, 4) };
+    /// <summary>Seconds until the recording stops for silence, while that warning is up.</summary>
+    private int? _autoStopSecondsLeft;
+    /// <summary>Set when the timer stopped the recording, for the stop notification.</summary>
+    private string? _autoStopReason;
     private readonly ComboBox _videoPicker = new() { FontSize = 11, Margin = new Thickness(0, 0, 0, 6) };
     // Holds the source picker + help text so toggling "Also record screen video"
     // can show/hide them without rebuilding the whole settings window.
@@ -683,6 +701,26 @@ public sealed class PanelView : Border
         _meetingNameRow.Children.Add(_meetingName);
         _liveRow.Children.Add(_liveStatus);
         _liveRow.Children.Add(_elapsedText);
+        DockPanel.SetDock(_keepRecording, Dock.Right);
+        _autoStopRow.Children.Add(_keepRecording);
+        _autoStopRow.Children.Add(_autoStopText);
+        _keepRecording.Click += (_, _) => _c.KeepRecording();
+        _autoStopEnabled.Click += (_, _) =>
+        {
+            AppSettings.AutoStopSilenceEnabled = _autoStopEnabled.IsChecked ?? false;
+            _autoStopMinutes.IsEnabled = AppSettings.AutoStopSilenceEnabled;
+            PushSettingsToController();
+        };
+        _autoStopMinutes.PreviewMouseWheel += SwallowWheel;
+        _autoStopMinutes.SelectionChanged += (_, _) =>
+        {
+            if (_loadingAutoStopPicker) return;
+            if (_autoStopMinutes.SelectedItem is ComboBoxItem { Tag: int m })
+            {
+                AppSettings.AutoStopSilenceMinutes = m;
+                PushSettingsToController();
+            }
+        };
 
         // Settings gear: toggle the section; save on every edit (no Apply).
         // Disabled while streaming — labels ride the START frame, so mid-meeting
@@ -768,6 +806,57 @@ public sealed class PanelView : Border
         _c.DiarizeMicChannel = AppSettings.DiarizeMicChannel;
         _c.VideoEnabled = AppSettings.VideoEnabled;
         _c.VideoSourceId = AppSettings.VideoSourceId;
+        _c.AutoStopSilenceMinutes = AppSettings.AutoStopSilenceEnabled ? AppSettings.AutoStopSilenceMinutes : 0;
+    }
+
+    /// <summary>
+    /// Fill the auto-stop picker: the standard choices, plus a saved value that is
+    /// not one of them so the picker never shows blank.
+    /// </summary>
+    private void RefreshAutoStopControls()
+    {
+        _loadingAutoStopPicker = true;
+        try
+        {
+            var saved = AppSettings.AutoStopSilenceMinutes;
+            var choices = SilenceAutoStop.TimeoutChoices.Contains(saved)
+                ? SilenceAutoStop.TimeoutChoices
+                : SilenceAutoStop.TimeoutChoices.Append(saved).OrderBy(m => m).ToArray();
+            _autoStopMinutes.Items.Clear();
+            foreach (var m in choices)
+            {
+                var item = new ComboBoxItem { Content = $"After {SilenceAutoStop.Describe(m)}", Tag = m };
+                _autoStopMinutes.Items.Add(item);
+                if (m == saved) _autoStopMinutes.SelectedItem = item;
+            }
+            _autoStopEnabled.IsChecked = AppSettings.AutoStopSilenceEnabled;
+            _autoStopMinutes.IsEnabled = AppSettings.AutoStopSilenceEnabled;
+        }
+        finally { _loadingAutoStopPicker = false; }
+    }
+
+    /// <summary>The auto-stop warning (UI thread): seconds left, or null when it ends.</summary>
+    public void OnAutoStopWarning(int? secondsLeft)
+    {
+        bool wasShowing = _autoStopSecondsLeft != null;
+        _autoStopSecondsLeft = secondsLeft;
+        if (secondsLeft is int s) _autoStopText.Text = SilenceAutoStop.WarningText(s);
+        if (secondsLeft is int first && !wasShowing)
+        {
+            // Clicking the balloon keeps recording: one click, like the button.
+            Notifier.Notify("Recording will stop soon",
+                $"{SilenceAutoStop.WarningText(first)} Click here to keep recording.",
+                onClick: () => _c.KeepRecording());
+        }
+        // Add or remove the warning row; a countdown tick only updates the text.
+        if (wasShowing != (secondsLeft != null)) Refresh();
+    }
+
+    /// <summary>The timer is stopping the recording (UI thread).</summary>
+    public void OnAutoStopped(string reason)
+    {
+        _autoStopReason = reason;
+        OnLog(reason);
     }
 
     /// <summary>The mic label a meeting started now would send (see PushSettingsToController).</summary>
@@ -1016,6 +1105,9 @@ public sealed class PanelView : Border
             _segmentStartedAt = null;
             _accumulated = TimeSpan.Zero;
             _elapsedText.Text = "";
+            var autoStopReason = _autoStopReason;
+            _autoStopReason = null;
+            _autoStopSecondsLeft = null;
             // Only promise a recording when the stop was clean. An error (bad
             // token, capture failure) or sign-out uploaded nothing, and telling
             // the user their meeting "is being processed" would be false.
@@ -1023,9 +1115,10 @@ public sealed class PanelView : Border
             {
                 // The recording lands in LMA shortly after END (the server
                 // uploads and muxes at call end), so point at it rather than
-                // claiming it's ready this instant.
+                // claiming it's ready this instant. A stop for silence says so first.
+                const string processing = "Your meeting is being processed. Open it in LMA when ready.";
                 Notifier.Notify($"Recording stopped ({duration})",
-                    "Your meeting is being processed. Open it in LMA when ready.",
+                    autoStopReason == null ? processing : $"{autoStopReason} {processing}",
                     _c.LmaUrl());
             }
             // Consent is per meeting: the next one is confirmed afresh.
@@ -1177,6 +1270,9 @@ public sealed class PanelView : Border
                         Margin = new Thickness(0, 0, 0, 4),
                     });
                 }
+                // Auto-stop warning: the countdown, and the one click that keeps
+                // the recording going.
+                if (_autoStopSecondsLeft != null) _body.Children.Add(_autoStopRow);
                 _pause.Content = _c.IsPaused ? "Resume" : "Pause";
                 _body.Children.Add(Row(_pause, _stop));
                 _muteMic.IsChecked = _c.IsMicMuted;
@@ -1237,6 +1333,7 @@ public sealed class PanelView : Border
             _diarizeMic.IsChecked = AppSettings.DiarizeMicChannel;
             _videoEnabled.IsChecked = AppSettings.VideoEnabled;
             SyncVideoSourceHost();
+            RefreshAutoStopControls();
             if (_settingsContent.Parent is ScrollViewer sv) sv.Content = null;
             else if (_settingsContent.Parent is Panel parent) parent.Children.Remove(_settingsContent);
             return _settingsContent;
@@ -1289,6 +1386,35 @@ public sealed class PanelView : Border
         v.Children.Add(_videoEnabled);
         SyncVideoSourceHost();
         v.Children.Add(_videoSourceHost);
+
+        // Auto-stop: ends a recording nobody remembered to stop.
+        v.Children.Add(Label("Auto-stop"));
+        RefreshAutoStopControls();
+        v.Children.Add(_autoStopEnabled);
+        v.Children.Add(_autoStopMinutes);
+        v.Children.Add(new TextBlock
+        {
+            Text = "Stops the recording when neither the meeting audio nor your microphone has had any " +
+                   "sound for the whole period, as if you had pressed Stop. Paused time does not count. " +
+                   "A notification and a countdown in the panel appear a minute before, with a Keep " +
+                   "recording button. Takes effect on the next recording.",
+            Foreground = Secondary, FontSize = 10, TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 4),
+        });
+        if (_c.Config.AutoStopSilenceMinutes is int launch)
+        {
+            v.Children.Add(new TextBlock
+            {
+                Text = launch > 0
+                    ? $"This run was started with --auto-stop-silence {launch}, which replaces the choice " +
+                      $"above ({SilenceAutoStop.Describe(launch)})."
+                    : "This run was started with auto-stop turned off by --auto-stop-silence, which " +
+                      "replaces the choice above.",
+                Foreground = new SolidColorBrush(Color.FromRgb(0xC0, 0x56, 0x00)),
+                FontSize = 10, TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 4),
+            });
+        }
 
         // Consent record: when + what the user agreed to, so the one-time
         // acknowledgment is inspectable afterwards (auditable, not a

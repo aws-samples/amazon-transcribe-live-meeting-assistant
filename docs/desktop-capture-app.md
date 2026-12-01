@@ -144,6 +144,59 @@ stops capture.
 > servers that predate it, behave exactly as before — audio streaming is
 > untouched.
 
+## Optional: stop recording automatically after silence
+
+If a meeting ends and nobody presses **Stop**, the app keeps streaming silence:
+the meeting stays "in progress" in LMA with the wrong end time, the silence is
+transcribed and billed, and anything said at the desk later lands in that
+meeting's transcript. **Settings (⚙) → Auto-stop → Stop recording after a period
+of silence** ends such a recording for you. It is **off by default**; when you
+turn it on, choose **5, 10, 15 or 30 minutes** (10 is preselected).
+
+- **What counts as silence.** Neither channel, the meeting (system) audio nor
+  your microphone, has any sound for the whole period. A single second of sound
+  on either channel starts the period again. A muted channel counts as silent.
+- **Paused time does not count.** While the recording is paused the timer is
+  held at zero, and resuming starts a full period.
+- **A warning first.** One minute before the recording would stop, the app shows
+  a notification (macOS: a user notification with a **Keep recording** button;
+  Windows: a tray notification, which keeps recording when you click it) and a
+  countdown with a **Keep recording** button in the control panel. Keep recording
+  restarts the full period; so does any sound.
+- **The normal stop.** When the period runs out, the app stops exactly as if you
+  had pressed **Stop**: it sends the end-of-meeting message and closes the audio
+  and video streams, so LMA finalizes the meeting as usual. The panel, the log and
+  the "Recording stopped" notification say *"Stopped automatically after 10
+  minutes of silence."*
+
+The setting is saved with the app's other settings and takes effect on the next
+recording.
+
+**The silence threshold** is an RMS level of **0.01** (about -40 dBFS) on each
+channel, measured over the same one-second window the level meters show. On the
+panel's meters that is 3% of the bar, which looks empty, and the CLI's text meter
+shows nothing until about 0.033. Speech, whether from your microphone or played by
+the meeting app, is typically -30 to -15 dBFS over a second (0.03 to 0.18), so even
+quiet talk resets the timer. The comfort noise that Zoom, Teams and Meet play while
+nobody talks, and a quiet room heard through a laptop microphone, are typically
+-60 to -50 dBFS (0.001 to 0.003), and a fan or air conditioning picked up with
+automatic gain is around -45 dBFS; all of those count as silence. These are typical
+levels rather than measurements of every setup. In a room louder than the
+threshold the timer never runs out, which is the same as leaving the setting off.
+
+For headless/CLI use, pass `--auto-stop-silence <minutes>` (or set
+`LMA_AUTO_STOP_SILENCE`); `0` or `off` turns it off. The CLI prints the warning,
+accepts `k` to keep recording when it has a terminal, and on timeout stops as
+Ctrl-C does and exits 0. The same value given when launching the menu-bar or tray
+app replaces the Settings choice for that run only, and the Settings window says
+so. That is also the quick way to try the feature: a value of `1` stops after one
+minute of silence, with the warning after 30 seconds. On macOS, quit the app and
+run `open /Applications/LMACaptureClient-<stack>.app --args --auto-stop-silence 1 --gui`
+(keep `--gui` last, and launch through `open` as above, not the binary itself);
+on Windows, quit the tray app and run
+`& "$env:LOCALAPPDATA\Programs\LMA Capture Client (<Stack>)\LMACaptureClient.exe" --auto-stop-silence 1 --gui`
+in PowerShell.
+
 ## Recording consent
 
 You are responsible for complying with the legal, corporate, and ethical

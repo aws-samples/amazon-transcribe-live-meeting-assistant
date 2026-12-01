@@ -249,6 +249,30 @@ sigHandler.setEventHandler {
 }
 sigHandler.resume()
 
+// Auto-stop after N minutes of silence (--auto-stop-silence / LMA_AUTO_STOP_SILENCE):
+// the menu-bar app's SilenceAutoStop timer, fed by the meter's per-second levels.
+// On timeout it stops exactly as Ctrl-C does (END, then teardown) and exits 0.
+var silenceTimer = SilenceAutoStop(minutes: config.autoStopSilenceMinutes ?? 0)
+if silenceTimer.isEnabled {
+    print("  auto-stop: after \(SilenceAutoStop.describe(minutes: silenceTimer.minutes)) of silence")
+    mixer.onLevels = { meetingRMS, micRMS, _, _ in
+        DispatchQueue.main.async {
+            switch silenceTimer.observe(meetingRMS: meetingRMS, micRMS: micRMS, paused: mixer.isPaused) {
+            case .warningStarted(let secondsLeft):
+                print("⚠️  \(SilenceAutoStop.warningText(secondsLeft: secondsLeft))"
+                      + (isatty(STDIN_FILENO) != 0 ? " Press 'k' + Enter to keep recording." : ""))
+            case .warningCleared:
+                print("▶️  sound again — the auto-stop timer starts over")
+            case .timedOut:
+                print("⏹  \(SilenceAutoStop.stopReason(minutes: silenceTimer.minutes))")
+                raise(SIGINT)
+            case .none, .countdown:
+                break
+            }
+        }
+    }
+}
+
 // Interactive controls when attached to a TTY: 'm' toggles mic mute, 'q' quits.
 // (When output is redirected to a file there's no TTY, so this is skipped.)
 var micMuted = false
@@ -265,7 +289,8 @@ muteSignal.setEventHandler {
 muteSignal.resume()
 
 if isatty(STDIN_FILENO) != 0 {
-    print("  controls : press 'm' + Enter to toggle mic mute, 'q' + Enter to stop (or Ctrl-C)")
+    print("  controls : press 'm' + Enter to toggle mic mute, 'q' + Enter to stop (or Ctrl-C)"
+          + (silenceTimer.isEnabled ? ", 'k' + Enter to keep recording after a silence warning" : ""))
     // Read raw bytes from stdin on a dispatch source (do NOT combine with the
     // blocking readLine() — that starves the source and drops keystrokes).
     let stdinSrc = DispatchSource.makeReadSource(fileDescriptor: STDIN_FILENO, queue: .main)
@@ -280,6 +305,10 @@ if isatty(STDIN_FILENO) != 0 {
                 mixer.setMicMuted(micMuted)
             case UInt8(ascii: "q"), UInt8(ascii: "Q"):
                 raise(SIGINT)
+            case UInt8(ascii: "k"), UInt8(ascii: "K"):
+                if silenceTimer.keepRecording() == .warningCleared {
+                    print("▶️  keep recording — the auto-stop timer starts over")
+                }
             default:
                 break // ignore newlines/other keys
             }

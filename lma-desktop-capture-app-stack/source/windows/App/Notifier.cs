@@ -18,11 +18,12 @@ namespace LMA;
 public static class Notifier
 {
     /// <summary>
-    /// Delivers (title, body, optional URL to open when clicked). Set by TrayApp.
+    /// Delivers (title, body, optional URL to open when clicked, optional action
+    /// to run when clicked instead). Set by TrayApp.
     /// </summary>
-    public static Action<string, string, string?>? Sink;
+    public static Action<string, string, string?, Action?>? Sink;
 
-    public static void Notify(string title, string body, string? openUrl = null)
+    public static void Notify(string title, string body, string? openUrl = null, Action? onClick = null)
     {
         var sink = Sink;
         if (sink == null) return;
@@ -32,9 +33,9 @@ public static class Notifier
             // socket threads, and the tray icon is a WPF object.
             var app = Application.Current;
             if (app?.Dispatcher != null && !app.Dispatcher.CheckAccess())
-                app.Dispatcher.BeginInvoke(new Action(() => sink(title, body, openUrl)));
+                app.Dispatcher.BeginInvoke(new Action(() => sink(title, body, openUrl, onClick)));
             else
-                sink(title, body, openUrl);
+                sink(title, body, openUrl, onClick);
         }
         catch
         {

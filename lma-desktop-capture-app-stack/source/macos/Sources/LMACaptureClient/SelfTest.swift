@@ -304,6 +304,9 @@ enum SelfTest {
         check("a new meeting names no session", "\(Config.startSessionNumber(0) == nil)", "true")
         check("a continued meeting names its session", "\(Config.startSessionNumber(3) ?? 0)", "3")
 
+        print("\nAuto-stop after silence:")
+        for (name, got, want) in SilenceAutoStopSelfTest.cases() { check(name, got, want) }
+
         print(failures == 0 ? "\nAll self-tests PASSED ✓" : "\n\(failures) self-test(s) FAILED ✗")
         return failures == 0 ? 0 : 1
     }

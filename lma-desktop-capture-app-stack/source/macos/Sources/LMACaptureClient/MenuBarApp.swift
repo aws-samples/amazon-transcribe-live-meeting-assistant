@@ -66,6 +66,15 @@ final class MenuBarAppState: ObservableObject {
     /// immediately and thumbnails fill in — never blocking source selection.
     @Published var videoThumbnails: [String: CGImage] = [:]
 
+    // Auto-stop after a period of silence (SilenceAutoStop.swift): stops a
+    // recording nobody remembered to stop. Off by default — opt-in per user.
+    @Published var autoStopEnabled = false
+    @Published var autoStopMinutes = SilenceAutoStop.defaultMinutes
+    /// Seconds until the recording stops for silence, while that warning is up.
+    @Published var autoStopSecondsLeft: Int?
+    /// Set when the timer stopped the recording, for the stop notification.
+    private var autoStopReason: String?
+
     // Recording-consent disclaimer: shown once, before the FIRST recording ever
     // starts on this machine (same pattern as the browser extension's popup).
     // Agreement is persisted; Cancel just doesn't start.
@@ -147,6 +156,8 @@ final class MenuBarAppState: ObservableObject {
     private static let kDiarizeMic = "lma.diarizeMicChannel"
     private static let kVideoEnabled = "lma.videoEnabled"
     private static let kVideoSourceID = "lma.videoSourceID"
+    private static let kAutoStopEnabled = "lma.autoStopSilenceEnabled"
+    private static let kAutoStopMinutes = "lma.autoStopSilenceMinutes"
     private static let kDisclaimerAgreed = "lma.disclaimerAgreed"
     private static let kDisclaimerAgreedAt = "lma.disclaimerAgreedAt"
     private static let kDisclaimerAgreedText = "lma.disclaimerAgreedText"
@@ -171,7 +182,29 @@ final class MenuBarAppState: ObservableObject {
         self.videoEnabled = defaults.bool(forKey: Self.kVideoEnabled)
         self.videoSourceID = defaults.string(forKey: Self.kVideoSourceID) ?? ""
         self.recentMeetingNames = defaults.stringArray(forKey: Self.kRecentMeetings) ?? []
+        // Absent key -> off, the behaviour before this setting existed.
+        self.autoStopEnabled = defaults.bool(forKey: Self.kAutoStopEnabled)
+        let savedMinutes = SilenceAutoStop.normalizedMinutes(defaults.integer(forKey: Self.kAutoStopMinutes))
+        self.autoStopMinutes = savedMinutes > 0 ? savedMinutes : SilenceAutoStop.defaultMinutes
         pushSettingsToController()
+        controller.onAutoStopWarning = { [weak self] secondsLeft in
+            guard let self = self else { return }
+            let wasShowing = self.autoStopSecondsLeft != nil
+            self.autoStopSecondsLeft = secondsLeft
+            if let secondsLeft = secondsLeft, !wasShowing {
+                Notifier.notify(
+                    title: "Recording will stop soon",
+                    body: "\(SilenceAutoStop.warningText(secondsLeft: secondsLeft)) "
+                        + "Choose Keep recording to continue.",
+                    identifier: Notifier.silenceWarningID,
+                    category: Notifier.silenceWarningCategory)
+            } else if secondsLeft == nil, wasShowing {
+                Notifier.remove(identifier: Notifier.silenceWarningID)
+            }
+        }
+        controller.onAutoStopped = { [weak self] reason in
+            self?.autoStopReason = reason
+        }
         // The video source can vanish mid-recording (window closed) — surface
         // that rather than silently falling back to the full screen.
         controller.onVideoFallback = { [weak self] message in
@@ -347,7 +380,25 @@ final class MenuBarAppState: ObservableObject {
         defaults.set(diarizeMicChannel, forKey: Self.kDiarizeMic)
         defaults.set(videoEnabled, forKey: Self.kVideoEnabled)
         defaults.set(videoSourceID, forKey: Self.kVideoSourceID)
+        defaults.set(autoStopEnabled, forKey: Self.kAutoStopEnabled)
+        defaults.set(autoStopMinutes, forKey: Self.kAutoStopMinutes)
         pushSettingsToController()
+    }
+
+    /// The timeouts the Settings picker offers: the standard choices, plus a
+    /// saved value that is not one of them so the picker never shows blank.
+    var autoStopChoices: [Int] {
+        let choices = SilenceAutoStop.timeoutChoices
+        return choices.contains(autoStopMinutes) ? choices : (choices + [autoStopMinutes]).sorted()
+    }
+
+    /// The --auto-stop-silence / LMA_AUTO_STOP_SILENCE launch value, which
+    /// replaces the Settings choice for this run; nil when there is none.
+    var autoStopLaunchOverride: Int? { controller.config.autoStopSilenceMinutes }
+
+    /// Keep recording, from the panel's button or the warning notification.
+    func keepRecording() {
+        controller.keepRecording()
     }
 
     /// Refresh capturable displays/windows when the panel opens or the video
@@ -448,6 +499,7 @@ final class MenuBarAppState: ObservableObject {
         controller.micDeviceUID = micDeviceUID
         controller.videoEnabled = videoEnabled
         controller.videoSourceID = videoSourceID
+        controller.autoStopSilenceMinutes = autoStopEnabled ? autoStopMinutes : 0
     }
 
     var isStreaming: Bool { if case .streaming = state { return true }; return false }
@@ -662,13 +714,17 @@ final class MenuBarAppState: ObservableObject {
         segmentStartedAt = nil
         accumulatedSeconds = 0
         elapsedSeconds = 0
+        let reason = autoStopReason
+        autoStopReason = nil
+        autoStopSecondsLeft = nil
         guard succeeded else { return }
         // The recording lands in LMA shortly after END (the server uploads and
         // muxes at call end), so point the user at it rather than claiming it's
-        // ready this instant.
+        // ready this instant. A stop for silence says so first.
+        let processing = "Your meeting is being processed. Click to open it in LMA."
         Notifier.notify(
             title: "Recording stopped (\(duration))",
-            body: "Your meeting is being processed. Click to open it in LMA.",
+            body: reason.map { "\($0) \(processing)" } ?? processing,
             openURL: controller.lmaURL())
     }
 
@@ -749,7 +805,15 @@ enum Notifier {
     /// are a nicety, so skip them entirely rather than crash mid-recording.
     static var isAvailable: Bool { Bundle.main.bundleIdentifier != nil }
 
-    static func notify(title: String, body: String, openURL: URL? = nil) {
+    /// The auto-stop warning: its fixed identifier lets it be withdrawn when the
+    /// warning ends, and its category carries the Keep recording button
+    /// (registered by MenuBarController at launch).
+    static let silenceWarningID = "lma.silenceWarning"
+    static let silenceWarningCategory = "lma.silenceWarning"
+    static let keepRecordingAction = "lma.keepRecording"
+
+    static func notify(title: String, body: String, openURL: URL? = nil,
+                       identifier: String? = nil, category: String? = nil) {
         guard isAvailable else { return }
         let center = UNUserNotificationCenter.current()
         let deliver = {
@@ -759,8 +823,9 @@ enum Notifier {
             if let u = openURL {
                 content.userInfo = ["lmaURL": u.absoluteString]
             }
+            if let category = category { content.categoryIdentifier = category }
             let req = UNNotificationRequest(
-                identifier: UUID().uuidString, content: content, trigger: nil)
+                identifier: identifier ?? UUID().uuidString, content: content, trigger: nil)
             center.add(req)
         }
         if requested {
@@ -771,6 +836,23 @@ enum Notifier {
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
             if granted { deliver() }
         }
+    }
+
+    /// Withdraw a notification, whether still pending or already on screen.
+    static func remove(identifier: String) {
+        guard isAvailable else { return }
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+    }
+
+    /// The Keep recording button on the auto-stop warning.
+    static func registerCategories() {
+        guard isAvailable else { return }
+        let keep = UNNotificationAction(identifier: keepRecordingAction, title: "Keep recording", options: [])
+        let warning = UNNotificationCategory(identifier: silenceWarningCategory, actions: [keep],
+                                             intentIdentifiers: [], options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([warning])
     }
 }
 
@@ -1015,6 +1097,17 @@ struct MenuBarContentView: View {
                                 .help("Screen video is being recorded")
                         }
                         Spacer()
+                    }
+                    // Auto-stop warning: the countdown, and the one click that
+                    // keeps the recording going.
+                    if let secondsLeft = s.autoStopSecondsLeft {
+                        HStack {
+                            Label(SilenceAutoStop.warningText(secondsLeft: secondsLeft),
+                                  systemImage: "exclamationmark.triangle")
+                                .font(.caption.monospacedDigit()).foregroundColor(.orange)
+                            Spacer()
+                            Button("Keep recording", action: s.keepRecording)
+                        }
                     }
                     HStack {
                         Button(action: s.togglePause) {
@@ -1285,6 +1378,38 @@ struct SettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
 
+            // Auto-stop: ends a recording nobody remembered to stop.
+            Text("Auto-stop").font(.caption).foregroundColor(.secondary).padding(.top, 2)
+            Toggle("Stop recording after a period of silence",
+                   isOn: Binding(get: { s.autoStopEnabled },
+                                 set: { s.autoStopEnabled = $0; s.saveSettings() }))
+                .font(.caption)
+                .disabled(s.isStreaming)
+            Picker("After", selection: Binding(get: { s.autoStopMinutes },
+                                               set: { s.autoStopMinutes = $0; s.saveSettings() })) {
+                ForEach(s.autoStopChoices, id: \.self) { m in
+                    Text(SilenceAutoStop.describe(minutes: m)).tag(m)
+                }
+            }
+            .pickerStyle(.menu)
+            .font(.caption)
+            .disabled(!s.autoStopEnabled || s.isStreaming)
+            Text("Stops the recording when neither the meeting audio nor your microphone has had any "
+                 + "sound for the whole period, as if you had pressed Stop. Paused time does not count. "
+                 + "A notification and a countdown in this panel appear a minute before, with a Keep "
+                 + "recording button. Takes effect on the next recording.")
+                .font(.caption2).foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let launch = s.autoStopLaunchOverride {
+                Text(launch > 0
+                     ? "This run was started with --auto-stop-silence \(launch), which replaces the choice above "
+                       + "(\(SilenceAutoStop.describe(minutes: launch)))."
+                     : "This run was started with auto-stop turned off by --auto-stop-silence, which replaces "
+                       + "the choice above.")
+                    .font(.caption2).foregroundColor(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             // Consent record: when + what the user agreed to, so the one-time
             // acknowledgment is inspectable afterwards (auditable, not a
             // fire-and-forget dialog). Collapsed by default to keep the panel
@@ -1478,6 +1603,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
         // reason as Notifier.notify: current() aborts without a bundle id.
         if Notifier.isAvailable {
             UNUserNotificationCenter.current().delegate = self
+            Notifier.registerCategories()
         }
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -1775,6 +1901,17 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
+        // The auto-stop warning: its Keep recording button, or a click on the
+        // notification itself (the user is evidently there), keeps recording.
+        if response.notification.request.content.categoryIdentifier == Notifier.silenceWarningCategory {
+            let showPanel = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+            DispatchQueue.main.async { [weak self] in
+                self?.state.keepRecording()
+                if showPanel { self?.showPanelWindow() }
+            }
+            completionHandler()
+            return
+        }
         if let urlString = response.notification.request.content.userInfo["lmaURL"] as? String,
            let url = URL(string: urlString) {
             NSWorkspace.shared.open(url)

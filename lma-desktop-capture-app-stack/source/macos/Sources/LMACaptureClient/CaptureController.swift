@@ -125,6 +125,24 @@ final class CaptureController {
     /// True while a video stream is running for the active call (UI badge).
     private(set) var isVideoActive: Bool = false
 
+    // Auto-stop after N minutes of silence (SilenceAutoStop.swift). Off by default.
+    /// Minutes, 0 = off, set by the GUI from Settings. A launch value
+    /// (--auto-stop-silence / LMA_AUTO_STOP_SILENCE, config.autoStopSilenceMinutes)
+    /// wins over it for that run. nil = no GUI value.
+    var autoStopSilenceMinutes: Int?
+    /// The warning before an auto-stop (main queue): seconds left, or nil when the
+    /// warning ends (sound returned, paused, Keep recording, or the recording stopped).
+    var onAutoStopWarning: ((Int?) -> Void)?
+    /// The recording is being stopped for silence (main queue), with the reason.
+    /// Fired just before the normal stop().
+    var onAutoStopped: ((String) -> Void)?
+    /// The timer for the current recording. Used on the main queue only.
+    private var silenceTimer = SilenceAutoStop(minutes: 0)
+    /// The auto-stop timeout in force for a recording started now (0 = off).
+    var effectiveAutoStopMinutes: Int {
+        SilenceAutoStop.normalizedMinutes(config.autoStopSilenceMinutes ?? autoStopSilenceMinutes ?? 0)
+    }
+
     // Meeting consent (see Consent.swift). Set by the GUI (or the CLI) before
     // start(); nil when the deployment needs no consent step.
     /// The `consent` field of START.
@@ -369,10 +387,14 @@ final class CaptureController {
         sock.onFatalAuth = { [weak self] msg in
             DispatchQueue.main.async { self?.handleFatalAuth(msg) }
         }
-        mix.onLevels = { [weak self] mRMS, kRMS, connected, paused in
-            DispatchQueue.main.async { self?.onLevels?(mRMS, kRMS, connected, paused) }
+        mix.onLevels = { [weak self, weak mix] mRMS, kRMS, connected, paused in
+            DispatchQueue.main.async {
+                self?.onLevels?(mRMS, kRMS, connected, paused)
+                if let mix = mix { self?.observeSilence(meetingRMS: mRMS, micRMS: kRMS, mixer: mix) }
+            }
         }
 
+        silenceTimer = SilenceAutoStop(minutes: effectiveAutoStopMinutes)
         socket = sock; mixer = mix; capture = cap
 
         sock.connect()
@@ -494,6 +516,7 @@ final class CaptureController {
     /// server finalized it.
     func stop(then finalState: State? = nil, sendEnd: Bool = true) {
         setState(.stopping)
+        endSilenceTimer()
         startTask?.cancel()      // don't let a late capture bring-up undo this
         startTask = nil
         stopVideo(sendEnd: sendEnd)
@@ -511,6 +534,49 @@ final class CaptureController {
                 self?.setState(self?.config.accessToken.isEmpty == true ? .idle : .authenticated)
             }
         }
+    }
+
+    // MARK: - Auto-stop after silence
+
+    /// One per-second level reading from the active mixer (main queue). The
+    /// mixer's own `paused` flag is not used: its once-a-second meter reading
+    /// reports false even while paused, so the mixer is asked directly.
+    private func observeSilence(meetingRMS: Float, micRMS: Float, mixer mix: StereoMixer) {
+        guard mixer === mix, state == .streaming else { return }
+        handleSilence(silenceTimer.observe(meetingRMS: meetingRMS, micRMS: micRMS, paused: mix.isPaused))
+    }
+
+    /// The user chose Keep recording: a full silence window starts again (main queue).
+    func keepRecording() {
+        guard state == .streaming else { return }
+        handleSilence(silenceTimer.keepRecording())
+        log("Recording continues.")
+    }
+
+    private func handleSilence(_ event: SilenceAutoStop.Event) {
+        switch event {
+        case .none:
+            break
+        case .warningStarted(let secondsLeft), .countdown(let secondsLeft):
+            onAutoStopWarning?(secondsLeft)
+        case .warningCleared:
+            onAutoStopWarning?(nil)
+        case .timedOut:
+            // Exactly what the Stop button does: END, then capture and socket
+            // torn down, so LMA finalizes the meeting as for a manual stop.
+            let reason = SilenceAutoStop.stopReason(minutes: silenceTimer.minutes)
+            log(reason)
+            onAutoStopWarning?(nil)
+            onAutoStopped?(reason)
+            stop()
+        }
+    }
+
+    /// Disarm the timer when a recording ends, and end any warning on screen.
+    private func endSilenceTimer() {
+        let wasWarning = silenceTimer.isWarning
+        silenceTimer = SilenceAutoStop(minutes: 0)
+        if wasWarning { DispatchQueue.main.async { [weak self] in self?.onAutoStopWarning?(nil) } }
     }
 
     // MARK: - Controls (no-ops when not streaming)

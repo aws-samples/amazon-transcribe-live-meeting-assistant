@@ -45,6 +45,15 @@ public sealed class Config
     /// packages built before the option, which then cannot offer it.
     /// </summary>
     public string GraphqlEndpoint = "";
+    /// <summary>
+    /// Auto-stop after this many minutes of silence (SilenceAutoStop.cs), from
+    /// --auto-stop-silence / LMA_AUTO_STOP_SILENCE; 0 = off. null when the launch
+    /// did not set it, so the tray app's own Settings choice applies. In the tray
+    /// app (--gui) a launch value overrides the Settings choice for that run only.
+    /// </summary>
+    public int? AutoStopSilenceMinutes;
+    /// <summary>The launch value as given, so Validate() can reject one that is not a number of minutes.</summary>
+    public string AutoStopSilenceRaw = "";
     public string AgentId = "";
     public string FromNumber = "";
     public string ToNumber = "";
@@ -202,6 +211,8 @@ public sealed class Config
             ConsentNote = Value("consent-note", "LMA_CONSENT_NOTE"),
             StackName = Value("stack-name", "LMA_STACK_NAME", "stackName"),
             AppVersion = Value("app-version", "LMA_APP_VERSION", "appVersion"),
+            AutoStopSilenceRaw = Value("auto-stop-silence", "LMA_AUTO_STOP_SILENCE"),
+            AutoStopSilenceMinutes = SilenceAutoStop.ParseMinutes(Value("auto-stop-silence", "LMA_AUTO_STOP_SILENCE")),
         };
     }
 
@@ -274,6 +285,8 @@ public sealed class Config
         if (string.IsNullOrEmpty(Endpoint)) return "Missing --endpoint (or LMA_WS_ENDPOINT).";
         if (!Endpoint.StartsWith("wss://") && !Endpoint.StartsWith("ws://"))
             return $"Endpoint must start with wss:// (got: {Endpoint}).";
+        if (!string.IsNullOrEmpty(AutoStopSilenceRaw) && AutoStopSilenceMinutes == null)
+            return $"--auto-stop-silence must be a whole number of minutes, or 0 / off (got: {AutoStopSilenceRaw}).";
         // Either a pasted access token OR SRP login credentials are required.
         if (string.IsNullOrEmpty(AccessToken))
         {

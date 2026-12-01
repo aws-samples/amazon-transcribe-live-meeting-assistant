@@ -426,6 +426,7 @@ bakes the deployment's real values into it; the checked-in copy is a placeholder
 | — | `--password` | `LMA_PASSWORD` | (prompted without echo if omitted) |
 | — | `--consent-method` | `LMA_CONSENT_METHOD` | CLI: in a Notify or Opt-in deployment, confirms that the printed notice was shared and how everyone agreed: `verbal`, `chat` or `invite_terms`. Required for Opt-in (exit 2 without it); a meeting the transcriber stops for consent exits 3 |
 | — | `--consent-note` | `LMA_CONSENT_NOTE` | CLI: optional note recorded with that confirmation |
+| — | `--auto-stop-silence` | `LMA_AUTO_STOP_SILENCE` | stop after this many minutes in which neither channel had sound (`0`/`off` = off, the default). With `--gui` it replaces the Settings choice for that run. See [docs/desktop-capture-app.md](../../../docs/desktop-capture-app.md#optional-stop-recording-automatically-after-silence) |
 
 ---
 
