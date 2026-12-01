@@ -53,6 +53,7 @@ is never printed: failure messages pass through ``LiveMeeting.redact``.
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 from typing import Any, NoReturn
 
 import failure_kind
@@ -119,7 +120,7 @@ def meeting(region: str | None) -> LiveMeeting:
 
 
 @pytest.fixture(scope="module")
-def consent_section(client: LMAClient):
+def consent_section(client: LMAClient) -> Iterator[dict]:
     """Meeting Consent in mode Notify with leaveOnObjection on, put back at the end."""
     from meeting_consent_probe import ConsentSettingsOverride, Stack
 

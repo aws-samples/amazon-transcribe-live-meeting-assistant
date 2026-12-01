@@ -1081,7 +1081,8 @@ export class MeetingConsentFlow {
         if (leaveNow) {
             // Not awaited: this runs inside an API call (callApi), and the
             // screenshots it waits for are stored by API calls queued behind it.
-            const objector = fresh[fresh.length - 1].ParticipantName || 'A participant';
+            // Empty when the record names nobody: the exit detail then says "a participant".
+            const objector = fresh[fresh.length - 1].ParticipantName || '';
             void this.leaveAfterObjection(objector, evidence).catch((error) =>
                 log.error('[consent] could not leave the meeting after an objection:', error),
             );

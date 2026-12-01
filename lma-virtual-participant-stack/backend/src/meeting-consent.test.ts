@@ -2407,6 +2407,17 @@ test('several objections on the record at once make the VP say goodbye and leave
     h.flow.stop();
 });
 
+test('an objection on the record that names nobody leaves with no objector name, so the exit detail says a participant', async () => {
+    const h = await harness({ deployment: { mode: 'notify', leaveOnObjection: true } });
+    h.api.objectFromPage('');
+    await h.flow.pollOnce();
+    await h.settle();
+    await untilLeft(h);
+    assert.deepEqual(h.left, ['']);
+    assert.ok(h.chat.some((m) => m.startsWith('An objection for A participant was recorded in LMA.')), h.chat.join('\n'));
+    h.flow.stop();
+});
+
 test('a withdrawal that arrives after the VP has decided to leave posts nothing more and does not leave again', async () => {
     const gate = screenshotGate();
     const { h, api } = await advanceHarness({
