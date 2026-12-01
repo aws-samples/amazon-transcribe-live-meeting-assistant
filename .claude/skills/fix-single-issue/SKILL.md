@@ -150,7 +150,10 @@ Name tests for the invariant they assert, not for what motivated them (see
   on a PR runs only the steps whose areas the change touches
   (`scripts/ci/changed_areas.py`). If your test reads a file outside its own
   area, add the read to `EXTRA_RULES` there, or a later PR that changes only
-  that file will not run your test.
+  that file will not run your test. (`scripts/tests/test_skill_references.py`,
+  which reads files every skill names, is the deliberate exception: listing
+  them all would mean every change ran it, and the next `develop` push runs it
+  anyway.)
 - **`lma deploy --from-code` exits 0 without deploying when the tree has
   untracked files.** If you deploy the fix to a test stack, `git add` new files
   first, and see [test-upgrade](../test-upgrade/SKILL.md) for the other deploy
@@ -225,8 +228,8 @@ What you are waiting for:
   ```
 
   Leaving `pr` blank does nothing for this PR: a blank dispatch sweeps only
-  fork PRs. Fork PRs are never reviewed by the `pull_request` trigger and always
-  need this dispatch, once per head SHA. Each review is a paid model call, so
+  fork PRs. Fork PRs are reviewed by an hourly scheduled sweep rather than by
+  the `pull_request` trigger; dispatch to review one now. Each review is a paid model call, so
   batch fixes into one push.
 - CodeQL and, when the desktop capture app changed, the `Desktop app` jobs.
 

@@ -35,7 +35,7 @@ patterns.
 | `.claude/skills/infrastructure/SKILL.md` | CloudFormation / SAM templates (GovCloud `${AWS::Partition}`, dedicated KMS-encrypted LogGroups, PermissionsBoundary, cfn-nag suppressions) |
 | `.claude/skills/code-review/SKILL.md` | Pre-commit self-review checklist before returning a change |
 | `.claude/skills/pr-review/SKILL.md` | Reviewing a GitHub PR or GitLab MR at a URL (e.g. `review <url>`) |
-| `.claude/skills/fix-single-issue/SKILL.md` | `fix #<number>`: one GitHub issue end to end, from branch to merged PR and issue comment |
+| `.claude/skills/fix-single-issue/SKILL.md` | `fix #<number>`: one GitHub issue end to end, from branch to a ready PR, and when asked to merge, to the merged PR and issue comment |
 | `.claude/skills/srt-security-scan/SKILL.md` | Running the SRT static security scan and triaging or suppressing its findings |
 | `.claude/skills/test-upgrade/SKILL.md` | Validating an in-place stack update from one LMA release to another |
 | `.claude/skills/agent-capability-review/SKILL.md` | Auditing what each model in LMA can read, receive and send, from the code |
