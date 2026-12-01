@@ -519,9 +519,10 @@ def content_fingerprint(archive: bytes) -> str:
     hasher = hashlib.sha256()
     with zipfile.ZipFile(io.BytesIO(archive)) as zf:
         for item in sorted(zf.infolist(), key=lambda info: info.filename):
-            hasher.update(f"{item.filename}\0{(item.external_attr >> 16) & 0o111:o}\0".encode())
-            hasher.update(zf.read(item))
-            hasher.update(b"\0")
+            mode = (item.external_attr >> 16) & 0o111
+            content = zf.read(item)
+            hasher.update(f"{item.filename}\0{mode:o}\0{len(content)}\0".encode())
+            hasher.update(content)
     return hasher.hexdigest()[:16]
 
 

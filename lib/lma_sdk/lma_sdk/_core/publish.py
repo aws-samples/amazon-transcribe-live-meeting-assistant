@@ -365,11 +365,13 @@ def _calculate_dir_hash(directory: str | Path) -> str:
 # What the ASR MicroVM image build reads from lma-asr-microvm-stack/source/: the
 # Dockerfile, the source of each of its COPY instructions, and catalog.json, which
 # the AsrImageSource custom resource reads from the same zip to write model.env.
-# Only these paths are zipped and hashed into the image source key. That key is
-# what re-runs AsrImageSource, so a change elsewhere in source/ (tests,
+# Only these paths are zipped and hashed into the image source zip's name. That
+# name is part of what re-runs AsrImageSource: a change elsewhere in source/ (tests,
 # requirements-dev.txt, pyproject.toml, the calibration and smoke scripts)
-# publishes the same key and does not re-run it. The image itself is rebuilt only
-# when the zip AsrImageSource writes changes (its content_fingerprint).
+# publishes the same file name, so within one version it does not re-run it. The
+# S3 key also carries the version, so a new version always re-runs it; the image
+# itself is rebuilt only when the zip AsrImageSource writes changes (its
+# content_fingerprint).
 # TestAsrMicrovmPackage checks this tuple against the Dockerfile's COPY sources.
 ASR_IMAGE_SOURCE_PATHS: tuple[str, ...] = (
     "Dockerfile",
@@ -1084,8 +1086,9 @@ class Publisher:
         is published here is the model-agnostic build context.
 
         The zip holds only ASR_IMAGE_SOURCE_PATHS and is named by
-        _asr_image_hash, so its key changes only when what the image or its
-        model.env is built from does. Each
+        _asr_image_hash, so its file name changes only when what the image or
+        its model.env is built from does (the S3 key also carries the version;
+        AsrImageSource keys the image on the zip's contents). Each
         Lambda zip is named by the hash of the files it holds.
         """
         stack_dir = project_dir / stack_def.name
