@@ -1,0 +1,191 @@
+{
+  "schemaVersion": 1,
+  "version": "0.4.1",
+  "date": "2026-12-01",
+  "stackVersion": "0.4.1",
+  "parts": {
+    "srt": {
+      "ran": true,
+      "commit": "4066df8539dcef982618a01bcb7d8903469de7a5",
+      "measured": "2026-12-01",
+      "byPriority": {
+        "Critical": {
+          "Open": 0,
+          "reopened": 0,
+          "suppressed": 0,
+          "resolved": 0
+        },
+        "High": {
+          "Open": 0,
+          "reopened": 0,
+          "suppressed": 200,
+          "resolved": 96
+        },
+        "Medium": {
+          "Open": 95,
+          "reopened": 0,
+          "suppressed": 94,
+          "resolved": 151
+        },
+        "Low": {
+          "Open": 11372,
+          "reopened": 0,
+          "suppressed": 6288,
+          "resolved": 7659
+        },
+        "Info": {
+          "Open": 2,
+          "reopened": 0,
+          "suppressed": 2,
+          "resolved": 7
+        }
+      },
+      "total": {
+        "Open": 11469,
+        "reopened": 0,
+        "suppressed": 6584,
+        "resolved": 7913
+      },
+      "suppressedWithRecordedDecision": 6584,
+      "suppressedWithoutReason": 0,
+      "trackedDecisions": 14497
+    },
+    "static-roles": {
+      "ran": true,
+      "commit": "4066df8539dcef982618a01bcb7d8903469de7a5",
+      "measured": "2026-12-01",
+      "passed": 1107,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 1,
+      "outcome": "passed"
+    },
+    "live-rbac": {
+      "ran": true,
+      "commit": "4066df8539dcef982618a01bcb7d8903469de7a5",
+      "measured": "2026-12-01",
+      "suites": {
+        "AppSync role matrix": {
+          "pass": 346,
+          "fail": 0,
+          "not-run": 0
+        },
+        "AppSync authentication": {
+          "pass": 197,
+          "fail": 0,
+          "not-run": 2
+        },
+        "AppSync backend-only operations": {
+          "pass": 150,
+          "fail": 0,
+          "not-run": 0
+        },
+        "Meeting access": {
+          "pass": 67,
+          "fail": 0,
+          "not-run": 0
+        },
+        "Other entry points": {
+          "pass": 33,
+          "fail": 0,
+          "not-run": 0
+        }
+      },
+      "totals": {
+        "pass": 793,
+        "fail": 0,
+        "not-run": 2
+      },
+      "notRunReasons": [
+        {
+          "suite": "AppSync authentication",
+          "reason": "LMA_SECTEST_NO_CLIENT_CHANGE is set: the web UI app client is not changed",
+          "checks": 2
+        }
+      ],
+      "tests": {
+        "tests": 30,
+        "failed": 0,
+        "skipped": [
+          {
+            "reason": "LMA_SECTEST_NO_CLIENT_CHANGE is set: the web UI app client is not changed",
+            "tests": 1
+          },
+          {
+            "reason": "the stack serves no /vnc/* path (Virtual Participant launch type MICROVM)",
+            "tests": 1
+          }
+        ]
+      }
+    },
+    "zap": {
+      "ran": true,
+      "commit": "4066df8539dcef982618a01bcb7d8903469de7a5",
+      "measured": "2026-12-01",
+      "mode": "passive",
+      "targets": [
+        {
+          "target": "graphql",
+          "mode": "passive",
+          "ran": true,
+          "rules": {
+            "PASS": 119,
+            "WARN": 0,
+            "FAIL": 0,
+            "IGNORE": 0,
+            "INFO": 0
+          },
+          "alerts": {
+            "High": 0,
+            "Medium": 0,
+            "Low": 0,
+            "Informational": 1
+          }
+        },
+        {
+          "target": "web",
+          "mode": "passive",
+          "ran": true,
+          "rules": {
+            "PASS": 60,
+            "WARN": 5,
+            "FAIL": 0,
+            "IGNORE": 3,
+            "INFO": 0
+          },
+          "alerts": {
+            "High": 0,
+            "Medium": 1,
+            "Low": 2,
+            "Informational": 3
+          }
+        },
+        {
+          "target": "mcp",
+          "mode": "passive",
+          "ran": true,
+          "rules": {
+            "PASS": 119,
+            "WARN": 0,
+            "FAIL": 0,
+            "IGNORE": 0,
+            "INFO": 0
+          },
+          "alerts": {
+            "High": 0,
+            "Medium": 0,
+            "Low": 0,
+            "Informational": 0
+          }
+        }
+      ]
+    }
+  },
+  "notExercised": [
+    "GraphQL subscriptions are held to the role matrix by the schema contract test only; no live test opens one.",
+    "The ASR MicroVM sessions and the MicroVM viewer tokens are reached only through the operations the live tests call. The Virtual Participant launch state machine is reached through startVirtualParticipant; test_vp_launch_access.py checks that the web UI's identity pool credentials are refused it, and who may start, list and cancel a Virtual Participant.",
+    "The browser extension and the Desktop Capture App are covered by their own unit tests, not by these tests.",
+    "Token revocation after sign-out, TLS protocol versions and rate limits are not tested.",
+    "ZAP sends HTTP requests only; it does not scan the WebSocket transcriber."
+  ]
+}
