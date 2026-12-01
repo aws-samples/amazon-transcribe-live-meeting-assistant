@@ -194,18 +194,24 @@ class FakeS3:
     def generate_presigned_url(self, operation, Params, ExpiresIn):
         return f"https://signed.example.com/{Params['Key']}?expires={ExpiresIn}"
 
-    def get_paginator(self, _name):
+    def get_paginator(self, name):
         objects = {**self.objects, **{k: len(v) for k, v in self.stored.items()}}
 
         class Pages:
             def paginate(self, Bucket, Prefix):
-                yield {
-                    "Contents": [
-                        {"Key": k, "Size": v} for k, v in objects.items() if k.startswith(Prefix)
-                    ]
-                }
+                listed = [k for k in objects if k.startswith(Prefix)]
+                if name == "list_object_versions":
+                    yield {"Versions": [{"Key": k, "VersionId": "null"} for k in listed]}
+                    return
+                yield {"Contents": [{"Key": k, "Size": objects[k]} for k in listed]}
 
         return Pages()
+
+    def delete_objects(self, Bucket, Delete):
+        for entry in Delete["Objects"]:
+            self.stored.pop(entry["Key"], None)
+            self.objects.pop(entry["Key"], None)
+        return {}
 
 
 class FakeLambda:
@@ -753,3 +759,125 @@ def test_a_ready_archive_of_a_meeting_still_going_on_is_built_again(fakes):
     assert len(lam.invocations) == 2
     run_build(lam)
     assert "keyframes/0000090000-ef34gh.jpg" in archive_of(s3, again).namelist()
+
+
+# --- a deletion that overtakes a build -------------------------------------------
+
+
+def _in_folder(s3, archive_id):
+    folder = index.archive_folder(CALL, archive_id)
+    return sorted(k for k in s3.stored if k.startswith(folder))
+
+
+def _while_streaming(monkeypatch, change):
+    """Run ``change`` once the archive's files have been streamed, before it is completed."""
+    original = index.stream_archive
+
+    def streamed(*args, **kwargs):
+        original(*args, **kwargs)
+        change()
+
+    monkeypatch.setattr(index, "stream_archive", streamed)
+
+
+def test_every_read_of_the_meeting_is_strongly_consistent(fakes, monkeypatch):
+    dynamo, _s3, _lam = fakes()
+    reads = []
+    monkeypatch.setattr(
+        dynamo, "get_item", lambda **kw: reads.append(kw) or {"Item": dynamo.meeting}
+    )
+    index.read_meeting(CALL)
+    assert reads[0]["ConsistentRead"] is True
+
+
+@pytest.mark.parametrize("contents", ["EVERYTHING", "KEY_FRAMES", "CHAT_ATTACHMENTS"])
+def test_an_archive_whose_meeting_is_deleted_while_it_is_built_is_removed_with_its_status(
+    fakes, monkeypatch, contents
+):
+    dynamo, s3, lam = fakes()
+    answer = prepare(OWNER, contents)
+    _while_streaming(monkeypatch, lambda: setattr(dynamo, "meeting", None))
+    assert run_build(lam) == {"ok": False, "removed": index.MEETING_DELETED}
+    assert _in_folder(s3, answer["ArchiveId"]) == []
+
+
+def test_a_meeting_deleted_just_after_the_ready_status_still_has_its_archive_removed(
+    fakes, monkeypatch
+):
+    dynamo, s3, lam = fakes()
+    answer = prepare(OWNER)
+    original = index.write_status
+
+    def written(status):
+        original(status)
+        if status["Status"] == index.READY:
+            dynamo.meeting = None
+
+    monkeypatch.setattr(index, "write_status", written)
+    assert run_build(lam)["removed"] == index.MEETING_DELETED
+    assert _in_folder(s3, answer["ArchiveId"]) == []
+
+
+def test_a_meeting_deleted_before_its_build_starts_leaves_no_status_object(fakes):
+    dynamo, s3, lam = fakes()
+    answer = prepare(OWNER)
+    assert _in_folder(s3, answer["ArchiveId"]) == [index.status_key(CALL, answer["ArchiveId"])]
+    dynamo.meeting = None
+    assert run_build(lam)["removed"] == index.MEETING_DELETED
+    assert _in_folder(s3, answer["ArchiveId"]) == []
+
+
+def test_an_archive_whose_transcript_is_deleted_while_it_is_built_is_removed(fakes, monkeypatch):
+    dynamo, s3, lam = fakes()
+    answer = prepare(OWNER)
+    _while_streaming(
+        monkeypatch,
+        lambda: dynamo.meeting.update(TranscriptDeletedAt=s("2026-11-03T15:00:00.000Z")),
+    )
+    assert run_build(lam)["removed"] == index.TRANSCRIPT_DELETED
+    # Only the status object is left, which says why there is no archive.
+    assert _in_folder(s3, answer["ArchiveId"]) == [index.status_key(CALL, answer["ArchiveId"])]
+    failed = get(OWNER, answer["ArchiveId"])
+    assert failed["Status"] == "FAILED"
+    assert failed["DownloadUrl"] is None
+    assert failed["Message"] == index.TRANSCRIPT_DELETED_MESSAGE
+
+
+def test_an_archive_built_after_the_transcript_was_deleted_is_kept(fakes):
+    s3, answer, ready = build_for(
+        fakes, OWNER, meeting=meeting_item(TranscriptDeletedAt=s("2026-11-03T15:00:00.000Z"))
+    )
+    assert ready["Status"] == "READY"
+    assert "transcript/transcript.txt" not in archive_of(s3, answer).namelist()
+
+
+def test_a_meeting_export_whose_meeting_is_deleted_while_it_is_built_is_removed(fakes, monkeypatch):
+    dynamo, s3, lam = fakes()
+    answer = prepare(OWNER, "EXPORT")
+    original = index.meeting_export
+
+    def exported(*args, **kwargs):
+        document = original(*args, **kwargs)
+        dynamo.meeting = None
+        return document
+
+    monkeypatch.setattr(index, "meeting_export", exported)
+    assert run_build(lam) == {"ok": False, "removed": index.MEETING_DELETED}
+    assert _in_folder(s3, answer["ArchiveId"]) == []
+
+
+def test_an_archive_nothing_overtakes_is_kept_with_its_ready_status(fakes):
+    s3, answer, ready = build_for(fakes, OWNER)
+    assert ready["Status"] == "READY"
+    assert len(_in_folder(s3, answer["ArchiveId"])) == 2
+
+
+def test_an_archive_that_cannot_be_removed_fails_the_build(fakes, monkeypatch):
+    dynamo, s3, lam = fakes()
+    prepare(OWNER)
+    _while_streaming(monkeypatch, lambda: setattr(dynamo, "meeting", None))
+    monkeypatch.setattr(
+        s3, "delete_objects", lambda **kw: {"Errors": [{"Key": "k", "Code": "AccessDenied"}]}
+    )
+    with pytest.raises(RuntimeError, match="could not delete 1 version"):
+        run_build(lam)

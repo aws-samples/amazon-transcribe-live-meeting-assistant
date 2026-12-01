@@ -62,6 +62,10 @@ What is deleted, for the meeting:
   transcript: their items (``att#<CallId>``) and every version of every file in
   the meeting's attachments folder (``lma-chat-attachments/<CallId>/``);
 * the transcript knowledge base's entries for those files;
+* every archive prepared for download from the meeting (the meeting archive
+  function's ``lma-meeting-archives/<CallId>/`` folder: each ZIP archive, meeting
+  export and status object, every version), since an archive may hold a copy of
+  the transcript and the chat attachments;
 * the meeting's notifications of the categories that may quote the transcript
   (``guidance``; ``lma_notifications.TRANSCRIPT_BOUND_CATEGORIES``), with
   their dedup pointers, and every row under ``gd#<CallId>``: the live guidance
@@ -126,6 +130,7 @@ EVENT_SOURCING_TABLE = os.environ.get("EVENT_SOURCING_TABLE", "")
 RECORDINGS_BUCKET = os.environ.get("RECORDINGS_BUCKET", "")
 TRANSCRIPT_PREFIX = os.environ.get("TRANSCRIPT_PREFIX", "lma-transcripts/")
 ATTACHMENTS_PREFIX = os.environ.get("ATTACHMENTS_PREFIX", "lma-chat-attachments/")
+ARCHIVE_PREFIX = os.environ.get("ARCHIVE_PREFIX", "lma-meeting-archives/")
 AUDIO_PREFIX = os.environ.get("AUDIO_PREFIX", "lma-audio-recordings/")
 VIDEO_PREFIX = os.environ.get("VIDEO_PREFIX", "lma-video-recordings/")
 VIDEO_CHUNKS_PREFIX = os.environ.get("VIDEO_CHUNKS_PREFIX", "lma-video-chunks/")
@@ -639,6 +644,24 @@ def delete_attachments(call_id: str) -> int:
     return len(keys)
 
 
+def delete_archives(call_id: str) -> int:
+    """Delete every version of every file in the meeting's archive folder; the number of files.
+
+    The folder is the meeting archive function's: the CallId made safe as a
+    file name, with a trailing slash so one meeting's folder never matches
+    another whose id merely begins the same way. Meeting deletion removes the
+    same folder. Two CallIds that differ only in characters the file name
+    replaces share it, and both lose their archives, which are temporary
+    copies that can be prepared again.
+    """
+    if not RECORDINGS_BUCKET:
+        return 0
+    folder = f"{ARCHIVE_PREFIX}{posixify_filename(call_id)}/"
+    entries = _listed_versions(folder, lambda k: k.startswith(folder))
+    _delete_versions(entries, f"the download archives of {call_id}")
+    return len({e["Key"] for e in entries})
+
+
 def _s3_data_sources() -> List[str]:
     """The ids of the transcript knowledge base's S3 data sources."""
     agent = _client("bedrock-agent")
@@ -709,6 +732,11 @@ def delete_transcript(call_id: str, trigger: str) -> Dict[str, Any]:
     # meeting carries TranscriptDeletedAt, so nothing written to them can
     # outlast this sweep, as for the checklist quotes below.
     whiteboards = delete_whiteboards(call_id)
+    # After the record too: an archive build still running when the transcript
+    # is deleted reads the record again once its archive is written, finds
+    # TranscriptDeletedAt and removes the archive itself, so one written either
+    # side of this sweep is not kept.
+    archives = delete_archives(call_id)
     checklist_items = strip_checklist_quotes(call_id)
     consent_ids = strip_consent_platform_ids(call_id)
     LOGGER.info(
@@ -724,6 +752,7 @@ def delete_transcript(call_id: str, trigger: str) -> Dict[str, Any]:
                 "consentPlatformIdsRemoved": consent_ids,
                 "notificationRowsDeleted": notifications,
                 "whiteboardRowsDeleted": whiteboards,
+                "archiveFilesDeleted": archives,
             }
         )
     )

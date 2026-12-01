@@ -68,8 +68,8 @@ a link to the JSON document, signed for ten minutes. The size is measured as the
 MCP server encodes its answer, which is larger than the document on its own.
 
 - The document is written under the recordings bucket's `lma-meeting-archives/`
-  prefix, which its lifecycle rule empties after a day. Deleting the meeting
-  deletes it too.
+  prefix, which its lifecycle rule empties after a day. Deleting the meeting,
+  or its transcript under the Retention settings, deletes it too.
 - The caller's access to the meeting is checked before anything is read or
   written.
 - The link works for anyone who holds it until it expires, so do not share it.

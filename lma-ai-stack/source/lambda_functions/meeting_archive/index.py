@@ -44,7 +44,11 @@ whose files come to more than :data:`MAX_ARCHIVE_BYTES` is refused with a
 message saying so.
 
 Archives and their status objects are written under :data:`ARCHIVE_PREFIX`,
-which the recordings bucket's lifecycle rule deletes after a day. Every object
+which the recordings bucket's lifecycle rule deletes after a day. Deleting the
+meeting, or its transcript under the Retention settings, deletes the meeting's
+folder there; a build that the deletion overtakes finds it when it reads the
+meeting again after writing the archive, and removes the archive and its status
+object itself (outlived_by, discard). Every object
 read is the meeting's own: recordings named by the meeting record, and key
 frames, attachments and consent evidence inside the meeting's folders. See
 docs/web-ui-guide.md and docs/privacy-and-data-handling.md.
@@ -248,9 +252,12 @@ def _item(raw: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def read_meeting(call_id: str) -> Optional[Dict[str, Any]]:
+    # Strongly consistent: a build reads the meeting again once its archive is
+    # written, to find a deletion that has just happened (outlived_by).
     response = DYNAMODB.get_item(
         TableName=EVENT_SOURCING_TABLE,
         Key={"PK": {"S": f"c#{call_id}"}, "SK": {"S": f"c#{call_id}"}},
+        ConsistentRead=True,
     )
     raw = response.get("Item")
     return _item(raw) if raw else None
@@ -1360,6 +1367,93 @@ def _age_seconds(stamp: Any) -> float:
     return (dt.datetime.now(dt.timezone.utc) - created).total_seconds()
 
 
+#: Why an archive that was just written is not kept (outlived_by).
+MEETING_DELETED = "the meeting was deleted"
+TRANSCRIPT_DELETED = "the transcript was deleted"
+TRANSCRIPT_DELETED_MESSAGE = (
+    "The meeting's transcript was deleted while the archive was being prepared. "
+    "Choose the download again for an archive without it."
+)
+
+
+def remove_archive(call_id: str, archive_id: str) -> int:
+    """Delete every version of every object in the archive's folder; the number of keys.
+
+    The folder holds the archive, or the meeting export, and its status
+    object. The recordings bucket is versioned, so each version and delete
+    marker is listed and deleted, as meeting deletion deletes the meeting's
+    archive folder; a version S3 does not delete raises.
+    """
+    folder = archive_folder(call_id, archive_id)
+    entries: List[Dict[str, str]] = []
+    for page in S3.get_paginator("list_object_versions").paginate(
+        Bucket=RECORDINGS_BUCKET, Prefix=folder
+    ):
+        for entry in page.get("Versions", []) + page.get("DeleteMarkers", []):
+            if str(entry.get("Key", "")).startswith(folder):
+                entries.append({"Key": entry["Key"], "VersionId": entry["VersionId"]})
+    for start in range(0, len(entries), 1000):
+        response = S3.delete_objects(
+            Bucket=RECORDINGS_BUCKET,
+            Delete={"Objects": entries[start : start + 1000], "Quiet": True},
+        )
+        errors = response.get("Errors") or []
+        if errors:
+            raise RuntimeError(
+                f"could not delete {len(errors)} version(s) in {folder}: "
+                + "; ".join(f"{e.get('Key')} {e.get('Code')}" for e in errors[:3])
+            )
+    return len({e["Key"] for e in entries})
+
+
+def outlived_by(call_id: str, built_from: Mapping[str, Any]) -> Optional[str]:
+    """Why the archive just written must not be kept, or None.
+
+    The meeting is read again. MEETING_DELETED when it no longer exists: its
+    deletion removed the meeting's archive folder before this archive was
+    written into it. TRANSCRIPT_DELETED when its transcript was deleted under
+    the Retention settings after the build read the meeting (``built_from``),
+    so the archive may hold a copy of it, which that deletion removes only
+    from the folder as it then was. A transcript deleted before the build read
+    the meeting is not in the archive, which says so.
+    """
+    meeting = read_meeting(call_id)
+    if meeting is None:
+        return MEETING_DELETED
+    if meeting.get("TranscriptDeletedAt") and not built_from.get("TranscriptDeletedAt"):
+        return TRANSCRIPT_DELETED
+    return None
+
+
+def discard(status: Mapping[str, Any], reason: str) -> Dict[str, Any]:
+    """Remove an archive the meeting's deletion, or its transcript's, overtook.
+
+    The archive and its status object go at once. Once the transcript is
+    deleted the status object is written again, FAILED with a message, for the
+    caller who is waiting for it; a deleted meeting's has no reader, since
+    getMeetingArchive answers only for a meeting that exists.
+    """
+    call_id, archive_id = status["CallId"], status["ArchiveId"]
+    removed = remove_archive(call_id, archive_id)
+    LOGGER.info(
+        "removed archive %s of %s, since %s while it was built: %d objects",
+        archive_id,
+        call_id,
+        reason,
+        removed,
+    )
+    if reason == TRANSCRIPT_DELETED:
+        write_status(
+            {
+                **status,
+                "Status": FAILED,
+                "Message": TRANSCRIPT_DELETED_MESSAGE,
+                "UpdatedAt": now_iso(),
+            }
+        )
+    return {"ok": False, "removed": reason}
+
+
 def build(call_id: str, archive_id: str) -> Dict[str, Any]:
     status = read_status(call_id, archive_id)
     if status is None or status.get("Status") != PREPARING:
@@ -1367,18 +1461,12 @@ def build(call_id: str, archive_id: str) -> Dict[str, Any]:
         return {"ok": False}
     meeting = read_meeting(call_id)
     if meeting is None:
-        write_status(
-            {
-                **status,
-                "Status": FAILED,
-                "Message": "The meeting no longer exists.",
-                "UpdatedAt": now_iso(),
-            }
-        )
-        return {"ok": False}
+        # Deleted after the archive was asked for: its status object goes too.
+        return discard(status, MEETING_DELETED)
     writer = None
     if status["Contents"] == "EXPORT":
         return build_export_file(status, meeting)
+    reason: Optional[str] = None
     try:
         plan = plan_archive(
             call_id, meeting, status["Contents"], bool(status.get("IncludeConsent"))
@@ -1396,22 +1484,22 @@ def build(call_id: str, archive_id: str) -> Dict[str, Any]:
             writer,
         )
         writer.complete()
-        done = {
-            **status,
-            "Status": READY,
-            "ArchiveKey": key,
-            "Size": writer.written,
-            "UpdatedAt": now_iso(),
-        }
-        write_status(done)
-        LOGGER.info(
-            "archive %s of %s: %d files, %d bytes",
-            archive_id,
-            call_id,
-            len(plan.files),
-            writer.written,
-        )
-        return {"ok": True}
+        size, writer = writer.written, None  # complete: no upload is left to abort
+        # Read before the READY status, so no link is offered to an archive
+        # that is not kept, and after it, for a deletion in between, which
+        # removed the folder before that status was written.
+        reason = outlived_by(call_id, meeting)
+        if reason is None:
+            write_status(
+                {
+                    **status,
+                    "Status": READY,
+                    "ArchiveKey": key,
+                    "Size": size,
+                    "UpdatedAt": now_iso(),
+                }
+            )
+            reason = outlived_by(call_id, meeting)
     except ArchiveTooLargeError as error:
         failed = {**status, "Status": FAILED, "Message": str(error), "UpdatedAt": now_iso()}
     except Exception:  # noqa: BLE001 - recorded for the caller, who is polling the status
@@ -1422,6 +1510,13 @@ def build(call_id: str, archive_id: str) -> Dict[str, Any]:
             "Message": "The archive could not be prepared.",
             "UpdatedAt": now_iso(),
         }
+    else:
+        if reason is not None:
+            return discard(status, reason)
+        LOGGER.info(
+            "archive %s of %s: %d files, %d bytes", archive_id, call_id, len(plan.files), size
+        )
+        return {"ok": True}
     if writer is not None:
         writer.abort()
     write_status(failed)
@@ -1446,9 +1541,21 @@ def build_export_file(status: Mapping[str, Any], meeting: Mapping[str, Any]) -> 
             }
         )
         return {"ok": False}
-    write_status(
-        {**status, "Status": READY, "ArchiveKey": key, "Size": len(body), "UpdatedAt": now_iso()}
-    )
+    # Read before and after the READY status, as the build of an archive does.
+    reason = outlived_by(call_id, meeting)
+    if reason is None:
+        write_status(
+            {
+                **status,
+                "Status": READY,
+                "ArchiveKey": key,
+                "Size": len(body),
+                "UpdatedAt": now_iso(),
+            }
+        )
+        reason = outlived_by(call_id, meeting)
+    if reason is not None:
+        return discard(status, reason)
     LOGGER.info("meeting export %s of %s: %d bytes", archive_id, call_id, len(body))
     return {"ok": True}
 
