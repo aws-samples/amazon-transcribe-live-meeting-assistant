@@ -1,7 +1,12 @@
+---
+name: code-review
+description: "Use before committing or returning your own change: the pre-submit self-review checklist (which tests to run, Python, UI, infrastructure, security and public commit text)."
+---
+
 # Code Review Checklist — LMA (pre-commit self-review)
 
 Use this skill before returning a change to the user. It is the pre-commit
-companion to `pr-review.md` (which reviews someone else's PR/MR).
+companion to `../pr-review/SKILL.md` (which reviews someone else's PR/MR).
 
 ## Pre-Submit Commands
 

@@ -1,3 +1,8 @@
+---
+name: product-demo
+description: "Use to record a narrated product demo video of the LMA web UI against a deployed stack (scripts/ux_recorder.py, make ux-record-deps)."
+---
+
 # Skill: Record a product demo video — Live Meeting Assistant (LMA)
 
 Use this when the user wants a **video that shows a feature to other people** —
@@ -228,7 +233,7 @@ where the user-visible behaviour is described. Then sort the entries:
 
 ### A PR
 
-Fetch it the way `.claude/skills/pr-review.md` Step 1 does — `gh pr view`,
+Fetch it the way `.claude/skills/pr-review/SKILL.md` Step 1 does — `gh pr view`,
 `gh pr diff` — but stop there. You are learning *what changed and why*, not
 producing the six-question review. Read the PR description, the CHANGELOG hunk if
 there is one, and the changed files under `lma-ai-stack/source/ui/` and `docs/`. A
@@ -328,7 +333,7 @@ summary. Ways to make one, from simplest:
   stream it: `integ-tests/ws_stream_probe.py` streams the same shipped WAV in real
   time. Call its `run_probe()` (the script's own `__main__` deletes the meeting
   afterwards, which a fixture does not want). It needs a Cognito user's
-  credentials and `integ-tests/requirements.txt`; see `.claude/skills/integ-tests.md`.
+  credentials and `integ-tests/requirements.txt`; see `.claude/skills/integ-tests/SKILL.md`.
 - **A named business meeting, synthesized.** The shipped call is a car
   dealership phone call, which does not fit a meeting titled "Mobile app
   planning". For a meeting with a topic, write the conversation, synthesize each

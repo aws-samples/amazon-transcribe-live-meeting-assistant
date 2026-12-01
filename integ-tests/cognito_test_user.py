@@ -4,7 +4,7 @@
 """Where the opt-in tests get a Cognito user's credentials.
 
 Interactively you export ``LMA_TEST_USERNAME`` / ``LMA_TEST_PASSWORD`` and run
-the suite, which is what `.claude/skills/integ-tests.md` documents and what this
+the suite, which is what `.claude/skills/integ-tests/SKILL.md` documents and what this
 module still does first.
 
 That does not suit a scheduled pipeline: the password would have to be a CI

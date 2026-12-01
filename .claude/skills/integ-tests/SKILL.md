@@ -1,3 +1,8 @@
+---
+name: integ-tests
+description: "Use to run the end-to-end integration tests against a live deployed LMA stack (make integ-tests), and to decide whether a change needs an integration deploy at all."
+---
+
 # Integration Testing — LMA (live-stack end-to-end)
 
 Use this skill when asked to **run integration tests**, **verify a deployment**,
@@ -128,7 +133,7 @@ The access checks (`test_role_access.py`, `test_security_access.py`) are part
 of this suite and of the nightly run; they create throwaway users, one meeting
 and a temporary app client, and shorten the web UI app client's ID token
 lifetime for one sign-in. To run them alone, run the OWASP ZAP scan, or run the
-security set, follow `.claude/skills/run-security-tests.md`
+security set, follow `.claude/skills/run-security-tests/SKILL.md`
 (`make stacktest-rbac`, `make stacktest-zap`, `make security-results`; see
 `docs/security-testing.md`).
 

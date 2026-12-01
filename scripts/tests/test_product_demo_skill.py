@@ -22,7 +22,7 @@ import pytest
 yaml = pytest.importorskip("yaml")
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SKILL = REPO_ROOT / ".claude" / "skills" / "product-demo.md"
+SKILL = REPO_ROOT / ".claude" / "skills" / "product-demo" / "SKILL.md"
 STORYBOARDS = REPO_ROOT / "scripts" / "demo_storyboards.yaml"
 
 
@@ -159,7 +159,7 @@ class TestTheSkill:
                 r"`((?:\.claude|scripts|docs|integ-tests|utilities|lma-[\w-]+)/[\w./-]+)`", text
             )
         )
-        assert ".claude/skills/pr-review.md" in paths
+        assert ".claude/skills/pr-review/SKILL.md" in paths
         assert "scripts/demo_storyboards.yaml" in paths
         for path in sorted(paths):
             if "…" in path or "<" in path:
@@ -193,7 +193,7 @@ class TestTheSkill:
 
     def test_is_registered_in_claude_md(self):
         claude_md = (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
-        assert ".claude/skills/product-demo.md" in claude_md
+        assert ".claude/skills/product-demo/SKILL.md" in claude_md
 
     def test_the_demo_videos_page_is_in_the_docs_index(self):
         index = (REPO_ROOT / "docs" / "INDEX.md").read_text(encoding="utf-8")

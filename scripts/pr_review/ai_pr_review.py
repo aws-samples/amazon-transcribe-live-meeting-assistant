@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT-0
 """Automated advisory review — run Claude Code over an open pull or merge request.
 
-This is the unattended form of ``.claude/skills/pr-review.md``. For each request it
+This is the unattended form of ``.claude/skills/pr-review/SKILL.md``. For each request it
 fetches metadata, builds a real git diff in a throwaway worktree, runs ``claude -p``
 against Amazon Bedrock with the review skill, and posts the result as a comment.
 
@@ -34,7 +34,7 @@ Four properties it is built around
 ----------------------------------
 1. **This repository is public, so nothing it publishes may describe a security
    weakness.** See :data:`DISCLOSURE_RULES` and :func:`scan_for_disclosure`. The
-   review is told the output shape to use in ``.claude/skills/pr-review-ci.md``; this
+   review is told the output shape to use in ``.claude/skills/pr-review-ci/SKILL.md``; this
    module enforces it on the composed comment before anything is posted, and on a hit
    publishes a short neutral notice instead of the review. The rule itself is in
    CLAUDE.md's "Security Disclosure Hygiene" section, which is mandatory for every
@@ -356,12 +356,12 @@ SECRET_ENV_KEYS = (
 #
 # CLAUDE.md's "Security Disclosure Hygiene" section is mandatory for every artifact
 # this repository publishes, and a review comment on a public pull request is one of
-# them. `.claude/skills/pr-review-ci.md` tells the review the output shape to use —
+# them. `.claude/skills/pr-review-ci/SKILL.md` tells the review the output shape to use —
 # file, line, and the control that is needed — and this is the enforcement on the
 # composed comment, applied before anything is posted.
 #
 # ⚠️ IT IS A BACKSTOP, NOT THE CONTROL. The control is the output contract in
-# `.claude/skills/pr-review-ci.md` §2, which tells the review the shape to write in.
+# `.claude/skills/pr-review-ci/SKILL.md` §2, which tells the review the shape to write in.
 # This catches the common phrasings when the review does not comply. It is a set of
 # regular expressions over English, so there is a tail it does not catch, and that
 # tail is not small: of fifteen realistically-phrased disclosure sentences put to an
@@ -928,7 +928,7 @@ def withheld_notice(merge_request: MergeRequest, tripped: list[str], model: str)
         f"## PR/MR Review: withheld\n\n"
         f"An automated review of `{merge_request.head_sha[:8]}` ran and completed, but "
         f"its text was **not published**: it did not match the output contract in "
-        f"`.claude/skills/pr-review-ci.md`, which requires that a published review "
+        f"`.claude/skills/pr-review-ci/SKILL.md`, which requires that a published review "
         f"name a file, a line and the control that is needed, and nothing else.\n\n"
         f"Output shapes that did not match:\n\n{shapes}\n\n"
         f"**Nothing is recoverable from this run.** The text was not written to the "
@@ -947,7 +947,7 @@ def withheld_notice(merge_request: MergeRequest, tripped: list[str], model: str)
         "---\n"
         f"Automated and **advisory only** — it approves nothing and gates nothing; the "
         f"`code_checks` jobs decide whether this can merge. Produced by `{model}` "
-        f"following `.claude/skills/pr-review.md`. Re-runs are skipped until the head "
+        f"following `.claude/skills/pr-review/SKILL.md`. Re-runs are skipped until the head "
         f"commit changes.\n"
     )
 
@@ -1581,8 +1581,8 @@ def fetch_head(
 #: sibling skill files by name — so every sibling is an instruction file too, and an
 #: authored list of three would not cover the channel.
 REQUIRED_INSTRUCTION_FILES = (
-    ".claude/skills/pr-review.md",
-    ".claude/skills/pr-review-ci.md",
+    ".claude/skills/pr-review/SKILL.md",
+    ".claude/skills/pr-review-ci/SKILL.md",
     "CLAUDE.md",
     # Recent Claude Code reads AGENTS.md as project instructions. It is not in this
     # repository today, which is exactly why it is named: a request that ADDS one
@@ -2005,7 +2005,7 @@ def build_prompt(
     """The instruction given to ``claude -p``.
 
     It points at the skill files rather than restating the review criteria, so there is
-    exactly one copy of them: editing ``.claude/skills/pr-review.md`` changes what this
+    exactly one copy of them: editing ``.claude/skills/pr-review/SKILL.md`` changes what this
     job checks.
 
     ⚠️ ``instruction_changes_note`` comes from the merge-base diff, so every path it
@@ -2049,7 +2049,7 @@ def build_prompt(
         else ""
     )
     return f"""\
-Read `.claude/skills/pr-review-ci.md` and `.claude/skills/pr-review.md`, then review
+Read `.claude/skills/pr-review-ci/SKILL.md` and `.claude/skills/pr-review/SKILL.md`, then review
 this pull/merge request. `pr-review.md` holds the review criteria; `pr-review-ci.md`
 states where an unattended run differs and wins on those points. Both have been pinned
 to the target branch's version, so they are the criteria to apply whatever this request
@@ -2317,7 +2317,7 @@ def compose_note(
         # so it 404s there; and the same footer is written to the artifact directory,
         # where a link checker would resolve it from that directory and fail. A code
         # span says the same thing and is correct in both places.
-        "`.claude/skills/pr-review.md`. "
+        "`.claude/skills/pr-review/SKILL.md`. "
         "**Advisory only** — it approves nothing and gates nothing; the `code_checks` "
         "jobs decide whether this can merge. Re-runs are skipped until the head commit "
         "changes.\n\n"

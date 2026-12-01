@@ -1,8 +1,13 @@
+---
+name: infrastructure
+description: "Use when changing CloudFormation or SAM templates: nested stacks, parameters, IAM, partition-safe ARNs, GovCloud rules and the AI stack's resource budget."
+---
+
 # Infrastructure — CloudFormation / SAM / IaC — LMA
 
 Conventions for CloudFormation and SAM templates in the Live Meeting
-Assistant project. Read alongside `backend-lambda.md` (function-side
-conventions) and `code-review.md` (pre-commit checklist).
+Assistant project. Read alongside `../backend-lambda/SKILL.md` (function-side
+conventions) and `../code-review/SKILL.md` (pre-commit checklist).
 
 ## Architecture Overview
 

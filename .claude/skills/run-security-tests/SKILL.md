@@ -1,3 +1,8 @@
+---
+name: run-security-tests
+description: "Use to run the live access tests, the OWASP ZAP scan or the whole security set against a stack (make stacktest-rbac, make stacktest-zap, make security-results), and to know where their results may go."
+---
+
 # Run Security Tests — LMA (live access tests, ZAP DAST, the security set)
 
 Use this skill when asked to **run the security tests**, **check access control
@@ -14,7 +19,7 @@ and its schedule is `docs/security-testing.md`; read it before changing a test.
 | ZAP scan, active | `... make stacktest-zap STACK=<name> ZAP_ACTIVE=1`: **only on a throwaway stack the user names for it** |
 | Everything, offline | `make security-results` (SRT + the static role checks) |
 | Everything, with a stack | `AWS_PROFILE=default make security-results STACK=<name> REGION=<region>` |
-| The release's published snapshot | add `SNAPSHOT=1`, then follow `.claude/skills/curate-security-results.md` before committing it |
+| The release's published snapshot | add `SNAPSHOT=1`, then follow `.claude/skills/curate-security-results/SKILL.md` before committing it |
 
 Prerequisites: `make setup-cli-dev`, then `.venv/bin/pip install -r
 integ-tests/requirements.txt`; Docker running for ZAP; `AWS_PROFILE=default`

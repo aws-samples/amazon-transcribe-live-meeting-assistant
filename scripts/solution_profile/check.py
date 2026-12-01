@@ -67,7 +67,7 @@ PLATFORM_HELPER = f"{MCP_DIR}/tools/platform_helper.py"
 PRESETS_DIR = "lma-ai-stack/source/lambda_layers/configuration_layer/lma_config/presets"
 RELEASE_SCRIPT = "aws-release.sh"
 CHANGELOG = "CHANGELOG.md"
-REVIEW_SKILL = ".claude/skills/prepare-changelog.md"
+REVIEW_SKILL = ".claude/skills/prepare-changelog/SKILL.md"
 
 #: The files the cross-checks read, beside the profile and its evidence. The CI step
 #: selection (scripts/ci/changed_areas.py) runs the check when any of them changes.

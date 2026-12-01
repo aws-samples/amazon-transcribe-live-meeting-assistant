@@ -273,7 +273,7 @@ which is for after the failure has been reported and handled as
 [Reporting a result](#reporting-a-result) describes. An existing version's
 snapshot is not overwritten unless `REPLACE=1` is given. Read the snapshot before committing it;
 the steps are in the
-[`curate-security-results`](https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant/blob/develop/.claude/skills/curate-security-results.md)
+[`curate-security-results`](https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant/blob/develop/.claude/skills/curate-security-results/SKILL.md)
 skill.
 
 ## Schedule

@@ -1,4 +1,9 @@
-# Prepare CHANGELOG — GenAI IDP Accelerator
+---
+name: prepare-changelog
+description: "Use to write or tidy the CHANGELOG.md [Unreleased] section before a release, into user-facing Added, Changed and Fixed entries."
+---
+
+# Prepare CHANGELOG — LMA
 
 Use this skill to review and clean up the **`## [Unreleased]`** section of
 `CHANGELOG.md` before a release, so it reads as a crisp, user-facing summary of
@@ -124,7 +129,7 @@ AWS_PROFILE=default make security-results STACK=<name> REGION=<region> SNAPSHOT=
 ```
 
 Then read the snapshot line by line and commit it, as
-[`curate-security-results.md`](curate-security-results.md) describes. A test that
+[`../curate-security-results/SKILL.md`](../curate-security-results/SKILL.md) describes. A test that
 could not be run is recorded as not run; say so in the release PR rather than
 leaving the snapshot out. Do not replace a shipped version's snapshot.
 

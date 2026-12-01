@@ -93,7 +93,7 @@ Parameters:
     Default: ''
     Description: >-
       Optional IAM permissions boundary to attach to the review role. Leave EMPTY
-      for no boundary. Required by .claude/skills/infrastructure.md for every IAM
+      for no boundary. Required by .claude/skills/infrastructure/SKILL.md for every IAM
       role in this repository, and named on pr-review.md's own red-flag list, so
       this template follows the same convention as lma-ai-stack.yaml: accounts that
       mandate a boundary can deploy without editing the template, and accounts that
@@ -231,7 +231,7 @@ Resources:
               #
               # ${AWS::Partition} and the account-scoped profile ARNs keep this
               # GovCloud-friendly, which is the convention for every other IAM
-              # policy in this repository (see .claude/skills/infrastructure.md).
+              # policy in this repository (see .claude/skills/infrastructure/SKILL.md).
               # The foundation-model ARN has no account segment by design - that is
               # how Bedrock names them.
               - Sid: InvokeTheReviewModel

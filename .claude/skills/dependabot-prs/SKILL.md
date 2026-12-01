@@ -1,9 +1,14 @@
+---
+name: dependabot-prs
+description: "Use to triage, verify and merge Dependabot dependency PRs, including the install and build gaps the CI check does not cover."
+---
+
 # Dependabot PR Review & Merge Skill — LMA
 
 Use this skill when the user asks to **review, triage, or merge Dependabot PRs**
 (e.g. "review the new dependabot PRs", "merge the dependabot bumps if safe").
 
-This is distinct from `pr-review.md` (a written review of someone else's PR at a
+This is distinct from `../pr-review/SKILL.md` (a written review of someone else's PR at a
 URL) — here the end state is usually *merged or held, with a reason*.
 
 Four invariants — never skip any of them:
@@ -220,4 +225,4 @@ left open and why), and the post-merge validation outcome.
 
 If a CHANGELOG entry is warranted — the convention here is one rolled-up
 "Dependency updates across every stack" bullet per release rather than a line
-per bump — see `.claude/skills/prepare-changelog.md`.
+per bump — see `.claude/skills/prepare-changelog/SKILL.md`.

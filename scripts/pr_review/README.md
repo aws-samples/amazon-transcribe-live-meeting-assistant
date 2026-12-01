@@ -11,8 +11,8 @@ request comment.
 | `cfn/github-oidc-review-role.yaml` | The GitHub OIDC provider and the Bedrock-only role the workflow assumes. |
 | `test_ai_pr_review.py` | Unit tests for the disclosure guard (both directions, plus a re-measured false-positive rate) and for the CI-job properties most likely to be deleted by accident. |
 | `../../.github/workflows/ai-pr-review.yml` | The GitHub job. Its header documents every design constraint. |
-| `../../.claude/skills/pr-review.md` | **The review criteria** — the six questions and the red-flag list. Shared with the interactive `review <url>` workflow. |
-| `../../.claude/skills/pr-review-ci.md` | What an unattended run does differently: output format, posting rules, the disclosure contract, which CI checks not to re-derive. |
+| `../../.claude/skills/pr-review/SKILL.md` | **The review criteria** — the six questions and the red-flag list. Shared with the interactive `review <url>` workflow. |
+| `../../.claude/skills/pr-review-ci/SKILL.md` | What an unattended run does differently: output format, posting rules, the disclosure contract, which CI checks not to re-derive. |
 
 Read the header of `.github/workflows/ai-pr-review.yml` before changing anything.
 It states why each control exists, and most of them were learned the hard way.
@@ -126,7 +126,7 @@ A fourth saves the commonest repeat: a new head whose pull request differs from
 the last fully reviewed head only in documentation and changelog files (merging
 `develop` in does not count) gets a short carry-over comment with the earlier
 verdict and the new head's marker, and no model call. See "When no model runs"
-in `.claude/skills/pr-review-ci.md`.
+in `.claude/skills/pr-review-ci/SKILL.md`.
 
 ## It is advisory, and must stay that way
 
@@ -146,7 +146,7 @@ This repository is public, and this job publishes model-written text on it.
 CLAUDE.md's "Security Disclosure Hygiene" section applies to every artifact this
 repository publishes, and a review comment is one of them.
 
-**The control is the output contract** in `.claude/skills/pr-review-ci.md` §2: a
+**The control is the output contract** in `.claude/skills/pr-review-ci/SKILL.md` §2: a
 published security finding names the file, the line, and the control that is
 needed — never the attack, the precondition, the flaw class, or what the control's
 absence would permit. That file is pinned to the target branch before the reviewer

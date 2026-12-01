@@ -148,7 +148,7 @@ pre-release tag fails at the first.
 ## Reviewing the profile for a release
 
 The curated files are written by people, so each release needs a review. It is a
-step of the changelog skill (`.claude/skills/prepare-changelog.md`, "Review the
+step of the changelog skill (`.claude/skills/prepare-changelog/SKILL.md`, "Review the
 solution profile"):
 
 1. Read the release's CHANGELOG section and update `capabilities.yaml`,

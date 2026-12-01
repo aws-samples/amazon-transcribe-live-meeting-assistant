@@ -23,26 +23,27 @@ Key facts to anchor on:
 ## Domain-Specific Skills
 
 Detailed coding patterns, conventions, and checklists for each area of the
-project live in `.cline/skills/`. Consult the relevant skill file when a
+project live in `.claude/skills/<name>/SKILL.md`, which Cline registers as
+skills directly. Consult the relevant skill when a
 task touches that domain — these conventions take precedence over generic
 patterns.
 
 | Skill File | When to Use |
 |------------|-------------|
-| `.cline/skills/backend-lambda.md` | Writing Python Lambda handlers in `lma-ai-stack/source/lambda_functions/` (Powertools logger, boto3 retry config, Strands Agents SDK, layer reuse) |
-| `.cline/skills/frontend-ui.md` | React / Cloudscape UI changes in `lma-ai-stack/source/ui/` (arrow components, Amplify v6 auth, AppSync clients) |
-| `.cline/skills/infrastructure.md` | CloudFormation / SAM templates (GovCloud `${AWS::Partition}`, dedicated KMS-encrypted LogGroups, PermissionsBoundary, cfn-nag suppressions) |
-| `.cline/skills/code-review.md` | Pre-commit self-review checklist before returning a change |
-| `.cline/skills/pr-review.md` | Reviewing a GitHub PR or GitLab MR at a URL (e.g. `review <url>`) |
+| `.claude/skills/backend-lambda/SKILL.md` | Writing Python Lambda handlers in `lma-ai-stack/source/lambda_functions/` (Powertools logger, boto3 retry config, Strands Agents SDK, layer reuse) |
+| `.claude/skills/frontend-ui/SKILL.md` | React / Cloudscape UI changes in `lma-ai-stack/source/ui/` (arrow components, Amplify v6 auth, AppSync clients) |
+| `.claude/skills/infrastructure/SKILL.md` | CloudFormation / SAM templates (GovCloud `${AWS::Partition}`, dedicated KMS-encrypted LogGroups, PermissionsBoundary, cfn-nag suppressions) |
+| `.claude/skills/code-review/SKILL.md` | Pre-commit self-review checklist before returning a change |
+| `.claude/skills/pr-review/SKILL.md` | Reviewing a GitHub PR or GitLab MR at a URL (e.g. `review <url>`) |
 
 ### How to Use Skills
 
 1. At the start of a task, identify which domain(s) the task touches.
-2. Read the relevant skill file(s) from `.cline/skills/`.
+2. Read the relevant skill(s) from `.claude/skills/`.
 3. Follow the patterns, templates, and conventions described there.
-4. Run the pre-commit checks listed in `code-review.md` before declaring a
+4. Run the pre-commit checks listed in `.claude/skills/code-review/SKILL.md` before declaring a
    change complete.
-5. When the user types `review <PR or MR URL>`, follow `pr-review.md`
+5. When the user types `review <PR or MR URL>`, follow `.claude/skills/pr-review/SKILL.md`
    exactly — detect host from URL (`github.com` → `gh` CLI;
    `gitlab.aws.dev` → fetch the MR ref over SSH with `git fetch origin
    refs/merge-requests/<NN>/head` and `curl` the GitLab API for metadata,
@@ -82,4 +83,4 @@ LMA is mirrored to two remotes:
 
 When reviewing a PR/MR URL, detect which host from the URL — `github.com`
 uses `gh`; `gitlab.aws.dev` uses `git fetch` over SSH plus `curl` against
-the GitLab REST API. See `pr-review.md` for the exact commands.
+the GitLab REST API. See `.claude/skills/pr-review/SKILL.md` for the exact commands.

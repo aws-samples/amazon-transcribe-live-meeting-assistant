@@ -7,7 +7,7 @@
 # `version` is written by `make version` in the contract's version form: a PEP 440
 # development suffix becomes a hyphenated one (0.4.1.dev1 -> 0.4.1-dev1), and a
 # final release is copied unchanged. `reviewed_for_version` is set by the person who
-# reviews the curated files for a release (.claude/skills/prepare-changelog.md).
+# reviews the curated files for a release (.claude/skills/prepare-changelog/SKILL.md).
 # `source.tag` and `source.commit` are stamped into the BUILT copy only, by
 # scripts/solution_profile/build.py; do not add them here.
 schema_version: 1

@@ -1,7 +1,12 @@
+---
+name: frontend-ui
+description: "Use for React and Cloudscape changes in lma-ai-stack/source/ui/: stack, components, GraphQL and subscriptions, state, lint and vitest tests."
+---
+
 # Frontend UI Development — LMA
 
 Conventions for the React UI at `lma-ai-stack/source/ui/`. Read alongside
-`code-review.md` for the pre-commit checklist.
+`../code-review/SKILL.md` for the pre-commit checklist.
 
 ## Stack
 
