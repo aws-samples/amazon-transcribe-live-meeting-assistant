@@ -14172,6 +14172,7 @@ Resources:
           - - Id: webapp-s3-bucket
               DomainName: !GetAtt WebAppBucket.RegionalDomainName
               OriginAccessControlId: !Ref WebAppOriginAccessControlId
+              # Empty, as in the branch above.
               S3OriginConfig:
                 OriginAccessIdentity: ""
         CacheBehaviors: !If

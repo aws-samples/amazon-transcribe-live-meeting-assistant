@@ -6,15 +6,14 @@
 The distribution's S3 origin uses origin access control: the main stack creates
 the `AWS::CloudFront::OriginAccessControl` (the AI stack's template is at its
 resource budget) and passes its id to the AI stack, whose bucket policy allows
-the CloudFront service principal for distributions in the
-account.
+the CloudFront service principal for distributions in the account.
 
 The bucket policy also keeps the grant to the origin access identity for one
 release, and the distribution depends on the bucket policy, so that on a stack
 update the policy allows origin access control before the distribution starts
 signing requests with it, and allows the identity until the distribution has
-stopped using it. CloudFormation offers no other ordering guarantee here: the two
-resources reference nothing of each other's.
+stopped using it. CloudFormation offers no other ordering guarantee here, because
+the two resources do not reference each other.
 
 Run via `make test-ai-stack` or pytest directly.
 """
