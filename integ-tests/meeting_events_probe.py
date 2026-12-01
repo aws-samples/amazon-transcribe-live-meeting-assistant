@@ -4,8 +4,9 @@
 """Meeting lifecycle events on a live stack, caught on the stack's own event bus.
 
 Creates a temporary SQS queue and a temporary rule on the meeting event bus
-(MeetingEventBusName) matching one synthetic meeting, then drives that meeting
-through every transition that publishes an event:
+(MeetingEventBusName) matching one synthetic meeting, waits until the rule
+delivers an event of the probe's own (``wait_for_rule``), then drives that
+meeting through every transition that publishes an event:
 
 * START, ADD_SUMMARY and END on the call data stream, as the capture clients and
   the summary orchestrator write them -> Meeting Started, Summary Ready and
@@ -45,6 +46,12 @@ DETAIL_TYPES = (
 )
 SUMMARY_TEXT = "Integration summary text that no event may carry."
 LABEL = {"Key": "integ-events", "Value": "probe"}
+# The probe's own event, put on the bus until the new rule delivers it, so the
+# meeting starts only once the rule is matching. Its source is not ``lma``, so
+# no subscriber of LMA's events receives it, and it is never among the events
+# the probe returns.
+RULE_READY_SOURCE = "lma.integ-test"
+RULE_READY_DETAIL_TYPE = "Integ Test Rule Ready"
 
 
 def _outputs(cfn, stack_name: str) -> dict[str, str]:
@@ -83,6 +90,45 @@ def bus_name(stack_name: str, region: str | None = None) -> str | None:
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def wait_for_rule(
+    events, sqs, bus: str, queue_url: str, call_id: str, timeout_s: float = 120.0
+) -> None:
+    """Return once the new rule delivers to the queue; raise if it never does.
+
+    A new rule and target start matching a short while after they are made, and
+    how long is not fixed: an event published before then is not delivered. So
+    an event of the probe's own is put on the bus until one arrives.
+    """
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        events.put_events(
+            Entries=[
+                {
+                    "Source": RULE_READY_SOURCE,
+                    "DetailType": RULE_READY_DETAIL_TYPE,
+                    "Detail": json.dumps({"meetingId": call_id}),
+                    "EventBusName": bus,
+                }
+            ]
+        )
+        response = sqs.receive_message(
+            QueueUrl=queue_url, MaxNumberOfMessages=10, WaitTimeSeconds=5
+        )
+        arrived = False
+        for message in response.get("Messages", []):
+            arrived = arrived or (
+                json.loads(message["Body"]).get("source") == RULE_READY_SOURCE
+            )
+            sqs.delete_message(
+                QueueUrl=queue_url, ReceiptHandle=message["ReceiptHandle"]
+            )
+        if arrived:
+            return
+    raise RuntimeError(
+        f"the rule on {bus} delivered nothing to its queue in {timeout_s:.0f}s"
+    )
 
 
 def run_probe(
@@ -131,7 +177,10 @@ def run_probe(
             Name=name,
             EventBusName=bus,
             EventPattern=json.dumps(
-                {"source": ["lma"], "detail": {"meetingId": [call_id]}}
+                {
+                    "source": ["lma", RULE_READY_SOURCE],
+                    "detail": {"meetingId": [call_id]},
+                }
             ),
             State="ENABLED",
             Description="Temporary rule for the meeting events integration test",
@@ -158,8 +207,7 @@ def run_probe(
         events.put_targets(
             Rule=name, EventBusName=bus, Targets=[{"Id": "queue", "Arn": queue_arn}]
         )
-        # A new rule and target take a few seconds to start matching.
-        time.sleep(15)
+        wait_for_rule(events, sqs, bus, queue_url, call_id)
 
         def put(record: dict) -> None:
             kinesis.put_record(
@@ -231,7 +279,10 @@ def run_probe(
                 QueueUrl=queue_url, MaxNumberOfMessages=10, WaitTimeSeconds=10
             )
             for message in response.get("Messages", []):
-                seen.append(json.loads(message["Body"]))
+                event = json.loads(message["Body"])
+                # A later copy of the probe's own event is not one of LMA's.
+                if event.get("source") != RULE_READY_SOURCE:
+                    seen.append(event)
                 sqs.delete_message(
                     QueueUrl=queue_url, ReceiptHandle=message["ReceiptHandle"]
                 )

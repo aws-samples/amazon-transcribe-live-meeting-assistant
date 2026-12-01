@@ -2723,3 +2723,64 @@ def test_no_other_job_joins_the_develop_sync_schedule() -> None:
             condition = rule.get("if", "") if isinstance(rule, dict) else ""
             if "schedule" in condition and rule.get("when") != "never":
                 assert "NIGHTLY_INTEG" in condition or "ZAP_DAST" in condition, (name, condition)
+
+
+# ── meeting events probe ──────────────────────────────────────────────────
+
+
+class _FakeRuleBus:
+    """A bus and queue whose rule starts delivering after ``ready_after`` puts."""
+
+    def __init__(self, ready_after: int) -> None:
+        self.ready_after = ready_after
+        self.puts: list[dict] = []
+        self.queue: list[dict] = []
+        self.deleted: list[str] = []
+
+    def put_events(self, Entries):  # noqa: N803 - boto3's name
+        self.puts.extend(Entries)
+        if len(self.puts) > self.ready_after:
+            for entry in Entries:
+                body = {"source": entry["Source"], "detail-type": entry["DetailType"]}
+                self.queue.append(
+                    {"Body": json.dumps(body), "ReceiptHandle": str(len(self.puts))}
+                )
+        return {"FailedEntryCount": 0}
+
+    def receive_message(self, **_kwargs):
+        messages, self.queue = self.queue, []
+        return {"Messages": messages}
+
+    def delete_message(self, QueueUrl, ReceiptHandle):  # noqa: N803 - boto3's names
+        self.deleted.append(ReceiptHandle)
+
+
+def test_the_events_probe_starts_the_meeting_only_once_its_rule_delivers() -> None:
+    import meeting_events_probe  # noqa: PLC0415
+
+    bus = _FakeRuleBus(ready_after=2)
+    meeting_events_probe.wait_for_rule(bus, bus, "b", "q", "m", timeout_s=30)
+    assert len(bus.puts) == 3
+    assert {entry["Source"] for entry in bus.puts} == {meeting_events_probe.RULE_READY_SOURCE}
+    assert all(json.loads(entry["Detail"]) == {"meetingId": "m"} for entry in bus.puts)
+    # Its own event is taken off the queue, so it is not read as one of LMA's.
+    assert bus.deleted == ["3"] and not bus.queue
+
+
+def test_the_events_probe_fails_when_its_rule_never_delivers(monkeypatch) -> None:
+    import meeting_events_probe  # noqa: PLC0415
+
+    clock = iter(range(0, 1000, 10))
+    monkeypatch.setattr(meeting_events_probe.time, "monotonic", lambda: next(clock))
+    bus = _FakeRuleBus(ready_after=10**6)
+    with pytest.raises(RuntimeError, match="delivered nothing"):
+        meeting_events_probe.wait_for_rule(bus, bus, "b", "q", "m", timeout_s=60)
+
+
+def test_the_events_probe_rule_admits_its_own_event_beside_lmas() -> None:
+    """Its own event is matched by the rule, under a source no LMA subscriber reads."""
+    import meeting_events_probe  # noqa: PLC0415
+
+    source = (Path(__file__).resolve().parent / "meeting_events_probe.py").read_text()
+    assert '"source": ["lma", RULE_READY_SOURCE]' in source
+    assert meeting_events_probe.RULE_READY_SOURCE != "lma"
