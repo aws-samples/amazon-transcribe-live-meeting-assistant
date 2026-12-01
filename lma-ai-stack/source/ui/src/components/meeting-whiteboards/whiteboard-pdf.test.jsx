@@ -13,6 +13,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { jsPDF } from 'jspdf';
 
 import {
+  BACK_TO_PORTRAIT,
   DIAGRAM_NOT_DRAWN,
   buildWhiteboardsPdf,
   drawDiagram,
@@ -183,6 +184,59 @@ describe('the document', () => {
     const at = (title) => blocks.findIndex((block) => block.kind === 'heading' && text(block) === title);
     expect(blocks[at('RACI') - 1]).toEqual({ kind: 'pageBreak' });
     expect(blocks[at('Matrix') - 1]).toEqual({ kind: 'pageBreak', orientation: 'landscape' });
+  });
+
+  it('turns back to portrait, softly, before each narrow panel after a wide one, and not before one', async () => {
+    const wideBoard = {
+      WhiteboardId: 'w4',
+      Title: 'Plan',
+      Panels: [
+        { PanelId: 'a', Title: 'Intro', Kind: 'markdown', Content: 'Short.' },
+        { PanelId: 'b', Title: 'Timeline', Kind: 'mermaid', Content: 'gantt\n title T' },
+        { PanelId: 'c', Title: 'Owners', Kind: 'markdown', Content: 'Ana.' },
+        { PanelId: 'd', Title: 'Dates', Kind: 'markdown', Content: 'Friday.' },
+      ],
+    };
+    const draw = async () => ({ ...PICTURE, width: 1600, height: 500 });
+    const blocks = await whiteboardsPdfBlocks({ ...meeting, whiteboards: [wideBoard] }, { draw });
+    const at = (title) => blocks.findIndex((block) => block.kind === 'heading' && text(block) === title);
+    expect(blocks[at('Intro') - 1].kind).not.toBe('pageBreak');
+    expect(blocks[at('Timeline') - 1]).toEqual({ kind: 'pageBreak', orientation: 'landscape' });
+    expect(blocks[at('Owners') - 1]).toBe(BACK_TO_PORTRAIT);
+    expect(blocks[at('Dates') - 1]).toBe(BACK_TO_PORTRAIT);
+    expect(BACK_TO_PORTRAIT).toEqual({ kind: 'pageBreak', orientation: 'portrait', stayIfFree: 0.5 });
+  });
+
+  it('prints the narrow panels after a wide diagram on portrait pages, with no empty page', async () => {
+    const addImage = vi.spyOn(jsPDF.API, 'addImage').mockImplementation(function addImage() {
+      return this;
+    });
+    const long = Array.from({ length: 30 }, (_, i) => `Line ${i} of the notes.`).join('\n\n');
+    const board = {
+      WhiteboardId: 'w5',
+      Title: 'Plan',
+      Panels: [
+        { PanelId: 'a', Title: 'Timeline', Kind: 'mermaid', Content: 'gantt\n title T' },
+        { PanelId: 'b', Title: 'Owners', Kind: 'markdown', Content: long },
+        { PanelId: 'c', Title: 'Dates', Kind: 'markdown', Content: long },
+      ],
+    };
+    const doc = await buildWhiteboardsPdf(
+      { ...meeting, whiteboards: [board] },
+      { jsPDF, compress: false, draw: async () => ({ ...PICTURE, width: 1600, height: 900 }) },
+    );
+    const pages = Array.from({ length: doc.getNumberOfPages() }, (_, i) => i + 1);
+    const strings = (page) => [...doc.internal.pages[page].join('\n').matchAll(/\(((?:\\.|[^\\)])*)\) Tj/g)];
+    const orientation = (page) => {
+      doc.setPage(page);
+      return doc.internal.pageSize.getWidth() > doc.internal.pageSize.getHeight() ? 'landscape' : 'portrait';
+    };
+    expect(pages.length).toBeGreaterThan(2);
+    // Page 1 the cover; page 2 the whiteboard and its diagram, landscape; the notes after it portrait.
+    expect(pages.map(orientation)).toEqual(['portrait', 'landscape', ...pages.slice(2).map(() => 'portrait')]);
+    // Every page has more on it than its footer.
+    pages.forEach((page) => expect(strings(page).length).toBeGreaterThan(1));
+    addImage.mockRestore();
   });
 
   it('builds a PDF whose text can be selected, with the contents page numbers', async () => {

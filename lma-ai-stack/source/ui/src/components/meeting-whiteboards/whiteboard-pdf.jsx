@@ -19,7 +19,8 @@
  *   picture at two and a half times its size. A diagram outside the subset a
  *   panel may hold, or one that cannot be drawn, is written as its source
  *   under the same note the page shows. A wide diagram (a Gantt chart) that
- *   would be shrunk on a portrait page gets a landscape page.
+ *   would be shrunk on a portrait page gets a landscape page; narrow panels
+ *   after it go back to portrait (BACK_TO_PORTRAIT).
  * - any other panel is Markdown, rendered by the page's own renderer
  *   (WhiteboardMarkdown: raw HTML escaped, no pictures) and its headings,
  *   paragraphs, lists, task lists, tables, quotes and code laid out as text
@@ -252,6 +253,14 @@ const PORTRAIT_COLUMN = 612 - 2 * 54;
  */
 export const isWideDiagram = ({ width, height }) => width > height * 1.3 && width * 0.75 > PORTRAIT_COLUMN * 1.3;
 
+/**
+ * Before a narrow panel that follows a wide one: back to portrait, unless at
+ * least half of the landscape page it would share is free (a soft pageBreak,
+ * pdf-export.js), so no page is left empty and a run of narrow panels is not
+ * printed on landscape pages.
+ */
+export const BACK_TO_PORTRAIT = Object.freeze({ kind: 'pageBreak', orientation: 'portrait', stayIfFree: 0.5 });
+
 let diagramCount = 0;
 
 /**
@@ -346,8 +355,10 @@ export const whiteboardsPdfBlocks = async (
     }
     // A panel with a diagram or a table too wide for a portrait page starts a
     // landscape one, with its title; a whiteboard that opens with one starts on
-    // that landscape page. What follows stays on landscape pages until the
-    // next whiteboard, rather than leave the rest of the page empty.
+    // that landscape page. A narrow panel after it goes back to portrait
+    // (BACK_TO_PORTRAIT): it shares the landscape page while half of that page
+    // is still free, and starts a portrait page once the landscape page is
+    // fuller or has been run onto from the page before.
     const wide = contents.map((content) =>
       content.some(
         (block) =>
@@ -374,6 +385,7 @@ export const whiteboardsPdfBlocks = async (
     if (!panels.length) blocks.push(metaParagraph('This whiteboard has no panels.', { italic: true }));
     panels.forEach((panel, p) => {
       if (wide[p] && p > 0) blocks.push({ kind: 'pageBreak', orientation: 'landscape' });
+      else if (!wide[p] && wide.slice(0, p).some(Boolean)) blocks.push(BACK_TO_PORTRAIT);
       blocks.push({ kind: 'heading', level: 2, runs: [plain(panel.Title || 'Panel')] });
       blocks.push(metaParagraph([panelOwner(panel), localTime(panel.UpdatedAt)].filter(Boolean).join('  ·  ')));
       blocks.push(...contents[p]);

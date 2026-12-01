@@ -16,6 +16,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 
 import MeetingDownloadMenu from './MeetingDownloadMenu';
 import { NO_DECK_FRAMES, PartUnavailable } from './meeting-pack';
+import { NOTHING_TO_SEND } from './MeetingPackModal';
 import { DONE_STATUS, IN_PROGRESS_STATUS } from '../common/get-recording-status';
 
 const ITEM = {
@@ -323,6 +324,35 @@ describe('Email participants', () => {
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Create email draft (.eml)' }));
     await waitFor(() => expect(saveFile).toHaveBeenCalledTimes(2));
     expect(await saveFile.mock.calls[1][0].text()).toContain('<bo@example.org>, carl@example.com');
+  });
+
+  it('holds the draft, and says why, with no file ticked and no summary to send', async () => {
+    const saveFile = vi.fn();
+    // A stored summary with no section in it: the draft's text would say only "Not available".
+    openEmail({ item: { ...ITEM, callSummaryText: '{}' }, saveFile });
+    const create = within(dialog()).getByRole('button', { name: 'Create email draft (.eml)' });
+    // Nor is there a summary for a message the mail app opens.
+    expect(within(dialog()).getByRole('button', { name: 'Open in mail app (no attachments)' }).disabled).toBe(true);
+    expect(screen.queryByTestId('nothing-to-send')).toBeNull();
+    fireEvent.click(checkbox('summary'));
+    fireEvent.click(checkbox('slides'));
+    fireEvent.click(checkbox('whiteboards'));
+    expect(screen.getByTestId('nothing-to-send').textContent).toBe(NOTHING_TO_SEND);
+    // A disabledReason keeps the button focusable, so it is aria-disabled.
+    expect(create.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(create);
+    expect(saveFile).not.toHaveBeenCalled();
+    fireEvent.click(checkbox('whiteboards'));
+    expect(screen.queryByTestId('nothing-to-send')).toBeNull();
+    await waitFor(() => expect(create.getAttribute('aria-disabled') ?? (create.disabled ? 'true' : null)).toBeNull());
+  });
+
+  it('offers a draft with no file ticked when the summary is its text', async () => {
+    openEmail();
+    ['summary', 'slides', 'whiteboards'].forEach((id) => fireEvent.click(checkbox(id)));
+    expect(screen.queryByTestId('nothing-to-send')).toBeNull();
+    const create = within(dialog()).getByRole('button', { name: 'Create email draft (.eml)' });
+    expect(create.getAttribute('aria-disabled') ?? (create.disabled ? 'true' : null)).toBeNull();
   });
 
   it('says so when no participant has an address', () => {
