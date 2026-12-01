@@ -81,17 +81,12 @@ Resources:
   VPCFlowLogsRole:
     Type: AWS::IAM::Role
     Metadata:
-      cfn_nag:
-        rules_to_suppress:
-          - id: W11
-            reason: >-
-              "Allow Resource * for CloudWatch Logs API since the resources are customer
-              defined."
-    # checkov:skip=CKV_AWS_111: "VPC Flow Logs requires broad CloudWatch Logs access for log group creation and management"
       cdk_nag:
         rules_to_suppress:
           - id: AwsSolutions-IAM5
-            reason: 'Wildcards scoped by service/resource or PassedToService condition; standard CFN least-privilege pattern'
+            reason: >-
+              The only wildcard is the log-stream suffix of the one log group this
+              stack declares for flow logs; the service names its streams.
     Properties:
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
@@ -108,14 +103,16 @@ Resources:
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
+              # Delivery to the group this stack declares. The group is created
+              # and deleted by CloudFormation, so the role does not create groups.
               - Effect: Allow
                 Action:
-                  - logs:CreateLogGroup
                   - logs:CreateLogStream
-                  - logs:DescribeLogGroups
-                  - logs:DescribeLogStreams
                   - logs:PutLogEvents
-                Resource: "*"
+                  - logs:DescribeLogStreams
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${VPCFlowLogsLogGroup}"
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${VPCFlowLogsLogGroup}:*"
   VPCFlowLog:
     Type: AWS::EC2::FlowLog
     Properties:
