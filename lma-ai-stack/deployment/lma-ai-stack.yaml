@@ -233,6 +233,22 @@ Parameters:
       origins, where the host may start with *. followed by at least two labels; no paths,
       trailing slashes or other schemes
 
+  WebAppCustomDomainName:
+    Type: String
+    Default: ""
+    Description: >-
+      (Optional) Alternate domain name of the web app distribution, which the
+      URLs this stack emits then use. Empty serves the web UI from the
+      distribution's own domain only.
+    AllowedPattern: '^(|([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63})$'
+
+  WebAppCustomDomainCertificateArn:
+    Type: String
+    Default: ""
+    Description: >-
+      (Optional) ARN of the us-east-1 ACM certificate for WebAppCustomDomainName.
+    AllowedPattern: '^(|arn:aws[a-zA-Z-]*:acm:us-east-1:[0-9]{12}:certificate/[a-zA-Z0-9-]+)$'
+
   IsLambdaAgentAssistEnabled:
     Type: String
     Default: "false"
@@ -707,6 +723,8 @@ Metadata:
           - CloudFrontPriceClass
           - CloudFrontAllowedGeos
           - AllowedEmbedOrigins
+          - WebAppCustomDomainName
+          - WebAppCustomDomainCertificateArn
     ParameterLabels:
       S3BucketName:
         default: Call Audio Bucket Name
@@ -761,6 +779,10 @@ Conditions:
     !Not [!Equals [!Ref AllowedSignUpEmailDomain, ""]]
   ShouldEnableGeoRestriction: !Not [!Equals [!Ref CloudFrontAllowedGeos, ""]]
   ShouldAllowEmbedOrigins: !Not [!Equals [!Ref AllowedEmbedOrigins, ""]]
+  # With a custom domain, the web app distribution serves it as an alternate
+  # domain name and every web UI URL the stack emits uses it. Without one,
+  # nothing about the distribution or those URLs differs.
+  HasWebAppCustomDomain: !Not [!Equals [!Ref WebAppCustomDomainName, ""]]
   ShouldEnableMCPServer: !Equals [!Ref EnableMCPServer, "true"]
   # Biometric data, so this gates the EXISTENCE of the resources rather than
   # just their use: with it false there is nowhere for a voiceprint to be stored.
@@ -809,8 +831,15 @@ Outputs:
     Description: S3 URL for QuickSight manifest file to import recordings bucket data
     Value: !Sub "https://${S3BucketName}.s3.${AWS::Region}.amazonaws.com/quicksight-recordingsbucket-manifest.json"
   CloudfrontEndpoint:
-    Description: Endpoint for Cloudfront distribution
-    Value: !Sub "https://${WebAppCloudFrontDistribution.DomainName}/"
+    Description: >-
+      URL of the web UI: on WebAppCustomDomainName when it is set, otherwise on
+      the CloudFront distribution's domain
+    Value: !Sub
+      - "https://${WebAppDomain}/"
+      - WebAppDomain: !If
+          - HasWebAppCustomDomain
+          - !Ref WebAppCustomDomainName
+          - !GetAtt WebAppCloudFrontDistribution.DomainName
   ConfigurationTableName:
     Description: >-
       The DynamoDB table holding runtime configuration: the deployment
@@ -891,6 +920,8 @@ Outputs:
     Description: Name of S3 web app bucket
     Value: !Ref WebAppBucket
   CloudFrontDomainName:
+    # The distribution's own domain whether or not a custom domain is set: it is
+    # the target of the DNS record for the custom domain.
     Description: The full domain name of the CloudFront distribution
     Value: !GetAtt WebAppCloudFrontDistribution.DomainName
   TranscriptSummaryFunctionArn:
@@ -925,13 +956,17 @@ Outputs:
         VITE_MCP_SERVER_TOKEN_URL=${McpServerTokenUrlValue}
         VITE_MCP_SERVER_CLIENT_ID=${McpServerClientIdValue}
         VITE_MCP_SERVER_USER_POOL_ID=${McpServerUserPoolIdValue}
-        VITE_OAUTH_CALLBACK_URL=https://${WebAppCloudFrontDistribution.DomainName}/#/oauth/callback
+        VITE_OAUTH_CALLBACK_URL=https://${WebAppDomain}/#/oauth/callback
       - McpServerEndpointValue: !If [ShouldEnableMCPServer, !GetAtt MCPServerGateway.GatewayUrl, ""]
         McpServerApiKeyEndpointValue: !If [ShouldEnableMCPServer, !Sub "https://${MCPApiKeyRestApi}.execute-api.${AWS::Region}.amazonaws.com/mcp", ""]
         McpServerAuthUrlValue: !If [ShouldEnableMCPServer, !Sub "https://${CognitoUserPoolDomain}.auth.${AWS::Region}.amazoncognito.com/oauth2/authorize", ""]
         McpServerTokenUrlValue: !If [ShouldEnableMCPServer, !Sub "https://${CognitoUserPoolDomain}.auth.${AWS::Region}.amazoncognito.com/oauth2/token", ""]
         McpServerClientIdValue: !If [ShouldEnableMCPServer, !Ref MCPServerExternalAppClient, ""]
         McpServerUserPoolIdValue: !If [ShouldEnableMCPServer, !Ref UserPoolId, ""]
+        WebAppDomain: !If
+          - HasWebAppCustomDomain
+          - !Ref WebAppCustomDomainName
+          - !GetAtt WebAppCloudFrontDistribution.DomainName
   VPTaskRegistryTableName:
     Description: Name of the VPTaskRegistry DynamoDB table
     Value: !Ref VPTaskRegistry
@@ -1000,7 +1035,12 @@ Outputs:
     Value: !Ref MCPLayerBuildProject
   OAuthCallbackUrl:
     Description: OAuth callback URL for MCP server authorization (use this in your OAuth provider)
-    Value: !Sub "https://${WebAppCloudFrontDistribution.DomainName}/#/oauth/callback"
+    Value: !Sub
+      - "https://${WebAppDomain}/#/oauth/callback"
+      - WebAppDomain: !If
+          - HasWebAppCustomDomain
+          - !Ref WebAppCustomDomainName
+          - !GetAtt WebAppCloudFrontDistribution.DomainName
   OAuthStateTableName:
     Description: Name of the OAuth State DynamoDB table
     Value: !Ref OAuthStateTable
@@ -1869,7 +1909,12 @@ Resources:
         # CloudFrontEndpoint is embedded in the Cognito welcome email for users created
         # after the stack is deployed (initial admin created at stack-create time falls
         # back to the default email wording since this value is not yet populated).
-        CloudFrontEndpoint: !Sub "https://${WebAppCloudFrontDistribution.DomainName}/"
+        CloudFrontEndpoint: !Sub
+          - "https://${WebAppDomain}/"
+          - WebAppDomain: !If
+              - HasWebAppCustomDomain
+              - !Ref WebAppCustomDomainName
+              - !GetAtt WebAppCloudFrontDistribution.DomainName
         # Add other existing settings that might be needed
         S3BucketName: !Ref S3BucketName
         AudioFilePrefix: !Ref AudioFilePrefix
@@ -2071,7 +2116,12 @@ Resources:
               - "LAMBDA"
               - "DISABLED"
           - Name: VITE_CLOUDFRONT_DOMAIN
-            Value: !Sub "https://${WebAppCloudFrontDistribution.DomainName}/"
+            Value: !Sub
+              - "https://${WebAppDomain}/"
+              - WebAppDomain: !If
+                  - HasWebAppCustomDomain
+                  - !Ref WebAppCustomDomainName
+                  - !GetAtt WebAppCloudFrontDistribution.DomainName
           - Name: VITE_ENABLE_MCP_SERVER
             Value: !Ref EnableMCPServer
           - Name: VITE_MCP_SERVER_ENDPOINT
@@ -2105,7 +2155,12 @@ Resources:
               - !Ref UserPoolId
               - ""
           - Name: VITE_OAUTH_CALLBACK_URL
-            Value: !Sub "https://${WebAppCloudFrontDistribution.DomainName}/#/oauth/callback"
+            Value: !Sub
+              - "https://${WebAppDomain}/#/oauth/callback"
+              - WebAppDomain: !If
+                  - HasWebAppCustomDomain
+                  - !Ref WebAppCustomDomainName
+                  - !GetAtt WebAppCloudFrontDistribution.DomainName
   # The project's build output. Without LogsConfig, CodeBuild writes to
   # /aws/codebuild/<project>, a group it creates with no expiry and the AWS-owned
   # key. Named outside /aws/codebuild/ because that group already exists in any
@@ -9377,7 +9432,12 @@ Resources:
           OAUTH_STATE_TABLE: !Ref OAuthStateTable
           MCP_SERVERS_TABLE: !Ref MCPServersTable
           KMS_KEY_ID: !Ref CustomerManagedEncryptionKeyArn
-          OAUTH_CALLBACK_URL: !Sub "https://${WebAppCloudFrontDistribution.DomainName}/#/oauth/callback"
+          OAUTH_CALLBACK_URL: !Sub
+            - "https://${WebAppDomain}/#/oauth/callback"
+            - WebAppDomain: !If
+                - HasWebAppCustomDomain
+                - !Ref WebAppCustomDomainName
+                - !GetAtt WebAppCloudFrontDistribution.DomainName
           AWS_ACCOUNT_ID: !Ref AWS::AccountId
           # Group allowed to configure MCP server credentials. Matches
           # UserManagementFunction.
@@ -12245,9 +12305,19 @@ Resources:
       CallbackURLs: !If
         - HasCustomMCPServerCallbackURLs
         - !Split [",", !Ref MCPServerCallbackURLs]
-        - - !Sub "https://${WebAppCloudFrontDistribution.DomainName}/#/oauth/callback"
+        - - !Sub
+            - "https://${WebAppDomain}/#/oauth/callback"
+            - WebAppDomain: !If
+                - HasWebAppCustomDomain
+                - !Ref WebAppCustomDomainName
+                - !GetAtt WebAppCloudFrontDistribution.DomainName
       LogoutURLs:
-        - !Sub "https://${WebAppCloudFrontDistribution.DomainName}/"
+        - !Sub
+          - "https://${WebAppDomain}/"
+          - WebAppDomain: !If
+              - HasWebAppCustomDomain
+              - !Ref WebAppCustomDomainName
+              - !GetAtt WebAppCloudFrontDistribution.DomainName
       SupportedIdentityProviders:
         - COGNITO
       # Every attribute the user pool can hold a user may update themselves, except
@@ -12347,7 +12417,12 @@ Resources:
           AWS_ACCOUNT_ID: !Ref AWS::AccountId
           APPSYNC_GRAPHQL_URL: !GetAtt AppSyncApiEncrypted.GraphQLUrl
           LMA_SETTINGS_PARAMETER: !Ref LMASettingsParameterName
-          LMA_WEB_APP_URL: !Sub "https://${WebAppCloudFrontDistribution.DomainName}"
+          LMA_WEB_APP_URL: !Sub
+            - "https://${WebAppDomain}"
+            - WebAppDomain: !If
+                - HasWebAppCustomDomain
+                - !Ref WebAppCustomDomainName
+                - !GetAtt WebAppCloudFrontDistribution.DomainName
           # Used by start_meeting_now to resolve user email → Cognito sub so
           # the MCP-launched VP can use the user's stored Zoom credentials.
           USER_POOL_ID: !Ref UserPoolId
@@ -14113,9 +14188,17 @@ Resources:
           Bucket: !Sub "${LoggingBucketName}.s3.amazonaws.com"
           Prefix: "cloudfront-logs/"
           IncludeCookies: false
-        ViewerCertificate:
-          CloudFrontDefaultCertificate: true
-          MinimumProtocolVersion: TLSv1.2_2021
+        Aliases: !If
+          - HasWebAppCustomDomain
+          - - !Ref WebAppCustomDomainName
+          - !Ref AWS::NoValue
+        ViewerCertificate: !If
+          - HasWebAppCustomDomain
+          - AcmCertificateArn: !Ref WebAppCustomDomainCertificateArn
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          - CloudFrontDefaultCertificate: true
+            MinimumProtocolVersion: TLSv1.2_2021
         CustomErrorResponses:
           # Send errors to index file
           - ErrorCachingMinTTL: 300
