@@ -2258,7 +2258,11 @@ const GOODBYE = 'Live Meeting Assistant has left the room.';
 /** The flow's 30-second cap on the evidence wait never runs out; every other wait is over at once. */
 const evidenceOnlySleep = (ms: number): Promise<void> => (ms >= 30_000 ? new Promise<void>(() => {}) : Promise.resolve());
 
-/** Lets the flow's background work (a leave its caller does not wait for) run. */
+/**
+ * Lets the flow's background work (a leave its caller does not wait for) run,
+ * until `count` leaves have happened or 50 turns have passed. A test that
+ * asserts there is no second leave passes 2, to give one the chance to happen.
+ */
 async function untilLeft(h: Harness, count = 1): Promise<void> {
     for (let i = 0; i < 50 && h.left.length < count; i += 1) await new Promise((resolve) => setImmediate(resolve));
 }

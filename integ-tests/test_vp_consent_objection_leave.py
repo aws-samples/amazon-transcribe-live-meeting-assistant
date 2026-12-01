@@ -53,7 +53,7 @@ is never printed: failure messages pass through ``LiveMeeting.redact``.
 from __future__ import annotations
 
 import os
-from typing import Any
+from typing import Any, NoReturn
 
 import failure_kind
 import live_meeting
@@ -137,7 +137,7 @@ def _consent(client: LMAClient, call_id: str) -> dict[str, Any]:
     return ((data.get("getMeetingConsent") or {}).get("Consent")) or {}
 
 
-def _fail(meeting: LiveMeeting, trail: StatusTrail, message: str) -> None:
+def _fail(meeting: LiveMeeting, trail: StatusTrail, message: str) -> NoReturn:
     pytest.fail(meeting.redact(f"{message}\nstatuses seen: {trail}"), pytrace=False)
 
 
