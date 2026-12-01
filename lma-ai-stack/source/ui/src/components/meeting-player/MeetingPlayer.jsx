@@ -35,6 +35,12 @@
  * outlives the link (the player keeps fetching ranges as it plays), so a
  * failed load asks for a fresh link and carries on from the same place, at
  * most once a minute.
+ *
+ * A recording opened just as its meeting ends can fail to load for a few
+ * seconds and then load (reloading the page plays it). Until the recording's
+ * metadata has loaded once, a failed load is tried again after a short wait,
+ * each time with a fresh link, for EARLY_RETRY_DELAYS_MS (about a minute and a
+ * half in all) before the player says the recording could not be loaded.
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
 import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
@@ -55,6 +61,8 @@ const logger = new ConsoleLogger('MeetingPlayer');
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 const RESIGN_AFTER_MS = 60 * 1000;
+/** The waits before each new attempt at a recording that has not loaded yet: about 90 seconds in all. */
+export const EARLY_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 15000, 30000, 30000];
 
 const MeetingPlayer = ({
   kind,
@@ -77,6 +85,7 @@ const MeetingPlayer = ({
   const frameRef = useRef(null);
   const [signedUrl, setSignedUrl] = useState(null);
   const [failed, setFailed] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const [duration, setDuration] = useState(0);
   const [position, setPosition] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -95,6 +104,15 @@ const MeetingPlayer = ({
   // True from a change of recording until the new one's metadata has loaded:
   // a seek asked for in between is for the new recording, not the old one.
   const loadingRef = useRef(true);
+  // Whether this recording's metadata has loaded at least once, how many early
+  // attempts have been made, and the timer of the next one.
+  const loadedOnceRef = useRef(false);
+  const earlyAttemptsRef = useRef(0);
+  const retryTimerRef = useRef(null);
+  const signedUrlRef = useRef(null);
+  signedUrlRef.current = signedUrl;
+  const urlRef = useRef(url);
+  urlRef.current = url;
 
   // Asked for once per recording, and again only when the link stops working
   // (onError): a new link reloads the element and loses the place. `sign`
@@ -103,10 +121,13 @@ const MeetingPlayer = ({
     let current = true;
     setSignedUrl(null);
     setFailed(false);
+    setWaiting(false);
     setDuration(0);
     setPosition(0);
     engagedRef.current = false;
     loadingRef.current = true;
+    loadedOnceRef.current = false;
+    earlyAttemptsRef.current = 0;
     if (store) store.reset();
     if (!url) return undefined;
     sign(url)
@@ -119,7 +140,22 @@ const MeetingPlayer = ({
       });
     return () => {
       current = false;
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
     };
+  }, [url, sign]);
+
+  // Gives the element a fresh link. A link the same as the one it has would
+  // not reload it, so it is told to load again; a link asked for before the
+  // recording changed is not used.
+  const resign = useCallback(() => {
+    lastSignRef.current = Date.now();
+    const asked = url;
+    return sign(url, { fresh: true }).then((signed) => {
+      if (asked !== urlRef.current) return;
+      if (signed === signedUrlRef.current) mediaRef.current?.load();
+      else setSignedUrl(signed);
+    });
   }, [url, sign]);
 
   const publish = useCallback(() => {
@@ -201,6 +237,8 @@ const MeetingPlayer = ({
     const media = mediaRef.current;
     if (!media) return;
     loadingRef.current = false;
+    loadedOnceRef.current = true;
+    setWaiting(false);
     setDuration(Number.isFinite(media.duration) ? media.duration : 0);
     media.playbackRate = speed;
     const resume = resumeRef.current;
@@ -212,16 +250,37 @@ const MeetingPlayer = ({
 
   const onError = () => {
     const media = mediaRef.current;
-    if (!url || Date.now() - lastSignRef.current < RESIGN_AFTER_MS) {
+    if (!url) {
       setFailed(true);
       return;
     }
-    lastSignRef.current = Date.now();
+    // Not loaded yet: the file may not be readable yet, so wait and try again.
+    if (!loadedOnceRef.current) {
+      const attempt = earlyAttemptsRef.current;
+      if (attempt >= EARLY_RETRY_DELAYS_MS.length) {
+        setWaiting(false);
+        setFailed(true);
+        return;
+      }
+      earlyAttemptsRef.current = attempt + 1;
+      setWaiting(true);
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = setTimeout(() => {
+        retryTimerRef.current = null;
+        resign().catch((error) => {
+          logger.error('could not sign the recording link', error);
+          setFailed(true);
+        });
+      }, EARLY_RETRY_DELAYS_MS[attempt]);
+      return;
+    }
+    if (Date.now() - lastSignRef.current < RESIGN_AFTER_MS) {
+      setFailed(true);
+      return;
+    }
     resumeRef.current = media ? { seconds: media.currentTime, play: playing } : null;
     loadingRef.current = true;
-    sign(url, { fresh: true })
-      .then(setSignedUrl)
-      .catch(() => setFailed(true));
+    resign().catch(() => setFailed(true));
   };
 
   const onTimeUpdate = () => {
@@ -444,7 +503,12 @@ const MeetingPlayer = ({
             ]}
           />
         )}
-        {!signedUrl && <Spinner />}
+        {(!signedUrl || waiting) && <Spinner />}
+        {waiting && (
+          <Box variant="small" color="text-body-secondary">
+            <span data-testid="meeting-player-waiting">Waiting for the recording to become available</span>
+          </Box>
+        )}
         {(markers.length > 0 || shareMarkers.length > 0) && (
           // What the marks on the seek bar are, and how many of each.
           <span className="meeting-player-legend" data-testid="meeting-player-legend">
