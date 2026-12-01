@@ -426,7 +426,7 @@ Parameters:
       alternate domain name of the web app's CloudFront distribution. The URLs the stack emits
       (the web UI URL, download links, the welcome email and the MCP OAuth callback) use it.
       Requires WebAppCustomDomainCertificateArn. After deploying, create a DNS record for the
-      name that points at the CloudFrontDomainName output. Leave empty to serve the web UI from
+      name that points at the WebAppCloudFrontDomainName output. Leave empty to serve the web UI from
       the distribution's own cloudfront.net domain. See docs/custom-domain.md.
     AllowedPattern: '^(|([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63})$'
     ConstraintDescription: >-

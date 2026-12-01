@@ -669,7 +669,7 @@ Console label: *Web UI Custom Domain Name (optional)*
 - **Allowed values:** Empty, or a fully qualified domain name such as lma.example.com, without a scheme, path, trailing dot or wildcard
 - **Kind:** Resource. Sets the alternate domain name and viewer certificate of the web app's CloudFront distribution, and the domain of the web UI URLs the stack emits: its output, the download links, the welcome email, the MCP OAuth callback and logout URLs, and the web app build.
 
-(Optional) Domain name to serve the web UI from, for example lma.example.com, as an alternate domain name of the web app's CloudFront distribution. The URLs the stack emits (the web UI URL, download links, the welcome email and the MCP OAuth callback) use it. Requires WebAppCustomDomainCertificateArn. After deploying, create a DNS record for the name that points at the CloudFrontDomainName output. Leave empty to serve the web UI from the distribution's own cloudfront.net domain. See docs/custom-domain.md.
+(Optional) Domain name to serve the web UI from, for example lma.example.com, as an alternate domain name of the web app's CloudFront distribution. The URLs the stack emits (the web UI URL, download links, the welcome email and the MCP OAuth callback) use it. Requires WebAppCustomDomainCertificateArn. After deploying, create a DNS record for the name that points at the WebAppCloudFrontDomainName output. Leave empty to serve the web UI from the distribution's own cloudfront.net domain. See docs/custom-domain.md.
 
 ### `WebAppCustomDomainCertificateArn`
 
