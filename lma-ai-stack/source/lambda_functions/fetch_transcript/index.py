@@ -279,9 +279,10 @@ def speaker_namer_for(segments, metadata):
 # MEETING_CHAT, docs/virtual-participant.md#meeting-chat-in-the-transcript) are
 # interleaved with the speech as "[chat] <sender>: <text>", and returned on their
 # own as "chat" and "chatLinks", with the files shared in the chat that the VP
-# recorded as "chatAttachments" (chat_attachments). A message is typed by any participant, so it is
-# cleaned before it goes near a prompt: its line breaks become " / ", so it
-# stays on its one line and cannot start a line of its own that reads as speech,
+# recorded as "chatAttachments" (chat_attachments). A message is typed by any
+# participant, so it is cleaned before it goes near a prompt: its line breaks
+# become " / ", so it stays on its one line and cannot start a line of its own
+# that reads as speech,
 # and "<" and ">" become "‹" and "›", so it cannot close or open the tags that a
 # prompt wraps the transcript and the chat in.
 

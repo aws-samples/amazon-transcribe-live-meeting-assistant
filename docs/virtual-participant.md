@@ -1448,7 +1448,8 @@ opens a link valid for an hour that serves the file as a download
 ever shown in the page, as thumbnails; nothing else is rendered inline. The
 embedded transcript does not show attachments. The summary's
 **CHAT, LINKS & FILES** section lists the same attachments, each opening as
-its chip does.
+its chip does, on the meeting page and in the embedded meeting details alike:
+each download is read through `getChatAttachments` for the signed-in viewer.
 
 A Participant sees the attachments on the meetings shared with them, in
 Participant mode, as the owner sees them: the thumbnail or file chip, the AI

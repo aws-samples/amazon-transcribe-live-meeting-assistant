@@ -5,10 +5,11 @@
 
 Asserted here: attachments are answered to exactly the callers ``getCall``
 answers, and to a Participant the meeting is shared with (without the sharing
-list and the object key), but not to a Participant who only owns it; a link is signed only for an object in the meeting's own attachments
-folder; every download link asks S3 for ``Content-Disposition: attachment``;
-only a raster image gets an inline preview link; a page token cannot be carried
-to another meeting.
+list and the object key), but not to a Participant who only owns it; a link is
+signed only for an object in the meeting's own attachments folder; every
+download link asks S3 for ``Content-Disposition: attachment``; only a raster
+image gets an inline preview link; a page token cannot be carried to another
+meeting.
 """
 
 from __future__ import annotations

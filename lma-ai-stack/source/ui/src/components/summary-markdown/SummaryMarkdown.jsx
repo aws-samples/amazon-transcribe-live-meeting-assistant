@@ -232,13 +232,15 @@ const componentsFor = (callId, loadFrame, keyframes, onKeyframeSelect, openAttac
     // Not a frame of this meeting: never fetched, whatever its address.
     return alt ? <span>{alt}</span> : null;
   };
-  // A file the chat section lists opens as its chip does; any other link as before.
+  // A file the chat section lists opens as its chip does; any other link is
+  // the <a> react-markdown would render, with every attribute the schema kept.
   // eslint-disable-next-line no-unused-vars
-  const SummaryLink = ({ node, href, title, children }) => {
+  const SummaryLink = ({ node, href, children, ...attributes }) => {
     const attachmentId = attachmentIdOf(href);
     if (attachmentId === null) {
       return (
-        <a href={href} title={title}>
+        // eslint-disable-next-line react/jsx-props-no-spreading
+        <a href={href} {...attributes}>
           {children}
         </a>
       );

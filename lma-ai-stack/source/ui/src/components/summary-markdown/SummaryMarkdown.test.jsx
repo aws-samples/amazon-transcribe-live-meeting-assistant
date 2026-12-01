@@ -290,3 +290,16 @@ describe("the files the summary's chat section lists", () => {
     expect(attachmentIdOf(undefined)).toBeNull();
   });
 });
+
+describe('an ordinary link in a summary', () => {
+  it('keeps the attributes the sanitizer keeps', () => {
+    render(
+      <SummaryMarkdown callId="m-1">
+        {'<a href="https://example.com/x" title="The doc" aria-label="Open the doc">doc</a>'}
+      </SummaryMarkdown>,
+    );
+    const link = screen.getByRole('link', { name: 'Open the doc' });
+    expect(link.getAttribute('href')).toBe('https://example.com/x');
+    expect(link.getAttribute('title')).toBe('The doc');
+  });
+});

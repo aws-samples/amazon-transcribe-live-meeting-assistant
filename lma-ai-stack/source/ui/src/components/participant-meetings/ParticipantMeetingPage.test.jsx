@@ -14,7 +14,8 @@
  *
  * The page's own client is injected; every other client (the one the meeting
  * page and its hooks would use for the owner's queries) is a recorder that
- * fails the test if asked anything.
+ * fails the test if asked anything but getChatAttachments, the meeting's chat
+ * attachments, which a Participant reads for a meeting shared with them.
  */
 import React from 'react';
 import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from 'vitest';
@@ -22,6 +23,8 @@ import { act, render, screen, cleanup, waitFor, fireEvent, within } from '@testi
 import { MemoryRouter } from 'react-router-dom';
 
 const ownerRequests = vi.hoisted(() => []);
+// The requests through any other client but the read of the chat attachments.
+const otherRequests = () => ownerRequests.filter((query) => !query.includes('getChatAttachments'));
 
 vi.mock('aws-amplify/api', () => ({
   generateClient: () => ({
@@ -279,7 +282,7 @@ describe('the Participant meeting page', () => {
     expect(screen.getByText('This meeting is recorded.')).toBeTruthy();
   });
 
-  it('renders none of the owner’s panels or controls, and makes no request but the Participant ones', async () => {
+  it('renders none of the owner’s panels or controls, and asks only the Participant operations', async () => {
     renderPage(fakeClient({ meeting: ENDED }));
     await screen.findByText('Hello everyone');
     ['Share', 'Download', 'More actions', 'Diagnose', 'Name speakers', 'Edit', 'Regenerate', 'Add agenda'].forEach(
@@ -293,9 +296,10 @@ describe('the Participant meeting page', () => {
     ['Meeting context', 'Checklist', 'Live guidance', 'Meeting attributes', 'Capture and processing'].forEach(
       (heading) => expect(screen.queryByText(heading)).toBeNull(),
     );
-    // Let every effect run, then: not one request through any other client.
+    // Let every effect run, then: not one request through any other client but the attachments' read.
     await waitFor(() => expect(document.querySelector('audio, video')).toBeTruthy());
-    expect(ownerRequests).toEqual([]);
+    expect(ownerRequests.some((query) => query.includes('getChatAttachments'))).toBe(true);
+    expect(otherRequests()).toEqual([]);
   });
 
   it('translates the transcript with Translate, and makes no owner request for it', async () => {
@@ -311,7 +315,7 @@ describe('the Participant meeting page', () => {
       SourceLanguageCode: 'auto',
       TargetLanguageCode: 'es',
     });
-    expect(ownerRequests).toEqual([]);
+    expect(otherRequests()).toEqual([]);
   });
 
   it('does not subscribe to a meeting that has ended', async () => {
