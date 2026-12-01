@@ -724,22 +724,60 @@ function removeLoadingMessage() {
     }
 }
 
-async function sendMessage() {
+// The questions whose answers are still coming: from the moment one is sent
+// until its answer is complete (or has failed). While any is, the row of
+// buttons at the composer is marked unavailable (setRowAnswering), so a button
+// pressed then says why rather than doing nothing.
+let answersInProgress = 0;
+// An answer that has sent nothing for this long is taken to have ended, so a
+// stream that never completes does not leave the buttons unavailable for good.
+function answerIdleLimitMs() {
+    return 120000;
+}
+
+function answerStarted() {
+    answersInProgress += 1;
+    setRowAnswering(true);
+    let ended = false;
+    let idleTimer = null;
+    const end = () => {
+        if (ended) return;
+        ended = true;
+        clearTimeout(idleTimer);
+        answersInProgress = Math.max(0, answersInProgress - 1);
+        if (answersInProgress === 0) setRowAnswering(false);
+    };
+    const touch = () => {
+        if (ended) return;
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(end, answerIdleLimitMs());
+    };
+    touch();
+    return { end, touch };
+}
+
+// The question typed in the composer, or, with nothing typed, the question of
+// what the page asked about (Ask).
+function sendMessage() {
     const typed = messageInput.value.trim();
     const context = pendingContext;
-    // With something to ask about, sending nothing asks its question.
     const question = typed || (context && context.question) || '';
-    if (!question) return;
+    if (!question) return undefined;
+    if (context) setAskContext(null);
+    messageInput.value = '';
+    return askQuestion(question, context);
+}
+
+async function askQuestion(question, context) {
     const message = context ? withContext(question, context) : question;
 
     if (context) {
         addContextQuestion(question, context, message);
-        setAskContext(null);
     } else {
         addMessage(message, 'user');
     }
-    messageInput.value = '';
     sendButton.disabled = true;
+    const progress = answerStarted();
 
     try {
         const response = await callSendChatMessageAPI(message, callId);
@@ -751,19 +789,22 @@ async function sendMessage() {
             createThinkingContainer(messageId);
 
             // Subscribe to token stream (thinking steps come through here too)
-            subscribeToTokenStream(messageId);
+            subscribeToTokenStream(messageId, progress);
 
             // Fallback for non-streaming responses
             if (response.data.sendChatMessage.Response) {
                 finalizeThinkingContainer(messageId);
                 addMessage(response.data.sendChatMessage.Response, 'assistant');
                 appendAnswerActions(messageId, response.data.sendChatMessage.Response, null);
+                progress.end();
             }
         } else {
             addMessage('Unexpected response format', 'error');
+            progress.end();
         }
     } catch (error) {
         addMessage(`Error: ${error.message}`, 'error');
+        progress.end();
     }
 
     sendButton.disabled = false;
@@ -829,7 +870,8 @@ function createAnswerAssembler() {
     };
 }
 
-function subscribeToTokenStream(messageId) {
+// `progress` (answerStarted) is told of each token and of the answer's end.
+function subscribeToTokenStream(messageId, progress) {
     const streamingMessageDiv = document.createElement('div');
     streamingMessageDiv.className = 'message assistant';
     streamingMessageDiv.id = `streaming-message-${messageId}`;
@@ -853,6 +895,7 @@ function subscribeToTokenStream(messageId) {
             const token = event.data.token;
 
             if (token.MessageId === messageId) {
+                progress?.touch();
                 // Check if this token contains a thinking step
                 if (token.ThinkingStep) {
                     addThinkingStep(messageId, token.ThinkingStep);
@@ -907,6 +950,7 @@ function subscribeToTokenStream(messageId) {
                     followAnswer(streamingMessageDiv);
 
                     window.removeEventListener('message', tokenHandler);
+                    progress?.end();
                 } else if (token.Token && !token.ThinkingStep) {
                     // Only accumulate if there's actual token text (not just thinking steps)
                     if (!answer.add(token)) return;
@@ -1013,12 +1057,33 @@ function playbookActionsFrom(data) {
     return { label: typeof data?.label === 'string' ? data.label.slice(0, 200) : '', actions };
 }
 
+// A button asks its own question only: what is typed in the composer, and
+// anything attached with Ask, stay there for the user's own question.
 function askButtonPrompt(prompt) {
     closeMoreMenu();
-    if (sendButton.disabled) return;
-    messageInput.value = prompt;
-    messageInput.focus();
-    sendMessage();
+    if (answersInProgress > 0) return;
+    askQuestion(prompt, null);
+}
+
+const ROW_ANSWERING_HINT = 'Available when the current answer has finished';
+
+// A button of the row, or an item of its More menu, while an answer is coming:
+// marked unavailable (aria-disabled, so it keeps its place for the keyboard)
+// with the reason as its tooltip; and as it was once the answer has finished.
+function markAnswering(button, answering) {
+    if (button.dataset.title === undefined) button.dataset.title = button.title;
+    if (answering) {
+        button.setAttribute('aria-disabled', 'true');
+        button.title = ROW_ANSWERING_HINT;
+    } else {
+        button.removeAttribute('aria-disabled');
+        button.title = button.dataset.title;
+    }
+}
+
+function setRowAnswering(answering) {
+    [...suggestionsContainer.querySelectorAll('.suggestion-button'), ...moreMenu.querySelectorAll('.more-menu-item')]
+        .forEach((button) => markAnswering(button, answering));
 }
 
 function rowButton(entry, quickAction) {
@@ -1028,6 +1093,7 @@ function rowButton(entry, quickAction) {
     button.setAttribute('data-prompt', entry.prompt);
     button.textContent = entry.label;
     button.title = quickAction && playbookActions.label ? `${playbookActions.label}: ${entry.prompt}` : entry.prompt;
+    markAnswering(button, answersInProgress > 0);
     button.addEventListener('click', () => askButtonPrompt(entry.prompt));
     return button;
 }
@@ -1135,7 +1201,8 @@ function openMoreMenu(focus = 'first') {
         item.setAttribute('role', 'menuitem');
         item.tabIndex = -1;
         item.textContent = button.textContent;
-        item.title = button.title;
+        item.title = button.dataset.title ?? button.title;
+        markAnswering(item, answersInProgress > 0);
         const prompt = button.getAttribute('data-prompt');
         item.addEventListener('click', () => askButtonPrompt(prompt));
         moreMenu.appendChild(item);

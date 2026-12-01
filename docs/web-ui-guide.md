@@ -769,7 +769,12 @@ panel; see [Meeting Notifications](meeting-notifications.md#on-the-meeting-page)
   meeting playbook's quick actions. The row stays on one line: the buttons that
   do not fit the panel's width are listed in the **More** menu at its end (the
   chat buttons go there first, the quick actions last, under the playbook's
-  name). They are not repeated under the answers.
+  name). They are not repeated under the answers. While an answer is still
+  arriving the row's buttons are dimmed, with **Available when the current
+  answer has finished** as their tooltip, and pressing one does nothing; they
+  are available again when the answer finishes. A button sends its own
+  question only: what you have typed in the box, and anything attached with
+  **Ask**, are left there for you to send.
 - **The newest answer is shown from its start.** As an answer arrives the chat
   follows it down, but never past its first line, so a long answer is read from
   the top; what was asked before is a scroll up. At 1440x900 a short answer is
@@ -1079,6 +1084,9 @@ or the chapters, a whiteboard).
 
     Other mail apps can usually turn a message received into a new one to send
     in the same way (for example **Edit as New Message** in Thunderbird).
+
+    With no file ticked and no summary to put in the body, the button is
+    unavailable, and the dialog says to tick a file to attach.
   - **Open in mail app (no attachments)** opens your mail app with a new
     message to the same recipients, with the subject *<meeting name> summary* (it
     was the Meeting ID) and the summary as its body. A message opened this way cannot carry

@@ -645,3 +645,15 @@ img.lma-keyframe {
 .more-menu-item.quick-action {
     color: var(--chat-link);
 }
+/* While an answer is coming, the row's buttons and the More menu's items wait for it (setRowAnswering). */
+.suggestion-button[aria-disabled='true'],
+.more-menu-item[aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.suggestion-button[aria-disabled='true']:hover {
+    border-color: var(--chat-chip-border);
+}
+.suggestion-button[aria-disabled='true']:active {
+    transform: none;
+}
