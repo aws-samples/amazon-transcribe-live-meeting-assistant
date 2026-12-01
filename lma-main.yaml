@@ -3041,6 +3041,24 @@ Resources:
         LMAVersion: "<VERSION_TOKEN>"
         BuildDateTime: "<BUILD_DATE_TIME_TOKEN>"
 
+  # The origin access control the web app distribution in AISTACK reads its S3
+  # bucket with. Declared here and passed in because the AI stack's template is
+  # at its resource budget (lma-ai-stack/test/test_resource_budget.py).
+  WebAppOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        # CloudFront is global, so the name must be unique across every Region
+        # of the account; the stack's id is, and fits the 64-character limit
+        # whatever the stack is called.
+        Name: !Sub
+          - "lma-web-app-${StackUuid}"
+          - StackUuid: !Select [2, !Split ["/", !Ref AWS::StackId]]
+        Description: !Sub "LMA web app bucket origin for stack ${AWS::StackName}"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
   AISTACK:
     Type: AWS::CloudFormation::Stack
     DependsOn:
@@ -3130,6 +3148,7 @@ Resources:
         UpdateLMASettingsFunctionArn: !GetAtt UpdateLMASettingsFunction.Arn
         CustomerManagedEncryptionKeyArn: !GetAtt CustomerManagedEncryptionKey.Arn
         LoggingBucketName: !Ref LoggingBucket
+        WebAppOriginAccessControlId: !GetAtt WebAppOriginAccessControl.Id
         EnableDataRetentionOnDelete: !Ref EnableDataRetentionOnDelete
         VPC: !If
           - ShouldCreateVPC

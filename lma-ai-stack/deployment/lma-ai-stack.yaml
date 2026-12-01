@@ -567,6 +567,12 @@ Parameters:
     Type: String
     Description: Name of the logging bucket for S3 access logs
 
+  WebAppOriginAccessControlId:
+    Type: String
+    Description: >-
+      Id of the CloudFront origin access control the web app distribution signs
+      its requests to the web app bucket with. Created by the main stack.
+
   VPC:
     Type: String
     Description: VPC ID for ALB deployment
@@ -13900,7 +13906,38 @@ Resources:
       PolicyDocument:
         Version: 2012-10-17
         Statement:
-          - Effect: Allow
+          # The distribution reads the bucket through origin access control
+          # (WebAppOriginAccessControlId): CloudFront signs each request as its
+          # service principal, on behalf of a distribution in this account.
+          # s3:ListBucket lets S3 answer 404 rather than 403 for a key that
+          # does not exist; the distribution's CustomErrorResponses map both
+          # to /index.html.
+          #
+          # The condition names the account's distributions rather than this
+          # stack's one because naming the distribution's ARN here would make
+          # this policy depend on the distribution, and the distribution must
+          # be updated after this policy (see its DependsOn), not before.
+          - Sid: AllowCloudFrontOriginAccessControl
+            Effect: Allow
+            Principal:
+              Service: !Sub "cloudfront.${AWS::URLSuffix}"
+            Action:
+              - s3:GetObject
+              - s3:ListBucket
+            Resource:
+              - !GetAtt WebAppBucket.Arn
+              - !Sub "${WebAppBucket.Arn}/*"
+            Condition:
+              ArnLike:
+                "aws:SourceArn": !Sub
+                  "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*"
+          # The origin access identity the distribution used before origin
+          # access control. Kept for one release, so that the distribution can
+          # read the bucket throughout the update that moves it to origin
+          # access control; removed, with CloudFrontOriginAccessIdentity, in a
+          # later release.
+          - Sid: AllowCloudFrontOriginAccessIdentity
+            Effect: Allow
             Principal:
               CanonicalUser: !GetAtt CloudFrontOriginAccessIdentity.S3CanonicalUserId
             Action: s3:GetObject
@@ -14047,6 +14084,10 @@ Resources:
             # CloudFront then sends its own "Server: CloudFront".
             - Header: Server
 
+  # Not referenced by the distribution, which uses origin access control. Kept,
+  # with its grant in WebAppBucketPolicy, so that a stack updated from a release
+  # whose distribution used it can read the bucket until the update completes;
+  # removed in a later release.
   CloudFrontOriginAccessIdentity:
     Type: AWS::CloudFront::CloudFrontOriginAccessIdentity
     Properties:
@@ -14055,6 +14096,9 @@ Resources:
 
   WebAppCloudFrontDistribution:
     Type: AWS::CloudFront::Distribution
+    # The bucket policy must allow origin access control before the
+    # distribution signs requests with it, on a stack update as on a create.
+    DependsOn: WebAppBucketPolicy
     # checkov:skip=CKV_AWS_86: "CloudFront access logging configured via Logging property"
     # checkov:skip=CKV_AWS_174: "TLS v1.2 enforced via ViewerCertificate configuration"
     # checkov:skip=CKV_AWS_68: "WAF protection is optional for this distribution based on customer requirements"
@@ -14107,8 +14151,11 @@ Resources:
           - ShouldCreateVNCALB
           - - Id: webapp-s3-bucket
               DomainName: !GetAtt WebAppBucket.RegionalDomainName
+              OriginAccessControlId: !Ref WebAppOriginAccessControlId
+              # Empty, as CloudFront requires of an S3 origin that uses origin
+              # access control.
               S3OriginConfig:
-                OriginAccessIdentity: !Sub "origin-access-identity/cloudfront/${CloudFrontOriginAccessIdentity}"
+                OriginAccessIdentity: ""
             - Id: vnc-alb
               DomainName: !GetAtt VNCALB.DNSName
               CustomOriginConfig:
@@ -14124,8 +14171,9 @@ Resources:
                   HeaderValue: !Sub "{{resolve:secretsmanager:${VncOriginVerifyHeaderValueSecret}::headersecret}}"
           - - Id: webapp-s3-bucket
               DomainName: !GetAtt WebAppBucket.RegionalDomainName
+              OriginAccessControlId: !Ref WebAppOriginAccessControlId
               S3OriginConfig:
-                OriginAccessIdentity: !Sub "origin-access-identity/cloudfront/${CloudFrontOriginAccessIdentity}"
+                OriginAccessIdentity: ""
         CacheBehaviors: !If
           - ShouldCreateVNCALB
           - - PathPattern: /vnc/*
