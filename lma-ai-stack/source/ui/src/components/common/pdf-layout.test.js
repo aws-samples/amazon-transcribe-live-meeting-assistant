@@ -81,6 +81,52 @@ describe('turning to landscape', () => {
   });
 });
 
+describe('a soft turn back to portrait', () => {
+  const SOFT = { kind: 'pageBreak', orientation: 'portrait', stayIfFree: 0.5 };
+  const wideTable = (rowCount) => ({
+    kind: 'table',
+    header: Array.from({ length: 8 }, (_, i) => [{ text: `C${i}` }]),
+    rows: Array.from({ length: rowCount }, (_, r) => Array.from({ length: 8 }, () => [{ text: `r${r}` }])),
+  });
+  const after = { kind: 'paragraph', runs: [{ text: 'Narrow' }] };
+  const orientations = (doc) =>
+    Array.from({ length: doc.getNumberOfPages() }, (_, i) => {
+      doc.setPage(i + 1);
+      return doc.internal.pageSize.getWidth() > doc.internal.pageSize.getHeight() ? 'landscape' : 'portrait';
+    });
+  const pageOf = (doc, string) =>
+    Array.from({ length: doc.getNumberOfPages() }, (_, i) => i + 1).find((page) =>
+      pageStrings(doc, page).includes(string),
+    );
+
+  it('shares the landscape page while half of it is free', async () => {
+    const doc = await buildPdf([wideTable(3), SOFT, after], { jsPDF, compress: false });
+    expect(orientations(doc)).toEqual(['landscape']);
+    expect(pageOf(doc, 'Narrow')).toBe(1);
+  });
+
+  it('starts a portrait page once the landscape page is more than half full', async () => {
+    const doc = await buildPdf([wideTable(24), SOFT, after], { jsPDF, compress: false });
+    expect(orientations(doc)).toEqual(['landscape', 'portrait']);
+    expect(pageOf(doc, 'Narrow')).toBe(2);
+  });
+
+  it('starts a portrait page after a landscape page run onto from the one before, however empty', async () => {
+    const doc = await buildPdf([wideTable(40), SOFT, after], { jsPDF, compress: false });
+    expect(orientations(doc)).toEqual(['landscape', 'landscape', 'portrait']);
+    expect(pageOf(doc, 'Narrow')).toBe(3);
+  });
+
+  it('does nothing on a portrait page, so it leaves no empty page', async () => {
+    const doc = await buildPdf([after, SOFT, { kind: 'paragraph', runs: [{ text: 'Next' }] }], {
+      jsPDF,
+      compress: false,
+    });
+    expect(orientations(doc)).toEqual(['portrait']);
+    expect(pageOf(doc, 'Next')).toBe(1);
+  });
+});
+
 describe('other blocks', () => {
   it('keeps the spaces of code, and wraps a long line inside the block', async () => {
     const doc = await buildPdf([{ kind: 'code', text: `def f():\n    return 1  # ${'x'.repeat(200)}` }], {

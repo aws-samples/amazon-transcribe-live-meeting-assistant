@@ -260,6 +260,9 @@ export const savePack = async (files, { callId, asZip = true, save = saveBlob, g
   }
 };
 
+/** Whether the email draft has a summary to put in its text: a summary with at least one section. */
+export const draftHasSummary = (item) => downloadSummarySections(item?.callSummaryText).length > 0;
+
 /**
  * The email draft (an RFC 5322 message, eml.js): To: the recipients, the
  * subject, the summary as text and as HTML, and the files attached.

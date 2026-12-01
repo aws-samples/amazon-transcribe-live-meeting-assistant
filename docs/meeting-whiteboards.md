@@ -504,6 +504,11 @@ A panel is drawn by its kind, whatever template it came from:
   share the page by what is in them; a table with many columns gets a landscape
   page, and a table longer than a page continues on the next with its header
   again, so no cell is cut off.
+- After a panel on a landscape page, the narrow panels that follow it go back
+  to portrait. The next one shares the landscape page while at least half of
+  that page is still free; once the landscape page is fuller, or is a page the
+  wide panel ran onto from the one before, it starts a portrait page instead.
+  No page is left empty either way.
 
 Text in a script the standard PDF fonts do not hold is drawn as pictures of its
 lines; see [Text in PDF files](web-ui-guide.md#text-in-pdf-files).

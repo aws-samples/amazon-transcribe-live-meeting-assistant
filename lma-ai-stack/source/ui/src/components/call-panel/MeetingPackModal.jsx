@@ -46,6 +46,7 @@ import {
   LIVE_NOTE,
   buildEmailDraft,
   defaultSelection,
+  draftHasSummary,
   emailRecipients,
   emailTooLarge,
   sharedUserRecipients,
@@ -74,6 +75,10 @@ const NO_PARTICIPANT_ADDRESS =
 const NO_PARTICIPANT_ADDRESS_SHARED =
   'No participant of this meeting has an email address. Choose users it is shared with below, or add ' +
   'recipients in your mail app.';
+
+/** Why Create email draft (.eml) is unavailable with no file ticked and no summary to put in the message. */
+export const NOTHING_TO_SEND =
+  'Tick a file to attach. The meeting has no summary, so a draft without files would have nothing in it.';
 
 /** The recipients as a list of addresses to paste into a mail app's To field. */
 export const recipientList = (recipients) => recipients.map(({ email }) => email).join(', ');
@@ -242,6 +247,8 @@ const MeetingPackModal = ({
   const waiting = chosen.length > 0 && !ready && !failed.length;
   const blocked = failed.length > 0;
   const blockedText = blocked ? `Untick ${failed.map((part) => part.label).join(' and ')}, or try again.` : '';
+  // A draft needs something in it: a file attached, or the summary as its text.
+  const nothingToSend = mode === 'email' && !chosen.length && !draftHasSummary(item);
 
   const footer =
     mode === 'email' ? (
@@ -251,7 +258,13 @@ const MeetingPackModal = ({
           <Button onClick={openInMailApp} disabled={!hasSummary}>
             Open in mail app (no attachments)
           </Button>
-          <Button variant="primary" onClick={createDraft} loading={working || waiting} disabled={blocked}>
+          <Button
+            variant="primary"
+            onClick={createDraft}
+            loading={working || waiting}
+            disabled={blocked || nothingToSend}
+            disabledReason={nothingToSend ? NOTHING_TO_SEND : undefined}
+          >
             Create email draft (.eml)
           </Button>
         </SpaceBetween>
@@ -345,6 +358,11 @@ const MeetingPackModal = ({
         {partList}
         {sizeLine}
         {blocked && <Box color="text-status-error">{blockedText}</Box>}
+        {nothingToSend && (
+          <Box color="text-status-inactive" data-testid="nothing-to-send">
+            {NOTHING_TO_SEND}
+          </Box>
+        )}
         {tooLarge && (
           <Alert type="warning" header="The email may be too large to send">
             Many mail services refuse a message above 20 to 25 MB, and attaching files adds about a third to their size.
