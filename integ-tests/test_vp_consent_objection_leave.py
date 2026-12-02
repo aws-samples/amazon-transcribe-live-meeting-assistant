@@ -17,9 +17,14 @@ and writing the row's exit.
     ``leaveOnObjection`` on for the length of the module, launches a Virtual
     Participant into the live meeting with ``client.vp.create`` and waits for
     it to be admitted (``JOINED``), transcribing (``ACTIVE``) and to have
-    started the meeting's consent record. It then records an objection for a
-    participant, as **Record an objection** on the meeting page does
-    (``recordMeetingConsentEvent``, recorded as source ``ui``). The record must
+    started the meeting's consent record. The VP is launched for the Cognito
+    test user (``as_user``), so the meeting is that user's. Signed in as that
+    user, with a Cognito ID token rather than the IAM credentials the rest of
+    the module uses, the test then records an objection for a participant, as
+    **Record an objection** on the meeting page does
+    (``recordMeetingConsentEvent``). The resolver records a signed-in user's
+    entry as source ``ui``; an IAM caller is a backend role, which may record
+    only ``chat`` or ``voice`` replies, so it cannot take this path. The record must
     show the objection and the status ``objected``, and the row must end
     ``COMPLETED`` with the end trigger ``consent-objection`` and the detail
     *"Left after <name> objected to recording."* Where the section keeps
@@ -38,9 +43,13 @@ matched to the meeting's participant list.
 
 Opt-in twice over, with ``LMA_TEST_VP_LIVE_MEETING=1`` (the meeting, from the
 Secrets Manager secret ``live_meeting.py`` describes) and ``LMA_TEST_CONSENT=1``
-(it changes a deployment-wide setting while it runs):
+(it changes a deployment-wide setting while it runs). It also needs the Cognito
+test user (``cognito_test_user.py``: ``LMA_TEST_USERNAME`` and
+``LMA_TEST_PASSWORD``, or ``LMA_TEST_USER_SECRET_ID``); once opted in, a
+missing test user is a failure, not a skip:
 
     AWS_PROFILE=default LMA_TEST_VP_LIVE_MEETING=1 LMA_TEST_CONSENT=1 \\
+      LMA_TEST_USER_SECRET_ID=<secret> \\
       .venv/bin/python -m pytest integ-tests/test_vp_consent_objection_leave.py --stack-name <stack> -s
 
 It is marked ``external_meeting`` and ``optional_feature`` so that a run
@@ -61,6 +70,7 @@ import os
 from collections.abc import Iterator
 from typing import Any, NoReturn
 
+import cognito_test_user
 import failure_kind
 import live_meeting
 import pytest
@@ -81,7 +91,6 @@ pytestmark = [
     pytest.mark.skipif(not CONSENT_ENABLED, reason="opt-in: set LMA_TEST_CONSENT=1"),
 ]
 
-USER_NAME = "LMA Integ Test"
 MEETING_NAME = "integ-test VP leaves after an objection recorded in LMA"
 OBJECTOR = "Integ Objecting Participant"
 LEFT_DETAIL = f"Left after {OBJECTOR} objected to recording."
@@ -138,6 +147,43 @@ def consent_section(client: LMAClient) -> Iterator[dict]:
         override.restore()
 
 
+@pytest.fixture(scope="module")
+def owner(client: LMAClient) -> dict[str, Any]:
+    """The Cognito test user, signed in: the meeting's owner, who records the objection."""
+    if not cognito_test_user.available(client.region):
+        pytest.fail(
+            "LMA_TEST_CONSENT is set but there is no Cognito test user, which records the "
+            f"objection as a signed-in user; {cognito_test_user.describe_sources()}"
+        )
+    from mcp_api_key_probe import _graphql_url
+    from mcp_meeting_tools_probe import _claims
+    from meeting_consent_probe import Stack, tokens_for_test_user
+
+    stack = Stack.find(client.stack_name, client.region)
+    login, tokens = tokens_for_test_user(stack)
+    claims = _claims(tokens["id"])
+    return {
+        "username": claims.get("cognito:username") or login,
+        "id_token": tokens["id"],
+        "graphql_url": _graphql_url(stack.outputs),
+    }
+
+
+def _record_objection_as(owner: dict[str, Any], call_id: str) -> dict[str, Any]:
+    """recordMeetingConsentEvent signed in as the owner, as the meeting page sends it."""
+    from mcp_api_key_probe import _graphql
+
+    variables = {
+        "input": {
+            "CallId": call_id,
+            "ParticipantName": OBJECTOR,
+            "Decision": "objection",
+            "Text": "Recorded by the integration test",
+        }
+    }
+    return _graphql(owner["graphql_url"], owner["id_token"], RECORD_EVENT, variables)
+
+
 def _consent(client: LMAClient, call_id: str) -> dict[str, Any]:
     data = client.appsync.graphql(GET_CONSENT, {"CallId": call_id}) or {}
     return ((data.get("getMeetingConsent") or {}).get("Consent")) or {}
@@ -148,7 +194,7 @@ def _fail(meeting: LiveMeeting, trail: StatusTrail, message: str) -> NoReturn:
 
 
 def test_vp_leaves_after_an_objection_recorded_in_lma(
-    client: LMAClient, meeting: LiveMeeting, consent_section: dict
+    client: LMAClient, meeting: LiveMeeting, consent_section: dict, owner: dict[str, Any]
 ) -> None:
     assert consent_section.get("leaveOnObjection") is True, consent_section
     trail = StatusTrail()
@@ -167,9 +213,16 @@ def test_vp_leaves_after_an_objection_recorded_in_lma(
                 platform=meeting.platform,
                 meeting_id=meeting.meeting_id,
                 meeting_password=meeting.password,
-                user_name=USER_NAME,
+                # The launch's user name becomes the meeting's owner (its
+                # AgentId), so it is the test user's Cognito username, the name
+                # the consent resolver compares a signed-in caller with. The
+                # row is the test user's too (as_user); a Zoom join does not
+                # sign in to Zoom.
+                user_name=owner["username"],
                 wait=True,
                 timeout_s=LAUNCH_TIMEOUT_S,
+                as_user=owner["username"],
+                use_zoom_credentials=False if meeting.platform == "ZOOM" else None,
             )
         except LMAError as err:
             _fail(meeting, trail, f"the Virtual Participant did not launch: {type(err).__name__}: {err}")
@@ -193,12 +246,9 @@ def test_vp_leaves_after_an_objection_recorded_in_lma(
             _fail(meeting, trail, f"meeting {call_id} has no consent record in mode notify "
                   f"{int(CONSENT_START_TIMEOUT_S)}s after the Virtual Participant started transcribing")
 
-        client.appsync.graphql(RECORD_EVENT, {"input": {
-            "CallId": call_id,
-            "ParticipantName": OBJECTOR,
-            "Decision": "objection",
-            "Text": "Recorded by the integration test",
-        }})
+        answer = _record_objection_as(owner, call_id)
+        recorded = (answer.get("recordMeetingConsentEvent") or {}).get("CallId")
+        assert recorded == call_id, f"recordMeetingConsentEvent answered {answer!r}"
 
         ended = wait_for(lambda: (r := row()) and r.get("status") in live_meeting.TERMINAL_STATUSES and r,
                          timeout=LEAVE_TIMEOUT_S, interval=POLL_S) or row()
