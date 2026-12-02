@@ -72,7 +72,8 @@ A whiteboard is an ordered list of named **panels**. Each panel is one of:
   cannot draw the diagram at all. The assistant is told to quote labels. For a
   flowchart written without quotes, the page tries a second time to draw it, with
   the unquoted node labels and bracketed subgraph titles quoted. That second
-  attempt only adds quotes: it does not change labels that are already quoted,
+  attempt adds quotes, writes a `"` inside a label as `#quot;` and trims the
+  spaces at a label's ends, and nothing else: it does not change labels that are already quoted,
   edge labels (`-->|…|`), node or subgraph ids, or any other kind of diagram, and
   the result must still be in the subset. The panel is stored as written, and
   only the drawing uses the quoted copy. If the second attempt also fails, the

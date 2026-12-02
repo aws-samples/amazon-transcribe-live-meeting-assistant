@@ -11,8 +11,8 @@
  * diagram fails to parse. Used only to draw a diagram that failed as written
  * (MermaidDiagram, whiteboard-pdf); the stored panel is never changed.
  *
- * The repair only adds quotes around label text, and writes a `"` inside a
- * label as `#quot;`. It leaves alone:
+ * The repair adds quotes around label text, trims the spaces at a label's
+ * ends, and writes a `"` inside a label as `#quot;`; nothing else changes. It leaves alone:
  * - a diagram that is not a flowchart (`flowchart` or `graph`);
  * - a label that is already quoted;
  * - edge labels (`-->|text|` and `-- text -->`);
@@ -52,17 +52,10 @@ const TEXT_LINK_ENDS = [
 ];
 
 /** Statements kept as written, by their first word, lowered. */
-const KEPT_STATEMENTS = new Set([
-  'style',
-  'classdef',
-  'class',
-  'linkstyle',
-  'click',
-  'direction',
-  'acctitle',
-  'accdescr',
-  'end',
-]);
+const KEPT_STATEMENTS = new Set(['style', 'classdef', 'class', 'linkstyle', 'click', 'direction', 'end']);
+
+/** An accessibility statement: `accTitle: …`, `accDescr: …` or `accDescr { … }`. */
+const ACCESSIBILITY = /^acc(?:title|descr)\b/i;
 
 class Unreadable extends Error {}
 
@@ -123,7 +116,7 @@ const repairShape = (line, start) => {
 /** One statement of a flowchart with its unquoted node labels quoted. Throws Unreadable. */
 const repairStatement = (statement) => {
   const firstWord = (statement.trim().split(/\s+/)[0] || '').toLowerCase();
-  if (KEPT_STATEMENTS.has(firstWord) || firstWord.startsWith('acc') || firstWord.startsWith('%%')) {
+  if (KEPT_STATEMENTS.has(firstWord) || ACCESSIBILITY.test(statement.trim()) || firstWord.startsWith('%%')) {
     return statement;
   }
   let out = '';

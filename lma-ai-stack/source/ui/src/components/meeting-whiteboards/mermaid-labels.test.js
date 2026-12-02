@@ -74,6 +74,10 @@ describe('quoteFlowchartLabels', () => {
     ['A[x]:::warn --> B[y]', 'A["x"]:::warn --> B["y"]'],
     ['A[x] & B[y] --> C[z]', 'A["x"] & B["y"] --> C["z"]'],
     ['A[x]-->B[y]', 'A["x"]-->B["y"]'],
+    [
+      'acct[Account (prod)] --> accessLogs[Access logs (S3)]',
+      'acct["Account (prod)"] --> accessLogs["Access logs (S3)"]',
+    ],
     ['A[x] -.-> B[y] ==> C[z] --- D[w]', 'A["x"] -.-> B["y"] ==> C["z"] --- D["w"]'],
   ])('writes %j as %j', (line, expected) => {
     expect(quoteFlowchartLabels(`flowchart TD\n  ${line}`)).toBe(`flowchart TD\n  ${expected}`);
@@ -91,6 +95,9 @@ describe('quoteFlowchartLabels', () => {
     ['a classDef line', 'classDef warn fill:#fee'],
     ['a class line', 'class A,B warn'],
     ['a comment', '%% A[comment (x)]'],
+    ['an accessibility title', 'accTitle: Jobs (draft) [v2]'],
+    ['an accessibility description', 'accDescr: How jobs (x) flow'],
+    ['an accessibility description block', 'accDescr { How jobs (x) flow }'],
     ['a trapezoid', 'A[/Upload (x)/]'],
     ['a bare node', 'A --> B'],
     ['an empty label', 'A[] --> B'],
@@ -115,7 +122,7 @@ describe('quoteFlowchartLabels', () => {
     expect(quoteFlowchartLabels(source)).toBe(source);
   });
 
-  it('only adds quotes: the repaired diagram is still in the subset', () => {
+  it('adds only quotes: the repaired diagram is still in the subset', () => {
     const repaired = quoteFlowchartLabels(ARCHITECTURE);
     expect(mermaidProblem(ARCHITECTURE)).toBeNull();
     expect(mermaidProblem(repaired)).toBeNull();
