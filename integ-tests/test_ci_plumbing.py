@@ -2772,11 +2772,36 @@ def test_the_events_probe_starts_the_meeting_only_once_its_rule_delivers() -> No
 
     bus = _FakeRuleBus(ready_after=2)
     meeting_events_probe.wait_for_rule(bus, bus, "b", "q", "m", timeout_s=30)
-    assert len(bus.puts) == 3
+    # Two undelivered, then three delivered in a row.
+    assert len(bus.puts) == 2 + meeting_events_probe.RULE_READY_IN_A_ROW
     assert {entry["Source"] for entry in bus.puts} == {meeting_events_probe.RULE_READY_SOURCE}
     assert all(json.loads(entry["Detail"]) == {"meetingId": "m"} for entry in bus.puts)
-    # Its own event is taken off the queue, so it is not read as one of LMA's.
-    assert bus.deleted == ["3"] and not bus.queue
+    # Its own events are taken off the queue, so none is read as one of LMA's.
+    assert bus.deleted == ["3", "4", "5"] and not bus.queue
+
+
+class _FlakyRuleBus(_FakeRuleBus):
+    """A rule that delivers the puts whose 1-based numbers are in ``delivers``."""
+
+    def __init__(self, delivers: set[int]) -> None:
+        super().__init__(ready_after=0)
+        self.delivers = delivers
+
+    def put_events(self, Entries):  # noqa: N803 - boto3's name
+        self.puts.extend(Entries)
+        if len(self.puts) in self.delivers:
+            body = {"source": Entries[0]["Source"], "detail-type": Entries[0]["DetailType"]}
+            self.queue.append({"Body": json.dumps(body), "ReceiptHandle": str(len(self.puts))})
+        return {"FailedEntryCount": 0}
+
+
+def test_the_events_probe_waits_for_deliveries_in_a_row_not_the_first_one() -> None:
+    """One delivery then a miss is a rule still reaching EventBridge's hosts."""
+    import meeting_events_probe  # noqa: PLC0415
+
+    bus = _FlakyRuleBus(delivers={1, 3, 4, 5})
+    meeting_events_probe.wait_for_rule(bus, bus, "b", "q", "m", timeout_s=30, in_a_row=3)
+    assert len(bus.puts) == 5
 
 
 def test_the_events_probe_fails_when_its_rule_never_delivers(monkeypatch) -> None:
@@ -2785,7 +2810,7 @@ def test_the_events_probe_fails_when_its_rule_never_delivers(monkeypatch) -> Non
     clock = iter(range(0, 1000, 10))
     monkeypatch.setattr(meeting_events_probe.time, "monotonic", lambda: next(clock))
     bus = _FakeRuleBus(ready_after=10**6)
-    with pytest.raises(RuntimeError, match="delivered nothing"):
+    with pytest.raises(RuntimeError, match="did not deliver 3 events in a row"):
         meeting_events_probe.wait_for_rule(bus, bus, "b", "q", "m", timeout_s=60)
 
 
@@ -2796,3 +2821,50 @@ def test_the_events_probe_rule_admits_its_own_event_beside_lmas() -> None:
     source = (Path(__file__).resolve().parent / "meeting_events_probe.py").read_text()
     assert '"source": ["lma", RULE_READY_SOURCE]' in source
     assert meeting_events_probe.RULE_READY_SOURCE != "lma"
+
+
+# ── live guidance probe ───────────────────────────────────────────────────
+
+
+def _guidance_summary(changed: bool, sources: list[str]) -> dict:
+    status_source = "assistant" if changed else "user"
+    return {
+        "run_count": 1,
+        "checklist": [{"ItemId": "a", "StatusSource": status_source}],
+        "guidance": [{"Source": source} for source in sources],
+    }
+
+
+def test_the_guidance_probe_keeps_waiting_after_a_run_that_only_updates_the_checklist() -> None:
+    live_guidance_probe = pytest.importorskip("live_guidance_probe")
+
+    assert not live_guidance_probe.runs_are_observed(_guidance_summary(True, []))
+    # A guidance-category item from another source is not what a run publishes.
+    assert not live_guidance_probe.runs_are_observed(_guidance_summary(True, ["other"]))
+    assert not live_guidance_probe.runs_are_observed(_guidance_summary(False, ["live-guidance"]))
+    assert live_guidance_probe.runs_are_observed(_guidance_summary(True, ["live-guidance"]))
+
+
+def test_the_nightly_tests_install_the_headless_shell_their_browser_checks_launch() -> None:
+    """launch(headless=True) runs Playwright's headless shell, which --no-shell leaves out."""
+    import yaml  # noqa: PLC0415
+
+    config = yaml.safe_load((Path(__file__).resolve().parents[1] / ".gitlab-ci.yml").read_text())
+    steps = [str(step) for step in config["nightly_integ_tests"]["before_script"]]
+    installs = [step for step in steps if "playwright install" in step]
+    assert installs, steps
+    assert all("--no-shell" not in step for step in installs), installs
+
+
+def test_the_triage_agent_is_told_how_to_reach_lmas_logs() -> None:
+    """Its first log read must be in the allowed form and look where LMA logs."""
+    import failure_agent  # noqa: PLC0415
+
+    assert "Do not set AWS_PROFILE" in failure_agent._AGENT_TASK
+    assert "--log-group-name-prefix /<stack>-" in failure_agent._AGENT_TASK
+    assert "Bash(aws lambda list-functions*)" in failure_agent._ALLOWED_TOOLS
+    # Read-only verbs only.
+    for rule in failure_agent._ALLOWED_TOOLS:
+        if rule.startswith("Bash(aws "):
+            verb = rule.split()[2]
+            assert verb.startswith(("describe-", "list-", "get-", "filter-", "start-query", "query", "scan")), rule
