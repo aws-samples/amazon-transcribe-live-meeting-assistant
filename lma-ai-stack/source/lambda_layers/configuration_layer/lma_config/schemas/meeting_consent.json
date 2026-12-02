@@ -131,7 +131,7 @@
       "order": 11,
       "type": "boolean",
       "title": "Virtual Participant leaves after an objection",
-      "description": "On: the Virtual Participant leaves when someone objects. Off: it stops recording and stays."
+      "description": "On: the Virtual Participant leaves after any objection, whether typed, said aloud, recorded in LMA or a withdrawn advance consent. Off: it stops recording and stays."
     },
     "readSpokenReplies": {
       "order": 12,

@@ -205,6 +205,8 @@ interface Harness {
     log: string[];
     capture: { on: boolean; releases: number; holds: number; video: string[]; listening: boolean };
     left: string[];
+    /** How many screenshots had been stored each time the VP left. */
+    uploadsWhenLeft: number[];
     settle: () => Promise<void>;
     /** Moves the flow's clock on. */
     advance: (ms: number) => void;
@@ -232,6 +234,12 @@ async function harness(options: {
     chatTurnedOff?: () => boolean;
     /** This VP records the meeting's video. */
     videoRecorded?: boolean;
+    /** The flow's sleep; by default every wait is over at once. */
+    sleep?: (ms: number) => Promise<void>;
+    /** Asked before each screenshot is taken; the screenshot waits for what it answers. */
+    screenshotsWait?: () => Promise<void> | void;
+    /** Given the flow's record poll (`every`) as it is registered, for the test to run. */
+    onPoll?: (poll: () => void) => void;
 } = {}): Promise<Harness> {
     const deployment = effectiveConsentSettings(options.deployment ?? { mode: 'notify' });
     const api = options.api ?? new FakeApi({ mode: deployment.mode, rule: deployment.rule });
@@ -240,6 +248,7 @@ async function harness(options: {
     const uploads: string[] = [];
     const log: string[] = [];
     const left: string[] = [];
+    const uploadsWhenLeft: number[] = [];
     const capture = { on: true, releases: 0, holds: 0, video: [] as string[], listening: false };
     let now = Date.parse('2026-11-02T10:00:00.000Z');
     const deps: ConsentFlowDeps = {
@@ -290,9 +299,17 @@ async function harness(options: {
         ownIdentities: ['LMA (Ana Silva)', 'LMA'],
         startMessages: () => ['Live Meeting Assistant started.'],
         exitMessages: () => ['Live Meeting Assistant has left the room.'],
-        sleep: async () => {
-            options.onSleep?.();
-        },
+        sleep:
+            options.sleep ??
+            (async () => {
+                options.onSleep?.();
+            }),
+        every: options.onPoll
+            ? (fn) => {
+                  options.onPoll?.(fn);
+                  return () => {};
+              }
+            : undefined,
         startRetryMs: 0,
         noticeRepostMs: 0,
         noticeRepostMinMs: options.noticeRepostMinMs,
@@ -316,14 +333,20 @@ async function harness(options: {
         screenshots:
             options.screenshots === false
                 ? undefined
-                : async () => [
-                      { view: 'chat', image: Buffer.from('chat'), capturedAt: '2026-11-02T10:01:00.000Z' },
-                      { view: 'participants', image: Buffer.from('list'), capturedAt: '2026-11-02T10:01:01.000Z' },
-                  ],
+                : async () => {
+                      await options.screenshotsWait?.();
+                      return [
+                          { view: 'chat', image: Buffer.from('chat'), capturedAt: '2026-11-02T10:01:00.000Z' },
+                          { view: 'participants', image: Buffer.from('list'), capturedAt: '2026-11-02T10:01:01.000Z' },
+                      ];
+                  },
         readRoster: options.readRoster,
         sendersHidden: options.sendersHidden,
         chatTurnedOff: options.chatTurnedOff,
-        leave: (name) => left.push(name),
+        leave: (name) => {
+            left.push(name);
+            uploadsWhenLeft.push(uploads.length);
+        },
     });
     const settle = async () => {
         await flow.begun;
@@ -332,7 +355,19 @@ async function harness(options: {
         await flow.videoSettled();
     };
     await settle();
-    return { flow, api, chat, details, uploads, log, capture, left, settle, advance: (ms) => (now += ms) };
+    return {
+        flow,
+        api,
+        chat,
+        details,
+        uploads,
+        log,
+        capture,
+        left,
+        uploadsWhenLeft,
+        settle,
+        advance: (ms) => (now += ms),
+    };
 }
 
 // ─── Planning ───────────────────────────────────────────────────────────────
@@ -2213,5 +2248,284 @@ test('a consent given in advance withdrawn during the meeting stops capture as a
         h.chat.some((m) => m.startsWith('Bo Chen withdrew the consent they gave in advance.')),
         h.chat.join('\n'),
     );
+    h.flow.stop();
+});
+
+// ─── Leaving after an objection, whatever its source ────────────────────────
+
+const GOODBYE = 'Live Meeting Assistant has left the room.';
+
+/** The flow's 30-second cap on the evidence wait never runs out; every other wait is over at once. */
+const evidenceOnlySleep = (ms: number): Promise<void> => (ms >= 30_000 ? new Promise<void>(() => {}) : Promise.resolve());
+
+/**
+ * Lets the flow's background work (a leave its caller does not wait for) run,
+ * until `count` leaves have happened or 50 turns have passed. A test that
+ * asserts there is no second leave passes 2, to give one the chance to happen.
+ */
+async function untilLeft(h: Harness, count = 1): Promise<void> {
+    for (let i = 0; i < 50 && h.left.length < count; i += 1) await new Promise((resolve) => setImmediate(resolve));
+}
+
+/** A gate the harness's screenshots wait on while it is closed. */
+function screenshotGate(): { wait: () => Promise<void> | void; close: () => void; open: () => void } {
+    let held: { promise: Promise<void>; resolve: () => void } | null = null;
+    return {
+        wait: () => held?.promise,
+        close: () => {
+            let resolve!: () => void;
+            const promise = new Promise<void>((r) => (resolve = r));
+            held = { promise, resolve };
+        },
+        open: () => {
+            held?.resolve();
+            held = null;
+        },
+    };
+}
+
+/** A notify meeting with Bo Chen, covered by a consent given in advance, and Dee Eng present. */
+async function advanceHarness(options: Parameters<typeof harness>[0] = {}): Promise<{ h: Harness; api: AdvanceApi }> {
+    const api = new AdvanceApi({ mode: 'notify', rule: 'each_participant' });
+    api.covered = new Set(['Bo Chen']);
+    const deployment = { mode: 'notify', ...(options.deployment ?? {}) };
+    const h = await harness({ ...options, deployment, api, readRoster: async () => ['Bo Chen', 'Dee Eng'] });
+    h.flow.noteAttendeeCount(3);
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(h.capture.on, true);
+    return { h, api };
+}
+
+test('with leaveOnObjection on, an objection recorded in LMA ends with the goodbye and the leave', async () => {
+    const h = await harness({ deployment: { mode: 'notify', leaveOnObjection: true } });
+    h.api.objectFromPage('Cy Diaz');
+    await h.flow.pollOnce();
+    await h.settle();
+    await untilLeft(h);
+    assert.deepEqual(h.left, ['Cy Diaz']);
+    assert.equal(h.capture.on, false);
+    const ack = h.chat.findIndex((m) => m.startsWith('An objection for Cy Diaz was recorded in LMA.'));
+    assert.ok(ack >= 0 && h.chat[ack].endsWith('It will now leave the meeting.'), h.chat.join('\n'));
+    assert.ok(h.chat.indexOf(GOODBYE) > ack, 'the goodbye follows the acknowledgement');
+    assert.ok(!h.log.includes('listen:on'), 'a VP about to leave does not listen for replies');
+    h.flow.stop();
+});
+
+test('with leaveOnObjection on, a consent given in advance withdrawn during the meeting ends with the goodbye and the leave', async () => {
+    const { h, api } = await advanceHarness({ deployment: { leaveOnObjection: true } });
+    api.withdraw('Bo Chen');
+    await h.flow.pollOnce();
+    await h.settle();
+    await untilLeft(h);
+    assert.deepEqual(h.left, ['Bo Chen']);
+    assert.equal(h.capture.on, false);
+    assert.ok(
+        h.chat.some(
+            (m) => m.startsWith('Bo Chen withdrew the consent they gave in advance.') && m.endsWith('It will now leave the meeting.'),
+        ),
+        h.chat.join('\n'),
+    );
+    assert.ok(h.chat.includes(GOODBYE));
+    h.flow.stop();
+});
+
+test('with leaveOnObjection off, an objection recorded in LMA or a withdrawn advance consent leaves the VP in the meeting', async () => {
+    const { h, api } = await advanceHarness({ deployment: { leaveOnObjection: false } });
+    api.withdraw('Bo Chen');
+    api.objectFromPage('Cy Diaz');
+    await h.flow.pollOnce();
+    await h.settle();
+    await untilLeft(h);
+    assert.deepEqual(h.left, []);
+    assert.equal(h.capture.on, false);
+    assert.ok(
+        h.chat.includes('Bo Chen withdrew the consent they gave in advance. Live Meeting Assistant has stopped recording and transcribing.'),
+        h.chat.join('\n'),
+    );
+    assert.ok(h.chat.includes('An objection for Cy Diaz was recorded in LMA. Live Meeting Assistant has stopped recording and transcribing.'));
+    assert.ok(!h.chat.some((m) => m.includes('It will now leave the meeting.')));
+    assert.ok(!h.chat.includes(GOODBYE));
+    h.flow.stop();
+});
+
+test('after an objection recorded in LMA the VP leaves only once its evidence screenshots are stored', async () => {
+    const gate = screenshotGate();
+    const h = await harness({
+        deployment: { mode: 'notify', leaveOnObjection: true },
+        sleep: evidenceOnlySleep,
+        screenshotsWait: gate.wait,
+    });
+    const before = h.uploads.length;
+    gate.close();
+    h.api.objectFromPage('Cy Diaz');
+    await h.flow.pollOnce();
+    for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(h.left, [], 'still waiting for the screenshots');
+    assert.ok(!h.chat.includes(GOODBYE), 'no goodbye before the screenshots');
+    gate.open();
+    await h.settle();
+    await untilLeft(h);
+    assert.deepEqual(h.left, ['Cy Diaz']);
+    assert.deepEqual(h.uploadsWhenLeft, [before + 2], 'both screenshots were stored before the VP left');
+    assert.deepEqual(h.api.notes.slice(-2), [
+        'Meeting chat after an objection for Cy Diaz was recorded in LMA',
+        'Participant list after an objection for Cy Diaz was recorded in LMA',
+    ]);
+    h.flow.stop();
+});
+
+test('where no screenshots are kept for an objection made outside the chat, the VP still leaves after it', async () => {
+    const api = new FakeApi({ mode: 'notify', rule: 'each_participant' });
+    api.keepEvidence = false;
+    const h = await harness({ deployment: { mode: 'notify', leaveOnObjection: true }, api, sleep: evidenceOnlySleep });
+    const before = h.uploads.length;
+    h.api.objectFromPage('Cy Diaz');
+    await h.flow.pollOnce();
+    await h.settle();
+    await untilLeft(h);
+    assert.deepEqual(h.left, ['Cy Diaz']);
+    assert.equal(h.uploads.length, before, 'an unchecked screenshot is not stored where evidence is not kept');
+    assert.ok(h.chat.includes(GOODBYE));
+    h.flow.stop();
+});
+
+test('several objections on the record at once make the VP say goodbye and leave once', async () => {
+    const h = await harness({ deployment: { mode: 'notify', leaveOnObjection: true } });
+    h.api.objectFromPage('Cy Diaz');
+    h.api.objectFromPage('Dee Eng');
+    await h.flow.pollOnce();
+    await h.settle();
+    await untilLeft(h, 2);
+    assert.deepEqual(h.left, ['Dee Eng']);
+    assert.equal(h.chat.filter((m) => m.endsWith('It will now leave the meeting.')).length, 1, h.chat.join('\n'));
+    assert.equal(h.chat.filter((m) => m === GOODBYE).length, 1);
+    await h.flow.handleChat('Eli Fox', 'I object');
+    await h.settle();
+    await untilLeft(h, 2);
+    assert.equal(h.left.length, 1, 'a later objection in the chat does not leave again');
+    h.flow.stop();
+});
+
+test('an objection on the record that names nobody leaves with no objector name, so the exit detail says a participant', async () => {
+    const h = await harness({ deployment: { mode: 'notify', leaveOnObjection: true } });
+    h.api.objectFromPage('');
+    await h.flow.pollOnce();
+    await h.settle();
+    await untilLeft(h);
+    assert.deepEqual(h.left, ['']);
+    assert.ok(h.chat.some((m) => m.startsWith('An objection for A participant was recorded in LMA.')), h.chat.join('\n'));
+    h.flow.stop();
+});
+
+test('a withdrawal that arrives after the VP has decided to leave posts nothing more and does not leave again', async () => {
+    const gate = screenshotGate();
+    const { h, api } = await advanceHarness({
+        deployment: { leaveOnObjection: true },
+        sleep: evidenceOnlySleep,
+        screenshotsWait: gate.wait,
+    });
+    // The chat objection's screenshots are held, so the VP is between deciding to leave and leaving.
+    gate.close();
+    const objected = h.flow.handleChat('Dee Eng', 'I object');
+    for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(h.left, [], 'waiting for the objection screenshots');
+    const posted = h.chat.length;
+    api.withdraw('Bo Chen');
+    await h.flow.pollOnce();
+    assert.equal(h.chat.length, posted, h.chat.slice(posted).join('\n'));
+    gate.open();
+    await objected;
+    await h.settle();
+    await untilLeft(h, 2);
+    assert.deepEqual(h.left, ['Dee Eng']);
+    assert.equal(h.chat.filter((m) => m === GOODBYE).length, 1);
+    assert.equal(h.capture.on, false);
+    h.flow.stop();
+});
+
+/** A record that already holds an objection, as a VP that restarted, or one launched after it, finds it. */
+function recordWithObjection(api: FakeApi): void {
+    api.record = {
+        Mode: 'notify',
+        Rule: null,
+        Status: 'objected',
+        CaptureAllowed: false,
+        NoticeText: 'Ana Silva is using Live Meeting Assistant to record and transcribe this meeting (Weekly sync).',
+        NoticePostedAt: '2026-11-02T09:50:00.000Z',
+        Participants: ['Cy Diaz'],
+        Events: [{ EventId: 'old1', ParticipantName: 'Cy Diaz', Decision: 'objection', Source: 'ui' }],
+        Evidence: [],
+        Version: 3,
+    };
+}
+
+test('an objection already on the record when the VP starts does not make it leave; a new one does', async () => {
+    const api = new FakeApi({ mode: 'notify', rule: 'each_participant' });
+    recordWithObjection(api);
+    const h = await harness({ deployment: { mode: 'notify', leaveOnObjection: true }, api });
+    await h.flow.pollOnce();
+    await h.settle();
+    await untilLeft(h);
+    assert.deepEqual(h.left, []);
+    assert.equal(h.capture.on, false, 'capture stays withheld, as the record says');
+    assert.ok(!h.chat.some((m) => m.includes('was recorded in LMA')), h.chat.join('\n'));
+    h.api.objectFromPage('Dee Eng');
+    await h.flow.pollOnce();
+    await h.settle();
+    await untilLeft(h);
+    assert.deepEqual(h.left, ['Dee Eng']);
+    h.flow.stop();
+});
+
+/** Has an objection recorded in LMA between the start answer and the first read of the record. */
+class ObjectionAfterStartApi extends FakeApi {
+    private reads = 0;
+
+    async get() {
+        this.reads += 1;
+        if (this.reads === 1) this.objectFromPage('Cy Diaz');
+        return super.get();
+    }
+}
+
+test('an objection recorded after the start answer, before the first read of the record, is acted on', async () => {
+    const api = new ObjectionAfterStartApi({ mode: 'notify', rule: 'each_participant' });
+    const h = await harness({ deployment: { mode: 'notify', leaveOnObjection: true }, api });
+    await h.settle();
+    await untilLeft(h);
+    assert.deepEqual(h.left, ['Cy Diaz']);
+    assert.ok(h.chat.some((m) => m.startsWith('An objection for Cy Diaz was recorded in LMA.')), h.chat.join('\n'));
+    h.flow.stop();
+});
+
+/** Runs the flow's record poll, and lets it finish, before answering the first read of the record. */
+class PollFirstApi extends FakeApi {
+    poll: (() => void) | null = null;
+    private reads = 0;
+
+    async get() {
+        this.reads += 1;
+        if (this.reads === 1 && this.poll) {
+            this.poll();
+            await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return super.get();
+    }
+}
+
+test('an objection already on the record is not taken for a new one by a poll that runs while the VP starts', async () => {
+    const api = new PollFirstApi({ mode: 'notify', rule: 'each_participant' });
+    recordWithObjection(api);
+    const h = await harness({
+        deployment: { mode: 'notify', leaveOnObjection: true },
+        api,
+        onPoll: (poll) => (api.poll = poll),
+    });
+    await h.settle();
+    await untilLeft(h);
+    assert.ok(api.calls.filter((c) => c === 'get').length >= 2, 'the poll read the record during the start');
+    assert.deepEqual(h.left, []);
+    assert.ok(!h.chat.some((m) => m.includes('was recorded in LMA')), h.chat.join('\n'));
     h.flow.stop();
 });
