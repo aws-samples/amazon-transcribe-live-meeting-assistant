@@ -321,12 +321,45 @@ public static class Program
         // Clean shutdown on Ctrl-C: send END, close socket, stop capture.
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; Shutdown(); };
 
+        bool interactive = !Console.IsInputRedirected;
+
+        // Auto-stop after N minutes of silence (--auto-stop-silence /
+        // LMA_AUTO_STOP_SILENCE): the tray app's SilenceAutoStop timer, fed by the
+        // meter's per-second levels. On timeout it stops exactly as Ctrl-C does
+        // (END, then teardown) and exits 0.
+        var silence = new SilenceAutoStop(config.AutoStopSilenceMinutes ?? 0);
+        var silenceLock = new object();
+        if (silence.IsEnabled)
+        {
+            Console.WriteLine($"  auto-stop: after {SilenceAutoStop.Describe(silence.Minutes)} of silence");
+            mixer.OnMeter = reading =>
+            {
+                SilenceAutoStop.Event e;
+                lock (silenceLock) { e = silence.Observe(reading, mixer.IsPaused); }
+                switch (e.Kind)
+                {
+                    case SilenceAutoStop.EventKind.WarningStarted:
+                        Console.WriteLine($"⚠️  {SilenceAutoStop.WarningText(e.SecondsLeft)}"
+                            + (interactive ? " Press 'k' to keep recording." : ""));
+                        break;
+                    case SilenceAutoStop.EventKind.WarningCleared:
+                        Console.WriteLine("▶️  sound again — the auto-stop timer starts over");
+                        break;
+                    case SilenceAutoStop.EventKind.TimedOut:
+                        Console.WriteLine($"⏹  {SilenceAutoStop.StopReason(silence.Minutes)}");
+                        // Off the mixer's timer thread, since Shutdown() stops that timer.
+                        Task.Run(Shutdown);
+                        break;
+                }
+            };
+        }
+
         // Interactive controls when attached to a TTY: 'm' toggles mic mute, 'q' quits.
         bool micMuted = false;
-        bool interactive = !Console.IsInputRedirected;
         if (interactive)
         {
-            Console.WriteLine("  controls : press 'm' to toggle mic mute, 'q' (or Ctrl-C) to stop");
+            Console.WriteLine("  controls : press 'm' to toggle mic mute, 'q' (or Ctrl-C) to stop"
+                + (silence.IsEnabled ? ", 'k' to keep recording after a silence warning" : ""));
             var keyThread = new Thread(() =>
             {
                 try
@@ -336,6 +369,13 @@ public static class Program
                         var key = Console.ReadKey(intercept: true).KeyChar;
                         if (key is 'm' or 'M') { micMuted = !micMuted; mixer.SetMicMuted(micMuted); }
                         else if (key is 'q' or 'Q') { Shutdown(); break; }
+                        else if (key is 'k' or 'K')
+                        {
+                            SilenceAutoStop.Event e;
+                            lock (silenceLock) { e = silence.KeepRecording(); }
+                            if (e.Kind == SilenceAutoStop.EventKind.WarningCleared)
+                                Console.WriteLine("▶️  keep recording — the auto-stop timer starts over");
+                        }
                     }
                 }
                 catch { /* no console input available */ }

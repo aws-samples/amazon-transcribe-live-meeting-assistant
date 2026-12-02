@@ -205,6 +205,12 @@ name you see in the Dock.
   the mic tap automatically.
 - **`--debug-wav` / `LMA_DEBUG_WAV`:** writes the exact streamed stereo PCM to a
   WAV so you can verify channels offline (`ch0`=Left=system, `ch1`=Right=mic).
+- **`--auto-stop-silence <minutes>` / `LMA_AUTO_STOP_SILENCE`:** stops the
+  recording (END, then teardown, as Ctrl-C) after that many minutes in which
+  neither channel had sound; `0`/`off` (the default) turns it off, and `k`+Enter
+  keeps recording after the warning. With `--gui` (put it last) it replaces the
+  Settings choice for that run. See
+  [docs/desktop-capture-app.md](../../../docs/desktop-capture-app.md#optional-stop-recording-automatically-after-silence).
 - **Token refresh (issue #535):** Cognito access tokens last ~1 h; the server
   401s an expired one. `TokenStore` keeps the token alive for the life of the
   session — a proactive timer renews it ~5 min before `exp` (on a wall-clock

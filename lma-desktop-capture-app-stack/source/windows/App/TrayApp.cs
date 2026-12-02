@@ -94,6 +94,9 @@ public sealed class TrayApp
 
     // URL carried by the most recent notification, opened if the user clicks it.
     private string? _pendingNotifyUrl;
+    // Action carried by the balloon on screen (the auto-stop warning's Keep
+    // recording), run if the user clicks it.
+    private Action? _pendingNotifyAction;
 
     // True while a DragMove loop is running, so Deactivated doesn't hide the panel.
     private bool _dragging;
@@ -248,6 +251,8 @@ public sealed class TrayApp
             SyncTaskbar();
         });
         _controller.OnLog = msg => _app.Dispatcher.Invoke(() => _panel.OnLog(msg));
+        _controller.OnAutoStopWarning = secondsLeft => _app.Dispatcher.Invoke(() => _panel.OnAutoStopWarning(secondsLeft));
+        _controller.OnAutoStopped = reason => _app.Dispatcher.Invoke(() => _panel.OnAutoStopped(reason));
         _controller.OnConsentState = state => _app.Dispatcher.Invoke(() => _panel.OnConsentState(state));
         // Surface a video-source fallback (chosen window closed -> whole screen):
         // privacy-relevant, so it gets a notification, not just a log line.
@@ -263,25 +268,37 @@ public sealed class TrayApp
         // so a later URL-less notification must not clobber a pending "your
         // recording is ready" link (and vice versa). Keep the most recent URL,
         // but never let a URL-less balloon erase one that is still actionable.
-        Notifier.Sink = (title, body, url) =>
+        // A balloon's action belongs to that balloon only, so each new balloon
+        // replaces it (a later balloon is the one on screen).
+        Notifier.Sink = (title, body, url, onClick) =>
         {
             try
             {
                 if (!string.IsNullOrEmpty(url)) _pendingNotifyUrl = url;
+                _pendingNotifyAction = onClick;
                 _tray.ShowBalloonTip(title, body, BalloonIcon.Info);
             }
             catch { /* balloons can be suppressed by policy; never fatal */ }
         };
+        Notifier.DismissSink = () =>
+        {
+            if (_pendingNotifyAction == null) return;   // another balloon replaced it
+            _pendingNotifyAction = null;
+            try { _tray.HideBalloonTip(); } catch { /* best-effort */ }
+        };
         _tray.TrayBalloonTipClicked += (_, _) =>
         {
+            var action = _pendingNotifyAction;
+            _pendingNotifyAction = null;
+            if (action != null) { action(); return; }
             var url = _pendingNotifyUrl;
             _pendingNotifyUrl = null;
             if (!string.IsNullOrEmpty(url)) OpenUrl(url!);
             else ShowControlPanel();
         };
-        // A dismissed/expired balloon should not leave its URL armed for the next
-        // unrelated one.
-        _tray.TrayBalloonTipClosed += (_, _) => _pendingNotifyUrl = null;
+        // A dismissed/expired balloon should not leave its URL or action armed for
+        // the next unrelated one.
+        _tray.TrayBalloonTipClosed += (_, _) => { _pendingNotifyUrl = null; _pendingNotifyAction = null; };
 
         _panel.RequestClosePopup = () => { if (_panelHost == _flyout) _flyout.Hide(); };
 
