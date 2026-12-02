@@ -307,6 +307,9 @@ enum SelfTest {
         print("\nAuto-stop after silence:")
         for (name, got, want) in SilenceAutoStopSelfTest.cases() { check(name, got, want) }
 
+        print("\nStereo mixer (idle channel, stalls, buffer cap):")
+        for (name, got, want) in StereoMixerSelfTest.cases() { check(name, got, want) }
+
         print(failures == 0 ? "\nAll self-tests PASSED ✓" : "\n\(failures) self-test(s) FAILED ✗")
         return failures == 0 ? 0 : 1
     }
