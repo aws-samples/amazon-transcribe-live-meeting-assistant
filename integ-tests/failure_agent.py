@@ -140,6 +140,7 @@ _ALLOWED_TOOLS = [
     "Bash(aws cognito-idp describe-user-pool*)",
     "Bash(aws cognito-idp list-users*)",
     "Bash(aws lambda get-function-configuration*)",
+    "Bash(aws lambda list-functions*)",
     "Bash(aws sts get-caller-identity*)",
     "Bash(git log*)",
     "Bash(git show*)",
@@ -169,6 +170,15 @@ HOW TO WORK
   backticks) and a leading VAR=value are denied outright. Pass --region on
   each aws call, and use the epoch-millisecond run window above for
   --start-time / --end-time instead of computing one.
+- The credentials are already in the environment. Do not set AWS_PROFILE or
+  pass --profile: the repository's CLAUDE.md asks for AWS_PROFILE=default, but
+  that is for developers' machines, and here it gets the command denied. If a
+  command is denied, run it again in the allowed form rather than stopping.
+- LMA's Lambda functions do not log to /aws/lambda/<function>. Their log
+  groups are named after the stack, /<stack>-<nested stack>/..., for example
+  /<stack>-AISTACK-<suffix>/resolvers/lambda/LiveGuidanceAnalyzerFunction.
+  List them with describe-log-groups --log-group-name-prefix /<stack>-, or read
+  one function's with get-function-configuration --query LoggingConfig.LogGroup.
 - A Virtual Participant runs on a Lambda MicroVM or an ECS task; MicroVM logs
   are under /aws/lambda-microvms/. Its DynamoDB record (the stack's
   VirtualParticipant table) holds endTrigger and errorMessage, which say why it

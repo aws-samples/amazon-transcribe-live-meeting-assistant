@@ -252,6 +252,19 @@ def _summarise(meeting: Meeting) -> dict[str, Any]:
     }
 
 
+def runs_are_observed(summary: dict[str, Any]) -> bool:
+    """Whether the guided meeting's runs have done all that the tests look for.
+
+    A run can update the checklist and publish nothing (every candidate under the
+    confidence threshold) while a later run, a run interval on, publishes. So the
+    wait is for both a checklist change and a published live guidance item, not
+    for either one.
+    """
+    changed = any(i["StatusSource"] == "assistant" for i in summary["checklist"])
+    published = any(g["Source"] == "live-guidance" for g in summary["guidance"])
+    return summary["run_count"] >= 1 and changed and published
+
+
 def run_probe(stack_name: str, region: str | None = None) -> dict:
     """Run the scenario and report what it observed."""
     credentials = cognito_test_user.resolve(region)
@@ -285,9 +298,7 @@ def run_probe(stack_name: str, region: str | None = None) -> dict:
 
         deadline = time.monotonic() + RUN_WAIT_SECONDS
         while time.monotonic() < deadline:
-            summary = _summarise(guided)
-            changed = [i for i in summary["checklist"] if i["StatusSource"] == "assistant"]
-            if summary["run_count"] >= 1 and (changed or summary["guidance"]):
+            if runs_are_observed(_summarise(guided)):
                 break
             time.sleep(10)
         observed["guided"] = _summarise(guided)

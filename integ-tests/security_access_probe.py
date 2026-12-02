@@ -256,6 +256,33 @@ def shortened_settings(settings: dict, minutes: int = SHORT_TOKEN_MINUTES) -> di
     return {**effective, "IdTokenValidity": minutes, "TokenValidityUnits": units}
 
 
+def id_token_lifetime(tokens: dict) -> int:
+    """Seconds between the ID token's issue and its expiry."""
+    import jwt_tampering  # pylint: disable=import-outside-toplevel
+
+    claims = jwt_tampering.split(tokens["id"])[1]
+    return int(claims["exp"]) - int(claims["iat"])
+
+
+def first_short_lived_tokens(
+    mint, minutes: int = SHORT_TOKEN_MINUTES, attempts: int = 6, pause_s: float = 5.0
+) -> dict:
+    """Tokens from ``mint`` once their ID token lasts ``minutes``; the last tokens otherwise.
+
+    Cognito applies an app client change a little after update_user_pool_client
+    returns, so a sign-in straight after it can still be issued the client's
+    usual hour. Signing in again shortly after gets the shortened lifetime.
+    """
+    tokens: dict = {}
+    for attempt in range(attempts):
+        tokens = mint()
+        if id_token_lifetime(tokens) <= minutes * 60:
+            return tokens
+        if attempt < attempts - 1:
+            time.sleep(pause_s)
+    return tokens
+
+
 def sign_in_with_short_id_token(deployment: rbac.Deployment, user: rbac.RoleUser) -> tuple[dict, bool, str]:
     """Web UI tokens whose ID token lasts five minutes; whether the client was restored, and the last error.
 
@@ -281,8 +308,10 @@ def sign_in_with_short_id_token(deployment: rbac.Deployment, user: rbac.RoleUser
         cognito.update_user_pool_client(
             UserPoolId=deployment.pool_id, ClientId=deployment.client_id, **shortened_settings(original)
         )
-        tokens = _mint_tokens(
-            deployment.session.region_name, deployment.pool_id, deployment.client_id, user.username, user.password
+        tokens = first_short_lived_tokens(
+            lambda: _mint_tokens(
+                deployment.session.region_name, deployment.pool_id, deployment.client_id, user.username, user.password
+            )
         )
     finally:
         restored, last_error = False, ""

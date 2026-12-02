@@ -961,9 +961,11 @@ nightly_integ_tests:
     # Playwright and its Chromium, for the checks that load the web UI
     # (test_participant_access.py, test_meeting_notifications.py). Without
     # them those tests skip, which --no-skips turns into a failure. Pinned with
-    # lma-browser-extension-stack/e2e/requirements.txt.
+    # lma-browser-extension-stack/e2e/requirements.txt. Both builds: the
+    # headless shell, which launch(headless=True) runs, and the full Chromium
+    # that the extension checks run with channel="chromium".
     - .venv/bin/pip install "playwright==1.65.2"
-    - .venv/bin/python -m playwright install --with-deps --no-shell chromium
+    - .venv/bin/python -m playwright install --with-deps chromium
     - |
       if [ -z "$AWS_CREDS_TARGET_ROLE" ]; then
         echo "AWS_CREDS_TARGET_ROLE is not set, so the runner vended no AWS credentials." >&2
