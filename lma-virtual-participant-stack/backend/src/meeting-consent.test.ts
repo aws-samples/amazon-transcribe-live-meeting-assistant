@@ -2478,6 +2478,27 @@ test('an objection already on the record when the VP starts does not make it lea
     h.flow.stop();
 });
 
+/** Has an objection recorded in LMA between the start answer and the first read of the record. */
+class ObjectionAfterStartApi extends FakeApi {
+    private reads = 0;
+
+    async get() {
+        this.reads += 1;
+        if (this.reads === 1) this.objectFromPage('Cy Diaz');
+        return super.get();
+    }
+}
+
+test('an objection recorded after the start answer, before the first read of the record, is acted on', async () => {
+    const api = new ObjectionAfterStartApi({ mode: 'notify', rule: 'each_participant' });
+    const h = await harness({ deployment: { mode: 'notify', leaveOnObjection: true }, api });
+    await h.settle();
+    await untilLeft(h);
+    assert.deepEqual(h.left, ['Cy Diaz']);
+    assert.ok(h.chat.some((m) => m.startsWith('An objection for Cy Diaz was recorded in LMA.')), h.chat.join('\n'));
+    h.flow.stop();
+});
+
 /** Runs the flow's record poll, and lets it finish, before answering the first read of the record. */
 class PollFirstApi extends FakeApi {
     poll: (() => void) | null = null;

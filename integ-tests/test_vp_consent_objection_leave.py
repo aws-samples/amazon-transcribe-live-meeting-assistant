@@ -31,6 +31,11 @@ and writing the row's exit.
     recorded within a minute or so of the join, so the ``attendees-left``
     trigger here means the objection was not acted on.
 
+A consent given in advance that is withdrawn during the meeting reaches the VP
+through the same read of the record and the same code, so it is covered by the
+unit tests only; withdrawing one here would need a second, signed-in attendee
+matched to the meeting's participant list.
+
 Opt-in twice over, with ``LMA_TEST_VP_LIVE_MEETING=1`` (the meeting, from the
 Secrets Manager secret ``live_meeting.py`` describes) and ``LMA_TEST_CONSENT=1``
 (it changes a deployment-wide setting while it runs):

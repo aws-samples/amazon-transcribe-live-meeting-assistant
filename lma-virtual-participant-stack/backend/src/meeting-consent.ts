@@ -772,7 +772,11 @@ export class MeetingConsentFlow {
         } catch (error) {
             log.warn(`[consent] could not read the consent settings back; using the configuration's phrases: ${String(error)}`);
         }
-        this.acknowledgeObjectionsOnRecord(record);
+        // The objections in the start answer were acknowledged when it came
+        // back; one that reached the record after it is new and acted on. Only
+        // a start that answered no record leaves this read to say which were
+        // there before.
+        if (!started) this.acknowledgeObjectionsOnRecord(record);
         // Replies read before consent started go on the record first, so the
         // record the gate is applied from already holds them.
         await this.flushPendingEvents();
