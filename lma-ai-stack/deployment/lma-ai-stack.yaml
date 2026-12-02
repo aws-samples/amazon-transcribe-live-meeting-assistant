@@ -3963,10 +3963,13 @@ Resources:
   # as soon as the record exists and whenever the list changes
   # (auto_share.py), and completes any share, from either path, whose items
   # have still to be given the meeting's sharing list (the SharingFanout
-  # marker). The stream's only reader. Only items whose PK starts c# are
-  # passed; the function reads the meeting records among them. It relies on
-  # one batch at a time per shard (no ParallelizationFactor), so a meeting is
-  # worked on by one invocation at a time.
+  # marker). It also deletes the consent evidence images of a meeting record
+  # its time to live removed (the REMOVE records DynamoDB makes itself), so the
+  # images are kept exactly as long as the record; deleting a meeting deletes
+  # them before the record. The stream's only reader. Only items whose PK
+  # starts c# are passed; the function reads the meeting records among them. It
+  # relies on one batch at a time per shard (no ParallelizationFactor), so a
+  # meeting is worked on by one invocation at a time.
   MeetingSharingEventSourceMapping:
     Type: AWS::Lambda::EventSourceMapping
     Properties:
@@ -3984,13 +3987,17 @@ Resources:
         - ReportBatchItemFailures
       # A record still failing after its retries is described here (which
       # shard, which sequence numbers), so that an ended meeting, whose record
-      # is not written again, can be shared or unshared by hand.
+      # is not written again, can be shared or unshared by hand. For an expired
+      # meeting the message names no CallId, and the stream keeps the record
+      # for 24 hours only; past that, the ConsentEvidenceRetention lifecycle
+      # rule in lma-main.yaml removes its evidence images.
       DestinationConfig:
         OnFailure:
           Destination: !GetAtt MeetingSharingFailuresQueue.Arn
       FilterCriteria:
         Filters:
           - Pattern: '{"eventName": ["INSERT", "MODIFY"], "dynamodb": {"Keys": {"PK": {"S": [{"prefix": "c#"}]}}}}'
+          - Pattern: '{"eventName": ["REMOVE"], "userIdentity": {"type": ["Service"], "principalId": [{"prefix": "dynamodb."}]}, "dynamodb": {"Keys": {"PK": {"S": [{"prefix": "c#"}]}, "SK": {"S": [{"prefix": "c#"}]}}}}'
 
   MeetingSharingFailuresQueue:
     Type: AWS::SQS::Queue

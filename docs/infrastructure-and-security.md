@@ -508,8 +508,8 @@ parameters set the retention periods; each is described in the
 
 | Parameter | Default | What it sets |
 |-----------|---------|--------------|
-| `MeetingRecordExpirationInDays` | 90 | The DynamoDB time to live of meeting records (with their summaries and consent records), usage records and Virtual Participant records. An Admin can shorten it, and not lengthen it, for meeting and usage records on the Configuration page ([Retention](configuration-guide.md#retention-settings-the-stack-limits)) |
-| `TranscriptionExpirationInDays` | 90 | The DynamoDB time to live of transcript segments and key-frame items, shortened the same way, and the S3 lifecycle rules on transcript and summary files, key-frame images and consent evidence images |
+| `MeetingRecordExpirationInDays` | 90 | The DynamoDB time to live of meeting records (with their summaries and consent records), usage records and Virtual Participant records. Consent evidence images are deleted with their meeting record, and the backstop lifecycle rule on them is this value rounded up to whole days plus 14. An Admin can shorten it, and not lengthen it, for meeting and usage records on the Configuration page ([Retention](configuration-guide.md#retention-settings-the-stack-limits)) |
+| `TranscriptionExpirationInDays` | 90 | The DynamoDB time to live of transcript segments and key-frame items, shortened the same way, and the S3 lifecycle rules on transcript and summary files and key-frame images |
 | `AudioRecordingExpirationInDays` | 90 | The S3 lifecycle rules on audio and video recordings. **Retention › Delete the recordings after the summary** deletes a meeting's recordings sooner ([Transcript and Recording Deletion After the Summary](transcript-deletion.md)) |
 | `CloudWatchLogsExpirationInDays` | 90 | The retention of the stack's CloudWatch log groups |
 | `MeetingDataPointInTimeRecoveryDays` | 35 | The point-in-time recovery window of the DynamoDB tables that hold meeting content; 0 turns it off. See [Point-in-time recovery of the DynamoDB tables](privacy-and-data-handling.md#point-in-time-recovery-of-the-dynamodb-tables) |
