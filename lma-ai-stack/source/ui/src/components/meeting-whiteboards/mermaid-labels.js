@@ -55,7 +55,9 @@ const TEXT_LINK_ENDS = [
 const KEPT_STATEMENTS = new Set(['style', 'classdef', 'class', 'linkstyle', 'click', 'direction', 'end']);
 
 /** An accessibility statement: `accTitle: …`, `accDescr: …` or `accDescr { … }`. */
-const ACCESSIBILITY = /^acc(?:title|descr)\b/i;
+const ACCESSIBILITY = /^acc(?:title|descr)\s*[:{]/i;
+/** The opening line of a multi-line `accDescr { … }` block, whose lines up to `}` are kept. */
+const ACCESSIBILITY_BLOCK = /^accdescr\s*\{[^}]*$/i;
 
 class Unreadable extends Error {}
 
@@ -223,10 +225,19 @@ export const quoteFlowchartLabels = (source) => {
   const lines = text.split('\n');
   if (!['flowchart', 'graph'].includes(diagramType(lines))) return text;
   let seenHeader = false;
+  let inDescription = false;
   return lines
     .map((line) => {
       const trimmed = line.trim();
+      if (inDescription) {
+        if (trimmed.includes('}')) inDescription = false;
+        return line;
+      }
       if (!trimmed || trimmed.startsWith('%%')) return line;
+      if (seenHeader && ACCESSIBILITY_BLOCK.test(trimmed)) {
+        inDescription = true;
+        return line;
+      }
       if (!seenHeader) {
         seenHeader = true;
         // The header line: `flowchart LR`, possibly followed by `; A[...]`.

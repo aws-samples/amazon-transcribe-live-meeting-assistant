@@ -74,6 +74,7 @@ describe('quoteFlowchartLabels', () => {
     ['A[x]:::warn --> B[y]', 'A["x"]:::warn --> B["y"]'],
     ['A[x] & B[y] --> C[z]', 'A["x"] & B["y"] --> C["z"]'],
     ['A[x]-->B[y]', 'A["x"]-->B["y"]'],
+    ['accTitle-x[Foo (x)] --> B', 'accTitle-x["Foo (x)"] --> B'],
     [
       'acct[Account (prod)] --> accessLogs[Access logs (S3)]',
       'acct["Account (prod)"] --> accessLogs["Access logs (S3)"]',
@@ -105,6 +106,13 @@ describe('quoteFlowchartLabels', () => {
   ])('leaves %s as it is', (what, line) => {
     const source = `flowchart TD\n  ${line}`;
     expect(quoteFlowchartLabels(source)).toBe(source);
+  });
+
+  it('keeps the lines of a multi-line accessibility description', () => {
+    const source = 'flowchart LR\n  accDescr {\n    The API[v2] handles jobs\n  }\n  A[a (b)] --> B';
+    expect(quoteFlowchartLabels(source)).toBe(
+      'flowchart LR\n  accDescr {\n    The API[v2] handles jobs\n  }\n  A["a (b)"] --> B',
+    );
   });
 
   it('keeps the ids of nodes and subgraphs', () => {

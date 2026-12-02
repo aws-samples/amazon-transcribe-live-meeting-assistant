@@ -73,9 +73,10 @@ A whiteboard is an ordered list of named **panels**. Each panel is one of:
   flowchart written without quotes, the page tries a second time to draw it, with
   the unquoted node labels and bracketed subgraph titles quoted. That second
   attempt adds quotes, writes a `"` inside a label as `#quot;` and trims the
-  spaces at a label's ends, and nothing else: it does not change labels that are already quoted,
-  edge labels (`-->|…|`), node or subgraph ids, or any other kind of diagram, and
-  the result must still be in the subset. The panel is stored as written, and
+  spaces at a label's ends, and nothing else: it does not change labels that
+  are already quoted, edge labels (`-->|…|`), node or subgraph ids,
+  accessibility descriptions, or any other kind of diagram, and the result must
+  still be in the subset. The panel is stored as written, and
   only the drawing uses the quoted copy. If the second attempt also fails, the
   diagram is shown as its source. Edge labels are not repaired, so an edge label
   with brackets in it must be quoted by whoever writes it (`-->|"calls (v2)"|`).
@@ -505,7 +506,8 @@ A panel is drawn by its kind, whatever template it came from:
 
 - A **diagram** panel is drawn by the same Mermaid renderer as the Whiteboards
   tab, with the same strict security settings, the same sanitizing of the
-  drawing and the same second attempt for a flowchart with unquoted labels, and placed in the PDF as a picture at two and a half times its size
+  drawing and the same second attempt for a flowchart with unquoted labels,
+  and placed in the PDF as a picture at two and a half times its size
   on screen, so it prints sharply. It is drawn in Mermaid's light theme on
   white, whatever theme the page is shown in. A diagram wider than a portrait
   page shows well (a Gantt chart, a wide flowchart) gets a landscape page, with
