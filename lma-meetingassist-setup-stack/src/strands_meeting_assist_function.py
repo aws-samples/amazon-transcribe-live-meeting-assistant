@@ -2261,8 +2261,9 @@ def create_whiteboard_tools(call_id: str, user_email: str, message_id: str = Non
                 most 6000 characters of Mermaid starting with flowchart, graph,
                 sequenceDiagram, timeline, mindmap or gantt, with no %%{ directives, click,
                 link or callback lines, HTML, @{ metadata blocks, actor properties lines
-                or url(. In a flowchart, write every node label and subgraph title in double
-                quotes, as A["Name (note)"], with a " inside one written as #quot;.
+                or url(. In a flowchart, write every node label, edge label and subgraph
+                title in double quotes, as A["Name (note)"] -->|"calls (v2)"| B, with a "
+                inside one written as #quot;.
             keep_updated: false to keep the panels exactly as written; otherwise the
                 template's panels are kept current by the assistant's automatic updates when
                 those are on.

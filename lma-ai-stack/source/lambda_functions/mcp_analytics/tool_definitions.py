@@ -187,7 +187,8 @@ WHITEBOARD_PANELS = {
                 "enum": ["markdown", "mermaid"],
                 "description": (
                     "markdown (at most 8000 characters) or mermaid (at most 6000; in a "
-                    'flowchart, every node label and subgraph title in double quotes: A["x (y)"])'
+                    "flowchart, every node label, edge label and subgraph title in double "
+                    'quotes: A["x (y)"] -->|"z (w)"| B)'
                 ),
             },
             "content": {"type": "string"},

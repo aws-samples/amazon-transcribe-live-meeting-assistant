@@ -406,7 +406,10 @@ def test_the_assistant_is_told_to_quote_flowchart_labels() -> None:
     """The whiteboard instructions and the tools that write a diagram say how to write
     a flowchart's labels. The tools' descriptions are their docstrings, read from the
     source because the tools are defined inside the agent's builder."""
-    rule = 'every node label and subgraph title in double quotes, as A["Name (note)"]'
+    rule = (
+        "every node label, edge label and subgraph title in double quotes, as "
+        'A["Name (note)"] -->|"calls (v2)"| B'
+    )
     assert rule in " ".join(tools.INSTRUCTIONS.split())
     assert "#quot;" in tools.INSTRUCTIONS
     source = " ".join(Path(handler_module.__file__).read_text(encoding="utf-8").split())

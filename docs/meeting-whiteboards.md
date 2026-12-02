@@ -65,21 +65,23 @@ A whiteboard is an ordered list of named **panels**. Each panel is one of:
   with pictures and links removed from the drawing. A diagram that cannot be
   drawn is shown as its source.
 
-  In a flowchart, write each node label and each subgraph title in double
-  quotes, as in `api["Orders API [Service: Python]"]`, and write a `"` inside a
-  label as `#quot;`. Mermaid reads punctuation in an unquoted label, such as the
-  `(` in `A[Registry (draft)]`, as the start of another node shape, and then
-  cannot draw the diagram at all. The assistant is told to quote labels. For a
-  flowchart written without quotes, the page tries a second time to draw it, with
-  the unquoted node labels and bracketed subgraph titles quoted. That second
-  attempt adds quotes, writes a `"` inside a label as `#quot;` and trims the
-  spaces at a label's ends, and nothing else: it does not change labels that
-  are already quoted, edge labels (`-->|…|`), node or subgraph ids,
-  accessibility descriptions, or any other kind of diagram, and the result must
-  still be in the subset. The panel is stored as written, and
-  only the drawing uses the quoted copy. If the second attempt also fails, the
-  diagram is shown as its source. Edge labels are not repaired, so an edge label
-  with brackets in it must be quoted by whoever writes it (`-->|"calls (v2)"|`).
+  In a flowchart, write each node label, each edge label and each subgraph
+  title in double quotes, as in
+  `api["Orders API [Service: Python]"] -->|"calls (v2)"| db`, and write a `"`
+  inside a label as `#quot;`. Mermaid reads punctuation in an unquoted label,
+  such as the `(` in `A[Registry (draft)]` or in `-->|calls (v2)|`, as the start
+  of a node shape, and then cannot draw the diagram at all. The assistant is told
+  to quote labels. For a flowchart written without quotes, the page tries a
+  second time to draw it, with its unquoted node labels, edge labels (between
+  bars, `-->|…|`, and inside a link, `-- … -->`, `-. … .->` and `== … ==>`) and
+  bracketed subgraph titles quoted. That second attempt adds quotes, writes a
+  `"` inside a label as `#quot;` and trims the spaces at a node label's ends,
+  and nothing else: it does not change labels that are already quoted, empty
+  labels, node or subgraph ids, accessibility descriptions, or any other kind of
+  diagram, and the result must still be in the subset. A line it cannot read
+  with confidence is kept as written. The panel is stored as written, and only
+  the drawing uses the quoted copy. If the second attempt also fails, the
+  diagram is shown as its source.
 
 A whiteboard is made from a **template**, which gives it its first panels and
 tells the assistant what it is for and how to keep each panel (the shape of a
@@ -89,7 +91,7 @@ table, the conventions of a diagram):
 |---|---|---|
 | Decisions and open questions (`decisions`, the default) | Decisions, Open questions, Notes | One bullet per decision, with who agreed it; questions removed once answered. |
 | Process diagram (`process`) | Diagram (Mermaid flowchart), Notes | The steps and decisions discussed. |
-| Architecture diagram (`architecture`) | Architecture (Mermaid flowchart), Components, Design decisions | A flowchart drawn like a C4 container diagram: a node per person, system or component labelled, in double quotes, with its kind and technology in brackets, a subgraph per boundary, arrows labelled with what flows along them; a table of each component's responsibility, technology and owner; each design decision with its reason and the alternatives rejected. |
+| Architecture diagram (`architecture`) | Architecture (Mermaid flowchart), Components, Design decisions | A flowchart drawn like a C4 container diagram: a node per person, system or component labelled, in double quotes, with its kind and technology in brackets, a subgraph per boundary, arrows labelled, in double quotes, with what flows along them; a table of each component's responsibility, technology and owner; each design decision with its reason and the alternatives rejected. |
 | Comparison (`comparison`) | Comparison (a Markdown table), Notes | One row per option, one column per criterion. |
 | Timeline (`timeline`) | Timeline (Mermaid timeline), Notes | The dates and events mentioned, in order. |
 | Project plan (Gantt chart) (`gantt`) | Plan (Mermaid gantt chart), Dependencies and risks, Notes | One section per workstream or owner and one task per piece of work agreed, with its owner, start (a date, or after the task it waits on) and duration; only dates that were said or follow from what was said, an undated task listed under Dependencies and risks rather than given a guessed date. |
@@ -127,8 +129,12 @@ the panel, with a link to the whiteboards on the Live tab. A `?tab=whiteboards`
 link also opens the Live tab. A diagram that cannot be drawn shows its source on its panel
 and leaves nothing else on the page. A diagram wider than its panel is drawn
 at no less than 85% of its own size (labels of at least about 13 pixels) and
-scrolls sideways, rather than shrinking until it cannot be read, and a panel
-that holds a table takes the whole row. A Gantt chart's column of section names
+scrolls sideways, rather than shrinking until it cannot be read. Its scrollbar
+is always shown, a note under it says that it scrolls sideways, and it can be
+scrolled from the keyboard once it has focus. A panel that holds a table takes
+the whole row. An edge label is drawn on an opaque background the colour of
+its panel, in the light and dark themes and in the Whiteboards PDF, so the
+arrow stops at the label rather than running through its text. A Gantt chart's column of section names
 is as wide as its longest name (up to 260 pixels), and the chart leaves room
 at its right for its longest task label, so a label that does not fit in its
 bar is written to the right of it rather than over the section names; a chart

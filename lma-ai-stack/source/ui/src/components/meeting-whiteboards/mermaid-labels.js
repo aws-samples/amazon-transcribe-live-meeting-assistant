@@ -5,17 +5,18 @@
  */
 
 /**
- * A flowchart's node labels in double quotes, so that Mermaid reads the
- * punctuation in them as text: in an unquoted label such as
- * `A[Registry (draft)]`, the `(` starts another node shape and the whole
- * diagram fails to parse. Used only to draw a diagram that failed as written
- * (MermaidDiagram, whiteboard-pdf); the stored panel is never changed.
+ * A flowchart's node and edge labels in double quotes, so that Mermaid reads
+ * the punctuation in them as text: in an unquoted label such as
+ * `A[Registry (draft)]` or `A -->|calls (v2)| B`, the `(` starts a node shape
+ * and the whole diagram fails to parse. Used only to draw a diagram that failed
+ * as written (MermaidDiagram, whiteboard-pdf); the stored panel is never changed.
  *
- * The repair adds quotes around label text, trims the spaces at a label's
- * ends, and writes a `"` inside a label as `#quot;`; nothing else changes. It leaves alone:
+ * The repair adds quotes around label text, trims the spaces at a node label's
+ * ends, and writes a `"` inside a label as `#quot;`; nothing else changes.
+ * Edge labels are quoted both between bars (`-->|text|`) and inside a link
+ * (`-- text -->`, `-. text .->`, `== text ==>`). It leaves alone:
  * - a diagram that is not a flowchart (`flowchart` or `graph`);
- * - a label that is already quoted;
- * - edge labels (`-->|text|` and `-- text -->`);
+ * - a label that is already quoted, and an empty one;
  * - node and subgraph ids, and a subgraph title written without brackets;
  * - comments and style, class, click, direction and accessibility lines;
  * - the shapes `[/…/]`, `[\…\]` and `>…]`, whose ends are slashes;
@@ -115,7 +116,27 @@ const repairShape = (line, start) => {
   return [`${opener}"${label}"${closer}`, end];
 };
 
-/** One statement of a flowchart with its unquoted node labels quoted. Throws Unreadable. */
+/**
+ * An edge's text, between its bars or inside its link, in double quotes with the
+ * spaces around it kept: as it is when it is empty (Mermaid refuses an empty
+ * quoted label) or already quoted. Throws Unreadable for text that opens a quote
+ * it does not close as its last character.
+ */
+const quoteEdgeText = (text) => {
+  const label = text.trim();
+  if (!label) return text;
+  if (label.startsWith('"')) {
+    if (label.length < 2 || !label.endsWith('"') || label.slice(1, -1).includes('"')) {
+      throw new Unreadable('edge text with stray quotes');
+    }
+    return text;
+  }
+  const [leading] = /^\s*/.exec(text);
+  const [trailing] = /\s*$/.exec(text);
+  return `${leading}"${label.replace(/"/g, '#quot;')}"${trailing}`;
+};
+
+/** One statement of a flowchart with its unquoted node and edge labels quoted. Throws Unreadable. */
 const repairStatement = (statement) => {
   const firstWord = (statement.trim().split(/\s+/)[0] || '').toLowerCase();
   if (KEPT_STATEMENTS.has(firstWord) || ACCESSIBILITY.test(statement.trim()) || firstWord.startsWith('%%')) {
@@ -144,10 +165,10 @@ const repairStatement = (statement) => {
       out += statement.slice(index, end);
       index = end;
     } else if (character === '|') {
-      // An edge label, -->|text|: kept.
+      // An edge label, -->|text|: quoted, unless it is quoted or empty already.
       const end = statement.indexOf('|', index + 1);
       if (end < 0) throw new Unreadable('unclosed edge label');
-      out += statement.slice(index, end + 1);
+      out += `|${quoteEdgeText(statement.slice(index + 1, end))}|`;
       index = end + 1;
     } else if (rest.startsWith(':::')) {
       // A class applied to a node, A:::name: kept.
@@ -159,12 +180,14 @@ const repairStatement = (statement) => {
       out += link;
       index += link.length;
     } else if (TEXT_LINK_ENDS.some(([start]) => rest.startsWith(start))) {
-      // A link with its text inside it, A -- text --> B: kept up to its end.
+      // A link with its text inside it, A -- text --> B: its text quoted, unless
+      // it is quoted already.
       const [start, ends] = TEXT_LINK_ENDS.find(([open]) => rest.startsWith(open));
       const match = ends.exec(rest.slice(start.length));
       if (!match) throw new Unreadable('unclosed link text');
-      const end = start.length + match.index + match[0].length;
-      out += rest.slice(0, end);
+      const textEnd = start.length + match.index;
+      const end = textEnd + match[0].length;
+      out += `${start}${quoteEdgeText(rest.slice(start.length, textEnd))}${match[0]}`;
       index += end;
     } else if (ID_CHAR.test(character) && !ID_CHAR.test(previous)) {
       const id = NODE_ID.exec(rest)[0];

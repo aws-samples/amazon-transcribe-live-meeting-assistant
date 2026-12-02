@@ -126,9 +126,9 @@ TEMPLATES: Dict[str, Dict[str, Any]] = {
             "diagram: one node per person, system or component, labelled in double quotes "
             "with its name and, in brackets, its kind and technology when they were said, such "
             'as api["Orders API [Service: Python]"]; a subgraph for each boundary (a system, an '
-            "account, a network); each arrow labelled with what flows along it or its "
-            "protocol. Components: a Markdown table with the columns Component, "
-            "Responsibility, Technology and Owner. Design decisions: each decision with its "
+            "account, a network); each arrow labelled, also in double quotes, with what flows "
+            'along it or its protocol, such as -->|"HTTPS"|. Components: a Markdown table '
+            "with the columns Component, Responsibility, Technology and Owner. Design decisions: each decision with its "
             "reason and the alternatives rejected."
         ),
         "panels": [

@@ -39,7 +39,7 @@ const ARCHITECTURE = [
 ].join('\n');
 
 describe('quoteFlowchartLabels', () => {
-  it('quotes unquoted node labels and a bracketed subgraph title, and nothing else', () => {
+  it('quotes unquoted node labels, edge labels and a bracketed subgraph title, and nothing else', () => {
     expect(quoteFlowchartLabels(ARCHITECTURE)).toBe(
       [
         'flowchart LR',
@@ -49,8 +49,8 @@ describe('quoteFlowchartLabels', () => {
         '    CAT["Parts catalogue (planned)"]',
         '    DB[("Jobs store {DynamoDB}")]',
         '  end',
-        '  USER -->|HTTPS| API',
-        '  API -- reads --> CAT',
+        '  USER -->|"HTTPS"| API',
+        '  API -- "reads" --> CAT',
         '  API --> DB',
       ].join('\n'),
     );
@@ -80,15 +80,26 @@ describe('quoteFlowchartLabels', () => {
       'acct["Account (prod)"] --> accessLogs["Access logs (S3)"]',
     ],
     ['A[x] -.-> B[y] ==> C[z] --- D[w]', 'A["x"] -.-> B["y"] ==> C["z"] --- D["w"]'],
+    ['A -->|calls (x)| B', 'A -->|"calls (x)"| B'],
+    ['A -.->|a {b}| B ==>|c [d]| C', 'A -.->|"a {b}"| B ==>|"c [d]"| C'],
+    ['A ---|a: b; c| B', 'A ---|"a: b; c"| B'],
+    ['A -->|say "hi"| B', 'A -->|"say #quot;hi#quot;"| B'],
+    ['A -- calls (x) --> B', 'A -- "calls (x)" --> B'],
+    ['A -- calls [x] --- B', 'A -- "calls [x]" --- B'],
+    ['A -. calls [x] .-> B', 'A -. "calls [x]" .-> B'],
+    ['A == calls {x} ==> B', 'A == "calls {x}" ==> B'],
+    ['A[a (b)] -- uses --> B[c (d)]', 'A["a (b)"] -- "uses" --> B["c (d)"]'],
   ])('writes %j as %j', (line, expected) => {
     expect(quoteFlowchartLabels(`flowchart TD\n  ${line}`)).toBe(`flowchart TD\n  ${expected}`);
   });
 
   it.each([
     ['an already quoted label', 'A["Registry (draft)"] --> B("x")'],
-    ['an edge label between bars', 'A -->|calls (x)| B'],
-    ['an edge label inside a link', 'A -- calls (x) --> B'],
-    ['a quoted edge label', 'A -- "calls [x]" --> B'],
+    ['a quoted edge label between bars', 'A -->|"calls (x)"| B'],
+    ['a quoted edge label inside a link', 'A -- "calls [x]" --> B'],
+    ['an empty edge label', 'A -->|| B'],
+    ['an edge label with a stray quote', 'A -->|"calls (x)| B'],
+    ['an unclosed edge label', 'A -->|calls (x) B'],
     ['a subgraph title without brackets', 'subgraph Payments (EU)'],
     ['a subgraph quoted title', 'subgraph pay ["Payments (EU)"]'],
     ['an end line', 'end'],
@@ -158,11 +169,31 @@ describe('a repaired flowchart, with Mermaid’s own parser', () => {
     expect(await parses(quoteFlowchartLabels(stored))).toBe(true);
   });
 
-  it('leaves an edge label with brackets to be quoted by its writer, which Mermaid then parses', async () => {
-    const unquoted = 'flowchart LR\n  A -->|calls (v2)| B';
+  it('parses a diagram whose edge label has brackets once its labels are quoted', async () => {
+    // Only the edge label stops this one: its node labels are plain.
+    const unquoted = 'flowchart LR\n  app[Mobile app] -->|sync (v2) [batch]| api[Jobs API]\n  api --> db[Store]';
     expect(await parses(unquoted)).toBe(false);
-    expect(quoteFlowchartLabels(unquoted)).toBe(unquoted);
-    expect(await parses('flowchart LR\n  A -->|"calls (v2)"| B')).toBe(true);
+    expect(quoteFlowchartLabels(unquoted)).toBe(
+      'flowchart LR\n  app["Mobile app"] -->|"sync (v2) [batch]"| api["Jobs API"]\n  api --> db["Store"]',
+    );
+    expect(await parses(quoteFlowchartLabels(unquoted))).toBe(true);
+  });
+
+  it.each([
+    'A -->|calls (v2)| B',
+    'A -.->|a {b}| B ==>|c: d; e| C ---|f [g]| D',
+    'A -->|say "hi"| B',
+    'A -- calls (v2) --> B',
+    'A -- calls [v2] --- B',
+    'A -- calls [v2] --x B',
+    'A -. calls (v2) .-> B',
+    'A == calls {v2} ==> B',
+    'A == calls [v2] === B',
+    'A -- say "hi" --> B',
+  ])('parses the edge label of %j once quoted', async (line) => {
+    const source = `flowchart LR\n  ${line}`;
+    expect(quoteFlowchartLabels(source)).not.toBe(source);
+    expect(await parses(quoteFlowchartLabels(source))).toBe(true);
   });
 
   it.each([

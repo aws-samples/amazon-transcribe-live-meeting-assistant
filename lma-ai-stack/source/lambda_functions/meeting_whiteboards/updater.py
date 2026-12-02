@@ -74,8 +74,9 @@ FIXED_INSTRUCTIONS = (
     "actor properties lines, and no style, "
     "classDef or linkStyle line that fetches "
     "anything (url( or @import).\n"
-    "- In a flowchart, write every node label and subgraph title in double quotes, as "
-    'A["Name (note)"], with a " inside one written as #quot;.\n'
+    "- In a flowchart, write every node label, edge label and subgraph title in double "
+    'quotes, as A["Name (note)"] -->|"calls (v2)"| B, with a " inside one written as '
+    "#quot;.\n"
     f"- Your notes to yourself are at most {MAX_NOTES_CHARS} characters: what the next run "
     "needs to know about the meeting so far.\n"
     f"- Answer by calling the {TOOL_NAME} tool once."

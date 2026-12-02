@@ -601,3 +601,12 @@ def test_the_architecture_templates_example_node_is_a_quoted_flowchart_label() -
     rules.check_mermaid(f"flowchart LR\n  {examples[0]} --> db")
     # No unquoted bracketed label is left in the example.
     assert not re.search(r'\w\[[^"\]]', guidance)
+
+
+def test_the_architecture_templates_example_arrow_has_a_quoted_label() -> None:
+    """The Architecture guidance's arrow example is an edge label between bars and in
+    double quotes, -->|"…"|, which is in the subset."""
+    guidance = rules.TEMPLATES["architecture"]["guidance"]
+    edges = re.findall(r"-->\|[^|]*\|", guidance)
+    assert edges == ['-->|"HTTPS"|']
+    rules.check_mermaid(f"flowchart LR\n  web {edges[0]} api")
