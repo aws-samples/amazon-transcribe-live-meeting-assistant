@@ -6,7 +6,9 @@
 Creates one synthetic meeting owned by the Cognito test user (whiteboard updates
 off, so no model is called), makes a Process whiteboard by hand, and writes
 diagrams into its diagram panel with updateMeetingWhiteboard: a diagram in the
-subset is stored; each diagram with a node, edge or actor metadata block
+subset is stored, including a flowchart whose unquoted node labels hold
+punctuation (which the web UI draws with its labels quoted), exactly as
+written; each diagram with a node, edge or actor metadata block
 (``A@{ … }``, Mermaid's picture and icon shapes among them) or a sequence
 diagram's actor properties is refused, and the stored version is unchanged.
 
@@ -20,6 +22,12 @@ import cognito_test_user
 import pytest
 
 ACCEPTED = "flowchart TD\n  A[Start] --> B{Choice}\n  B -->|yes| C[Done]"
+#: Mermaid refuses these unquoted labels as written; the API stores them as they
+#: are, and only the page's drawing quotes them.
+PUNCTUATED = (
+    "flowchart LR\n  subgraph zone[Edge (public)]\n    gw[Gateway (draft)]\n  end\n"
+    "  gw -->|HTTPS| api[Jobs API [Service: Python]]\n  api --> q{Ready: yes; no?}"
+)
 
 REFUSED = [
     ('flowchart TD\n  A@{ img: "https://example.com/a.png?q=1", label: "A" }', "metadata"),
@@ -91,7 +99,9 @@ def observed(client):
                 },
             )["updateMeetingWhiteboard"]
 
-        stored = write(board, ACCEPTED)
+        punctuated = write(board, PUNCTUATED)
+        result["punctuated"] = punctuated["Panels"][diagram]["Content"]
+        stored = write(punctuated, ACCEPTED)
         result["accepted"] = stored["Panels"][diagram]["Content"]
         for text, _ in REFUSED:
             try:
@@ -112,6 +122,10 @@ def observed(client):
 
 def test_a_diagram_in_the_subset_is_stored(observed) -> None:
     assert observed["accepted"] == ACCEPTED
+
+
+def test_a_flowchart_with_punctuation_in_unquoted_labels_is_stored_as_written(observed) -> None:
+    assert observed["punctuated"] == PUNCTUATED
 
 
 @pytest.mark.parametrize("text, reason", REFUSED)

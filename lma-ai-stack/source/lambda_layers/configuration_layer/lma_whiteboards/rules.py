@@ -123,9 +123,9 @@ TEMPLATES: Dict[str, Dict[str, Any]] = {
         ),
         "guidance": (
             "Architecture: a Mermaid flowchart (flowchart LR) drawn like a C4 container "
-            "diagram: one node per person, system or component, labelled with its name and, "
-            "in brackets, its kind and technology when they were said, such as "
-            '"Orders API [Service: Python]"; a subgraph for each boundary (a system, an '
+            "diagram: one node per person, system or component, labelled in double quotes "
+            "with its name and, in brackets, its kind and technology when they were said, such "
+            'as api["Orders API [Service: Python]"]; a subgraph for each boundary (a system, an '
             "account, a network); each arrow labelled with what flows along it or its "
             "protocol. Components: a Markdown table with the columns Component, "
             "Responsibility, Technology and Owner. Design decisions: each decision with its "

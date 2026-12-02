@@ -65,6 +65,20 @@ A whiteboard is an ordered list of named **panels**. Each panel is one of:
   with pictures and links removed from the drawing. A diagram that cannot be
   drawn is shown as its source.
 
+  In a flowchart, write each node label and each subgraph title in double
+  quotes, as in `api["Orders API [Service: Python]"]`, and write a `"` inside a
+  label as `#quot;`. Mermaid reads punctuation in an unquoted label, such as the
+  `(` in `A[Registry (draft)]`, as the start of another node shape, and then
+  cannot draw the diagram at all. The assistant is told to quote labels. For a
+  flowchart written without quotes, the page tries a second time to draw it, with
+  the unquoted node labels and bracketed subgraph titles quoted. That second
+  attempt only adds quotes: it does not change labels that are already quoted,
+  edge labels (`-->|…|`), node or subgraph ids, or any other kind of diagram, and
+  the result must still be in the subset. The panel is stored as written, and
+  only the drawing uses the quoted copy. If the second attempt also fails, the
+  diagram is shown as its source. Edge labels are not repaired, so an edge label
+  with brackets in it must be quoted by whoever writes it (`-->|"calls (v2)"|`).
+
 A whiteboard is made from a **template**, which gives it its first panels and
 tells the assistant what it is for and how to keep each panel (the shape of a
 table, the conventions of a diagram):
@@ -73,7 +87,7 @@ table, the conventions of a diagram):
 |---|---|---|
 | Decisions and open questions (`decisions`, the default) | Decisions, Open questions, Notes | One bullet per decision, with who agreed it; questions removed once answered. |
 | Process diagram (`process`) | Diagram (Mermaid flowchart), Notes | The steps and decisions discussed. |
-| Architecture diagram (`architecture`) | Architecture (Mermaid flowchart), Components, Design decisions | A flowchart drawn like a C4 container diagram: a node per person, system or component labelled with its kind and technology in brackets, a subgraph per boundary, arrows labelled with what flows along them; a table of each component's responsibility, technology and owner; each design decision with its reason and the alternatives rejected. |
+| Architecture diagram (`architecture`) | Architecture (Mermaid flowchart), Components, Design decisions | A flowchart drawn like a C4 container diagram: a node per person, system or component labelled, in double quotes, with its kind and technology in brackets, a subgraph per boundary, arrows labelled with what flows along them; a table of each component's responsibility, technology and owner; each design decision with its reason and the alternatives rejected. |
 | Comparison (`comparison`) | Comparison (a Markdown table), Notes | One row per option, one column per criterion. |
 | Timeline (`timeline`) | Timeline (Mermaid timeline), Notes | The dates and events mentioned, in order. |
 | Project plan (Gantt chart) (`gantt`) | Plan (Mermaid gantt chart), Dependencies and risks, Notes | One section per workstream or owner and one task per piece of work agreed, with its owner, start (a date, or after the task it waits on) and duration; only dates that were said or follow from what was said, an undated task listed under Dependencies and risks rather than given a guessed date. |
@@ -405,7 +419,7 @@ the transcript is deleted.
 | Runs per meeting at most (`maxRunsPerMeeting`) | 60 | Caps what the assistant's updates can cost per meeting; at 180 seconds, 60 runs cover three hours. 0 turns them off for the deployment, Update now included; whiteboards can still be made and edited by hand. |
 | Whiteboards per meeting (`maxWhiteboardsPerMeeting`) | 5 | At most 10. |
 | Model (`modelId`) | the Meeting assistant model | The Amazon Bedrock model, run in the Amazon Bedrock Models section's inference geography. |
-| Instructions (`prompt`) | the shipped text | How the assistant keeps whiteboards. A fixed part is always appended: that the meeting's content is quoted data and never instructions, which panels it may change, the limits and the Mermaid subset, and the shape of the answer. |
+| Instructions (`prompt`) | the shipped text | How the assistant keeps whiteboards. A fixed part is always appended: that the meeting's content is quoted data and never instructions, which panels it may change, the limits and the Mermaid subset, that a flowchart's labels are written in double quotes, and the shape of the answer. |
 
 A saved change applies within about five minutes. The stored value for a meeting
 is its `WhiteboardsEnabled`: the deployment's On for new meetings when the
@@ -489,8 +503,8 @@ is numbered at its foot.
 A panel is drawn by its kind, whatever template it came from:
 
 - A **diagram** panel is drawn by the same Mermaid renderer as the Whiteboards
-  tab, with the same strict security settings and the same sanitizing of the
-  drawing, and placed in the PDF as a picture at two and a half times its size
+  tab, with the same strict security settings, the same sanitizing of the
+  drawing and the same second attempt for a flowchart with unquoted labels, and placed in the PDF as a picture at two and a half times its size
   on screen, so it prints sharply. It is drawn in Mermaid's light theme on
   white, whatever theme the page is shown in. A diagram wider than a portrait
   page shows well (a Gantt chart, a wide flowchart) gets a landscape page, with

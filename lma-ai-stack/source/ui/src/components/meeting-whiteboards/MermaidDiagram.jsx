@@ -8,6 +8,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { Box } from '@cloudscape-design/components';
 import { ConsoleLogger } from 'aws-amplify/utils';
 
+import { quoteFlowchartLabels } from './mermaid-labels';
 import { mermaidProblem } from './whiteboard-model';
 
 const logger = new ConsoleLogger('MermaidDiagram');
@@ -67,6 +68,23 @@ export const loadMermaid = () => {
       });
   }
   return mermaidPromise;
+};
+
+/**
+ * A diagram drawn with `render(id, source)` (loadMermaid), each source passed
+ * through `prepare` first. A flowchart that cannot be drawn as written is drawn
+ * once more with its unquoted node labels quoted (quoteFlowchartLabels), which
+ * only adds quotes, and only while the result is still in the subset; otherwise
+ * the first error is thrown. The panel's own source is never changed.
+ */
+export const renderDiagram = async (render, id, source, prepare = (text) => text) => {
+  try {
+    return await render(id, prepare(source));
+  } catch (error) {
+    const repaired = quoteFlowchartLabels(source);
+    if (repaired === source || mermaidProblem(repaired)) throw error;
+    return render(id, prepare(repaired));
+  }
 };
 
 const Source = ({ text, note }) => (
@@ -236,7 +254,7 @@ const MermaidDiagram = ({ text }) => {
     // A Gantt chart on a tab that is not shown waits until it is laid out.
     if (isGantt && !width && typeof ResizeObserver !== 'undefined') return undefined;
     loadMermaid()
-      .then((renderer) => renderer.render(id, sourceToDraw(source, width, dark)))
+      .then((renderer) => renderDiagram(renderer.render, id, source, (drawn) => sourceToDraw(drawn, width, dark)))
       .then((sanitized) => {
         if (!current) return;
         if (sanitized) setSvg(sanitized);

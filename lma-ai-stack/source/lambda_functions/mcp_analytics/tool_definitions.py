@@ -185,7 +185,10 @@ WHITEBOARD_PANELS = {
             "kind": {
                 "type": "string",
                 "enum": ["markdown", "mermaid"],
-                "description": "markdown (at most 8000 characters) or mermaid (at most 6000)",
+                "description": (
+                    "markdown (at most 8000 characters) or mermaid (at most 6000; in a "
+                    'flowchart, every node label and subgraph title in double quotes: A["x (y)"])'
+                ),
             },
             "content": {"type": "string"},
             "source": {

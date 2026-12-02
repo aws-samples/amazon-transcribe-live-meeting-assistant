@@ -68,6 +68,39 @@ describe('MermaidDiagram', () => {
     expect(screen.getByText(/a-->/)).toBeTruthy();
   });
 
+  it('draws a flowchart that fails as written with its node labels quoted', async () => {
+    // Stands in for Mermaid 12: an unquoted label with punctuation does not parse.
+    mermaid.render.mockImplementation(async (id, source) => {
+      if (source.includes('[Registry (draft)]')) throw new Error('Parse error');
+      return { svg: '<svg/>' };
+    });
+    purify.sanitize.mockReturnValue(SANITIZED);
+    render(<MermaidDiagram text={'flowchart LR\n  A[Registry (draft)] -->|reads| B'} />);
+    await screen.findByTestId('whiteboard-diagram');
+    expect(mermaid.render).toHaveBeenCalledTimes(2);
+    expect(mermaid.render.mock.calls[1][1]).toBe('flowchart LR\n  A["Registry (draft)"] -->|reads| B');
+    // The second drawing goes through the same sanitizing.
+    expect(purify.sanitize.mock.calls.at(-1)).toEqual([
+      '<svg/>',
+      expect.objectContaining({ FORBID_TAGS: ['image', 'feImage', 'a'] }),
+    ]);
+  });
+
+  it('shows the source as written when the quoted flowchart cannot be drawn either', async () => {
+    mermaid.render.mockRejectedValue(new Error('Parse error'));
+    render(<MermaidDiagram text={'flowchart LR\n  A[Registry (draft)] --> B'} />);
+    expect(await screen.findByText(/could not be drawn/)).toBeTruthy();
+    expect(mermaid.render).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/A\[Registry \(draft\)\] --> B/)).toBeTruthy();
+  });
+
+  it('tries a diagram that is not a flowchart only once', async () => {
+    mermaid.render.mockRejectedValue(new Error('Parse error'));
+    render(<MermaidDiagram text={'sequenceDiagram\n  A->>B: hi (x'} />);
+    expect(await screen.findByText(/could not be drawn/)).toBeTruthy();
+    expect(mermaid.render).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves nothing of a diagram that failed at the foot of the page', async () => {
     // Mermaid draws in an element of its own on the page, d<id>, and a failed
     // diagram's picture stays there unless it is removed.

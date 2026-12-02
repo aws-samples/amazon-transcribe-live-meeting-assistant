@@ -282,6 +282,26 @@ describe('drawDiagram', () => {
   });
 });
 
+describe('drawDiagram of a flowchart that fails as written', () => {
+  it('draws it with its node labels quoted, and leaves the panel as it is', async () => {
+    const drawn = [];
+    const renderer = async () => ({
+      render: async (id, source) => {
+        drawn.push(source);
+        if (source.includes('[Registry (draft)]')) throw new Error('Parse error');
+        return '<svg viewBox="0 0 10 10"></svg>';
+      },
+    });
+    const panel = { Kind: 'mermaid', Content: 'flowchart LR\n  A[Registry (draft)] --> B' };
+    const blocks = await panelBlocks(panel, {
+      draw: (source) => drawDiagram(source, { renderer, rasterize: async () => PICTURE }),
+    });
+    expect(blocks[0]).toMatchObject({ kind: 'image', image: PICTURE });
+    expect(drawn).toEqual(['flowchart LR\n  A[Registry (draft)] --> B', 'flowchart LR\n  A["Registry (draft)"] --> B']);
+    expect(panel.Content).toBe('flowchart LR\n  A[Registry (draft)] --> B');
+  });
+});
+
 describe('svgSize', () => {
   const svg = (attrs) =>
     new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg" ${attrs}/>`, 'image/svg+xml')

@@ -122,6 +122,8 @@ INSTRUCTIONS = (
     "\n- To fill or check a whiteboard from what was said, read the whole meeting "
     "(current_meeting_transcript with mode \"full\"), not only its last lines."
     "\n- Write what was said: do not invent owners, dates or numbers. Keep panels short."
+    "\n- In a flowchart, write every node label and subgraph title in double quotes, as "
+    'A["Name (note)"], with a " inside one written as #quot;.'
     "\n- After a change, say in one sentence what you put where (the whiteboard and panel), "
     "rather than repeating the content."
 )
