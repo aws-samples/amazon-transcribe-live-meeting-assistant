@@ -86,8 +86,9 @@ If the buggy code was introduced after the last tag, the fix is intra-cycle → 
    it still matches the pruned content.
 
 7. **Do not** add the release date or version number, and do not renumber the
-   section — releasing (turning `[Unreleased]` into `## [x.y.z] - DATE` and adding
-   the template URLs block) is a separate step the maintainer does at tag time.
+   section — cutting the release section (turning `[Unreleased]` into
+   `## [x.y.z] - DATE` under a fresh empty `## [Unreleased]`) is a separate step,
+   Step 4 of [prep-develop-for-release](../prep-develop-for-release/SKILL.md).
 
 ## Review the solution profile
 

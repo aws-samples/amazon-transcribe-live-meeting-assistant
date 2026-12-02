@@ -902,6 +902,16 @@ def test_an_unreadable_profile_runs_the_profile_step_for_everything(tmp_path) ->
     assert ca.is_evidence("anything/at/all.txt", None)
 
 
+def test_the_release_script_is_linted_and_its_tests_run() -> None:
+    """scripts/release.py is ruff-clean and scripts/tests/test_release.py runs for it."""
+    assert set(ca.areas_for("scripts/release.py")) == {"release_tooling"}
+    assert {"python_lint", "demo_recorder"} <= ran(["scripts/release.py"])
+    assert "demo_recorder" in ran(["scripts/solution_profile/check.py"])
+    # The release tests read the sidebar, whose area runs every step.
+    assert "docs_site" in ca.areas_for("docs-site/astro.config.mjs") & ca.FULL_RUN_AREAS
+    assert "$(CURDIR)/scripts/release.py \\" in (REPO_ROOT / "Makefile").read_text()
+
+
 def test_the_security_tooling_is_linted_and_tested_by_the_plumbing_step() -> None:
     """scripts/security/ is ruff-clean (PYTHON_LINT_PATHS) and its tests run with the plumbing tests."""
     paths = (

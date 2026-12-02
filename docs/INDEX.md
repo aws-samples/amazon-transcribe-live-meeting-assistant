@@ -110,6 +110,7 @@ title: "LMA Documentation"
 ### Development
 
 - [Developer Guide](developer-guide.md) — Building from source, LMA CLI, local UI development, contributing
+- [Release Runbook](release-runbook.md) — For maintainers: what a release consists of, the order of `make release`'s steps (merge, tag, publish to every release Region, verify, GitHub Release, docs, next development version), and how to recover when one fails
 - [Scheduled Integration Tests](scheduled-integration-tests.md) — The nightly end-to-end run against a live stack: what it covers, how failures surface, and the one-time GitLab schedule / CI role / test-user setup it needs
 - [Synthetic Meeting Kit](../scripts/synthetic_meetings/README.md) — Scripted, fictional meetings (sprint planning, architecture review, customer discovery, incident review, retrospective, and an adversarial one) replayed into a deployed stack through Kinesis or as Polly-synthesized audio over the WebSocket transcriber, with pacing, part-way stops, extra START fields and cleanup
 - [Test Coverage](test-coverage.md) — `make test-coverage`: line coverage per component, how unimported files are accounted for, and the current baseline

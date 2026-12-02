@@ -126,9 +126,10 @@ as evidence changes, and on every push to `develop` and `main`.
 
 ## Publishing
 
-A release is cut as before: `aws-release.sh` publishes the templates to the public
-buckets and deploys the documentation site, and the GitHub Release is then created
-for the tag. Publishing that release runs
+A release is cut with `make release` ([Release Runbook](release-runbook.md)): the
+GitHub Release for the tag is drafted, `aws-release.sh` publishes the templates to
+the public buckets, the draft is published once the templates are verified, and the
+documentation site is deployed. Publishing that release runs
 `.github/workflows/solution-profile-release.yml`, which:
 
 1. checks the tag is `vX.Y.Z` and equals `VERSION` at that tag;
