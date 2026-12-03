@@ -6,7 +6,8 @@
 The User Management page's account changes (``createUser``, ``setUserRole``,
 ``deleteUser``, ``setUserAccountNames``), the MCP server changes
 (``installMCPServer``, ``updateMCPServer``, ``uninstallMCPServer``,
-``updateMCPServerCredentials``, ``importMCPServerLibrary``) and the meeting
+``updateMCPServerCredentials``, ``importMCPServerLibrary``, and an MCP
+server's OAuth sign-in, ``handleOAuthCallback``) and the meeting
 assistant skill changes (``createSkill``, ``updateSkill``, ``deleteSkill``,
 ``importSkill``, ``importSkillLibrary``) each call :func:`record` once the
 change is made. It does two things:

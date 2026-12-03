@@ -9457,12 +9457,28 @@ Resources:
           # Group allowed to configure MCP server credentials. Matches
           # UserManagementFunction.
           ADMIN_GROUP: "Admin"
+          # Each completed sign-in is kept as an audit entry (admaudit#) in the
+          # meetings table, expiring with the meeting records.
+          EVENT_SOURCING_TABLE: !Ref EventSourcingTable
+          MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
+      # lma_admin_audit, which names who made each change. Pure Python.
+      Layers:
+        - !Ref ConfigurationPythonLayer
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref OAuthStateTable
         - DynamoDBCrudPolicy:
             TableName: !Ref MCPServersTable
         - Statement:
+            # The audit entry of each sign-in: written only, only under admaudit#.
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource: !GetAtt EventSourcingTable.Arn
+              Condition:
+                ForAllValues:StringLike:
+                  "dynamodb:LeadingKeys":
+                    - "admaudit#*"
             - Effect: Allow
               Action:
                 - kms:Decrypt
