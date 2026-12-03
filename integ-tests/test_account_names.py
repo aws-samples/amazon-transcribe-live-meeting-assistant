@@ -94,6 +94,12 @@ START_CONSENT = (
     "mutation Start($input: StartMeetingConsentInput!) { startMeetingConsent(input: $input) "
     "{ Consent { %s } } }" % CONSENT_FIELDS
 )
+# Recorded as a Virtual Participant records its notice: an opt-in meeting is
+# granted only once its notice is recorded as posted.
+RECORD_NOTICE = (
+    "mutation Notice($input: RecordMeetingConsentNoticeInput!) "
+    "{ recordMeetingConsentNotice(input: $input) { Consent { %s } } }" % CONSENT_FIELDS
+)
 LIST_PRESENT = (
     "mutation Present($input: SetMeetingConsentParticipantsInput!) "
     "{ setMeetingConsentParticipants(input: $input) { Consent { %s } } }" % CONSENT_FIELDS
@@ -389,6 +395,7 @@ def test_attendees_are_matched_by_their_accounts_names(deployment, users, names,
             "giveAdvanceConsent",
         )["ConsentId"]
     backend(START_CONSENT, {"input": {"CallId": meeting, "Mode": "opt_in", "Rule": "each_participant"}})
+    backend(RECORD_NOTICE, {"input": {"CallId": meeting, "Channel": "chat"}})
 
     # A display name Ana set for herself does not count until an Admin confirms it.
     record = backend(LIST_PRESENT, {"input": {"CallId": meeting, "Participants": [names["ana_display"]]}})

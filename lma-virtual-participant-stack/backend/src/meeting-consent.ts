@@ -319,6 +319,27 @@ export const PARTICIPANT_LIST_LOST_DETAIL =
     'The Virtual Participant can no longer read the participant list in this meeting, so it may not be able to confirm that everyone present has consented; ' +
     'to start recording in a meeting like this, use the owner-attests rule where the deployment allows it.';
 
+/**
+ * The VP's detail line in an opt-in meeting whose notice cannot be posted
+ * because the platform turned the chat off for the VP. An opt-in meeting is
+ * granted only once its notice is recorded as posted, and the VP has no other
+ * way to post it: its voice assistant runs only once capture is allowed.
+ */
+export const NOTICE_CHAT_OFF_DETAIL =
+    'Not recording: the consent notice could not be posted because the meeting chat is turned off for the Virtual Participant. ' +
+    'An opt-in meeting is recorded only once its notice has been posted in the meeting.';
+
+/**
+ * The VP's detail line in an opt-in meeting once its attempts at posting the
+ * notice are used up (MAX_NOTICE_ATTEMPTS); it is tried again when somebody joins.
+ */
+export const NOTICE_NOT_POSTED_DETAIL =
+    'Not recording: the consent notice could not be posted in the meeting chat. ' +
+    'An opt-in meeting is recorded only once its notice has been posted; it is posted again when somebody joins.';
+
+/** The VP's detail line while an opt-in meeting's rule is met but its notice is not recorded as posted yet. */
+export const NOTICE_PENDING_DETAIL = 'Waiting for consent: the consent notice has not been recorded as posted in the meeting yet.';
+
 /** Posted after every notice where spoken replies are not read. */
 export const CHAT_ONLY_REPLY_LINE = (consentPhrase: string, objectionPhrase: string, lmaUser: string): string =>
     `Type "LMA, ${consentPhrase}" or "LMA, ${objectionPhrase}" in this chat. ` +
@@ -399,6 +420,12 @@ export class MeetingConsentFlow {
 
     /** A notice is being posted now, so another is not started alongside it. */
     private noticeInFlight = false;
+
+    /** The notice's attempts were used up (MAX_NOTICE_ATTEMPTS) without it being posted. */
+    private noticeGivenUp = false;
+
+    /** The posted notice is being recorded on the meeting now. */
+    private noticeRecording = false;
 
     /** A notice was to be recorded while another was being posted: that one is recorded once posted. */
     private noticeRecordWanted = false;
@@ -593,7 +620,9 @@ export class MeetingConsentFlow {
         this.noticeRetry = null;
         this.noticeRecordWanted = false;
         log.always('[consent] the meeting chat is turned off for the Virtual Participant; nothing more is posted there');
-        await this.writeDetail(this.baseDetail ?? null);
+        // An opt-in meeting whose notice was never posted now cannot be granted:
+        // the detail says why, rather than what else it waits for.
+        await this.writeDetail(this.held && this.record ? this.detailFor(this.record) : (this.baseDetail ?? null));
     }
 
     /**
@@ -811,7 +840,7 @@ export class MeetingConsentFlow {
             // Posted before the record could be written: record now exactly
             // what was posted, as the record is evidence of it.
             const posted = this.postedNoticeText || record?.NoticeText || this.localNotice();
-            await this.callApi((api) => api.recordNotice(posted));
+            await this.recordPostedNotice(posted);
         }
         await this.syncRoster();
     }
@@ -920,10 +949,12 @@ export class MeetingConsentFlow {
             this.noticeRecordWanted = false;
             if (attempts >= MAX_NOTICE_ATTEMPTS) {
                 this.noticeRetry = null;
+                this.noticeGivenUp = true;
                 log.warn(
                     `[consent] the notice could not be posted in the chat after ${attempts} attempts; ` +
                         'it is not recorded as posted, and is not tried again until somebody joins',
                 );
+                if (this.held && this.record) await this.writeDetail(this.detailFor(this.record));
                 return;
             }
             this.noticeRetry = { notice, record: toRecord, leadIn, attempts, lastAttemptAt: this.clock() };
@@ -934,13 +965,37 @@ export class MeetingConsentFlow {
             return;
         }
         this.noticeRetry = null;
+        this.noticeGivenUp = false;
         this.noticePosted = true;
         this.postedNoticeText = messages.join(' ');
         this.lastNoticeAt = this.clock();
         log.info(`[consent] notice posted in the chat (${messages.length} message${messages.length === 1 ? '' : 's'})`);
         const recordIt = record || this.noticeRecordWanted;
         this.noticeRecordWanted = false;
-        if (recordIt) await this.callApi((api) => api.recordNotice(messages.join(' ')));
+        if (recordIt) await this.recordPostedNotice(messages.join(' '));
+    }
+
+    /** Records a notice posted in the chat on the meeting. */
+    private async recordPostedNotice(text: string): Promise<void> {
+        this.noticeRecording = true;
+        try {
+            await this.callApi((api) => api.recordNotice(text));
+        } finally {
+            this.noticeRecording = false;
+        }
+    }
+
+    /**
+     * An opt-in meeting is granted only once its notice is recorded as posted,
+     * so a notice that is in the chat but did not reach the record (its write
+     * failed) is recorded again on the next poll.
+     */
+    private async recordNoticeIfMissing(): Promise<void> {
+        if (this.plan.mode !== 'opt_in' || !this.noticePosted || !this.postedNoticeText) return;
+        // Not while consent is starting: afterStart records the notice itself.
+        if (!this.record || this.record.NoticePostedAt || this.noticeRecording || this.noticeInFlight || this.starting || this.stopped) return;
+        log.info('[consent] the posted notice is not on the record yet; recording it again');
+        await this.recordPostedNotice(this.postedNoticeText);
     }
 
     private get noticeRetryMs(): number {
@@ -1120,8 +1175,11 @@ export class MeetingConsentFlow {
     /** Withholds or allows capture as the record says. */
     private async setGate(recordAllows: boolean, record: ConsentRecord): Promise<void> {
         // A VP leaving after an objection does not start capture again, even
-        // where a later reply on the record would allow it.
-        const allowed = recordAllows && !this.objectionAwaitingRecord && !this.leaving;
+        // where a later reply on the record would allow it. An opt-in meeting
+        // is captured only once its notice is on the record as posted, as the
+        // resolver grants it (lma_consent.evaluate), whatever CaptureAllowed says.
+        const noticeOnRecord = record.Mode !== 'opt_in' || !!record.NoticePostedAt;
+        const allowed = recordAllows && noticeOnRecord && !this.objectionAwaitingRecord && !this.leaving;
         if (!allowed) {
             if (!this.held) {
                 this.held = true;
@@ -1169,7 +1227,14 @@ export class MeetingConsentFlow {
 
     private detailFor(record: ConsentRecord): string {
         if (record.Status === 'objected') return 'Not recording: a participant objected to recording.';
+        if (record.Mode === 'opt_in' && !record.NoticePostedAt) {
+            // The notice is what an opt-in meeting waits for first: until it is
+            // in the meeting nobody has been asked.
+            if (this.chatOff && !this.noticePosted) return NOTICE_CHAT_OFF_DETAIL;
+            if (this.noticeGivenUp && !this.noticePosted) return NOTICE_NOT_POSTED_DETAIL;
+        }
         if (this.plan.mode === 'opt_in' && this.plan.rule === 'owner_attests') {
+            if (record.Attestation && !record.NoticePostedAt) return NOTICE_PENDING_DETAIL;
             return 'Waiting for consent: the meeting owner has not yet confirmed in LMA that everyone agreed.';
         }
         // Only once the handler has had time to report a count: until its
@@ -1181,6 +1246,9 @@ export class MeetingConsentFlow {
             return 'Waiting for consent: this meeting platform does not show LMA who sent a chat message, so each participant\'s consent cannot be confirmed. Choose the owner-attests rule for meetings on it, or turn on reading spoken replies.';
         }
         const waiting = waitingFor(record);
+        if (record.Mode === 'opt_in' && !record.NoticePostedAt && waiting.length === 0 && (record.Participants ?? []).length > 0) {
+            return NOTICE_PENDING_DETAIL;
+        }
         // Where the chat shows no sender, consent can only be given aloud.
         const aloud = this.io?.sendersHidden
             ? ` On this meeting platform consent is given aloud ("LMA, ${this.firstPhrases()[0]}"), not in the chat.`
@@ -1195,7 +1263,9 @@ export class MeetingConsentFlow {
         // that can no longer be read is said too.
         const listed = detail && this.participantListLost && this.eachParticipant && this.held ? `${detail} ${PARTICIPANT_LIST_LOST_DETAIL}` : detail;
         // Once the chat is off the detail line says so, whatever else it says.
-        const shown = this.chatOff ? (listed ? `${listed} ${CHAT_OFF_DETAIL}` : CHAT_OFF_DETAIL) : listed;
+        // (NOTICE_CHAT_OFF_DETAIL says so itself.)
+        const shown =
+            this.chatOff && listed !== NOTICE_CHAT_OFF_DETAIL ? (listed ? `${listed} ${CHAT_OFF_DETAIL}` : CHAT_OFF_DETAIL) : listed;
         if (shown === this.lastDetail) return;
         this.lastDetail = shown;
         try {
@@ -1636,6 +1706,7 @@ export class MeetingConsentFlow {
             await this.flushPendingEvents();
             await this.syncRoster();
             await this.callApi(async (api) => (await api.get()).record);
+            await this.recordNoticeIfMissing();
         } finally {
             this.polling = false;
         }

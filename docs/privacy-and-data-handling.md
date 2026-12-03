@@ -62,7 +62,7 @@ again for a single meeting when it starts. It ships set to Off.
 |---|---|---|
 | **Off** | Nothing | Always. This is the shipped default. |
 | **Notify** | A notice that the meeting is recorded and transcribed, and how to object | From the start, until a participant objects |
-| **Opt-in** | A request to agree, with the phrase to reply | Not until the consent rule is met; an objection from anybody stops it again |
+| **Opt-in** | A request to agree, with the phrase to reply | Not until the consent rule is met and the request has been recorded as posted in the meeting; an objection from anybody stops it again |
 
 An opt-in meeting is granted by one of two **consent rules**:
 

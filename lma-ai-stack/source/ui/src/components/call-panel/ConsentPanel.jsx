@@ -63,6 +63,18 @@ const formatTime = (iso) => {
   return Number.isNaN(when.getTime()) ? iso : when.toLocaleString();
 };
 
+/**
+ * When the notice was first posted. In opt-in the backend grants the meeting
+ * only once it has been, so a notice not posted yet says what it holds up.
+ */
+const noticeLine = (consent) => {
+  if (consent.NoticePostedAt) return `First posted ${formatTime(consent.NoticePostedAt)}`;
+  if (consent.Mode === 'opt_in' && consent.Status !== 'objected') {
+    return 'Not posted yet. Recording and transcription stay withheld until the notice is recorded as posted in the meeting.';
+  }
+  return 'Not posted yet';
+};
+
 const decisionBadge = (decision) => {
   if (decision === 'consent') return <Badge color="green">Consented</Badge>;
   if (decision === 'objection') return <Badge color="red">Objected</Badge>;
@@ -342,7 +354,7 @@ const ConsentPanel = ({ state, canEdit = false, isOwner = false, isAdmin = false
             <Box variant="awsui-key-label">Notice</Box>
             <Box>{consent.NoticeText}</Box>
             <Box fontSize="body-s" color="text-body-secondary">
-              {consent.NoticePostedAt ? `First posted ${formatTime(consent.NoticePostedAt)}` : 'Not posted yet'}
+              {noticeLine(consent)}
             </Box>
           </div>
         )}

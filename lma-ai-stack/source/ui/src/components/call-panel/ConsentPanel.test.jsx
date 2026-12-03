@@ -69,6 +69,21 @@ describe('ConsentPanel', () => {
     expect(screen.getAllByText('No reply')).toHaveLength(1);
   });
 
+  it('says an opt-in meeting stays withheld until its notice is recorded as posted', () => {
+    render(<ConsentPanel state={stateWith()} />);
+    expect(
+      screen.getByText(
+        'Not posted yet. Recording and transcription stay withheld until the notice is recorded as posted in the meeting.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says only that a notify meeting\'s notice is not posted yet', () => {
+    const notify = { ...CONSENT, Mode: 'notify', Rule: null };
+    render(<ConsentPanel state={stateWith({ consent: notify })} />);
+    expect(screen.getByText('Not posted yet')).toBeInTheDocument();
+  });
+
   it('offers attestation only where it grants the meeting', () => {
     const eachParticipant = { ...CONSENT, Rule: 'each_participant' };
     render(<ConsentPanel state={stateWith({ consent: eachParticipant })} canEdit isOwner />);
