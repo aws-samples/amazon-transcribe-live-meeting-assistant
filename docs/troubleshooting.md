@@ -249,8 +249,9 @@ sourcing DynamoDB table.
 ### Capture Never Starts (CloudFront 502 on the WebSocket Endpoint)
 
 The Chrome extension and the Desktop Capture App sign in and show that capture
-is starting, but streaming never begins; Stream Audio does the same, and the
-Virtual Participant live view does not load. The rest of the web UI works. A
+is starting, but streaming never begins; Stream Audio does the same, and, with
+the `FARGATE` or `EC2` launch type, the Virtual Participant live view does not
+load. The rest of the web UI works. A
 WebSocket handshake to the stack's `WebSocketEndpoint` waits about 20 seconds
 and then returns `502 Bad Gateway` with `X-Cache: Error from cloudfront`, even
 though every stack is complete and the transcriber's load balancer targets are

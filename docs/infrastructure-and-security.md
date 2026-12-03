@@ -373,8 +373,10 @@ every account.
 LMA's capture path enters the VPC from the internet. The Chrome extension, the
 Desktop Capture App and the Stream Audio page connect to the WebSocket
 CloudFront distribution, which calls the transcriber's internet-facing
-Application Load Balancer in the public subnets; the Virtual Participant live
-view takes the same route to its own load balancer. Under BPA that hop is
+Application Load Balancer in the public subnets. With the `FARGATE` and `EC2`
+Virtual Participant launch types, the live view takes the same route to a load
+balancer of its own; the default `MICROVM` launch type has no such load
+balancer. Under BPA that hop is
 dropped, so the web UI (served from Amazon S3) works but capture never starts:
 the WebSocket handshake waits about 20 seconds and CloudFront answers
 `502 Bad Gateway`, while every stack is complete, the ECS service is running
@@ -383,16 +385,18 @@ and the load balancer's targets are healthy.
 **When LMA creates the VPC** (`UseExistingVPC` is `false`), the VPC stack
 excludes its two public subnets from BPA in `allow-bidirectional` mode
 (`CreateVpcBlockPublicAccessExclusions`, default `true`). The public subnets
-hold only the NAT gateways and the two load balancers described above. The
+hold only the NAT gateways, the transcriber's load balancer and, with the
+`FARGATE` or `EC2` launch type, the live view's load balancer. The
 private subnets, where the transcriber and Virtual Participant tasks run, and
 the VPC as a whole are not excluded and stay under the account's BPA mode. AWS
 allows exclusions to be created while BPA is off, so an account that turns BPA
 on later keeps working. Set the parameter to `false` if:
 
 - an AWS Organizations declarative policy for BPA does not allow exclusions in
-  the account (creating the exclusions is then expected to fail and roll the
-  deployment back; this has not been tested); in that case capture cannot work while BPA blocks ingress, and the
-  organization's administrator has to allow exclusions for these subnets;
+  the account. Creating the exclusions is then expected to fail and roll the
+  deployment back, though this has not been tested. Capture cannot work there
+  while BPA blocks ingress until the organization's administrator allows
+  exclusions for these subnets;
 - you prefer to create and manage the exclusions yourself.
 
 Each exclusion counts against the account's quota of VPC BPA exclusions per

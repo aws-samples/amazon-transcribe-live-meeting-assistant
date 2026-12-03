@@ -1110,6 +1110,8 @@ Resources:
 
   # Looks up the ID of the CloudFront origin-facing managed prefix list, which
   # differs by Region and which CloudFormation cannot resolve by name.
+  # GetCloudFrontPrefixListFunction in lma-ai-stack/deployment/lma-ai-stack.yaml
+  # does the same for the Virtual Participant live view's load balancer.
   CloudFrontPrefixListLookupRole:
     Type: AWS::IAM::Role
     Properties:

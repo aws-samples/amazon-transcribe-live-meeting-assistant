@@ -908,7 +908,7 @@ Console label: *Exclude the Public Subnets from VPC Block Public Access*
 - **Allowed values:** `true`, `false`
 - **Kind:** Resource. Decides whether the VPC stack creates VPC Block Public Access exclusions for its public subnets.
 
-When the stack creates its own VPC, exclude that VPC's two public subnets from VPC Block Public Access (BPA), so that the Chrome extension, the Desktop Capture App, Stream Audio and the Virtual Participant live view work in an account or Region where BPA is turned on. The private subnets and the VPC itself stay under the account's BPA mode. Set false if an AWS Organizations policy does not allow exclusions, or to manage exclusions yourself. Has no effect when UseExistingVPC is true: exclude your own public subnets instead. See docs/infrastructure-and-security.md#vpc-block-public-access.
+When the stack creates its own VPC, exclude that VPC's two public subnets from VPC Block Public Access (BPA), so that the Chrome extension, the Desktop Capture App, Stream Audio and (with the FARGATE or EC2 launch type) the Virtual Participant live view work in an account or Region where BPA is turned on. The private subnets and the VPC itself stay under the account's BPA mode. Set false if an AWS Organizations policy does not allow exclusions, or to manage exclusions yourself. Has no effect when UseExistingVPC is true: exclude your own public subnets instead. See docs/infrastructure-and-security.md#vpc-block-public-access.
 
 ## Operational Monitoring
 
