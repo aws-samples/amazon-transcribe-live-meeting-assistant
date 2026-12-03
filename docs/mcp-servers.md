@@ -141,7 +141,7 @@ Each install, update, uninstall, credentials entry and library import is recorde
 
 The entry's `Target` is always the server's id. For an install, and for each server an import creates or updates, `Details` holds the server's `Name`, `PackageType` and `RequiresAuth` and, for a package server, its `Package` and `Version`. An update records only the `Version` it moved `From` and the new `Version`, entering credentials records only the `AuthType`, and an uninstall records no `Details`. Nothing recorded holds a credential, and a remote server's endpoint is not recorded, because an endpoint URL can carry a key.
 
-The server's own record names the actor too: `InstalledBy` beside `InstalledAt` when the server is installed or created by an import, and `UpdatedBy` beside `UpdatedAt` on every later change. These are stored in the MCP servers table and are not part of the `MCPServer` GraphQL type. A server installed by an earlier release has neither until it is next changed.
+The server's own record names the actor too: `InstalledBy` beside `InstalledAt` when the server is installed or created by an import, and `UpdatedBy` beside `UpdatedAt` on every later change. These are stored in the MCP servers table and are not part of the `MCPServer` GraphQL type. A server installed by an earlier release has no `InstalledBy`, and gains `UpdatedBy` the next time it is changed.
 
 ## Built-in LMA MCP Tools
 

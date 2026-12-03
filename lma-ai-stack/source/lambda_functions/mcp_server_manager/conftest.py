@@ -2,7 +2,11 @@
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
 """Puts the configuration layer on the path, as the Lambda runtime does, and
-keeps every test's audit entries (lma_admin_audit) in memory."""
+keeps every test's audit entries (lma_admin_audit) in memory.
+
+The same file is in mcp_server_manager, skills_manager and user_management;
+each directory's tests run on their own, so keep the three copies alike.
+"""
 
 import sys
 from pathlib import Path

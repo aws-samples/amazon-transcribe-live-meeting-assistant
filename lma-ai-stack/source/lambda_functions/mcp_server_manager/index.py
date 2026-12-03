@@ -342,6 +342,7 @@ def install_mcp_server(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
         # Store server configuration in DynamoDB
         now = datetime.utcnow().isoformat() + "Z"
+        who = _actor(event)
         server_url = input_data.get("ServerUrl")  # For HTTP servers
 
         item = {
@@ -354,9 +355,9 @@ def install_mcp_server(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             "Transport": transport,
             "RequiresAuth": requires_auth,
             "InstalledAt": now,
-            "InstalledBy": _actor(event),
+            "InstalledBy": who,
             "UpdatedAt": now,
-            "UpdatedBy": _actor(event),
+            "UpdatedBy": who,
         }
 
         # HTTP servers are immediately active (no build needed)
