@@ -16,6 +16,12 @@ server:
     authenticated connection.
 ``test_tokens_in_the_query_string_are_still_accepted``
     The query string form opens and is answered as before, with no subprotocol.
+``test_the_synthetic_meeting_client_connects_with_subprotocols``
+    The synthetic meeting kit's connection (``scripts/synthetic_meetings/delivery.py``,
+    ``open_websocket``) opens on its first attempt, the subprotocols, and is
+    answered with ``lma-transcriber``; its query string fallback is not needed.
+    The load simulator's WebSocket driver makes the same attempts, and the
+    integration probes (``transcriber_auth.py``) offer the same subprotocols.
 
 Read-only and seconds: ``CONSENT_SETTINGS`` creates no meeting. Opt-in like the
 other streaming tests: needs a Cognito test user (``LMA_TEST_USERNAME`` /
@@ -27,12 +33,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import time
+from pathlib import Path
 
 import cognito_test_user
 import pytest
+import transcriber_auth
 
-TOKEN_PROTOCOL = "lma-transcriber"
+TOKEN_PROTOCOL = transcriber_auth.TOKEN_PROTOCOL
+KIT_DIR = Path(__file__).resolve().parents[1] / "scripts" / "synthetic_meetings"
 TIMEOUT_SECONDS = 20
 
 
@@ -71,12 +81,8 @@ async def _ask_settings(url: str, subprotocols: list[str] | None) -> tuple[str |
 
 def test_tokens_offered_as_subprotocols_are_accepted(target: dict) -> None:
     tokens = target["tokens"]
-    subprotocols = [
-        TOKEN_PROTOCOL,
-        f"{TOKEN_PROTOCOL}.access-token.{tokens['access']}",
-        f"{TOKEN_PROTOCOL}.id-token.{tokens['id']}",
-        f"{TOKEN_PROTOCOL}.refresh-token.{tokens['refresh']}",
-    ]
+    subprotocols = transcriber_auth.token_subprotocols(tokens)
+    assert len(subprotocols) == 4  # lma-transcriber, then the access, id and refresh tokens
     assert "?" not in target["endpoint"]
     selected, settings = asyncio.run(_ask_settings(target["endpoint"], subprotocols))
     assert selected == TOKEN_PROTOCOL
@@ -92,3 +98,25 @@ def test_tokens_in_the_query_string_are_still_accepted(target: dict) -> None:
     selected, settings = asyncio.run(_ask_settings(url, None))
     assert selected is None
     assert settings is not None, "the transcriber did not answer CONSENT_SETTINGS"
+
+
+def test_the_synthetic_meeting_client_connects_with_subprotocols(target: dict) -> None:
+    import websockets
+
+    if str(KIT_DIR) not in sys.path:
+        sys.path.insert(0, str(KIT_DIR))
+    import delivery  # pylint: disable=import-outside-toplevel
+
+    attempts: list = []
+
+    def connect(url: str, subprotocols: list[str] | None):
+        attempts.append(subprotocols is not None)
+        return websockets.connect(url, subprotocols=subprotocols, open_timeout=25)
+
+    async def run() -> str | None:
+        ws = await delivery.open_websocket(connect, target["endpoint"], target["tokens"])
+        async with ws:
+            return ws.subprotocol
+
+    assert asyncio.run(run()) == TOKEN_PROTOCOL
+    assert attempts == [True], "the first attempt, with the tokens as subprotocols, did not open"

@@ -32,6 +32,7 @@ import asyncio
 import json
 import logging
 import random
+import re
 import time
 import urllib.parse
 import wave
@@ -149,6 +150,85 @@ async def _send_paced(
 
 
 # ---------------------------------------------------------------------------
+# How the tokens reach the transcriber
+# ---------------------------------------------------------------------------
+TOKEN_PROTOCOL = "lma-transcriber"
+"""The subprotocol a transcriber that reads tokens from subprotocols answers with."""
+
+# A subprotocol value must be an HTTP token. Cognito's tokens are base64url
+# segments joined by dots, which are.
+_PROTOCOL_SAFE = re.compile(r"[A-Za-z0-9._~-]+")
+
+
+def token_subprotocols(jwt_access: str, jwt_id: str | None) -> list[str] | None:
+    """The tokens as WebSocket subprotocols (docs/websocket-streaming-api.md, section 4).
+
+    None when there is no access token or a token is not a valid subprotocol
+    value; the query string carries it instead.
+    """
+    if not jwt_access or any(t and not _PROTOCOL_SAFE.fullmatch(t) for t in (jwt_access, jwt_id)):
+        return None
+    protocols = [TOKEN_PROTOCOL, f"{TOKEN_PROTOCOL}.access-token.{jwt_access}"]
+    if jwt_id:
+        protocols.append(f"{TOKEN_PROTOCOL}.id-token.{jwt_id}")
+    return protocols
+
+
+def query_url(ws_url: str, jwt_access: str, jwt_id: str | None) -> str:
+    """The upgrade URL with the tokens in the query string, which every transcriber reads."""
+    qs = urllib.parse.urlencode(
+        {
+            "authorization": f"Bearer {jwt_access}",
+            "id_token": jwt_id or "",
+            "refresh_token": "",
+        }
+    )
+    sep = "&" if "?" in ws_url else "?"
+    return f"{ws_url}{sep}{qs}"
+
+
+def connection_attempts(
+    ws_url: str, jwt_access: str, jwt_id: str | None
+) -> list[tuple[str, list[str] | None]]:
+    """The ``(url, subprotocols)`` to connect with, in order: the tokens as
+    subprotocols on a URL that carries none, then the query string, for a
+    transcriber that does not read subprotocols."""
+    query = (query_url(ws_url, jwt_access, jwt_id), None)
+    protocols = token_subprotocols(jwt_access, jwt_id)
+    return [(ws_url, protocols), query] if protocols else [query]
+
+
+def upgrade_refused_401(error: BaseException) -> bool:
+    """Whether a connect error is the upgrade answered 401, as by a transcriber
+    that does not read subprotocols (``websockets.exceptions.InvalidStatus``)."""
+    return getattr(getattr(error, "response", None), "status_code", None) == 401
+
+
+def redact_tokens(text: str, *tokens: str | None) -> str:
+    """``text`` with each token, raw or URL-encoded, replaced by ``[REDACTED]``."""
+    for token in tokens:
+        if token:
+            for form in {token, urllib.parse.quote(token, safe=""), urllib.parse.quote_plus(token)}:
+                text = text.replace(form, "[REDACTED]")
+    return text
+
+
+async def open_transcriber(connect, ws_url: str, jwt_access: str, jwt_id: str | None, **kwargs: Any):
+    """``await connect(url, subprotocols=..., **kwargs)`` for each of
+    ``connection_attempts`` until one opens. The next attempt is made only when
+    one is refused with 401; any other error is raised."""
+    attempts = connection_attempts(ws_url, jwt_access, jwt_id)
+    for index, (url, protocols) in enumerate(attempts):
+        try:
+            return await connect(url, subprotocols=protocols, **kwargs)
+        except Exception as err:  # noqa: BLE001
+            if index + 1 < len(attempts) and upgrade_refused_401(err):
+                continue
+            raise
+    raise AssertionError("unreachable: connection_attempts is never empty")
+
+
+# ---------------------------------------------------------------------------
 # One-meeting coroutine
 # ---------------------------------------------------------------------------
 async def _stream_one(
@@ -194,25 +274,12 @@ async def _stream_one(
         "callEvent": "START",
         **(extra_metadata or {}),
     }
-    # LMA's JWT-verifier accepts the token from either a custom header
-    # *or* a query-string parameter (see lma-websocket-transcriber-stack/
-    # source/app/src/utils/jwt-verifier.ts: ``query.authorization ||
-    # headers.authorization``). The WSS endpoint is fronted by CloudFront,
-    # which strips unknown request headers (including ``authorization``
-    # on a WebSocket upgrade), so header-based auth returns 401 ``Error
-    # from cloudfront`` before the request ever reaches Fastify. The real
-    # browser client works around this by passing the tokens as query
-    # parameters (see ``EmbedStreamAudio.jsx``'s ``queryParams``), so we
-    # do the same.
-    qs = urllib.parse.urlencode(
-        {
-            "authorization": f"Bearer {jwt_access}",
-            "id_token": jwt_id or "",
-            "refresh_token": "",
-        }
-    )
-    sep = "&" if "?" in ws_url else "?"
-    auth_url = f"{ws_url}{sep}{qs}"
+    # The transcriber reads the tokens from the query string, headers or
+    # WebSocket subprotocols (docs/websocket-streaming-api.md, section 4). The
+    # WSS endpoint is fronted by CloudFront, which does not forward these
+    # headers, so the tokens are offered as subprotocols, as the web UI does,
+    # with the query string as the fallback for a transcriber that does not
+    # read subprotocols (see open_transcriber).
     # Also send the tokens as headers — harmless (CloudFront strips them)
     # and useful for non-CloudFront-fronted deployments.
     headers = {
@@ -224,14 +291,18 @@ async def _stream_one(
     progress = {"sent": 0}
 
     try:
-        async with websockets.connect(
-            auth_url,
+        ws = await open_transcriber(
+            websockets.connect,
+            ws_url,
+            jwt_access,
+            jwt_id,
             additional_headers=headers,   # websockets >= 12
             max_size=None,
             ping_interval=30,
             ping_timeout=30,
             close_timeout=5,
-        ) as ws:
+        )
+        async with ws:
 
             # 1) START
             await ws.send(json.dumps(metadata))
@@ -247,7 +318,8 @@ async def _stream_one(
         return {
             "callId": call_id,
             "status": "error",
-            "error": str(err),
+            # A connect error can quote the URL, which may carry the tokens.
+            "error": redact_tokens(str(err), jwt_access, jwt_id),
             "elapsed_ms": round((time.monotonic() - t0) * 1000, 1),
             "bytes_sent": progress["sent"],
         }

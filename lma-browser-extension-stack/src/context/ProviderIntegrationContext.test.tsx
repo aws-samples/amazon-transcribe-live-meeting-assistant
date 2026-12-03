@@ -11,15 +11,17 @@
 import React from 'react';
 import { act, render, waitFor } from '@testing-library/react';
 import IntegrationProvider, { useIntegration } from './ProviderIntegrationContext';
+import { resetTranscriberTransport } from '../lib/transcriber-connection';
 
-const socket: { sent: any[], options: any } = { sent: [], options: null };
+const socket: { sent: any[], options: any, url: any } = { sent: [], options: null, url: null };
 
 jest.mock('react-use-websocket', () => {
   const actual = jest.requireActual('react-use-websocket');
   return {
     __esModule: true,
     ...actual,
-    default: (_url: string, options: any) => {
+    default: (url: any, options: any) => {
+      socket.url = url;
       socket.options = options;
       return {
         sendMessage: (message: any) => socket.sent.push(message),
@@ -60,10 +62,14 @@ class FakeVideoSocket {
   onclose: ((event: { code: number, reason?: string }) => void) | null = null;
   onmessage: ((event: { data: any }) => void) | null = null;
   onerror: (() => void) | null = null;
-  constructor(url: string) {
+  protocols?: string[];
+  listeners: Array<[string, () => void]> = [];
+  constructor(url: string, protocols?: string[]) {
     this.url = url;
+    this.protocols = protocols;
     FakeVideoSocket.opened.push(this);
   }
+  addEventListener(type: string, listener: () => void) { this.listeners.push([type, listener]); }
   send(data: any) { this.sent.push(data); }
   close(code?: number) { setTimeout(() => this.onclose?.({ code: code ?? 1000 }), 0); }
 }
@@ -71,6 +77,8 @@ class FakeVideoSocket {
 beforeEach(() => {
   socket.sent = [];
   socket.options = null;
+  socket.url = null;
+  resetTranscriberTransport();
   listeners = [];
   runtimeMessages.length = 0;
   tabMessages.length = 0;
@@ -203,7 +211,9 @@ test('screen video: START_VIDEO with the chunks, VIDEO_STARTED, a resumed connec
   await fromRecorder(chunk([0, 0, 0, 8]));
   await waitFor(() => expect(FakeVideoSocket.opened).toHaveLength(1));
   const first = FakeVideoSocket.opened[0];
-  expect(first.url).toContain('wss://transcriber.example/api/v1/ws?authorization=Bearer%20access');
+  // The tokens are offered as subprotocols, with none in the URL.
+  expect(first.url).toBe('wss://transcriber.example/api/v1/ws');
+  expect(first.protocols).toContain('lma-transcriber.access-token.access');
   act(() => first.onopen?.());
   expect(videoJson(first)).toEqual([
     expect.objectContaining({ callEvent: 'START_VIDEO', callId: start.callId, handlesRefusal: true }),
@@ -246,4 +256,62 @@ test('screen video: a message from the recorder in another tab is ignored', asyn
   expect(integration.videoState.status).toBe('waiting');
   await fromRecorder(chunk([0, 0, 0, 8]));
   expect(FakeVideoSocket.opened).toHaveLength(0);
+});
+
+describe('the audio connection\'s tokens', () => {
+  const ENDPOINT = 'wss://transcriber.example/api/v1/ws';
+
+  test('are offered as subprotocols, with none in the URL', async () => {
+    renderProvider();
+    expect(typeof socket.url).toBe('function');
+    await expect(socket.url()).resolves.toBe(ENDPOINT);
+    expect(socket.options.protocols).toEqual([
+      'lma-transcriber',
+      'lma-transcriber.access-token.access',
+      'lma-transcriber.id-token.id',
+      'lma-transcriber.refresh-token.refresh',
+    ]);
+    expect(socket.options).not.toHaveProperty('queryParams');
+  });
+
+  test('go in the query string on an immediate retry when the subprotocol connection is refused before opening', async () => {
+    renderProvider();
+    await startCapture(NOTIFY_CONSENT);
+    await act(async () => { await socket.url(); });
+    act(() => socket.options.onError({ type: 'error' }));
+    act(() => socket.options.onClose({ code: 1006 }));
+    expect(socket.options.shouldReconnect({ code: 1006 })).toBe(true);
+    expect(socket.options.reconnectInterval).toBe(0);
+    expect(integration.isTranscribing).toBe(true);
+
+    await expect(socket.url()).resolves.toBe(
+      `${ENDPOINT}?authorization=Bearer%20access&id_token=id&refresh_token=refresh`,
+    );
+    expect(socket.options.protocols).toBeUndefined();
+    act(() => socket.options.onOpen({ type: 'open' }));
+    act(() => socket.options.onClose({ code: 1001 }));
+    expect(socket.options.shouldReconnect({ code: 1001 })).toBe(false);
+    await waitFor(() => expect(integration.isTranscribing).toBe(false));
+  });
+
+  test('a refused query string retry stops the capture', async () => {
+    renderProvider();
+    await startCapture(NOTIFY_CONSENT);
+    await act(async () => { await socket.url(); });
+    act(() => socket.options.onClose({ code: 1006 }));
+    expect(socket.options.shouldReconnect({ code: 1006 })).toBe(true);
+    await act(async () => { await socket.url(); });
+    act(() => socket.options.onError({ type: 'error' }));
+    await waitFor(() => expect(integration.isTranscribing).toBe(false));
+  });
+
+  test('a subprotocol connection that opened and then closed stops the capture, as before', async () => {
+    renderProvider();
+    await startCapture(NOTIFY_CONSENT);
+    await act(async () => { await socket.url(); });
+    act(() => socket.options.onOpen({ type: 'open' }));
+    act(() => socket.options.onClose({ code: 1001 }));
+    expect(socket.options.shouldReconnect({ code: 1001 })).toBe(false);
+    await waitFor(() => expect(integration.isTranscribing).toBe(false));
+  });
 });

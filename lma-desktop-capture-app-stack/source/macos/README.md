@@ -19,16 +19,18 @@ huddle / phone bridge) — no Chrome tab sharing, no Virtual Participant bot.
 > separated, aligned, and not swapped. Still **pending: a live meeting** through
 > a native Zoom/Teams client to confirm transcript segments in the LMA UI.
 >
-> **⚠️ AUTH — do NOT switch back to header auth.** The original spike sent the
-> Cognito token in an `Authorization: Bearer` header ("native clients can set
-> headers"). That yields **401** here: the transcriber sits behind a CloudFront
-> distribution whose `OriginRequestPolicy` header whitelist does **not** include
-> `Authorization`, so CloudFront strips it before the origin. `QueryStringBehavior`
-> is `all`, so we authenticate the **browser's way — query params**
-> (`?authorization=Bearer%20...&id_token=...`). The Node CLI at
-> `utilities/websocket-client` gets away with headers only because it hits the
-> origin/ALB directly, bypassing CloudFront. See the AUTH NOTE in
-> `TranscriberSocket.swift`.
+> **AUTH — not a header.** The original spike sent the Cognito token in an
+> `Authorization: Bearer` header. That yields **401** here: the transcriber sits
+> behind a CloudFront distribution whose origin request policy forwards only a
+> fixed list of headers, which does not include `Authorization`. The client
+> offers the tokens as **WebSocket subprotocols** instead
+> (`lma-transcriber`, `lma-transcriber.access-token.<token>`,
+> `lma-transcriber.id-token.<token>`), and falls back to the query string
+> (`?authorization=Bearer%20...&id_token=...`) at once when that connection
+> fails before it opens, as it does against a transcriber from before
+> subprotocols. The Node CLI at `utilities/websocket-client` uses headers only
+> because it hits the origin directly, bypassing CloudFront. See
+> `TranscriberAuth.swift`.
 
 ---
 
@@ -48,9 +50,9 @@ client at `utilities/websocket-client/`).
 
 ## The wire protocol (what this client implements)
 
-1. `wss://<cloudfront-domain>/api/v1/ws`, Cognito **access token** in the
-   `Authorization: Bearer` header (native clients can set headers; browsers use
-   a query param instead — the server accepts both).
+1. `wss://<cloudfront-domain>/api/v1/ws`, Cognito **access and id tokens** as
+   WebSocket subprotocols, answered with `lma-transcriber` (the query string as
+   the fallback; see the AUTH note above).
 2. One JSON text frame: `{callId, agentId, fromNumber, toNumber, samplingRate, callEvent:"START"}`.
 3. Raw **16-bit LE PCM, 2-channel interleaved**, ~100 ms binary frames.
    **ch0 = meeting/system audio (→ REMOTE), ch1 = mic (→ LOCAL).**

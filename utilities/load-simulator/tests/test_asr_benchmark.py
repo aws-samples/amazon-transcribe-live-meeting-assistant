@@ -584,8 +584,14 @@ def test_the_start_frame_carries_the_engine_choice(monkeypatch: pytest.MonkeyPat
     import websockets
 
     sock = _FakeSocket()
+    opened: list = []
+
+    async def connect(url, subprotocols=None, **kwargs):
+        opened.append((url, subprotocols))
+        return sock
+
     monkeypatch.setattr(ws, "CHUNK_SIZE_MS", 1)
-    monkeypatch.setattr(websockets, "connect", lambda *a, **k: sock)
+    monkeypatch.setattr(websockets, "connect", connect)
     wav = ws._LoadedWav(sample_rate=16000, channels=2, frames=b"\0" * 8, chunk_bytes=4)
     result = asyncio.run(
         ws._stream_one(
@@ -611,6 +617,8 @@ def test_the_start_frame_carries_the_engine_choice(monkeypatch: pytest.MonkeyPat
     assert end["callEvent"] == "END"
     assert sock.sent[1:-1] == [b"\0" * 4, b"\0" * 4]
     assert result["status"] == "ok" and result["bytes_sent"] == 8
+    # The tokens are offered as subprotocols, on a URL that carries none.
+    assert opened == [("wss://x/api/v1/ws", ws.token_subprotocols("a", "i"))]
 
 
 def test_the_cli_lists_the_benchmark_and_needs_something_to_run(tmp_path) -> None:

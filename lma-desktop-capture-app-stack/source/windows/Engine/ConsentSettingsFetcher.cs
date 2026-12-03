@@ -30,9 +30,8 @@ public static class ConsentSettingsFetcher
             if (string.IsNullOrEmpty(access)) return null;
 
             using var cts = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(6));
-            using var ws = new ClientWebSocket();
-            TranscriberSocket.ApplyAuthHeaders(ws, access, idToken);
-            await ws.ConnectAsync(TranscriberSocket.AuthorizedUri(config.Endpoint, access, idToken), cts.Token);
+            // Subprotocols first, then the query string (TranscriberAuth.ConnectPlan).
+            using var ws = (await TranscriberAuth.ConnectAsync(config.Endpoint, access, idToken, cts.Token)).Socket;
 
             var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(Consent.SettingsRequest));
             await ws.SendAsync(new ArraySegment<byte>(request), WebSocketMessageType.Text, true, cts.Token);
@@ -61,7 +60,8 @@ public static class ConsentSettingsFetcher
             return null;
         }
         catch (Exception e) when (e is OperationCanceledException or WebSocketException or UriFormatException
-                                       or InvalidOperationException or System.Net.Http.HttpRequestException)
+                                       or InvalidOperationException or System.Net.Http.HttpRequestException
+                                       or TranscriberConnectException)
         {
             return null;
         }

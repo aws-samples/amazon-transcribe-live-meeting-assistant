@@ -6,7 +6,7 @@ namespace LMA;
 
 /// <summary>
 /// Second WebSocket, dedicated to the optional desktop-video stream:
-///   1. connect wss://.../api/v1/ws  (same endpoint + query-param auth as the
+///   1. connect wss://.../api/v1/ws  (same endpoint + authentication as the
 ///      audio socket — see the AUTH NOTE in TranscriberSocket.cs)
 ///   2. send one JSON text frame { callEvent: "START_VIDEO", callId, ... }
 ///   3. stream fragmented-MP4 segments as binary frames
@@ -136,33 +136,14 @@ public sealed class VideoSocket
 
     private async Task ConnectAsync()
     {
-        var builder = new UriBuilder(_config.Endpoint);
-        var query = new StringBuilder(builder.Query.TrimStart('?'));
-        void AddParam(string k, string v)
-        {
-            if (query.Length > 0) query.Append('&');
-            query.Append(Uri.EscapeDataString(k)).Append('=').Append(Uri.EscapeDataString(v));
-        }
-        AddParam("authorization", $"Bearer {_config.AccessToken}");
-        if (!string.IsNullOrEmpty(_config.IdToken)) AddParam("id_token", _config.IdToken);
-        // `refresh_token` deliberately not sent — see the note in
-        // TranscriberSocket.ConnectAsync (the server has no consumer for it).
-        builder.Query = query.ToString();
-        var url = builder.Uri;
-
-        var ws = new ClientWebSocket();
-        try
-        {
-            ws.Options.SetRequestHeader("authorization", $"Bearer {_config.AccessToken}");
-            if (!string.IsNullOrEmpty(_config.IdToken)) ws.Options.SetRequestHeader("id_token", _config.IdToken);
-        }
-        catch { /* some headers are restricted; query params carry the auth anyway */ }
-
-        _ws = ws;
         _cts = new CancellationTokenSource();
+        ClientWebSocket ws;
         try
         {
-            await ws.ConnectAsync(url, _cts.Token);
+            // Same authentication as the audio socket: subprotocols first, then
+            // the query string (TranscriberAuth.ConnectPlan).
+            (ws, _) = await TranscriberAuth.ConnectAsync(
+                _config.Endpoint, _config.AccessToken, _config.IdToken, _cts.Token);
         }
         catch (Exception err)
         {
@@ -170,6 +151,7 @@ public sealed class VideoSocket
             HandleTaskError(err);
             return;
         }
+        _ws = ws;
 
         lock (_sendLock) { _isOpen = true; }
         _everOpened = true;

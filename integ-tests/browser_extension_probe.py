@@ -51,10 +51,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 import boto3
+import transcriber_auth
 import ws_stream_probe
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -493,10 +494,7 @@ def stream_session(
     """A further session over the streaming API, as the Desktop Capture App sends it."""
     import websockets
 
-    url = (
-        f"{stack.outputs['LMAWebsocketEndpoint']}?authorization=Bearer%20"
-        f"{tokens['access']}&id_token={tokens['id']}&refresh_token={quote(tokens['refresh'])}"
-    )
+    endpoint = stack.outputs["LMAWebsocketEndpoint"]
 
     async def run() -> dict[str, Any]:
         replies: list[str] = []
@@ -504,7 +502,7 @@ def stream_session(
             rate = wav.getframerate()
             chunk = int(rate * 0.2)
             wav.setpos(int(rate * 60))  # a different stretch of the call from session 1
-            async with websockets.connect(url, max_size=None, open_timeout=25) as ws:
+            async with transcriber_auth.connect(endpoint, tokens, max_size=None, open_timeout=25) as ws:
                 await ws.send(
                     json.dumps(
                         {
