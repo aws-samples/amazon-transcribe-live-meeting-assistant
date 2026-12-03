@@ -113,6 +113,10 @@ def verify(event: Dict[str, Any]) -> Dict[str, Any]:
     outside_chat = [str(p) for p in event.get("ConsentedOutsideChat") or []]
     # The texts LMA posted, so its own messages in the image are not read as replies.
     lma_messages = [str(m) for m in event.get("LmaMessages") or [] if m]
+    # The names the VP that took the image goes by, for the same reason.
+    own_names = pure.own_names_of(event.get("OwnNames") or [])
+    # The replies the record held when the image was taken, which it is compared with.
+    record_replies = [r for r in event.get("RecordReplies") or [] if isinstance(r, dict)]
     prompt = pure.build_prompt(
         event.get("NoticeText"),
         event.get("Mode"),
@@ -121,6 +125,7 @@ def verify(event: Dict[str, Any]) -> Dict[str, Any]:
         event.get("ObjectionPhrases") or [],
         lma_messages,
         outside_chat,
+        own_names,
     )
     response = BEDROCK.converse(
         modelId=model_id,
@@ -150,8 +155,10 @@ def verify(event: Dict[str, Any]) -> Dict[str, Any]:
         block.get("text", "")
         for block in ((response.get("output") or {}).get("message") or {}).get("content") or []
     )
-    parsed = pure.parse_answer(text, lma_messages)
-    judged = pure.verdict(parsed, event.get("Mode"), event.get("Rule"), participants, outside_chat)
+    parsed = pure.parse_answer(text, lma_messages, own_names)
+    judged = pure.verdict(
+        parsed, record_replies, outside_chat, str(event.get("EventId") or "") or None
+    )
     # Sizes and the verdict, never the content: names and replies are meeting data.
     LOGGER.info(
         "verified consent evidence of %s with %s: readable=%s verdict=%s replies=%d",
@@ -161,15 +168,25 @@ def verify(event: Dict[str, Any]) -> Dict[str, Any]:
         judged["Verdict"],
         len(parsed["Replies"]),
     )
+    # The verdict and its sentence first; how the model read the image, and
+    # what the check cost, under Details.
     return {
         **judged,
-        **parsed,
-        "ModelId": model_id,
+        "Readable": parsed["Readable"],
+        "NoticeVisible": parsed["NoticeVisible"],
+        "NoticeMatches": parsed["NoticeMatches"],
+        "Replies": parsed["Replies"],
+        "AnyObjection": parsed["AnyObjection"],
+        "Details": {
+            "ModelId": model_id,
+            "Confidence": parsed["Confidence"],
+            "Summary": parsed["Summary"],
+            "InputTokens": int(usage.get("inputTokens") or 0),
+            "OutputTokens": int(usage.get("outputTokens") or 0),
+        },
         "VerifiedAt": datetime.now(timezone.utc)
         .isoformat(timespec="milliseconds")
         .replace("+00:00", "Z"),
-        "InputTokens": int(usage.get("inputTokens") or 0),
-        "OutputTokens": int(usage.get("outputTokens") or 0),
     }
 
 

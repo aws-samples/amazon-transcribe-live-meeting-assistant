@@ -1,0 +1,262 @@
+# Copyright (c) 2025 Amazon.com
+# This file is licensed under the MIT-0 License.
+# See the LICENSE file in the project root for full license information.
+"""The consent evidence check's verdicts against a deployed verifier and its model.
+
+See docs/meeting-consent.md ("Checking evidence with a vision model"). The
+unit tests in lma-ai-stack/source/lambda_functions/consent_evidence_verifier
+fix how a verdict is drawn from the model's answer; these check that the
+deployed function, with the deployment's model, reads synthetic chat
+screenshots the way those rules need:
+
+1. **The latest reply counts.** A chat showing "LMA, I object" and then
+   "LMA, I consent" from the same participant, whose replies on the record are
+   that objection and then that consent, is ``confirmed``, and the check says
+   it followed the latest reply.
+2. **A spoken reply is not looked for.** A chat showing one participant's
+   typed consent, where a second participant consented aloud, is
+   ``confirmed`` and names nobody as missing.
+3. **The VP's own name is not a reply.** A message under the Virtual
+   Participant's own display name, which here does not start with "LMA" and
+   quotes the objection phrase, is not read as an objection.
+4. **A typed reply out of view is said.** A chat showing only the notice,
+   where the record holds a typed consent, is ``not_visible`` and names that
+   participant.
+
+Each case uploads one small synthetic image under a synthetic meeting's
+evidence folder, which no meeting record names, invokes the verifier function
+directly with the payload the meeting consent resolver sends (the
+deployment's **Evidence check model** included), and removes every
+version of the image afterwards. Each check is one model call, metered against
+the synthetic meeting (metering records expire on their own).
+
+Opt-in, with the other consent tests: it runs only with ``LMA_TEST_CONSENT=1``
+because it calls Amazon Bedrock, and needs Pillow (``pip install -r
+integ-tests/requirements-video.txt``).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import uuid
+
+import pytest
+
+ENABLED = os.environ.get("LMA_TEST_CONSENT", "") not in ("", "0", "false")
+
+pytestmark = [
+    pytest.mark.optional_feature,
+    pytest.mark.skipif(not ENABLED, reason="opt-in: set LMA_TEST_CONSENT=1"),
+]
+
+VERIFIER = "ConsentEvidenceVerifierFunction"
+VP_NAME = "Notetaker"
+NOTICE = (
+    "Integration Test would like to record and transcribe this meeting with Live Meeting "
+    'Assistant. Reply "LMA, I consent" to agree, or "LMA, I object" to object.'
+)
+CONSENT_PHRASES = ["I consent", "I agree"]
+OBJECTION_PHRASES = ["I object", "I do not consent", "stop recording"]
+
+
+def chat_jpeg(messages: list[tuple[str, str]]) -> bytes:
+    """A synthetic meeting chat: each message under its sender's name, oldest first."""
+    import textwrap
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    width, height = 1280, 820
+    image = Image.new("RGB", (width, height), (245, 246, 248))
+    draw = ImageDraw.Draw(image)
+    title = ImageFont.load_default(size=34)
+    body = ImageFont.load_default(size=26)
+    draw.rectangle((0, 0, width, 70), fill=(40, 52, 120))
+    draw.text((30, 16), "Meeting chat", font=title, fill=(255, 255, 255))
+    y = 100
+    for sender, text in messages:
+        draw.text((40, y), sender, font=body, fill=(40, 52, 120))
+        y += 38
+        for line in textwrap.wrap(text, 80):
+            draw.text((60, y), line, font=body, fill=(20, 20, 20))
+            y += 34
+        y += 26
+    out = io.BytesIO()
+    image.save(out, format="JPEG", quality=85)
+    return out.getvalue()
+
+
+@pytest.fixture(scope="module")
+def stack(stack_name, region):
+    try:
+        import PIL  # noqa: F401
+    except ImportError:
+        pytest.fail("LMA_TEST_CONSENT is set but Pillow is missing (pip install -r integ-tests/requirements-video.txt)")
+    import meeting_consent_probe
+
+    found = meeting_consent_probe.Stack.find(stack_name, region)
+    if VERIFIER not in found.ai_resources:
+        pytest.fail(f"{stack_name} has no consent evidence verifier; deploy a version with meeting consent")
+    return found
+
+
+@pytest.fixture(scope="module")
+def verifier_name(stack) -> str:
+    cfn = stack.session.client("cloudformation")
+    [ai_stack] = [
+        r["PhysicalResourceId"]
+        for r in cfn.describe_stack_resources(StackName=stack.name)["StackResources"]
+        if r["LogicalResourceId"] == "AISTACK"
+    ]
+    return cfn.describe_stack_resource(StackName=ai_stack, LogicalResourceId=VERIFIER)[
+        "StackResourceDetail"
+    ]["PhysicalResourceId"]
+
+
+@pytest.fixture(scope="module")
+def model_id(stack) -> str | None:
+    """The deployment's Evidence check model, as the resolver sends it; None leaves the verifier's default."""
+    import meeting_consent_probe
+
+    values = meeting_consent_probe.ConsentSettingsOverride(stack).resolved()
+    return values.get("verifierModelId") or None
+
+
+@pytest.fixture(scope="module")
+def meeting(stack):
+    """A synthetic meeting's evidence folder, emptied of every version afterwards."""
+    from meeting_consent_probe import evidence_folder
+
+    call_id = f"LMA integ evidence verdicts {uuid.uuid4().hex[:8]}"
+    folder = evidence_folder(call_id)
+    yield {"call_id": call_id, "folder": folder}
+    s3 = stack.session.client("s3")
+    for page in s3.get_paginator("list_object_versions").paginate(
+        Bucket=stack.recordings_bucket, Prefix=folder
+    ):
+        for entry in page.get("Versions", []) + page.get("DeleteMarkers", []):
+            with contextlib.suppress(Exception):
+                s3.delete_object(
+                    Bucket=stack.recordings_bucket, Key=entry["Key"], VersionId=entry["VersionId"]
+                )
+
+
+def check(stack, verifier_name, meeting, model_id, name, messages, replies, **payload) -> dict:
+    """Uploads the chat image and runs the deployed verifier on it; its Verification."""
+    key = f"{meeting['folder']}{name}-chat.jpg"
+    stack.session.client("s3").put_object(
+        Bucket=stack.recordings_bucket, Key=key, Body=chat_jpeg(messages), ContentType="image/jpeg"
+    )
+    event = {
+        "CallId": meeting["call_id"],
+        "S3Key": key,
+        "NoticeText": NOTICE,
+        "LmaMessages": [NOTICE],
+        "Mode": "opt_in",
+        "Rule": "each_participant",
+        "ConsentPhrases": CONSENT_PHRASES,
+        "ObjectionPhrases": OBJECTION_PHRASES,
+        # The deployment's model, as the resolver sends it (verifierModelId).
+        "ModelId": model_id,
+        "RecordReplies": [
+            {"ParticipantName": who, "Decision": decision, "Source": source}
+            for who, decision, source in replies
+        ],
+        **payload,
+    }
+    response = stack.session.client("lambda").invoke(
+        FunctionName=verifier_name,
+        InvocationType="RequestResponse",
+        Payload=json.dumps(event).encode("utf-8"),
+    )
+    answer = json.loads(response["Payload"].read() or b"null")
+    assert not response.get("FunctionError"), f"{verifier_name} failed: {answer}"
+    assert answer.get("Ok"), (
+        f"the check did not run (is the evidence check model enabled in Bedrock?): {answer}"
+    )
+    verification = answer["Verification"]
+    # The shape every check now has: a sentence, and the model under Details.
+    assert verification.get("Explanation"), verification
+    assert (verification.get("Details") or {}).get("ModelId"), verification
+    assert "ModelId" not in verification and "Confidence" not in verification, verification
+    return verification
+
+
+def test_objection_then_consent_from_one_person_is_confirmed_by_the_latest_reply(
+    stack, verifier_name, meeting, model_id
+) -> None:
+    verification = check(
+        stack,
+        verifier_name,
+        meeting,
+        model_id,
+        "latest-reply",
+        [
+            (f"{VP_NAME}", NOTICE),
+            ("Ana Silva", "LMA, I object"),
+            ("Ana Silva", "LMA, I consent"),
+        ],
+        [("Ana Silva", "objection", "chat"), ("Ana Silva", "consent", "chat")],
+        Participants=["Ana Silva"],
+        OwnNames=[VP_NAME],
+    )
+    assert verification["Verdict"] == "confirmed", verification
+    assert verification["LatestReplyApplied"] is True, verification
+    assert "follows the latest reply" in verification["Explanation"], verification
+
+
+def test_a_spoken_consent_is_not_looked_for_in_the_chat(stack, verifier_name, meeting, model_id) -> None:
+    verification = check(
+        stack,
+        verifier_name,
+        meeting,
+        model_id,
+        "spoken",
+        [(f"{VP_NAME}", NOTICE), ("Ana Silva", "LMA, I consent")],
+        [("Ana Silva", "consent", "chat"), ("Bo Chen", "consent", "voice")],
+        Participants=["Ana Silva", "Bo Chen"],
+        ConsentedOutsideChat=["Bo Chen"],
+        OwnNames=[VP_NAME],
+    )
+    assert verification["Verdict"] == "confirmed", verification
+    assert verification["MissingParticipants"] == [], verification
+    assert verification["ConsentedOutsideChat"] == ["Bo Chen"], verification
+
+
+def test_a_message_under_the_vps_own_name_is_not_an_objection(
+    stack, verifier_name, meeting, model_id
+) -> None:
+    verification = check(
+        stack,
+        verifier_name,
+        meeting,
+        model_id,
+        "own-name",
+        [
+            (f"{VP_NAME}", NOTICE),
+            (f"{VP_NAME}", 'To object at any time, type "LMA, I object" in this chat.'),
+        ],
+        [],
+        Participants=["Ana Silva"],
+        OwnNames=[VP_NAME],
+    )
+    assert verification["Verdict"] != "contradicts", verification
+    assert all(r.get("Name") != VP_NAME for r in verification.get("Replies") or []), verification
+
+
+def test_a_typed_reply_out_of_view_is_not_visible_and_named(stack, verifier_name, meeting, model_id) -> None:
+    verification = check(
+        stack,
+        verifier_name,
+        meeting,
+        model_id,
+        "out-of-view",
+        [(f"{VP_NAME}", NOTICE)],
+        [("Bo Chen", "consent", "chat")],
+        Participants=["Bo Chen"],
+        OwnNames=[VP_NAME],
+    )
+    assert verification["Verdict"] == "not_visible", verification
+    assert verification["MissingParticipants"] == ["Bo Chen"], verification

@@ -152,19 +152,63 @@ describe('ConsentPanel', () => {
         {
           ...CONSENT.Evidence[0],
           Verification: {
-            Verdict: 'objection_found',
-            Confidence: 0.9,
-            ModelId: 'amazon.nova-lite-v1:0',
-            Summary: 'Bo objects.',
+            Verdict: 'contradicts',
+            Explanation: 'The screenshot shows an objection from Bo Chen that the record does not hold.',
+            Details: { ModelId: 'amazon.nova-lite-v1:0', Confidence: 0.9, Summary: 'Bo objects.' },
           },
         },
       ],
     };
     rerender(<ConsentPanel state={{ ...state, consent: checked }} canEdit isAdmin />);
     expect(screen.getByText('Image check:')).toBeInTheDocument();
-    expect(screen.getByText('Objection found')).toBeInTheDocument();
-    expect(screen.getByText('Bo objects.')).toBeInTheDocument();
+    expect(screen.getByText('Contradicts the record')).toBeInTheDocument();
+    expect(
+      screen.getByText('The screenshot shows an objection from Bo Chen that the record does not hold.'),
+    ).toBeInTheDocument();
+    // The model, its confidence and its own summary are under the check's details.
+    fireEvent.click(screen.getByText('Check details'));
+    expect(screen.getByText('model amazon.nova-lite-v1:0, confidence 0.9')).toBeInTheDocument();
+    expect(screen.getByText("The model's summary: Bo objects.")).toBeInTheDocument();
     expect(screen.getByText('Check again')).toBeInTheDocument();
+  });
+
+  it('shows an older check by its old verdict, marked as older, with the model summary as its sentence', () => {
+    const consent = {
+      ...CONSENT,
+      Evidence: [
+        {
+          ...CONSENT.Evidence[0],
+          Verification: { Verdict: 'objection_found', Confidence: 0.9, ModelId: 'm', Summary: 'Bo objects.' },
+        },
+      ],
+    };
+    render(<ConsentPanel state={stateWith({ consent })} />);
+    expect(screen.getByText('Objection found (older check)')).toBeInTheDocument();
+    expect(screen.getByText('Bo objects.')).toBeInTheDocument();
+  });
+
+  it('links each timeline line to the screenshot taken for its event', () => {
+    const consent = {
+      ...CONSENT,
+      Events: [
+        { EventId: 'ev1', ParticipantName: 'Bo Chen', Decision: 'objection', Source: 'chat', Text: 'LMA, I object' },
+      ],
+      Evidence: [
+        {
+          EvidenceId: 'e1',
+          EventId: 'ev1',
+          Kind: 'screenshot',
+          S3Key: 'lma-consent-evidence/m/2026-11-02T10-01-00-000Z-chat-abc123.jpg',
+          SignedUrl: 'https://example.com/chat.jpg',
+          Note: 'Meeting chat when Bo Chen objected',
+        },
+      ],
+    };
+    render(<ConsentPanel state={stateWith({ consent })} />);
+    fireEvent.click(screen.getByText(/^Timeline/));
+    expect(screen.getByText(/Bo Chen objected, typed in the meeting chat: "LMA, I object"/)).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: /Open the screenshot 2026-11-02T10-01-00-000Z-chat-abc123\.jpg/ });
+    expect(link).toHaveAttribute('href', 'https://example.com/chat.jpg');
   });
 
   it('says a participant list is kept as a record, and who consented outside the chat', () => {

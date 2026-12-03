@@ -2236,6 +2236,8 @@ export default class Zoom {
             send: (messages) => this.sendMessages(page, messages),
             panels: {
                 ...participantPanels,
+                // A no-op when the chat is open (openChatPanel never clicks then).
+                showChat: () => this.openChatPanel(page),
                 showParticipants: async () => {
                     chatKeeperPaused = true;
                     return (await participantPanels.showParticipants?.()) ?? false;

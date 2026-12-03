@@ -16,6 +16,10 @@
  * resolver accepts: lma-consent-evidence/<CallId, posixified>/ (see
  * docs/meeting-consent.md), with the same posixify rule.
  *
+ * Before the chat's screenshot the chat is opened where the handler can open
+ * it, and the typed reply the image is for is scrolled into view where it can
+ * be found, so the reply the image is checked for is on screen.
+ *
  * Opening the participant list can hide the chat on platforms whose side panel
  * shows one at a time, so a handler that opens it also says how to put the
  * chat back; every step is best effort, and a failure only means fewer images.
@@ -44,6 +48,15 @@ export interface EvidenceShot {
 
 /** How a handler shows its participant list for a screenshot and then restores the chat. */
 export interface EvidencePanels {
+    /**
+     * Makes sure the chat is open before its screenshot, without closing it
+     * when it is open already (the toolbar buttons are toggles); true when it
+     * is on screen. Never throws. Absent where the chat is always shown, or
+     * cannot be opened safely.
+     */
+    showChat?: () => Promise<boolean>;
+    /** Where the chat's messages are, to scroll a reply into view: the page, or the meeting's frame (Webex). */
+    chatRoot?: PanelRoot;
     /** Shows the participant list; true when it is on screen. */
     showParticipants?: () => Promise<boolean>;
     /** Puts the page back as the VP uses it, with the chat open. */
@@ -51,6 +64,15 @@ export interface EvidencePanels {
     /** Whether the chat and the participant list are on screen together already (Chime). */
     bothVisible?: boolean;
 }
+
+/** What the screenshots are taken for. */
+export interface EvidenceFocus {
+    /** The words of the typed reply the screenshots are for, scrolled into view where they can be found. */
+    replyText?: string;
+}
+
+/** How long a chat that was just opened is given to render before its screenshot. */
+const CHAT_SETTLE_MS = 600;
 
 /** The S3 key of one evidence image. Sorts in time order; unique per image. */
 export function consentEvidenceKey(callId: string, capturedAtMs: number, view: EvidenceView, suffix = randomBytes(3).toString('hex')): string {
@@ -69,12 +91,75 @@ async function shoot(page: Page, view: EvidenceView): Promise<EvidenceShot | nul
 }
 
 /**
- * The screenshots for one moment: the chat as the VP has it open, then the
- * participant list, then the chat restored. Never throws.
+ * Scrolls the latest element whose text contains `text` into view, so a reply
+ * is on screen in the chat's screenshot. A chat that renders only the rows in
+ * view may not have the reply at all, and then nothing is scrolled. Answers
+ * whether one was found. Never throws.
  */
-export async function captureMeetingPanels(page: Page, panels: EvidencePanels = {}): Promise<EvidenceShot[]> {
+export async function revealText(root: PanelRoot, text: string): Promise<boolean> {
+    const wanted = text.replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!wanted) return false;
+    try {
+        return await root.evaluate((needle: string) => {
+            const fold = (value: string | null) => (value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+            const sought = fold(needle);
+            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            // A reply is a short message; the notice LMA posts quotes the reply
+            // phrases inside a long one, and can be posted again after the
+            // reply. So the latest short match wins, and a long one is used
+            // only when there is no short one.
+            let short: Element | null = null;
+            let long: Element | null = null;
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                const text = fold(node.textContent);
+                if (!node.parentElement || !text.includes(sought)) continue;
+                if (text.length <= sought.length + 80) short = node.parentElement;
+                else long = node.parentElement;
+            }
+            const last = short ?? long;
+            if (!last) return false;
+            last.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            return true;
+        }, wanted);
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Before the chat's screenshot: the chat opened if the handler can open it,
+ * and the reply the screenshots are for scrolled into view. Best effort.
+ */
+async function prepareChat(page: Page, panels: EvidencePanels, focus: EvidenceFocus): Promise<void> {
+    if (panels.showChat) {
+        try {
+            const shown = await panels.showChat();
+            if (!shown) log.info('[consent] the chat could not be opened for its evidence screenshot');
+        } catch (error) {
+            log.warn(`[consent] could not open the chat for its evidence screenshot: ${String(error)}`);
+        }
+    }
+    if (focus.replyText) {
+        const found = await revealText(panels.chatRoot ?? page, focus.replyText);
+        log.info(`[consent] the reply ${found ? 'was scrolled into view' : 'was not found on the page'} for its evidence screenshot`);
+    }
+    if (panels.showChat || focus.replyText) await new Promise((resolve) => setTimeout(resolve, CHAT_SETTLE_MS));
+}
+
+/**
+ * The screenshots for one moment: the chat, opened first where the handler
+ * can open it and with the reply they are for scrolled into view where it
+ * can be found, then the participant list, then the chat restored. Never
+ * throws.
+ */
+export async function captureMeetingPanels(
+    page: Page,
+    panels: EvidencePanels = {},
+    focus: EvidenceFocus = {},
+): Promise<EvidenceShot[]> {
     const shots: EvidenceShot[] = [];
     if (page.isClosed()) return shots;
+    await prepareChat(page, panels, focus);
     const first = await shoot(page, panels.bothVisible ? 'meeting' : 'chat');
     if (first) shots.push(first);
     if (panels.bothVisible || !panels.showParticipants) return shots;

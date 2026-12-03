@@ -446,6 +446,7 @@ CONSENT_RECORD = {
                 {
                     "M": {
                         "EvidenceId": s("ev1"),
+                        "EventId": s("e1"),
                         "S3Key": s(f"lma-consent-evidence/{POSIX}/evidence-1.jpg"),
                     }
                 }
@@ -490,6 +491,7 @@ def test_the_export_s_consent_is_the_record_as_get_meeting_consent_gives_it(fake
                 "matchBasis": None,
                 "matchedNameSource": None,
                 "givenInAdvance": None,
+                "evidenceIds": ["ev1"],
             },
             {
                 "participantName": "Priya Shah",
@@ -502,6 +504,7 @@ def test_the_export_s_consent_is_the_record_as_get_meeting_consent_gives_it(fake
                 "matchBasis": None,
                 "matchedNameSource": None,
                 "givenInAdvance": None,
+                "evidenceIds": [],
             },
             {
                 "participantName": "owner@example.com",
@@ -514,6 +517,7 @@ def test_the_export_s_consent_is_the_record_as_get_meeting_consent_gives_it(fake
                 "matchBasis": None,
                 "matchedNameSource": None,
                 "givenInAdvance": None,
+                "evidenceIds": [],
             },
         ],
         "attestation": {

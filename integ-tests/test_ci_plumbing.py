@@ -1544,11 +1544,13 @@ def test_the_meeting_consent_tests_are_opt_in_optional_features() -> None:
     Without the marker, the scheduled run's --no-skips would turn their opt-in
     skip into a failure every night.
     """
+    import test_consent_evidence_verdicts
     import test_meeting_consent
 
-    names = [m.name for m in test_meeting_consent.pytestmark]
-    assert "optional_feature" in names, names
-    assert "skipif" in names, names
+    for module in (test_meeting_consent, test_consent_evidence_verdicts):
+        names = [m.name for m in module.pytestmark]
+        assert "optional_feature" in names, (module.__name__, names)
+        assert "skipif" in names, (module.__name__, names)
 
 
 def test_the_guidance_checks_tests_are_opt_in_optional_features() -> None:

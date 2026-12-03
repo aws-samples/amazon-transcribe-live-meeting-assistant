@@ -35,7 +35,9 @@
  *    the "LMA pause" and "LMA start" chat commands use (`details.start`), so
  *    starting later is the same path as resuming from a pause.
  * 5. When consent is granted, and on every objection, it keeps screenshots of
- *    the chat and the participant list as evidence and asks for their check.
+ *    the chat and the participant list as evidence, each stored against the
+ *    event it was taken for, and asks for the check of the chat screenshot
+ *    when that event is a reply typed in the chat (or no single reply).
  *
  * An objection read in the chat or heard stops capture at once, before
  * anything is written; a reply is otherwise only acted on through the record's answer, so
@@ -65,7 +67,7 @@ import {
 import { ConsentRoster, UNIDENTIFIED_PARTICIPANT, onParticipantSeen } from './consent-roster.js';
 import type { ConsentApi, ConsentEvent, ConsentRecord, RecordEventInput, ReplySource } from './consent-api.js';
 import { ConsentApiError } from './consent-api.js';
-import { consentEvidenceKey, EvidenceShot } from './consent-evidence.js';
+import { consentEvidenceKey, EvidenceFocus, EvidenceShot } from './consent-evidence.js';
 import { consentHelpActive, consentHelpLineFor, setConsentHelpActive } from './consent-help.js';
 import { onSpokenUtterance, type UtteranceLine } from './spoken-replies.js';
 import { platformId, platformSpeakerFor } from './platform-speakers.js';
@@ -234,7 +236,7 @@ export interface ConsentMeetingIo {
      */
     sendMessages(messages: string[]): Promise<boolean>;
     /** Screenshots of the chat and the participant list; see consent-evidence.ts. */
-    screenshots?(): Promise<EvidenceShot[]>;
+    screenshots?(focus?: EvidenceFocus): Promise<EvidenceShot[]>;
     /** The platform's participant list, VP left out, or null where it has none. */
     readRoster?(): Promise<string[] | null>;
     /** Leaves the meeting after an objection, when the deployment says to. */
@@ -347,6 +349,28 @@ export const CHAT_ONLY_REPLY_LINE = (consentPhrase: string, objectionPhrase: str
 
 /** Images kept per meeting by this flow; the record keeps 30. */
 export const MAX_EVIDENCE_IMAGES = 24;
+
+/** The names stored with each image as the VP's own; the resolver keeps 3. */
+const MAX_OWN_NAMES = 3;
+
+/** What a set of evidence screenshots is taken for. */
+export interface EvidenceSubject {
+    /** The event on the record they are for; stored with each image. */
+    eventId?: string;
+    /** The words of the typed reply they are for, scrolled into view before the chat's screenshot. */
+    replyText?: string;
+}
+
+/**
+ * Whether evidence taken for `event` gets the chat-screenshot check: only a
+ * reply typed in the chat appears there, or no single reply at all (the notice
+ * posted, an attestation). A reply said aloud, entered in LMA or given in
+ * advance is evidenced by its event instead.
+ */
+export function checkedForEvent(event: { Source?: string | null } | null | undefined): boolean {
+    if (!event) return true;
+    return !event.Source || event.Source === 'chat';
+}
 
 /** Reads of the VP row's consent choice before joining; the flow keeps trying after. */
 const CHOICE_READ_ATTEMPTS = 3;
@@ -1162,7 +1186,9 @@ export class MeetingConsentFlow {
                     : `An objection for ${name} was recorded in LMA. Live Meeting Assistant has stopped recording and transcribing.`) +
                     leaving,
             ]);
-            evidence = this.queueEvidence(`after an objection for ${name} was recorded in LMA`, false);
+            evidence = this.queueEvidence(`after an objection for ${name} was recorded in LMA`, false, {
+                eventId: event.EventId ?? undefined,
+            });
         }
         if (leaveNow) {
             // Not awaited: this runs inside an API call (callApi), and the
@@ -1174,7 +1200,12 @@ export class MeetingConsentFlow {
             );
         }
         if (record.Status === 'granted' && previous?.Status !== 'granted' && this.noticePosted) {
-            this.queueEvidence(grantEvidenceNote(record, this.plan.mode));
+            const { note, event } = grantEvidenceSubject(record, this.plan.mode);
+            const check = checkedForEvent(event);
+            this.queueEvidence(note, check, {
+                eventId: event?.EventId ?? undefined,
+                replyText: check && event?.Text ? event.Text : undefined,
+            });
         }
     }
 
@@ -1563,8 +1594,12 @@ export class MeetingConsentFlow {
             `${name} objected. Live Meeting Assistant has stopped recording and transcribing this meeting.` +
                 (leave ? ' It will now leave the meeting.' : resume),
         ]);
-        await this.recordEvent(event, true);
-        const evidence = this.queueEvidence(`when ${name} objected`, event.Source !== 'voice');
+        const recorded = await this.recordEvent(event, true);
+        const check = checkedForEvent(event);
+        const evidence = this.queueEvidence(`when ${name} objected`, check, {
+            eventId: recordedEventId(recorded, event),
+            replyText: check ? event.Text : undefined,
+        });
         if (leaveNow) await this.leaveAfterObjection(name, evidence);
     }
 
@@ -1746,13 +1781,17 @@ export class MeetingConsentFlow {
 
     /**
      * Screenshots of the chat and the participant list, noted as taken `note`.
-     * `check` asks for the vision-model check of the chat screenshot: off for
-     * an objection that was not made in the chat (recorded in LMA, or said
-     * aloud), which the chat cannot show, so a check of it would report the
-     * chat alone. Such an image can still be checked from the meeting page.
+     * `check` asks for the vision-model check of the chat screenshot: only
+     * for a reply typed in the chat, or for no single reply (the notice, an
+     * attestation). A reply said aloud, recorded in LMA or given in advance is
+     * not in the chat, and its event (for a spoken reply, with its link to the
+     * transcript line) is its evidence; an image taken for one can still be
+     * checked from the meeting page. `subject` names the event the images are
+     * for, which they are stored against, and the words of a typed reply,
+     * scrolled into view before the chat's screenshot.
      */
-    private queueEvidence(note: string, check = true): Promise<unknown> {
-        const run = (): Promise<void> => this.captureEvidence(note, check);
+    private queueEvidence(note: string, check = true, subject: EvidenceSubject = {}): Promise<unknown> {
+        const run = (): Promise<void> => this.captureEvidence(note, check, subject);
         const next = this.evidenceChain.then(run, run);
         this.evidenceChain = next;
         return next;
@@ -1774,7 +1813,21 @@ export class MeetingConsentFlow {
         return this.keepEvidenceScreenshots === true;
     }
 
-    private async captureEvidence(note: string, check: boolean): Promise<void> {
+    /**
+     * The names this VP is shown under in the meeting, stored with each image
+     * so the evidence check never reads one of its own messages as a reply,
+     * whatever the deployment named it.
+     */
+    private get ownNames(): string[] {
+        const names: string[] = [];
+        for (const identity of this.deps.ownIdentities) {
+            const name = (identity || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+            if (name && !names.some((kept) => normalizeParticipantName(kept) === normalizeParticipantName(name))) names.push(name);
+        }
+        return names.slice(0, MAX_OWN_NAMES);
+    }
+
+    private async captureEvidence(note: string, check: boolean, subject: EvidenceSubject): Promise<void> {
         if (!this.io?.screenshots || !this.started) return;
         if (!check && !this.keepsUncheckedEvidence) {
             log.info(`[consent] no screenshot ${note}: evidence screenshots are kept only until checked, and these would not be`);
@@ -1786,7 +1839,7 @@ export class MeetingConsentFlow {
         }
         let shots: EvidenceShot[] = [];
         try {
-            shots = await this.io.screenshots();
+            shots = await this.io.screenshots(subject.replyText ? { replyText: subject.replyText } : {});
         } catch (error) {
             log.warn(`[consent] could not take screenshots ${note}: ${String(error)}`);
             return;
@@ -1794,7 +1847,7 @@ export class MeetingConsentFlow {
         for (const shot of shots) {
             if (this.evidenceUsed >= MAX_EVIDENCE_IMAGES) break;
             // The check reads a chat for the notice and the replies; a
-            // participant list alone would always come back inconclusive.
+            // participant list alone shows neither, so it is never checked.
             const checked = check && shot.view !== 'participants';
             if (!checked && !this.keepsUncheckedEvidence) continue;
             const key = consentEvidenceKey(this.deps.callId(), Date.parse(shot.capturedAt) || this.clock(), shot.view);
@@ -1806,7 +1859,15 @@ export class MeetingConsentFlow {
             }
             this.evidenceUsed += 1;
             const what = shot.view === 'participants' ? 'Participant list' : shot.view === 'chat' ? 'Meeting chat' : 'Meeting chat and participants';
-            const record = await this.callApi((api) => api.addEvidence({ S3Key: key, CapturedAt: shot.capturedAt, Note: `${what} ${note}` }));
+            const record = await this.callApi((api) =>
+                api.addEvidence({
+                    S3Key: key,
+                    CapturedAt: shot.capturedAt,
+                    Note: `${what} ${note}`,
+                    ...(subject.eventId ? { EventId: subject.eventId } : {}),
+                    ...(this.ownNames.length ? { OwnNames: this.ownNames } : {}),
+                }),
+            );
             const evidenceId = record?.Evidence?.find((entry) => entry.S3Key === key)?.EvidenceId;
             log.info(`[consent] evidence stored: ${key}${evidenceId ? ` (${evidenceId})` : ''}`);
             if (checked && evidenceId && this.api) {
@@ -1895,6 +1956,15 @@ export function advanceConsentLine(names: string[], objectionPhrase: string): st
  * owner-attests rule, where the owner's attestation grants it, the grant.
  */
 export function grantEvidenceNote(record: ConsentRecord, mode: PlannedMode): string {
+    return grantEvidenceSubject(record, mode).note;
+}
+
+/**
+ * The note of grantEvidenceNote, with the consent event it names, if any:
+ * the images are stored against that event, and whether they are checked
+ * follows how that consent was given (checkedForEvent).
+ */
+export function grantEvidenceSubject(record: ConsentRecord, mode: PlannedMode): { note: string; event: ConsentEvent | null } {
     const events = (record.Events ?? []).filter((event) => event.Source !== 'attestation');
     let lastObjection = -1;
     events.forEach((event, index) => {
@@ -1902,16 +1972,38 @@ export function grantEvidenceNote(record: ConsentRecord, mode: PlannedMode): str
     });
     if (lastObjection >= 0) {
         const consents = events.slice(lastObjection + 1).filter((event) => event.Decision === 'consent' && event.ParticipantName);
-        const who = consents.length ? consents[consents.length - 1].ParticipantName : null;
-        return who ? `when ${who} consented` : 'when recording resumed';
+        const latest = consents.length ? consents[consents.length - 1] : null;
+        return latest ? { note: `when ${latest.ParticipantName} consented`, event: latest } : { note: 'when recording resumed', event: null };
     }
-    if (mode === 'notify') return 'after the notice was posted';
+    if (mode === 'notify') return { note: 'after the notice was posted', event: null };
     if (record.Rule !== 'owner_attests') {
         const consents = events.filter((event) => event.Decision === 'consent' && event.ParticipantName);
-        const who = consents.length ? consents[consents.length - 1].ParticipantName : null;
-        if (who) return `when ${who} consented`;
+        const latest = consents.length ? consents[consents.length - 1] : null;
+        if (latest) return { note: `when ${latest.ParticipantName} consented`, event: latest };
     }
-    return 'when consent was granted';
+    return { note: 'when consent was granted', event: null };
+}
+
+/**
+ * The id the record gave `event` once recorded: the latest event on `record`
+ * with its participant, decision, source and time. Undefined when it is not
+ * there (the write failed, or is still to be retried).
+ */
+export function recordedEventId(record: ConsentRecord | null, event: RecordEventInput): string | undefined {
+    const key = normalizeParticipantName(event.ParticipantName);
+    const source = event.Source ?? 'chat';
+    const found = (record?.Events ?? [])
+        .filter(
+            (e) =>
+                e.EventId &&
+                normalizeParticipantName(e.ParticipantName) === key &&
+                e.Decision === event.Decision &&
+                (e.Source ?? 'chat') === source &&
+                // Compared as instants: the API may write the time back in another form.
+                (!event.OccurredAt || !e.OccurredAt || Date.parse(e.OccurredAt) === Date.parse(event.OccurredAt)),
+        )
+        .pop();
+    return found?.EventId ?? undefined;
 }
 
 const VOICE_LABEL = /\s*\(spk_\d+\)$/;

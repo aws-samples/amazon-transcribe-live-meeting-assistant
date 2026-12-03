@@ -245,6 +245,12 @@ tool, which is built by the same code:
   `speakerId`. Every event has `speakerLinkBasis`, `speakerLinkedAt`,
   `matchBasis`, `matchedNameSource` and `givenInAdvance` (the schema requires them), null when they
   do not apply;
+  `evidenceIds` lists the ids of the consent evidence images taken for the
+  event, such as the chat screenshot taken when a typed objection was read
+  (empty when none was, and for every event recorded before evidence images
+  named their event). The images themselves, their keys and the reply's words
+  are not in the export. Added within version 1, so an older export may not
+  have it;
 - `hasEvidence` says whether evidence images exist.
 
 The evidence images themselves are only in the Everything archive, for the

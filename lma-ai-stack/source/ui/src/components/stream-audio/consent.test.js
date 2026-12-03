@@ -110,7 +110,15 @@ describe('server frames', () => {
       type: 'error',
       text: 'Refused.',
     });
+    expect(describeConsentState({ evidence: { stored: true, verdict: 'confirmed' } })).toEqual({
+      type: 'success',
+      text: 'Evidence screenshot stored on the meeting; the check confirmed it against the record.',
+    });
+    expect(describeConsentState({ evidence: { stored: true, verdict: 'not_visible' } }).text).toMatch(/could not see/);
+    expect(describeConsentState({ evidence: { stored: true, verdict: 'contradicts' } }).type).toBe('warning');
+    // A check made by an older stack is still described.
     expect(describeConsentState({ evidence: { stored: true, verdict: 'inconclusive' } }).text).toMatch(/inconclusive/);
+    expect(describeConsentState({ evidence: { stored: true, verdict: 'objection_found' } }).type).toBe('warning');
     expect(describeConsentState(null)).toBeNull();
   });
 });

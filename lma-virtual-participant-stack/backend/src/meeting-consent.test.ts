@@ -15,7 +15,8 @@
  */
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import type { ConsentApi, ConsentRecord, RecordEventInput, StartConsentInput } from './consent-api.js';
+import type { AddEvidenceInput, ConsentApi, ConsentRecord, RecordEventInput, StartConsentInput } from './consent-api.js';
+import type { EvidenceFocus } from './consent-evidence.js';
 import { ConsentApiError } from './consent-api.js';
 import {
     CHAT_OFF_DETAIL,
@@ -34,7 +35,10 @@ import {
     SPOKEN_REPLY_LINE,
     describeWaiting,
     effectiveConsentSettings,
+    checkedForEvent,
     grantEvidenceNote,
+    grantEvidenceSubject,
+    recordedEventId,
     planConsent,
     repostLeadIn,
     speakerLinkFor,
@@ -176,7 +180,12 @@ class FakeApi implements ConsentApi {
 
     notes: string[] = [];
 
-    async addEvidence(input: { S3Key: string; Note?: string }): Promise<ConsentRecord | null> {
+    /** Every addEvidence input, and the focus each set of screenshots was taken with. */
+    evidenceInputs: AddEvidenceInput[] = [];
+    focuses: EvidenceFocus[] = [];
+
+    async addEvidence(input: AddEvidenceInput): Promise<ConsentRecord | null> {
+        this.evidenceInputs.push(input);
         this.calls.push(`addEvidence:${input.S3Key.split('-').slice(-2, -1)[0]}`);
         this.notes.push(input.Note ?? '');
         return this.write((record) => {
@@ -342,7 +351,8 @@ async function harness(options: {
         screenshots:
             options.screenshots === false
                 ? undefined
-                : async () => {
+                : async (focus?: EvidenceFocus) => {
+                      api.focuses.push(focus ?? {});
                       await options.screenshotsWait?.();
                       return [
                           { view: 'chat', image: Buffer.from('chat'), capturedAt: '2026-11-02T10:01:00.000Z' },
@@ -759,6 +769,87 @@ test('evidence of an objection said aloud is kept but not checked automatically'
     await h.settle();
     assert.equal(h.uploads.length, uploads + 2);
     assert.equal(h.api.verified.length, verified);
+    // Stored against the spoken objection, with no reply to scroll to.
+    const objection = h.api.record?.Events?.find((e) => e.Decision === 'objection');
+    assert.ok(objection?.EventId);
+    assert.deepEqual(
+        h.api.evidenceInputs.slice(-2).map((input) => input.EventId),
+        [objection.EventId, objection.EventId],
+    );
+    assert.deepEqual(h.api.focuses[h.api.focuses.length - 1], {});
+});
+
+test('evidence of a typed objection is stored against it, with the VP names, and the reply scrolled to', async () => {
+    const h = await harness({ deployment: { mode: 'notify' } });
+    await h.flow.handleChat('Bo Chen', 'LMA, I object');
+    await h.settle();
+    const objection = h.api.record?.Events?.find((e) => e.Decision === 'objection');
+    assert.ok(objection?.EventId);
+    const inputs = h.api.evidenceInputs.slice(-2);
+    assert.deepEqual(
+        inputs.map((input) => input.EventId),
+        [objection.EventId, objection.EventId],
+    );
+    // The harness's own identities, the same name once.
+    assert.deepEqual(inputs[0].OwnNames, ['LMA (Ana Silva)', 'LMA']);
+    assert.deepEqual(h.api.focuses[h.api.focuses.length - 1], { replyText: 'LMA, I object' });
+    // The notice's evidence was for no single event.
+    assert.equal(h.api.evidenceInputs[0].EventId, undefined);
+});
+
+test('evidence when a spoken consent grants the meeting is stored against it and not checked', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH });
+    h.flow.noteAttendeeCount(2); // the VP and Bo
+    const verified = h.api.verified.length;
+    assert.equal(h.flow.handleSpeech('Bo Chen', 'LMA, I consent.'), 'consent');
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(h.capture.on, true);
+    const consent = h.api.record?.Events?.find((e) => e.Decision === 'consent');
+    assert.equal(consent?.Source, 'voice');
+    assert.deepEqual(h.api.notes.slice(-2), ['Meeting chat when Bo Chen consented', 'Participant list when Bo Chen consented']);
+    assert.equal(h.api.evidenceInputs[h.api.evidenceInputs.length - 1].EventId, consent?.EventId);
+    assert.equal(h.api.verified.length, verified, 'a spoken consent is evidenced by its event, not a chat screenshot');
+    h.flow.stop();
+});
+
+test('evidence when a typed consent grants the meeting is checked, with the reply scrolled to', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH });
+    h.flow.noteAttendeeCount(2);
+    const verified = h.api.verified.length;
+    await h.flow.handleChat('Bo Chen', 'LMA, I consent');
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(h.capture.on, true);
+    const consent = h.api.record?.Events?.find((e) => e.Decision === 'consent');
+    assert.equal(h.api.evidenceInputs[h.api.evidenceInputs.length - 1].EventId, consent?.EventId);
+    assert.deepEqual(h.api.focuses[h.api.focuses.length - 1], { replyText: 'LMA, I consent' });
+    assert.equal(h.api.verified.length, verified + 1, 'the chat screenshot');
+    h.flow.stop();
+});
+
+test('only a reply typed in the chat, or no single reply, gets the chat-screenshot check', () => {
+    assert.equal(checkedForEvent(null), true);
+    assert.equal(checkedForEvent({ Source: 'chat' }), true);
+    assert.equal(checkedForEvent({}), true, 'a reply recorded with no source was typed in the chat');
+    for (const Source of ['voice', 'ui', 'pre_meeting']) assert.equal(checkedForEvent({ Source }), false, Source);
+});
+
+test('the id of a recorded event is found by who, what, how and when', () => {
+    const record: ConsentRecord = {
+        Events: [
+            { EventId: 'e1', ParticipantName: 'Bo Chen', Decision: 'objection', Source: 'chat', OccurredAt: '2026-11-02T10:00:00.000Z' },
+            { EventId: 'e2', ParticipantName: 'Bo Chen', Decision: 'objection', Source: 'voice', OccurredAt: '2026-11-02T10:00:05.000Z' },
+            { EventId: 'e3', ParticipantName: 'bo  chen', Decision: 'objection', Source: 'chat', OccurredAt: '2026-11-02T10:00:09.000Z' },
+        ],
+    };
+    const typed: RecordEventInput = { ParticipantName: 'Bo Chen', Decision: 'objection', OccurredAt: '2026-11-02T10:00:00.000Z' };
+    assert.equal(recordedEventId(record, typed), 'e1');
+    assert.equal(recordedEventId(record, { ...typed, OccurredAt: '2026-11-02T10:00:00Z' }), 'e1', 'the same instant written another way');
+    assert.equal(recordedEventId(record, { ...typed, OccurredAt: undefined }), 'e3', 'the latest when no time is given');
+    assert.equal(recordedEventId(record, { ...typed, Source: 'voice', OccurredAt: '2026-11-02T10:00:05.000Z' }), 'e2');
+    assert.equal(recordedEventId(record, { ...typed, Decision: 'consent' }), undefined);
+    assert.equal(recordedEventId(null, typed), undefined);
 });
 
 test('a consent in the chat after an objection recorded in LMA withdraws it', async () => {
@@ -2102,6 +2193,11 @@ test('the screenshots taken when the record is granted are noted for the event t
         'when recording resumed',
         'an attestation is not a consent that withdraws an objection',
     );
+    // The event named is the one the images are stored against.
+    const spoken = grantEvidenceSubject(record([['Bo Chen', 'consent'], ['Jeremy Feldman', 'consent', 'voice']]), 'opt_in');
+    assert.equal(spoken.event?.ParticipantName, 'Jeremy Feldman');
+    assert.equal(checkedForEvent(spoken.event), false);
+    assert.equal(grantEvidenceSubject(record([]), 'notify').event, null);
 });
 
 test('describeWaiting names people and counts unidentified seats', () => {

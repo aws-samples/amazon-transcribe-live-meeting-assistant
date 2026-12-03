@@ -247,6 +247,11 @@
                   }
                 ],
                 "description": "For a pre_meeting event, the consent given in advance it counted: its scope, when it was given, until when it counts, and the hash and version of its text. Never the person's address. Null for every other event."
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "The ids of the consent evidence images taken for this event, such as the chat screenshot taken when a typed objection was read. The images are not in the export. Empty when none was taken for it, including every event recorded before evidence named its event. Added within version 1: an older export may not have it."
               }
             }
           }

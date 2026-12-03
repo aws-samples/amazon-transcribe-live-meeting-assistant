@@ -1210,11 +1210,16 @@ export default class Webex {
         const enterprise = frameElement && frameElement.source === 'enterprise';
         attachMeetingConsent(page, {
             send: (messages) => this.sendMessages(frame, messages, enterprise),
-            panels: toolbarPanels(frame, {
-                listVisible: ['[data-test="participant-name"]', '.participants-list-item'],
-                open: ['button[data-test="participants-toggle-button"]', 'button[aria-label^="Participants" i]', 'button[aria-label*="Show participants" i]'],
-                close: ['button[data-test="participants-toggle-button"]', 'button[aria-label*="Hide participants" i]'],
-            }),
+            // The chat toggle has no reliable open state to read, so the chat is
+            // not reopened here; the reply is looked for in the meeting's frame.
+            panels: {
+                ...toolbarPanels(frame, {
+                    listVisible: ['[data-test="participant-name"]', '.participants-list-item'],
+                    open: ['button[data-test="participants-toggle-button"]', 'button[aria-label^="Participants" i]', 'button[aria-label*="Show participants" i]'],
+                    close: ['button[data-test="participants-toggle-button"]', 'button[aria-label*="Hide participants" i]'],
+                }),
+                chatRoot: frame,
+            },
             leave: (objector) => {
                 details.start = false;
                 this.requestEnd({ reason: 'consent-objection', trigger: 'consent-objection', requestedBy: objector });

@@ -11,7 +11,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
-import { captureMeetingPanels, consentEvidenceKey, toolbarPanels } from './consent-evidence.js';
+import { captureMeetingPanels, consentEvidenceKey, revealText, toolbarPanels } from './consent-evidence.js';
 
 test('evidence keys are under the folder the consent resolver accepts for the meeting', () => {
     const key = consentEvidenceKey('Weekly sync: Q3/plan-2026', Date.parse('2026-11-02T10:01:30.123Z'), 'chat', 'abc123');
@@ -118,4 +118,82 @@ test('a list button that opens nothing visible gives no participant screenshot, 
         ['chat'],
     );
     assert.deepEqual(events, ['screenshot', 'click #open', 'click #close']);
+});
+
+test('the chat is opened and the reply scrolled into view before the chat screenshot', async () => {
+    const events: string[] = [];
+    const page = fakePage({}, events) as unknown as Record<string, unknown>;
+    page.evaluate = async (_fn: unknown, needle: string) => {
+        events.push(`reveal ${needle}`);
+        return true;
+    };
+    const shots = await captureMeetingPanels(
+        page as unknown as Page,
+        {
+            showChat: async () => {
+                events.push('show chat');
+                return true;
+            },
+        },
+        { replyText: '  LMA,\n I object ' },
+    );
+    assert.deepEqual(
+        shots.map((shot) => shot.view),
+        ['chat'],
+    );
+    assert.deepEqual(events, ['show chat', 'reveal LMA, I object', 'screenshot']);
+});
+
+test('the reply is looked for in the chat root the handler gives, and a failure still takes the screenshot', async () => {
+    const events: string[] = [];
+    const frame = {
+        evaluate: async () => {
+            events.push('reveal in frame');
+            throw new Error('frame detached');
+        },
+    };
+    const shots = await captureMeetingPanels(
+        fakePage({}, events),
+        {
+            chatRoot: frame as never,
+            showChat: async () => {
+                throw new Error('no chat button');
+            },
+        },
+        { replyText: 'I object' },
+    );
+    assert.equal(shots.length, 1);
+    assert.deepEqual(events, ['reveal in frame', 'screenshot']);
+    assert.equal(await revealText(frame as never, '   '), false, 'nothing to look for');
+});
+
+test('the reply scrolled into view is the latest element holding its words', async () => {
+    // A minimal DOM, as the function runs it in the page.
+    const scrolled: string[] = [];
+    const element = (id: string) => ({ id, scrollIntoView: () => scrolled.push(id) });
+    const nodes = [
+        { textContent: 'Reply "LMA, I object" to object.', parentElement: element('notice') },
+        { textContent: 'lma,   I OBJECT', parentElement: element('reply') },
+        { textContent: 'Bo Chen objected.', parentElement: element('ack') },
+        // The notice posted again after the reply: long, so the reply still wins.
+        {
+            textContent:
+                'Ana Silva would like to record and transcribe this meeting with Live Meeting Assistant. ' +
+                'Reply "LMA, I consent" to agree or "LMA, I object" to object.',
+            parentElement: element('notice again'),
+        },
+    ];
+    const globals = globalThis as Record<string, unknown>;
+    const saved = { document: globals.document, NodeFilter: globals.NodeFilter };
+    let at = 0;
+    globals.NodeFilter = { SHOW_TEXT: 4 };
+    globals.document = { body: {}, createTreeWalker: () => ({ nextNode: () => nodes[at++] ?? null }) };
+    try {
+        const root = { evaluate: async (fn: (needle: string) => boolean, needle: string) => fn(needle) };
+        assert.equal(await revealText(root as never, 'LMA, I object'), true);
+        assert.deepEqual(scrolled, ['reply']);
+    } finally {
+        globals.document = saved.document;
+        globals.NodeFilter = saved.NodeFilter;
+    }
 });

@@ -169,6 +169,10 @@ MAX_EVENTS = 300
 MAX_NOTICES = 10
 MAX_EVIDENCE = 30
 MAX_STATUS_HISTORY = 100
+#: An evidence check's one-sentence explanation, as the verifier stores it, and
+#: as fit_to_budget cuts it when the record has to be shrunk.
+MAX_EXPLANATION_LENGTH = 300
+SHRUNK_EXPLANATION_LENGTH = 100
 #: The most a record may take, serialised as JSON: under two fifths of the item
 #: limit, leaving the rest of the row (a long summary is tens of kilobytes) the
 #: remainder. Every list at its cap fits within it once fit_to_budget has shrunk
@@ -615,9 +619,11 @@ def fit_to_budget(record: Dict[str, Any], limit: int = MAX_RECORD_BYTES) -> Dict
     6. the replies the evidence check read in each image, and the participants it
        found no consent from, keeping its verdict;
     7. every reply's other fields (who recorded it and when), each
-       evidence image's note and check summary, and the speaker link of every
+       evidence image's note, capture client names and check summary, the
+       start only of each check's explanation, and the speaker link of every
        reply that is neither a participant's nor a linked speaker's latest;
-    8. the remaining speaker links, oldest first. The status never depends on
+    8. each check's explanation and details, keeping its verdict;
+    9. the remaining speaker links, oldest first. The status never depends on
        one; a reply without its link is no longer given as its speaker's in
        the meeting export.
 
@@ -688,11 +694,29 @@ def fit_to_budget(record: Dict[str, Any], limit: int = MAX_RECORD_BYTES) -> Dict
     record["Events"] = shrunk
     for entry in record.get("Evidence") or []:
         entry["Note"] = None
-        if isinstance(entry.get("Verification"), dict):
-            entry["Verification"]["Summary"] = None
+        # The capture client's own names, which only a later check reads.
+        entry.pop("OwnNames", None)
+        verification = entry.get("Verification")
+        if isinstance(verification, dict):
+            verification["Summary"] = None
+            if isinstance(verification.get("Details"), dict):
+                verification["Details"]["Summary"] = None
+            # The verdict's sentence, cut to its start; the verdict stays.
+            explanation = verification.get("Explanation")
+            if isinstance(explanation, str) and len(explanation) > SHRUNK_EXPLANATION_LENGTH:
+                verification["Explanation"] = explanation[: SHRUNK_EXPLANATION_LENGTH - 1] + "…"
     if record_size(record) <= limit:
         return record
-    # 8. The speaker links, oldest first. The status never depends on one: a
+    # 8. Each check's sentence and details (model, confidence, tokens); its
+    #    verdict stays, and readers show the verdict alone.
+    for entry in record.get("Evidence") or []:
+        verification = entry.get("Verification")
+        if isinstance(verification, dict):
+            for key in ("Explanation", "Details"):
+                verification.pop(key, None)
+    if record_size(record) <= limit:
+        return record
+    # 9. The speaker links, oldest first. The status never depends on one: a
     #    reply that loses its link is only no longer given as its speaker's.
     size = record_size(record)
     for event in record["Events"]:

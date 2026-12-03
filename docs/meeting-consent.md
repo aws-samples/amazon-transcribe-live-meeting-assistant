@@ -271,18 +271,32 @@ on its **Details** tab. It shows:
   a participant's reply, and is listed with it;
 - the owner's **attestation**, when there is one;
 - the **evidence** images as thumbnails, each with what it was taken for and,
-  when it has been checked, the vision model's verdict (shown as *Image check:*,
-  because it reports what that image shows, which can differ from the record's
-  status), confidence and summary, the participants with no visible consent,
-  and those whose consent was said aloud or entered in LMA and so is not
-  expected in the image (*"Consented aloud or in LMA, so not expected in this
-  image: Bo Chen"*); a chat image not checked yet says *Image check: not run*,
-  and a participant-list image, which is never checked automatically, says
-  *"Not checked: participant lists are kept as a record"*. Selecting one opens
-  it full size;
+  when it has been checked, the vision model's verdict (shown as *Image check:*
+  *Confirmed*, *Not visible in the screenshot* or *Contradicts the record*,
+  because it compares that image with the replies on record when it was taken)
+  with one sentence saying why, the participants whose typed reply is not
+  visible (*"Typed reply not visible for: Bo Chen"*), and those whose consent
+  was said aloud or entered in LMA and so is not expected in the image
+  (*"Consented aloud or in LMA, so not expected in this image: Bo Chen"*). The
+  model, its confidence, its own summary and the tokens used are under **Check
+  details**. A check stored by an earlier version shows its old verdict marked
+  *(older check)* (see
+  [Checking evidence with a vision model](#checking-evidence-with-a-vision-model)).
+  A chat image not checked yet says *Image check: not run*, and a
+  participant-list image, which is never checked automatically, says *"Not
+  checked: participant lists are kept as a record"*. Selecting one opens it
+  full size;
 - a **timeline** of everything, oldest first: consent started, notices posted,
   replies and attestations, and each change of status with its reason. Replies
   are placed by when LMA recorded them, the order the status is decided in.
+  Each reply is one line saying who replied, how (typed in the meeting chat,
+  said aloud, entered on the meeting page, or given in advance), and the words,
+  with a link to each screenshot taken for it (*"Bo Chen objected, typed in the
+  meeting chat: "LMA, I object" · screenshot · participant list"*). A spoken
+  reply linked to the transcript line it was read from says so (*"…, said
+  aloud, from its transcript line: …"*). A screenshot deleted after its check
+  is named as such instead of linked. Images stored before images named their
+  event are not linked from the timeline, only listed under Evidence.
 
 If the record cannot be read when the page opens, the section says so rather
 than disappearing, and the summary download has no record to include until one
@@ -317,13 +331,21 @@ The summary's downloads and its copy to the clipboard, under **Download** in
 the meeting page's header, add the consent record after the summary: the
 mode, rule and status, whether capture was allowed at the time of the download,
 the notice, the attestation, each participant's latest reply (with the
-seats not yet identified counted on one line, as on the page), the timeline, and
-each evidence image, described by its note with when it was captured and its
-image check (*"- Meeting chat when Bo Chen objected (screenshot captured
-2026-11-02T10:02:30.000Z). Image check: Objection found (model
-amazon.nova-lite-v1:0, confidence 0.9)"*, *"Image check: not run"*, or, for
-a participant list, *"Not checked: participant lists are kept as a record"*),
-followed by the note that the record is supporting
+seats not yet identified counted on one line, as on the page), the timeline,
+one line per event as on the page, with each screenshot taken for it named by
+its file name, the name the Everything archive gives it under
+`consent/evidence/` (*"- 2026-11-02T10:02:00.000Z Bo Chen objected, typed in
+the meeting chat: "LMA, I object" [screenshot
+2026-11-02T10-02-30-000Z-chat-1a2b3c.jpg; screenshot
+2026-11-02T10-02-31-000Z-participants-4d5e6f.jpg]"*; the download carries no
+links, which would expire), and each evidence image, described by its note
+with its file name, when it was captured and its image check (*"- Meeting chat
+when Bo Chen objected (screenshot 2026-11-02T10-02-30-000Z-chat-1a2b3c.jpg
+captured 2026-11-02T10:02:30.000Z). Image check: Contradicts the record. The
+screenshot shows an objection from Bo Chen that the record does not hold.
+Details: model amazon.nova-lite-v1:0, confidence 0.9"*, *"Image check: not
+run"*, or, for a participant list, *"Not checked: participant lists are kept
+as a record"*), followed by the note that the record is supporting
 evidence and not a legal determination. A meeting without a consent record
 downloads as before. The email link carries the summary only.
 
@@ -1025,8 +1047,22 @@ and an anonymous guest's) were measured in live meetings with test clients on
 When the meeting's status becomes `granted` (in notify, once the notice is
 recorded as posted), and on every objection, the VP takes a screenshot of the
 meeting page with the chat open, then, where the platform allows it, opens the
-participant list, takes a second one, and puts the chat back. On the Teams
-browser join the participant-list screenshot is taken under the same check of
+participant list, takes a second one, and puts the chat back.
+
+Before the chat's screenshot the VP makes sure the chat is open: on Google
+Meet and the Zoom browser join it opens the chat panel if it is closed, and on
+the Teams browser join it brings the chat back the one way it ever does (the
+toolbar's chat button, where the client has one). Each of these does nothing
+when the chat is already open, because the toolbar buttons are toggles. On
+Webex the chat is not reopened, because its toggle does not say whether the
+chat is open; on Amazon Chime and the SDK joins the chat is always shown.
+When the screenshots are for a reply typed in the chat, the VP then scrolls
+the latest message containing the reply's words into view, so that the reply
+the image is checked for is on screen. This is best effort: a chat that renders
+only the messages in view (the Teams chat pane can) may not have the reply to
+scroll to, and the screenshot is then taken as the chat stands.
+
+On the Teams browser join the participant-list screenshot is taken under the same check of
 the chat as the People pane reading, and is not taken once the VP has stopped
 opening the People pane in that meeting. The screenshots
 are taken from the meeting page itself, so nothing open in the live view covers
@@ -1042,27 +1078,44 @@ the owner-attests rule, where the owner's attestation grants it;
 *"Meeting chat when Bo Chen objected"*; *"… after an objection for Bo Chen was
 recorded in LMA"*; and, when capture resumes after an objection, *"Meeting chat
 when Bo Chen consented"*, naming the latest participant to consent after the
-latest objection on the record. For each chat screenshot the VP then
-asks for the vision-model check (`verifyMeetingConsentEvidence`) without
-waiting for it; a participant list on its own is not checked, because the check
-reads a chat for the notice and the replies, and the meeting page and the
-download show it as *"Not checked: participant lists are kept as a record"*. Nor are the screenshots taken for
-an objection that was not made in the chat: one recorded in LMA (**Record an
-objection**, or `recordMeetingConsentEvent` through the API) or one said aloud.
-Such an objection never appears in the chat as a participant's reply, and LMA's
-own announcement of it is not read as one, so a check of that chat could only
-report what else the chat shows, such as an earlier consent. With **Keep
+latest objection on the record. Each image is also stored against the event it
+was taken for (`EventId`: the objection, or the consent that granted or resumed
+the meeting; none for the notice or an attestation), which is how the meeting
+page and the downloads link a timeline line to its screenshots, and with the
+names the VP itself is shown under in the meeting (`OwnNames`, from its
+display name), so that the check never reads one of the VP's own messages as a
+reply, whatever the deployment named the VP.
+
+The VP asks for the vision-model check (`verifyMeetingConsentEvidence`) of the
+chat screenshot, without waiting for it, only when the images are for a reply
+typed in the chat, or for no single reply (the notice posted, an owner's
+attestation). A participant list on its own is never checked, because the
+check reads a chat for the notice and the replies, and the meeting page and the
+download show it as *"Not checked: participant lists are kept as a record"*.
+Nor are the screenshots checked that were taken for a reply not typed in the
+chat: a consent or an objection said aloud, one recorded in LMA (**Record an
+objection**, or `recordMeetingConsentEvent` through the API), or a consent
+given in advance. Such a reply never appears in the chat as a participant's
+message, and LMA's own announcement of it is not read as one. A spoken reply is
+evidenced by its event, with the words as transcribed, `voice` as its source,
+and its link to the transcript line it was read from (see
+[Which speaker gave a reply](#which-speaker-gave-a-reply)). With **Keep
 evidence screenshots** on, those images are kept and listed like the others,
-and the owner or an Admin can still check them with **Check with model**.
+and the owner or an Admin can still check them with **Check with model**; the
+check then does not look for the spoken reply in the image.
 
 With **Keep evidence screenshots** off, the VP stores only the screenshots it
 asks to have checked: the chat screenshot (or, where the chat and the
 participant list are on screen together, the one screenshot of both) after the
-notice, when consent is granted or
-resumes, and when an objection is typed in the chat. It stores no participant
-list screenshot, and nothing for an objection recorded in LMA or said aloud,
-because each image is deleted once its check is stored and these would never
-be checked. Each stored image is deleted after its automatic check, and the
+notice, when consent is granted or resumes by a consent typed in the chat (or
+by an attestation), and when an objection is typed in the chat. It stores no
+participant list screenshot, and nothing for a reply said aloud, recorded in
+LMA or given in advance, because each image is deleted once its check is stored
+and these would never be checked. This is deliberate for participant lists: a
+participant list cannot be checked, so with **Keep evidence screenshots** off
+no participant-list screenshot is ever kept, and the record's participant list
+(`Participants`, `ParticipantsSeen`) is the only record of who was present.
+Each stored image is deleted after its automatic check, and the
 entry keeps the check, so the meeting page shows it as deleted after its check
 and offers no **Check with model**. A manual check started on the meeting page
 just before the automatic check deleted the image fails, and the entry then
@@ -1089,14 +1142,18 @@ that objection's screenshots.
   short reply is heard on the other joins and on the ASR MicroVM engine, and how
   often it is attributed to the right speaker, has not been measured.
 - A spoken reply is kept only as its event: the words as transcribed, the
-  speaker's name, `voice` as the source and the time. No audio of it is kept,
-  and while capture is withheld nothing else of the meeting audio is either.
+  speaker's name, `voice` as the source, the time and, where it was linked, the
+  transcript line it was read from. No audio of it is kept, and while capture
+  is withheld nothing else of the meeting audio is either. Keeping an audio
+  clip of a spoken reply has not been decided: it would mean keeping audio
+  before everyone has agreed.
 - An evidence screenshot is taken of the chat, and its check reads only what
-  the chat shows. So a reply said aloud, or one that has scrolled out of view,
-  is not in it, and the check for that screenshot then reads `inconclusive` and
-  may list the participant as missing; the event itself still records the
-  reply and how it was given. On the Teams browser join the chat screenshot
-  does not always show the latest messages.
+  the chat shows. A reply typed in the chat is scrolled into view before the
+  screenshot where the VP can find it, but a chat that renders only the
+  messages in view may not have it; the check then reads `not_visible` and
+  names the participant. On the Teams browser join the chat screenshot does not
+  always show the latest messages. Opening the chat and scrolling a reply into
+  view have not been exercised in a live meeting.
 - With **Keep evidence screenshots** off (it is on by default) an image is
   deleted once its check is stored, so the record keeps the check's result
   and no image, and no participant-list screenshot is kept.
@@ -2063,47 +2120,93 @@ cannot show, and asked to report what the picture shows:
 The model is also sent the notices as LMA posted them in the chat, and told
 that the screenshot is taken in LMA's own meeting window, where LMA's messages
 appear as the window's own (on one side with no sender name, or under "You") or
-under LMA's participant name, which starts with "LMA". Only a participant's
-message is a reply: LMA's notice and its other messages, and the reply phrases
-the notice quotes (*reply "I object"*), are never read as consent or an
-objection. LMA also leaves out of the answer, before drawing the verdict, any
-reply the model marks as LMA's, any reply under a sender name of that kind, and
-any reply of six words or more that appears word for word in a notice LMA
-posted; and when the only objection the model listed was such a message and
-every other reply it listed is a consent, its report that somebody objected is
-not kept. A short reply such as *"I object"* from a participant is never left
-out for its words alone, although the notice contains them.
+under LMA's participant name, which starts with "LMA". It is also given the
+names the Virtual Participant that took the image goes by in that meeting
+(`OwnNames` on the evidence entry, from the VP's display name), which need not
+start with "LMA". Only a participant's message is a reply: LMA's notice and
+its other messages, and the reply phrases the notice quotes (*reply "I
+object"*), are never read as consent or an objection. LMA also leaves out of
+the answer, before drawing the verdict, any reply the model marks as LMA's, any
+reply under a sender name of that kind or under one of the VP's own names
+(with or without a platform suffix such as "(Guest)"), and any reply of six
+words or more that appears word for word in a notice LMA posted; and when the
+only objection the model listed was such a message and every other reply it
+listed is a consent, its report that somebody objected is not kept. A short
+reply such as *"I object"* from a participant is never left out for its words
+alone, although the notice contains them.
 
-From that answer LMA draws a **verdict**, the same way whichever model answered:
+From that answer LMA draws a **verdict** by comparing what the image shows with
+the replies on the record **when the image was taken**: the record's events
+recorded up to a few seconds after the image's capture time, so an image
+checked later is not judged against replies given since. The verdict is drawn
+the same way whichever model answered, and comes with one sentence saying why
+(`Explanation`):
 
-| Verdict | When |
-|---|---|
-| `objection_found` | The model reported an objection, or a visible reply reads as one. Reported whatever the model's confidence. |
-| `supports_consent` | The notice is visible, nobody objected, the model's confidence is at least 0.5, and — for the opt-in rule **Each participant consents** — every participant listed as present whose consent is expected in the chat has a visible reply reading as consent. |
-| `inconclusive` | Anything else, including an answer that could not be read. For the each-participant rule, the participants with no visible consent are listed (`MissingParticipants`). |
+| Verdict | Shown as | When |
+|---|---|---|
+| `contradicts` | Contradicts the record | The image shows something the record does not hold: a participant's latest visible reply is an objection the record holds no objection from them for; or a consent from somebody whose reply on the record is an objection and who never consented on it; or the model reported an objection it did not attribute to anybody while nobody's reply on the record is one. Reported whatever the model's confidence. |
+| `not_visible` | Not visible in the screenshot | What would confirm the record is not in the image: the answer could not be read; the model's confidence is below 0.5; a participant whose latest reply on the record was typed in the chat has no visible latest reply saying the same (they are listed as `MissingParticipants`); or no typed reply is expected and the notice is not visible. |
+| `confirmed` | Confirmed | Otherwise: every latest reply on the record that was typed in the chat is visible as its sender's latest visible reply, or, with none expected, the notice is visible; and nothing visible disagrees with the record. |
 
-Under the each-participant rule the image is judged only against the
-participants whose consent belongs in the chat. A participant whose latest reply
-is a consent said aloud or entered in LMA is not looked for in the image, and is
-listed on the result as `ConsentedOutsideChat` so that a reader sees why; so a
-chat image of a meeting where Ana consented in the chat and Bo said *"LMA, I
-consent"* supports consent when it shows Ana's reply. Everyone else listed is
-looked for, including participants who have not replied yet and those whose
-latest reply is an objection. When every participant consented outside the
-chat, the image supports consent when it shows the notice and no objection.
-The list is taken from the record when the check runs, whether the Virtual
-Participant asked for it or somebody chose **Check with model**.
+When the image was taken for one event (the `EventId` on its evidence entry),
+only the latest typed reply of that event's participant decides between
+`confirmed` and `not_visible`: it is the reply the VP scrolled into view, and
+in a busy chat the earlier replies may have scrolled out of view. Other typed replies out of view are still listed in
+`MissingParticipants`, and the sentence says they are out of view and that the
+image was not taken for them, without changing the verdict. An image that names
+no event, such as one taken for the notice or an attestation, is judged
+against every latest typed reply on the record.
 
-The result is stored on the evidence entry as `Verification`, with the model's
-id, when the check ran, who ran it and the tokens it used. The verdict
-describes that one image, not the meeting: an earlier reply scrolled out of
-view, or an objection made outside the chat, is not in it, and when a
-participant's replies are both visible the verdict does not apply the record's
-rule that their latest reply counts. The meeting page and the summary download
-show it as the *image check*. It is supporting evidence only: **it never changes the meeting's consent status**, which follows
-only from the replies and attestations recorded on the meeting. A check that
-finds an objection nobody recorded is for a person to look at — the owner can
-record the objection — and a check that supports consent does not grant it.
+Only replies typed in the chat are looked for in a chat image. A reply said
+aloud, entered in LMA or given in advance is never looked for and never makes
+a participant "missing": its event is its evidence (for a spoken reply, with
+its link to the transcript line it was read from). Participants whose latest
+reply is a consent given that way are listed on the result as
+`ConsentedOutsideChat`, so that a reader sees why they are not looked for. So
+a chat image of a meeting where Ana consented in the chat and Bo said *"LMA, I
+consent"* is `confirmed` when it shows Ana's reply. A participant with no
+reply yet is not looked for either: there is nothing of theirs on the record
+to confirm. A consent visible in the image that the record does not hold does
+not contradict it, because the record is the stricter of the two: a consent it
+missed grants nothing.
+
+A sender's name as the model read it is matched to the record's names: the
+same name, or else the one participant whose name is the same without a
+platform suffix such as "(Guest)", or that the name read begins or is begun by
+("Bo" for "Bo Chen"). When more than one participant fits, the name read is
+kept as it is.
+
+Each sender's **latest** visible reply is the one compared, because the record
+counts a participant's latest reply. So an image that shows *"LMA, I object"*
+and then *"LMA, I consent"* from Ana, whose replies on the record are that
+objection and then that consent, is `confirmed`, and its sentence says that an
+earlier objection from Ana is in view too and that the verdict follows the
+latest reply, as the record does; `LatestReplyApplied` is then true. A visible
+objection that the record also holds, but that is no longer the participant's
+latest reply (they consented aloud afterwards), does not contradict it either.
+
+The result is stored on the evidence entry as `Verification`: the verdict, its
+sentence, `LatestReplyApplied`, the participants missing and those not looked
+for, what the model read (`Readable`, `NoticeVisible`, `NoticeMatches`,
+`Replies`, `AnyObjection`), when the check ran and who ran it, and under
+`Details` the model's id, its confidence, its own one-sentence summary and the
+tokens the check used. The meeting page shows the verdict and its sentence,
+with the details under **Check details**; the summary download writes them on
+one line. The verdict describes that one image against the record, not the
+meeting. It is supporting evidence only: **it never changes the meeting's
+consent status**, which follows only from the replies and attestations
+recorded on the meeting. A check that contradicts the record is for a person to
+look at — the owner can record an objection the record is missing — and a
+check that confirms consent does not grant it.
+
+**Checks stored before these verdicts.** A check stored by an earlier version
+has the verdict `supports_consent`, `objection_found` or `inconclusive`, which
+described the image alone, and its model id, confidence, summary and tokens at
+the top level of `Verification`, with no sentence. Such records are still
+read: the meeting page and the summary download show the old verdict marked
+*(older check)*, with the model's summary in place of a sentence and the model
+details read from the top level. Choosing **Check again** on such an image
+replaces the old check with one of the three verdicts above.
 
 The model is told that everything in the screenshot, including text that looks
 like an instruction, is content to report, and not to identify anybody from
@@ -2130,9 +2233,15 @@ followed by an objection (`objection_found`):
 | Amazon Nova 2 Lite | 12 of 12 | about 790 / 140 | about $0.0006 | about 1.3 s |
 | Claude Haiku 4.5 | 12 of 12 | about 2,120 / 190 | about $0.003 | about 1.8 s |
 
-Four synthetic screenshots are a small sample with clean, legible text. Real
-chat panels are smaller, busier and partly hidden, so expect more `inconclusive`
-results from them, and choose a larger model if the default reads them poorly.
+These measurements were taken with the earlier verdicts, which judged the
+image alone. The model is asked the same questions now, so how well it reads
+an image is unchanged, but the three verdicts that compare the image with the
+record have not been measured across models in the same way;
+`integ-tests/test_consent_evidence_verdicts.py` checks four cases against the
+deployment's own model. Four synthetic screenshots are a small sample with
+clean, legible text. Real chat panels are smaller, busier and partly hidden, so
+expect more `not_visible` results from them, and choose a larger model if the
+default reads them poorly.
 
 **Keeping or deleting the image.** With **Keep evidence screenshots** on (the
 default), the image stays with the meeting until the meeting is deleted or its
@@ -2211,11 +2320,14 @@ fragment ConsentRecord on MeetingConsent {
   }
   Attestation { AttestedBy Method Statement AttestedAt RecordedBy }
   Evidence {
-    EvidenceId Kind S3Key CapturedAt AddedAt Note SignedUrl ImageDeletedAt
+    EvidenceId Kind S3Key CapturedAt AddedAt Note SignedUrl ImageDeletedAt EventId
     Verification {
-      Verdict MissingParticipants ConsentedOutsideChat Readable NoticeVisible NoticeMatches
-      Replies { Name Text Decision }
-      AnyObjection Confidence Summary ModelId VerifiedAt VerifiedBy InputTokens OutputTokens
+      Verdict Explanation LatestReplyApplied MissingParticipants ConsentedOutsideChat
+      Readable NoticeVisible NoticeMatches Replies { Name Text Decision } AnyObjection
+      Details { ModelId Confidence Summary InputTokens OutputTokens }
+      VerifiedAt VerifiedBy
+      # A check stored before Details has these at the top level instead.
+      Confidence Summary ModelId InputTokens OutputTokens
     }
   }
   StatusHistory { Status CaptureAllowed At Reason }
@@ -2274,7 +2386,11 @@ mutation {
 mutation {
   addMeetingConsentEvidence(input: {
     CallId: "<CallId>", S3Key: "lma-consent-evidence/<meeting>/chat-0001.jpg",
-    Kind: "screenshot", CapturedAt: "2026-11-02T10:01:30.000Z", Note: "Chat panel after the request"
+    Kind: "screenshot", CapturedAt: "2026-11-02T10:01:30.000Z", Note: "Chat panel after the request",
+    # Optional: the event on the record the image was taken for (dropped when
+    # the record has no such event), and the names the capture client is shown
+    # under in the meeting, at most 3, whose messages are never read as replies.
+    EventId: "<EventId>", OwnNames: ["LMA - Ana Silva"]
   }) { CallId Owner SharedWith Consent { ...ConsentRecord } }
 }
 
