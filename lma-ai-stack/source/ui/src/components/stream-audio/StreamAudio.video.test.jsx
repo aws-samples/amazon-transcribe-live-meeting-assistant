@@ -233,6 +233,41 @@ describe('StreamAudio screen video', () => {
     expect(screen.getByText(/Recording your whole screen as video/)).toBeTruthy();
   });
 
+  it('resumes a stream the transcriber answered with VIDEO_STARTED after its connection drops', async () => {
+    render(<StreamAudio mode="stream" />);
+    openSocket();
+    serverSays(SETTINGS);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Also record screen video/ }));
+    const start = await startStreaming();
+    await waitFor(() => expect(media.recorders).toHaveLength(1));
+    const first = await deliverChunk();
+    expect(videoJson(first)[0]).toMatchObject({ callEvent: 'START_VIDEO', callId: start.callId });
+    expect(videoJson(first)[0]).not.toHaveProperty('videoResume');
+
+    // The transcriber made a session for the stream, then the connection drops.
+    act(() => first.onmessage({ data: JSON.stringify({ event: 'VIDEO_STARTED', callId: start.callId }) }));
+    act(() => first.onclose({ code: 1006 }));
+    const [rec] = media.recorders;
+    await act(async () => {
+      rec.ondataavailable({ data: { size: 4, arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer } });
+    });
+
+    // The reconnect resumes that session with only what was recorded meanwhile.
+    await waitFor(() => expect(media.sockets).toHaveLength(2), { timeout: 3000 });
+    const second = media.sockets[1];
+    act(() => second.onopen());
+    expect(videoJson(second)[0]).toMatchObject({
+      callEvent: 'START_VIDEO',
+      callId: start.callId,
+      videoResume: true,
+    });
+    const chunks = second.sent.filter((m) => typeof m !== 'string');
+    expect(chunks.map((c) => Array.from(new Uint8Array(c)))).toEqual([[1, 2, 3, 4]]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop video' }));
+    await waitFor(() => expect(videoJson(second).at(-1)).toEqual({ callEvent: 'END_VIDEO', callId: start.callId }));
+  });
+
   it('tells the user when the transcriber refuses the video, and keeps streaming', async () => {
     render(<StreamAudio mode="stream" />);
     openSocket();

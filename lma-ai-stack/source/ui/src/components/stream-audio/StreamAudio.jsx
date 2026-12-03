@@ -948,7 +948,7 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
       setUploadProgress(100);
       setUploadPhase(UPLOAD_PHASE.DONE);
     } catch (err) {
-      console.error('Upload failed:', err);
+      logger.error('Upload failed:', err);
       setUploadError(uploadErrorMessage(err));
       setUploadPhase(UPLOAD_PHASE.ERROR);
     }

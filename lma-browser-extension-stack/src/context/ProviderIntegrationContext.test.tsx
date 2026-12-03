@@ -4,8 +4,10 @@
  * See the LICENSE file in the project root for full license information.
  */
 // The provider's wiring of the consent step to the transcriber: what START,
-// SPEAKER_CHANGE, END and CONSENT_OBJECTION carry, and when no END is sent.
-// The socket (react-use-websocket) and Chrome's extension APIs are fakes.
+// SPEAKER_CHANGE, END and CONSENT_OBJECTION carry, and when no END is sent; and
+// of the screen video, from the recorder's messages to the video connection.
+// The sockets (react-use-websocket, WebSocket) and Chrome's extension APIs are
+// fakes.
 import React from 'react';
 import { act, render, waitFor } from '@testing-library/react';
 import IntegrationProvider, { useIntegration } from './ProviderIntegrationContext';
@@ -45,12 +47,35 @@ jest.mock('./UserContext', () => ({
 type Listener = (request: any, sender: any, sendResponse: any) => unknown;
 let listeners: Listener[] = [];
 const runtimeMessages: any[] = [];
+// What the provider sends to the recorder in a tab, as [tabId, message].
+const tabMessages: [number, any][] = [];
+
+// The video connections the provider opens (lib/panel-video.ts).
+class FakeVideoSocket {
+  static opened: FakeVideoSocket[] = [];
+  url: string;
+  sent: any[] = [];
+  binaryType = '';
+  onopen: (() => void) | null = null;
+  onclose: ((event: { code: number, reason?: string }) => void) | null = null;
+  onmessage: ((event: { data: any }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor(url: string) {
+    this.url = url;
+    FakeVideoSocket.opened.push(this);
+  }
+  send(data: any) { this.sent.push(data); }
+  close(code?: number) { setTimeout(() => this.onclose?.({ code: code ?? 1000 }), 0); }
+}
 
 beforeEach(() => {
   socket.sent = [];
   socket.options = null;
   listeners = [];
   runtimeMessages.length = 0;
+  tabMessages.length = 0;
+  FakeVideoSocket.opened = [];
+  (global as any).WebSocket = FakeVideoSocket;
   (global as any).chrome = {
     runtime: {
       sendMessage: (message: any) => { runtimeMessages.push(message); },
@@ -61,7 +86,7 @@ beforeEach(() => {
     },
     tabs: {
       query: async () => [{ id: 7, url: 'https://zoom.us/wc/1' }],
-      sendMessage: async () => ({}),
+      sendMessage: async (tabId: number, message: any) => { tabMessages.push([tabId, message]); return {}; },
       onActivated: { addListener: () => undefined, removeListener: () => undefined },
     },
   };
@@ -89,9 +114,9 @@ const renderProvider = () => render(<IntegrationProvider><Probe /></IntegrationP
 
 const NOTIFY_CONSENT = { mode: 'notify', noticeText: 'This meeting is recorded.', noticeConfirmed: true };
 
-const startCapture = async (consent?: Record<string, unknown>) => {
+const startCapture = async (consent?: Record<string, unknown>, video = false) => {
   await act(async () => {
-    await integration.startTranscription(USER, 'Ana', 'Weekly', undefined, consent, false);
+    await integration.startTranscription(USER, 'Ana', 'Weekly', undefined, consent, video);
   });
   await fromRecorder({ action: 'SamplingRate', samplingRate: 16000 });
   await waitFor(() => expect(integration.isTranscribing).toBe(true));
@@ -158,4 +183,67 @@ test('a capture that ends normally sends END once', async () => {
   act(() => integration.stopTranscription());
   await waitFor(() => expect(integration.isTranscribing).toBe(false));
   expect(ofEvent('END')).toHaveLength(1);
+});
+
+// ── screen video ───────────────────────────────────────────────────────────
+
+const videoJson = (ws: FakeVideoSocket) => ws.sent.filter((m) => typeof m === 'string').map((m) => JSON.parse(m));
+const videoChunks = (ws: FakeVideoSocket) => ws.sent.filter((m) => typeof m !== 'string').map((m) => Array.from(new Uint8Array(m)));
+const chunk = (bytes: number[]) => ({ action: 'VideoChunk', data: `data:video/webm;base64,${btoa(String.fromCharCode(...bytes))}` });
+
+test('screen video: START_VIDEO with the chunks, VIDEO_STARTED, a resumed connection, then END_VIDEO', async () => {
+  renderProvider();
+  await startCapture(NOTIFY_CONSENT, true);
+  const [start] = ofEvent('START');
+  // Outside opt-in the video starts with START: the captured tab's recorder is told.
+  expect(tabMessages).toContainEqual([7, { action: 'StartVideo' }]);
+
+  await fromRecorder({ action: 'VideoStarted' });
+  await waitFor(() => expect(integration.videoState.status).toBe('on'));
+  await fromRecorder(chunk([0, 0, 0, 8]));
+  await waitFor(() => expect(FakeVideoSocket.opened).toHaveLength(1));
+  const first = FakeVideoSocket.opened[0];
+  expect(first.url).toContain('wss://transcriber.example/api/v1/ws?authorization=Bearer%20access');
+  act(() => first.onopen?.());
+  expect(videoJson(first)).toEqual([
+    expect.objectContaining({ callEvent: 'START_VIDEO', callId: start.callId, handlesRefusal: true }),
+  ]);
+  expect(videoJson(first)[0]).not.toHaveProperty('videoResume');
+  expect(videoChunks(first)).toEqual([[0, 0, 0, 8]]);
+
+  // The transcriber made a session for the stream; then the connection drops,
+  // and a chunk is recorded while it is down.
+  act(() => first.onmessage?.({ data: JSON.stringify({ event: 'VIDEO_STARTED', callId: start.callId }) }));
+  act(() => first.onclose?.({ code: 1006 }));
+  await fromRecorder(chunk([1, 2, 3, 4]));
+  await waitFor(() => expect(FakeVideoSocket.opened).toHaveLength(2), { timeout: 3000 });
+  const second = FakeVideoSocket.opened[1];
+  act(() => second.onopen?.());
+  // It resumes that session, with only what was recorded meanwhile.
+  expect(videoJson(second)[0]).toMatchObject({ callEvent: 'START_VIDEO', callId: start.callId, videoResume: true });
+  expect(videoChunks(second)).toEqual([[1, 2, 3, 4]]);
+
+  // Stop video: the recorder stops, and its last chunk is followed by END_VIDEO.
+  act(() => integration.stopVideo());
+  expect(tabMessages).toContainEqual([7, { action: 'StopVideo' }]);
+  await fromRecorder(chunk([5, 6]));
+  await fromRecorder({ action: 'VideoStopped', reason: 'stopped' });
+  expect(videoChunks(second)).toEqual([[1, 2, 3, 4], [5, 6]]);
+  expect(videoJson(second).at(-1)).toEqual({ callEvent: 'END_VIDEO', callId: start.callId });
+  await waitFor(() => expect(integration.videoState.status).toBe('stopped'));
+  // The audio goes on until the capture is stopped.
+  expect(ofEvent('END')).toHaveLength(0);
+  act(() => integration.stopTranscription());
+  expect(ofEvent('END')).toHaveLength(1);
+});
+
+test('screen video: a message from the recorder in another tab is ignored', async () => {
+  renderProvider();
+  await startCapture(NOTIFY_CONSENT, true);
+  await act(async () => {
+    await Promise.all(listeners.map((listener) => listener({ action: 'VideoStarted' }, { tab: { id: 8 } }, () => undefined)));
+  });
+  expect(integration.videoState.status).toBe('waiting');
+  await fromRecorder(chunk([0, 0, 0, 8]));
+  expect(FakeVideoSocket.opened).toHaveLength(0);
 });
