@@ -127,7 +127,7 @@ def _audit(event, action, target, details=None):
     The changes are an Admin's, except createParticipantAccounts, which a
     meeting's owner may also make.
 
-    lma_admin_audit (the configuration layer) names the Admin as the
+    lma_admin_audit (the configuration layer) names the caller as the
     configuration store names a revision's author, and writes the entry to the
     meetings table under ``admaudit#``, expiring with the meeting records. It
     never raises: the change is already made.

@@ -45,8 +45,8 @@ Participant. Then:
 
 Teardown deletes the audit entries it found, the Participant's names and their
 search entries by their keys, the sign-in's state record, the meeting record,
-the User's daily account counts, the account the test created and the three
-users. Needs pycognito and graphql-core (requirements.txt).
+the User's daily account counts, the account the test created with the name
+kept for it and its search entry, and the three users. Needs pycognito and graphql-core (requirements.txt).
 """
 
 from __future__ import annotations
@@ -328,10 +328,21 @@ def test_a_participant_account_a_meeting_s_owner_creates_is_kept_naming_the_owne
         assert (details["meetingKind"]["S"], details["meeting"]["S"]) == ("call", call_id), details
         assert details["role"]["S"] == "Participant", details
         assert int(found["ExpiresAfter"]["N"]) > time.time(), found
+        # The list entry's name is kept for the new account, and is not in the entry.
+        assert details["namesSet"]["BOOL"] is True, details
         assert listed_name not in str(found)
     finally:
         for item in _entries_for(ddb, table, _months(started), address):
             ddb.delete_item(TableName=table, Key={"PK": item["PK"], "SK": item["SK"]})
+        # The name kept for the new account, and its search entry, as the users fixture removes them.
+        ddb.delete_item(
+            TableName=table, Key={"PK": {"S": f"pmc#{address.casefold()}"}, "SK": {"S": "account-names"}}
+        )
+        name_key = _key(listed_name)
+        ddb.delete_item(
+            TableName=table,
+            Key={"PK": {"S": f"acn#{name_key[:3]}"}, "SK": {"S": f"{name_key}\t{address.casefold()}"}},
+        )
         for item in ddb.query(
             TableName=table,
             KeyConditionExpression="PK = :pk AND begins_with(SK, :sk)",
