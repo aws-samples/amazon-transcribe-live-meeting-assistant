@@ -830,6 +830,21 @@ Parameters:
       true. DO NOT CHANGE VALUE WHEN UPDATING AN EXISTING STACK.
     AllowedPattern: "^(|subnet-[a-zA-Z0-9-]+)$"
 
+  CreateVpcBlockPublicAccessExclusions:
+    Type: String
+    Default: "true"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >-
+      When the stack creates its own VPC, exclude that VPC's two public subnets from VPC
+      Block Public Access (BPA), so that the Chrome extension, the Desktop Capture App,
+      Stream Audio and (with the FARGATE or EC2 launch type) the Virtual Participant live view
+      work in an account or Region where BPA is turned on. The private subnets and the VPC itself stay under the account's BPA
+      mode. Set false if an AWS Organizations policy does not allow exclusions, or to manage
+      exclusions yourself. Has no effect when UseExistingVPC is true: exclude your own public
+      subnets instead. See docs/infrastructure-and-security.md#vpc-block-public-access.
+
   PermissionsBoundaryArn:
     Type: String
     Default: ""
@@ -1142,6 +1157,7 @@ Metadata:
           - PublicSubnet2
           - PrivateSubnet1
           - PrivateSubnet2
+          - CreateVpcBlockPublicAccessExclusions
       - Label:
           default: Operational Monitoring
         Parameters:
@@ -1282,6 +1298,8 @@ Metadata:
         default: Existing Private Subnet 1
       PrivateSubnet2:
         default: Existing Private Subnet 2
+      CreateVpcBlockPublicAccessExclusions:
+        default: Exclude the Public Subnets from VPC Block Public Access
       VPLaunchType:
         default: VP Launch Type (LAMBDA MICROVM, FARGATE or EC2)
       VPInstanceType:
@@ -3401,6 +3419,7 @@ Resources:
         LMAStackName: !Ref "AWS::StackName"
         CustomerManagedEncryptionKeyArn: !GetAtt CustomerManagedEncryptionKey.Arn
         CloudWatchLogsExpirationInDays: !Ref CloudWatchLogsExpirationInDays
+        CreateBlockPublicAccessExclusions: !Ref CreateVpcBlockPublicAccessExclusions
 
   # On-demand streaming ASR + speaker diarization on AWS Lambda MicroVMs, used by
   # the WebSocket transcriber and the Virtual Participant for each meeting source

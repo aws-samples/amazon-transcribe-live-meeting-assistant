@@ -147745,19 +147745,6 @@
   },
   {
     "source": "security-matrix",
-    "path": "lma-websocket-transcriber-stack/deployment/lma-websocket-transcriber.yaml",
-    "resourceType": "AWS::EC2::SecurityGroup",
-    "resourceName": "TranscribingWebsocketLoadBalancerSecurityGroup",
-    "issue": "Security group allows unrestricted inbound access from 0.0.0.0/0",
-    "fix": "Restrict ingress rules to specific IP ranges instead of 0.0.0.0/0 or ::/0. If this is a production environment and the instance must be public, consider using a load balancer instead of direct access.",
-    "priority": "HIGH",
-    "check_id": "EC2-003",
-    "status": "suppressed",
-    "assessmentCount": 19,
-    "suppressionReason": "The security group inbound rule allows traffic from 0.0.0.0/0 on the ALB listener port (443/80). This is required for the WebSocket server ALB to accept connections from meeting participants. The ALB itself enforces TLS; backend ECS tasks are in private subnets and not directly reachable."
-  },
-  {
-    "source": "security-matrix",
     "path": "lma-ai-stack/deployment/lma-ai-stack.yaml",
     "resourceType": "AWS::EC2::SecurityGroup",
     "resourceName": "ALBSecurityGroup",

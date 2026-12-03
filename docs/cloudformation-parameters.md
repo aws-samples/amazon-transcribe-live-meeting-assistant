@@ -61,11 +61,11 @@ disagree. The description under each parameter is the one the console shows.
 
 <!-- BEGIN GENERATED PARAMETER REFERENCE: edit lma-main.yaml or scripts/cloudformation_parameters_doc.py, then run that script -->
 
-The template declares 73 parameters.
+The template declares 74 parameters.
 
 | Kind | Parameters | What changing one does |
 |---|---|---|
-| Resource | 54 | Decides which resources the stack creates or how they are built: whether a nested stack or resource exists, an IAM permission, networking, capacity, a retention rule or an alarm. Changing it is a stack update that changes resources. |
+| Resource | 55 | Decides which resources the stack creates or how they are built: whether a nested stack or resource exists, an IAM permission, networking, capacity, a retention rule or an alarm. Changing it is a stack update that changes resources. |
 | Configuration page limit | 1 | The default and the upper limit of a setting an Admin can lower, and not raise, on the web UI's Configuration page while the stack runs; see [Retention: settings the stack limits](configuration-guide.md#retention-settings-the-stack-limits). Every reader uses the smaller of the saved value and the parameter's, so a stack update that lowers the parameter applies at once. |
 | Read at run time | 5 | Passed to application code as an environment variable or a deployment setting, and only read by that code. Changing it is a stack update that changes only the configuration of whatever reads it; for a value built into the web app, that means the web app is rebuilt. Where the entry says a value is checked while the stack deploys, a value that fails the check fails the update. |
 | Credential | 11 | A secret, the ARN of a secret, or the identifier paired with one. Values are stored in AWS Secrets Manager; see [Integration Credentials](infrastructure-and-security.md#integration-credentials). |
@@ -838,6 +838,7 @@ If you set the EnableAppSyncApiCache is true, choose a value that meets your wor
 | [`PublicSubnet2`](#publicsubnet2) | (empty) | Resource |
 | [`PrivateSubnet1`](#privatesubnet1) | (empty) | Resource |
 | [`PrivateSubnet2`](#privatesubnet2) | (empty) | Resource |
+| [`CreateVpcBlockPublicAccessExclusions`](#createvpcblockpublicaccessexclusions) | `true` | Resource |
 
 ### `UseExistingVPC`
 
@@ -898,6 +899,16 @@ Console label: *Existing Private Subnet 2*
 - **Kind:** Resource. A subnet the transcriber and Virtual Participant tasks are placed in.
 
 ID of the private subnet in Availability Zone 2. Required if UseExistingVPC is true. DO NOT CHANGE VALUE WHEN UPDATING AN EXISTING STACK.
+
+### `CreateVpcBlockPublicAccessExclusions`
+
+Console label: *Exclude the Public Subnets from VPC Block Public Access*
+
+- **Default:** `true`
+- **Allowed values:** `true`, `false`
+- **Kind:** Resource. Decides whether the VPC stack creates VPC Block Public Access exclusions for its public subnets.
+
+When the stack creates its own VPC, exclude that VPC's two public subnets from VPC Block Public Access (BPA), so that the Chrome extension, the Desktop Capture App, Stream Audio and (with the FARGATE or EC2 launch type) the Virtual Participant live view work in an account or Region where BPA is turned on. The private subnets and the VPC itself stay under the account's BPA mode. Set false if an AWS Organizations policy does not allow exclusions, or to manage exclusions yourself. Has no effect when UseExistingVPC is true: exclude your own public subnets instead. See docs/infrastructure-and-security.md#vpc-block-public-access.
 
 ## Operational Monitoring
 

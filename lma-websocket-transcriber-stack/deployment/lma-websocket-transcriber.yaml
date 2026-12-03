@@ -1087,18 +1087,142 @@ Resources:
         - !Ref PublicSubnet2
       Type: application
 
+  # The load balancer is called only by this stack's CloudFront distribution
+  # (WebSocketCloudFrontDistribution). Its security group admits the AWS-managed
+  # prefix list com.amazonaws.global.cloudfront.origin-facing, the addresses
+  # CloudFront uses to call origins, and the listener rule forwards only requests
+  # that carry the distribution's origin header (CustomHeaderNameSecret and
+  # CustomHeaderValueSecret), which ties a request to this distribution. Keep
+  # both. The load balancer stays internet-facing in the public subnets. When the
+  # stack creates its own VPC and CreateVpcBlockPublicAccessExclusions is true,
+  # the VPC stack excludes those subnets from VPC Block Public Access; with an
+  # existing VPC the operator does (see
+  # docs/infrastructure-and-security.md#vpc-block-public-access).
   TranscribingWebsocketLoadBalancerSecurityGroup:
     Type: AWS::EC2::SecurityGroup
-    # checkov:skip=CKV_AWS_260: "Load balancer requires public access for websocket connections from browser clients"
     Properties:
       GroupDescription: Security Group for ELB
       SecurityGroupIngress:
-        - CidrIp: 0.0.0.0/0
-          Description: Allow from anyone on port 80
+        - SourcePrefixListId: !GetAtt CloudFrontOriginFacingPrefixList.PrefixListId
+          Description: Allow HTTP from CloudFront origin-facing addresses
           FromPort: 80
           IpProtocol: tcp
           ToPort: 80
       VpcId: !Ref VPC
+
+  # Looks up the ID of the CloudFront origin-facing managed prefix list, which
+  # differs by Region and which CloudFormation cannot resolve by name.
+  # GetCloudFrontPrefixListFunction in lma-ai-stack/deployment/lma-ai-stack.yaml
+  # does the same for the Virtual Participant live view's load balancer.
+  CloudFrontPrefixListLookupRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
+      PermissionsBoundary: !If
+        - HasPermissionsBoundary
+        - !Ref PermissionsBoundaryArn
+        - !Ref AWS::NoValue
+      Policies:
+        # Writes to its own declared log group only. No logs:CreateLogGroup:
+        # see the custom resource section of lma-ai-stack/test/test_log_destinations.py.
+        - PolicyName: FunctionLogGroup
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt CloudFrontPrefixListLookupFunctionLogGroup.Arn
+        - PolicyName: DescribeManagedPrefixLists
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # DescribeManagedPrefixLists does not support resource-level
+              # permissions, so it is granted on all resources.
+              - Effect: Allow
+                Action:
+                  - ec2:DescribeManagedPrefixLists
+                Resource: "*"
+    Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: W11
+            reason: ec2:DescribeManagedPrefixLists does not support resource-level permissions
+
+  CloudFrontPrefixListLookupFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/${AWS::StackName}/lambda/CloudFrontPrefixListLookupFunction"
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  CloudFrontPrefixListLookupFunction:
+    Type: AWS::Lambda::Function
+    DependsOn:
+      - CloudFrontPrefixListLookupFunctionLogGroup
+    Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: W89
+            reason: Function does not require VPC access
+          - id: W92
+            reason: Function does not require reserved concurrency
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency"
+    # checkov:skip=CKV_AWS_116: "DLQ not required for Cfn Custom Resource function"
+    # checkov:skip=CKV_AWS_117: "Function does not require VPC access"
+    # checkov:skip=CKV_AWS_173: "Function has no environment variables"
+    Properties:
+      Description: Looks up the CloudFront origin-facing managed prefix list ID
+      Handler: index.handler
+      Runtime: python3.12
+      MemorySize: 128
+      Timeout: 60
+      Role: !GetAtt CloudFrontPrefixListLookupRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref CloudFrontPrefixListLookupFunctionLogGroup
+      TracingConfig:
+        Mode: Active
+      Code:
+        ZipFile: |
+          import boto3
+          import cfnresponse
+
+          PREFIX_LIST_NAME = "com.amazonaws.global.cloudfront.origin-facing"
+
+
+          def handler(event, context):
+              if event["RequestType"] == "Delete":
+                  cfnresponse.send(event, context, cfnresponse.SUCCESS, {},
+                                   physicalResourceId=event.get("PhysicalResourceId"))
+                  return
+              try:
+                  lists = boto3.client("ec2").describe_managed_prefix_lists(
+                      Filters=[{"Name": "prefix-list-name", "Values": [PREFIX_LIST_NAME]}]
+                  )["PrefixLists"]
+                  if not lists:
+                      raise RuntimeError(f"{PREFIX_LIST_NAME} not found in this Region")
+                  prefix_list_id = lists[0]["PrefixListId"]
+                  print(f"Found {PREFIX_LIST_NAME}: {prefix_list_id}")
+                  cfnresponse.send(event, context, cfnresponse.SUCCESS,
+                                   {"PrefixListId": prefix_list_id},
+                                   physicalResourceId=prefix_list_id)
+              except Exception as err:  # pylint: disable=broad-except
+                  print(f"Error: {err}")
+                  cfnresponse.send(event, context, cfnresponse.FAILED, {}, reason=str(err))
+
+  CloudFrontOriginFacingPrefixList:
+    Type: Custom::CloudFrontPrefixList
+    Properties:
+      ServiceToken: !GetAtt CloudFrontPrefixListLookupFunction.Arn
 
   TranscribingWebsocketLoadBalancerSecurityGroupEgress:
     Type: AWS::EC2::SecurityGroupEgress
