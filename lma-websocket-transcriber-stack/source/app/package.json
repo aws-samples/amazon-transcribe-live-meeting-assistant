@@ -30,7 +30,7 @@
     "@aws-sdk/client-transcribe-streaming": "^3.1179.0",
     "@aws-sdk/credential-provider-node": "^3.972.89",
     "@fastify/rate-limit": "^11.3.0",
-    "@fastify/websocket": "^11.3.7",
+    "@fastify/websocket": "^11.3.8",
     "@smithy/node-http-handler": "^4.14.2",
     "@smithy/signature-v4": "^5.7.4",
     "aws-jwt-verify": "^5.2.1",
