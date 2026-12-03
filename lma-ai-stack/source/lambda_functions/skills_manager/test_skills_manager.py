@@ -346,6 +346,65 @@ def test_a_library_import_into_another_deployment_creates_the_skills(table):
     assert table.items[("111122223333", "launch-review")]["SourceFormat"] == "library"
 
 
+def _audit_lines(caplog):
+    prefix = "admin action: "
+    return [
+        json.loads(r.getMessage()[len(prefix) :])
+        for r in caplog.records
+        if r.getMessage().startswith(prefix)
+    ]
+
+
+@pytest.fixture
+def audited(monkeypatch, caplog):
+    monkeypatch.setattr(index, "EVENT_SOURCING_TABLE", "events")
+    monkeypatch.setattr(index, "MEETING_RECORD_EXPIRATION_DAYS", 1.0)
+    caplog.set_level("INFO")
+    return caplog
+
+
+def test_each_change_to_a_skill_is_logged_and_kept_naming_who_made_it(table, audited, audit_table):
+    call("createSkill", input=SKILL)
+    call("updateSkill", IAM, skillId="launch-review", input={**SKILL, "Description": "New."})
+    call("deleteSkill", skillId="launch-review")
+
+    lines = _audit_lines(audited)
+    assert [(line["Action"], line["Actor"], line["Target"]) for line in lines] == [
+        ("skill.create", "admin@example.com", "launch-review"),
+        ("skill.update", "the-signing-principal", "launch-review"),
+        ("skill.delete", "admin@example.com", "launch-review"),
+    ]
+    # The update names whom it replaced as UpdatedBy, which the skill alone no longer shows.
+    assert lines[1]["Details"]["PreviousUpdatedBy"] == "admin@example.com"
+    assert [put["Item"]["Action"]["S"] for put in audit_table.items] == [
+        "skill.create",
+        "skill.update",
+        "skill.delete",
+    ]
+    assert all("ExpiresAfter" in put["Item"] for put in audit_table.items)
+    # No skill text in the log or the entries.
+    assert SKILL["Instructions"] not in json.dumps(lines) + json.dumps(audit_table.items)
+
+
+def test_imports_record_each_skill_they_store_and_not_those_they_leave(table, audited):
+    call("createSkill", input=SKILL)
+    document = call("exportSkillLibrary")
+    document["skills"][0]["description"] = "A new description."
+    audited.clear()
+    call("importSkillLibrary", IAM, library=json.dumps(document))
+    call("importSkillLibrary", IAM, library=json.dumps(document))  # unchanged the second time
+
+    assert [(line["Action"], line["Target"]) for line in _audit_lines(audited)] == [
+        ("skill.import_update", "launch-review")
+    ]
+
+
+def test_a_refused_change_to_a_skill_records_nothing(table, audited, audit_table):
+    call("deleteSkill", skillId="missing")
+    call("createSkill", input={**SKILL, "Name": ""})
+    assert _audit_lines(audited) == [] and audit_table.items == []
+
+
 def test_a_library_that_is_not_one_is_refused(table):
     result = call("importSkillLibrary", library=json.dumps({"kind": "lma-mcp-server-library"}))
     assert result == {

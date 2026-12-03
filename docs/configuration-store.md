@@ -827,6 +827,12 @@ are allowed by the same IAM statement as the revision index, and it is kept in
 the table with no TTL. Restoring the table to a point in time restores the log
 with it.
 
+The same identity names the Admin who changes an account on the User
+Management page, an installed MCP server or a meeting assistant skill; those
+changes are recorded in a log line and in audit entries in the meetings table,
+not in this store. See
+[Who made each change](user-management.md#who-made-each-change).
+
 ### Upgrading an existing deployment: history starts at revision 1
 
 Nothing to do. On an upgrade from a release with no configuration store, the

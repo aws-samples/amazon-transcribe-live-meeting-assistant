@@ -43,6 +43,7 @@ each at most once per 15 minutes. It is read and reported as the last sign-in is
 """
 
 import hashlib
+import json
 import logging
 import os
 import re
@@ -116,6 +117,33 @@ def _get_caller_identity(event):
         "is_admin": ADMIN_GROUP in groups,
         "role": effective_role(groups),
     }
+
+
+def _audit(event, action, target, details=None):
+    """Log, and keep as an audit entry, an Admin's change once it is made.
+
+    lma_admin_audit (the configuration layer) names the Admin as the
+    configuration store names a revision's author, and writes the entry to the
+    meetings table under ``admaudit#``, expiring with the meeting records. It
+    never raises: the change is already made.
+    """
+    try:
+        # pylint: disable-next=import-outside-toplevel,import-error
+        import lma_admin_audit
+    except ImportError:
+        logger.info(
+            "admin action: %s",
+            json.dumps({"Action": action, "Target": target, "Actor": "unknown"}, sort_keys=True),
+        )
+        return None
+    return lma_admin_audit.record(
+        action,
+        target,
+        lma_admin_audit.actor_of(event),
+        details=details,
+        table=EVENT_SOURCING_TABLE,
+        expiration_days=MEETING_RECORD_EXPIRATION_DAYS,
+    )
 
 
 def _require_role(caller, roles):
@@ -486,6 +514,12 @@ def create_user(event, args):
                 logger.exception("Rollback delete also failed for %s", email)
             raise
 
+    _audit(
+        event,
+        "user.create",
+        email,
+        {"role": role, "forMeeting": bool(meeting_ref), "namesSet": names is not None},
+    )
     resp = cognito.admin_get_user(UserPoolId=USER_POOL_ID, Username=email)
     user = _format_cognito_user(resp)
     if names is None:
@@ -558,7 +592,7 @@ def set_user_account_names(event, args):
         account_name=None if names[0] else pooled,
         unchanged=confirm_only,
     )
-    logger.info("An Admin set and confirmed the names of %s", username)
+    _audit(event, "user.set_names", username, {"confirmOnly": confirm_only})
     return _with_names(_format_cognito_user(resp), profile, sub)
 
 
@@ -600,6 +634,7 @@ def set_user_role(event, args):
             cognito.admin_remove_user_from_group(
                 UserPoolId=USER_POOL_ID, Username=username, GroupName=group
             )
+    _audit(event, "user.set_role", username, {"from": current, "to": role})
 
     resp = cognito.admin_get_user(UserPoolId=USER_POOL_ID, Username=username)
     return _format_cognito_user(resp)
@@ -643,6 +678,14 @@ def delete_user(event, args):
         cognito.admin_delete_user(UserPoolId=USER_POOL_ID, Username=username)
     except cognito.exceptions.UserNotFoundException as exc:
         raise ValidationError(f"User {username} not found") from exc
+    # An account deleted with its consent records is named by its subject only,
+    # as the erasure's own audit entry keeps no address either.
+    _audit(
+        event,
+        "user.delete",
+        sub if erase_consents else username,
+        {"role": target_role, "subject": sub, "consentRecordsDeleted": erase_consents},
+    )
 
     _delete_notification_preferences(username)
     _delete_last_sign_in(sub)
