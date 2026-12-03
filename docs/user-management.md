@@ -252,10 +252,10 @@ aws dynamodb query --table-name <EventSourcingTable> \
 | `user.set_role` | `setUserRole` | The user's username | `from` and `to`, the old and new roles |
 | `user.set_names` | `setUserAccountNames` (**Edit names** and **Confirm names**) | The user's username | `confirmOnly`, true for **Confirm names**. The names themselves are not recorded |
 | `user.delete` | `deleteUser` | The user's username, or, when their consent records were deleted with them, their Cognito `sub` only | `role`; `subject`, the Cognito `sub`; `consentRecordsDeleted` |
-| `mcp_server.install`, `mcp_server.update`, `mcp_server.uninstall` | `installMCPServer`, `updateMCPServer`, `uninstallMCPServer` | The server's id | See [MCP Servers](mcp-servers.md#who-made-each-change) |
-| `mcp_server.set_credentials` | `updateMCPServerCredentials` | The server's id | `AuthType` only |
+| `mcp_server.install`, `mcp_server.update`, `mcp_server.uninstall` | `installMCPServer`, `updateMCPServer`, `uninstallMCPServer` | The server's id, or a digest of it where the id holds a URL | See [MCP Servers](mcp-servers.md#who-made-each-change) |
+| `mcp_server.set_credentials` | `updateMCPServerCredentials` | The server's id, or a digest of it where the id holds a URL | `AuthType` only |
 | `mcp_server.oauth_sign_in` | `handleOAuthCallback`, once it has stored the server's credentials; the actor is the Admin who completed the sign-in | The server's id, or a digest of it where the id holds a URL | `AuthType`; `Created`; `Name`; `StartedBy`, the Admin who started the sign-in (`initOAuthFlow`). See [MCP Servers](mcp-servers.md#who-made-each-change) |
-| `mcp_server.import_create`, `mcp_server.import_update` | `importMCPServerLibrary`, one entry per server it creates or updates | The server's id | As for an install |
+| `mcp_server.import_create`, `mcp_server.import_update` | `importMCPServerLibrary`, one entry per server it creates or updates | The server's id, or a digest of it where the id holds a URL | As for an install |
 | `skill.create`, `skill.update`, `skill.delete` | `createSkill`, `updateSkill`, `deleteSkill` | The skill's id | `Name`; for an update, `PreviousUpdatedBy` |
 | `skill.import_create`, `skill.import_update` | `importSkill`, and `importSkillLibrary` for each skill it creates or updates | The skill's id | `Name` |
 
