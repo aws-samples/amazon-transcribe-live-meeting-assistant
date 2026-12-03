@@ -1018,6 +1018,9 @@ def test_the_run_at_the_end_is_tried_again_at_most_twice(held) -> None:
     assert held.made == []
     index.handler({"CallId": CALL, "Trigger": "final", "Retry": 1}, _Context())
     assert json.loads(held.made[0]["Target"]["Input"])["Retry"] == 2
+    # A count below zero is read as none, so the cap holds whatever arrives.
+    index.handler({"CallId": CALL, "Trigger": "final", "Retry": -5}, _Context())
+    assert json.loads(held.made[1]["Target"]["Input"])["Retry"] == 1
 
 
 def test_no_retry_once_the_meeting_has_used_its_runs(held, running) -> None:

@@ -1617,6 +1617,7 @@ def final_run_refused(
     return {
         "ran": False,
         "reason": "another run holds the meeting; the run at its end is tried again after it",
+        # This invocation's time; one already scheduled (a ConflictException) keeps its own.
         "retryAt": int(at) + 1,
     }
 
@@ -1809,7 +1810,7 @@ def handler(event: Dict[str, Any], _context: Any) -> Any:
             call_id,
             trigger,
             function_arn=unqualified_arn(getattr(_context, "invoked_function_arn", "")),
-            retry=retry if isinstance(retry, int) and not isinstance(retry, bool) else 0,
+            retry=max(0, retry) if isinstance(retry, int) and not isinstance(retry, bool) else 0,
         )
         LOGGER.info("Whiteboards run for %s: %s", call_id, result.get("reason") or "done")
         return result

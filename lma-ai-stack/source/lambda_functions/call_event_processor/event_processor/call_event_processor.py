@@ -1408,7 +1408,9 @@ async def get_call_end_state(
 
     The switch is True only when the meeting says so; a meeting that could not
     be read is taken to have it on, as the fail-open contract below treats an
-    unknown status, so the run's own check of the meeting decides.
+    unknown status, so the run's own check of the meeting decides. An API
+    schema that does not declare the field reads as off: no meeting under it
+    can have the switch on.
     """
     call_id = message.get("CallId")
     if not call_id or not appsync_session.client.schema:
