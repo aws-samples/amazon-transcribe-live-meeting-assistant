@@ -38,6 +38,8 @@ from lma_sdk.exceptions import LMAError
 
 STALE_MEETING_ID = "0000000000"
 FALLBACK = "browser:acs-refused:5723"
+LIST_ATTEMPTS = 4
+LIST_RETRY_SECONDS = 3
 UI_QUERIES = (
     Path(__file__).resolve().parents[1]
     / "lma-ai-stack/source/ui/src/graphql/queries/virtualParticipantQueries.js"
@@ -113,13 +115,22 @@ def test_the_meeting_page_reads_the_join_method(client: LMAClient) -> None:
             f"getVirtualParticipant({vp_id}) does not return the join method just written: {stored}"
         )
 
-        rows = [r for r in client.appsync.graphql(query)["listVirtualParticipants"] or [] if r]
-        row = next((r for r in rows if r.get("id") == vp_id), None)
+        # The list is a Scan, which reads eventually consistently, so a row just
+        # written may be missing from the first answer: ask a few times.
+        row, rows = None, []
+        for attempt in range(LIST_ATTEMPTS):
+            if attempt:
+                time.sleep(LIST_RETRY_SECONDS)
+            rows = [r for r in client.appsync.graphql(query)["listVirtualParticipants"] or [] if r]
+            row = next((r for r in rows if r.get("id") == vp_id), None)
+            if row is not None and row.get("joinMethod") == FALLBACK:
+                break
         assert row is not None, (
             f"the meeting page's listVirtualParticipants query does not return Virtual"
-            f" Participant {vp_id} to the IAM caller recorded as its owner;"
-            f" it returned {len(rows)} rows. getVirtualParticipant returns the row, so"
-            f" the list resolver's owner filter or its single Scan page left it out"
+            f" Participant {vp_id} to the IAM caller recorded as its owner after"
+            f" {LIST_ATTEMPTS} attempts {LIST_RETRY_SECONDS}s apart; the last returned"
+            f" {len(rows)} rows. getVirtualParticipant returns the row, so the list"
+            f" resolver's owner filter or its single Scan page left it out"
         )
         assert row.get("joinMethod") == FALLBACK, (
             f"the meeting page's listVirtualParticipants query returns Virtual Participant"
