@@ -75,7 +75,7 @@ const fakeApi = (
                 ? 'objected'
                 : mode === 'notify'
                     ? record['NoticePostedAt'] ? 'granted' : 'pending'
-                    : record['Attestation'] ? 'granted' : 'pending';
+                    : record['Attestation'] && record['NoticePostedAt'] ? 'granted' : 'pending';
         record['Status'] = status;
         record['CaptureAllowed'] = status === 'granted' || (mode === 'notify' && status !== 'objected');
         record['StatusHistory'] = [{ Reason: `status ${status}` }];
@@ -206,6 +206,19 @@ test('a notice that cannot be recorded is reported, and a notify meeting goes on
     assert.equal(last(h.frames)?.['code'], 'NOTICE_NOT_RECORDED');
     assert.equal(last(h.frames)?.['captureAllowed'], true);
     assert.equal(session.gateOpen, true);
+});
+
+test('an opt-in meeting whose notice cannot be recorded stays withheld after the attestation', async () => {
+    const { api, calls } = fakeApi({ failing: ['recordMeetingConsentNotice'] });
+    const h = harness(api);
+    const session = new ConsentSession('m', OPT_IN, confirmed('opt_in', 'verbal'), h.deps);
+    await session.begin();
+    assert.ok(calls.some((call) => call.field === 'attestMeetingConsent'));
+    assert.equal(last(h.frames)?.['code'], 'NOTICE_NOT_RECORDED');
+    assert.equal(last(h.frames)?.['captureAllowed'], false);
+    assert.match(String(last(h.frames)?.['message']), /starts only once its notice is recorded/);
+    assert.equal(session.gateOpen, false);
+    assert.equal(h.gates.some((g) => g.open), false);
 });
 
 test('an unconfirmed notify step starts the record without recording a notice', async () => {

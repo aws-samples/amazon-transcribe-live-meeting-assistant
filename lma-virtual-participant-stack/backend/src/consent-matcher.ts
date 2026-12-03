@@ -180,6 +180,32 @@ export function classifyChatReply(
 }
 
 /**
+ * Words a speech engine has been seen to write for a spoken "LMA", read as
+ * "LMA" in spoken replies only (never in the chat, where "LMA" is typed).
+ * Each entry is a transcript actually observed for "LMA", and none is a
+ * common word or name, so ordinary speech is not read as addressed to LMA:
+ * "Alma" and "game", say, stay out. Grow it from real transcripts only, and
+ * note where each one was seen.
+ *
+ * - "alame": the ASR MicroVM engine's parakeet-tdt-0.6b-v3 bundle, English, a
+ *   Zoom browser join, for "LMA, please stop recording now" (issue #1096).
+ */
+export const SPOKEN_LMA_MISHEARINGS: readonly string[] = ['alame'];
+
+/**
+ * Whole words only; an entry is matched as written, its punctuation included.
+ * Empty entries are dropped, and with none left the pattern matches nothing,
+ * so an empty alternation can never read every utterance as addressed to LMA.
+ */
+export function spokenLmaMishearingPattern(words: readonly string[]): RegExp {
+    const entries = words.map((word) => word.trim()).filter((word) => word.length > 0);
+    if (entries.length === 0) return /(?!)/gu;
+    return new RegExp(`(^|[^\\p{L}\\p{N}])(?:${entries.map(escapeRegExp).join('|')})(?=$|[^\\p{L}\\p{N}])`, 'giu');
+}
+
+const SPOKEN_LMA_MISHEARING = spokenLmaMishearingPattern(SPOKEN_LMA_MISHEARINGS);
+
+/**
  * `consent`, `objection` or null for one final utterance heard in the meeting.
  *
  * Only an utterance addressed to LMA is a reply: people say "I agree" and
@@ -194,7 +220,8 @@ export function classifyChatReply(
  * objection phrase, is an objection. A bare phrase is not.
  *
  * Speech recognition often writes "LMA" as its letters ("L M A", "L.M.A."),
- * so a run of those three single letters is read as "LMA" before matching.
+ * so a run of those three single letters is read as "LMA" before matching,
+ * and so is each of SPOKEN_LMA_MISHEARINGS, as a whole word.
  */
 export function classifySpokenReply(
     utterance: string,
@@ -203,8 +230,9 @@ export function classifySpokenReply(
 ): ConsentDecision | null {
     if (!utterance) return null;
     const spelled = utterance.replace(/(^|[^\p{L}\p{N}])l[\s.]*m[\s.]*a(?=$|[^\p{L}\p{N}])/giu, '$1LMA');
-    if (!normalizeReplyText(spelled).split(' ').includes('lma')) return null;
-    return classifyChatReply(spelled, consentPhrases, objectionPhrases);
+    const heard = spelled.replace(SPOKEN_LMA_MISHEARING, '$1LMA');
+    if (!normalizeReplyText(heard).split(' ').includes('lma')) return null;
+    return classifyChatReply(heard, consentPhrases, objectionPhrases);
 }
 
 /** A display name as replies are matched to participants by (lma_consent.normalize_name). */

@@ -19,6 +19,60 @@
   min-width: var(--whiteboard-diagram-least-width, 0);
 }
 
+/*
+ * The sideways scrollbar of a wide diagram is always shown: an overlay scrollbar
+ * (macOS, and browsers that hide scrollbars until scrolled) gives no sign that
+ * there is more to the right. Styling the scrollbar makes WebKit and Chromium
+ * draw a classic one; Firefox gets a coloured thin one.
+ */
+.whiteboard-diagram-scrolls {
+  padding-bottom: 4px;
+}
+
+.whiteboard-diagram-scrolls::-webkit-scrollbar {
+  height: 10px;
+}
+
+.whiteboard-diagram-scrolls::-webkit-scrollbar-track {
+  background: #f3f3f7;
+  border-radius: 5px;
+}
+
+.whiteboard-diagram-scrolls::-webkit-scrollbar-thumb {
+  background: #8c8c94;
+  border-radius: 5px;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .whiteboard-diagram-scrolls {
+    scrollbar-width: thin;
+    scrollbar-color: #8c8c94 #f3f3f7;
+  }
+}
+
+.whiteboard-diagram-scrolls:focus-visible {
+  outline: 2px solid #0972d3;
+  outline-offset: 2px;
+}
+
+.awsui-dark-mode .whiteboard-diagram-scrolls::-webkit-scrollbar-track {
+  background: #232b37;
+}
+
+.awsui-dark-mode .whiteboard-diagram-scrolls::-webkit-scrollbar-thumb {
+  background: #8c8c94;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .awsui-dark-mode .whiteboard-diagram-scrolls {
+    scrollbar-color: #8c8c94 #232b37;
+  }
+}
+
+.awsui-dark-mode .whiteboard-diagram-scrolls:focus-visible {
+  outline-color: #42b4ff;
+}
+
 /* A table in a panel scrolls sideways rather than squeezing its columns. */
 .whiteboard-panel table {
   display: block;

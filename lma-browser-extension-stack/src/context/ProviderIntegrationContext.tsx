@@ -11,7 +11,15 @@ import { useUserContext } from './UserContext';
 import { WebSocketHook } from 'react-use-websocket/dist/lib/types';
 import { applyMuteAndPause, formatTimestamp, MeetingMetadata, MetadataForTab, mergeMetadataForTab, platformFromBaseUrl, ReportSource, UNKNOWN_PLATFORM } from '../lib/capture';
 import { refusalMessage, reopenMeeting } from '../lib/continue-meeting';
-import { CONSENT_MODE_OPT_IN, OBJECTION_NOT_SENT, captureStopped, consentPayload, emptyStep, parseServerFrame, transcriberUrl, withoutConsent } from '../lib/consent';
+import { CONSENT_MODE_OPT_IN, OBJECTION_NOT_SENT, captureStopped, consentPayload, emptyStep, parseServerFrame, withoutConsent } from '../lib/consent';
+import {
+  TranscriberConnection,
+  openTranscriberSocket,
+  transcriberConnection,
+  transcriberConnectionClosed,
+  transcriberConnectionOpened,
+  transcriberConnectionWouldRetry,
+} from '../lib/transcriber-connection';
 import { VIDEO_OFF, VideoState, createPanelVideo } from '../lib/panel-video';
 
 // A control frame of the WebSocket streaming API (docs/websocket-streaming-api.md).
@@ -96,7 +104,9 @@ function IntegrationProvider({ children }: any) {
   const panelVideoRef = useRef<ReturnType<typeof createPanelVideo> | null>(null);
   if (panelVideoRef.current === null) {
     panelVideoRef.current = createPanelVideo({
-      openSocket: async () => new WebSocket(transcriberUrl(settings.wssEndpoint as string, userRef.current)),
+      // The tokens as subprotocols; after a refusal before opening, the
+      // video's own reconnect carries them in the query string.
+      openSocket: async () => openTranscriberSocket(settings.wssEndpoint as string, userRef.current),
       // To the recorder in the captured tab only, as StartTranscription is
       // sent: every open tab has a recorder.
       sendToRecorder: (message) => {
@@ -117,14 +127,29 @@ function IntegrationProvider({ children }: any) {
   // meeting is reopened between the two).
   const startSentRef = useRef(false);
 
-  const { sendMessage, readyState, getWebSocket } = useWebSocket(settings.wssEndpoint as string, {
-    queryParams: {
-      authorization: `Bearer ${user.access_token}`,
-      id_token: `${user.id_token}`,
-      refresh_token: `${user.refresh_token}`
+  // The audio connection's tokens (lib/transcriber-connection.ts): offered as
+  // subprotocols, and read through userRef when each connection is made, so
+  // that a token refresh does not reopen the connection mid-meeting. A
+  // connection refused before it opened (by a transcriber that predates the
+  // subprotocol form) is retried at once with the tokens in the query string.
+  const connectionRef = useRef<TranscriberConnection | null>(null);
+  const retryRef = useRef(false);
+  const wssEndpoint = settings.wssEndpoint as string;
+  const getSocketUrl = useCallback(async () => {
+    const connection = transcriberConnection(wssEndpoint, userRef.current);
+    connectionRef.current = connection;
+    return connection.url;
+  }, [wssEndpoint]);
+
+  const { sendMessage, readyState, getWebSocket } = useWebSocket(getSocketUrl, {
+    // Read by react-use-websocket when it creates each socket, right after
+    // getSocketUrl resolves.
+    get protocols() {
+      return connectionRef.current?.protocols;
     },
-    onOpen: (event) => {
-      console.log(event);
+    onOpen: () => {
+      transcriberConnectionOpened(connectionRef.current);
+      console.log('Transcriber connection open');
     },
     onMessage: (event) => {
       // A START refused for the meeting it names, or capture the transcriber
@@ -140,14 +165,29 @@ function IntegrationProvider({ children }: any) {
         if (frame.status === "granted" && frame.captureAllowed !== false) panelVideoRef.current?.granted();
       }
     },
+    // The events are not logged whole: their socket's URL can carry the tokens.
     onClose: (event) => {
-      console.log(event);
+      console.log(`Transcriber connection closed (${event.code})`);
+      retryRef.current = transcriberConnectionClosed(connectionRef.current);
+      if (retryRef.current) {
+        console.log('Retrying the transcriber connection with the tokens in the query string');
+        return;
+      }
       stopTranscription();
     },
-    onError: (event) => {
-      console.log(event);
+    onError: () => {
+      console.log('Transcriber connection error');
+      // A refusal before opening is followed by a close, which retries.
+      if (transcriberConnectionWouldRetry(connectionRef.current)) return;
       stopTranscription();
     },
+    // Only the retry above: any other close stops the capture, as before.
+    shouldReconnect: () => {
+      const retry = retryRef.current;
+      retryRef.current = false;
+      return retry;
+    },
+    reconnectInterval: 0,
   }, shouldConnect);
 
   const connectionStatus = {

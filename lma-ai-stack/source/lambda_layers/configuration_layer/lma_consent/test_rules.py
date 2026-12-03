@@ -57,7 +57,7 @@ def test_notify_is_captured_until_somebody_objects() -> None:
 
 
 def test_each_participant_needs_every_listed_participant() -> None:
-    meeting = record("opt_in", "each_participant")
+    meeting = record("opt_in", "each_participant", NoticePostedAt=NOW)
     assert rules.evaluate(meeting)[:2] == ("pending", False)
     meeting["Participants"] = ["Ana Silva", "Bo Chen"]
     meeting["Events"].append(reply("ana silva", "consent"))
@@ -72,6 +72,7 @@ def test_a_participant_who_joins_later_withholds_capture_again() -> None:
     meeting = record(
         "opt_in",
         "each_participant",
+        NoticePostedAt=NOW,
         Participants=["Ana"],
         Events=[reply("Ana", "consent")],
     )
@@ -81,7 +82,7 @@ def test_a_participant_who_joins_later_withholds_capture_again() -> None:
 
 
 def test_an_objection_outweighs_the_owners_attestation() -> None:
-    meeting = record("opt_in", "owner_attests")
+    meeting = record("opt_in", "owner_attests", NoticePostedAt=NOW)
     assert rules.evaluate(meeting)[:2] == ("pending", False)
     meeting["Attestation"] = {"AttestedBy": "owner", "Method": "verbal"}
     assert rules.evaluate(meeting)[:2] == ("granted", True)
@@ -103,6 +104,7 @@ def test_the_latest_reply_of_a_participant_counts() -> None:
     meeting = record(
         "opt_in",
         "each_participant",
+        NoticePostedAt=NOW,
         Participants=["Ana"],
         Events=[reply("Ana", "objection"), reply("Ana", "consent")],
     )
@@ -134,7 +136,7 @@ def test_an_unknown_mode_is_never_captured() -> None:
 
 
 def test_a_change_of_status_is_logged_once() -> None:
-    meeting = record("opt_in", "owner_attests")
+    meeting = record("opt_in", "owner_attests", NoticePostedAt=NOW)
     rules.apply_evaluation(meeting, NOW)
     rules.apply_evaluation(meeting, NOW)
     assert [entry["Status"] for entry in meeting["StatusHistory"]] == ["pending"]
@@ -625,7 +627,7 @@ def advance_consent(name):
 
 
 def test_a_consent_given_in_advance_counts_for_an_attendee_with_no_other_reply() -> None:
-    meeting = record("opt_in", "each_participant", Participants=["Bo"])
+    meeting = record("opt_in", "each_participant", Participants=["Bo"], NoticePostedAt=NOW)
     meeting["Events"] = [advance_consent("Bo")]
     assert rules.evaluate(meeting)[:2] == ("granted", True)
 
@@ -659,3 +661,53 @@ def test_a_consent_given_in_advance_is_one_given_outside_the_chat() -> None:
         "opt_in", "each_participant", Participants=["Bo"], Events=[advance_consent("Bo")]
     )
     assert rules.consented_outside_chat(meeting) == ["Bo"]
+
+
+# ── the notice, in opt-in ──────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "rule, met",
+    [
+        ("each_participant", {"Participants": ["Ana", "Bo"]}),
+        ("owner_attests", {"Attestation": {"AttestedBy": "owner", "Method": "verbal"}}),
+    ],
+)
+def test_opt_in_is_granted_only_once_the_notice_is_recorded_as_posted(rule, met) -> None:
+    events = [reply("Ana", "consent", source="voice"), advance_consent("Bo")]
+    meeting = record("opt_in", rule, Events=events, **met)
+    status, allowed, reason = rules.evaluate(meeting)
+    assert (status, allowed) == ("pending", False)
+    assert "notice has not been recorded as posted" in reason
+    assert rules.capture_allowed(meeting, "opt_in") is False
+    meeting["NoticePostedAt"] = NOW
+    assert rules.evaluate(meeting)[:2] == ("granted", True)
+    assert rules.capture_allowed(meeting, "opt_in") is True
+
+
+def test_consent_given_in_advance_by_everyone_present_waits_for_the_notice() -> None:
+    meeting = record(
+        "opt_in",
+        "each_participant",
+        Participants=["Ana", "Bo"],
+        Events=[advance_consent("Ana"), advance_consent("Bo")],
+    )
+    rules.apply_evaluation(meeting, NOW)
+    assert (meeting["Status"], meeting["CaptureAllowed"]) == ("pending", False)
+    meeting["NoticePostedAt"] = NOW
+    rules.apply_evaluation(meeting, "2026-11-02T10:01:00+00:00")
+    assert [entry["Status"] for entry in meeting["StatusHistory"]] == ["pending", "granted"]
+
+
+def test_an_opt_in_meeting_waiting_for_its_rule_gives_the_rule_as_its_reason() -> None:
+    # The notice is the last thing an opt-in meeting waits for: while its rule
+    # is not met yet, the reason says what the rule still needs.
+    meeting = record("opt_in", "each_participant", Participants=["Ana", "Bo"])
+    assert "2 participants have not consented" in rules.evaluate(meeting)[2]
+    assert "waiting for the meeting owner" in rules.evaluate(record("opt_in", "owner_attests"))[2]
+
+
+def test_an_objection_decides_an_opt_in_meeting_whether_or_not_the_notice_was_posted() -> None:
+    meeting = record("opt_in", "each_participant", Participants=["Ana"])
+    meeting["Events"].append(reply("Ana", "objection"))
+    assert rules.evaluate(meeting)[:2] == ("objected", False)

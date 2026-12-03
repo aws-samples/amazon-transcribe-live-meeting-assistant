@@ -348,6 +348,22 @@ def test_writes_before_starting_are_refused(dynamo) -> None:
 # ── the opt-in flow ────────────────────────────────────────────────────────
 
 
+def test_opt_in_is_granted_when_the_notice_is_recorded_after_every_consent(dynamo) -> None:
+    call("startMeetingConsent", BACKEND, Mode="opt_in", Rule="each_participant")
+    call("setMeetingConsentParticipants", BACKEND, Participants=["Ana"])
+    replied = call(
+        "recordMeetingConsentEvent",
+        BACKEND,
+        ParticipantName="Ana",
+        Decision="consent",
+        Source="voice",
+        Text="LMA, I consent",
+    )["Consent"]
+    assert (replied["Status"], replied["CaptureAllowed"]) == ("pending", False)
+    noticed = call("recordMeetingConsentNotice", BACKEND, Channel="chat")["Consent"]
+    assert (noticed["Status"], noticed["CaptureAllowed"]) == ("granted", True)
+
+
 def test_each_participant_flow_end_to_end(dynamo) -> None:
     call("startMeetingConsent", BACKEND, Mode="opt_in", Rule="each_participant")
     call("recordMeetingConsentNotice", BACKEND, Channel="chat")
@@ -553,8 +569,11 @@ def test_only_the_owner_or_the_backend_attests(dynamo) -> None:
     )
     record = result["Consent"]
     assert record["Attestation"]["AttestedBy"] == OWNER
-    assert (record["Status"], record["CaptureAllowed"]) == ("granted", True)
     assert record["Events"][-1]["Source"] == "attestation"
+    # Opt-in is granted once the notice is recorded as posted, too.
+    assert (record["Status"], record["CaptureAllowed"]) == ("pending", False)
+    noticed = call("recordMeetingConsentNotice", BACKEND, Channel="invite")["Consent"]
+    assert (noticed["Status"], noticed["CaptureAllowed"]) == ("granted", True)
 
 
 def test_an_objection_after_the_attestation_stops_capture(dynamo) -> None:

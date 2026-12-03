@@ -216,6 +216,28 @@ public sealed class CaptureController
     /// <summary>True while a video stream is running for the active call (UI badge).</summary>
     public bool IsVideoActive { get; private set; }
 
+    // Auto-stop after N minutes of silence (SilenceAutoStop.cs). Off by default.
+    /// <summary>
+    /// Minutes, 0 = off, set by the GUI from Settings. A launch value
+    /// (--auto-stop-silence / LMA_AUTO_STOP_SILENCE, Config.AutoStopSilenceMinutes)
+    /// wins over it for that run. null = no GUI value.
+    /// </summary>
+    public int? AutoStopSilenceMinutes;
+    /// <summary>
+    /// The warning before an auto-stop (any thread; UI layers marshal): seconds
+    /// left, or null when the warning ends (sound returned, paused, Keep
+    /// recording, or the recording stopped).
+    /// </summary>
+    public Action<int?>? OnAutoStopWarning;
+    /// <summary>The recording is being stopped for silence, with the reason. Fired just before the normal Stop().</summary>
+    public Action<string>? OnAutoStopped;
+    /// <summary>The timer for the current recording; guarded by _silenceLock.</summary>
+    private SilenceAutoStop _silence = new(0);
+    private readonly object _silenceLock = new();
+    /// <summary>The auto-stop timeout in force for a recording started now (0 = off).</summary>
+    public int EffectiveAutoStopMinutes =>
+        SilenceAutoStop.NormalizedMinutes(Config.AutoStopSilenceMinutes ?? AutoStopSilenceMinutes ?? 0);
+
     // Meeting consent (see Consent.cs). Set by the GUI (or the CLI) before
     // Start(); null when the deployment needs no consent step.
     /// <summary>The `consent` field of START.</summary>
@@ -370,7 +392,9 @@ public sealed class CaptureController
         sock.OnConsentState = state => HandleConsentState(state, sock);
         sock.OnFatalAuth = HandleFatalAuth;
         mix.OnLevels = (m, k, connected, paused) => OnLevels?.Invoke(m, k, connected, paused);
+        mix.OnMeter = reading => ObserveSilence(reading, mix);
 
+        lock (_silenceLock) { _silence = new SilenceAutoStop(EffectiveAutoStopMinutes); }
         _socket = sock; _mixer = mix; _capture = cap;
 
         sock.Connect();
@@ -496,6 +520,7 @@ public sealed class CaptureController
     public void Stop(State? finalState = null, bool sendEnd = true)
     {
         SetState(State.Stopping);
+        EndSilenceTimer();
         StopVideo(sendEnd: sendEnd);
         _capture?.Stop();
         _mixer?.Stop();
@@ -510,6 +535,72 @@ public sealed class CaptureController
             SetState(finalState
                 ?? (string.IsNullOrEmpty(Config.AccessToken) ? State.Idle : State.Authenticated));
         });
+    }
+
+    // MARK: - Auto-stop after silence
+
+    /// <summary>
+    /// One per-second reading of the captured audio from the active mixer (mixer
+    /// timer thread). Paused is asked of the mixer.
+    /// </summary>
+    private void ObserveSilence(SilenceAutoStop.Reading reading, StereoMixer mix)
+    {
+        if (!ReferenceEquals(_mixer, mix) || CurrentState.Kind != StateKind.Streaming) return;
+        SilenceAutoStop.Event e;
+        int minutes;
+        lock (_silenceLock)
+        {
+            e = _silence.Observe(reading, mix.IsPaused);
+            minutes = _silence.Minutes;
+        }
+        HandleSilence(e, minutes);
+    }
+
+    /// <summary>The user chose Keep recording: a full silence window starts again.</summary>
+    public void KeepRecording()
+    {
+        if (CurrentState.Kind != StateKind.Streaming) return;
+        SilenceAutoStop.Event e;
+        int minutes;
+        lock (_silenceLock) { e = _silence.KeepRecording(); minutes = _silence.Minutes; }
+        HandleSilence(e, minutes);
+        if (e.Kind == SilenceAutoStop.EventKind.WarningCleared) Log("Recording continues.");
+    }
+
+    private void HandleSilence(SilenceAutoStop.Event e, int minutes)
+    {
+        switch (e.Kind)
+        {
+            case SilenceAutoStop.EventKind.WarningStarted:
+            case SilenceAutoStop.EventKind.Countdown:
+                OnAutoStopWarning?.Invoke(e.SecondsLeft);
+                break;
+            case SilenceAutoStop.EventKind.WarningCleared:
+                OnAutoStopWarning?.Invoke(null);
+                break;
+            case SilenceAutoStop.EventKind.TimedOut:
+                // Exactly what the Stop button does: END, then capture and socket
+                // torn down, so LMA finalizes the meeting as for a manual stop.
+                // Off the mixer's timer thread, since Stop() stops that timer.
+                var reason = SilenceAutoStop.StopReason(minutes);
+                Log(reason);
+                OnAutoStopWarning?.Invoke(null);
+                OnAutoStopped?.Invoke(reason);
+                Task.Run(() => Stop());
+                break;
+        }
+    }
+
+    /// <summary>Disarm the timer when a recording ends, and end any warning on screen.</summary>
+    private void EndSilenceTimer()
+    {
+        bool wasWarning;
+        lock (_silenceLock)
+        {
+            wasWarning = _silence.IsWarning;
+            _silence = new SilenceAutoStop(0);
+        }
+        if (wasWarning) OnAutoStopWarning?.Invoke(null);
     }
 
     // MARK: - Controls (no-ops when not streaming)

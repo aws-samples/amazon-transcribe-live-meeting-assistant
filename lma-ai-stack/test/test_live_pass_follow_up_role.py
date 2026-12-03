@@ -6,7 +6,9 @@
 The call event processor makes one-time schedules in the follow-up schedule
 group that invoke the live guidance analyzer and the meeting whiteboards
 function, and the analyzer makes one for a meeting's next point of its planned
-length (docs/live-guidance.md). The role they run as may be assumed by
+length (docs/live-guidance.md), and the whiteboards function one for the run
+at a meeting's end that found another run holding the meeting. The role they
+run as may be assumed by
 EventBridge Scheduler only for that group's schedules in this account, and may
 invoke only those two functions.
 """
@@ -60,4 +62,31 @@ def test_the_follow_up_role_invokes_only_the_two_follow_up_functions() -> None:
                 {"Fn::GetAtt": "MeetingWhiteboardsFunction.Arn"},
             ],
         }
+    ]
+
+
+def test_the_whiteboards_function_schedules_only_in_the_follow_up_group_as_its_role() -> None:
+    """The run at a meeting's end is tried again by a schedule of the follow-up group."""
+    resources = _resources()
+    function = resources["MeetingWhiteboardsFunction"]["Properties"]
+    variables = function["Environment"]["Variables"]
+    assert variables["FOLLOW_UP_SCHEDULE_GROUP"] == {"Ref": "LivePassFollowUpScheduleGroup"}
+    assert variables["FOLLOW_UP_SCHEDULER_ROLE_ARN"] == {
+        "Fn::GetAtt": "LivePassFollowUpSchedulerRole.Arn"
+    }
+    (policy,) = resources["MeetingWhiteboardsFunctionExecutionRole"]["Properties"]["Policies"]
+    statements = policy["PolicyDocument"]["Statement"]
+    creates = [s for s in statements if "scheduler:CreateSchedule" in s["Action"]]
+    passes = [s for s in statements if "iam:PassRole" in s["Action"]]
+    assert [s["Resource"] for s in creates] == [
+        {
+            "Fn::Sub": "arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}"
+            ":schedule/${LivePassFollowUpScheduleGroup}/*"
+        }
+    ]
+    assert [(s["Resource"], s["Condition"]) for s in passes] == [
+        (
+            {"Fn::GetAtt": "LivePassFollowUpSchedulerRole.Arn"},
+            {"StringEquals": {"iam:PassedToService": {"Fn::Sub": "scheduler.${AWS::URLSuffix}"}}},
+        )
     ]

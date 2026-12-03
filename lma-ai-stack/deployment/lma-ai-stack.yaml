@@ -331,9 +331,11 @@ Parameters:
     Description: >-
       The point-in-time recovery window, in days, of the tables that hold meeting
       content: the meetings table, the Virtual Participant table and its task registry,
-      the troubleshooting jobs table and the voice enrollment table. 0 turns point-in-time recovery off
-      on them, so a deleted item cannot be restored; 1 to 35 keeps it on with that
-      recovery period. Every other table keeps a 35-day window.
+      the troubleshooting jobs table and the voice enrollment table; and of the tables
+      that hold personal data about accounts: the MCP API key table here and the
+      Cognito stack's sign-in table. 0 turns point-in-time recovery off on them, so a
+      deleted item cannot be restored; 1 to 35 keeps it on with that recovery period.
+      Every other table keeps a 35-day window.
 
   # NOTE: These parameters are dynamically updated during release
   BootstrapBucketBaseName:
@@ -9416,8 +9418,14 @@ Resources:
           Projection:
             ProjectionType: ALL
       BillingMode: PAY_PER_REQUEST
-      PointInTimeRecoverySpecification:
-        PointInTimeRecoveryEnabled: true
+      # Each item names a user and when their key was last used, so the table
+      # follows the meeting data window: a revoked key's item is restorable for
+      # that many days, or not at all with 0.
+      PointInTimeRecoverySpecification: !If
+        - HasMeetingDataPointInTimeRecovery
+        - PointInTimeRecoveryEnabled: true
+          RecoveryPeriodInDays: !Ref MeetingDataPointInTimeRecoveryDays
+        - PointInTimeRecoveryEnabled: false
       SSESpecification:
         SSEEnabled: true
         SSEType: KMS
@@ -9449,12 +9457,28 @@ Resources:
           # Group allowed to configure MCP server credentials. Matches
           # UserManagementFunction.
           ADMIN_GROUP: "Admin"
+          # Each completed sign-in is kept as an audit entry (admaudit#) in the
+          # meetings table, expiring with the meeting records.
+          EVENT_SOURCING_TABLE: !Ref EventSourcingTable
+          MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
+      # lma_admin_audit, which names who made each change. Pure Python.
+      Layers:
+        - !Ref ConfigurationPythonLayer
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref OAuthStateTable
         - DynamoDBCrudPolicy:
             TableName: !Ref MCPServersTable
         - Statement:
+            # The audit entry of each sign-in: written only, only under admaudit#.
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource: !GetAtt EventSourcingTable.Arn
+              Condition:
+                ForAllValues:StringLike:
+                  "dynamodb:LeadingKeys":
+                    - "admaudit#*"
             - Effect: Allow
               Action:
                 - kms:Decrypt
@@ -10767,10 +10791,19 @@ Resources:
           # Join again writes ExpiresAfter on the new row, as
           # createVirtualParticipant does.
           MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
+          # Join again checks a summary profile against the configuration's
+          # summary_profiles section, as createVirtualParticipant does.
+          CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref VirtualParticipantTable
         - Statement:
+            # Read-only, on the shared configuration table: the summary
+            # profiles a Join again may name.
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+              Resource: !GetAtt ConfigurationTable.Arn
             # Rejoin reads the meeting record and its transcript's end, and
             # writes the session it allows onto the meeting record.
             - Effect: Allow
@@ -10857,6 +10890,8 @@ Resources:
         LogGroup: !Ref VirtualParticipantManagerLogGroup
     DependsOn:
       - VirtualParticipantManagerLogGroup
+      # Join again reads the summary profiles (test_ai_stack_template.py).
+      - SeedConfiguration
     Metadata:
       cfn_nag:
         rules_to_suppress:
@@ -11034,6 +11069,13 @@ Resources:
           # Group allowed to install, update and uninstall MCP servers. Matches
           # UserManagementFunction.
           ADMIN_GROUP: "Admin"
+          # Each change is kept as an audit entry (admaudit#) in the meetings
+          # table, expiring with the meeting records.
+          EVENT_SOURCING_TABLE: !Ref EventSourcingTable
+          MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
+      # lma_admin_audit, which names who made each change. Pure Python.
+      Layers:
+        - !Ref ConfigurationPythonLayer
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref MCPServersTable
@@ -11043,6 +11085,15 @@ Resources:
                 - codebuild:StartBuild
                 - codebuild:BatchGetBuilds
               Resource: !GetAtt MCPLayerBuildProject.Arn
+            # The audit entry of each change: written only, only under admaudit#.
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource: !GetAtt EventSourcingTable.Arn
+              Condition:
+                ForAllValues:StringLike:
+                  "dynamodb:LeadingKeys":
+                    - "admaudit#*"
             - Effect: Allow
               Action:
                 - kms:Decrypt
@@ -11390,10 +11441,23 @@ Resources:
           # Group allowed to create, change, delete and import skills. Matches
           # UserManagementFunction.
           ADMIN_GROUP: "Admin"
+          # Each change is kept as an audit entry (admaudit#) in the meetings
+          # table, expiring with the meeting records.
+          EVENT_SOURCING_TABLE: !Ref EventSourcingTable
+          MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref SkillsTable
         - Statement:
+            # The audit entry of each change: written only, only under admaudit#.
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource: !GetAtt EventSourcingTable.Arn
+              Condition:
+                ForAllValues:StringLike:
+                  "dynamodb:LeadingKeys":
+                    - "admaudit#*"
             - Effect: Allow
               Action:
                 - kms:Decrypt
@@ -12047,6 +12111,16 @@ Resources:
                       - "pmr#*"
                       # The audit entry of consent records erased with an account.
                       - "cnsaudit#*"
+              # The audit entry of each Admin change to an account
+              # (lma_admin_audit): written only, only under admaudit#.
+              - Effect: Allow
+                Action:
+                  - "dynamodb:PutItem"
+                Resource: !GetAtt EventSourcingTable.Arn
+                Condition:
+                  ForAllValues:StringLike:
+                    "dynamodb:LeadingKeys":
+                      - "admaudit#*"
               # A consent erased with its account is withdrawn first, and each
               # meeting in progress that counted it is told.
               - Effect: Allow

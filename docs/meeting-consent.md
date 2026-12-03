@@ -61,6 +61,15 @@ An opt-in meeting is granted by one of two **consent rules**:
   invitation's terms. An objection from any participant still stops recording
   and transcription, whatever the owner attested.
 
+Under either rule, an opt-in meeting is granted only once its **notice has been
+recorded as posted** in the meeting (`NoticePostedAt` on the record). This
+holds even when everyone present is already covered by a
+[consent given in advance](#consent-given-in-advance), has consented aloud, or
+the owner has attested: until the notice is in the meeting, the people in it
+have not been asked. A notice that can never be posted therefore leaves the
+meeting withheld; see
+[When the notice cannot be posted](#when-the-notice-cannot-be-posted).
+
 ## Status, and when a meeting may be captured
 
 Each meeting's consent record has a **status**, worked out again every time
@@ -69,8 +78,8 @@ something is recorded on it:
 | Status | Meaning |
 |---|---|
 | `not_required` | The meeting runs in mode Off, or its consent was never started. |
-| `pending` | Notify: the notice has not been recorded as posted yet. Opt-in: the rule is not met yet. |
-| `granted` | Notify: the notice was posted and nobody has objected. Opt-in: the rule is met and nobody has objected. |
+| `pending` | Notify: the notice has not been recorded as posted yet. Opt-in: the rule is not met yet, or the notice has not been recorded as posted yet. |
+| `granted` | Notify: the notice was posted and nobody has objected. Opt-in: the rule is met, the notice was recorded as posted, and nobody has objected. |
 | `objected` | A participant's latest reply is an objection. |
 
 The record also says whether the meeting **may be recorded and transcribed
@@ -87,7 +96,11 @@ been started and granted, because the absence of a record is not consent.
 Every change of status, or of whether the meeting may be captured, is added to
 the record's **status history** with the time and a short reason ("1
 participant objected", "every participant consented"), so the record shows when
-recording stopped and resumed as well as why.
+recording stopped and resumed as well as why. An opt-in meeting whose rule is
+met but whose notice is not recorded yet is `pending` with the reason *"…, but
+the consent notice has not been recorded as posted in the meeting"*; the entry
+is added when the status or `CaptureAllowed` changes, so a meeting that was
+already `pending` for another reason keeps that entry until it is granted.
 
 ## How a reply is read
 
@@ -244,7 +257,9 @@ on its **Details** tab. It shows:
 - the **mode** and, for opt-in, the **rule**;
 - the **status**, and whether the meeting may be **recorded and transcribed**
   now (*Allowed* or *Withheld*);
-- the **notice** posted, and when it was first posted;
+- the **notice** posted, and when it was first posted. An opt-in meeting whose
+  notice is not posted yet reads *"Not posted yet. Recording and transcription
+  stay withheld until the notice is recorded as posted in the meeting."*;
 - the **participants**: everyone listed as present, then anybody else who was
   listed or replied, each with their latest reply (*Consented*, *Objected* or
   *No reply*). The seats a Virtual Participant lists for people it has counted
@@ -493,7 +508,9 @@ as turned off for the VP, it stops instead (see
 [When Teams turns the chat off](#when-teams-turns-the-chat-off)). A notice re-posted for somebody
 who joined is handled the same way. In notify this keeps the status `pending`,
 which still allows capture, until participants can actually see the notice; in
-opt-in, capture stays withheld as it would anyway.
+opt-in, capture stays withheld until the notice is recorded as posted, whatever
+replies or attestation are on the record (see
+[When the notice cannot be posted](#when-the-notice-cannot-be-posted)).
 
 ### Opt-in
 
@@ -539,6 +556,48 @@ VP was waiting, it says that consent was given but stays paused until
   still read and recorded as evidence, but no reply is taken as the owner's
   attestation: the chat and the speaker indicator show a display name, which
   cannot be matched reliably to the LMA user who owns the meeting.
+
+Under either rule the VP starts capture only once the record holds the notice
+as posted (`NoticePostedAt`), and checks that itself as well as the record's
+`CaptureAllowed`. A consent typed or said before the notice is in the chat is
+recorded and counts once it is. While the rule is met and only the notice is
+missing, the detail line reads *"Waiting for consent: the consent notice has not
+been recorded as posted in the meeting yet."* If the notice was posted but its
+record could not be written, the VP records it again on its next read of the
+record (every 10 seconds), and then at most every 30 seconds while the write
+keeps failing.
+
+#### When the notice cannot be posted
+
+An opt-in meeting whose notice the VP cannot post is **not recorded or
+transcribed**, for as long as the notice is not posted:
+
+- **The chat is turned off for the VP** before the notice reached it (see
+  [When Teams turns the chat off](#when-teams-turns-the-chat-off)). The VP does
+  not try the notice again, so the meeting stays withheld for the rest of the
+  VP's session. The detail line reads *"Not recording: the consent notice could
+  not be posted because the meeting chat is turned off for the Virtual
+  Participant. An opt-in meeting is recorded only once its notice has been
+  posted in the meeting."*
+- **Its 40 attempts are used up** (about 20 minutes). The detail line reads
+  *"Not recording: the consent notice could not be posted in the meeting chat.
+  An opt-in meeting is recorded only once its notice has been posted; it is
+  posted again when somebody joins."* The notice is tried again when somebody
+  joins, as it is in any meeting, and the meeting is granted once it is posted
+  and the rule is met.
+
+Replies and objections are still read and recorded while the meeting waits,
+including spoken ones, and an attestation is still recorded, but none of them
+starts capture. The VP does not fall back to saying the request aloud, even with
+**Read spoken replies** on and a voice assistant configured: the voice assistant
+starts only once capture is allowed, and it speaks model-generated replies, not
+a fixed text, so it cannot be relied on to read the notice word for word. The
+meeting page's Consent section shows the notice as *Not posted yet*, with a line
+saying that recording and transcription stay withheld until it is recorded as
+posted.
+To record such a meeting, launch a Virtual Participant again once the chat is
+available, or use a capture method that records the notice itself (see
+[Stream Audio/Video and the Desktop Capture App](#stream-audiovideo-and-the-desktop-capture-app)).
 
 ### Objections
 
@@ -720,8 +779,14 @@ finalises it being the reply:
   are replies, as is a typed sentence containing an objection phrase.
 
 Speech engines often write `LMA` as its letters, so *"L M A"* and *"L.M.A."*
-are read as `LMA`. Only final results are read, never the engine's partial
-results.
+are read as `LMA`. So is *"Alame"*, a word a speech engine has been seen to
+write for a spoken `LMA` (`SPOKEN_LMA_MISHEARINGS` in the Virtual Participant's
+`consent-matcher.ts`), as a whole word and in spoken replies only. The list
+holds only transcripts that were actually seen, and no common word or name:
+*"Alma"* and *"Game"* are not read as `LMA`, so ordinary speech is not taken as
+a reply. A reply said aloud can still be missed when the engine mis-hears it in
+another way, which is why every notice also gives the form to type in the
+chat. Only final results are read, never the engine's partial results.
 
 **Who said it.** A spoken reply is attributed to the participant the VP shows
 as speaking during it, the same name the transcript gives that audio: on Amazon
@@ -768,6 +833,20 @@ final result is attributed and read as above, and then discarded inside the VP:
 When consent is given, the listening session is closed before capture starts,
 and transcription opens sessions of its own, so no audio heard while consent was
 awaited reaches the transcript.
+
+**What the VP logs about a listening session.** Numbers only, never what was
+heard: every minute of audio sent, and again when the session closes, a line
+such as *"[consent] listening for spoken replies: 120.0s of audio sent; 2 final
+result(s) (last ending at 95.3s, 24.7s before now); level mean -38.2 dBFS,
+loudest second -24.9 dBFS, 31 of 120 whole second(s) below -60 dBFS"*. When a
+reply said aloud was acted on late or not at all, these lines tell the two
+likely causes apart. If the level is near silence, the meeting audio did not
+reach the session. If the level is that of speech but there are few or no final
+results, the engine heard the audio but did not finalise it. Only final results
+with text are counted, so an engine that finalises only empty results also
+shows none. For the MicroVM
+engine, the MicroVM's own session summary (`recognizer_events`, `segments`) says
+the same from the engine's side.
 
 **What this means for processing.** While consent is awaited the meeting audio
 is processed by the transcription engine, although nothing is kept apart from
@@ -889,7 +968,8 @@ handles the chat being turned off when it happens:
   check of the chat pane (every 12 seconds) as well as when a post fails, it
   logs it once, posts nothing more, and does not try the notice again. A notice
   that was not posted before then is not recorded as posted, so a notify
-  meeting stays `pending`. The VP's detail line on the Virtual Participants
+  meeting stays `pending`, and an opt-in meeting is not recorded or transcribed
+  at all (see [When the notice cannot be posted](#when-the-notice-cannot-be-posted)). The VP's detail line on the Virtual Participants
   page ends with *"The meeting chat is turned off for the Virtual Participant,
   so it cannot post or read chat messages."* The VP cannot turn the chat back
   on, so it does not look again.
@@ -901,7 +981,9 @@ handles the chat being turned off when it happens:
 
 What still works when the chat is off: consent and objections said aloud
 (unless **Read spoken replies** is off), the owner's **Attest that everyone
-agreed** on the meeting page, and an objection recorded on the meeting page.
+agreed** on the meeting page, and an objection recorded on the meeting page. In
+opt-in these grant the meeting only if the notice was posted before the chat was
+turned off.
 The chat commands (`LMA leave`, `LMA pause`, `LMA start`, `LMA help`) and
 replies typed in the chat do not: remove the VP from the meeting's participant
 list, or end it from LMA. Where who replied matters and the chat may be turned
@@ -924,11 +1006,16 @@ Opening and closing panels is best effort: a button the VP cannot find means a
 chat screenshot without a participant list, never a held-up meeting. The panel
 buttons, the participant-name reading, and spoken replies on every join were
 written against each platform's current page and have not all been exercised
-in a live meeting yet. On Google Meet in particular, neither the chat sender
-reading nor the speaking-tile reading has been confirmed in a live meeting (see
-[Google Meet](virtual-participant.md#google-meet) in the Virtual Participant guide), so a
-reply there could be recorded under the wrong name until they are; use the
-owner-attests rule on Meet where that matters. On the Teams browser join, the
+in a live meeting yet. On Google Meet, the chat sender reading is confirmed in
+a live meeting: on 2026-11-30, in a Google Meet meeting with three guests who
+typed their replies in the chat, the VP thanked each guest by name and named
+the one who objected. The speaking-tile reading, which names the person behind
+a spoken reply, has not been confirmed in a live meeting (see
+[Google Meet](virtual-participant.md#google-meet) in the Virtual Participant
+guide), so a reply said aloud on Meet could be recorded under the wrong name
+until it is. Typed replies need no workaround; where participants may reply
+aloud and who replied matters, use the owner-attests rule on Meet. On the Teams
+browser join, the
 People pane's list, the message headings and their senders (the organizer's
 and an anonymous guest's) were measured in live meetings with test clients on
 2026-11-15, but the VP's own reading of them has not yet run in a live meeting.
@@ -992,7 +1079,9 @@ that objection's screenshots.
 ### Not done yet
 
 - The notice is posted in the chat only, not spoken by the voice assistant, so
-  a participant who cannot see the chat hears no request to reply.
+  a participant who cannot see the chat hears no request to reply, and an
+  opt-in meeting whose chat the VP cannot post in is not recorded (see
+  [When the notice cannot be posted](#when-the-notice-cannot-be-posted)).
 - [Spoken replies](#spoken-replies) have been exercised in a live meeting on
   the Teams browser join with Amazon Transcribe only: a spoken objection and a
   spoken consent were recorded under the speaker's name, though one of two
@@ -1105,7 +1194,11 @@ exists and only a backend role may add evidence.
   recorded as posted.
 - **Opt-in:** nothing is transcribed or recorded until the record answers that
   the meeting may be captured, usually a second or two after Start. Audio sent
-  before then is discarded, not buffered. If the record cannot be written —
+  before then is discarded, not buffered. The record grants the meeting only
+  once the notice is recorded as posted (step 2 above) and the attestation is
+  recorded, so if the notice cannot be recorded the meeting is not captured, and
+  the page shows `NOTICE_NOT_RECORDED` with *"…an opt-in meeting starts only
+  once its notice is recorded."* If the record cannot be written —
   the meeting was not created in time, the API refused the attestation, or the
   transcriber has no API configured — the meeting is ended without anything
   having been captured, and the page says why.
@@ -1534,9 +1627,12 @@ Opt-in:
    of its text (`PreMeeting` on the event). The person's address is not copied
    to the meeting's record. In
    Opt-in under the each-participant rule, capture starts once everyone present
-   is covered, by a consent given in advance or a reply in the meeting.
+   is covered, by a consent given in advance or a reply in the meeting, and the
+   notice has been recorded as posted: a meeting whose attendees are all covered
+   in advance still waits for its notice.
 4. **The Virtual Participant says who is covered.** Once the notice is in the
-   chat it posts *"Consent given in advance is on record for Bo Chen and Cy
+   chat (in opt-in, once it is also recorded as posted, so that the notice is
+   the first posting on the record) it posts *"Consent given in advance is on record for Bo Chen and Cy
    Diaz. Anyone can still object: "LMA, I object"."*, by display name only, and
    records that line with the notices. A notice posted again for newcomers ends
    with the same line for everyone covered then.
@@ -2317,7 +2413,8 @@ the caller's is refused as one that does not exist. A person may have at most
   the meeting took place is for your organisation to decide.
 - **A streamed meeting's consent is the user's word.** Stream Audio/Video and the
   Desktop Capture App cannot see the participants or the meeting chat, so an
-  opt-in meeting from either is granted on the LMA user's attestation alone. An evidence screenshot is the
+  opt-in meeting from either is granted on the LMA user's attestation, once the
+  notice the user confirmed is recorded, with no participant's own reply. An evidence screenshot is the
   only part of the record that shows what the participants saw or replied.
 - **Not every capture method runs the flow yet.** See
   [Flows by capture method](#flows-by-capture-method).

@@ -414,6 +414,8 @@ def test_docs_only_refuses_an_instruction_path_whatever_its_rule() -> None:
         ("docs/schemas/meeting-export-v1.schema.json", "lambdas"),
         # The upload failure reasons are held to the upload page.
         ("docs/upload-audio.md", "lambdas"),
+        # The whiteboard rules are held to the diagrams the integration test stores.
+        ("integ-tests/test_whiteboard_diagram_subset.py", "lambdas"),
         (
             "lma-ai-stack/source/ui/src/components/virtual-participant-layout/ManualActionAlerts.jsx",
             "vp",
@@ -505,6 +507,7 @@ def test_docs_only_refuses_an_instruction_path_whatever_its_rule() -> None:
         ("integ-tests/README_cases.md", "ai_stack"),
         ("integ-tests/notes.md", "ai_stack"),
         ("scripts/pr_review/README.md", "ai_stack"),
+        (".srt/suppressions.json", "ai_stack"),
     ],
 )
 def test_a_file_another_suite_reads_runs_that_suite(path: str, reader: str) -> None:

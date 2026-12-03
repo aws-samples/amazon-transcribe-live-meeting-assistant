@@ -16,9 +16,9 @@ import {
   parseServerFrame,
   renderNotice,
   startBlockedReason,
-  transcriberUrl,
   withoutConsent,
 } from './consent';
+import { resetTranscriberTransport } from './transcriber-connection';
 import { DEFAULT_VIDEO_NOTICE_TEXT, noticeWithVideo } from './screen-video';
 
 const OPT_IN: ConsentSettings = {
@@ -121,28 +121,32 @@ describe('the consent step', () => {
     expect(withoutConsent(speaker)).toEqual({ callEvent: 'SPEAKER_CHANGE', callId: 'c' });
   });
 
-  test('builds the upgrade URL with the tokens in the query string', () => {
-    expect(transcriberUrl('wss://x/api/v1/ws', { access_token: 'a b', id_token: 'i', refresh_token: 'r' }))
-      .toBe('wss://x/api/v1/ws?authorization=Bearer%20a%20b&id_token=i&refresh_token=r');
-  });
 });
 
 describe('fetchConsentSettings', () => {
+  const TOKENS = { access_token: 'acc.ess.tok', id_token: 'id.tok.en', refresh_token: 'ref.resh' };
   class FakeSocket {
-    static last: FakeSocket;
+    static all: FakeSocket[] = [];
+    static get last() { return FakeSocket.all[FakeSocket.all.length - 1]; }
     sent: string[] = [];
     closed = false;
     onopen: (() => void) | null = null;
     onmessage: ((event: { data: string }) => void) | null = null;
     onerror: (() => void) | null = null;
     onclose: (() => void) | null = null;
-    constructor(public url: string) { FakeSocket.last = this; }
+    constructor(public url: string, public protocols?: string[]) { FakeSocket.all.push(this); }
     send(data: string) { this.sent.push(data); }
     close() { this.closed = true; }
   }
+  const options = { WebSocketClass: FakeSocket as unknown as typeof WebSocket };
+
+  beforeEach(() => {
+    FakeSocket.all = [];
+    resetTranscriberTransport();
+  });
 
   test('asks for the settings naming this client, and closes the connection', async () => {
-    const answer = fetchConsentSettings('wss://x', { WebSocketClass: FakeSocket as unknown as typeof WebSocket });
+    const answer = fetchConsentSettings('wss://x', TOKENS, options);
     const socket = FakeSocket.last;
     socket.onopen?.();
     expect(JSON.parse(socket.sent[0])).toEqual({ callEvent: 'CONSENT_SETTINGS', clientType: 'BROWSER_EXTENSION' });
@@ -151,9 +155,44 @@ describe('fetchConsentSettings', () => {
     expect(socket.closed).toBe(true);
   });
 
+  test('offers the tokens as subprotocols, with none in the URL', () => {
+    fetchConsentSettings('wss://x', TOKENS, options);
+    expect(FakeSocket.all).toHaveLength(1);
+    expect(FakeSocket.last.url).toBe('wss://x');
+    expect(FakeSocket.last.protocols).toEqual([
+      'lma-transcriber',
+      'lma-transcriber.access-token.acc.ess.tok',
+      'lma-transcriber.id-token.id.tok.en',
+      'lma-transcriber.refresh-token.ref.resh',
+    ]);
+  });
+
+  test('retries once with the query string when the subprotocol connection is refused before opening', async () => {
+    const answer = fetchConsentSettings('wss://x', TOKENS, options);
+    const refused = FakeSocket.last;
+    refused.onerror?.();
+    refused.onclose?.();
+    expect(FakeSocket.all).toHaveLength(2);
+    const retry = FakeSocket.last;
+    expect(retry.protocols).toBeUndefined();
+    expect(retry.url).toBe('wss://x?authorization=Bearer%20acc.ess.tok&id_token=id.tok.en&refresh_token=ref.resh');
+    retry.onopen?.();
+    retry.onmessage?.({ data: JSON.stringify(NOTIFY) });
+    await expect(answer).resolves.toMatchObject({ mode: 'notify' });
+  });
+
+  test('gives null, without a third connection, when the query string retry is refused too', async () => {
+    const answer = fetchConsentSettings('wss://x', TOKENS, options);
+    FakeSocket.last.onclose?.();
+    FakeSocket.last.onerror?.();
+    FakeSocket.last.onclose?.();
+    await expect(answer).resolves.toBeNull();
+    expect(FakeSocket.all).toHaveLength(2);
+  });
+
   test('gives null when the transcriber does not answer', async () => {
     jest.useFakeTimers();
-    const answer = fetchConsentSettings('wss://x', { timeoutMs: 50, WebSocketClass: FakeSocket as unknown as typeof WebSocket });
+    const answer = fetchConsentSettings('wss://x', TOKENS, { ...options, timeoutMs: 50 });
     jest.advanceTimersByTime(60);
     await expect(answer).resolves.toBeNull();
     jest.useRealTimers();

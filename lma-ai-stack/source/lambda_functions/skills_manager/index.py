@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import boto3
+import lma_admin_audit  # pylint: disable=import-error
 import skill_formats
 from botocore.config import Config as BotoCoreConfig
 from botocore.exceptions import ClientError
@@ -45,6 +46,10 @@ DYNAMODB = boto3.resource("dynamodb", config=CLIENT_CONFIG)
 SKILLS_TABLE = os.environ.get("SKILLS_TABLE", "")
 ACCOUNT_ID = os.environ.get("AWS_ACCOUNT_ID", "")
 ADMIN_GROUP = os.environ.get("ADMIN_GROUP", "Admin")
+# The meetings table, which keeps an audit entry of each change (admaudit#),
+# expiring with the meeting records.
+EVENT_SOURCING_TABLE = os.environ.get("EVENT_SOURCING_TABLE", "")
+MEETING_RECORD_EXPIRATION_DAYS = float(os.environ.get("MEETING_RECORD_EXPIRATION_IN_DAYS", "90"))
 
 READ_FIELDS = frozenset({"listSkills", "getSkill", "exportSkill"})
 #: For the Admin group and for IAM-signed callers.
@@ -76,6 +81,12 @@ def _is_iam_caller(event: Dict[str, Any]) -> bool:
 
 
 def _caller(event: Dict[str, Any]) -> Dict[str, Any]:
+    """Whether the caller is an Admin, and who it is.
+
+    ``who`` is the identity the configuration store records as a revision's
+    author (lma_admin_audit.actor_of): the email address, else the Cognito
+    username, else the subject; an IAM-signed caller by its principal's ARN.
+    """
     identity = event.get("identity") or {}
     claims = identity.get("claims") or {}
     groups = claims.get("cognito:groups") or identity.get("groups") or []
@@ -83,17 +94,19 @@ def _caller(event: Dict[str, Any]) -> Dict[str, Any]:
         groups = [g.strip() for g in groups.split(",") if g.strip()]
     elif not isinstance(groups, (list, tuple)):
         groups = []
-    if _is_iam_caller(event):
-        who = str(identity.get("userArn"))
-    else:
-        who = str(
-            claims.get("email")
-            or claims.get("cognito:username")
-            or identity.get("username")
-            or claims.get("sub")
-            or ""
-        )
-    return {"who": who, "is_admin": ADMIN_GROUP in groups}
+    return {"who": lma_admin_audit.actor_of(event), "is_admin": ADMIN_GROUP in groups}
+
+
+def _audit(event: Dict[str, Any], action: str, skill_id: str, details: Dict[str, Any]) -> None:
+    """Log, and keep as an audit entry, a change to a skill once it is made. Never raises."""
+    lma_admin_audit.record(
+        action,
+        skill_id,
+        _caller(event)["who"],
+        details=details,
+        table=EVENT_SOURCING_TABLE,
+        expiration_days=MEETING_RECORD_EXPIRATION_DAYS,
+    )
 
 
 def authorize(event: Dict[str, Any], field_name: str) -> None:
@@ -354,6 +367,7 @@ def create_skill(event: Dict[str, Any]) -> Dict[str, Any]:
             return _output(False, f"A skill named {skill.name} already exists.")
         raise
     LOGGER.info("Created skill %s", skill_id)
+    _audit(event, "skill.create", skill_id, {"Name": skill.name})
     return _output(True, "Skill created", skill_id, _get(skill_id))
 
 
@@ -379,6 +393,12 @@ def update_skill(event: Dict[str, Any]) -> Dict[str, Any]:
             return _output(False, "Skill not found", skill_id)
         raise
     LOGGER.info("Updated skill %s", skill_id)
+    _audit(
+        event,
+        "skill.update",
+        skill_id,
+        {"Name": skill.name, "PreviousUpdatedBy": existing.get("UpdatedBy")},
+    )
     return _output(True, "Skill updated", skill_id, _get(skill_id))
 
 
@@ -396,6 +416,7 @@ def delete_skill(event: Dict[str, Any]) -> Dict[str, Any]:
             return _output(False, "Skill not found", skill_id)
         raise
     LOGGER.info("Deleted skill %s", skill_id)
+    _audit(event, "skill.delete", skill_id, {})
     return _output(True, "Skill deleted", skill_id)
 
 
@@ -453,6 +474,12 @@ def import_skill(event: Dict[str, Any]) -> Dict[str, Any]:
         _put(skill_id, skill, _caller(event)["who"], None)
         action = "created"
     LOGGER.info("Imported skill %s (%s, %s files left out)", skill_id, action, len(parsed.skipped))
+    _audit(
+        event,
+        "skill.import_update" if action == "updated" else "skill.import_create",
+        skill_id,
+        {"Name": skill.name},
+    )
     skipped = [{"Path": s.path, "Reason": s.reason} for s in parsed.skipped]
     message = f"Skill {skill.name} {action}"
     if skipped:
@@ -497,6 +524,12 @@ def import_skill_library(event: Dict[str, Any]) -> Dict[str, Any]:
             LOGGER.error("Skill %s of the library could not be stored", step.skill_id)
             results.append({**result, "Action": "failed", "Message": str(exc)})
             continue
+        _audit(
+            event,
+            "skill.import_create" if step.action == "create" else "skill.import_update",
+            step.skill_id,
+            {"Name": step.name},
+        )
         left_out = ", ".join(f"{s.path} ({s.reason})" for s in step.skipped)
         results.append(
             {

@@ -351,3 +351,33 @@ def test_the_restore_failure_message_carries_no_settings_in_ci() -> None:
     fixture = source[source.index("def short_lived") : source.index("def meeting")]
     assert 'os.environ.get("CI")' in fixture and "pytrace=False" in fixture
     assert "assert restored" not in fixture
+
+
+def _tokens_lasting(seconds: int) -> dict:
+    import jwt_tampering  # noqa: PLC0415
+
+    header = jwt_tampering.b64url_encode(b'{"alg":"RS256"}')
+    claims = jwt_tampering.b64url_encode(json.dumps({"iat": 1000, "exp": 1000 + seconds}).encode())
+    return {"id": f"{header}.{claims}.sig"}
+
+
+def test_the_short_token_sign_in_is_repeated_until_the_shortened_lifetime_applies(monkeypatch) -> None:
+    """Cognito applies a client change shortly after the update returns."""
+    probe = _probe()
+    monkeypatch.setattr(probe.time, "sleep", lambda _s: None)
+    issued = iter([_tokens_lasting(3600), _tokens_lasting(3600), _tokens_lasting(300)])
+    calls = []
+
+    def mint():
+        calls.append(1)
+        return next(issued)
+
+    tokens = probe.first_short_lived_tokens(mint)
+    assert probe.id_token_lifetime(tokens) == 300 and len(calls) == 3
+
+
+def test_the_short_token_sign_in_gives_up_with_the_last_tokens(monkeypatch) -> None:
+    probe = _probe()
+    monkeypatch.setattr(probe.time, "sleep", lambda _s: None)
+    tokens = probe.first_short_lived_tokens(lambda: _tokens_lasting(3600), attempts=3)
+    assert probe.id_token_lifetime(tokens) == 3600

@@ -49,6 +49,10 @@ Chrome shows the LMA version the extension was built from, such as `0.4.1` or `0
 
 Chrome compares the manifest `version` numerically, so a release sorts above every pre-release build of the same `X.Y.Z`, and every build sorts below any build of a later version. Other forms of the LMA version are rejected when the stack is published.
 
+### How the extension signs in to the transcriber
+
+The extension's connections to the WebSocket transcriber (the audio, the screen video, and the request for the meeting consent settings) carry your sign-in tokens as WebSocket subprotocols, so the connection URL carries none; see [Passing Tokens to the Server](websocket-streaming-api.md#passing-tokens-to-the-server). The extension is installed separately from the stack and can be newer than its transcriber. When a transcriber that predates this form refuses such a connection before it opens, the extension connects again with the tokens in the query string, which every transcriber accepts: at once for the audio and the consent settings, and on the video connection's next reconnect for the video. The next connection after that offers the subprotocols again. Updating the stack removes the extra attempt.
+
 ## How to use
 
 Once you have the extension installed, login with your LMA credentials.

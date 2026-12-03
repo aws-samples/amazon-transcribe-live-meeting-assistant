@@ -18,6 +18,14 @@
  * docs/websocket-streaming-api.md, "6.1.5 Meeting Consent Frames").
  */
 
+import {
+  TranscriberTokens,
+  transcriberConnection,
+  transcriberConnectionClosed,
+  transcriberConnectionOpened,
+  transcriberConnectionWouldRetry,
+} from './transcriber-connection';
+
 export const CONSENT_MODE_OFF = 'off';
 export const CONSENT_MODE_NOTIFY = 'notify';
 export const CONSENT_MODE_OPT_IN = 'opt_in';
@@ -177,25 +185,23 @@ export const describeConsentState = (frame: Record<string, any> | null): { type:
   return { type: 'info', text: `Consent ${frame.status || 'pending'}: not recording or transcribing yet.` };
 };
 
-/** The transcriber's upgrade URL: a browser WebSocket cannot set headers. */
-export const transcriberUrl = (endpoint: string, tokens: { access_token?: string, id_token?: string, refresh_token?: string }): string => {
-  const query = `authorization=${encodeURIComponent(`Bearer ${tokens.access_token ?? ''}`)}`
-    + `&id_token=${encodeURIComponent(tokens.id_token ?? '')}&refresh_token=${encodeURIComponent(tokens.refresh_token ?? '')}`;
-  return `${endpoint}${endpoint.includes('?') ? '&' : '?'}${query}`;
-};
-
 /**
  * Ask the transcriber for its settings on a short-lived connection, before
  * capture starts. null when it gives no answer within `timeoutMs` (an older
  * transcriber, or no connection): the step is then not shown, and START
  * carries mode off, which an opt-in deployment refuses with a message.
+ *
+ * The tokens are offered as subprotocols (lib/transcriber-connection.ts); a
+ * connection refused before it opens is retried once, at once, with the
+ * tokens in the query string, for a transcriber that predates that form.
  */
 export const fetchConsentSettings = (
-  url: string,
+  endpoint: string,
+  tokens: TranscriberTokens,
   { timeoutMs = 10000, WebSocketClass = WebSocket }: { timeoutMs?: number, WebSocketClass?: typeof WebSocket } = {},
 ): Promise<ConsentSettings | null> => new Promise((resolve) => {
   let done = false;
-  let socket: WebSocket;
+  let socket: WebSocket | undefined;
   const finish = (value: ConsentSettings | null) => {
     if (done) return;
     done = true;
@@ -208,17 +214,38 @@ export const fetchConsentSettings = (
     resolve(value);
   };
   const timer = setTimeout(() => finish(null), timeoutMs);
-  try {
-    socket = new WebSocketClass(url);
-  } catch {
-    finish(null);
-    return;
-  }
-  socket.onopen = () => socket.send(JSON.stringify({ callEvent: 'CONSENT_SETTINGS', clientType: CLIENT_TYPE }));
-  socket.onmessage = (event: MessageEvent) => {
-    const frame = parseServerFrame(event.data);
-    if (frame?.event === 'CONSENT_SETTINGS') finish(frame as ConsentSettings);
+  const open = (retried: boolean) => {
+    const connection = transcriberConnection(endpoint, tokens);
+    let current: WebSocket;
+    try {
+      current = connection.protocols
+        ? new WebSocketClass(connection.url, connection.protocols)
+        : new WebSocketClass(connection.url);
+    } catch {
+      finish(null);
+      return;
+    }
+    socket = current;
+    current.onopen = () => {
+      transcriberConnectionOpened(connection);
+      current.send(JSON.stringify({ callEvent: 'CONSENT_SETTINGS', clientType: CLIENT_TYPE }));
+    };
+    current.onmessage = (event: MessageEvent) => {
+      const frame = parseServerFrame(event.data);
+      if (frame?.event === 'CONSENT_SETTINGS') finish(frame as ConsentSettings);
+    };
+    // An error is followed by a close, which decides whether to retry.
+    current.onerror = () => {
+      if (!transcriberConnectionWouldRetry(connection) || retried) finish(null);
+    };
+    current.onclose = () => {
+      if (done || socket !== current) return;
+      if (transcriberConnectionClosed(connection) && !retried) {
+        open(true);
+        return;
+      }
+      finish(null);
+    };
   };
-  socket.onerror = () => finish(null);
-  socket.onclose = () => finish(null);
+  open(false);
 });

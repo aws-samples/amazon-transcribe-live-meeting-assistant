@@ -1394,9 +1394,27 @@ async def get_call_state(
     capture session that last started (``SessionStartedNumber``; 1 when the
     meeting was never rejoined, or could not be read).
     """
+    status, started_session, _whiteboards = await get_call_end_state(message, appsync_session)
+    return status, started_session
+
+
+async def get_call_end_state(
+    message: Dict[str, Any],
+    appsync_session: AppsyncAsyncClientSession,
+) -> Tuple[Optional[str], int, bool]:
+    """:func:`get_call_state`, and whether the meeting has the whiteboards'
+    assistant on (``WhiteboardsEnabled``), which the END handler reads to decide
+    whether to queue the whiteboards' run at the meeting's end.
+
+    The switch is True only when the meeting says so; a meeting that could not
+    be read is taken to have it on, as the fail-open contract below treats an
+    unknown status, so the run's own check of the meeting decides. An API
+    schema that does not declare the field reads as off: no meeting under it
+    can have the switch on.
+    """
     call_id = message.get("CallId")
     if not call_id or not appsync_session.client.schema:
-        return None, 1
+        return None, 1, True
 
     schema = DSLSchema(appsync_session.client.schema)
     query = dsl_gql(
@@ -1405,6 +1423,7 @@ async def get_call_state(
                 schema.Call.CallId,
                 schema.Call.Status,
                 schema.Call.SessionStartedNumber,
+                *whiteboards_field(schema),
             )
         )
     )
@@ -1425,7 +1444,7 @@ async def get_call_state(
             describe_exception(error),
             extra=dict(frames=traceback_frames(error)),
         )
-        return None, 1
+        return None, 1, True
 
     # Optional, not required: a null getCall or a response without one leaves the
     # status unknown, and an unknown status is what the fail-open contract above
@@ -1439,7 +1458,9 @@ async def get_call_state(
         "current call status",
         extra=dict(call_id=call_id, status=status, started_session=started_session),
     )
-    return status, started_session
+    # A meeting row that could not be read (no getCall) is taken to have it on.
+    whiteboards = call.get("WhiteboardsEnabled") is True if isinstance(call, dict) else True
+    return status, started_session, whiteboards
 
 
 async def execute_get_transcript_segments_query(
@@ -2192,6 +2213,49 @@ def queue_attachment_summary(attachment: Mapping[str, Any]) -> None:
         )
 
 
+async def meeting_holds_action_items(
+    message: Mapping[str, Any],
+    appsync_session: AppsyncAsyncClientSession,
+) -> bool:
+    """Whether the meeting holds action items an earlier summary listed.
+
+    Read only for a summary that came without a list. False when the API's
+    schema has no Call.ActionItems or the meeting cannot be read: the summary is
+    then stored as before, and its items, if any, stay until the next summary
+    or Regenerate.
+    """
+    call_id = message.get("CallId")
+    schema_document = appsync_session.client.schema
+    if not call_id or not schema_document:
+        return False
+    schema = DSLSchema(schema_document)
+    if "ActionItems" not in schema.Call._type.fields:
+        return False
+    query = dsl_gql(
+        DSLQuery(
+            schema.Query.getCall.args(CallId=call_id).select(
+                schema.Call.CallId,
+                schema.Call.ActionItems.select(schema.ActionItem.Text),
+            )
+        )
+    )
+    try:
+        result = await execute_gql_query_with_retries(
+            query, client_session=appsync_session, logger=LOGGER
+        )
+    except Exception as error:  # pylint: disable=broad-except
+        LOGGER.warning(
+            "ADD_SUMMARY: could not read the meeting's action items; the summary is "
+            "stored without clearing them - error: [%s]",
+            describe_exception(error),
+            extra=dict(call_id=call_id),
+        )
+        return False
+    call = result.get("getCall") if isinstance(result, dict) else None
+    items = call.get("ActionItems") if isinstance(call, dict) else None
+    return isinstance(items, list) and len(items) > 0
+
+
 async def execute_add_call_summary_text_mutation(
     message: Dict[str, Any],
     appsync_session: AppsyncAsyncClientSession,
@@ -2214,6 +2278,16 @@ async def execute_add_call_summary_text_mutation(
     inputs = {key: value for key, value in message.items() if key != "ActionItems"}
     if call_summary_text and isinstance(message.get("ActionItems"), list):
         inputs["ActionItems"] = message["ActionItems"]
+    elif call_summary_text and await meeting_holds_action_items(message, appsync_session):
+        # A summary that came with no list (a summary function that lists none,
+        # such as a custom one under the LAMBDA option) clears a list an earlier
+        # summary left, as Regenerate does (summary_regenerator.outcome_extras).
+        # A meeting that holds none is written no list, so it stays without one.
+        # The Bedrock summarizer already answers [] for a meeting that holds
+        # items, so for it this read finds none; the record does not say which
+        # summary function answered, so the read is made for every summary
+        # without a list (one getCall per meeting end).
+        inputs["ActionItems"] = []
 
     if not appsync_session.client.schema:
         raise ValueError("invalid AppSync schema")
@@ -2907,7 +2981,7 @@ async def _process_event_api_mutation(
         # onwards is redelivered; the summary orchestrator is not idempotent, so
         # invoking it again would produce a second summary and a second
         # ADD_SUMMARY write for the same meeting.
-        current_status, started_session = await get_call_state(
+        current_status, started_session, whiteboards_on = await get_call_end_state(
             message=message, appsync_session=appsync_session
         )
         was_already_ended = current_status == "ENDED"
@@ -2968,10 +3042,10 @@ async def _process_event_api_mutation(
         # the retry schedules it. The function is idempotent, and returns at
         # once while the Retention section leaves transcripts alone.
         # The whiteboards' last run, so they include the meeting's last minutes.
-        # Queued for every meeting that ends: the function reads the meeting's
-        # WhiteboardsEnabled and returns at once, with no model call, when the
-        # assistant's updates are off.
-        if MEETING_WHITEBOARDS_ARN and not was_already_ended:
+        # Queued only for a meeting whose WhiteboardsEnabled is on, as read
+        # above (or that could not be read); the function checks the meeting
+        # again, and returns at once, with no model call, when it is off.
+        if MEETING_WHITEBOARDS_ARN and not was_already_ended and whiteboards_on:
             queue_whiteboard_run(message.get("CallId"), "final")
 
         # Live guidance's run at the end: a final pass over what no run read,

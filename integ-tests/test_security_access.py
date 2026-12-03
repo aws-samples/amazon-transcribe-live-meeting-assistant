@@ -132,6 +132,14 @@ def short_lived(deployment: rbac.Deployment, accounts):
         detail = "" if os.environ.get("CI") else f": {error}"
         where = probe.settings_record_path()
         pytest.fail(f"the web UI app client's settings could not be restored; see {where}{detail}", pytrace=False)
+    lifetime = probe.id_token_lifetime(tokens)
+    if lifetime > probe.SHORT_TOKEN_MINUTES * 60:
+        # Waiting for this token to expire would outlast the job.
+        pytest.fail(
+            f"the web UI app client issued an ID token lasting {lifetime} s, not "
+            f"{probe.SHORT_TOKEN_MINUTES} minutes, after its lifetime was shortened",
+            pytrace=False,
+        )
     yield tokens, jwt.split(tokens["id"])[1]["exp"]
 
 

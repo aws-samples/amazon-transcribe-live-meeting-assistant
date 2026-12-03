@@ -971,8 +971,7 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
     segments = pure.final_segments(
         read_segments(call_id), meeting.get("SpeakerIdentities"), meeting.get("CustomerPhoneNumber")
     )
-    # A state row from before ShownSegmentIds was recorded is read by its marker alone.
-    shown = _json_field(state, "ShownSegmentIds", []) if "ShownSegmentIds" in state else None
+    shown = _json_field(state, "ShownSegmentIds", [])
     fresh = live_pass.new_segments(segments, state.get("LastSegmentEndTime"), shown)
     if at_end:
         # Read first here: whether the pass runs depends on the checks it may ask for.

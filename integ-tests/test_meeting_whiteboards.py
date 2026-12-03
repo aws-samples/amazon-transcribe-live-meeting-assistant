@@ -148,3 +148,14 @@ def test_the_export_holds_the_whiteboards(observed) -> None:
 def test_the_whiteboards_are_deleted_with_the_transcript(observed) -> None:
     assert observed["deletion_error"] is None
     assert observed["rows_after_deletion"] == 0
+
+
+def test_no_whiteboard_is_returned_once_the_transcript_is_recorded_as_deleted(
+    observed,
+) -> None:
+    """Read through AppSync while the rows are still stored, as before the sweep."""
+    assert observed["marked_rows_kept"] > 0
+    assert observed["marked_list"] == []
+    assert observed["marked_get"] is None
+    assert observed["marked_get_version"] is None
+    assert observed["marked_versions"] == []

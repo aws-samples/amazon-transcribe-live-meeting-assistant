@@ -21,6 +21,7 @@ title: "Meeting Assistant Skills"
 - [How the Assistant Uses a Skill](#how-the-assistant-uses-a-skill)
 - [SDK and CLI](#sdk-and-cli)
 - [Who Can Read and Change Skills](#who-can-read-and-change-skills)
+- [Who Made Each Change](#who-made-each-change)
 - [Limits](#limits)
 - [Related Documentation](#related-documentation)
 
@@ -273,6 +274,10 @@ lma --stack-name LMA-other skills import-library skills.json
 - **Reading** (`listSkills`, `getSkill`, `exportSkill`) is open to every signed-in user and to IAM-signed callers, as the installed MCP server list is. The skills shape the answers every user of the meeting assistant gets, the meeting page shows each `load_skill` call, and a skill holds no credential, so there is nothing in a skill that a user of the assistant should not be able to read.
 - **Changing** (`createSkill`, `updateSkill`, `deleteSkill`, `importSkill`, `importSkillLibrary`) and **exporting the whole library** (`exportSkillLibrary`) are for the Admin group and for IAM-signed callers, which is how the SDK and CLI call AppSync; an IAM caller is a principal with `appsync:GraphQL` permission on the deployment's API. The Skills Manager function checks the Admin group again for a user-pool caller. The roles the stacks create for their own functions and for the Virtual Participant, some of which may call every other mutation, are denied the skill writes explicitly, as they are the MCP server library import.
 - The Skills page is in the navigation's **Configuration** section, which only Admins see, as the MCP Servers page is.
+
+## Who Made Each Change
+
+A skill's `CreatedBy` and `UpdatedBy` name who created it and who saved it last, so a skill alone does not show earlier editors or who deleted it. Every create, update, delete and import is therefore also recorded once it is made, naming the Admin (or, for an SDK or CLI call, the IAM principal) and the time, in a log line of the `SkillsManager` function and as an audit entry in the meetings table that expires with the meeting records. The entry's `Target` is the skill's id and its `Details` the skill's `Name`; an update also records `PreviousUpdatedBy`, whom the new `UpdatedBy` replaced. A library import records one entry for each skill it creates or updates, and none for a skill it leaves unchanged. Neither the log line nor the entry holds the skill's text. [Who made each change](user-management.md#who-made-each-change) describes both records and the identity recorded, which is the same one `CreatedBy` and `UpdatedBy` hold.
 
 ## Limits
 

@@ -323,7 +323,16 @@ export class ConsentSession {
         this.report(
             view,
             noticeFailed
-                ? { code: 'NOTICE_NOT_RECORDED', message: 'The notice was not recorded as posted on this meeting.' }
+                ? {
+                    code: 'NOTICE_NOT_RECORDED',
+                    // An opt-in meeting is granted only once its notice is
+                    // recorded as posted, so the resolver withholds it.
+                    message:
+                        this.mode === MODE_OPT_IN
+                            ? 'The notice was not recorded as posted on this meeting, so it is not recorded or ' +
+                              'transcribed: an opt-in meeting starts only once its notice is recorded.'
+                            : 'The notice was not recorded as posted on this meeting.',
+                }
                 : {}
         );
     }

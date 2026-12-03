@@ -1755,6 +1755,10 @@ Resources:
           Headers:
             - "Sec-WebSocket-Key"
             - "Sec-WebSocket-Version"
+            # Carries the tokens of a client that offers them as WebSocket
+            # subprotocols rather than in the query string
+            # (source/app/src/utils/token-protocol.ts).
+            - "Sec-WebSocket-Protocol"
             - "Host"
             - "Origin"
             - "x-api-key"

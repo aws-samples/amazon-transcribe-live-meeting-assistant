@@ -16,6 +16,15 @@ the MCPServerManager function:
      (`@aws_cognito_user_pools(cognito_groups: ["Admin"])`)
   2. This handler re-checks the caller's `cognito:groups` claim, so the resolver
      directive is never the only control
+
+A completed sign-in is recorded as an Admin change with lma_admin_audit, as the
+MCPServerManager function records its changes: see _audit.
+
+Log lines follow the same rule as the audit entries: they hold names, outcomes,
+counts and error classes, and never an endpoint URL, a token, the authorization
+code, a PKCE value, the state, a client id or secret, or a provider's response
+body. A server id or name is logged through _ref, which gives a URL-valued one
+as a digest. test_oauth_manager checks every log call in this file.
 """
 
 import base64
@@ -24,11 +33,16 @@ import logging
 import os
 import re
 import time
+import traceback
+import uuid
 from datetime import datetime
 from typing import Any, Dict
 from urllib.parse import urlencode
 
 import boto3
+
+# The configuration layer: who made each change (see _audit).
+import lma_admin_audit  # pylint: disable=import-error
 import requests
 
 # Configure logging
@@ -46,6 +60,13 @@ KMS_KEY_ID = os.environ.get("KMS_KEY_ID", "")
 OAUTH_CALLBACK_URL = os.environ.get("OAUTH_CALLBACK_URL", "")
 ACCOUNT_ID = os.environ.get("AWS_ACCOUNT_ID", "")
 ADMIN_GROUP = os.environ.get("ADMIN_GROUP", "Admin")
+# The meetings table, which keeps an audit entry of each completed sign-in
+# (admaudit#), expiring with the meeting records.
+EVENT_SOURCING_TABLE = os.environ.get("EVENT_SOURCING_TABLE", "")
+MEETING_RECORD_EXPIRATION_DAYS = float(os.environ.get("MEETING_RECORD_EXPIRATION_IN_DAYS", "90"))
+
+#: The action a completed OAuth sign-in is recorded as.
+AUDIT_ACTION = "mcp_server.oauth_sign_in"
 
 # Both fields write to the account-wide MCP servers table, so both are
 # administrator operations. Kept in step with mcp_server_manager.ADMIN_ONLY_FIELDS.
@@ -163,13 +184,76 @@ def _at_server_limit(servers_table: Any, account_id: str) -> bool:
     return len(response.get("Items", [])) >= MAX_SERVERS_PER_ACCOUNT
 
 
+def _actor(event: Dict[str, Any]) -> str:
+    """Who made the request, as the configuration store names a revision's author.
+
+    The same identity mcp_server_manager records: the email address, else the
+    Cognito username, else the subject, read from the AppSync identity block
+    and never from the request's arguments.
+    """
+    return lma_admin_audit.actor_of(event)
+
+
+def _audit(
+    event: Dict[str, Any],
+    server_id: str,
+    *,
+    name: Any,
+    created: bool,
+    started_by: Any,
+) -> None:
+    """Log, and keep as an audit entry, a sign-in once its credentials are stored.
+
+    Records who completed it, which server, whether the callback created the
+    server's row, and who started the sign-in (from the state row this function
+    wrote at initOAuthFlow, never from the request). Never a token, the
+    authorization code, the PKCE values, the state, the client id or secret, or
+    the authorization, token or server URLs. Never raises.
+    """
+    details: Dict[str, Any] = {"AuthType": "oauth2", "Created": created}
+    if name:
+        details["Name"] = lma_admin_audit.reference(name)
+    if started_by:
+        details["StartedBy"] = str(started_by)
+    lma_admin_audit.record(
+        AUDIT_ACTION,
+        lma_admin_audit.reference(server_id),
+        _actor(event),
+        details=details,
+        table=EVENT_SOURCING_TABLE,
+        expiration_days=MEETING_RECORD_EXPIRATION_DAYS,
+    )
+
+
+def _ref(value: Any) -> str:
+    """A server id or name as a log line names it: lma_admin_audit.reference.
+
+    The audit entries name a server the same way, so a log line and an entry for
+    one server can be matched without either holding a URL.
+    """
+    return lma_admin_audit.reference(value)
+
+
+def _error_class(exc: BaseException) -> str:
+    """An exception as a log line names it: its class, never its message.
+
+    A message can quote the request or the endpoint it was sent to.
+    """
+    return type(exc).__name__
+
+
+def _frames(exc: BaseException) -> str:
+    """Where an exception was raised: files, lines and source, without its message."""
+    return "".join(traceback.format_tb(exc.__traceback__))
+
+
 def encrypt_token(token: str) -> str:
     """Encrypt token using KMS"""
     try:
         response = kms.encrypt(KeyId=KMS_KEY_ID, Plaintext=token.encode("utf-8"))
         return base64.b64encode(response["CiphertextBlob"]).decode("utf-8")
     except Exception as e:
-        logger.error(f"Token encryption failed: {e}")
+        logger.error("Token encryption failed (%s)", _error_class(e))
         raise
 
 
@@ -194,13 +278,18 @@ def init_oauth_flow(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         }
     """
     try:
-        # Extract input from GraphQL resolver event. The event carries the
-        # caller's claims, so only the request's own fields are logged, and the
-        # PKCE challenge is left out of them.
+        # Extract input from GraphQL resolver event. Only the server's reference,
+        # the provider's name and the request's shape are logged (see the module
+        # docstring).
         input_data = event.get("arguments", {}).get("input", {})
         logger.info(
-            "Init OAuth flow request: %s",
-            {k: v for k, v in input_data.items() if k != "codeChallenge"},
+            "Init OAuth flow request: server=%s name=%s provider=%s scopes=%s pkce=%s serverUrl=%s",
+            _ref(input_data.get("serverId")),
+            _ref(input_data.get("serverName")),
+            _ref(input_data.get("provider")),
+            len(input_data.get("scopes") or []),
+            bool(input_data.get("codeChallenge")),
+            bool(input_data.get("serverUrl")),
         )
 
         server_id = input_data.get("serverId")
@@ -224,7 +313,9 @@ def init_oauth_flow(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             if server_url:
                 server_url = validate_server_url(server_url)
         except ValidationError as exc:
-            logger.warning("Rejected OAuth flow request: %s", exc)
+            # The message can quote the value it rejects, so it is returned to the
+            # caller and not logged.
+            logger.warning("Rejected OAuth flow request (%s)", _error_class(exc))
             return {"success": False, "error": str(exc)}
 
         # The per-account limit is checked here, before the user is sent to the
@@ -242,13 +333,11 @@ def init_oauth_flow(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                     "Account %s is at the %s server limit; not starting OAuth for %s",
                     ACCOUNT_ID,
                     MAX_SERVERS_PER_ACCOUNT,
-                    server_id,
+                    _ref(server_id),
                 )
                 return {"success": False, "error": SERVER_LIMIT_MESSAGE}
 
         # Generate state for CSRF protection
-        import uuid
-
         state = str(uuid.uuid4())
 
         # Store state in DynamoDB with TTL (10 minutes)
@@ -261,6 +350,9 @@ def init_oauth_flow(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             "ClientId": client_id,
             "TokenUrl": token_url,
             "CodeChallenge": code_challenge,
+            # Who started the sign-in, from the verified identity; the callback
+            # records it with the completed sign-in.
+            "InitiatedBy": _actor(event),
             "CreatedAt": datetime.utcnow().isoformat(),
             "ExpiresAt": int(time.time()) + 600,  # 10 minutes TTL
         }
@@ -288,12 +380,12 @@ def init_oauth_flow(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         query_string = urlencode(params)
         full_auth_url = f"{authorization_url}?{query_string}"
 
-        logger.info(f"OAuth flow initialized for server {server_id}")
+        logger.info("OAuth flow initialized for server %s", _ref(server_id))
 
         return {"authorizationUrl": full_auth_url, "state": state}
 
     except Exception as e:
-        logger.error(f"Error initializing OAuth flow: {str(e)}")
+        logger.error("Error initializing OAuth flow (%s)\n%s", _error_class(e), _frames(e))
         return {"success": False, "error": str(e)}
 
 
@@ -363,7 +455,8 @@ def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]
 
             if token_response.status_code != 200:
                 error_msg = token_response.text
-                logger.error(f"Token exchange failed: {error_msg}")
+                # The status only: the provider's response body is not logged.
+                logger.error("Token exchange failed with HTTP %s", token_response.status_code)
 
                 # Check if PKCE not supported, retry without it
                 if code_verifier and "invalid_request" in error_msg.lower():
@@ -387,7 +480,7 @@ def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]
             tokens = token_response.json()
 
         except Exception as e:
-            logger.error(f"Token request failed: {e}")
+            logger.error("Token request failed (%s)", _error_class(e))
             return {"success": False, "error": f"Token request failed: {str(e)}"}
 
         # Encrypt tokens
@@ -418,21 +511,30 @@ def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]
             },
         }
 
+        who = _actor(event)
         if "Item" in server_response:
             # Server exists - update auth config
-            logger.info(f"Updating existing server {server_id} with OAuth tokens")
+            logger.info("Updating existing server %s with OAuth tokens", _ref(server_id))
             servers_table.update_item(
                 Key={"AccountId": account_id, "ServerId": server_id},
                 # An imported server waits for its credentials until now
                 # (mcp_server_manager's library import).
                 UpdateExpression=(
-                    "SET AuthConfig = :config, UpdatedAt = :updated "
+                    "SET AuthConfig = :config, UpdatedAt = :updated, UpdatedBy = :updatedBy "
                     "REMOVE CredentialsRequired, RequiredAuthType, ImportedAuth"
                 ),
                 ExpressionAttributeValues={
                     ":config": json.dumps(auth_config),
                     ":updated": datetime.utcnow().isoformat(),
+                    ":updatedBy": who,
                 },
+            )
+            _audit(
+                event,
+                server_id,
+                name=server_response["Item"].get("Name"),
+                created=False,
+                started_by=state_data.get("InitiatedBy"),
             )
         else:
             # Server doesn't exist - create it with OAuth config
@@ -444,7 +546,9 @@ def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]
                 if "ServerUrl" in state_data:
                     state_data["ServerUrl"] = validate_server_url(state_data["ServerUrl"])
             except ValidationError as exc:
-                logger.warning("Rejected OAuth server entry for '%s': %s", server_id, exc)
+                logger.warning(
+                    "Rejected OAuth server entry for %s (%s)", _ref(server_id), _error_class(exc)
+                )
                 # The flow is over, so the state row is no longer needed; it would
                 # otherwise sit there until its TTL.
                 state_table.delete_item(Key={"State": state})
@@ -455,12 +559,12 @@ def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]
                     "Account %s is at the %s server limit; not creating %s",
                     account_id,
                     MAX_SERVERS_PER_ACCOUNT,
-                    server_id,
+                    _ref(server_id),
                 )
                 state_table.delete_item(Key={"State": state})
                 return {"success": False, "error": SERVER_LIMIT_MESSAGE}
 
-            logger.info(f"Creating new server entry {server_id} with OAuth tokens")
+            logger.info("Creating new server entry %s with OAuth tokens", _ref(server_id))
             now = datetime.utcnow().isoformat() + "Z"
 
             server_item = {
@@ -475,7 +579,9 @@ def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]
                 "AuthConfig": json.dumps(auth_config),
                 "RequiresAuth": True,
                 "InstalledAt": now,
+                "InstalledBy": who,
                 "UpdatedAt": now,
+                "UpdatedBy": who,
             }
 
             # Add ServerUrl if provided
@@ -483,19 +589,23 @@ def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]
                 server_item["ServerUrl"] = state_data["ServerUrl"]
 
             servers_table.put_item(Item=server_item)
+            _audit(
+                event,
+                server_id,
+                name=server_item["Name"],
+                created=True,
+                started_by=state_data.get("InitiatedBy"),
+            )
 
         # Clean up state
         state_table.delete_item(Key={"State": state})
 
-        logger.info(f"OAuth flow completed for server {server_id}")
+        logger.info("OAuth flow completed for server %s", _ref(server_id))
 
         return {"success": True, "serverId": server_id}
 
     except Exception as e:
-        logger.error(f"Error handling OAuth callback: {str(e)}")
-        import traceback
-
-        logger.error(f"Traceback: {traceback.format_exc()}")
+        logger.error("Error handling OAuth callback (%s)\n%s", _error_class(e), _frames(e))
         return {"success": False, "error": str(e)}
 
 
@@ -505,7 +615,7 @@ def handler(event: Dict[str, Any], context: Any) -> Any:
     """
     field_name = event.get("info", {}).get("fieldName", "")
 
-    logger.info(f"OAuth Manager - Field: {field_name}")
+    logger.info("OAuth Manager - Field: %s", _ref(field_name))
 
     if field_name in ADMIN_ONLY_FIELDS:
         try:
@@ -520,5 +630,5 @@ def handler(event: Dict[str, Any], context: Any) -> Any:
     elif field_name == "handleOAuthCallback":
         return handle_oauth_callback(event, context)
     else:
-        logger.error(f"Unknown field name: {field_name}")
+        logger.error("Unknown field name: %s", _ref(field_name))
         return {"success": False, "error": f"Unknown operation: {field_name}"}

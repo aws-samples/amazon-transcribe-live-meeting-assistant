@@ -52,6 +52,9 @@ LABEL = {"Key": "integ-events", "Value": "probe"}
 # the probe returns.
 RULE_READY_SOURCE = "lma.integ-test"
 RULE_READY_DETAIL_TYPE = "Integ Test Rule Ready"
+# How many of the probe's own events must arrive in succession before the
+# meeting starts (see wait_for_rule).
+RULE_READY_IN_A_ROW = 3
 
 
 def _outputs(cfn, stack_name: str) -> dict[str, str]:
@@ -93,15 +96,25 @@ def _now() -> str:
 
 
 def wait_for_rule(
-    events, sqs, bus: str, queue_url: str, call_id: str, timeout_s: float = 120.0
+    events,
+    sqs,
+    bus: str,
+    queue_url: str,
+    call_id: str,
+    timeout_s: float = 120.0,
+    in_a_row: int = RULE_READY_IN_A_ROW,
 ) -> None:
-    """Return once the new rule delivers to the queue; raise if it never does.
+    """Return once the new rule delivers to the queue reliably; raise if it never does.
 
     A new rule and target start matching a short while after they are made, and
-    how long is not fixed: an event published before then is not delivered. So
-    an event of the probe's own is put on the bus until one arrives.
+    how long is not fixed: an event published before then is not delivered.
+    Nor does one delivery mean every later event is matched, since the rule
+    reaches EventBridge's hosts one by one. So an event of the probe's own is
+    put on the bus, one at a time, until ``in_a_row`` of them in succession
+    have arrived.
     """
     deadline = time.monotonic() + timeout_s
+    delivered = 0
     while time.monotonic() < deadline:
         events.put_events(
             Entries=[
@@ -124,10 +137,12 @@ def wait_for_rule(
             sqs.delete_message(
                 QueueUrl=queue_url, ReceiptHandle=message["ReceiptHandle"]
             )
-        if arrived:
+        delivered = delivered + 1 if arrived else 0
+        if delivered >= in_a_row:
             return
     raise RuntimeError(
-        f"the rule on {bus} delivered nothing to its queue in {timeout_s:.0f}s"
+        f"the rule on {bus} did not deliver {in_a_row} events in a row to its queue "
+        f"in {timeout_s:.0f}s"
     )
 
 

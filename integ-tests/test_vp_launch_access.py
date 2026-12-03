@@ -20,6 +20,10 @@ test_role_access.py) and check:
     Another User does not see the schedule, and is refused reading, starting,
     ending and deleting it; the owner and an Admin see it; the owner's delete
     removes the row and its EventBridge schedule.
+``test_join_again_checks_the_summary_profile_against_the_configuration``
+    Join again from a scheduled Virtual Participant refuses a summary profile
+    the configuration does not hold, naming the profiles, and accepts one it
+    holds; both rows are scheduled a month away and deleted at the end.
 ``test_the_owner_starts_a_virtual_participant_once``
     Opt-in (``LMA_TEST_VP_START_MEETING``, see below), because it launches a real
     Virtual Participant: another User is refused Start now, the owner's Start
@@ -233,6 +237,56 @@ def test_schedules_are_listed_and_cancelled_only_by_their_owner(client, deployme
         assert _wait(lambda: not _schedule_exists(deployment, client, vp_id), 90), "the schedule was left"
     finally:
         _delete_rows(deployment, [vp_id])
+
+
+JOIN_AGAIN = f"""mutation JoinAgain($input: JoinAgainVirtualParticipantInput!) {{
+  joinAgainVirtualParticipant(input: $input) {{ {VP_FIELDS} summaryProfile }}
+}}"""
+PROFILES = "query Profiles { listSummaryProfiles { Name } }"
+
+
+def test_join_again_checks_the_summary_profile_against_the_configuration(deployment, users) -> None:
+    """Join again refuses a summary profile the configuration does not hold, naming
+    the profiles, and accepts one it holds: the Virtual Participant manager reads
+    the configuration's summary profiles, as createVirtualParticipant does.
+
+    The source and the new Virtual Participant are both scheduled a month away
+    and deleted by the owner at the end, so neither launches.
+    """
+    owner = users["owner"]
+    source = _create(deployment, owner, **_scheduled_fields(_sub(owner)))
+    made = [source["id"]]
+    try:
+        again = {
+            "sourceVpId": source["id"],
+            "meetingName": "integ join again profile",
+            "meetingPlatform": "ZOOM",
+            "meetingId": "81234567890",
+            "meetingTime": int(time.time()) + 30 * 24 * 3600,
+        }
+        response = probe.call(
+            deployment, owner, JOIN_AGAIN, {"input": {**again, "summaryProfile": "integ-no-such-profile"}}
+        )
+        assert _data(response, "joinAgainVirtualParticipant") is None, response
+        message = " ".join(error.get("message", "") for error in response.get("errors") or [])
+        assert "no summary profile 'integ-no-such-profile'" in message, response
+        assert "default" in message, "the refusal names the profiles that exist"
+
+        listed = _data(probe.call(deployment, owner, PROFILES, {}), "listSummaryProfiles") or []
+        named = [p["Name"] for p in listed if p and p.get("Name") not in (None, "default")]
+        if not named:
+            pytest.skip("the deployment holds no summary profile besides default")
+        response = probe.call(deployment, owner, JOIN_AGAIN, {"input": {**again, "summaryProfile": named[0]}})
+        created = _data(response, "joinAgainVirtualParticipant")
+        assert created and created.get("id"), response.get("errors")
+        made.append(created["id"])
+        assert created["summaryProfile"] == named[0]
+    finally:
+        response = probe.call(deployment, owner, DELETE, {"input": {"ids": made}})
+        if f"Successfully deleted {len(made)}" not in (_data(response, "deleteVirtualParticipants") or {}).get(
+            "Result", ""
+        ):
+            _delete_rows(deployment, made)
 
 
 def _start_meeting() -> tuple[str, str] | None:

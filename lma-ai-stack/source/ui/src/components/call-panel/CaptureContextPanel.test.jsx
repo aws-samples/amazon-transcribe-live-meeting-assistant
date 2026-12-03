@@ -59,6 +59,24 @@ describe('CaptureContextPanel', () => {
     expect(screen.getByText('Off for this Virtual Participant')).toBeTruthy();
   });
 
+  it('gives the join method of a Teams Virtual Participant, with the refusal it fell back from', () => {
+    renderPanel({
+      vp: { id: 'vp-7', joinMethod: 'browser:acs-refused:5723' },
+      platform: 'Microsoft Teams',
+    });
+    expect(screen.getByText('Join method')).toBeTruthy();
+    expect(
+      screen.getByText('Browser, after Teams refused the Azure Communication Services join (subCode 5723)'),
+    ).toBeTruthy();
+  });
+
+  it('shows no join method where the Virtual Participant has not recorded one', () => {
+    renderPanel({ vp: { id: 'vp-7' }, platform: 'Zoom' });
+    expect(screen.queryByText('Join method')).toBeNull();
+    renderPanel();
+    expect(screen.queryByText('Join method')).toBeNull();
+  });
+
   it('says when the source is read from the form of the Meeting ID', () => {
     const item = { ...ITEM, callId: 'TOH5 - 2026-08-14 12:12', remoteParticipantName: 'Others', systemLabel: 'System' };
     renderPanel({ item });

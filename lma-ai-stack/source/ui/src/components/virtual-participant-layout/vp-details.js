@@ -52,11 +52,14 @@ const RUN_FIELDS = [
   'userAcknowledgedFailure',
 ];
 
+/** Whether `updated` starts a new run of the row: a rejoin sets an ended row back to INITIALIZING. */
+const startsNewRun = (prev, updated) => RUN_ENDED_STATUSES.includes(prev?.status) && updated?.status === 'INITIALIZING';
+
 /** The record after `updated`, merged over what the page held in `prev`. */
 export const mergeVpUpdate = (prev, updated) => {
   // A rejoin starts a new run of the same row: the earlier run's live view and
   // outcome do not carry over, for anyone watching the page.
-  if (RUN_ENDED_STATUSES.includes(prev?.status) && updated?.status === 'INITIALIZING') {
+  if (startsNewRun(prev, updated)) {
     const fresh = { ...prev, ...updated, vncReady: false };
     RUN_FIELDS.forEach((field) => {
       if (updated[field] == null) fresh[field] = null;
@@ -70,6 +73,21 @@ export const mergeVpUpdate = (prev, updated) => {
   // vncReady latches: once the viewer is ready, a later partial update does not unset it.
   if (prev?.vncReady === true) next.vncReady = true;
   else if (updated?.vncReady == null) next.vncReady = prev?.vncReady;
+  return next;
+};
+
+/**
+ * The meeting page's Virtual Participant after a subscription update: the
+ * update over what the page held, except that `joinMethod`, which only the
+ * write recording it carries, is kept when an update has none, until a rejoin
+ * starts a new run. The detail page's mergeVpUpdate does more (it also latches
+ * the live view), which the meeting page does not want.
+ */
+export const mergeMeetingVpUpdate = (prev, updated) => {
+  const next = { ...prev, ...updated };
+  if (updated?.joinMethod == null) {
+    next.joinMethod = startsNewRun(prev, updated) ? null : prev?.joinMethod ?? null;
+  }
   return next;
 };
 

@@ -45,6 +45,7 @@ import boto3
 import meeting_cleanup
 
 import cognito_test_user
+import transcriber_auth
 
 # Default real audio fixture: a two-speaker call recording (8 kHz stereo) that
 # Amazon Transcribe turns into real transcript segments. NB the sibling
@@ -103,8 +104,6 @@ async def _stream_wav(ws_url: str, tokens: dict, call_id: str, wav_path: Path,
                       agent_id: str, max_seconds: float = 35.0,
                       start_fields: dict | None = None) -> str:
     """Stream a real WAV over the websocket at ~real-time pace. Returns final state."""
-    import websockets
-
     wav = wave.open(str(wav_path), "rb")
     rate = wav.getframerate()
     channels = wav.getnchannels()
@@ -112,11 +111,7 @@ async def _stream_wav(ws_url: str, tokens: dict, call_id: str, wav_path: Path,
     chunk_ms = 200
     frames_per_chunk = int(rate * chunk_ms / 1000)
 
-    url = (
-        f"{ws_url}?authorization=Bearer%20{tokens['access']}"
-        f"&id_token={tokens['id']}&refresh_token={tokens['refresh']}"
-    )
-    async with websockets.connect(url, max_size=None, open_timeout=25) as ws:
+    async with transcriber_auth.connect(ws_url, tokens, max_size=None, open_timeout=25) as ws:
         # NB: do NOT send a `channels` field. The transcriber's CallMetaData
         # uses `channels` as an internal per-channel speaker map (channels['ch_0']
         # = {...}); the browser UI omits it and the transcriber initializes it.

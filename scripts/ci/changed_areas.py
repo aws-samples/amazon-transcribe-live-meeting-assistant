@@ -395,6 +395,9 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # The upload failure reasons' tests hold the sentences to the upload page
     # (lma_upload_failures/test_lma_upload_failures.py).
     ("docs/upload-audio.md", "layers"),
+    # The whiteboard rules' tests hold check_mermaid to the diagrams the whiteboard
+    # integration test stores (lma_whiteboards/test_rules.py).
+    ("integ-tests/test_whiteboard_diagram_subset.py", "layers"),
     # ...and the VP stack's own template: the IntroMessage default
     # (chat-commands.test.ts) and the MicroVM terminate-hook timeout
     # (microvm-supervisor.test.ts).
@@ -434,6 +437,9 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # the assessment to running with SRT's scanner venv first on PATH (test_srt_run.py).
     ("scripts/srt/setup.py", "security_tests"),
     ("scripts/srt/run.py", "security_tests"),
+    # The AI stack's static tests hold the recorded scan decisions for its templates
+    # to resources those templates declare (test_srt_decisions_match_templates.py).
+    (".srt/suppressions.json", "ai_stack_tests"),
     (f"{FUNCTIONS}/video_keyframes_resolver/index.py", "integ_plumbing"),
     (".gitignore", "integ_plumbing"),
     # The skills manager's tests import every Amazon Quick skill in the skills pack.

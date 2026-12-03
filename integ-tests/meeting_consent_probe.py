@@ -52,10 +52,11 @@ import wave
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import boto3
 import cognito_test_user
+import transcriber_auth
 from ws_stream_probe import _DEFAULT_WAV, _mint_tokens, _outputs, _stack_resources
 
 _CONFIGURATION_LAYER = (
@@ -338,11 +339,10 @@ def tokens_for_test_user(stack: Stack) -> tuple[str, dict]:
     return username, tokens
 
 
-def _ws_url(stack: Stack, tokens: dict) -> str:
-    return (
-        f"{stack.outputs['LMAWebsocketEndpoint']}?authorization=Bearer%20{tokens['access']}"
-        f"&id_token={tokens['id']}&refresh_token={tokens['refresh']}"
-    )
+def _ws_opener(stack: Stack, tokens: dict) -> Callable[[], Any]:
+    """Opens a connection to the transcriber with the tokens offered as subprotocols."""
+    endpoint = stack.outputs["LMAWebsocketEndpoint"]
+    return lambda: transcriber_auth.connect(endpoint, tokens, max_size=None, open_timeout=25)
 
 
 def new_call_id(label: str) -> str:
@@ -354,10 +354,8 @@ def evidence_folder(call_id: str) -> str:
     return EVIDENCE_PREFIX + re.sub(r"[^A-Za-z0-9_.]", "_", call_id).strip("_") + "/"
 
 
-async def _consent_settings(url: str) -> dict | None:
-    import websockets
-
-    async with websockets.connect(url, max_size=None, open_timeout=25) as ws:
+async def _consent_settings(open_socket: Callable[[], Any]) -> dict | None:
+    async with open_socket() as ws:
         await ws.send(json.dumps({"callEvent": "CONSENT_SETTINGS"}))
         deadline = time.monotonic() + SETTINGS_TIMEOUT_SECONDS
         while (remaining := deadline - time.monotonic()) > 0:
@@ -374,7 +372,7 @@ async def _consent_settings(url: str) -> dict | None:
 
 def consent_settings(stack: Stack, tokens: dict) -> dict | None:
     """The transcriber's CONSENT_SETTINGS answer, or None if it gives none."""
-    return asyncio.run(_consent_settings(_ws_url(stack, tokens)))
+    return asyncio.run(_consent_settings(_ws_opener(stack, tokens)))
 
 
 @dataclass
@@ -419,13 +417,13 @@ def _pcm_chunks(wav_path: Path, seconds: float) -> tuple[int, list[bytes]]:
     return rate, chunks
 
 
-async def _stream(url: str, start: dict, chunks: list[bytes], evidence: dict | None,
+async def _stream(open_socket: Callable[[], Any], start: dict, chunks: list[bytes], evidence: dict | None,
                   objection: dict | None, objection_after_seconds: float | None,
                   linger_seconds: float) -> Session:
     import websockets
 
     session = Session(call_id=start["callId"])
-    async with websockets.connect(url, max_size=None, open_timeout=25) as ws:
+    async with open_socket() as ws:
         async def receive() -> None:
             try:
                 async for raw in ws:
@@ -492,7 +490,7 @@ def stream_meeting(stack: Stack, tokens: dict, username: str, *, label: str, con
     }
     if consent is not None:
         start["consent"] = consent
-    return asyncio.run(_stream(_ws_url(stack, tokens), start, chunks, evidence, objection,
+    return asyncio.run(_stream(_ws_opener(stack, tokens), start, chunks, evidence, objection,
                                objection_after_seconds, linger_seconds))
 
 

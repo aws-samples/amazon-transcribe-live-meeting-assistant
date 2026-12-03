@@ -39,6 +39,8 @@ ADMIN = {"username": "admin@example.com", "sub": "sub-admin", "groups": ["Admin"
 OTHER = {"username": "bob@example.com", "sub": "sub-bob", "groups": []}
 
 STORED_PASSWORD = "stored-pw-7731"
+#: The configuration's summary_profiles section, as summary_profiles_section reads it.
+PROFILES = {"discovery-session": {"label": "Discovery session", "structuredActionItems": True}}
 STATE_MACHINE = "arn:aws:states:us-east-1:000000000000:stateMachine:LMA-VPScheduler"
 
 
@@ -118,6 +120,7 @@ def world(monkeypatch):
         monkeypatch.setattr(rejoin, "_clients", {"stepfunctions": state_machine})
         monkeypatch.setenv("VP_STATE_MACHINE_ARN", STATE_MACHINE)
         monkeypatch.setenv("MEETING_RECORD_EXPIRATION_IN_DAYS", "1.5")
+        monkeypatch.setattr(join_again, "summary_profiles_section", lambda: dict(PROFILES))
         manager = SimpleNamespace(
             table=table,
             get_virtual_participant=lambda vp_id: (
@@ -502,6 +505,29 @@ def test_a_malformed_summary_profile_is_refused_before_anything_is_written(world
             w.manager, form(summaryProfile="Not A Name"), OWNER
         )
     assert not w.table.puts
+
+
+def test_a_summary_profile_the_configuration_does_not_hold_is_refused(world):
+    """As createVirtualParticipant answers: the message names the profiles that exist."""
+    w = world()
+    with pytest.raises(join_again.JoinAgainRefused, match="default, discovery-session"):
+        join_again.join_again_virtual_participant(
+            w.manager, form(summaryProfile="retired-profile"), OWNER
+        )
+    assert not w.table.puts
+    assert not w.state_machine.executions
+
+
+@pytest.mark.parametrize("profile", ["", "default", None])
+def test_the_configuration_is_not_read_without_a_named_profile(world, monkeypatch, profile):
+    w = world()
+
+    def unread():
+        raise AssertionError("the summary profiles were read")
+
+    monkeypatch.setattr(join_again, "summary_profiles_section", unread)
+    join_again.join_again_virtual_participant(w.manager, form(summaryProfile=profile), OWNER)
+    assert "summaryProfile" not in _new_row(w)
 
 
 def test_meeting_preparation_over_a_limit_is_refused_before_anything_is_written(world):

@@ -100,9 +100,10 @@ limitations:
     description: >-
       The Virtual Participant joins Meet as a guest without an account. Meetings
       organised from personal accounts, or whose Workspace refuses outside guests,
-      may refuse it, and Meet's reasons for refusing are not documented. Speaker
-      names from Meet's tiles and chat senders for consent are not yet confirmed in a
-      live meeting.
+      may refuse it, and Meet's reasons for refusing are not documented. Chat
+      senders for consent are confirmed in a live meeting; speaker names from
+      Meet's tiles, which name the person behind a spoken consent reply, are not
+      yet.
     evidence:
       - docs/virtual-participant.md#google-meet
     impact: medium
@@ -388,7 +389,8 @@ limitations:
       are accepted or refused as the deployment's setting for clients without a
       consent step says. Stream Audio/Video, the Chrome extension and the Desktop
       Capture App cannot collect each participant's own consent, so an opt-in meeting from them is granted
-      on the LMA user's attestation alone, and under the consent-required preset
+      on the LMA user's attestation, once the notice the user confirmed is recorded, with no participant's
+      own reply, and under the consent-required preset
       they cannot start a meeting.
     evidence:
       - docs/meeting-consent.md#flows-by-capture-method

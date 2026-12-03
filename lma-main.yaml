@@ -681,7 +681,9 @@ Parameters:
       content: the meetings table (meeting records, transcripts, summaries, consent records,
       notifications, whiteboards and chat attachment items), the Virtual Participant table
       and its task registry,
-      the troubleshooting jobs table and the voice enrollment table. 1 to 35 keeps
+      the troubleshooting jobs table and the voice enrollment table; and of the tables
+      that hold personal data about accounts: the sign-in table (each user's last sign-in
+      and last active times) and the MCP API key table. 1 to 35 keeps
       point-in-time recovery on with that recovery period, so an item deleted from these
       tables can be restored for that many days. 0 turns point-in-time recovery off on them,
       so a deletion is final and no restorable copy is kept; it also means the tables
@@ -2634,6 +2636,18 @@ Resources:
             Prefix: ""
             AbortIncompleteMultipartUpload:
               DaysAfterInitiation: 7
+          # The bucket is versioned, so the expiry above turns a log file's
+          # current version into a noncurrent one behind a delete marker. The
+          # noncurrent version is removed one day later, and the delete marker
+          # once no version is left behind it, so a log file is deleted after
+          # 180 days plus at most about a day, as the recordings bucket's
+          # files are after their retention periods. Nothing in LMA reads an
+          # earlier version of a log file.
+          - Id: ExpireNoncurrentVersions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 1
+            ExpiredObjectDeleteMarker: true
 
   LoggingBucketPolicy:
     Type: AWS::S3::BucketPolicy
@@ -3110,6 +3124,7 @@ Resources:
         CloudWatchLogsExpirationInDays: !Ref CloudWatchLogsExpirationInDays
         CustomerManagedEncryptionKeyArn: !GetAtt CustomerManagedEncryptionKey.Arn
         EnableDataRetentionOnDelete: !Ref EnableDataRetentionOnDelete
+        MeetingDataPointInTimeRecoveryDays: !Ref MeetingDataPointInTimeRecoveryDays
         # The cognito stack defines PermissionsBoundaryArn and attaches it to all
         # three of its roles; without this line those properties always resolved
         # to AWS::NoValue.

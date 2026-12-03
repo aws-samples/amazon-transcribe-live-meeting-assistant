@@ -124,7 +124,7 @@ Once Teams has admitted the VP, the VP log has one line saying which join got it
 | `[teams] joined with the browser` | The browser join, chosen from the start. |
 | `[teams] joined with the browser after Teams refused the ACS join (subCode 5723)` | The browser join, after a fallback. |
 
-The Virtual Participant's page in LMA shows the same under **Connection Details → Join method** (*Azure Communication Services*, *Browser*, or *Browser, after Teams refused the Azure Communication Services join (subCode 5723)*). It is stored in the VP record's `joinMethod` field, which is written once after admission and, unlike the status detail line, is not cleared when the status changes. It is absent until the VP is admitted, for platforms other than Teams, and for VPs that ran on a release that did not record it.
+The Virtual Participant's page in LMA shows the same under **Connection Details → Join method** (*Azure Communication Services*, *Browser*, or *Browser, after Teams refused the Azure Communication Services join (subCode 5723)*). The meeting's page shows it too, as **Join method** in the **Details** tab's **Capture and processing** section, so a meeting that fell back to the browser join can be told apart, with Teams' refusal subCode, without opening the Virtual Participant's page. It is stored in the VP record's `joinMethod` field, which is written once after admission and, unlike the status detail line, is not cleared when the status changes. It is absent until the VP is admitted, for platforms other than Teams, and for VPs that ran on a release that did not record it.
 
 ## Is ACS more reliable?
 

@@ -13,6 +13,7 @@ title: "MCP Servers"
 - [Package Specifiers](#package-specifiers)
 - [Stored Server Credentials](#stored-server-credentials)
 - [Exporting and Importing the Server Library](#exporting-and-importing-the-server-library)
+- [Who Made Each Change](#who-made-each-change)
 - [Built-in LMA MCP Tools](#built-in-lma-mcp-tools)
 - [MCP Layer Rebuild](#mcp-layer-rebuild)
 - [OAuth Callback URLs](#oauth-callback-urls)
@@ -133,6 +134,18 @@ A stored type the release does not recognise is exported as `unknown`, with none
 **A server that needs credentials waits for them.** An imported server whose authentication type needs credentials is marked **Needs credentials** on the MCP Servers page, and the meeting assistant does not load it until an Admin enters them with **Enter credentials** on its card (`updateMCPServerCredentials`, or the OAuth flow for an `oauth2` server). The form opens on the authentication type the server needs, with the header or variable names and OAuth client settings the file gave it already filled in and every credential empty. A later export still lists those settings.
 
 The export and the import accept the Admin group and IAM-signed requests, which is how the SDK and CLI call them; an IAM caller is a principal with `appsync:GraphQL` permission on the deployment's API. The roles the stacks create for their own functions and for the Virtual Participant are denied the import explicitly, even where they may call every other mutation. Entering credentials is for the Admin group only.
+
+## Who Made Each Change
+
+Each install, update, uninstall, credentials entry with **Enter credentials** (`updateMCPServerCredentials`) and library import is recorded once it is made, naming the Admin (or, for an SDK or CLI call, the IAM principal) who made it and when, in a log line of the `MCPServerManager` function and as an audit entry in the meetings table that expires with the meeting records. [Who made each change](user-management.md#who-made-each-change) describes both, and the identity recorded.
+
+A server's OAuth sign-in is recorded the same way, in a log line of the `OAuthManager` function and an audit entry in the meetings table, once the callback (`handleOAuthCallback`) has stored the server's credentials, as the action `mcp_server.oauth_sign_in`. Its actor is the Admin who completed the sign-in. Starting a sign-in (`initOAuthFlow`) changes no server and records no entry; it keeps the Admin who started it on the sign-in's short-lived state record, and the completed sign-in's entry names them as `StartedBy`. A sign-in that is refused, for example at the server limit, records nothing.
+
+The entry's `Target` is the server's id, or its digest as described below. For an install, and for each server an import creates or updates, `Details` holds the server's `Name`, `PackageType` and `RequiresAuth` and, for a package server, its `Package` and `Version`. An update records only the `Version` it moved `From` and the new `Version`, entering credentials records only the `AuthType`, and an uninstall records no `Details`. An OAuth sign-in records `AuthType` (`oauth2`), `Created` (whether the sign-in created the server's record, as it does for a server signed in to before it is installed), the server's `Name`, and `StartedBy`. Nothing recorded holds a credential, and a remote server's endpoint is not recorded, because an endpoint URL can carry a key. An OAuth sign-in records no token, authorization code, PKCE value, state value, client id or secret, and none of the authorization, token or server URLs. In every entry, from either function, where the server's id, `Name` or `Package` holds an `http://` or `https://` URL (the MCP Servers page and the library import use a server's endpoint URL as its id when it has no registry name), the entry holds `endpoint-sha256:` followed by the first 16 hexadecimal digits of the value's SHA-256 digest, which identifies the server's record without holding the URL.
+
+The two functions' other log lines, at every level, follow the same rule. They give a request's shape (which fields were present, how many scopes), its outcome and, for an error, its class rather than its message (the OAuth manager's two catch-all error lines also give where the error was raised: file, line and source text), and they name a server as its audit entries do: by its id, or by the `endpoint-sha256:` digest where the id, name or package holds a URL. They hold no credential or auth config, no OAuth token, authorization code, PKCE value, state value, client id or secret, no authorization, token or server URL, and no token endpoint response body. To find a URL-named server's log lines, compute the digest of its id (`printf %s '<id>' | sha256sum | cut -c1-16`) and search for `endpoint-sha256:` followed by it.
+
+The server's own record names the actor too: `InstalledBy` beside `InstalledAt` when the server is installed, created by an import or created by an OAuth sign-in, and `UpdatedBy` beside `UpdatedAt` on every later change made through the `MCPServerManager` function or an OAuth sign-in. These are stored in the MCP servers table and are not part of the `MCPServer` GraphQL type. A server installed by an earlier release has no `InstalledBy`, and gains `UpdatedBy` the next time it is changed.
 
 ## Built-in LMA MCP Tools
 

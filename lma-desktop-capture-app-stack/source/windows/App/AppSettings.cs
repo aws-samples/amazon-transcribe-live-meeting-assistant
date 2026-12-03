@@ -126,6 +126,33 @@ public static class AppSettings
         set { using var k = Registry.CurrentUser.CreateSubKey(SettingsKeyPath); k.SetValue(VideoSourceValue, value, RegistryValueKind.String); }
     }
 
+    // MARK: - Auto-stop after a period of silence (SilenceAutoStop.cs)
+
+    private const string AutoStopEnabledValue = "AutoStopSilenceEnabled";
+    private const string AutoStopMinutesValue = "AutoStopSilenceMinutes";
+
+    /// <summary>
+    /// Stop a recording after <see cref="AutoStopSilenceMinutes"/> of silence.
+    /// Absent registry value reads as false: off, as before the setting existed.
+    /// </summary>
+    public static bool AutoStopSilenceEnabled
+    {
+        get { using var k = Registry.CurrentUser.OpenSubKey(SettingsKeyPath); return (k?.GetValue(AutoStopEnabledValue) as int?) == 1; }
+        set { using var k = Registry.CurrentUser.CreateSubKey(SettingsKeyPath); k.SetValue(AutoStopEnabledValue, value ? 1 : 0, RegistryValueKind.DWord); }
+    }
+
+    /// <summary>The auto-stop timeout in minutes (default 10; clamped to 1–240).</summary>
+    public static int AutoStopSilenceMinutes
+    {
+        get
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(SettingsKeyPath);
+            var m = SilenceAutoStop.NormalizedMinutes((k?.GetValue(AutoStopMinutesValue) as int?) ?? 0);
+            return m > 0 ? m : SilenceAutoStop.DefaultMinutes;
+        }
+        set { using var k = Registry.CurrentUser.CreateSubKey(SettingsKeyPath); k.SetValue(AutoStopMinutesValue, value, RegistryValueKind.DWord); }
+    }
+
     // MARK: - Recent meeting names
 
     private const string RecentMeetingsValue = "RecentMeetingNames";
