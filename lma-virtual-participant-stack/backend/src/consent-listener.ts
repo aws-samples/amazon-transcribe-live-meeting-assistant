@@ -360,7 +360,9 @@ export class ConsentListener {
             this.bytesSent += pcm.length;
             stats.notePcm(pcm);
             if (every > 0 && stats.audioSeconds >= this.nextReportSeconds) {
-                this.nextReportSeconds += every;
+                // The next whole interval after now, so a chunk that crosses
+                // more than one boundary still gives one line.
+                this.nextReportSeconds = (Math.floor(stats.audioSeconds / every) + 1) * every;
                 this.report(`[consent] listening for spoken replies: ${stats.summary()}`);
             }
             open.push(pcm);

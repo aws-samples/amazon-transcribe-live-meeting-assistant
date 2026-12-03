@@ -179,6 +179,30 @@ test('a listening session reports its numbers as it runs and when it closes, nev
     assert.ok(lines.every((line) => !line.includes('I consent')), 'no heard text in a log line');
 });
 
+test('a chunk that crosses several reporting intervals gives one progress line', async () => {
+    const lines: string[] = [];
+    const { engines, state } = fakeEngines('transcribe');
+    const listener = new ConsentListener({
+        engines,
+        ownIdentities: ['LMA'],
+        lagSeconds: () => 0,
+        onHeard: () => undefined,
+        sleep: async () => undefined,
+        healthySessionMs: 0,
+        reportEverySeconds: 1,
+        report: (line) => lines.push(line),
+    });
+    listener.start();
+    await until(() => state.capturing);
+    state.feed!(Buffer.alloc(5 * SECOND));
+    state.feed!(Buffer.alloc(SECOND / 2));
+    assert.equal(lines.length, 1, lines.join('\n'));
+    state.feed!(Buffer.alloc(SECOND / 2));
+    assert.equal(lines.length, 2, 'the next line at the next whole interval');
+    assert.match(lines[1], /: 6\.0s of audio sent/);
+    await listener.stop();
+});
+
 test('with no MicroVM engine session, the listener uses Amazon Transcribe', async () => {
     const { engines, state } = fakeEngines('microvm', { microvmAvailable: false });
     const listener = listenerWith(engines, []);

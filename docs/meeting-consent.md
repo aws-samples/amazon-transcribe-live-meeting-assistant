@@ -842,7 +842,9 @@ loudest second -24.9 dBFS, 31 of 120 whole second(s) below -60 dBFS"*. When a
 reply said aloud was acted on late or not at all, these lines tell the two
 likely causes apart. If the level is near silence, the meeting audio did not
 reach the session. If the level is that of speech but there are few or no final
-results, the engine heard the audio but did not finalise it. For the MicroVM
+results, the engine heard the audio but did not finalise it. Only final results
+with text are counted, so an engine that finalises only empty results also
+shows none. For the MicroVM
 engine, the MicroVM's own session summary (`recognizer_events`, `segments`) says
 the same from the engine's side.
 
