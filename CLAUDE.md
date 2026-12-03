@@ -281,6 +281,8 @@ take precedence over generic patterns.
 | `.claude/skills/fix-single-issue/SKILL.md` | `fix #<number>`: one GitHub issue end to end — branch from `develop`, fix with unit and integration tests, PR, wait for `Lint and unit tests` and the advisory AI review; when asked to merge, squash-merge, sync GitLab `develop` and comment on the issue |
 | `.claude/skills/test-upgrade/SKILL.md` | Validating an in-place CloudFormation update of a stack from one LMA release (or local code) to another, and recovering a failed update or rollback |
 | `.claude/skills/agent-capability-review/SKILL.md` | Auditing what each model in LMA can read, receive and send or show, from the code, before a release or when an agent, tool, MCP integration or model-output renderer lands; findings stay private |
+| `.claude/skills/prep-develop-for-release/SKILL.md` | Preparing `develop` for a release: stamping the version, pruning and cutting the CHANGELOG section, the solution profile review, the security snapshot and the release pull request |
+| `.claude/skills/release/SKILL.md` | Releasing a prepared `develop` with `make release`: merge to `main`, tag, publish to every release Region, verify, GitHub Release, docs deploy and the next development version (see `docs/release-runbook.md`) |
 
 When asked to `review <PR/MR URL>`, follow `.claude/skills/pr-review/SKILL.md` and
 produce a structured review answering the six questions (good PR / safe /

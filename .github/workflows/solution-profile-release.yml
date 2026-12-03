@@ -3,8 +3,9 @@
 #
 # Attach the solution profile to a GitHub Release.
 #
-# GitHub Releases are created by hand once aws-release.sh has published a release's
-# templates (docs/solution-profile.md, "Publishing"), so this runs when a release is
+# `make release` (scripts/release.py) publishes a GitHub Release, drafted earlier,
+# once aws-release.sh has published the release's templates and they are verified
+# (docs/solution-profile.md, "Publishing"), so this runs when a release is
 # PUBLISHED, and on demand for one tag to backfill or re-run. It checks out the
 # release tag, applies the profile contract's release rules, builds the
 # deterministic tarball, validates the unpacked copy, and uploads the tarball, its

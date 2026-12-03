@@ -222,6 +222,7 @@ export default defineConfig({
             { label: "Developer Guide", slug: "developer-guide" },
             { label: "LMA CLI Reference", slug: "lma-cli" },
             { label: "LMA SDK Reference", slug: "lma-sdk" },
+            { label: "Release Runbook", slug: "release-runbook" },
           ],
         },
         // AUTO-SIDEBAR-START

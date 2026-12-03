@@ -92,6 +92,7 @@ AREAS: dict[str, str] = {
     "agent_instructions": "CLAUDE.md, AGENTS.md and .claude/ at any depth (instructions)",
     "docs_site": "the docs site's build: its package files, scripts and Astro config",
     "demo_recorder": "product demo recorder, its helpers and the synthetic meeting kit",
+    "release_tooling": "the release script (scripts/release.py, make release)",
     "solution_profile": (
         "the solution profile, its vendored contract and its check, and every file the "
         "profile names as evidence"
@@ -317,6 +318,8 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     # The synthetic meeting kit; its tests are in scripts/tests with the recorder's.
     ("scripts/synthetic_meetings/**", "demo_recorder"),
     ("scripts/tests/**", "demo_recorder"),
+    # make release; its tests are scripts/tests/test_release.py.
+    ("scripts/release.py", "release_tooling"),
     ("scripts/cloudformation_parameters_doc.py", "python_tooling"),
     ("scripts/bedrock_inference_catalog.py", "python_tooling"),
     # --- tracked, but built or tested by nothing in this job -----------------
@@ -504,6 +507,8 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     ("aws-release.sh", "solution_profile"),
     ("CHANGELOG.md", "solution_profile"),
     ("VERSION", "solution_profile"),
+    # The release script's tests compare its Regions with the profile check's.
+    ("scripts/solution_profile/check.py", "release_tooling"),
 )
 
 #: The solution profile's files, whose ``evidence`` entries name repository paths.
@@ -592,6 +597,7 @@ STEPS: dict[str, Step] = {
         "demo_recorder",
         "python_tooling",
         "solution_profile_check",
+        "release_tooling",
         "extension_e2e_python",
         "security_tests",
     ),
@@ -645,8 +651,16 @@ STEPS: dict[str, Step] = {
     # test also reads every docs page, and the demo recorder checks its storyboard
     # against the demo page and the docs index.
     "pr_review": _step("Advisory AI review tests", "pr_review", "agent_instructions", "docs"),
+    # Runs every suite in scripts/tests: the demo recorder's, the skill layout's and
+    # the release script's. The release tests also read the docs site's sidebar, whose
+    # area (docs_site) runs every step already.
     "demo_recorder": _step(
-        "Demo recorder tests", "demo_recorder", "agent_instructions", "docs", "templates"
+        "Demo recorder tests",
+        "demo_recorder",
+        "release_tooling",
+        "agent_instructions",
+        "docs",
+        "templates",
     ),
     # Seconds. Runs for the profile and its check, for the files its cross-checks
     # read, and for any file the profile cites as evidence (a deleted or renamed

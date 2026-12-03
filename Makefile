@@ -73,6 +73,7 @@ PYTHON_LINT_PATHS := \
 	$(CURDIR)/scripts/security \
 	$(CURDIR)/scripts/cloudformation_parameters_doc.py \
 	$(CURDIR)/scripts/bedrock_inference_catalog.py \
+	$(CURDIR)/scripts/release.py \
 	$(CURDIR)/scripts/ux_recorder.py \
 	$(CURDIR)/scripts/ux_recorder_cdp.py \
 	$(CURDIR)/scripts/ux_recorder_render.py \
@@ -1020,6 +1021,16 @@ endif
 	else \
 		bash publish.sh $(BUCKET) $(PREFIX) $(REGION); \
 	fi
+
+##@ Release
+# Usage: make release [CONFIRM=x.y.z] [PHASE=all|git|publish|post] [DRY_RUN=1] [SKIP_DOCS=1] [SKIP_BUMP=1]
+# See scripts/release.py, docs/release-runbook.md and .claude/skills/release/SKILL.md.
+# PHASE=publish (and the default, all) needs the publishing account's credentials in
+# the environment; RELEASE_ACCOUNT_ID, read from the environment by the script and
+# never committed, makes the account check strict.
+.PHONY: release
+release: ## Merge develop to main, tag, publish, release, deploy docs, bump develop (CONFIRM=x.y.z)
+	@$(PYTHON) scripts/release.py --phase $(or $(PHASE),all) $(if $(DRY_RUN),--dry-run) $(if $(SKIP_DOCS),--skip-docs) $(if $(SKIP_BUMP),--skip-bump) $(if $(CONFIRM),--confirm $(CONFIRM))
 
 ##@ Version Management
 # Usage: make version V=0.3.1
