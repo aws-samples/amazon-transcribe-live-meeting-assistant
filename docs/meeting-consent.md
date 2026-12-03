@@ -779,8 +779,14 @@ finalises it being the reply:
   are replies, as is a typed sentence containing an objection phrase.
 
 Speech engines often write `LMA` as its letters, so *"L M A"* and *"L.M.A."*
-are read as `LMA`. Only final results are read, never the engine's partial
-results.
+are read as `LMA`. So is *"Alame"*, a word a speech engine has been seen to
+write for a spoken `LMA` (`SPOKEN_LMA_MISHEARINGS` in the Virtual Participant's
+`consent-matcher.ts`), as a whole word and in spoken replies only. The list
+holds only transcripts that were actually seen, and no common word or name:
+*"Alma"* and *"Game"* are not read as `LMA`, so ordinary speech is not taken as
+a reply. A reply said aloud can still be missed when the engine mis-hears it in
+another way, which is why every notice also gives the form to type in the
+chat. Only final results are read, never the engine's partial results.
 
 **Who said it.** A spoken reply is attributed to the participant the VP shows
 as speaking during it, the same name the transcript gives that audio: on Amazon
