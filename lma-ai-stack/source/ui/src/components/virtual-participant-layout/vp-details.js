@@ -52,11 +52,14 @@ const RUN_FIELDS = [
   'userAcknowledgedFailure',
 ];
 
+/** Whether `updated` starts a new run of the row: a rejoin sets an ended row back to INITIALIZING. */
+const startsNewRun = (prev, updated) => RUN_ENDED_STATUSES.includes(prev?.status) && updated?.status === 'INITIALIZING';
+
 /** The record after `updated`, merged over what the page held in `prev`. */
 export const mergeVpUpdate = (prev, updated) => {
   // A rejoin starts a new run of the same row: the earlier run's live view and
   // outcome do not carry over, for anyone watching the page.
-  if (RUN_ENDED_STATUSES.includes(prev?.status) && updated?.status === 'INITIALIZING') {
+  if (startsNewRun(prev, updated)) {
     const fresh = { ...prev, ...updated, vncReady: false };
     RUN_FIELDS.forEach((field) => {
       if (updated[field] == null) fresh[field] = null;
@@ -83,8 +86,7 @@ export const mergeVpUpdate = (prev, updated) => {
 export const mergeMeetingVpUpdate = (prev, updated) => {
   const next = { ...prev, ...updated };
   if (updated?.joinMethod == null) {
-    const rejoined = RUN_ENDED_STATUSES.includes(prev?.status) && updated?.status === 'INITIALIZING';
-    next.joinMethod = rejoined ? null : prev?.joinMethod ?? null;
+    next.joinMethod = startsNewRun(prev, updated) ? null : prev?.joinMethod ?? null;
   }
   return next;
 };
