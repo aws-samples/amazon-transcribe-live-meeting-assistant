@@ -350,10 +350,10 @@ def meeting(stack, credentials):
         yield made
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def japanese_meeting(stack, credentials):
     """The same meeting, named mostly in Japanese, long enough that its file names
-    are folded; removed afterwards."""
+    are folded; removed as soon as the one test that uses it is done."""
     with _synthetic_meeting(stack, credentials, _call_id(JAPANESE_NAME)) as made:
         yield made
 
@@ -516,7 +516,9 @@ def test_email_participants_saves_an_eml_draft(page, meeting):
 
 
 def _safe_file_name(name: str) -> str:
-    """The name the web UI saves a meeting's files under (safeFileName in meeting-pack.js)."""
+    """The name the web UI saves a meeting's files under: safeFileName in meeting-pack.js,
+    which points back here. Python slices code points where JavaScript slices UTF-16
+    units; the two agree for any name without characters outside the BMP."""
     name = re.sub(r'[\\/:*?"<>|\x00-\x1f\x7f]+', "-", name)
     name = re.sub(r"\s+", " ", name)
     name = re.sub(r"^[\s.-]+|[\s.]+$", "", name)
@@ -542,6 +544,9 @@ def _check_non_ascii_draft(raw: bytes, call_id: str) -> None:
     decodes to the meeting's name and "summary", and no line passes 78
     characters.
     """
+    # First: the header checks below read the headers as written, which Python
+    # re-emits unchanged only while no line passes 78 characters.
+    assert all(len(line) <= 78 for line in raw.split(b"\r\n"))
     message = BytesParser(policy=policy.default).parsebytes(raw)
     assert not message.defects
     assert all(not part.defects for part in message.walk())
@@ -563,7 +568,6 @@ def _check_non_ascii_draft(raw: bytes, call_id: str) -> None:
             text.decode(charset or "ascii") if isinstance(text, bytes) else text for text, charset in words
         ) == attachment.get_filename()
         assert attachment.get_content().startswith(b"%PDF-")
-    assert all(len(line) <= 78 for line in raw.split(b"\r\n"))
 
 
 def test_email_draft_names_files_of_a_meeting_named_in_another_script(stack, japanese_meeting):

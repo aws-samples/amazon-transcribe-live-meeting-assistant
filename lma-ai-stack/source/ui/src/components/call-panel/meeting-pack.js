@@ -82,7 +82,10 @@ export const packPartStates = ({
 /** What is ticked when the dialog opens: every part the meeting has. */
 export const defaultSelection = (states) => Object.fromEntries(states.map((part) => [part.id, part.available]));
 
-/** A name a file can be saved under on every system: no path separators, reserved or control characters. */
+/**
+ * A name a file can be saved under on every system: no path separators, reserved or control characters.
+ * integ-tests/test_meeting_pack.py (_safe_file_name) repeats this rule to name the files it expects.
+ */
 export const safeFileName = (name) =>
   String(name ?? '')
     // eslint-disable-next-line no-control-regex
