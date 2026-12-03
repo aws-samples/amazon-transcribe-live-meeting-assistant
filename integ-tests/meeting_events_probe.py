@@ -176,6 +176,22 @@ def _control_queue_name(bus: str) -> str:
     return f"{bus}-integ-control"[:80]
 
 
+def _control_description() -> str:
+    created = datetime.now(UTC).isoformat(timespec="seconds")
+    return f"{_CREATED_PREFIX}{created}; standing control for the meeting events integration test"
+
+
+def _put_control_rule(events, bus: str) -> str:
+    """Put the control rule as it should be, stamped now: its delivery path starts here."""
+    return events.put_rule(
+        Name=CONTROL_RULE,
+        EventBusName=bus,
+        EventPattern=json.dumps(CONTROL_PATTERN),
+        State="ENABLED",
+        Description=_control_description(),
+    )["RuleArn"]
+
+
 def ensure_control(events, sqs, bus: str) -> tuple[str, float | None]:
     """The control queue's URL, and how long the control rule has delivered to it, in seconds.
 
@@ -203,37 +219,30 @@ def ensure_control(events, sqs, bus: str) -> tuple[str, float | None]:
         described = None
     fresh = described is None
     if fresh:
-        created = datetime.now(UTC).isoformat(timespec="seconds")
-        rule_arn = events.put_rule(
-            Name=CONTROL_RULE,
-            EventBusName=bus,
-            EventPattern=json.dumps(CONTROL_PATTERN),
-            State="ENABLED",
-            Description=f"{_CREATED_PREFIX}{created}; standing control for the meeting events integration test",
-        )["RuleArn"]
+        rule_arn = _put_control_rule(events, bus)
     else:
         rule_arn = described["Arn"]
         pattern = json.loads(described.get("EventPattern") or "{}")
         if described.get("State") != "ENABLED" or pattern != CONTROL_PATTERN:
             # Disabled, or made with an older pattern: it delivers nothing for a
-            # probe meeting, so it is put back as it should be, and is new.
-            events.put_rule(
-                Name=CONTROL_RULE,
-                EventBusName=bus,
-                EventPattern=json.dumps(CONTROL_PATTERN),
-                State="ENABLED",
-                Description=described.get("Description") or "",
-            )
+            # probe meeting, so it is put back as it should be.
+            _put_control_rule(events, bus)
             fresh = True
+    repaired = False
     if json.loads(attributes.get("Policy") or "{}") != _queue_policy(queue_arn, rule_arn):
         _allow_rule(sqs, queue_url, queue_arn, rule_arn)
-        fresh = True
+        repaired = True
     targets = events.list_targets_by_rule(Rule=CONTROL_RULE, EventBusName=bus).get("Targets", [])
     if not any(target.get("Arn") == queue_arn for target in targets):
         events.put_targets(
             Rule=CONTROL_RULE, EventBusName=bus, Targets=[{"Id": "queue", "Arn": queue_arn}]
         )
-        fresh = True
+        repaired = True
+    if repaired and not fresh:
+        # The stamp is when the delivery path became whole, which is now: a later
+        # run must not read the rule's first creation as its age.
+        _put_control_rule(events, bus)
+    fresh = fresh or repaired
     if fresh:
         return queue_url, 0.0
     description = described.get("Description") or ""

@@ -3029,7 +3029,12 @@ class _FakeControlAws:
 
     def put_rule(self, **kwargs):
         self.calls.append("put_rule")
-        self.rule = {"Arn": "arn:rule", "Description": kwargs["Description"]}
+        self.rule = {
+            "Arn": "arn:rule",
+            "Description": kwargs["Description"],
+            "State": kwargs["State"],
+            "EventPattern": kwargs["EventPattern"],
+        }
         return {"RuleArn": "arn:rule"}
 
     def list_targets_by_rule(self, Rule, EventBusName):  # noqa: N803
@@ -3087,8 +3092,11 @@ def test_a_control_rule_left_without_its_target_or_policy_is_repaired_and_counts
     for broken in ({"targets": []}, {"policy": None}):
         aws = _FakeControlAws(**{**_whole_control(), **broken})
         _url, age = meeting_events_probe.ensure_control(aws, aws, "bus")
-        assert age == 0.0 and "put_rule" not in aws.calls
+        assert age == 0.0
         assert aws.targets and aws.policy == meeting_events_probe._queue_policy("arn:q", "arn:rule")
+        # Restamped, so the next run reads the repaired path's age, not the rule's first.
+        _url, again = meeting_events_probe.ensure_control(aws, aws, "bus")
+        assert again < meeting_events_probe.CONTROL_MIN_AGE_SECONDS
 
 
 def test_removing_the_control_rule_reports_a_step_that_failed(monkeypatch) -> None:
@@ -3129,6 +3137,9 @@ def test_a_disabled_or_outdated_control_rule_is_put_back_and_counts_as_new() -> 
         aws = _FakeControlAws(**{**whole, "rule": {**whole["rule"], **change}})
         _url, age = meeting_events_probe.ensure_control(aws, aws, "bus")
         assert age == 0.0 and aws.calls == ["put_rule"]
+        aws.rule = {**aws.rule, "State": "ENABLED", "EventPattern": json.dumps(meeting_events_probe.CONTROL_PATTERN)}
+        _url, again = meeting_events_probe.ensure_control(aws, aws, "bus")
+        assert again < meeting_events_probe.CONTROL_MIN_AGE_SECONDS
 
 
 def _counted(received, control):
