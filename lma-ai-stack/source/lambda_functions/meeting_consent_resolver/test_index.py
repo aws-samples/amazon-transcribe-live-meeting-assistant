@@ -669,13 +669,42 @@ def test_evidence_also_holds_the_mode_in_place(dynamo) -> None:
         call("startMeetingConsent", BACKEND, Mode="off")
 
 
-def test_a_shared_user_cannot_record_a_notice(dynamo) -> None:
-    call("startMeetingConsent", BACKEND, Mode="notify")
+@pytest.mark.parametrize(
+    "identity",
+    [user(OWNER), user(OTHER, admin=True), user(SHARED)],
+    ids=["owner", "admin", "shared"],
+)
+def test_only_a_backend_role_may_record_a_notice(dynamo, identity) -> None:
+    call("startMeetingConsent", BACKEND, Mode="opt_in", Rule="owner_attests")
+    writes = dynamo.updates
     with pytest.raises(index.ForbiddenError):
-        call("recordMeetingConsentNotice", user(SHARED), Channel="chat")
-    result = call("recordMeetingConsentNotice", user(OWNER), Channel="chat")
-    assert result["Consent"]["Notices"][0]["PostedBy"] == OWNER
-    assert result["Consent"]["Status"] == "granted"
+        call("recordMeetingConsentNotice", identity, Channel="chat")
+    assert dynamo.updates == writes, "a refused notice writes nothing"
+    record = dynamo.consent()
+    assert not record.get("Notices") and not record.get("NoticePostedAt")
+
+
+def test_a_signed_in_user_is_refused_before_the_meeting_is_read(dynamo, monkeypatch) -> None:
+    def unread(_call_id):
+        raise AssertionError("the meeting was read")
+
+    monkeypatch.setattr(index, "read_meeting", unread)
+    with pytest.raises(index.ForbiddenError):
+        call("recordMeetingConsentNotice", user(OWNER), Channel="chat")
+
+
+def test_a_backend_notice_is_recorded_at_the_time_of_the_request(dynamo) -> None:
+    call("startMeetingConsent", BACKEND, Mode="notify")
+    result = call(
+        "recordMeetingConsentNotice", BACKEND, Channel="chat", PostedAt="2020-01-01T00:00:00Z"
+    )
+    record = result["Consent"]
+    (notice,) = record["Notices"]
+    assert notice["PostedAt"] != "2020-01-01T00:00:00Z"
+    assert notice["PostedAt"] >= "2026-01-01T00:00:00"
+    assert record["NoticePostedAt"] == notice["PostedAt"]
+    assert notice["PostedBy"] == index.BACKEND_ATTRIBUTION
+    assert record["Status"] == "granted"
 
 
 def test_a_restart_keeps_its_mode_after_the_settings_change(dynamo, monkeypatch) -> None:

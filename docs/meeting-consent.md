@@ -376,7 +376,13 @@ A capture client follows the same steps whichever method it is:
    rule only when they differ from the deployment's. The answer holds the
    notice text to post, its placeholders filled.
 3. **Post the notice** where participants will see it, and record that it was
-   posted with `recordMeetingConsentNotice`.
+   posted with `recordMeetingConsentNotice`. Only LMA's backend roles may call
+   it, at the time the notice is posted: the Virtual Participant, once the
+   platform reports the notice in the chat, and the WebSocket transcriber, for a
+   streaming client whose capture session is starting (see
+   [What the transcriber records, and when](#what-the-transcriber-records-and-when)).
+   A signed-in user, the meeting's owner or an Admin included, cannot record a
+   notice, and every notice is recorded at the time of the request.
 4. **Keep the participant list current** with `setMeetingConsentParticipants`
    as people join and leave, leaving out LMA's own participant. A backend role's
    list is also matched against consents given in advance (see
@@ -1224,7 +1230,11 @@ streams, through the meeting consent API:
    topic for the notice's placeholders;
 2. records the notice as posted, if the user confirmed, with the channel the
    method implies (out loud: `voice`; chat: `chat`; invitation: `invite`) and
-   the text as the page showed it;
+   the text as the page showed it. This is the only way a streaming client's
+   notice reaches the record: `recordMeetingConsentNotice` accepts backend
+   roles only, so the Stream Audio page, the browser extension and the Desktop
+   Capture App never call it themselves, and the notice is recorded at the time
+   the capture session starts;
 3. in opt-in, relays the attestation, which the record attributes to the
    meeting's owner (the signed-in user who streams), with the method and the
    note, or a sentence saying how everyone agreed when there is no note;
@@ -2279,7 +2289,7 @@ result is seen on the next read of the record.
 | Read the record (`getMeetingConsent`, `Call.Consent`, `onUpdateMeetingConsent`) | The meeting's owner, the Users and Admins it is shared with, Admins, and LMA's backend roles. A Participant it is shared with reads the mode, rule, status, notice and replies through `getParticipantMeeting`, without the attestation statement, the evidence or the status history (see [What a Participant sees of a shared meeting](user-based-access-control.md#what-a-participant-sees-of-a-shared-meeting)) |
 | Read the deployment's mode, rule and **Allow a different choice per meeting** (`getMeetingConsentDefaults`) | Any signed-in user (Cognito user pool); it returns those three values only |
 | Start consent (`startMeetingConsent`) | The owner, an Admin, or a backend role |
-| Record that the notice was posted (`recordMeetingConsentNotice`) | The owner, an Admin, or a backend role |
+| Record that the notice was posted (`recordMeetingConsentNotice`) | A backend role only: the Virtual Participant, and the WebSocket transcriber for the streaming client whose capture session is starting. The notice is recorded at the time of the request; a `PostedAt` in the input is not used |
 | List the participants present (`setMeetingConsentParticipants`) | The owner, an Admin, or a backend role |
 | Record a reply (`recordMeetingConsentEvent`) | A backend role, for a reply read from the chat or the speech. A signed-in user who can read the record may record an **objection**; only the owner or an Admin may record **consent** on a participant's behalf. A signed-in user's entry is recorded as source `ui` under their own username; the meeting page's **Record an objection** makes one |
 | Attest (`attestMeetingConsent`) | The meeting's owner, or a backend role relaying the owner's attestation and naming them |
@@ -2370,6 +2380,7 @@ mutation {
   }) { CallId Owner SharedWith Consent { ...ConsentRecord } }
 }
 
+# Backend roles only (signed with SigV4).
 mutation {
   recordMeetingConsentNotice(input: { CallId: "<CallId>", Channel: "chat" }) {
     CallId Owner SharedWith Consent { ...ConsentRecord }

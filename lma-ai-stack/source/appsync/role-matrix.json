@@ -130,7 +130,6 @@
         "Query.getMeetingConsent",
         "Query.getMeetingConsentDefaults",
         "Mutation.startMeetingConsent",
-        "Mutation.recordMeetingConsentNotice",
         "Mutation.setMeetingConsentParticipants",
         "Mutation.recordMeetingConsentEvent",
         "Mutation.attestMeetingConsent",
@@ -410,6 +409,7 @@
     "description": "Answered only to backend roles signing with SigV4 (@aws_iam alone): the meeting pipeline, the Virtual Participant and the hosted MCP server. Every signed-in role is refused them.",
     "appsync": [
       "Mutation.createCall",
+      "Mutation.recordMeetingConsentNotice",
       "Mutation.updateCallStatus",
       "Mutation.updateCallAggregation",
       "Mutation.updateRecordingUrl",
@@ -479,7 +479,6 @@
       "Mutation.updateCallParticipants",
       "Mutation.requestMeetingDigest",
       "Mutation.startMeetingConsent",
-      "Mutation.recordMeetingConsentNotice",
       "Mutation.setMeetingConsentParticipants",
       "Mutation.recordMeetingConsentEvent",
       "Mutation.attestMeetingConsent",
