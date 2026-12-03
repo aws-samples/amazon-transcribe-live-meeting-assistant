@@ -10,8 +10,8 @@ what the rule delivered. Each test asserts one property of what it observed.
 
 Skips when the stack has no MeetingEventBusName output (EnableMeetingEvents is
 false). Self-cleaning: the rule, its target, the queue, the meeting's rows and
-the Virtual Participant row are deleted afterwards. The standing control rule
-(meeting_events_probe.CONTROL_RULE) is kept: when an event is missing, the
+the Virtual Participant row are deleted afterwards. With LMA_INTEG_EVENTS_CONTROL=1
+the standing control rule (meeting_events_probe.CONTROL_RULE) is kept: when an event is missing, the
 failure says whether that rule saw it.
 """
 

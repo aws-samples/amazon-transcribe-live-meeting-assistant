@@ -177,11 +177,14 @@ def _control_queue_name(bus: str) -> str:
 
 
 def ensure_control(events, sqs, bus: str) -> tuple[str, float | None]:
-    """The control queue's URL, and the control rule's age in seconds.
+    """The control queue's URL, and how long the control rule has delivered to it, in seconds.
 
-    Created when missing and left alone otherwise: updating a rule would make it
-    new again. The age is None when the rule's description carries no creation
-    time.
+    The rule is created when missing and otherwise left alone: updating a rule
+    would make it new again. Its queue policy and its target are checked on
+    every run, since an earlier run or a partial removal can leave a rule that
+    delivers nothing; whichever is missing is put back, and then the age is 0,
+    because the delivery path is new. The age is None when the rule's
+    description carries no creation time.
     """
     queue_url = sqs.create_queue(
         QueueName=_control_queue_name(bus),
@@ -190,14 +193,16 @@ def ensure_control(events, sqs, bus: str) -> tuple[str, float | None]:
             "MessageRetentionPeriod": str(CONTROL_RETENTION_SECONDS),
         },
     )["QueueUrl"]
+    attributes = sqs.get_queue_attributes(
+        QueueUrl=queue_url, AttributeNames=["QueueArn", "Policy"]
+    )["Attributes"]
+    queue_arn = attributes["QueueArn"]
     try:
         described = events.describe_rule(Name=CONTROL_RULE, EventBusName=bus)
     except events.exceptions.ResourceNotFoundException:
         described = None
-    if described is None:
-        queue_arn = sqs.get_queue_attributes(
-            QueueUrl=queue_url, AttributeNames=["QueueArn"]
-        )["Attributes"]["QueueArn"]
+    fresh = described is None
+    if fresh:
         created = datetime.now(UTC).isoformat(timespec="seconds")
         rule_arn = events.put_rule(
             Name=CONTROL_RULE,
@@ -206,10 +211,18 @@ def ensure_control(events, sqs, bus: str) -> tuple[str, float | None]:
             State="ENABLED",
             Description=f"{_CREATED_PREFIX}{created}; standing control for the meeting events integration test",
         )["RuleArn"]
+    else:
+        rule_arn = described["Arn"]
+    if json.loads(attributes.get("Policy") or "{}") != _queue_policy(queue_arn, rule_arn):
         _allow_rule(sqs, queue_url, queue_arn, rule_arn)
+        fresh = True
+    targets = events.list_targets_by_rule(Rule=CONTROL_RULE, EventBusName=bus).get("Targets", [])
+    if not any(target.get("Arn") == queue_arn for target in targets):
         events.put_targets(
             Rule=CONTROL_RULE, EventBusName=bus, Targets=[{"Id": "queue", "Arn": queue_arn}]
         )
+        fresh = True
+    if fresh:
         return queue_url, 0.0
     description = described.get("Description") or ""
     if not description.startswith(_CREATED_PREFIX):
@@ -218,25 +231,26 @@ def ensure_control(events, sqs, bus: str) -> tuple[str, float | None]:
     return queue_url, (datetime.now(UTC) - created_at).total_seconds()
 
 
+def _queue_policy(queue_arn: str, rule_arn: str) -> dict:
+    """The queue policy that lets this rule, and only it, send to the queue."""
+    return {
+        "Version": "2012-10-17",
+        "Statement": [
+            {
+                "Effect": "Allow",
+                "Principal": {"Service": "events.amazonaws.com"},
+                "Action": "sqs:SendMessage",
+                "Resource": queue_arn,
+                "Condition": {"ArnEquals": {"aws:SourceArn": rule_arn}},
+            }
+        ],
+    }
+
+
 def _allow_rule(sqs, queue_url: str, queue_arn: str, rule_arn: str) -> None:
     sqs.set_queue_attributes(
         QueueUrl=queue_url,
-        Attributes={
-            "Policy": json.dumps(
-                {
-                    "Version": "2012-10-17",
-                    "Statement": [
-                        {
-                            "Effect": "Allow",
-                            "Principal": {"Service": "events.amazonaws.com"},
-                            "Action": "sqs:SendMessage",
-                            "Resource": queue_arn,
-                            "Condition": {"ArnEquals": {"aws:SourceArn": rule_arn}},
-                        }
-                    ],
-                }
-            )
-        },
+        Attributes={"Policy": json.dumps(_queue_policy(queue_arn, rule_arn))},
     )
 
 
@@ -286,25 +300,37 @@ def read_control(
     return found, drained
 
 
-def remove_control(stack_name: str, region: str | None = None) -> None:
-    """Delete the standing control rule, its target and its queue, where they exist."""
+def remove_control(stack_name: str, region: str | None = None) -> list[str]:
+    """Delete the standing control rule, its target and its queue; the steps that failed.
+
+    A part that is already gone is not a failure. Anything else is returned, so
+    the caller does not report a removal that did not happen.
+    """
     session = boto3.Session(region_name=region)
     events = session.client("events")
     sqs = session.client("sqs")
     bus = bus_name(stack_name, region=region)
     if not bus:
-        return
-    for step in (
-        lambda: events.remove_targets(Rule=CONTROL_RULE, EventBusName=bus, Ids=["queue"]),
-        lambda: events.delete_rule(Name=CONTROL_RULE, EventBusName=bus),
-        lambda: sqs.delete_queue(
-            QueueUrl=sqs.get_queue_url(QueueName=_control_queue_name(bus))["QueueUrl"]
+        return []
+    gone = (events.exceptions.ResourceNotFoundException, sqs.exceptions.QueueDoesNotExist)
+    failed: list[str] = []
+    for label, step in (
+        ("remove the rule's target", lambda: events.remove_targets(Rule=CONTROL_RULE, EventBusName=bus, Ids=["queue"])),
+        ("delete the rule", lambda: events.delete_rule(Name=CONTROL_RULE, EventBusName=bus)),
+        (
+            "delete the queue",
+            lambda: sqs.delete_queue(
+                QueueUrl=sqs.get_queue_url(QueueName=_control_queue_name(bus))["QueueUrl"]
+            ),
         ),
     ):
         try:
             step()
-        except Exception:  # noqa: BLE001 - best effort; a missing part is fine
+        except gone:
             pass
+        except Exception as error:  # noqa: BLE001 - reported to the caller
+            failed.append(f"{label}: {type(error).__name__}: {error}")
+    return failed
 
 
 def _brief(event: dict, received_at: str | None = None) -> dict:
@@ -328,7 +354,10 @@ def diagnosis(observed: dict[str, Any], detail_type: str) -> str:
     age = observed.get("control_rule_age_s")
     lines = [f"timeline: {json.dumps(observed.get('timeline') or {})}"]
     lines.append(f"received by the run's rule: {json.dumps(observed.get('received') or [])}")
-    if control is None:
+    error = (observed.get("timeline") or {}).get("control_error")
+    if control is None and error:
+        lines.append(f"control rule: not read ({error})")
+    elif control is None:
         lines.append("control rule: not read (set LMA_INTEG_EVENTS_CONTROL=1 to use it)")
     else:
         seen = [e for e in control if e["detailType"] == detail_type]
@@ -578,7 +607,11 @@ def cleanup(
 if __name__ == "__main__":
     stack = sys.argv[1] if len(sys.argv) > 1 else "LMA"
     if "--remove-control" in sys.argv[2:]:
-        remove_control(stack)
+        failures = remove_control(stack)
+        for failure in failures:
+            print(f"could not {failure}", file=sys.stderr)
+        if failures:
+            sys.exit(1)
         print(f"removed {CONTROL_RULE} and its queue, where they existed")
         sys.exit(0)
     if not bus_name(stack):

@@ -2971,3 +2971,126 @@ def test_the_control_rule_takes_only_probe_meetings_from_lma() -> None:
     pattern = meeting_events_probe.CONTROL_PATTERN
     assert pattern["source"] == ["lma"]
     assert pattern["detail"]["meetingId"] == [{"prefix": "integ-test-events-"}]
+
+
+class _NotFound(Exception):
+    pass
+
+
+class _FakeControlAws:
+    """Enough of EventBridge and SQS for ensure_control and remove_control."""
+
+    class exceptions:  # noqa: N801 - boto3's attribute name
+        ResourceNotFoundException = _NotFound
+        QueueDoesNotExist = _NotFound
+
+    def __init__(self, rule=None, targets=(), policy=None, fail=None):
+        self.rule = rule
+        self.targets = list(targets)
+        self.policy = policy
+        self.fail = fail
+        self.calls: list[str] = []
+
+    # SQS
+    def create_queue(self, QueueName, Attributes):  # noqa: N803
+        return {"QueueUrl": "https://q/control"}
+
+    def get_queue_attributes(self, QueueUrl, AttributeNames):  # noqa: N803
+        attributes = {"QueueArn": "arn:q"}
+        if self.policy is not None:
+            attributes["Policy"] = json.dumps(self.policy)
+        return {"Attributes": attributes}
+
+    def set_queue_attributes(self, QueueUrl, Attributes):  # noqa: N803
+        self.calls.append("set_policy")
+        self.policy = json.loads(Attributes["Policy"])
+
+    def get_queue_url(self, QueueName):  # noqa: N803
+        return {"QueueUrl": "https://q/control"}
+
+    def delete_queue(self, QueueUrl):  # noqa: N803
+        self.calls.append("delete_queue")
+
+    # EventBridge
+    def describe_rule(self, Name, EventBusName):  # noqa: N803
+        if self.rule is None:
+            raise _NotFound()
+        return self.rule
+
+    def put_rule(self, **kwargs):
+        self.calls.append("put_rule")
+        self.rule = {"Arn": "arn:rule", "Description": kwargs["Description"]}
+        return {"RuleArn": "arn:rule"}
+
+    def list_targets_by_rule(self, Rule, EventBusName):  # noqa: N803
+        return {"Targets": self.targets}
+
+    def put_targets(self, Rule, EventBusName, Targets):  # noqa: N803
+        self.calls.append("put_targets")
+        self.targets = Targets
+
+    def remove_targets(self, **_kwargs):
+        if self.fail == "remove_targets":
+            raise PermissionError("AccessDenied")
+        raise _NotFound()
+
+    def delete_rule(self, **_kwargs):
+        self.calls.append("delete_rule")
+
+
+def _whole_control(age_days: int = 1) -> dict:
+    import meeting_events_probe  # noqa: PLC0415
+
+    created = (datetime.now(timezone.utc) - timedelta(days=age_days)).isoformat(timespec="seconds")
+    return {
+        "rule": {"Arn": "arn:rule", "Description": f"created {created}; standing control"},
+        "targets": [{"Id": "queue", "Arn": "arn:q"}],
+        "policy": meeting_events_probe._queue_policy("arn:q", "arn:rule"),
+    }
+
+
+def test_a_missing_control_rule_is_made_whole_and_reported_new() -> None:
+    import meeting_events_probe  # noqa: PLC0415
+
+    aws = _FakeControlAws()
+    _url, age = meeting_events_probe.ensure_control(aws, aws, "bus")
+    assert age == 0.0 and aws.calls == ["put_rule", "set_policy", "put_targets"]
+
+
+def test_a_whole_control_rule_is_left_alone_and_its_age_read() -> None:
+    import meeting_events_probe  # noqa: PLC0415
+
+    aws = _FakeControlAws(**_whole_control(age_days=1))
+    _url, age = meeting_events_probe.ensure_control(aws, aws, "bus")
+    assert aws.calls == [] and 86000 < age < 86500
+
+
+def test_a_control_rule_left_without_its_target_or_policy_is_repaired_and_counts_as_new() -> None:
+    """A rule that delivers nothing must not be read as 'not published'."""
+    import meeting_events_probe  # noqa: PLC0415
+
+    for broken in ({"targets": []}, {"policy": None}):
+        aws = _FakeControlAws(**{**_whole_control(), **broken})
+        _url, age = meeting_events_probe.ensure_control(aws, aws, "bus")
+        assert age == 0.0 and "put_rule" not in aws.calls
+        assert aws.targets and aws.policy == meeting_events_probe._queue_policy("arn:q", "arn:rule")
+
+
+def test_removing_the_control_rule_reports_a_step_that_failed(monkeypatch) -> None:
+    import meeting_events_probe  # noqa: PLC0415
+
+    for fail, expected in ((None, []), ("remove_targets", ["remove the rule's target"])):
+        aws = _FakeControlAws(fail=fail)
+        monkeypatch.setattr(meeting_events_probe.boto3, "Session", lambda **_k: type("S", (), {"client": lambda self, _n: aws})())
+        monkeypatch.setattr(meeting_events_probe, "bus_name", lambda *_a, **_k: "bus")
+        failures = meeting_events_probe.remove_control("stack")
+        assert [f.split(":")[0] for f in failures] == expected
+        assert aws.calls == ["delete_rule", "delete_queue"]
+
+
+def test_a_control_rule_that_could_not_be_read_says_why() -> None:
+    import meeting_events_probe  # noqa: PLC0415
+
+    observed = {**_events_observed(None), "timeline": {"control_error": "AccessDeniedException"}}
+    text = meeting_events_probe.diagnosis(observed, "Meeting Started")
+    assert "not read (AccessDeniedException)" in text and "set LMA_INTEG_EVENTS_CONTROL" not in text
