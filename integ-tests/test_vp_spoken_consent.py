@@ -24,8 +24,11 @@ consent is granted, on the same engine.
     ``TRANSCRIPT_AFTER_GRANT_S``. Both waits print how long they took.
 
 The engine is whichever one the deployment's Transcription Engine section
-chooses for Virtual Participant meetings; the test prints it and does not
-change it. To check the ASR MicroVM engine, select it for the Virtual
+requests for Virtual Participant meetings; the test prints it and does not
+change it. The Virtual Participant can still listen on Amazon Transcribe (when
+its Amazon Transcribe options rule the MicroVM engine out, or no MicroVM
+session opens); its log line *"[consent] listening for spoken replies
+(...)"* names the engine it used. To check the ASR MicroVM engine, select it for the Virtual
 Participant on the Configuration page before the run and put it back after.
 The Virtual Participant's log then has the listening session's numbers (audio
 sent, final results and the level sent; never the text), which say whether a
@@ -168,10 +171,14 @@ def test_a_spoken_consent_starts_an_opt_in_meeting(
     from test_meet_end_to_end import _event_table, _transcript_items
 
     engine_row = (client.appsync.graphql(GET_ASR_CONFIG) or {}).get("getAsrConfig") or {}
-    engine = (
+    requested = (
         "ASR MicroVM" if engine_row.get("virtualParticipantEngineMicrovm") else "Amazon Transcribe"
     )
-    print(f"Virtual Participant engine chosen by the deployment: {engine}")
+    # The VP can still listen on Amazon Transcribe (Transcribe-only options, or
+    # no MicroVM session); its log line "[consent] listening for spoken replies
+    # (...)" names the engine it actually used.
+    engine = f"{requested} requested; the VP log names the engine used"
+    print(f"Virtual Participant engine requested by the deployment: {requested}")
 
     guest_tool = _load_meeting_guest()
     session = boto3.session.Session(region_name=region) if region else boto3.session.Session()
