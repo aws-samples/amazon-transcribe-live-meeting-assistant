@@ -564,7 +564,8 @@ recorded and counts once it is. While the rule is met and only the notice is
 missing, the detail line reads *"Waiting for consent: the consent notice has not
 been recorded as posted in the meeting yet."* If the notice was posted but its
 record could not be written, the VP records it again on its next read of the
-record, every 10 seconds.
+record (every 10 seconds), and then at most every 30 seconds while the write
+keeps failing.
 
 #### When the notice cannot be posted
 
@@ -2387,7 +2388,8 @@ the caller's is refused as one that does not exist. A person may have at most
   the meeting took place is for your organisation to decide.
 - **A streamed meeting's consent is the user's word.** Stream Audio/Video and the
   Desktop Capture App cannot see the participants or the meeting chat, so an
-  opt-in meeting from either is granted on the LMA user's attestation alone. An evidence screenshot is the
+  opt-in meeting from either is granted on the LMA user's attestation, once the
+  notice the user confirmed is recorded, with no participant's own reply. An evidence screenshot is the
   only part of the record that shows what the participants saw or replied.
 - **Not every capture method runs the flow yet.** See
   [Flows by capture method](#flows-by-capture-method).

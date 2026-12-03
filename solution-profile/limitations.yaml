@@ -388,7 +388,8 @@ limitations:
       are accepted or refused as the deployment's setting for clients without a
       consent step says. Stream Audio/Video, the Chrome extension and the Desktop
       Capture App cannot collect each participant's own consent, so an opt-in meeting from them is granted
-      on the LMA user's attestation alone, and under the consent-required preset
+      on the LMA user's attestation, once the notice the user confirmed is recorded, with no participant's
+      own reply, and under the consent-required preset
       they cannot start a meeting.
     evidence:
       - docs/meeting-consent.md#flows-by-capture-method

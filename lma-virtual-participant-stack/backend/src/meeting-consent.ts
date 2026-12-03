@@ -427,6 +427,11 @@ export class MeetingConsentFlow {
     /** The posted notice is being recorded on the meeting now. */
     private noticeRecording = false;
 
+    /** How often, and when last, recordNoticeIfMissing has recorded the notice again. */
+    private noticeRecordRetries = 0;
+
+    private noticeRecordRetryAt = 0;
+
     /** A notice was to be recorded while another was being posted: that one is recorded once posted. */
     private noticeRecordWanted = false;
 
@@ -622,13 +627,7 @@ export class MeetingConsentFlow {
         log.always('[consent] the meeting chat is turned off for the Virtual Participant; nothing more is posted there');
         // An opt-in meeting whose notice was never posted now cannot be granted:
         // the detail says why, rather than what else it waits for.
-        const noticeMissing =
-            this.held &&
-            this.record?.Mode === 'opt_in' &&
-            !this.record.NoticePostedAt &&
-            !this.objectionAwaitingRecord &&
-            !this.leaving;
-        await this.writeDetail(noticeMissing && this.record ? this.detailFor(this.record) : (this.baseDetail ?? null));
+        await this.writeNoticeDetail();
     }
 
     /**
@@ -960,7 +959,7 @@ export class MeetingConsentFlow {
                     `[consent] the notice could not be posted in the chat after ${attempts} attempts; ` +
                         'it is not recorded as posted, and is not tried again until somebody joins',
                 );
-                if (this.held && this.record) await this.writeDetail(this.detailFor(this.record));
+                await this.writeNoticeDetail();
                 return;
             }
             // A new round of attempts (somebody joined after the last one ran out).
@@ -983,6 +982,20 @@ export class MeetingConsentFlow {
         if (recordIt) await this.recordPostedNotice(messages.join(' '));
     }
 
+    /**
+     * Rewrites the detail line from the record when the notice's state has
+     * changed (the chat turned off, or its attempts used up) and an opt-in
+     * meeting is waiting for its notice; otherwise the line as last asked for.
+     * Not while an objection is being recorded or the VP is leaving, whose own
+     * line (setGate) stays.
+     */
+    private async writeNoticeDetail(): Promise<void> {
+        const record = this.record;
+        const waitingForNotice =
+            this.held && !!record && record.Mode === 'opt_in' && !record.NoticePostedAt && !this.objectionAwaitingRecord && !this.leaving;
+        await this.writeDetail(waitingForNotice && record ? this.detailFor(record) : (this.baseDetail ?? null));
+    }
+
     /** Records a notice posted in the chat on the meeting. */
     private async recordPostedNotice(text: string): Promise<void> {
         this.noticeRecording = true;
@@ -1002,7 +1015,13 @@ export class MeetingConsentFlow {
         if (this.plan.mode !== 'opt_in' || !this.noticePosted || !this.postedNoticeText) return;
         // Not while consent is starting: afterStart records the notice itself.
         if (!this.record || this.record.NoticePostedAt || this.noticeRecording || this.noticeInFlight || this.starting || this.stopped) return;
-        log.info('[consent] the posted notice is not on the record yet; recording it again');
+        // At most once per NOTICE_RETRY_MS, so a write that keeps failing is
+        // not repeated on every poll; logged on the first try only.
+        const now = this.clock();
+        if (this.noticeRecordRetries > 0 && now - this.noticeRecordRetryAt < this.noticeRetryMs) return;
+        if (this.noticeRecordRetries === 0) log.info('[consent] the posted notice is not on the record yet; recording it again');
+        this.noticeRecordRetries += 1;
+        this.noticeRecordRetryAt = now;
         await this.recordPostedNotice(this.postedNoticeText);
     }
 

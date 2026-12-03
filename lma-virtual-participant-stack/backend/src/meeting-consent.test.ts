@@ -2630,6 +2630,46 @@ test('opt-in: a notice whose attempts are used up leaves capture withheld, and t
     h.flow.stop();
 });
 
+test('opt-in: a notice write that keeps failing is tried again at most once per retry interval', async () => {
+    const api = new FakeApi({ mode: 'opt_in', rule: 'owner_attests' });
+    let failures = 0;
+    api.recordNotice = async () => {
+        failures += 1;
+        throw new Error('recordMeetingConsentNotice failed');
+    };
+    const h = await harness({ deployment: { mode: 'opt_in', consentRule: 'owner_attests' }, api, screenshots: false });
+    const first = failures;
+    for (let i = 0; i < 5; i += 1) await h.flow.pollOnce();
+    assert.equal(failures, first + 1, 'once on the first poll, not on every poll');
+    h.advance(NOTICE_RETRY_MS);
+    await h.flow.pollOnce();
+    assert.equal(failures, first + 2, 'again once the interval has passed');
+    assert.equal(h.capture.on, false);
+    h.flow.stop();
+});
+
+test('opt-in: an objection awaiting its record keeps its detail line when the notice attempts run out', async () => {
+    let failRecordEvent = true;
+    const api = new FakeApi({ mode: 'opt_in', rule: 'each_participant' });
+    const recordEvent = api.recordEvent.bind(api);
+    api.recordEvent = async (input) => {
+        if (failRecordEvent) throw new Error('recordMeetingConsentEvent failed');
+        return recordEvent(input);
+    };
+    const h = await harness({ deployment: OPT_IN_EACH, api, screenshots: false, sendFails: (m) => m.some((x) => x.includes('would like to record')) });
+    await h.flow.handleChat('Bo Chen', 'I object');
+    await h.settle();
+    for (let i = 0; i < MAX_NOTICE_ATTEMPTS + 2; i += 1) {
+        h.advance(NOTICE_RETRY_MS);
+        await h.flow.pollOnce();
+    }
+    await h.settle();
+    assert.equal(h.details[h.details.length - 1], 'Not recording: a participant objected to recording.');
+    assert.ok(!h.details.includes(NOTICE_NOT_POSTED_DETAIL), h.details.join('\n'));
+    failRecordEvent = false;
+    h.flow.stop();
+});
+
 test('opt-in: the line naming attendees covered in advance is recorded only after the notice', async () => {
     const api = new AdvanceApi({ mode: 'opt_in', rule: 'each_participant' });
     api.covered = new Set(['Bo Chen']);
