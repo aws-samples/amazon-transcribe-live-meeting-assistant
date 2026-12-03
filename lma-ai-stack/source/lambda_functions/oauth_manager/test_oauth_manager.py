@@ -648,10 +648,18 @@ def test_a_server_whose_identifier_is_its_endpoint_is_recorded_by_digest(
     (line,) = _audit_lines(audited)
     digest = hashlib.sha256(endpoint.encode("utf-8")).hexdigest()[:16]
     assert line["Target"] == f"endpoint-sha256:{digest}"
-    assert "Name" not in line["Details"]
+    # With no name given, the row is named by its id, and so is the entry.
+    assert line["Details"]["Name"] == f"endpoint-sha256:{digest}"
     recorded = json.dumps(line) + json.dumps(audit_table.items)
     assert "value-to-withhold-0211" not in recorded
     assert "https://" not in recorded
+
+
+def test_a_created_server_without_a_name_is_recorded_under_its_id(audited) -> None:
+    """The entry names the server as its new row does."""
+    _sign_in("example-server", starter=NAMED_ADMIN, finisher=NAMED_ADMIN, server_name=None)
+    (line,) = _audit_lines(audited)
+    assert line["Details"]["Name"] == "example-server"
 
 
 def test_a_server_name_holding_an_endpoint_is_recorded_by_digest(audited) -> None:

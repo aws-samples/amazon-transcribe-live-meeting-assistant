@@ -259,7 +259,7 @@ aws dynamodb query --table-name <EventSourcingTable> \
 | `skill.create`, `skill.update`, `skill.delete` | `createSkill`, `updateSkill`, `deleteSkill` | The skill's id | `Name`; for an update, `PreviousUpdatedBy` |
 | `skill.import_create`, `skill.import_update` | `importSkill`, and `importSkillLibrary` for each skill it creates or updates | The skill's id | `Name` |
 
-No entry holds credentials, passwords, a skill's text or a person's names: `Details` holds only the fields listed above, and the `AuthConfig` and `ImportedAuth` fields of an MCP server are dropped from anything recorded.
+No entry holds credentials, passwords, a skill's text or a person's names: `Details` holds only the fields listed above, and the `AuthConfig` and `ImportedAuth` fields of an MCP server are dropped from anything recorded. An MCP server's id, name or package that holds a URL is recorded as a digest of it, as [MCP Servers](mcp-servers.md#who-made-each-change) describes.
 
 A user's names keep their own record of who last set them, `UpdatedBy` on the names item, and a skill keeps `CreatedBy` and `UpdatedBy` (see [What a Skill Holds](meeting-assistant-skills.md#what-a-skill-holds)). The audit entries add what those records cannot show: every change rather than only the latest, deletions, and the changes that keep no record of their own, such as a role change.
 

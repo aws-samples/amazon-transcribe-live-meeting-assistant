@@ -139,15 +139,29 @@ def _actor(event: Dict[str, Any]) -> str:
     return lma_admin_audit.actor_of(event)
 
 
+#: The details an audit entry records through lma_admin_audit.reference.
+REFERENCED_DETAILS = frozenset({"Name", "Package"})
+
+
 def _audit(event: Dict[str, Any], action: str, server_id: str, details: Dict[str, Any]) -> None:
     """Log, and keep as an audit entry, a change to a server once it is made.
 
     ``details`` never holds credentials: lma_admin_audit also drops AuthConfig
-    and ImportedAuth from whatever it is given. Never raises.
+    and ImportedAuth from whatever it is given. A server id, name or package
+    that holds a URL (a remote server's id can be its endpoint) is recorded as
+    a digest (lma_admin_audit.reference), as the OAuthManager function records
+    its sign-ins, so both functions' entries for a server share one Target.
+    Never raises.
     """
+    details = {
+        key: lma_admin_audit.reference(value)
+        if key in REFERENCED_DETAILS and value is not None
+        else value
+        for key, value in details.items()
+    }
     lma_admin_audit.record(
         action,
-        server_id,
+        lma_admin_audit.reference(server_id),
         _actor(event),
         details=details,
         table=EVENT_SOURCING_TABLE,

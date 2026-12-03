@@ -181,7 +181,9 @@ OAUTH_CALLBACK = (
     "mutation Callback($input: OAuthCallbackInput!) { handleOAuthCallback(input: $input) "
     "{ success serverId error } }"
 )
-#: How long to wait, after the callback, for an entry that must not appear.
+#: How long to wait, after the callback, for an entry that must not appear. The
+#: function writes an entry before it answers, so one would already be there;
+#: the wait only allows for a read that lags the write.
 NO_ENTRY_WAIT_S = 10.0
 
 

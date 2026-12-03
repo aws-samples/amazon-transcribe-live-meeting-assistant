@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from datetime import datetime, timezone
@@ -167,3 +168,25 @@ def test_long_values_are_cut_short() -> None:
     )
     assert len(entry["Target"]) == audit.MAX_TEXT
     assert len(entry["Details"]["Files"]) == audit.MAX_LIST
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://mcp.example.com/mcp?key=value-to-withhold-0301",
+        "http://mcp.example.com/mcp",
+        "Remote at HTTPS://mcp.example.com",
+    ],
+)
+def test_a_reference_to_a_value_holding_a_url_is_a_digest(value: str) -> None:
+    expected = audit.URL_REFERENCE_PREFIX + hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
+    assert audit.reference(value) == expected
+    assert "://" not in audit.reference(value)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("io.github.owner/server-name", "io.github.owner/server-name"), (None, ""), (7, "7")],
+)
+def test_a_reference_to_any_other_value_is_the_value(value: object, expected: str) -> None:
+    assert audit.reference(value) == expected

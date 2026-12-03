@@ -40,8 +40,10 @@ Pure Python with the boto3 that ships with the Lambda runtime.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import re
 import secrets
 from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional
@@ -61,6 +63,26 @@ MAX_TEXT = 256
 MAX_LIST = 50
 #: The actor recorded when the identity block names nobody.
 UNKNOWN_ACTOR = "unknown"
+#: How :func:`reference` records a value that holds a URL.
+URL_REFERENCE_PREFIX = "endpoint-sha256:"
+_URL = re.compile(r"https?://", re.IGNORECASE)
+
+
+def reference(value: Any) -> str:
+    """``value`` as an entry may hold it as a target or a name: never a URL.
+
+    An MCP server's id can be its own endpoint URL (the MCP Servers page and the
+    library import use the endpoint as the id of a server with no registry
+    name), and so can its name, and an endpoint URL can carry a key. A value
+    holding ``http://`` or ``https://`` is recorded as :data:`URL_REFERENCE_PREFIX`
+    and the first 16 hex digits of its SHA-256 digest, which matches it to the
+    server's record (hash the record's ServerId) without holding the URL. Any
+    other value is returned as text.
+    """
+    text = "" if value is None else str(value)
+    if _URL.search(text):
+        return URL_REFERENCE_PREFIX + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    return text
 
 
 def actor_of(event: Mapping[str, Any]) -> str:

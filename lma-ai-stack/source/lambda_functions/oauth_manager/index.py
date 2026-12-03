@@ -22,7 +22,6 @@ MCPServerManager function records its changes: see _audit.
 """
 
 import base64
-import hashlib
 import json
 import logging
 import os
@@ -60,8 +59,6 @@ MEETING_RECORD_EXPIRATION_DAYS = float(os.environ.get("MEETING_RECORD_EXPIRATION
 
 #: The action a completed OAuth sign-in is recorded as.
 AUDIT_ACTION = "mcp_server.oauth_sign_in"
-#: How a server identifier or name that holds an endpoint URL is recorded.
-ENDPOINT_REFERENCE_PREFIX = "endpoint-sha256:"
 
 # Both fields write to the account-wide MCP servers table, so both are
 # administrator operations. Kept in step with mcp_server_manager.ADMIN_ONLY_FIELDS.
@@ -189,21 +186,6 @@ def _actor(event: Dict[str, Any]) -> str:
     return lma_admin_audit.actor_of(event)
 
 
-def _audit_reference(value: Any) -> str:
-    """``value`` as an audit entry may hold it: never an endpoint URL.
-
-    A server identifier, or a server's name, can be the server's own endpoint
-    (see SERVER_ID_PATTERN), and an endpoint URL can carry a key. Such a value
-    is recorded as the first 16 hex digits of its SHA-256 digest, which matches
-    it to the server's row (hash the row's ServerId) without holding the URL.
-    """
-    text = "" if value is None else str(value)
-    if re.search(r"https?://", text, re.IGNORECASE):
-        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
-        return f"{ENDPOINT_REFERENCE_PREFIX}{digest}"
-    return text
-
-
 def _audit(
     event: Dict[str, Any],
     server_id: str,
@@ -222,12 +204,12 @@ def _audit(
     """
     details: Dict[str, Any] = {"AuthType": "oauth2", "Created": created}
     if name:
-        details["Name"] = _audit_reference(name)
+        details["Name"] = lma_admin_audit.reference(name)
     if started_by:
         details["StartedBy"] = str(started_by)
     lma_admin_audit.record(
         AUDIT_ACTION,
-        _audit_reference(server_id),
+        lma_admin_audit.reference(server_id),
         _actor(event),
         details=details,
         table=EVENT_SOURCING_TABLE,
@@ -572,7 +554,7 @@ def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]
             _audit(
                 event,
                 server_id,
-                name=state_data.get("ServerName"),
+                name=server_item["Name"],
                 created=True,
                 started_by=state_data.get("InitiatedBy"),
             )

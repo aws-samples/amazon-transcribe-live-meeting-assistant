@@ -21,6 +21,7 @@ What is asserted, most consequential first:
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import re
@@ -674,6 +675,34 @@ def test_a_remote_servers_endpoint_is_not_recorded(audited, audit_table):
     lines = _audit_lines(audited)
     assert [line["Action"] for line in lines] == ["mcp_server.install"]
     assert WITHHELD[1] not in json.dumps(lines) + json.dumps(audit_table.items)
+
+
+def test_a_server_whose_id_is_its_endpoint_is_recorded_by_digest(audited, audit_table):
+    """As the OAuthManager function records a sign-in, so both share one Target."""
+    endpoint = "https://mcp.example.com/mcp?key=" + WITHHELD[1]
+    digest = "endpoint-sha256:" + hashlib.sha256(endpoint.encode("utf-8")).hexdigest()[:16]
+    target = FakeTable([])
+    _run(
+        target,
+        "installMCPServer",
+        NAMED_ADMIN,
+        input={
+            "ServerId": endpoint,
+            "Name": endpoint,
+            "NpmPackage": endpoint,
+            "PackageType": "streamable-http",
+            "ServerUrl": endpoint,
+        },
+    )
+    _run(target, "uninstallMCPServer", NAMED_ADMIN, serverId=endpoint)
+    lines = _audit_lines(audited)
+    assert [(line["Action"], line["Target"]) for line in lines] == [
+        ("mcp_server.install", digest),
+        ("mcp_server.uninstall", digest),
+    ]
+    assert lines[0]["Details"]["Name"] == digest
+    recorded = json.dumps(lines) + json.dumps(audit_table.items)
+    assert "https://" not in recorded and WITHHELD[1] not in recorded
 
 
 def test_an_update_and_an_uninstall_name_the_admin(audited):
