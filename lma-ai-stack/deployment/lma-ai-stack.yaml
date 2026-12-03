@@ -10775,10 +10775,19 @@ Resources:
           # Join again writes ExpiresAfter on the new row, as
           # createVirtualParticipant does.
           MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
+          # Join again checks a summary profile against the configuration's
+          # summary_profiles section, as createVirtualParticipant does.
+          CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref VirtualParticipantTable
         - Statement:
+            # Read-only, on the shared configuration table: the summary
+            # profiles a Join again may name.
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+              Resource: !GetAtt ConfigurationTable.Arn
             # Rejoin reads the meeting record and its transcript's end, and
             # writes the session it allows onto the meeting record.
             - Effect: Allow
@@ -10865,6 +10874,8 @@ Resources:
         LogGroup: !Ref VirtualParticipantManagerLogGroup
     DependsOn:
       - VirtualParticipantManagerLogGroup
+      # Join again reads the summary profiles (test_ai_stack_template.py).
+      - SeedConfiguration
     Metadata:
       cfn_nag:
         rules_to_suppress:

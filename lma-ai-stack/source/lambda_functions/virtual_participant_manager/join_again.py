@@ -34,8 +34,13 @@ from typing import Any, Dict, Optional
 
 from access import NotAuthorizedError, caller_may_change
 from botocore.exceptions import ClientError
+from lma_config import SUMMARY_PROFILES, ConfigurationStore  # configuration layer
 from lma_meeting_preparation import rules as preparation  # configuration layer
-from lma_summary_profiles import normalize_profile_name  # configuration layer
+from lma_summary_profiles import (  # configuration layer
+    UnknownSummaryProfile,
+    normalize_profile_name,
+    require_profile,
+)
 from rejoin import start_launch, without_password
 
 logger = logging.getLogger(__name__)
@@ -54,6 +59,21 @@ _URL = re.compile(r"^\s*https?://", re.IGNORECASE)
 
 class JoinAgainRefused(Exception):
     """The request cannot be carried out as given; the message says why."""
+
+
+_CONFIG_STORE: Optional[ConfigurationStore] = None
+
+
+def summary_profiles_section() -> Dict[str, Any]:
+    """The configuration's summary_profiles section, read through its declared tier.
+
+    The same read the createVirtualParticipant check makes
+    (meeting_preparation_resolver), so the two routes know the same profiles.
+    """
+    global _CONFIG_STORE  # pylint: disable=global-statement
+    if _CONFIG_STORE is None:
+        _CONFIG_STORE = ConfigurationStore()
+    return dict(_CONFIG_STORE.get_section(SUMMARY_PROFILES.name).values)
 
 
 def _now() -> datetime:
@@ -213,11 +233,14 @@ def new_row(
         participants = preparation.normalize_participants(request.get("participants"))
     except preparation.PreparationError as error:
         raise JoinAgainRefused(str(error)) from error
-    # The summary profile's name only: one the configuration no longer holds is
-    # summarised with the default when the meeting ends, and recorded so.
+    # A summary profile the configuration holds, as createVirtualParticipant
+    # checks it: a malformed or unknown name is refused, naming the profiles.
+    # The configuration is read only for a named profile.
     try:
         summary_profile = normalize_profile_name(request.get("summaryProfile"))
-    except ValueError as error:
+        if summary_profile:
+            summary_profile = require_profile(summary_profile, summary_profiles_section())
+    except (UnknownSummaryProfile, ValueError) as error:
         raise JoinAgainRefused(str(error)) from error
     if summary_profile:
         row["summaryProfile"] = summary_profile
