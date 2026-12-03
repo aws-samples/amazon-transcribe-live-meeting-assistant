@@ -1093,9 +1093,11 @@ Resources:
   # CloudFront uses to call origins, and the listener rule forwards only requests
   # that carry the distribution's origin header (CustomHeaderNameSecret and
   # CustomHeaderValueSecret), which ties a request to this distribution. Keep
-  # both. The load balancer stays internet-facing in the public subnets; the VPC
-  # stack excludes those subnets from VPC Block Public Access, for accounts where
-  # it is on (see docs/infrastructure-and-security.md#vpc-block-public-access).
+  # both. The load balancer stays internet-facing in the public subnets. When the
+  # stack creates its own VPC and CreateVpcBlockPublicAccessExclusions is true,
+  # the VPC stack excludes those subnets from VPC Block Public Access; with an
+  # existing VPC the operator does (see
+  # docs/infrastructure-and-security.md#vpc-block-public-access).
   TranscribingWebsocketLoadBalancerSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:

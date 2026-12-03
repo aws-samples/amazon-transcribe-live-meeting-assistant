@@ -58,8 +58,15 @@ def test_public_subnets_have_active_bidirectional_exclusions(cfn, ec2, stack_nam
         pytest.skip("CreateVpcBlockPublicAccessExclusions is false on this stack")
     vpc_stack = _physical(cfn, stack_name, "VPCSTACK")
     public = {_physical(cfn, vpc_stack, f"PublicSubnet{i}") for i in (1, 2)}
-    private = {_physical(cfn, vpc_stack, f"PrivateSubnet{i}") for i in (1, 2)}
     vpc_id = _physical(cfn, vpc_stack, "VPC")
+    in_vpc = {
+        subnet["SubnetId"]
+        for page in ec2.get_paginator("describe_subnets").paginate(
+            Filters=[{"Name": "vpc-id", "Values": [vpc_id]}]
+        )
+        for subnet in page["Subnets"]
+    }
+    others_in_vpc = in_vpc - public
     exclusion_ids = [
         _physical(cfn, vpc_stack, f"PublicSubnet{i}BlockPublicAccessExclusion") for i in (1, 2)
     ]
@@ -74,8 +81,9 @@ def test_public_subnets_have_active_bidirectional_exclusions(cfn, ec2, stack_nam
         excluded.add(exclusion["ResourceArn"].rsplit("/", 1)[-1])
     assert excluded == public
 
-    # Nothing else in the stack's VPC is excluded by anyone: not the private
-    # subnets, where the tasks run, and not the VPC itself.
+    # Nothing else in the stack's VPC is excluded by anyone: no other subnet
+    # (the private subnets, where the tasks run, or any added later), and not
+    # the VPC itself.
     every = []
     paginator_args: dict = {"MaxResults": 50}
     while True:
@@ -85,7 +93,7 @@ def test_public_subnets_have_active_bidirectional_exclusions(cfn, ec2, stack_nam
             break
         paginator_args["NextToken"] = page["NextToken"]
     live = [e for e in every if e["State"] in ACTIVE]
-    others = {e["ResourceArn"].rsplit("/", 1)[-1] for e in live} & (private | {vpc_id})
+    others = {e["ResourceArn"].rsplit("/", 1)[-1] for e in live} & (others_in_vpc | {vpc_id})
     assert not others, f"unexpected exclusions in the stack's VPC: {sorted(others)}"
 
 

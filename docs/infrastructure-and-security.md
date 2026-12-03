@@ -423,7 +423,9 @@ VPC those are the same two public subnets.
 **Why not CloudFront VPC origins.** A
 [VPC origin](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html)
 would let CloudFront reach an internal load balancer in a private subnet, but
-the BPA documentation lists CloudFront VPC origins among the traffic BPA blocks,
+the BPA documentation
+([AWS service impact and support](https://docs.aws.amazon.com/vpc/latest/userguide/security-vpc-bpa-basics.html#security-vpc-bpa-service-support))
+lists CloudFront VPC origins among the traffic BPA blocks,
 and CloudFront requires the VPC to have an internet gateway for them. A VPC
 origin would therefore still need an exclusion, and would add a stack-update
 replacement of the load balancer, without removing the need for one.
