@@ -391,7 +391,7 @@ def mint_tokens(
     return {"access": user.access_token, "id": user.id_token, "refresh": user.refresh_token}
 
 
-TOKEN_PROTOCOL = "lma-transcriber"
+SUBPROTOCOL = "lma-transcriber"
 """The subprotocol a transcriber that reads tokens from subprotocols answers with."""
 
 # A subprotocol value must be an HTTP token. Cognito's tokens are base64url
@@ -409,7 +409,7 @@ def token_subprotocols(tokens: Mapping[str, str]) -> list[str] | None:
     present = [(kind, tokens.get(kind) or "") for kind in ("access", "id", "refresh")]
     if not present[0][1] or any(v and not _PROTOCOL_SAFE.fullmatch(v) for _, v in present):
         return None
-    return [TOKEN_PROTOCOL] + [f"{TOKEN_PROTOCOL}.{kind}-token.{v}" for kind, v in present if v]
+    return [SUBPROTOCOL] + [f"{SUBPROTOCOL}.{kind}-token.{v}" for kind, v in present if v]
 
 
 def websocket_url(endpoint: str, tokens: Mapping[str, str]) -> str:

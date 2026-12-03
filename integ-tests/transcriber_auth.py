@@ -16,15 +16,15 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-TOKEN_PROTOCOL = "lma-transcriber"
+SUBPROTOCOL = "lma-transcriber"
 
 
 def token_subprotocols(tokens: Mapping[str, str]) -> list[str]:
     """``lma-transcriber`` and one subprotocol per token present (access, id, refresh)."""
-    protocols = [TOKEN_PROTOCOL, f"{TOKEN_PROTOCOL}.access-token.{tokens['access']}"]
+    protocols = [SUBPROTOCOL, f"{SUBPROTOCOL}.access-token.{tokens['access']}"]
     for kind in ("id", "refresh"):
         if tokens.get(kind):
-            protocols.append(f"{TOKEN_PROTOCOL}.{kind}-token.{tokens[kind]}")
+            protocols.append(f"{SUBPROTOCOL}.{kind}-token.{tokens[kind]}")
     return protocols
 
 

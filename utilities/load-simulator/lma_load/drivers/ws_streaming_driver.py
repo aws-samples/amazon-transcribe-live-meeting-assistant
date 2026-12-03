@@ -152,7 +152,7 @@ async def _send_paced(
 # ---------------------------------------------------------------------------
 # How the tokens reach the transcriber
 # ---------------------------------------------------------------------------
-TOKEN_PROTOCOL = "lma-transcriber"
+SUBPROTOCOL = "lma-transcriber"
 """The subprotocol a transcriber that reads tokens from subprotocols answers with."""
 
 # A subprotocol value must be an HTTP token. Cognito's tokens are base64url
@@ -168,9 +168,9 @@ def token_subprotocols(jwt_access: str, jwt_id: str | None) -> list[str] | None:
     """
     if not jwt_access or any(t and not _PROTOCOL_SAFE.fullmatch(t) for t in (jwt_access, jwt_id)):
         return None
-    protocols = [TOKEN_PROTOCOL, f"{TOKEN_PROTOCOL}.access-token.{jwt_access}"]
+    protocols = [SUBPROTOCOL, f"{SUBPROTOCOL}.access-token.{jwt_access}"]
     if jwt_id:
-        protocols.append(f"{TOKEN_PROTOCOL}.id-token.{jwt_id}")
+        protocols.append(f"{SUBPROTOCOL}.id-token.{jwt_id}")
     return protocols
 
 
