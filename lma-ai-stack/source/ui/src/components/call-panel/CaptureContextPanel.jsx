@@ -17,7 +17,10 @@
  * started; a meeting started before those were recorded shows its source and
  * speaker separation as inferred, and says so, and no engine or language. The
  * detected languages are the ones the speech engine identified in the meeting
- * (common/detected-languages.js), shown only when it identified any.
+ * (common/detected-languages.js), shown only when it identified any. For a
+ * Teams Virtual Participant, the join method is the one its record holds
+ * (`joinMethod`, virtual-participant-layout/vp-details.js), including why
+ * Teams refused an Azure Communication Services join it fell back from.
  */
 import React from 'react';
 import PropTypes from 'prop-types';
@@ -38,6 +41,7 @@ import {
   recordingRetention,
 } from '../common/meeting-context';
 import { detectedLanguagesText, meetingLanguages } from '../common/detected-languages';
+import { describeJoinMethod } from '../virtual-participant-layout/vp-details';
 
 export const CONSENT_SETTING_ID = 'meeting-consent-setting';
 
@@ -246,6 +250,7 @@ const CaptureContextPanel = ({
   const recordingsDeleted = recordings.state === 'deleted' && recordings.files !== 0;
   const consent = consentSummary(consentState);
   const videoOff = Boolean(vp) && (vp.enableVideoRecording === false || Boolean(vp.videoRecordingOffReason));
+  const joinMethod = vp ? describeJoinMethod(vp.joinMethod) : null;
   const engine = transcriptionEngine(item);
   const language = transcriptionLanguage(item);
   const detected = languages || meetingLanguages(item.detectedLanguages);
@@ -257,6 +262,7 @@ const CaptureContextPanel = ({
 
   const items = [
     { label: 'Captured with', value: sourceValue(source, vp, platform) },
+    ...(joinMethod ? [{ label: 'Join method', value: joinMethod }] : []),
     ...(engine ? [{ label: 'Transcription engine', value: engine }] : []),
     ...(language ? [{ label: 'Transcription language', value: language }] : []),
     ...(detected.length

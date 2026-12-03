@@ -185,6 +185,7 @@ import awsExports from '../../aws-exports';
 import useCallsContext from '../../contexts/calls';
 import VNCViewer from '../virtual-participant-layout/VNCViewer';
 import { listVirtualParticipants, onUpdateVirtualParticipant } from '../../graphql/queries/virtualParticipantQueries';
+import { mergeMeetingVpUpdate } from '../virtual-participant-layout/vp-details';
 import useChatKeyframeLinks from '../../hooks/use-chat-keyframe-links';
 import { isSharedWith } from '../common/shared-with';
 import useStrandsChatBridge from '../../hooks/use-strands-chat-bridge';
@@ -2842,10 +2843,7 @@ export const CallPanel = ({
       next: (message) => {
         const updated = message?.data?.onUpdateVirtualParticipant;
         if (updated && updated.id === meetingVp.id) {
-          setMeetingVp((prev) => ({
-            ...prev,
-            ...updated,
-          }));
+          setMeetingVp((prev) => mergeMeetingVpUpdate(prev, updated));
           logger.info('VP updated:', updated);
         }
       },

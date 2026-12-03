@@ -836,6 +836,10 @@ as a deck. See [Meeting Video and Key Frames](meeting-video.md#on-the-meeting-pa
     the Virtual Participant), *Stream Audio/Video*, *Browser extension*, *Desktop
     Capture App*, *Uploaded recording*, or another client of the streaming API,
     as the meeting recorded it when it started.
+  - **Join method** — for a Teams Virtual Participant once it is admitted:
+    *Azure Communication Services*, *Browser*, or *Browser, after Teams refused
+    the Azure Communication Services join (subCode …)* when it fell back to the
+    browser join (see [Teams ACS SDK Join](teams-acs-sdk.md#which-method-joined)).
   - **Transcription engine** — *Amazon Transcribe* or *ASR MicroVM* (a meeting
     that fell back from the MicroVM to Amazon Transcribe shows Amazon
     Transcribe), and **Transcription language** — the language code, Amazon

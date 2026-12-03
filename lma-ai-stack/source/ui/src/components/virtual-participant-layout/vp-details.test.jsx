@@ -7,7 +7,7 @@ import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
-import { describeJoinMethod, mergeVpUpdate, vpOwner } from './vp-details';
+import { describeJoinMethod, mergeMeetingVpUpdate, mergeVpUpdate, vpOwner } from './vp-details';
 import { ConnectionDetails } from './VirtualParticipantDetails';
 
 // VirtualParticipantDetails.jsx calls generateClient() / ConsoleLogger at module load.
@@ -146,5 +146,27 @@ describe('the join method on the detail page', () => {
     render(<ConnectionDetails vpDetails={{ ...CREATED, meetingPlatform: 'TEAMS', joinMethod: 'acs' }} />);
     expect(screen.getByText('Join method')).toBeTruthy();
     expect(screen.getByText('Azure Communication Services')).toBeTruthy();
+  });
+});
+
+describe('the join method on the meeting page', () => {
+  const MEETING_VP = { id: 'vp-1', CallId: 'call-1', status: 'JOINING', vncReady: true };
+
+  it('keeps the join method when a later update does not carry it', () => {
+    const joined = mergeMeetingVpUpdate(MEETING_VP, { id: 'vp-1', joinMethod: 'browser:acs-refused:5723' });
+    const next = mergeMeetingVpUpdate(joined, { id: 'vp-1', status: 'ACTIVE', joinMethod: null });
+    expect(next.joinMethod).toBe('browser:acs-refused:5723');
+    expect(next.status).toBe('ACTIVE');
+  });
+
+  it('drops the join method when a rejoin starts a new run', () => {
+    const ended = { ...MEETING_VP, status: 'ENDED', joinMethod: 'acs' };
+    expect(mergeMeetingVpUpdate(ended, { id: 'vp-1', status: 'INITIALIZING', joinMethod: null }).joinMethod).toBeNull();
+  });
+
+  it('takes every other field from the update, the live view included', () => {
+    const next = mergeMeetingVpUpdate(MEETING_VP, { id: 'vp-1', status: 'ENDED', vncReady: false });
+    expect(next.vncReady).toBe(false);
+    expect(next.CallId).toBe('call-1');
   });
 });
