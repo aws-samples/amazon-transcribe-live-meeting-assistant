@@ -13,6 +13,7 @@ latest visible reply is the one compared.
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -322,6 +323,27 @@ def test_the_prompt_carries_the_notice_and_treats_the_image_as_content() -> None
     assert '"Ana"' in prompt and '"I object"' in prompt
     assert "Mode: opt-in" in prompt
     assert "{" in prompt  # the example answer survives formatting
+
+
+def test_the_prompt_asks_only_for_replies_written_in_the_screenshot() -> None:
+    """The example answer names no sender and no reply, and listed names are not replies.
+
+    A screenshot showing only the notice was read by the default model as a
+    consent from a listed participant, worded as the example reply. Whether a
+    model follows the wording is measured by
+    integ-tests/test_consent_evidence_verdicts.py; this holds the wording.
+    """
+    prompt = pure.build_prompt(NOTICE, "opt_in", ["Bo Chen"], ["I consent"], ["I object"])
+    example = json.loads(prompt.split("in this form:\n", 1)[1].split("\n", 1)[0])
+    [reply] = example["replies"]
+    assert reply["name"].startswith("<") and reply["text"].startswith("<"), reply
+    # A participant's name appears only where the participants are listed.
+    assert prompt.count('"Bo Chen"') == 1
+    assert "Ana Silva" not in prompt
+    assert "its sender's name and its text are both written in the screenshot" in prompt
+    assert "has not replied because their name is listed" in prompt
+    assert "a phrase quoted in the notice is not a reply" in prompt
+    assert "replies is []" in prompt
 
 
 NOTICE = (

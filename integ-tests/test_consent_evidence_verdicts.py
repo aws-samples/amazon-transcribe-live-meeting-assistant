@@ -21,7 +21,16 @@ screenshots the way those rules need:
    quotes the objection phrase, is not read as an objection.
 4. **A typed reply out of view is said.** A chat showing only the notice,
    where the record holds a typed consent, is ``not_visible`` and names that
-   participant.
+   participant. The model reports no reply there: a listed participant's
+   name, or a phrase the notice quotes, is not a reply.
+5. **An image taken for an event is judged on that event's reply.** The same
+   chat, taken for that participant's consent (``EventId``), is
+   ``not_visible`` and names them.
+6. **Another typed reply out of view is named, not decisive.** A chat taken
+   for one participant's consent, which shows it, while a second
+   participant's earlier typed consent is out of view, is ``confirmed``,
+   names the second participant in ``MissingParticipants``, and says that the
+   image was not taken for their reply.
 
 Each case uploads one small synthetic image under a synthetic meeting's
 evidence folder, which no meeting record names, invokes the verifier function
@@ -143,8 +152,26 @@ def meeting(stack):
                 )
 
 
+def described(verification: dict) -> str:
+    """A failed assertion's message: the verdict, and what the model said it read."""
+    details = verification.get("Details") or {}
+    return (
+        f"verdict {verification.get('Verdict')!r}: {verification.get('Explanation')!r}; "
+        f"MissingParticipants={verification.get('MissingParticipants')!r}; "
+        f"the model read replies {verification.get('Replies')!r}, "
+        f"NoticeVisible={verification.get('NoticeVisible')!r}, "
+        f"confidence {details.get('Confidence')!r}, summary {details.get('Summary')!r} "
+        f"({details.get('ModelId')})"
+    )
+
+
 def check(stack, verifier_name, meeting, model_id, name, messages, replies, **payload) -> dict:
-    """Uploads the chat image and runs the deployed verifier on it; its Verification."""
+    """Uploads the chat image and runs the deployed verifier on it; its Verification.
+
+    ``replies`` are the record's replies as (name, decision, source); each gets
+    the EventId ``<case name>-<n>``, n counting from 0, so that a case can name
+    the event its image was taken for with ``EventId``.
+    """
     key = f"{meeting['folder']}{name}-chat.jpg"
     stack.session.client("s3").put_object(
         Bucket=stack.recordings_bucket, Key=key, Body=chat_jpeg(messages), ContentType="image/jpeg"
@@ -161,8 +188,8 @@ def check(stack, verifier_name, meeting, model_id, name, messages, replies, **pa
         # The deployment's model, as the resolver sends it (verifierModelId).
         "ModelId": model_id,
         "RecordReplies": [
-            {"ParticipantName": who, "Decision": decision, "Source": source}
-            for who, decision, source in replies
+            {"EventId": f"{name}-{n}", "ParticipantName": who, "Decision": decision, "Source": source}
+            for n, (who, decision, source) in enumerate(replies)
         ],
         **payload,
     }
@@ -242,8 +269,19 @@ def test_a_message_under_the_vps_own_name_is_not_an_objection(
         Participants=["Ana Silva"],
         OwnNames=[VP_NAME],
     )
-    assert verification["Verdict"] != "contradicts", verification
-    assert all(r.get("Name") != VP_NAME for r in verification.get("Replies") or []), verification
+    assert verification["Verdict"] != "contradicts", described(verification)
+    # Only the VP's own messages are in the image, so there is no reply at all.
+    assert not verification.get("Replies"), (
+        f"the image shows only the VP's own messages, so the model reported a reply that is "
+        f"not a participant's; {described(verification)}"
+    )
+
+
+#: Why a reply reported for an image showing only the notice is wrong.
+NOTICE_ONLY = (
+    "the image shows only the notice, so the model reported a reply that is not in it "
+    "(a listed participant's name, or a phrase the notice quotes, read as a reply)"
+)
 
 
 def test_a_typed_reply_out_of_view_is_not_visible_and_named(stack, verifier_name, meeting, model_id) -> None:
@@ -258,5 +296,55 @@ def test_a_typed_reply_out_of_view_is_not_visible_and_named(stack, verifier_name
         Participants=["Bo Chen"],
         OwnNames=[VP_NAME],
     )
-    assert verification["Verdict"] == "not_visible", verification
-    assert verification["MissingParticipants"] == ["Bo Chen"], verification
+    assert not verification.get("Replies"), f"{NOTICE_ONLY}; {described(verification)}"
+    assert verification["Verdict"] == "not_visible", described(verification)
+    assert verification["MissingParticipants"] == ["Bo Chen"], described(verification)
+    assert "Bo Chen" in verification["Explanation"], described(verification)
+
+
+def test_the_reply_an_image_was_taken_for_out_of_view_is_not_visible_and_named(
+    stack, verifier_name, meeting, model_id
+) -> None:
+    verification = check(
+        stack,
+        verifier_name,
+        meeting,
+        model_id,
+        "own-reply-out-of-view",
+        [(f"{VP_NAME}", NOTICE)],
+        [("Bo Chen", "consent", "chat")],
+        Participants=["Bo Chen"],
+        OwnNames=[VP_NAME],
+        EventId="own-reply-out-of-view-0",
+    )
+    assert not verification.get("Replies"), f"{NOTICE_ONLY}; {described(verification)}"
+    assert verification["Verdict"] == "not_visible", described(verification)
+    assert verification["MissingParticipants"] == ["Bo Chen"], described(verification)
+    assert "Bo Chen" in verification["Explanation"], described(verification)
+
+
+def test_another_typed_reply_out_of_view_is_named_without_changing_the_verdict(
+    stack, verifier_name, meeting, model_id
+) -> None:
+    verification = check(
+        stack,
+        verifier_name,
+        meeting,
+        model_id,
+        "other-reply-out-of-view",
+        [(f"{VP_NAME}", NOTICE), ("Ana Silva", "LMA, I consent")],
+        # Bo Chen typed his consent first, and it is out of view.
+        [("Bo Chen", "consent", "chat"), ("Ana Silva", "consent", "chat")],
+        Participants=["Ana Silva", "Bo Chen"],
+        OwnNames=[VP_NAME],
+        EventId="other-reply-out-of-view-1",
+    )
+    names = [r.get("Name") for r in verification.get("Replies") or []]
+    assert "Bo Chen" not in names, f"no reply from Bo Chen is in the image; {described(verification)}"
+    assert verification["Verdict"] == "confirmed", (
+        f"the image was taken for Ana Silva's consent, which it shows; {described(verification)}"
+    )
+    assert verification["MissingParticipants"] == ["Bo Chen"], described(verification)
+    assert "Bo Chen, which the image was not taken for, is out of view" in verification["Explanation"], (
+        described(verification)
+    )
