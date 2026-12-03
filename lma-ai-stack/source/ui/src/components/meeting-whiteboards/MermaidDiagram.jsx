@@ -92,10 +92,10 @@ export const loadMermaid = () => {
  * A diagram drawn with `render(id, source)` (loadMermaid), each source passed
  * through `prepare` first. A flowchart that cannot be drawn as written is drawn
  * once more with its unquoted node and edge labels and bracketed subgraph
- * titles quoted (quoteFlowchartLabels), and
- * only while the result is still in the subset. When the repair changes nothing
- * or leaves the subset, the first attempt's error is thrown; when the second
- * attempt fails, its error is. The panel's own source is never changed.
+ * titles quoted (quoteFlowchartLabels), and only while the result is still in
+ * the subset. When the repair changes nothing or leaves the subset, the first
+ * attempt's error is thrown; when the second attempt fails, its error is. The
+ * panel's own source is never changed.
  */
 export const renderDiagram = async (render, id, source, prepare = (text) => text) => {
   try {

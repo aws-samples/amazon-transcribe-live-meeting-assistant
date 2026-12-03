@@ -57,6 +57,8 @@ const KEPT_STATEMENTS = new Set(['style', 'classdef', 'class', 'linkstyle', 'cli
 
 /** An accessibility statement: `accTitle: …`, `accDescr: …` or `accDescr { … }`. */
 const ACCESSIBILITY = /^acc(?:title|descr)\s*[:{]/i;
+/** A single-line `accTitle: …` or `accDescr: …`, which runs to the end of its line, `;` included. */
+const ACCESSIBILITY_TO_LINE_END = /^acc(?:title|descr)\s*:/i;
 /** The opening line of a multi-line `accDescr { … }` block, whose lines up to `}` are kept. */
 const ACCESSIBILITY_BLOCK = /^accdescr\s*\{[^}]*$/i;
 
@@ -211,12 +213,13 @@ const repairStatement = (statement) => {
 
 /**
  * A line's statements (splitStatements), each repaired, joined again at their
- * `;`. An accessibility statement (`accTitle: …`, `accDescr: …`) runs to the
- * end of its line, `;` included, so it and everything after it are kept as
- * written. Throws Unreadable.
+ * `;`. A single-line `accTitle: …` or `accDescr: …` runs to the end of its
+ * line, `;` included, so it and everything after it are kept as written. A
+ * one-line `accDescr { … }` ends at its `}`: it is kept (repairStatement), and
+ * the statements after it are repaired. Throws Unreadable.
  */
 const repairStatements = (parts) => {
-  const accessibility = parts.findIndex((part) => ACCESSIBILITY.test(part.trim()));
+  const accessibility = parts.findIndex((part) => ACCESSIBILITY_TO_LINE_END.test(part.trim()));
   if (accessibility < 0) return parts.map(repairStatement).join(';');
   return [...parts.slice(0, accessibility).map(repairStatement), parts.slice(accessibility).join(';')].join(';');
 };

@@ -6,9 +6,8 @@
 
 /**
  * The quoting of a flowchart's node and edge labels and subgraph titles for
- * drawing: what it changes, what
- * it leaves alone, and, with Mermaid's own parser, that a diagram which fails
- * as written parses once quoted.
+ * drawing: what it changes, what it leaves alone, and, with Mermaid's own
+ * parser, that a diagram which fails as written parses once quoted.
  */
 import { describe, expect, it } from 'vitest';
 import mermaid from 'mermaid';
@@ -175,6 +174,16 @@ describe('a repaired flowchart, with Mermaid’s own parser', () => {
     expect(repaired).toBe('flowchart LR\n  accTitle: Jobs; A[Gateway (draft)] --> B\n  C["e (f)"] --> D');
     const diagram = await mermaid.mermaidAPI.getDiagramFromText(repaired);
     expect(diagram.db.getAccTitle()).toBe('Jobs; A[Gateway (draft)] --> B');
+  });
+
+  it('repairs the statements after a one-line accessibility description block, which ends at its }', async () => {
+    const source = 'flowchart LR\n  accDescr { Jobs; draft }; A[Gateway (draft)] --> B';
+    expect(await parses(source)).toBe(false);
+    const repaired = quoteFlowchartLabels(source);
+    expect(repaired).toBe('flowchart LR\n  accDescr { Jobs; draft }; A["Gateway (draft)"] --> B');
+    expect(await parses(repaired)).toBe(true);
+    const diagram = await mermaid.mermaidAPI.getDiagramFromText(repaired);
+    expect(diagram.db.getAccDescription()).toBe('Jobs; draft');
   });
 
   it('parses the diagram the integration test stores (integ-tests/test_whiteboard_diagram_subset.py)', async () => {

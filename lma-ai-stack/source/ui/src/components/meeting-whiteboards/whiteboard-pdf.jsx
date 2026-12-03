@@ -266,8 +266,8 @@ let diagramCount = 0;
 /**
  * A diagram's source drawn as the page draws it (renderDiagram, which retries a
  * flowchart with its node and edge labels and subgraph titles quoted), then as
- * a picture: the
- * picture ({ data, width, height, format }), or null when it cannot be drawn.
+ * a picture: the picture ({ data, width, height, format }), or null when it
+ * cannot be drawn.
  * Mermaid draws in an element it adds to the page (`d<id>`) and, when the
  * source cannot be drawn, leaves its error picture there; whatever it left
  * is removed, so the meeting page never shows it.
