@@ -14,6 +14,9 @@
  * - With it on, the share is asked for at 5 frames a second, the surface is
  *   named, a whole screen is warned about, and the video goes over its own
  *   connection (START_VIDEO with the meeting's callId, chunks, END_VIDEO).
+ * - A connection the transcriber admitted (VIDEO_STARTED) that drops
+ *   reconnects with videoResume and sends only what was recorded meanwhile; a
+ *   refusal is reported and the audio keeps streaming.
  * - Stop video ends the video and keeps the audio streaming.
  * - The consent notice says the screen is recorded, and an opt-in meeting's
  *   video waits for its consent to be granted.
