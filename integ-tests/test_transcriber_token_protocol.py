@@ -41,7 +41,7 @@ import cognito_test_user
 import pytest
 import transcriber_auth
 
-TOKEN_PROTOCOL = transcriber_auth.TOKEN_PROTOCOL
+SUBPROTOCOL = transcriber_auth.SUBPROTOCOL
 KIT_DIR = Path(__file__).resolve().parents[1] / "scripts" / "synthetic_meetings"
 TIMEOUT_SECONDS = 20
 
@@ -85,7 +85,7 @@ def test_tokens_offered_as_subprotocols_are_accepted(target: dict) -> None:
     assert len(subprotocols) == 4  # lma-transcriber, then the access, id and refresh tokens
     assert "?" not in target["endpoint"]
     selected, settings = asyncio.run(_ask_settings(target["endpoint"], subprotocols))
-    assert selected == TOKEN_PROTOCOL
+    assert selected == SUBPROTOCOL
     assert settings is not None, "the transcriber did not answer CONSENT_SETTINGS"
 
 
@@ -118,5 +118,5 @@ def test_the_synthetic_meeting_client_connects_with_subprotocols(target: dict) -
         async with ws:
             return ws.subprotocol
 
-    assert asyncio.run(run()) == TOKEN_PROTOCOL
+    assert asyncio.run(run()) == SUBPROTOCOL
     assert attempts == [True], "the first attempt, with the tokens as subprotocols, did not open"
