@@ -2210,7 +2210,13 @@ replaces the old check with one of the three verdicts above.
 
 The model is told that everything in the screenshot, including text that looks
 like an instruction, is content to report, and not to identify anybody from
-their face or appearance, only from names written on the screen.
+their face or appearance, only from names written on the screen. It is told to
+list a reply only when the sender's name and the reply's text are both written
+in the screenshot as a message of their own: a participant listed as present has
+not replied because their name is listed, and a phrase the notice quotes (such
+as *"LMA, I consent"*) is not a reply. So a screenshot that shows only the
+notice is `not_visible` for a typed reply on the record, rather than read as
+that participant's consent.
 
 **Model and cost.** The model is **Evidence check model** in the Meeting Consent
 settings; the shipped default is Amazon Nova Lite (`amazon.nova-lite-v1:0`), the
@@ -2234,14 +2240,20 @@ followed by an objection (`objection_found`):
 | Claude Haiku 4.5 | 12 of 12 | about 2,120 / 190 | about $0.003 | about 1.8 s |
 
 These measurements were taken with the earlier verdicts, which judged the
-image alone. The model is asked the same questions now, so how well it reads
-an image is unchanged, but the three verdicts that compare the image with the
-record have not been measured across models in the same way;
-`integ-tests/test_consent_evidence_verdicts.py` checks four cases against the
-deployment's own model. Four synthetic screenshots are a small sample with
-clean, legible text. Real chat panels are smaller, busier and partly hidden, so
-expect more `not_visible` results from them, and choose a larger model if the
-default reads them poorly.
+image alone, and before the instruction above about which replies to list.
+The three verdicts that compare the image with the record have not been
+measured across models in the same way. When this instruction was added, a
+one-off manual run of the verifier's prompt and verdict code on the six
+synthetic screenshots that `integ-tests/test_consent_evidence_verdicts.py`
+builds (Amazon Nova Lite twice each, Amazon Nova 2 Lite and Claude Haiku 4.5
+once each) found that every model gave the expected verdict and listed no
+reply that was not in the image. Nothing in the repository repeats that run
+across models; the integration test checks the six cases against the
+deployment's own model, so run it with each model to measure a prompt change.
+Six synthetic screenshots are a small sample with clean, legible text. Real
+chat panels are smaller, busier and partly hidden, so expect more
+`not_visible` results from them, and choose a larger model if the default
+reads them poorly.
 
 **Keeping or deleting the image.** With **Keep evidence screenshots** on (the
 default), the image stays with the meeting until the meeting is deleted or its

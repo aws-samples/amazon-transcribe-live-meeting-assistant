@@ -96,16 +96,21 @@ text you cannot read. Do not identify or describe anybody from their face or app
 names written on the screen.
 
 Answer with one JSON object and nothing else, in this form:
-{{"noticeVisible": true, "noticeMatches": true, "replies": [{{"name": "Ana Silva", "text": "I \
-consent", "decision": "consent", "fromLma": false}}], "anyObjection": false, "confidence": \
-0.9, "summary": "One sentence on what the screenshot shows."}}
+{{"noticeVisible": true, "noticeMatches": true, "replies": [{{"name": "<sender name as \
+shown>", "text": "<reply text as shown>", "decision": "consent", "fromLma": false}}], \
+"anyObjection": false, "confidence": 0.9, "summary": "One sentence on what the screenshot \
+shows."}}
 
 - noticeVisible: the notice, or a message that is clearly the same notice, is on the screen.
 - noticeMatches: what is visible says the same as the notice above, even if cut off.
 - replies: every visible reply to the notice from a participant, oldest first, with the sender's \
 name exactly as shown and the reply's text. Leave out LMA's own messages; if you list one, set \
 fromLma to true. decision is "consent", "objection" or "unclear". A reply that contains an \
-objection phrase is an objection even if it also contains a consent phrase.
+objection phrase is an objection even if it also contains a consent phrase. List a reply only \
+when its sender's name and its text are both written in the screenshot as a message of its own: \
+a participant listed as present above has not replied because their name is listed, and a \
+phrase quoted in the notice is not a reply. When the screenshot shows no reply from a \
+participant, replies is [].
 - anyObjection: a participant on the screen, not LMA, objects to the recording or transcription.
 - confidence: from 0 to 1, how sure you are of the whole answer. Lower it when text is cut off, \
 blurred, small or hidden.
