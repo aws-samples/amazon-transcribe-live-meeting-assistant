@@ -358,17 +358,26 @@ def japanese_meeting(stack, credentials):
         yield made
 
 
-@contextlib.contextmanager
-def _signed_in(stack, meeting):
-    """The meeting's page, signed in as its owner, in headless Chromium."""
+@pytest.fixture(scope="module")
+def browser(stack):
+    """One headless Chromium for the module: Playwright's sync API runs one
+    instance per thread, so each meeting gets a context of its own on it."""
     from playwright.sync_api import sync_playwright
 
-    url = stack.outputs["ApplicationCloudfrontEndpoint"].rstrip("/")
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
-        context = browser.new_context(
-            viewport={"width": 1400, "height": 1000}, accept_downloads=True
-        )
+        chromium = pw.chromium.launch(headless=True)
+        yield chromium
+        chromium.close()
+
+
+@contextlib.contextmanager
+def _signed_in(browser, stack, meeting):
+    """The meeting's page, signed in as its owner, in a browser context of its own."""
+    url = stack.outputs["ApplicationCloudfrontEndpoint"].rstrip("/")
+    context = browser.new_context(
+        viewport={"width": 1400, "height": 1000}, accept_downloads=True
+    )
+    try:
         tab = context.new_page()
         tab.goto(url)
         tab.get_by_label(re.compile("^(Username|Email)$")).first.fill(
@@ -383,13 +392,14 @@ def _signed_in(stack, meeting):
         tab.wait_for_load_state("networkidle")
         tab.wait_for_timeout(3000)
         yield tab
-        browser.close()
+    finally:
+        context.close()
 
 
 @pytest.fixture(scope="module")
-def page(stack, meeting):
+def page(browser, stack, meeting):
     """The meeting's page, signed in as its owner, in headless Chromium."""
-    with _signed_in(stack, meeting) as tab:
+    with _signed_in(browser, stack, meeting) as tab:
         yield tab
 
 
@@ -518,7 +528,8 @@ def test_email_participants_saves_an_eml_draft(page, meeting):
 def _safe_file_name(name: str) -> str:
     """The name the web UI saves a meeting's files under: safeFileName in meeting-pack.js,
     which points back here. Python slices code points where JavaScript slices UTF-16
-    units; the two agree for any name without characters outside the BMP."""
+    units, and JavaScript's ``\\s`` also matches a few characters Python's does not
+    (U+FEFF among them); the two agree for a name with neither."""
     name = re.sub(r'[\\/:*?"<>|\x00-\x1f\x7f]+', "-", name)
     name = re.sub(r"\s+", " ", name)
     name = re.sub(r"^[\s.-]+|[\s.]+$", "", name)
@@ -546,7 +557,8 @@ def _check_non_ascii_draft(raw: bytes, call_id: str) -> None:
     """
     # First: the header checks below read the headers as written, which Python
     # re-emits unchanged only while no line passes 78 characters.
-    assert all(len(line) <= 78 for line in raw.split(b"\r\n"))
+    long_lines = [line for line in raw.split(b"\r\n") if len(line) > 78]
+    assert not long_lines, long_lines[:3]
     message = BytesParser(policy=policy.default).parsebytes(raw)
     assert not message.defects
     assert all(not part.defects for part in message.walk())
@@ -570,8 +582,8 @@ def _check_non_ascii_draft(raw: bytes, call_id: str) -> None:
         assert attachment.get_content().startswith(b"%PDF-")
 
 
-def test_email_draft_names_files_of_a_meeting_named_in_another_script(stack, japanese_meeting):
-    with _signed_in(stack, japanese_meeting) as tab:
+def test_email_draft_names_files_of_a_meeting_named_in_another_script(browser, stack, japanese_meeting):
+    with _signed_in(browser, stack, japanese_meeting) as tab:
         _open(tab, "Summary", "Summary: Email participants…")
         dialog = _dialog(tab)
         _wait_ready(tab)
