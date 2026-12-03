@@ -170,14 +170,14 @@ describe('StreamAudio screen video', () => {
     serverSays({ ...SETTINGS, videoAllowed: false });
     expect(screen.queryByText('Also record screen video')).toBeNull();
     serverSays(SETTINGS);
-    expect(screen.getByRole('checkbox', { name: /Also record screen video/ }).checked).toBe(false);
+    expect(screen.getByRole('switch', { name: /Also record screen video/ }).checked).toBe(false);
   });
 
   it('records the shared tab over its own connection, and Stop video keeps the audio going', async () => {
     render(<StreamAudio mode="stream" />);
     openSocket();
     serverSays(SETTINGS);
-    fireEvent.click(screen.getByRole('checkbox', { name: /Also record screen video/ }));
+    fireEvent.click(screen.getByRole('switch', { name: /Also record screen video/ }));
     const start = await startStreaming();
 
     expect(window.navigator.mediaDevices.getDisplayMedia).toHaveBeenCalledWith(
@@ -203,7 +203,7 @@ describe('StreamAudio screen video', () => {
     // The next meeting starts with the switch off again.
     fireEvent.click(screen.getByRole('button', { name: 'Stop Streaming' }));
     await waitFor(() => expect(frames().some((f) => f.callEvent === 'END')).toBe(true));
-    await waitFor(() => expect(screen.getByRole('checkbox', { name: /Also record screen video/ }).checked).toBe(false));
+    await waitFor(() => expect(screen.getByRole('switch', { name: /Also record screen video/ }).checked).toBe(false));
   });
 
   it('keeps the video switch on when the share picker is cancelled', async () => {
@@ -214,11 +214,11 @@ describe('StreamAudio screen video', () => {
     render(<StreamAudio mode="stream" />);
     openSocket();
     serverSays(SETTINGS);
-    fireEvent.click(screen.getByRole('checkbox', { name: /Also record screen video/ }));
+    fireEvent.click(screen.getByRole('switch', { name: /Also record screen video/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Start Streaming' }));
     await waitFor(() => expect(window.alert).toHaveBeenCalled());
     // Nothing streamed, so the next Start records video as the user chose.
-    expect(screen.getByRole('checkbox', { name: /Also record screen video/ }).checked).toBe(true);
+    expect(screen.getByRole('switch', { name: /Also record screen video/ }).checked).toBe(true);
     expect(frames().some((f) => f.callEvent === 'START')).toBe(false);
   });
 
@@ -227,7 +227,7 @@ describe('StreamAudio screen video', () => {
     render(<StreamAudio mode="stream" />);
     openSocket();
     serverSays(SETTINGS);
-    fireEvent.click(screen.getByRole('checkbox', { name: /Also record screen video/ }));
+    fireEvent.click(screen.getByRole('switch', { name: /Also record screen video/ }));
     await startStreaming();
     expect(await screen.findByText('Your whole screen is shared')).toBeTruthy();
     expect(screen.getByText(/Recording your whole screen as video/)).toBeTruthy();
@@ -237,7 +237,7 @@ describe('StreamAudio screen video', () => {
     render(<StreamAudio mode="stream" />);
     openSocket();
     serverSays(SETTINGS);
-    fireEvent.click(screen.getByRole('checkbox', { name: /Also record screen video/ }));
+    fireEvent.click(screen.getByRole('switch', { name: /Also record screen video/ }));
     await startStreaming();
     await waitFor(() => expect(media.recorders).toHaveLength(1));
     const ws = await deliverChunk();
@@ -258,7 +258,7 @@ describe('StreamAudio screen video', () => {
       videoNoticeText: 'Video too.',
     });
     expect(screen.getByTestId('consent-notice').textContent).toBe('Recorded.');
-    fireEvent.click(screen.getByRole('checkbox', { name: /Also record screen video/ }));
+    fireEvent.click(screen.getByRole('switch', { name: /Also record screen video/ }));
     expect(screen.getByTestId('consent-notice').textContent).toBe('Recorded. Video too.');
     const start = await startStreaming();
     expect(start.consent.noticeText).toBe('Recorded. Video too.');
@@ -268,7 +268,7 @@ describe('StreamAudio screen video', () => {
     render(<StreamAudio mode="stream" />);
     openSocket();
     serverSays({ ...SETTINGS, mode: 'notify', rule: null, supported: true, noticeTemplate: 'Recorded.' });
-    fireEvent.click(screen.getByRole('checkbox', { name: /Also record screen video/ }));
+    fireEvent.click(screen.getByRole('switch', { name: /Also record screen video/ }));
     expect(screen.getByTestId('consent-notice').textContent).toBe(`Recorded. ${DEFAULT_VIDEO_NOTICE_TEXT}`);
   });
 
@@ -276,7 +276,7 @@ describe('StreamAudio screen video', () => {
     render(<StreamAudio mode="stream" />);
     openSocket();
     serverSays({ ...SETTINGS, mode: 'notify', rule: null, supported: true, noticeTemplate: 'Recorded.' });
-    const toggle = () => screen.getByRole('checkbox', { name: /Also record screen video/ });
+    const toggle = () => screen.getByRole('switch', { name: /Also record screen video/ });
     fireEvent.click(toggle());
     expect(toggle().disabled).toBe(false);
     fireEvent.click(screen.getByTestId('consent-notice-copy').querySelector('button'));
@@ -292,7 +292,7 @@ describe('StreamAudio screen video', () => {
     openSocket();
     serverSays({ ...SETTINGS, mode: 'notify', rule: null, supported: true, noticeTemplate: 'Recorded.' });
     fireEvent.click(screen.getByRole('checkbox', { name: /I have told everyone in the meeting/ }));
-    const toggle = screen.getByRole('checkbox', { name: /Also record screen video/ });
+    const toggle = screen.getByRole('switch', { name: /Also record screen video/ });
     expect(toggle.disabled).toBe(true);
     expect(toggle.checked).toBe(false);
   });
@@ -301,7 +301,7 @@ describe('StreamAudio screen video', () => {
     render(<StreamAudio mode="stream" />);
     openSocket();
     serverSays(SETTINGS);
-    expect(screen.getByRole('checkbox', { name: /Also record screen video/ }).disabled).toBe(false);
+    expect(screen.getByRole('switch', { name: /Also record screen video/ }).disabled).toBe(false);
   });
 
   it("starts an opt-in meeting's video only once its consent is granted", async () => {
@@ -314,7 +314,7 @@ describe('StreamAudio screen video', () => {
       supported: true,
       noticeTemplate: 'May we record?',
     });
-    fireEvent.click(screen.getByRole('checkbox', { name: /Also record screen video/ }));
+    fireEvent.click(screen.getByRole('switch', { name: /Also record screen video/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Everyone in the meeting agreed/ }));
     fireEvent.click(screen.getByRole('radio', { name: /Out loud/ }));
     await startStreaming();

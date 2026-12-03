@@ -209,7 +209,7 @@ describe('the Participant meeting page', () => {
     // The speaker through the owner's name map, and the chat line by its sender.
     expect(screen.getAllByText('Olga').length).toBeGreaterThan(0);
     expect(screen.getByText('Agenda link in a minute')).toBeTruthy();
-    const autoScroll = screen.getByRole('checkbox', { name: 'Auto-scroll' });
+    const autoScroll = screen.getByRole('switch', { name: 'Auto-scroll' });
     expect(autoScroll.checked).toBe(true);
     expect(autoScroll.disabled).toBe(false);
   });
@@ -308,7 +308,7 @@ describe('the Participant meeting page', () => {
     renderPage(fakeClient({ meeting: ENDED }));
     await screen.findByText('Hello everyone');
     expect(translateRequests).toEqual([]);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Translate' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Translate' }));
     expect(await screen.findByText('[es] Hello everyone')).toBeTruthy();
     expect(translateRequests).toContainEqual({
       Text: 'Hello everyone',
