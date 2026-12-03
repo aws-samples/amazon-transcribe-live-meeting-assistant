@@ -22,7 +22,9 @@
  * reopening. Besides the bridge's messages, the frame and this panel exchange
  * a few of their own, all on the page's origin and only with this frame:
  * - to the frame: STRANDS_HOST_FEATURES (what this page can do with a frame of
- *   the shared screen) once it has loaded, and STRANDS_FOCUS_INPUT when the
+ *   the shared screen, and `attachFiles`, whether the frame offers its paperclip
+ *   for files attached to the conversation: not on a Participant's page) once
+ *   it has loaded, and STRANDS_FOCUS_INPUT when the
  *   panel is opened, which puts the keyboard focus in the composer;
  * - to the frame: STRANDS_ASK_WITH_CONTEXT with a label, a text and a question,
  *   when the page asks the assistant about something on it (a guidance card, a
@@ -444,6 +446,9 @@ const MeetingAssistantPanel = ({
       showInTranscript: Boolean(onShowInTranscriptRef.current),
       pinToWhiteboard: Boolean(onPinAnswerRef.current),
       openWhiteboard: Boolean(onOpenWhiteboardRef.current),
+      // The paperclip: files attached to the conversation, for Admins and Users
+      // (useStrandsChatBridge uploads them; a Participant's page offers none).
+      attachFiles: !participantMode,
       // Where the frame keeps the conversation for this browser tab (common/chat-conversation.js).
       ...(conversationKey ? { conversationKey } : {}),
     });

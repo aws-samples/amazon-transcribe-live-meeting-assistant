@@ -651,6 +651,11 @@ type Mutation @aws_iam {
 	# Participant's question is answered with the tools approved for Participant
 	# use, from the shared meeting only, and is not added to its transcript.
 	sendChatMessage(input: SendChatMessageInput!): SendChatMessageOutput @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"])
+	# A signed upload for a file the signed-in Admin or User attaches to their
+	# meeting assistant conversation about a meeting they may read. The file is
+	# kept for that conversation only, can be read by the meeting assistant for
+	# them alone, and is deleted automatically afterwards.
+	createAssistantAttachmentUpload(input: CreateAssistantAttachmentUploadInput!): AssistantAttachmentUpload @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
 	addChatToken(input: AddChatTokenInput!): ChatToken @aws_iam
 	# The four configuration records below are account-wide: one stored item drives
 	# every meeting in the deployment. Writing them is an administrator operation,
@@ -765,6 +770,12 @@ type Query @aws_iam {
 	# read-only and without the SharedWith and S3Key fields.
 	# attachmentId returns just that attachment, with fresh links.
 	getChatAttachments(callId: ID!, attachmentId: ID, nextToken: String): ChatAttachmentList @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"]) @aws_iam
+	# A file the person asking attached to their meeting assistant conversation,
+	# with an hour-long signed link to its content, for the meeting assistant:
+	# looked up for the requester the backend names, among their own files of
+	# that meeting and conversation only, and not once it is older than the
+	# attachment lifetime. Backend roles only.
+	getAssistantAttachment(callId: ID!, conversationId: ID!, attachmentId: ID!, requester: String!): AssistantAttachment @aws_iam
 	# The meeting's consent record with hour-long signed links to its evidence
 	# images, whether it may be recorded and transcribed now, and the
 	# deployment's consent settings. Answered to the callers getCall answers.
@@ -2691,6 +2702,50 @@ input SendChatMessageInput {
 	CallId: ID!
 	Message: String!
 	ConversationHistory: [ChatMessageInput]
+	# The asker's conversation and the files they attached to it
+	# (createAssistantAttachmentUpload). Admins and Users only.
+	ConversationId: ID
+	Attachments: [AssistantAttachmentRefInput]
+}
+
+input AssistantAttachmentRefInput {
+	AttachmentId: ID!
+	# The name the file was attached under, shown to the assistant as quoted data.
+	FileName: String
+}
+
+input CreateAssistantAttachmentUploadInput {
+	CallId: ID!
+	# The conversation the file belongs to, made by the chat panel.
+	ConversationId: ID!
+	# One of the image and document types the assistant reads.
+	ContentType: String!
+	# In bytes. The upload must be exactly this size.
+	Size: Int!
+}
+
+type AssistantAttachmentUpload @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) {
+	AttachmentId: ID!
+	ConversationId: ID!
+	# A PUT link, signed for this content type and size, valid for five minutes.
+	UploadUrl: String!
+	ContentType: String!
+	Size: Int!
+	# When the file can no longer be read by the meeting assistant.
+	ExpiresAt: AWSDateTime
+}
+
+type AssistantAttachment @aws_iam {
+	AttachmentId: ID!
+	CallId: ID!
+	ConversationId: ID!
+	ContentType: String
+	Size: Float
+	UploadedAt: AWSDateTime
+	ExpiresAt: AWSDateTime
+	# A GET link, valid for an hour; null when the stored file is not one the
+	# assistant reads (its type, or larger than the limit for its type).
+	DownloadUrl: String
 }
 
 type SendChatMessageOutput @aws_cognito_user_pools @aws_iam {

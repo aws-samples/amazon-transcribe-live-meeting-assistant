@@ -52,6 +52,11 @@ S3_MEETING_ARCHIVES_PREFIX = environ.get("S3_MEETING_ARCHIVES_PREFIX", "lma-meet
 # Chat attachments (docs/virtual-participant.md): files under this prefix, one
 # folder per meeting, and items under PK att#<CallId>.
 S3_CHAT_ATTACHMENTS_PREFIX = environ.get("S3_CHAT_ATTACHMENTS_PREFIX", "lma-chat-attachments/")
+# Files people attached to their meeting assistant conversations about the
+# meeting (docs/meeting-assistant.md): one folder per meeting, no items.
+S3_ASSISTANT_ATTACHMENTS_PREFIX = environ.get(
+    "S3_ASSISTANT_ATTACHMENTS_PREFIX", "lma-assistant-attachments/"
+)
 # Meeting video recordings (docs/meeting-video.md): the final .mp4 under the
 # first prefix, and the Virtual Participant's in-progress segments under
 # <chunks prefix><CallId>/ until the .mp4 is assembled.
@@ -663,6 +668,21 @@ def delete_chat_attachments(callid):
     return deleted
 
 
+def delete_assistant_attachments(callid):
+    """Delete every version of the files attached to assistant conversations about the meeting.
+
+    The meeting's folder, named with the same posixify rule, with a trailing
+    slash as above. The bucket's lifecycle rule deletes these files a day after
+    they are written in any case.
+    """
+    files = _batch_delete_prefix(
+        S3_BUCKET_NAME, f"{S3_ASSISTANT_ATTACHMENTS_PREFIX}{posixify_filename(callid)}/"
+    )
+    if files:
+        logger.info("Deleted %d assistant attachment file(s) for %s", files, callid)
+    return files
+
+
 def delete_consent_evidence(callid):
     """Delete the meeting's consent evidence images.
 
@@ -782,7 +802,8 @@ def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
         #  5. Deletion of the meeting's metering records (PK mtr#<CallId>)
         #  6. Deletion of the meeting's key frames (PK kf#<CallId>, and images)
         #  7. Deletion of the meeting's consent evidence images
-        #  8. Deletion of the meeting's chat attachments (PK att#<CallId>, and files)
+        #  8. Deletion of the meeting's chat attachments (PK att#<CallId>, and files),
+        #     and of the files attached to assistant conversations about it
         #  9. Deletion of its notifications and every user's view of them (PK nt#<CallId>)
         # 10. Deletion of its whiteboards, their versions and state (PK wb#<CallId>)
         with ThreadPoolExecutor(max_workers=10) as pool:
@@ -795,6 +816,7 @@ def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
             keyframes_future = pool.submit(delete_keyframes, callid)
             evidence_future = pool.submit(delete_consent_evidence, callid)
             attachments_future = pool.submit(delete_chat_attachments, callid)
+            assistant_files_future = pool.submit(delete_assistant_attachments, callid)
             notifications_future = pool.submit(delete_meeting_notifications, callid)
             whiteboards_future = pool.submit(delete_meeting_whiteboards, callid)
 
@@ -807,6 +829,7 @@ def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
             keyframes_future.result()
             evidence_future.result()
             attachments_future.result()
+            assistant_files_future.result()
             notifications_future.result()
             whiteboards_future.result()
 

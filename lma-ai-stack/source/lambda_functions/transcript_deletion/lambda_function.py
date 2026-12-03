@@ -61,6 +61,9 @@ What is deleted, for the meeting:
 * the meeting's chat attachments, which belong to the chat lines of the
   transcript: their items (``att#<CallId>``) and every version of every file in
   the meeting's attachments folder (``lma-chat-attachments/<CallId>/``);
+* every version of every file people attached to their meeting assistant
+  conversations about the meeting (``lma-assistant-attachments/<CallId>/``),
+  which the bucket's lifecycle rule also deletes a day after each is written;
 * the transcript knowledge base's entries for those files;
 * every archive prepared for download from the meeting (the meeting archive
   function's ``lma-meeting-archives/<CallId>/`` folder: each ZIP archive, meeting
@@ -131,6 +134,9 @@ RECORDINGS_BUCKET = os.environ.get("RECORDINGS_BUCKET", "")
 TRANSCRIPT_PREFIX = os.environ.get("TRANSCRIPT_PREFIX", "lma-transcripts/")
 ATTACHMENTS_PREFIX = os.environ.get("ATTACHMENTS_PREFIX", "lma-chat-attachments/")
 ARCHIVE_PREFIX = os.environ.get("ARCHIVE_PREFIX", "lma-meeting-archives/")
+ASSISTANT_ATTACHMENTS_PREFIX = os.environ.get(
+    "ASSISTANT_ATTACHMENTS_PREFIX", "lma-assistant-attachments/"
+)
 AUDIO_PREFIX = os.environ.get("AUDIO_PREFIX", "lma-audio-recordings/")
 VIDEO_PREFIX = os.environ.get("VIDEO_PREFIX", "lma-video-recordings/")
 VIDEO_CHUNKS_PREFIX = os.environ.get("VIDEO_CHUNKS_PREFIX", "lma-video-chunks/")
@@ -662,6 +668,21 @@ def delete_archives(call_id: str) -> int:
     return len({e["Key"] for e in entries})
 
 
+def delete_assistant_attachments(call_id: str) -> int:
+    """Delete every version of the files attached to assistant conversations about the meeting.
+
+    The meeting's folder under ASSISTANT_ATTACHMENTS_PREFIX, with every person's
+    and conversation's files in it; a trailing slash as for the archives.
+    Returns the number of files that had any version.
+    """
+    if not RECORDINGS_BUCKET:
+        return 0
+    folder = f"{ASSISTANT_ATTACHMENTS_PREFIX}{posixify_filename(call_id)}/"
+    entries = _listed_versions(folder, lambda k: k.startswith(folder))
+    _delete_versions(entries, f"the assistant attachments of {call_id}")
+    return len({e["Key"] for e in entries})
+
+
 def _s3_data_sources() -> List[str]:
     """The ids of the transcript knowledge base's S3 data sources."""
     agent = _client("bedrock-agent")
@@ -726,8 +747,9 @@ def delete_transcript(call_id: str, trigger: str) -> Dict[str, Any]:
     keys = delete_files(call_id)
     remove_from_knowledge_base(keys)
     attachments = delete_attachments(call_id)
+    assistant_files = delete_assistant_attachments(call_id)
     notifications = delete_transcript_bound_notifications(call_id)
-    record_deletion(call_id, trigger, segments, len(keys) + attachments)
+    record_deletion(call_id, trigger, segments, len(keys) + attachments + assistant_files)
     # After the record: the whiteboard resolver refuses every write once the
     # meeting carries TranscriptDeletedAt, so nothing written to them can
     # outlast this sweep, as for the checklist quotes below.
@@ -748,6 +770,7 @@ def delete_transcript(call_id: str, trigger: str) -> Dict[str, Any]:
                 "segmentsDeleted": segments,
                 "filesDeleted": len(keys),
                 "attachmentFilesDeleted": attachments,
+                "assistantAttachmentFilesDeleted": assistant_files,
                 "checklistItemsWithQuotesRemoved": checklist_items,
                 "consentPlatformIdsRemoved": consent_ids,
                 "notificationRowsDeleted": notifications,
@@ -759,7 +782,7 @@ def delete_transcript(call_id: str, trigger: str) -> Dict[str, Any]:
     return {
         "action": "deleted",
         "segmentsDeleted": segments,
-        "filesDeleted": len(keys) + attachments,
+        "filesDeleted": len(keys) + attachments + assistant_files,
     }
 
 

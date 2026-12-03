@@ -33,21 +33,47 @@ Two links are signed for a stored attachment:
 A link is signed only for an object in this deployment's recordings bucket under
 the meeting's own attachments folder, the folder meeting and transcript deletion
 remove; a stored key pointing anywhere else is not signed.
+
+It also answers the two fields of the files a person attaches to their own
+meeting assistant conversation (docs/meeting-assistant.md, "Attaching files"):
+
+* ``Mutation.createAssistantAttachmentUpload``, for an Admin or a User who may
+  read the meeting (the ``getCall`` rule; never a Participant or a backend
+  role): a PUT link signed for one image or document of a type and size the
+  assistant reads, valid for five minutes. S3 refuses a body of any other size
+  or type, since both are signed.
+* ``Query.getAssistantAttachment``, for backend roles only (the meeting
+  assistant): the file with this id in the named requester's own folder for
+  the meeting and conversation, and a GET link to it.
+
+The object key is built here alone, from the meeting, the person (a hash of
+their username, never the name itself), the conversation and the attachment id:
+``lma-assistant-attachments/<meeting folder>/<person>/<conversation>/<id>``. The
+person part comes from the verified identity on upload and from the requester
+the backend names on read, never from an argument a signed-in caller supplies,
+so a file is found only for the person who attached it. A file older than
+``ASSISTANT_ATTACHMENT_LIFETIME_SECONDS`` is not answered, and the bucket's
+lifecycle rule deletes the folder's files a day after they are written; meeting
+and transcript deletion remove the meeting's folder with the rest.
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 import logging
 import os
 import re
+import secrets
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Literal, Mapping, Optional
 from urllib.parse import quote
 
 import boto3
 from botocore.config import Config as BotoCoreConfig
+from botocore.exceptions import ClientError
 
 # Stdlib logging rather than aws_lambda_powertools: this function carries no
 # layer and uses the runtime's own boto3.
@@ -87,6 +113,37 @@ DOWNLOAD_TYPES = INLINE_IMAGE_TYPES | frozenset(
         "text/markdown",
     }
 )
+
+
+# BEGIN assistant attachment limits -- the types and sizes the meeting assistant
+# reads, as read_chat_attachment reads them
+# (lma-meetingassist-setup-stack/src/meeting_attachments.py).
+# lma-ai-stack/test/test_assistant_attachment_templates.py holds the copies equal.
+ASSISTANT_IMAGE_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
+ASSISTANT_DOCUMENT_TYPES = frozenset(
+    {
+        "application/pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/msword",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.ms-excel",
+        "text/plain",
+        "text/csv",
+        "text/markdown",
+    }
+)
+MAX_ASSISTANT_IMAGE_BYTES = 3_750_000
+MAX_ASSISTANT_DOCUMENT_BYTES = 4_500_000
+# END assistant attachment limits
+
+ASSISTANT_PREFIX = os.environ.get("ASSISTANT_ATTACHMENTS_PREFIX", "lma-assistant-attachments/")
+#: How long after upload a file is answered to the meeting assistant. The
+#: bucket's lifecycle rule for the folder deletes it a day after it is written.
+ASSISTANT_ATTACHMENT_LIFETIME_SECONDS = 24 * 3600
+#: How long an upload link may be used.
+UPLOAD_LINK_SECONDS = 300
+#: A conversation id, made by the chat panel (a UUID).
+CONVERSATION_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
 
 def _s3_client(addressing_style: Literal["virtual", "path"]) -> Any:
@@ -400,15 +457,205 @@ def get_chat_attachments(
     }
 
 
-def handler(event: Dict[str, Any], _context: Any) -> Dict[str, Any]:
+# ── files attached to a meeting assistant conversation ─────────────────────
+
+
+def assistant_limit(content_type: Any) -> Optional[int]:
+    """The most bytes of a file of this type the assistant reads; None for a type it does not."""
+    if content_type in ASSISTANT_IMAGE_TYPES:
+        return MAX_ASSISTANT_IMAGE_BYTES
+    if content_type in ASSISTANT_DOCUMENT_TYPES:
+        return MAX_ASSISTANT_DOCUMENT_BYTES
+    return None
+
+
+def person_folder(username: str) -> str:
+    """The person's part of the key: a hash of their username, so no name is in a key."""
+    return hashlib.sha256(username.encode("utf-8")).hexdigest()[:32]
+
+
+def assistant_key(call_id: str, username: str, conversation_id: Any, attachment_id: Any) -> str:
+    """Where a file attached to a conversation is stored. Built here only."""
+    if not username:
+        raise ForbiddenError("Unauthorized: no user")
+    if not isinstance(conversation_id, str) or not CONVERSATION_ID.match(conversation_id):
+        raise BadRequestError("conversationId is not a conversation id")
+    if not isinstance(attachment_id, str) or not ATTACHMENT_ID.match(attachment_id):
+        raise BadRequestError("attachmentId is not an attachment id")
+    folder = posixify_filename(call_id)
+    if not folder:
+        raise BadRequestError("the meeting id has no folder name")
+    return f"{ASSISTANT_PREFIX}{folder}/{person_folder(username)}/{conversation_id}/{attachment_id}"
+
+
+def transcript_deleted(call_id: str) -> bool:
+    """Whether the meeting record carries TranscriptDeletedAt (transcript_deletion stamps it)."""
+    item = (
+        DYNAMODB.get_item(
+            TableName=EVENT_SOURCING_TABLE,
+            Key={"PK": {"S": f"c#{call_id}"}, "SK": {"S": f"c#{call_id}"}},
+            ProjectionExpression="TranscriptDeletedAt",
+        ).get("Item")
+        or {}
+    )
+    return "TranscriptDeletedAt" in item
+
+
+def _iso(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def create_assistant_attachment_upload(
+    arguments: Mapping[str, Any], caller: Mapping[str, Any], now: Optional[datetime] = None
+) -> Dict[str, Any]:
+    """A PUT link for one file of the caller's own conversation about the meeting.
+
+    For an Admin or a User only: the schema admits no Participant, and a
+    Participant or backend role that reaches this anyway is refused. The
+    handler has already checked that the caller may read the meeting. The
+    content type and the exact size are signed into the link, so S3 takes no
+    other body.
+    """
+    if caller.get("is_participant") or caller.get("is_backend") or not caller.get("username"):
+        raise ForbiddenError("Unauthorized: files can be attached by Admins and Users only")
+    data = arguments.get("input") or {}
+    content_type = data.get("ContentType")
+    size = data.get("Size")
+    limit = assistant_limit(content_type)
+    if limit is None:
+        raise BadRequestError(
+            "That type of file cannot be attached: use a PNG, JPEG, GIF or WebP image, or a PDF, "
+            "Word, Excel, text, CSV or Markdown file"
+        )
+    if isinstance(size, bool) or not isinstance(size, int) or size <= 0:
+        raise BadRequestError("Size must be the file's size in bytes")
+    if size > limit:
+        raise BadRequestError(f"The file is larger than {limit:,} bytes, the limit for its type")
+    # Transcript deletion removes the meeting's attached files once, so none is
+    # taken after it: the meeting's files go with its transcript.
+    if transcript_deleted(data["CallId"]):
+        raise ForbiddenError(
+            "This meeting's transcript has been deleted, so files can no longer be attached to it"
+        )
+    attachment_id = secrets.token_urlsafe(16)
+    conversation_id = data.get("ConversationId")
+    key = assistant_key(data["CallId"], caller["username"], conversation_id, attachment_id)
+    url = S3.generate_presigned_url(
+        "put_object",
+        Params={
+            "Bucket": RECORDINGS_BUCKET,
+            "Key": key,
+            "ContentType": content_type,
+            "ContentLength": size,
+        },
+        ExpiresIn=UPLOAD_LINK_SECONDS,
+        HttpMethod="PUT",
+    )
+    moment = now or datetime.now(timezone.utc)
+    LOGGER.info(
+        "signed an assistant attachment upload for %s (%s, %d bytes)",
+        caller.get("subject") or "(none)",
+        content_type,
+        size,
+    )
+    return {
+        "AttachmentId": attachment_id,
+        "ConversationId": conversation_id,
+        "UploadUrl": url,
+        "ContentType": content_type,
+        "Size": size,
+        "ExpiresAt": _iso(moment + timedelta(seconds=ASSISTANT_ATTACHMENT_LIFETIME_SECONDS)),
+    }
+
+
+#: What S3 answers for an object that is not there: 404, or 403 to a reader without
+#: list permission, which this function's role deliberately has none of. The code
+#: is logged, so a 403 from a grant gone missing can be told from a 404.
+_ABSENT_CODES = frozenset({"404", "403", "NoSuchKey", "NotFound", "Forbidden", "AccessDenied"})
+
+
+def get_assistant_attachment(
+    arguments: Mapping[str, Any], caller: Mapping[str, Any], now: Optional[datetime] = None
+) -> Optional[Dict[str, Any]]:
+    """The requester's file with this id in the meeting's conversation, or None.
+
+    Backend roles only. The key is built from the requester the backend names,
+    so only that person's own files are ever found. None for a file that is
+    not there or is older than the attachment lifetime; a file of a type or size
+    the assistant does not read is answered without a link.
+    """
+    if not caller.get("is_backend"):
+        raise ForbiddenError("Unauthorized: backend roles only")
+    call_id = arguments["callId"]
+    conversation_id = arguments.get("conversationId")
+    attachment_id = arguments.get("attachmentId")
+    requester = arguments.get("requester")
+    if not isinstance(requester, str) or not requester.strip():
+        raise BadRequestError("requester is required")
+    key = assistant_key(call_id, requester.strip(), conversation_id, attachment_id)
+    try:
+        head = S3.head_object(Bucket=RECORDINGS_BUCKET, Key=key)
+    except ClientError as error:
+        code = str((error.response.get("Error") or {}).get("Code"))
+        if code in _ABSENT_CODES:
+            # The code only: never the key or the requester.
+            LOGGER.info("no assistant attachment answered: S3 %s", code)
+            return None
+        raise
+    uploaded = head.get("LastModified")
+    if not isinstance(uploaded, datetime):
+        return None
+    expires = uploaded + timedelta(seconds=ASSISTANT_ATTACHMENT_LIFETIME_SECONDS)
+    if (now or datetime.now(timezone.utc)) >= expires:
+        LOGGER.info("no assistant attachment answered: older than its lifetime")
+        return None
+    content_type = head.get("ContentType")
+    size = head.get("ContentLength")
+    limit = assistant_limit(content_type)
+    readable = limit is not None and isinstance(size, int) and 0 < size <= limit
+    link = None
+    if readable:
+        link = S3.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": RECORDINGS_BUCKET, "Key": key, "ResponseContentType": content_type},
+            ExpiresIn=LINK_SECONDS,
+        )
+    return {
+        "AttachmentId": attachment_id,
+        "CallId": call_id,
+        "ConversationId": conversation_id,
+        "ContentType": content_type,
+        "Size": size,
+        "UploadedAt": _iso(uploaded),
+        "ExpiresAt": _iso(expires),
+        "DownloadUrl": link,
+    }
+
+
+FIELDS_ANSWERED = (
+    "getChatAttachments",
+    "createAssistantAttachmentUpload",
+    "getAssistantAttachment",
+)
+
+
+def handler(event: Dict[str, Any], _context: Any) -> Any:
     """AppSync Lambda resolver entry point (``videoKeyframesLambda.js``-style payload)."""
     field = ((event.get("info") or {}).get("fieldName")) or ""
     arguments = event.get("arguments") or {}
-    if field != "getChatAttachments":
+    if field not in FIELDS_ANSWERED:
         raise BadRequestError(f"unsupported field {field}")
+    caller = caller_of(event)
+    if field == "createAssistantAttachmentUpload":
+        call_id = (arguments.get("input") or {}).get("CallId")
+        if not isinstance(call_id, str) or not call_id:
+            raise BadRequestError("CallId is required")
+        require_call_access(caller, call_id)
+        return create_assistant_attachment_upload(arguments, caller)
     call_id = arguments.get("callId")
     if not isinstance(call_id, str) or not call_id:
         raise BadRequestError("callId is required")
-    caller = caller_of(event)
+    if field == "getAssistantAttachment":
+        return get_assistant_attachment(arguments, caller)
     require_call_access(caller, call_id)
     return get_chat_attachments(arguments, caller)

@@ -43,6 +43,12 @@ Parameters:
     Type: String
   BedrockKnowledgeBaseID:
     Type: String
+  ChatAttachmentsDataSourceName:
+    Type: String
+    Description: >-
+      The parent's chat attachments data source, which the resolvers for the
+      files attached to a meeting assistant conversation, declared in this
+      stack, resolve through.
   CloudWatchLogsExpirationInDays:
     Type: Number
   ConfigurationBucket:
@@ -3212,6 +3218,35 @@ Resources:
           $util.error($ctx.error.message, $ctx.error.type)
         #end
         $util.toJson($ctx.result)
+
+  # The files a person attaches to their meeting assistant conversation
+  # (docs/meeting-assistant.md): the upload link, for Admins and Users, and the
+  # meeting assistant's read, for backend roles. Both are answered by the
+  # parent's chat attachments resolver, through its data source, with the
+  # request getChatAttachments sends.
+  CreateAssistantAttachmentUploadAppSyncResolver:
+    Type: AWS::AppSync::Resolver
+    Properties:
+      ApiId: !Ref AppSyncApiId
+      DataSourceName: !Ref ChatAttachmentsDataSourceName
+      TypeName: Mutation
+      FieldName: createAssistantAttachmentUpload
+      Runtime:
+        Name: APPSYNC_JS
+        RuntimeVersion: 1.0.0
+      CodeS3Location: ../source/appsync/chatAttachmentsLambda.js
+
+  GetAssistantAttachmentAppSyncResolver:
+    Type: AWS::AppSync::Resolver
+    Properties:
+      ApiId: !Ref AppSyncApiId
+      DataSourceName: !Ref ChatAttachmentsDataSourceName
+      TypeName: Query
+      FieldName: getAssistantAttachment
+      Runtime:
+        Name: APPSYNC_JS
+        RuntimeVersion: 1.0.0
+      CodeS3Location: ../source/appsync/chatAttachmentsLambda.js
 
 Outputs:
   # Read by the meeting assist setup stack, which sets the function's KB_ID to

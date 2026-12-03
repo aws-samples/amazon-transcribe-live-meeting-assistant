@@ -85,7 +85,13 @@ def _s3_statements(role):
     "role", ["ChatAttachmentSummarizerFunctionExecutionRole", "ChatAttachmentsResolverFunctionExecutionRole"]
 )
 def test_the_readers_of_the_files_read_the_attachments_folder_only(ai, role):
-    statements = _s3_statements(ai[role])
+    # The resolver's grant on the files attached to assistant conversations is
+    # pinned in test_assistant_attachment_templates.py.
+    statements = [
+        s
+        for s in _s3_statements(ai[role])
+        if not any("lma-assistant-attachments/" in r for r in _resources_of(s))
+    ]
     assert statements, role
     for statement in statements:
         assert _actions(statement) == ["s3:GetObject"], role

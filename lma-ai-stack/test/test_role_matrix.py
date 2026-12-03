@@ -180,6 +180,8 @@ def test_a_participant_is_refused_every_field_but_those_the_matrix_lists() -> No
 #: carries them: storing one, and preparing or reading an archive of them.
 ATTACHMENT_WRITES_AND_ARCHIVES = (
     "Mutation.addChatAttachment",
+    "Mutation.createAssistantAttachmentUpload",
+    "Query.getAssistantAttachment",
     "Mutation.prepareMeetingArchive",
     "Query.getMeetingArchive",
 )
@@ -191,7 +193,12 @@ def test_a_participant_reads_chat_attachments_and_is_admitted_to_no_other_attach
     assert "Participant" in (FIELDS["Query.getChatAttachments"]["groups"] or ())
     assert "Participant" in MATRIX_ROLES["Query.getChatAttachments"]
     attachment_fields = [op for op in FIELDS if "attachment" in op.lower()]
-    assert sorted(attachment_fields) == ["Mutation.addChatAttachment", "Query.getChatAttachments"], (
+    assert sorted(attachment_fields) == [
+        "Mutation.addChatAttachment",
+        "Mutation.createAssistantAttachmentUpload",
+        "Query.getAssistantAttachment",
+        "Query.getChatAttachments",
+    ], (
         "a new chat attachment operation: decide whether a Participant may call it, and "
         "list it here or in ATTACHMENT_WRITES_AND_ARCHIVES"
     )

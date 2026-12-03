@@ -34,7 +34,15 @@
             </div>
             <button type="button" class="ask-context-remove" id="askContextRemove" aria-label="Do not ask about this">&times;</button>
         </div>
+        <!-- Files attached to this conversation (STRANDS_ATTACH_FILE), when the page offers it. -->
+        <div class="attached-files" id="attachedFiles" hidden>
+            <ul class="attached-files-list" id="attachedFilesList" aria-label="Attached files"></ul>
+            <span class="attached-files-note" id="attachedFilesNote">Files are kept for this conversation only and are not added to the meeting.</span>
+        </div>
         <div class="input-container">
+            <button type="button" class="attach-button" id="attachButton" aria-label="Attach a file" title="Attach a file for this conversation: an image, PDF, Word, Excel, text, CSV or Markdown file" hidden>&#128206;</button>
+            <input type="file" id="attachInput" class="attach-input" hidden tabindex="-1"
+                accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.md,.markdown" />
             <input type="text" class="input-field" id="messageInput" placeholder="Type your question here..." />
             <button class="send-button" id="sendButton">Send</button>
         </div>

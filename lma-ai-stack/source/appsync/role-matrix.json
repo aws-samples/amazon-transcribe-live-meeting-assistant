@@ -160,6 +160,15 @@
       "uiRoutes": []
     },
     {
+      "id": "meeting-assistant-attachments",
+      "title": "Attaching files to the meeting assistant conversation on a meeting's page",
+      "roles": ["Admin", "User"],
+      "notes": "For a meeting the caller may read: Admin, every meeting; User, their own meetings and those shared with them. A file is kept for the attacher's conversation only and only the meeting assistant reads it, for the person who attached it. Participants attach no files.",
+      "appsync": ["Mutation.createAssistantAttachmentUpload"],
+      "surfaces": [],
+      "uiRoutes": []
+    },
+    {
       "id": "meeting-assistant",
       "title": "The Meetings Query Tool, the knowledge base, the chat buttons, the meeting page's chat notifications, and reading the installed MCP servers and skills",
       "roles": ["Admin", "User"],
@@ -415,6 +424,7 @@
       "Mutation.addVideoKeyframe",
       "Mutation.publishMeetingNotification",
       "Mutation.addChatAttachment",
+      "Query.getAssistantAttachment",
       "Mutation.addChatToken",
       "Mutation.deleteCall",
       "Mutation.shareCall",
