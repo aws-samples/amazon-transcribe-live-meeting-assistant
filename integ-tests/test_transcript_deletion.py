@@ -190,6 +190,7 @@ def test_the_sweep_removes_an_assistant_attachment_stored_after_the_deletion(del
     sweep = json.loads(schedule["Target"]["Input"])
     assert sweep == {"CallId": call_id, "Trigger": "scheduled", "Sweep": True}, sweep
 
+    # The function's posixify_filename, as in the transcript file test above.
     folder = re.sub(r"_+$", "", re.sub(r"^_+", "", re.sub(r"[^a-zA-Z0-9_.]", "_", call_id)))
     key = f"lma-assistant-attachments/{folder}/integ-tests/conversation-integ/late"
     s3 = stack.session.client("s3")

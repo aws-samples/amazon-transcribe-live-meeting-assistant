@@ -30,7 +30,8 @@ function is invoked with the meeting's ``CallId`` and a ``Trigger``:
     By the one-time EventBridge Scheduler schedule either of the above made.
     Deletes: the transcript, or with ``"Kind": "recordings"`` the recordings.
     The schedule that checks the meeting once more after a deletion also
-    says ``"Sweep": true``.
+    says ``"Sweep": true``. One made by an earlier version says nothing, so
+    it is run as a scheduled deletion and is followed by one more check.
 ``meeting-reopened``
     By the call event processor, with the ``SessionNumber``, when a rejoined
     session of the meeting has started and made it live again
