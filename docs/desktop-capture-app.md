@@ -40,7 +40,14 @@ https://github.com/user-attachments/assets/9b323496-4eb9-4f22-aa45-0f2f05afaa2e
 - **macOS** captures system audio via **ScreenCaptureKit** (loopback) and the
   mic via **AVAudioEngine**. **Windows** captures system audio via **WASAPI
   loopback** and the mic via **WASAPI capture**. On both, the two mono sources
-  are interleaved into 2-channel 16-bit PCM.
+  are interleaved into 2-channel 16-bit PCM, held in step so that a sample of
+  meeting audio is sent with the mic sample captured at the same moment.
+  A source can stop delivering audio altogether: Windows loopback capture sends
+  nothing while no sound is playing on the playback device. Once one source has
+  been silent for more than about 300 ms while the other delivers, its channel is
+  sent as silence, so your microphone keeps streaming when nobody else is
+  talking, and the two channels are back in step as soon as the silent source
+  delivers again. Each channel buffers at most 5 seconds of audio.
 
 > On **Windows**, system-audio (loopback) capture is built into the OS and needs
 > **no special permission** — there is no equivalent of the macOS Screen
@@ -612,7 +619,10 @@ can't accidentally end up with two.
 > streams to stdout with a live VU meter (`--cli` forces it). `--selftest`
 > validates the login crypto offline, and `--capture-test <seconds> <out.wav>`
 > records the exact streamed stereo PCM with no server — useful for confirming
-> **ch0/Left = system, ch1/Right = mic** by measuring per-channel RMS.
+> **ch0/Left = system, ch1/Right = mic** by measuring per-channel RMS. The
+> once-a-second meter line notes how much silence was padded into a channel
+> whose source delivered no audio in time (for example, system audio while
+> nothing is playing).
 
 ## Continue an existing meeting
 

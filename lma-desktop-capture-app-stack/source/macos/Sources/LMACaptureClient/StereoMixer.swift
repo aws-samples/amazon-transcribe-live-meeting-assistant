@@ -10,6 +10,22 @@ import Foundation
 /// the capture layer via AVAudioConverter). This class just buffers each channel
 /// and, on a fixed cadence, drains the number of frames both channels can supply.
 ///
+/// A source can stop delivering samples altogether (on Windows, WASAPI loopback
+/// sends no packets while nothing is rendering to the playback device; the same
+/// logic guards the system-audio source here). Short delivery jitter is held
+/// back so the channels stay aligned, but once one channel's buffer is more than
+/// `stallSeconds` ahead of the other's, the lagging channel is treated as idle
+/// and padded with silence up to the leading one. It keeps being padded on every
+/// drain until it delivers samples again, so the live channel streams at the
+/// normal cadence. When the idle channel resumes, its first samples are
+/// front-padded to line up with the other channel's newest ones, so neither
+/// channel lags the other by the idle period. A source that is late by more than the threshold
+/// and then delivers its backlog at once is handled the same way: its late audio
+/// is paired with silence rather than with the other channel's audio of the
+/// same moment, and the other channel is then padded too, so alignment is
+/// restored at the cost of inserted silence. Each buffer is also capped at `maxBufferSeconds`
+/// (oldest samples dropped), so memory stays bounded even if draining stops.
+///
 /// NOTE: unlike the browser worklet (recording-processor.js) we start the
 /// interleave at index 0 — the browser version starts at index 1 and drops the
 /// first mic sample. Do not replicate that bug.
@@ -21,6 +37,22 @@ final class StereoMixer {
     private var timer: DispatchSourceTimer?
     private let sampleRate: Int
     private let queue = DispatchQueue(label: "lma.mixer")
+
+    /// How far one channel may run ahead of the other before the lagging one is padded with silence.
+    static let stallSeconds = 0.3
+    /// Hard cap on each channel's buffer; the oldest samples are dropped beyond it.
+    static let maxBufferSeconds = 5.0
+    private let stallFrames: Int
+    private let maxBufferFrames: Int
+    /// ch0 / ch1 is being padded with silence until it delivers samples again.
+    private var meetingIdle = false
+    private var micIdle = false
+    /// The buffer-cap message is printed once per channel.
+    private var meetingCapLogged = false
+    private var micCapLogged = false
+    /// Silence frames padded into ch0 / ch1 since the last meter line.
+    private var meterMeetingPadded = 0
+    private var meterMicPadded = 0
 
     /// Optional debug tee: the exact interleaved PCM we stream is also written
     /// here so we can verify offline that ch0/Left = system audio and ch1/Right
@@ -41,9 +73,9 @@ final class StereoMixer {
     /// plus link/mute/pause state). Fired on the mixer queue; hop to main in the UI.
     var onLevels: ((_ meetingRMS: Float, _ micRMS: Float, _ connected: Bool, _ paused: Bool) -> Void)?
     /// Once a second, the level of what each SOURCE captured that second, measured
-    /// as samples arrive rather than as they are drained (the drain only takes
-    /// frames both channels can supply, so one stalled source would hide the
-    /// other). Fired on the mixer queue. Feeds the auto-stop timer (SilenceAutoStop).
+    /// as samples arrive rather than as they are drained (drained frames include
+    /// the silence padded into an idle channel, and a short gap is held back, so
+    /// they do not show what each source captured). Fired on the mixer queue. Feeds the auto-stop timer (SilenceAutoStop).
     var onMeter: ((SilenceAutoStop.Reading) -> Void)?
     // Captured-audio accumulators for onMeter (a muted channel adds frames, not energy).
     private var capMeetingSumSq: Double = 0
@@ -66,30 +98,59 @@ final class StereoMixer {
     init(sampleRate: Int, onChunk: @escaping (Data) -> Void) {
         self.sampleRate = sampleRate
         self.onChunk = onChunk
+        self.stallFrames = Int(Double(sampleRate) * Self.stallSeconds)
+        self.maxBufferFrames = Int(Double(sampleRate) * Self.maxBufferSeconds)
     }
 
     func appendMeeting(_ samples: [Float]) {
         let sumSq = Self.sumOfSquares(samples)
         lock.lock()
-        meeting.append(contentsOf: samples)
+        // Captured-audio accumulators (onMeter / SilenceAutoStop) count what the
+        // source delivered; the buffer cap below trims only the buffer.
         capMeetingFrames += samples.count
         if !meetingMuted { capMeetingSumSq += sumSq }
+        meeting.append(contentsOf: samples)
+        let firstCap = trimToCap(&meeting, logged: &meetingCapLogged)
         lock.unlock()
+        if firstCap { logCap("system audio (ch0)") }
     }
 
     func appendMic(_ samples: [Float]) {
         let sumSq = Self.sumOfSquares(samples)
         lock.lock()
-        mic.append(contentsOf: samples)
         capMicFrames += samples.count
         if !micMuted { capMicSumSq += sumSq }
+        mic.append(contentsOf: samples)
+        let firstCap = trimToCap(&mic, logged: &micCapLogged)
         lock.unlock()
+        if firstCap { logCap("mic (ch1)") }
     }
 
     private static func sumOfSquares(_ samples: [Float]) -> Double {
         var s: Double = 0
         for x in samples { s += Double(x) * Double(x) }
         return s
+    }
+
+    /// Keep the newest `maxBufferSeconds` of `buffer`. Call with `lock` held.
+    /// Returns true the first time the cap trips for that channel.
+    private func trimToCap(_ buffer: inout [Float], logged: inout Bool) -> Bool {
+        let excess = buffer.count - maxBufferFrames
+        guard excess > 0 else { return false }
+        buffer.removeFirst(excess)
+        let first = !logged
+        logged = true
+        return first
+    }
+
+    private func logCap(_ channel: String) {
+        print("⚠️  \(channel) buffer reached its \(Int(Self.maxBufferSeconds))s cap; dropping the oldest audio (logged once)")
+    }
+
+    /// Frames currently buffered per channel (self-test seam).
+    var bufferedFrames: (meeting: Int, mic: Int) {
+        lock.lock(); defer { lock.unlock() }
+        return (meeting.count, mic.count)
     }
 
     /// Mute/unmute the mic channel (ch1). When muted we still consume mic frames
@@ -140,13 +201,51 @@ final class StereoMixer {
     func stop() {
         timer?.cancel()
         timer = nil
-        drain() // flush remainder
+        drain(final: true) // flush remainder, padding the shorter channel with silence
     }
 
-    private func drain() {
+    /// One drain pass; the timer calls this every 100 ms (internal so the
+    /// self-tests can drive it). `final` pads any gap, however short, so the
+    /// last buffered audio is sent rather than discarded.
+    func drain(final: Bool = false) {
         lock.lock()
-        // Drain the number of frames BOTH channels can supply so they stay aligned.
-        // If one source stalls, we hold back rather than skewing the channels.
+        // A channel that has delivered samples since the last drain is live again.
+        let meetingResumed = meetingIdle && !meeting.isEmpty
+        let micResumed = micIdle && !mic.isEmpty
+        if !meeting.isEmpty { meetingIdle = false }
+        if !mic.isEmpty { micIdle = false }
+
+        var gap = mic.count - meeting.count
+        // A source resuming after idle delivers its newest audio, part way
+        // through the drain interval: pad its front, so that audio lines up
+        // with the other channel's newest samples rather than older ones.
+        if meetingResumed && gap > 0 {
+            meeting.insert(contentsOf: [Float](repeating: 0, count: gap), at: 0)
+            meterMeetingPadded += gap
+            gap = 0
+        } else if micResumed && gap < 0 {
+            mic.insert(contentsOf: [Float](repeating: 0, count: -gap), at: 0)
+            meterMicPadded += -gap
+            gap = 0
+        }
+
+        // Hold back short gaps so the channels stay aligned. A gap beyond the
+        // stall threshold means the lagging source is idle (e.g. WASAPI loopback
+        // with nothing playing), so pad it with silence up to the leading
+        // channel, and keep padding it until it delivers again. Only a channel
+        // that delivered nothing is marked idle: one that is merely behind (a
+        // late burst on the other side) is padded once and then held back as
+        // jitter again.
+        if gap > 0 && (final || meetingIdle || gap > stallFrames) {
+            meetingIdle = !final && meeting.isEmpty
+            meeting.append(contentsOf: [Float](repeating: 0, count: gap))
+            meterMeetingPadded += gap
+        } else if gap < 0 && (final || micIdle || -gap > stallFrames) {
+            micIdle = !final && mic.isEmpty
+            mic.append(contentsOf: [Float](repeating: 0, count: -gap))
+            meterMicPadded += -gap
+        }
+
         let n = min(meeting.count, mic.count)
         guard n > 0 else { lock.unlock(); return }
         let m = Array(meeting.prefix(n))
@@ -158,8 +257,9 @@ final class StereoMixer {
         let isPaused = paused
         lock.unlock()
 
-        // Paused: consume the buffered audio (already removed above) but send
-        // nothing, so buffers don't grow unbounded and the server sees silence.
+        // Paused: consume the buffered audio (already removed above, padding
+        // included) but send nothing, so buffers don't grow unbounded and the
+        // server sees silence.
         if isPaused {
             onLevels?(0, 0, connected, true)
             return
@@ -199,7 +299,9 @@ final class StereoMixer {
 
     /// Print a one-line VU meter for both channels ~1×/sec. Lets you confirm at
     /// a glance that ch0 (meeting/system) and ch1 (mic) are BOTH live and not
-    /// swapped — silence on a channel here means that capture source is dead.
+    /// swapped. A silent channel means its source delivered only silence, or
+    /// nothing at all, in which case a follow-up line says how much silence was
+    /// padded into it (e.g. system audio while nothing is playing).
     private func logMeter() {
         lock.lock()
         let frames = meterFrames
@@ -209,6 +311,9 @@ final class StereoMixer {
         let sent = bytesSent
         let isConnected = connected
         let muted = micMuted
+        let isPaused = paused
+        let meetingPadded = meterMeetingPadded, micPadded = meterMicPadded
+        meterMeetingPadded = 0; meterMicPadded = 0
         meterMeetingPeak = 0; meterMicPeak = 0
         meterMeetingSumSq = 0; meterMicSumSq = 0; meterFrames = 0
         meterTick += 1
@@ -232,8 +337,19 @@ final class StereoMixer {
                      Self.bar(mRms), mRms, mPeak,
                      micTag, Self.bar(kRms), kRms, kPeak,
                      secs, kb))
-        if frames == 0 {
-            print("           ⚠️  no audio drained this second — both channels must have samples to flush (check mic + system-audio permissions / that audio is playing)")
+        if isPaused {
+            // Paused drains discard everything; nothing to diagnose.
+        } else if frames == 0 {
+            print("           ⚠️  no audio drained this second — neither the mic nor system audio delivered samples (check mic + system-audio permissions)")
+        } else if meetingPadded > 0 || micPadded > 0 {
+            var parts: [String] = []
+            if meetingPadded > 0 {
+                parts.append("system audio (ch0) \(String(format: "%.2f", Double(meetingPadded) / Double(sampleRate)))s")
+            }
+            if micPadded > 0 {
+                parts.append("mic (ch1) \(String(format: "%.2f", Double(micPadded) / Double(sampleRate)))s")
+            }
+            print("           ℹ️  padded with silence to keep streaming: \(parts.joined(separator: ", "))")
         }
     }
 
