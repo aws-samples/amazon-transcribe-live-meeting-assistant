@@ -554,17 +554,58 @@ def test_update_uninstall_and_credentials_log_lines_omit_endpoints_and_credentia
         assert line in logged
 
 
-# Every log call in index.py passes only these: text, a value through one of
-# the helpers named here, a count or a presence (len, bool), or one of the
-# names here. Anything else, an f-string, or a traceback with its message fails
-# test_every_log_call_passes_only_reviewed_values. Add to these lists only a
-# value that holds no endpoint URL, credential or auth config. The same check
-# is in oauth_manager/test_oauth_manager.py.
-LOG_SAFE_CALLS = frozenset({"_ref", "_error_class", "_request_summary", "len", "bool"})
-LOG_SAFE_NAMES = frozenset({"ADMIN_GROUP", "account_id", "build_id"})
+# --- log check: kept identical in oauth_manager/test_oauth_manager.py and
+# mcp_server_manager/test_mcp_server_manager.py (a test compares the two) ---
+#
+# Every log call in each function passes only: text; a count or a presence
+# (len, bool); an exception through _error_class or _frames; a request through
+# _request_summary; one of the names, keys or attributes below; or an
+# identifier through _ref, where the identifier is one of REF_IDENTIFIERS (as a
+# variable, attribute, key or .get() key). Anything else, an f-string, or a
+# traceback with its message fails test_every_log_call_passes_only_reviewed_values.
+# Add to these lists only a value that holds no endpoint URL, credential, auth
+# config, token, authorization code, PKCE value, state, client id or secret, or
+# provider response body.
+LOG_SAFE_CALLS = frozenset({"_error_class", "_frames", "_request_summary", "len", "bool"})
+LOG_SAFE_NAMES = frozenset(
+    {"ADMIN_GROUP", "ACCOUNT_ID", "account_id", "MAX_SERVERS_PER_ACCOUNT", "build_id"}
+)
 #: caller["username"] and caller["groups"], in _require_admin.
 LOG_SAFE_KEYS = frozenset({"username", "groups"})
+#: token_response.status_code, in the OAuth callback.
+LOG_SAFE_ATTRIBUTES = frozenset({"status_code"})
+#: What _ref may be given: a server's id or name, a provider name, a version, a field name.
+REF_IDENTIFIERS = frozenset(
+    {
+        "server_id",
+        "serverId",
+        "ServerId",
+        "serverName",
+        "name",
+        "Name",
+        "provider",
+        "new_version",
+        "field_name",
+    }
+)
 LOG_METHODS = frozenset({"debug", "info", "warning", "warn", "error", "critical", "log"})
+
+
+def _is_identifier(node: ast.AST) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id in REF_IDENTIFIERS
+    if isinstance(node, ast.Attribute):
+        return node.attr in REF_IDENTIFIERS
+    if isinstance(node, ast.Subscript):
+        return isinstance(node.slice, ast.Constant) and node.slice.value in REF_IDENTIFIERS
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        return (
+            node.func.attr == "get"
+            and bool(node.args)
+            and isinstance(node.args[0], ast.Constant)
+            and node.args[0].value in REF_IDENTIFIERS
+        )
+    return False
 
 
 def _log_safe(node: ast.AST) -> bool:
@@ -573,9 +614,15 @@ def _log_safe(node: ast.AST) -> bool:
     if isinstance(node, ast.Name):
         return node.id in LOG_SAFE_NAMES
     if isinstance(node, ast.Call):
-        return isinstance(node.func, ast.Name) and node.func.id in LOG_SAFE_CALLS
+        if not isinstance(node.func, ast.Name):
+            return False
+        if node.func.id == "_ref":
+            return len(node.args) == 1 and _is_identifier(node.args[0])
+        return node.func.id in LOG_SAFE_CALLS
     if isinstance(node, ast.Subscript):
         return isinstance(node.slice, ast.Constant) and node.slice.value in LOG_SAFE_KEYS
+    if isinstance(node, ast.Attribute):
+        return node.attr in LOG_SAFE_ATTRIBUTES
     if isinstance(node, ast.DictComp):
         # {_ref(r["Name"]): r["Action"] for r in results}: a reference and an outcome.
         return (
@@ -613,6 +660,9 @@ def unreviewed_log_calls(source: str) -> list:
     return found
 
 
+# --- end of log check ---
+
+
 @pytest.mark.parametrize("module", ["index.py", "mcp_library.py"])
 def test_every_log_call_passes_only_reviewed_values(module: str) -> None:
     source = (Path(__file__).parent / module).read_text(encoding="utf-8")
@@ -631,6 +681,9 @@ def test_every_log_call_passes_only_reviewed_values(module: str) -> None:
         'logger.error("Import of %s failed: %s", step.name, exc)',
         'logger.exception("Error installing MCP server")',
         'logger.error("Error", exc_info=True)',
+        'logger.info("Credentials %s", _ref(auth_config))',
+        'logger.info("Endpoint %s", _ref(input_data.get("ServerUrl")))',
+        'logger.info("Credentials %s", _ref(item["AuthConfig"]))',
     ],
 )
 def test_the_log_check_catches_a_log_call_that_passes_an_unreviewed_value(line: str) -> None:

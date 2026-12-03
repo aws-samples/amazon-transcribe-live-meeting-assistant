@@ -887,18 +887,58 @@ def test_a_failed_encryption_logs_the_error_class_not_the_message(logs) -> None:
     assert "Token encryption failed (RuntimeError)" in logged
 
 
-# Every log call in index.py passes only these: text, a value through one of
-# the helpers named here, a count or a presence (len, bool), or one of the
-# names here. Anything else, an f-string, or a traceback with its message fails
-# test_every_log_call_passes_only_reviewed_values. Add to these lists only a
-# value that holds no endpoint URL, token, authorization code, PKCE value,
-# state, client id or secret, or provider response body.
-LOG_SAFE_CALLS = frozenset({"_ref", "_error_class", "_frames", "len", "bool"})
-LOG_SAFE_NAMES = frozenset({"ADMIN_GROUP", "ACCOUNT_ID", "account_id", "MAX_SERVERS_PER_ACCOUNT"})
+# --- log check: kept identical in oauth_manager/test_oauth_manager.py and
+# mcp_server_manager/test_mcp_server_manager.py (a test compares the two) ---
+#
+# Every log call in each function passes only: text; a count or a presence
+# (len, bool); an exception through _error_class or _frames; a request through
+# _request_summary; one of the names, keys or attributes below; or an
+# identifier through _ref, where the identifier is one of REF_IDENTIFIERS (as a
+# variable, attribute, key or .get() key). Anything else, an f-string, or a
+# traceback with its message fails test_every_log_call_passes_only_reviewed_values.
+# Add to these lists only a value that holds no endpoint URL, credential, auth
+# config, token, authorization code, PKCE value, state, client id or secret, or
+# provider response body.
+LOG_SAFE_CALLS = frozenset({"_error_class", "_frames", "_request_summary", "len", "bool"})
+LOG_SAFE_NAMES = frozenset(
+    {"ADMIN_GROUP", "ACCOUNT_ID", "account_id", "MAX_SERVERS_PER_ACCOUNT", "build_id"}
+)
 #: caller["username"] and caller["groups"], in _require_admin.
 LOG_SAFE_KEYS = frozenset({"username", "groups"})
+#: token_response.status_code, in the OAuth callback.
 LOG_SAFE_ATTRIBUTES = frozenset({"status_code"})
+#: What _ref may be given: a server's id or name, a provider name, a version, a field name.
+REF_IDENTIFIERS = frozenset(
+    {
+        "server_id",
+        "serverId",
+        "ServerId",
+        "serverName",
+        "name",
+        "Name",
+        "provider",
+        "new_version",
+        "field_name",
+    }
+)
 LOG_METHODS = frozenset({"debug", "info", "warning", "warn", "error", "critical", "log"})
+
+
+def _is_identifier(node: ast.AST) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id in REF_IDENTIFIERS
+    if isinstance(node, ast.Attribute):
+        return node.attr in REF_IDENTIFIERS
+    if isinstance(node, ast.Subscript):
+        return isinstance(node.slice, ast.Constant) and node.slice.value in REF_IDENTIFIERS
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        return (
+            node.func.attr == "get"
+            and bool(node.args)
+            and isinstance(node.args[0], ast.Constant)
+            and node.args[0].value in REF_IDENTIFIERS
+        )
+    return False
 
 
 def _log_safe(node: ast.AST) -> bool:
@@ -907,11 +947,24 @@ def _log_safe(node: ast.AST) -> bool:
     if isinstance(node, ast.Name):
         return node.id in LOG_SAFE_NAMES
     if isinstance(node, ast.Call):
-        return isinstance(node.func, ast.Name) and node.func.id in LOG_SAFE_CALLS
+        if not isinstance(node.func, ast.Name):
+            return False
+        if node.func.id == "_ref":
+            return len(node.args) == 1 and _is_identifier(node.args[0])
+        return node.func.id in LOG_SAFE_CALLS
     if isinstance(node, ast.Subscript):
         return isinstance(node.slice, ast.Constant) and node.slice.value in LOG_SAFE_KEYS
     if isinstance(node, ast.Attribute):
         return node.attr in LOG_SAFE_ATTRIBUTES
+    if isinstance(node, ast.DictComp):
+        # {_ref(r["Name"]): r["Action"] for r in results}: a reference and an outcome.
+        return (
+            isinstance(node.key, ast.Call)
+            and _log_safe(node.key)
+            and isinstance(node.value, ast.Subscript)
+            and isinstance(node.value.slice, ast.Constant)
+            and node.value.slice.value == "Action"
+        )
     return False
 
 
@@ -940,6 +993,9 @@ def unreviewed_log_calls(source: str) -> list:
     return found
 
 
+# --- end of log check ---
+
+
 def test_every_log_call_passes_only_reviewed_values() -> None:
     source = Path(index.__file__).read_text(encoding="utf-8")
     assert unreviewed_log_calls(source) == []
@@ -958,7 +1014,24 @@ def test_every_log_call_passes_only_reviewed_values() -> None:
         'logger.exception("Error handling OAuth callback")',
         'logger.error("Error", exc_info=True)',
         'logger.info("Request", extra={"input": input_data})',
+        'logger.info("Token endpoint %s", _ref(token_url))',
+        'logger.info("Client %s", _ref(input_data.get("clientId")))',
+        'logger.info("State %s", _ref(state_data["State"]))',
     ],
 )
 def test_the_log_check_catches_a_log_call_that_passes_an_unreviewed_value(line: str) -> None:
     assert unreviewed_log_calls(line)
+
+
+def test_the_log_check_matches_the_mcp_server_manager_copy() -> None:
+    """Each function directory is tested on its own, so the check is in both test files."""
+    sibling = SIBLING.parent / "test_mcp_server_manager.py"
+    if not sibling.is_file():
+        pytest.skip(f"{sibling} not found")
+
+    def log_check(text: str) -> str:
+        start = text.index("# --- log check:")
+        return text[start : text.index("# --- end of log check ---", start)]
+
+    own = Path(__file__).read_text(encoding="utf-8")
+    assert log_check(own) == log_check(sibling.read_text(encoding="utf-8"))
