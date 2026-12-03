@@ -77,8 +77,10 @@ A whiteboard is an ordered list of named **panels**. Each panel is one of:
   bracketed subgraph titles quoted. That second attempt adds quotes, writes a
   `"` inside a label as `#quot;` and trims the spaces at a node label's ends,
   and nothing else: it does not change labels that are already quoted, empty
-  labels, node or subgraph ids, accessibility descriptions, or any other kind of
-  diagram, and the result must still be in the subset. A line it cannot read
+  labels, node or subgraph ids, accessibility titles and descriptions (an
+  `accTitle:` or `accDescr:` statement is kept to the end of its line, `;`
+  included, as Mermaid reads it), or any other kind of diagram, and the result
+  must still be in the subset. A line it cannot read
   with confidence is kept as written. The panel is stored as written, and only
   the drawing uses the quoted copy. If the second attempt also fails, the
   diagram is shown as its source.

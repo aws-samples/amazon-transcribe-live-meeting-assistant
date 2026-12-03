@@ -5,7 +5,8 @@
  */
 
 /**
- * The quoting of a flowchart's node labels for drawing: what it changes, what
+ * The quoting of a flowchart's node and edge labels and subgraph titles for
+ * drawing: what it changes, what
  * it leaves alone, and, with Mermaid's own parser, that a diagram which fails
  * as written parses once quoted.
  */
@@ -110,6 +111,8 @@ describe('quoteFlowchartLabels', () => {
     ['an accessibility title', 'accTitle: Jobs (draft) [v2]'],
     ['an accessibility description', 'accDescr: How jobs (x) flow'],
     ['an accessibility description block', 'accDescr { How jobs (x) flow }'],
+    ['an accessibility title with a semicolon', 'accTitle: Jobs; A[Gateway (draft)] --> B'],
+    ['an accessibility description with a semicolon', 'accDescr: Draft; B -->|calls (v2)| C'],
     ['a trapezoid', 'A[/Upload (x)/]'],
     ['a bare node', 'A --> B'],
     ['an empty label', 'A[] --> B'],
@@ -117,6 +120,16 @@ describe('quoteFlowchartLabels', () => {
   ])('leaves %s as it is', (what, line) => {
     const source = `flowchart TD\n  ${line}`;
     expect(quoteFlowchartLabels(source)).toBe(source);
+  });
+
+  it('keeps an accessibility statement to the end of its line, after the statements before it', () => {
+    // Mermaid reads accTitle: and accDescr: to the end of the line, ; included.
+    expect(quoteFlowchartLabels('flowchart LR\n  A[a (b)]; accTitle: Jobs; B[c (d)]')).toBe(
+      'flowchart LR\n  A["a (b)"]; accTitle: Jobs; B[c (d)]',
+    );
+    expect(quoteFlowchartLabels('flowchart LR; accDescr: Jobs; A[a (b)]\n  C[e (f)]')).toBe(
+      'flowchart LR; accDescr: Jobs; A[a (b)]\n  C["e (f)"]',
+    );
   });
 
   it('keeps the lines of a multi-line accessibility description', () => {
@@ -154,6 +167,14 @@ describe('a repaired flowchart, with Mermaid’s own parser', () => {
   it('fails as written and parses once its labels are quoted', async () => {
     expect(await parses(ARCHITECTURE)).toBe(false);
     expect(await parses(quoteFlowchartLabels(ARCHITECTURE))).toBe(true);
+  });
+
+  it('keeps an accessibility title that runs past a ; as Mermaid reads it', async () => {
+    const source = 'flowchart LR\n  accTitle: Jobs; A[Gateway (draft)] --> B\n  C[e (f)] --> D';
+    const repaired = quoteFlowchartLabels(source);
+    expect(repaired).toBe('flowchart LR\n  accTitle: Jobs; A[Gateway (draft)] --> B\n  C["e (f)"] --> D');
+    const diagram = await mermaid.mermaidAPI.getDiagramFromText(repaired);
+    expect(diagram.db.getAccTitle()).toBe('Jobs; A[Gateway (draft)] --> B');
   });
 
   it('parses the diagram the integration test stores (integ-tests/test_whiteboard_diagram_subset.py)', async () => {

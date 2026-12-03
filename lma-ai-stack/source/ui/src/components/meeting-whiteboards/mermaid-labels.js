@@ -209,6 +209,18 @@ const repairStatement = (statement) => {
   return out;
 };
 
+/**
+ * A line's statements (splitStatements), each repaired, joined again at their
+ * `;`. An accessibility statement (`accTitle: …`, `accDescr: …`) runs to the
+ * end of its line, `;` included, so it and everything after it are kept as
+ * written. Throws Unreadable.
+ */
+const repairStatements = (parts) => {
+  const accessibility = parts.findIndex((part) => ACCESSIBILITY.test(part.trim()));
+  if (accessibility < 0) return parts.map(repairStatement).join(';');
+  return [...parts.slice(0, accessibility).map(repairStatement), parts.slice(accessibility).join(';')].join(';');
+};
+
 /** The statements of a line, split at each `;` outside quotes, brackets and edge labels. */
 const splitStatements = (line) => {
   const parts = [];
@@ -238,9 +250,10 @@ const diagramType = (lines) => {
 };
 
 /**
- * A flowchart's source with each unquoted node label and bracketed subgraph title
- * in double quotes (`A[Registry (draft)]` becomes `A["Registry (draft)"]`), or
- * the source as it is: for another kind of diagram, for one with nothing to
+ * A flowchart's source with each unquoted node label, edge label and bracketed
+ * subgraph title in double quotes (`A[Registry (draft)]` becomes
+ * `A["Registry (draft)"]`, `A -->|calls (v2)| B` becomes `A -->|"calls (v2)"| B`),
+ * or the source as it is: for another kind of diagram, for one with nothing to
  * quote, and line by line for a line that cannot be read with confidence.
  */
 export const quoteFlowchartLabels = (source) => {
@@ -267,14 +280,14 @@ export const quoteFlowchartLabels = (source) => {
         const [header, ...rest] = splitStatements(line);
         if (!rest.length) return line;
         try {
-          return [header, ...rest.map(repairStatement)].join(';');
+          return [header, repairStatements(rest)].join(';');
         } catch (error) {
           if (error instanceof Unreadable) return line;
           throw error;
         }
       }
       try {
-        return splitStatements(line).map(repairStatement).join(';');
+        return repairStatements(splitStatements(line));
       } catch (error) {
         if (error instanceof Unreadable) return line;
         throw error;
