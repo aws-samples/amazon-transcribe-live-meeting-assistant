@@ -137,11 +137,11 @@ The export and the import accept the Admin group and IAM-signed requests, which 
 
 ## Who Made Each Change
 
-Each install, update, uninstall, credentials entry and library import is recorded once it is made, naming the Admin (or, for an SDK or CLI call, the IAM principal) who made it and when, in a log line of the `MCPServerManager` function and as an audit entry in the meetings table that expires with the meeting records. [Who made each change](user-management.md#who-made-each-change) describes both, and the identity recorded.
+Each install, update, uninstall, credentials entry with **Enter credentials** (`updateMCPServerCredentials`) and library import is recorded once it is made, naming the Admin (or, for an SDK or CLI call, the IAM principal) who made it and when, in a log line of the `MCPServerManager` function and as an audit entry in the meetings table that expires with the meeting records. [Who made each change](user-management.md#who-made-each-change) describes both, and the identity recorded. Configuring a server's OAuth credentials through the OAuth sign-in (`initOAuthFlow` and `handleOAuthCallback`, in the `OAuthManager` function) is not recorded this way yet, and does not set `InstalledBy` or `UpdatedBy`.
 
 The entry's `Target` is always the server's id. For an install, and for each server an import creates or updates, `Details` holds the server's `Name`, `PackageType` and `RequiresAuth` and, for a package server, its `Package` and `Version`. An update records only the `Version` it moved `From` and the new `Version`, entering credentials records only the `AuthType`, and an uninstall records no `Details`. Nothing recorded holds a credential, and a remote server's endpoint is not recorded, because an endpoint URL can carry a key.
 
-The server's own record names the actor too: `InstalledBy` beside `InstalledAt` when the server is installed or created by an import, and `UpdatedBy` beside `UpdatedAt` on every later change. These are stored in the MCP servers table and are not part of the `MCPServer` GraphQL type. A server installed by an earlier release has no `InstalledBy`, and gains `UpdatedBy` the next time it is changed.
+The server's own record names the actor too: `InstalledBy` beside `InstalledAt` when the server is installed or created by an import, and `UpdatedBy` beside `UpdatedAt` on every later change made through the `MCPServerManager` function. An OAuth sign-in updates `UpdatedAt` and leaves `UpdatedBy` as it was. These are stored in the MCP servers table and are not part of the `MCPServer` GraphQL type. A server installed by an earlier release has no `InstalledBy`, and gains `UpdatedBy` the next time it is changed.
 
 ## Built-in LMA MCP Tools
 

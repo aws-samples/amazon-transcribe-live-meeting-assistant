@@ -228,7 +228,7 @@ The command runs with your AWS credentials, not as an LMA user, so it needs IAM 
 
 ## Who made each change
 
-Each change an Admin makes on this page is recorded once it has been made, with who made it and when: creating a user, changing a user's role, setting or confirming a user's names, and deleting a user. Changes to the installed [MCP servers](mcp-servers.md#who-made-each-change) and to the meeting assistant's [skills](meeting-assistant-skills.md#who-made-each-change) are recorded the same way. A change that is refused (for example, an Admin changing their own role) or that is rolled back records nothing.
+Each change an Admin makes on this page is recorded once it has been made, with who made it and when: creating a user, changing a user's role, setting or confirming a user's names, and deleting a user. Changes to the installed [MCP servers](mcp-servers.md#who-made-each-change), except an OAuth sign-in, and to the meeting assistant's [skills](meeting-assistant-skills.md#who-made-each-change) are recorded the same way. A change that is refused (for example, an Admin changing their own role) or that is rolled back records nothing.
 
 The person who made the change, the **actor**, is named with the same identity the configuration store records as a revision's author (see [What a revision records](configuration-store.md#what-a-revision-records)): their email address, or their Cognito username where the token carries none, read from the verified token and never from the request. A skill or MCP server change made with the LMA SDK or CLI is signed with AWS credentials, so its actor is the signing IAM principal's ARN.
 
