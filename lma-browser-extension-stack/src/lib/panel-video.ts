@@ -63,7 +63,7 @@ type Options = {
 };
 
 /** Decodes the recorder's base64 data URL into bytes. */
-export const dataUrlBytes = (dataUrl: string): Uint8Array => {
+export const dataUrlBytes = (dataUrl: string): Uint8Array<ArrayBuffer> => {
   const comma = dataUrl.indexOf(',');
   const binary = atob(comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl);
   const bytes = new Uint8Array(binary.length);

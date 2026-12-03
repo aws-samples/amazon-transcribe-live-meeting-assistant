@@ -6,6 +6,7 @@
 import fs from 'fs';
 import path from 'path';
 import { MEETING_TAB_UNCONFIRMED, NOT_THE_MEETING_TAB, VideoState, createPanelVideo, dataUrlBytes } from './panel-video';
+import * as screenVideo from './screen-video';
 
 type FakeSocket = {
   sent: unknown[],
@@ -176,8 +177,7 @@ describe('the panel\'s screen video', () => {
 test('the recorder records with the values screen-video.js gives', () => {
   // recorder.js is a plain script in the meeting tab, so it keeps its own copy.
   const recorder = fs.readFileSync(path.join(__dirname, '../../public/content_scripts/recorder/recorder.js'), 'utf8');
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const sv = require('./screen-video');
+  const sv = screenVideo;
   expect(recorder).toContain(`const VIDEO_MIME_TYPES = ${JSON.stringify(sv.VIDEO_MIME_TYPES).replace(/"/g, "'").replace(/,/g, ', ')};`);
   expect(recorder).toContain(`const VIDEO_TIMESLICE_MS = ${sv.TIMESLICE_MS};`);
   expect(recorder).toContain('const VIDEO_RECORDER_OPTIONS = { videoKeyFrameIntervalDuration: 1800, videoBitsPerSecond: 1500000 };');

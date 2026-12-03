@@ -191,11 +191,11 @@ describe('fetchConsentSettings', () => {
   });
 
   test('gives null when the transcriber does not answer', async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     const answer = fetchConsentSettings('wss://x', TOKENS, { ...options, timeoutMs: 50 });
-    jest.advanceTimersByTime(60);
+    vi.advanceTimersByTime(60);
     await expect(answer).resolves.toBeNull();
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 });
 

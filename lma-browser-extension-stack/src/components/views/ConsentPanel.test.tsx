@@ -11,7 +11,7 @@ import { ConsentSettings, ConsentStep, emptyStep } from '../../lib/consent';
 const NOTIFY: ConsentSettings = { event: 'CONSENT_SETTINGS', available: true, mode: 'notify', supported: true, noticeTemplate: 'Recorded.' };
 
 /** The panel with its step held in state, as Capture.tsx holds it. */
-function Harness({ settings = NOTIFY, capturing = false, onPostInChat = async () => true, onObjection = jest.fn(), onStep = jest.fn() }: {
+function Harness({ settings = NOTIFY, capturing = false, onPostInChat = async () => true, onObjection = vi.fn(), onStep = vi.fn() }: {
   settings?: ConsentSettings, capturing?: boolean, onPostInChat?: () => Promise<boolean>, onObjection?: (name: string) => void, onStep?: (s: ConsentStep) => void,
 }) {
   const [step, setStep] = React.useState<ConsentStep>(emptyStep());
@@ -31,8 +31,8 @@ function Harness({ settings = NOTIFY, capturing = false, onPostInChat = async ()
 
 describe('ConsentPanel', () => {
   test('marks the notice as copied when Copy is pressed', async () => {
-    Object.assign(navigator, { clipboard: { writeText: jest.fn(async () => undefined) } });
-    const onStep = jest.fn();
+    Object.assign(navigator, { clipboard: { writeText: vi.fn(async () => undefined) } });
+    const onStep = vi.fn();
     render(<Harness onStep={onStep} />);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Copy/ })); });
     expect(onStep).toHaveBeenLastCalledWith(expect.objectContaining({ noticeCopied: true }));
@@ -46,8 +46,8 @@ describe('ConsentPanel', () => {
   });
 
   test('counts the chat post only once the user says it appeared, and then chooses the chat as the method', async () => {
-    const onPostInChat = jest.fn(async () => true);
-    const onStep = jest.fn();
+    const onPostInChat = vi.fn(async () => true);
+    const onStep = vi.fn();
     render(<Harness onPostInChat={onPostInChat} onStep={onStep} />);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Post in meeting chat' })); });
     expect(onPostInChat).toHaveBeenCalled();
@@ -59,14 +59,14 @@ describe('ConsentPanel', () => {
   });
 
   test('in notify, a post the user saw appear confirms the notice; in opt-in it does not confirm agreement', async () => {
-    const notify = jest.fn();
+    const notify = vi.fn();
     const { unmount } = render(<Harness onStep={notify} />);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Post in meeting chat' })); });
     fireEvent.click(screen.getByRole('button', { name: 'Yes, it appeared' }));
     expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ chatPost: 'confirmed', method: 'chat', confirmed: true }));
     unmount();
 
-    const optIn = jest.fn();
+    const optIn = vi.fn();
     render(<Harness settings={{ ...NOTIFY, mode: 'opt_in' }} onStep={optIn} />);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Post in meeting chat' })); });
     fireEvent.click(screen.getByRole('button', { name: 'Yes, it appeared' }));
@@ -80,7 +80,7 @@ describe('ConsentPanel', () => {
   });
 
   test('asks how everyone was told once the user confirms', () => {
-    const onStep = jest.fn();
+    const onStep = vi.fn();
     render(<Harness settings={{ ...NOTIFY, mode: 'opt_in' }} onStep={onStep} />);
     fireEvent.click(screen.getByRole('checkbox', { name: /Everyone in the meeting agreed/ }));
     fireEvent.click(screen.getByRole('radio', { name: /Out loud/ }));
@@ -88,7 +88,7 @@ describe('ConsentPanel', () => {
   });
 
   test('offers Participant objected while capturing, with the name given', () => {
-    const onObjection = jest.fn();
+    const onObjection = vi.fn();
     render(<Harness capturing onObjection={onObjection} />);
     fireEvent.change(screen.getByLabelText('Name of the participant who objected'), { target: { value: ' Bo Chen ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Participant objected' }));

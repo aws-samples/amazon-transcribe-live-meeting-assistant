@@ -3,4 +3,4 @@
  * This file is licensed under the MIT-0 License.
  * See the LICENSE file in the project root for full license information.
  */
-/// <reference types="react-scripts" />
+/// <reference types="vite/client" />

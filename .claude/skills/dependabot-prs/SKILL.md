@@ -127,7 +127,7 @@ What `code-checks.yml` actually installs and exercises:
 | `lma-ai-stack/source/ui` | Yes — `npm ci` + eslint + vitest (`make lint-ui-force`, `make test-ui-force`) |
 | `lma-websocket-transcriber-stack/source/app` | Yes — `npm ci`, `npm test` (tsc + eslint + node --test), `npm run smoke` |
 | `lma-virtual-participant-stack/backend` | Yes — `npm ci` + `npm test` + `tsc` (`make test-vp`, `make lint-typescript`) |
-| `lma-browser-extension-stack` | Yes — `npm install` (deliberately not `npm ci`) + test + build |
+| `lma-browser-extension-stack` | Yes — `npm install` (deliberately not `npm ci`) + test + lint + build |
 | `lma-asr-microvm-stack/source` | Yes — its `requirements-dev.txt` **is** pip-installed by `make test-asr` |
 | All other pip manifests (Lambda functions, layers, `lma-ai-stack/requirements/*`) | **No** — `make setup-python` installs a fixed lint-tool list, and `make test-lambdas` runs pytest in the repo venv. Nothing resolves these files. |
 | `/utilities/websocket-client` | Yes — `npm ci` + `tsc --noEmit` + eslint (`make lint-typescript`) |
@@ -157,8 +157,8 @@ cd <dir> && npm ci && npm run build   # whichever scripts exist
 # failed with `EUSAGE … Missing: <pkg> from lock file` because Dependabot's npm
 # drops a nested lockfile entry that npm 11.x writes. If it fails that way, run
 # `npm install` and commit the regenerated lockfile onto the PR branch — that is
-# the fix. Then verify the way CodeBuild does, with no CI env var:
-cd lma-browser-extension-stack && npm install && npm run build
+# the fix. Then verify the way CodeBuild does (`npm run build` is tsc + vite build):
+cd lma-browser-extension-stack && npm install && npm test && npm run lint && npm run build
 
 # Anything in a container image (transcriber or VP deps, Dockerfile-adjacent):
 make docker-build-check          # transcriber (fast)

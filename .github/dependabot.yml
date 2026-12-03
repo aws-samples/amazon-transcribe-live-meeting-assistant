@@ -148,14 +148,10 @@ updates:
       browser-ext-major:
         update-types: [major]
     ignore:
-      # react-scripts 5.0.1 (CRA) hard-pins `typescript ^3.2.1 || ^4` as a peer
-      # and the eslint 8 ecosystem via eslint-config-react-app. typescript >=5
-      # (verified: npm ERESOLVE, react-scripts won't install) and eslint 9/10
-      # (flat-config-only) both break the CRA build. Hold until CRA is replaced.
+      # typescript >=6 — see the note on the transcriber entry above (tsgo 7 has
+      # no JS compiler API; 6.x held pending typescript-eslint validation).
       - dependency-name: typescript
-        versions: [">=5"]
-      - dependency-name: eslint
-        versions: [">=9"]
+        versions: [">=6"]
 
   # ── npm: lint/format dev tooling for the AI stack (eslint 8 ecosystem) ─────
   # Split from the shared tooling entry below so eslint can be pinned here
