@@ -437,6 +437,9 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # the assessment to running with SRT's scanner venv first on PATH (test_srt_run.py).
     ("scripts/srt/setup.py", "security_tests"),
     ("scripts/srt/run.py", "security_tests"),
+    # The AI stack's static tests hold the recorded scan decisions for its templates
+    # to resources those templates declare (test_srt_decisions_match_templates.py).
+    (".srt/suppressions.json", "ai_stack_tests"),
     (f"{FUNCTIONS}/video_keyframes_resolver/index.py", "integ_plumbing"),
     (".gitignore", "integ_plumbing"),
     # The skills manager's tests import every Amazon Quick skill in the skills pack.
