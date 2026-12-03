@@ -19,6 +19,7 @@ is pinned here is what keeps them narrow:
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import sys
 from pathlib import Path
@@ -726,3 +727,129 @@ def test_a_throttled_lookup_does_not_pause_past_the_deadline(pool, ddb, monkeypa
     answer = {e["email"]: e["account"] for e in accounts({"CallId": CALL_ID})}
     assert answer["ana@example.com"] == "unknown"
     assert sum(pauses) < 0.3
+
+
+# ── who created each account (lma_admin_audit) ───────────────────────────────
+
+AUDIT_LINE = "admin action: "
+
+
+def audit_lines(caplog) -> list[dict]:
+    return [
+        json.loads(r.getMessage()[len(AUDIT_LINE) :])
+        for r in caplog.records
+        if r.getMessage().startswith(AUDIT_LINE)
+    ]
+
+
+def test_each_account_a_meeting_s_owner_creates_is_recorded_naming_the_owner(
+    pool, ddb, audit_table, caplog, monkeypatch
+):
+    caplog.set_level("INFO")
+    monkeypatch.setattr(index, "MEETING_RECORD_EXPIRATION_DAYS", 2.0)
+    pool.add("ana@example.com", groups=["Participant"])
+    result = create({"CallId": CALL_ID})
+    assert result["created"] == 3
+
+    entries = audit_lines(caplog)
+    assert [(e["Action"], e["Actor"], e["Target"]) for e in entries] == [
+        ("participant_account.create", OWNER, "Bo@Example.org"),
+        ("participant_account.create", OWNER, "cy@example.net"),
+        ("participant_account.create", OWNER, "di@example.com"),
+    ]
+    assert entries[0]["Details"] == {
+        "role": "Participant",
+        "callerRole": "User",
+        "meetingKind": "call",
+        "meeting": CALL_ID,
+        "namesSet": False,
+    }
+    assert len(audit_table.items) == 3
+    item = audit_table.items[0]["Item"]
+    assert audit_table.items[0]["TableName"] == "events"
+    assert item["PK"]["S"].startswith("admaudit#")
+    assert (item["Actor"]["S"], item["Target"]["S"]) == (OWNER, "Bo@Example.org")
+    assert item["Details"]["M"]["meeting"] == {"S": CALL_ID}
+    assert "ExpiresAfter" in item
+
+
+def test_the_actor_is_the_verified_email_address_when_the_token_carries_one(pool, ddb, caplog):
+    caplog.set_level("INFO")
+    claims = {
+        "cognito:username": OWNER,
+        "email": "owner.mail@example.com",
+        "cognito:groups": ["User"],
+    }
+    index.handler(
+        {
+            "info": {"fieldName": "createParticipantAccounts"},
+            "identity": {"claims": claims},
+            "arguments": {"input": {"CallId": CALL_ID, "emails": ["di@example.com"]}},
+        },
+        None,
+    )
+    assert [e["Actor"] for e in audit_lines(caplog)] == ["owner.mail@example.com"]
+
+
+def test_an_admin_creating_for_a_virtual_participant_is_recorded_with_its_id(pool, ddb, caplog):
+    caplog.set_level("INFO")
+    create({"VirtualParticipantId": VP_ID}, username="admin@example.com", groups=["Admin"])
+    entries = audit_lines(caplog)
+    assert [e["Target"] for e in entries] == ["ana@example.com", "Bo@Example.org"]
+    for entry in entries:
+        assert entry["Actor"] == "admin@example.com"
+        assert entry["Details"]["callerRole"] == "Admin"
+        assert (entry["Details"]["meetingKind"], entry["Details"]["meeting"]) == ("vp", VP_ID)
+
+
+def test_a_name_kept_for_the_new_account_is_noted_but_not_recorded(
+    pool, ddb, audit_table, caplog, monkeypatch
+):
+    caplog.set_level("INFO")
+    monkeypatch.setattr(index, "_name_new_participant", lambda *_a, **_k: True)
+    create({"CallId": CALL_ID, "emails": ["ana@example.com"]})
+    (entry,) = audit_lines(caplog)
+    assert entry["Details"]["namesSet"] is True
+    assert "Ana Lima" not in json.dumps(entry)
+    assert "Ana Lima" not in json.dumps(audit_table.items)
+
+
+def test_a_meeting_id_holding_a_url_is_recorded_as_a_digest(pool, ddb, caplog):
+    caplog.set_level("INFO")
+    call_id = "https://meet.example.com/j/123?pwd=abc"
+    ddb.meetings[call_id] = {"Owner": {"S": OWNER}, "Participants": _participants_attr(LISTED[3:])}
+    create({"CallId": call_id})
+    (entry,) = audit_lines(caplog)
+    assert entry["Details"]["meeting"].startswith("endpoint-sha256:")
+    assert "meet.example.com" not in json.dumps(entry)
+
+
+def test_an_account_not_created_records_nothing(pool, ddb, audit_table, caplog, monkeypatch):
+    caplog.set_level("INFO")
+    pool.add("ana@example.com", groups=["Participant"])
+    pool.resend_error = _CognitoError()
+    monkeypatch.setattr(index, "ALLOWED_SIGNUP_EMAIL_DOMAINS", "example.com")
+    outcomes = {r["outcome"] for r in create({"CallId": CALL_ID})["results"]}
+    assert outcomes == {"exists", "failed", "domain_not_allowed"}
+    assert audit_lines(caplog) == [] and audit_table.items == []
+
+
+def test_a_refused_request_records_nothing(pool, ddb, audit_table, caplog):
+    caplog.set_level("INFO")
+    with pytest.raises(Exception, match="Unauthorized"):
+        create({"CallId": CALL_ID}, username=OTHER)
+    assert audit_lines(caplog) == [] and audit_table.items == []
+
+
+def test_an_entry_that_cannot_be_written_does_not_fail_the_creation(
+    pool, ddb, audit_table, caplog, monkeypatch
+):
+    caplog.set_level("INFO")
+
+    def refuse(**_kwargs):
+        raise ClientError({"Error": {"Code": "AccessDenied", "Message": "no"}}, "PutItem")
+
+    monkeypatch.setattr(audit_table, "put_item", refuse)
+    result = create({"CallId": CALL_ID, "emails": ["di@example.com"]})
+    assert result["created"] == 1
+    assert [e["Target"] for e in audit_lines(caplog)] == ["di@example.com"]
