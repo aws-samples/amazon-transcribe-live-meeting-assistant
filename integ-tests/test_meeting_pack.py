@@ -28,6 +28,13 @@ page:
     multipart/alternative inside multipart/mixed, and the three PDF files as
     base64 attachments.
 
+``test_email_draft_names_files_of_a_meeting_named_in_another_script``
+    A second synthetic meeting, named mostly in Japanese and long enough that
+    its file names are folded, gets the same draft; Python's ``email`` parser
+    reads each attachment's name back as the file's name from both the RFC
+    2231 form (continued over numbered sections) and the RFC 2047 encoded
+    words, and the subject as the meeting's name and "summary".
+
 ``test_the_meeting_page_plays_its_recording_through_a_server_issued_link``
     The meeting's record names a short audio recording (a WAV file in the
     recordings bucket); on the Transcript tab the player asks
@@ -35,7 +42,7 @@ page:
     the server returns.
 
 Screenshots of the dialogs and the files are kept in ``LMA_TEST_MEETING_PACK_OUT``
-when it is set. Everything written for the meeting (its records, whiteboard,
+when it is set. Everything written for the meetings (their records, whiteboards,
 key frames, pictures and recording) is removed afterwards.
 
 Opt-in: ``LMA_TEST_MEETING_PACK=1``, with the Cognito test user
@@ -57,6 +64,7 @@ import wave
 import zipfile
 from datetime import UTC, datetime
 from email import policy
+from email.header import decode_header
 from email.parser import BytesParser
 from pathlib import Path
 
@@ -92,6 +100,10 @@ SUMMARY = {
 FLOWCHART = 'flowchart LR\n  shopper["Shopper"] -->|HTTPS| api["Checkout API"]\n  api --> db[("Orders DB")]'
 TABLE = "| Risk | Owner | Status |\n|---|---|---|\n| Review slips | Ana | Open |\n| Rate limits | Bo | Mitigated |"
 TASKS = "- [x] Sandbox access\n- [ ] Security review"
+#: The second meeting's name: another script, and long enough that each
+#: attachment's name is continued over several RFC 2231 sections and its
+#: encoded-word form is folded over several lines.
+JAPANESE_NAME = "LMA integ pack 四半期の計画会議と決済システム移行の確認"
 
 CREATE = (
     "mutation C($i: CreateMeetingWhiteboardInput!) { createMeetingWhiteboard(input: $i) "
@@ -162,9 +174,10 @@ def stack(stack_name, region):
     return meeting_consent_probe.Stack.find(stack_name, region)
 
 
-@pytest.fixture(scope="module")
-def meeting(stack, credentials):
-    """The synthetic meeting with a summary, two key frames and a whiteboard; removed afterwards."""
+@contextlib.contextmanager
+def _synthetic_meeting(stack, credentials, call_id: str):
+    """A synthetic meeting named ``call_id``, with a summary, two key frames and a
+    whiteboard, owned by the test user; removed when the block ends."""
     username, password = credentials
     outputs = stack.outputs
     pool_id = (
@@ -175,7 +188,6 @@ def meeting(stack, credentials):
         stack.region, pool_id, outputs["CognitoUserPoolClientId"], username, password
     )
     gql_url = _graphql_url(outputs)
-    call_id = f"LMA integ pack {uuid.uuid4().hex[:8]} - {datetime.now(UTC):%Y-%m-%d-%H:%M:%S.000}"
     posix = _posix(call_id)
     ddb = stack.session.client("dynamodb")
     s3 = stack.session.client("s3")
@@ -326,17 +338,46 @@ def meeting(stack, credentials):
                 s3.delete_object(Bucket=stack.recordings_bucket, Key=object_key)
 
 
+def _call_id(name: str) -> str:
+    """A Meeting ID as the streaming clients make one: the name, then the time."""
+    return f"{name} {uuid.uuid4().hex[:8]} - {datetime.now(UTC):%Y-%m-%d-%H:%M:%S.000}"
+
+
 @pytest.fixture(scope="module")
-def page(stack, meeting):
-    """The meeting's page, signed in as its owner, in headless Chromium."""
+def meeting(stack, credentials):
+    """The synthetic meeting with a summary, two key frames and a whiteboard; removed afterwards."""
+    with _synthetic_meeting(stack, credentials, _call_id("LMA integ pack")) as made:
+        yield made
+
+
+@pytest.fixture
+def japanese_meeting(stack, credentials):
+    """The same meeting, named mostly in Japanese, long enough that its file names
+    are folded; removed as soon as the one test that uses it is done."""
+    with _synthetic_meeting(stack, credentials, _call_id(JAPANESE_NAME)) as made:
+        yield made
+
+
+@pytest.fixture(scope="module")
+def browser(stack):
+    """One headless Chromium for the module: Playwright's sync API runs one
+    instance per thread, so each meeting gets a context of its own on it."""
     from playwright.sync_api import sync_playwright
 
-    url = stack.outputs["ApplicationCloudfrontEndpoint"].rstrip("/")
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
-        context = browser.new_context(
-            viewport={"width": 1400, "height": 1000}, accept_downloads=True
-        )
+        chromium = pw.chromium.launch(headless=True)
+        yield chromium
+        chromium.close()
+
+
+@contextlib.contextmanager
+def _signed_in(browser, stack, meeting):
+    """The meeting's page, signed in as its owner, in a browser context of its own."""
+    url = stack.outputs["ApplicationCloudfrontEndpoint"].rstrip("/")
+    context = browser.new_context(
+        viewport={"width": 1400, "height": 1000}, accept_downloads=True
+    )
+    try:
         tab = context.new_page()
         tab.goto(url)
         tab.get_by_label(re.compile("^(Username|Email)$")).first.fill(
@@ -351,7 +392,15 @@ def page(stack, meeting):
         tab.wait_for_load_state("networkidle")
         tab.wait_for_timeout(3000)
         yield tab
-        browser.close()
+    finally:
+        context.close()
+
+
+@pytest.fixture(scope="module")
+def page(browser, stack, meeting):
+    """The meeting's page, signed in as its owner, in headless Chromium."""
+    with _signed_in(browser, stack, meeting) as tab:
+        yield tab
 
 
 def _open(page, *path: str) -> None:
@@ -474,6 +523,75 @@ def test_email_participants_saves_an_eml_draft(page, meeting):
         assert attachment.get_content().startswith(b"%PDF-")
     assert b"\r\n" in raw and raw.count(b"\n") == raw.count(b"\r\n")
     dialog.get_by_role("button", name="Close").click()
+
+
+def _safe_file_name(name: str) -> str:
+    """The name the web UI saves a meeting's files under: safeFileName in meeting-pack.js,
+    which points back here. Python slices code points where JavaScript slices UTF-16
+    units, and JavaScript's ``\\s`` also matches a few characters Python's does not
+    (U+FEFF among them); the two agree for a name with neither."""
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f\x7f]+', "-", name)
+    name = re.sub(r"\s+", " ", name)
+    name = re.sub(r"^[\s.-]+|[\s.]+$", "", name)
+    return name[:150] or "meeting"
+
+
+def _content_disposition(part) -> str:
+    """The part's Content-Disposition as written, its folded lines joined."""
+    raw = part.as_bytes(policy=policy.SMTP).split(b"\r\n\r\n", 1)[0].decode("ascii")
+    for header in re.split(r"\r\n(?![ \t])", raw):
+        if header.lower().startswith("content-disposition:"):
+            return re.sub(r"\r\n[ \t]", " ", header)
+    raise AssertionError("the attachment has no Content-Disposition")
+
+
+def _check_non_ascii_draft(raw: bytes, call_id: str) -> None:
+    """What an email draft of a meeting named in another script holds.
+
+    Every attachment's name comes back from Python's ``email`` parser as the
+    file's own name, and is written in both forms: RFC 2231 continued over
+    numbered sections (``filename*0*=UTF-8''...``) and RFC 2047 encoded words
+    in ``filename="..."``, each of which also decodes to that name. The subject
+    decodes to the meeting's name and "summary", and no line passes 78
+    characters.
+    """
+    # First: the header checks below read the headers as written, which Python
+    # re-emits unchanged only while no line passes 78 characters.
+    long_lines = [line for line in raw.split(b"\r\n") if len(line) > 78]
+    assert not long_lines, long_lines[:3]
+    message = BytesParser(policy=policy.default).parsebytes(raw)
+    assert not message.defects
+    assert all(not part.defects for part in message.walk())
+    title = call_id.rsplit(" - ", 1)[0]
+    assert message["Subject"] == f"{title} summary"
+    attachments = list(message.iter_attachments())
+    expected = {f"{kind}-{_safe_file_name(call_id)}.pdf" for kind in ("Slides", "Summary", "Whiteboards")}
+    assert {a.get_filename() for a in attachments} == expected
+    for attachment in attachments:
+        written = _content_disposition(attachment)
+        sections = re.findall(r"filename\*(\d+)\*=(?:UTF-8'')?([^;\s]+)", written)
+        assert len(sections) > 1, written
+        assert [int(n) for n, _ in sections] == list(range(len(sections)))
+        assert urllib.parse.unquote("".join(v for _, v in sections)) == attachment.get_filename()
+        quoted = re.search(r'filename="([^"]*)"', written)
+        assert quoted and "=?UTF-8?B?" in quoted.group(1), written
+        words = decode_header(quoted.group(1))
+        assert "".join(
+            text.decode(charset or "ascii") if isinstance(text, bytes) else text for text, charset in words
+        ) == attachment.get_filename()
+        assert attachment.get_content().startswith(b"%PDF-")
+
+
+def test_email_draft_names_files_of_a_meeting_named_in_another_script(browser, stack, japanese_meeting):
+    with _signed_in(browser, stack, japanese_meeting) as tab:
+        _open(tab, "Summary", "Summary: Email participants…")
+        dialog = _dialog(tab)
+        _wait_ready(tab)
+        with tab.expect_download(timeout=UI_TIMEOUT_MS) as download:
+            dialog.get_by_role("button", name="Create email draft (.eml)").click()
+        raw = Path(download.value.path()).read_bytes()
+    _keep("non-ascii-draft.eml", raw)
+    _check_non_ascii_draft(raw, japanese_meeting["call_id"])
 
 
 def test_the_meeting_page_plays_its_recording_through_a_server_issued_link(page, stack):

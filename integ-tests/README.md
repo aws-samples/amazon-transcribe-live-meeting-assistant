@@ -389,7 +389,11 @@ PDF files, the slides with a page per key frame and the whiteboards with the
 flowchart drawn. It downloads **Whiteboards (PDF)** alone, then saves an email
 draft from **Summary › Email participants…** and reads it with Python's `email`
 package (`X-Unsent: 1`, both participants in To:, the summary as text and HTML,
-the three PDFs attached). Everything it wrote is removed afterwards. It needs
+the three PDFs attached). A second meeting, named mostly in Japanese and long
+enough that its file names are folded, gets the same draft, whose attachment
+names Python's `email` parser reads back as the files' names from both the RFC
+2231 form (continued over numbered sections) and the RFC 2047 encoded words.
+Everything it wrote is removed afterwards. It needs
 `requirements-video.txt` (playwright, Pillow) and Chromium;
 `LMA_TEST_MEETING_PACK_OUT=<dir>` keeps the screenshots and files.
 
