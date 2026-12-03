@@ -622,7 +622,13 @@ export class MeetingConsentFlow {
         log.always('[consent] the meeting chat is turned off for the Virtual Participant; nothing more is posted there');
         // An opt-in meeting whose notice was never posted now cannot be granted:
         // the detail says why, rather than what else it waits for.
-        await this.writeDetail(this.held && this.record ? this.detailFor(this.record) : (this.baseDetail ?? null));
+        const noticeMissing =
+            this.held &&
+            this.record?.Mode === 'opt_in' &&
+            !this.record.NoticePostedAt &&
+            !this.objectionAwaitingRecord &&
+            !this.leaving;
+        await this.writeDetail(noticeMissing && this.record ? this.detailFor(this.record) : (this.baseDetail ?? null));
     }
 
     /**
@@ -957,6 +963,8 @@ export class MeetingConsentFlow {
                 if (this.held && this.record) await this.writeDetail(this.detailFor(this.record));
                 return;
             }
+            // A new round of attempts (somebody joined after the last one ran out).
+            this.noticeGivenUp = false;
             this.noticeRetry = { notice, record: toRecord, leadIn, attempts, lastAttemptAt: this.clock() };
             log.warn(
                 `[consent] the notice could not be posted in the chat (attempt ${attempts}); ` +
@@ -1158,6 +1166,9 @@ export class MeetingConsentFlow {
      */
     private async announceAdvanceConsents(): Promise<void> {
         if (!this.noticePosted || this.noticeInFlight || this.stopped || this.chatOff) return;
+        // Recorded as a notice, so in opt-in not before the notice itself is on
+        // the record: the first notice recorded is the one that grants the meeting.
+        if (this.plan.mode === 'opt_in' && !this.record?.NoticePostedAt) return;
         const fresh = coveredInAdvance(this.record).filter(
             (name) => !this.announcedAdvance.has(normalizeParticipantName(name)),
         );

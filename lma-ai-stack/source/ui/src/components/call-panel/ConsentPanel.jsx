@@ -70,7 +70,10 @@ const formatTime = (iso) => {
 const noticeLine = (consent) => {
   if (consent.NoticePostedAt) return `First posted ${formatTime(consent.NoticePostedAt)}`;
   if (consent.Mode === 'opt_in' && consent.Status !== 'objected') {
-    return 'Not posted yet. Recording and transcription stay withheld until the notice is recorded as posted in the meeting.';
+    return (
+      'Not posted yet. Recording and transcription stay withheld until the notice is recorded as posted in ' +
+      'the meeting.'
+    );
   }
   return 'Not posted yet';
 };

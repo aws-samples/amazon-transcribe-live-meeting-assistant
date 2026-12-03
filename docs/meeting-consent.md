@@ -1605,7 +1605,8 @@ Opt-in:
    notice has been recorded as posted: a meeting whose attendees are all covered
    in advance still waits for its notice.
 4. **The Virtual Participant says who is covered.** Once the notice is in the
-   chat it posts *"Consent given in advance is on record for Bo Chen and Cy
+   chat (in opt-in, once it is also recorded as posted, so that the notice is
+   the first posting on the record) it posts *"Consent given in advance is on record for Bo Chen and Cy
    Diaz. Anyone can still object: "LMA, I object"."*, by display name only, and
    records that line with the notices. A notice posted again for newcomers ends
    with the same line for everyone covered then.

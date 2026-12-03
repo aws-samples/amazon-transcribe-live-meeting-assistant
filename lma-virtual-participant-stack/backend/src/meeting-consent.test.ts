@@ -2630,6 +2630,35 @@ test('opt-in: a notice whose attempts are used up leaves capture withheld, and t
     h.flow.stop();
 });
 
+test('opt-in: the line naming attendees covered in advance is recorded only after the notice', async () => {
+    const api = new AdvanceApi({ mode: 'opt_in', rule: 'each_participant' });
+    api.covered = new Set(['Bo Chen']);
+    let refuse = 1;
+    const recordNotice = api.recordNotice.bind(api);
+    api.recordNotice = async (text: string) => {
+        if (refuse > 0) {
+            refuse -= 1;
+            throw new Error('recordMeetingConsentNotice failed');
+        }
+        return recordNotice(text);
+    };
+    const h = await harness({ deployment: OPT_IN_EACH, api, readRoster: async () => ['Bo Chen'] });
+    h.flow.noteAttendeeCount(2);
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(api.record?.NoticePostedAt, undefined, 'the first write of the notice failed');
+    assert.deepEqual(api.noticeTexts, [], 'and nothing else was recorded as a notice before it');
+    assert.equal(h.capture.on, false);
+    await h.flow.pollOnce();
+    await h.settle();
+    // Read again: the deepEqual above narrows the field's type to an empty list.
+    const recorded: string[] = (api as FakeApi).noticeTexts;
+    assert.ok(recorded[0].includes('would like to record and transcribe'), recorded.join('\n'));
+    assert.ok(recorded.includes(ADVANCE_LINE_TWO.replace(' and Cy Diaz', '')), recorded.join('\n'));
+    assert.equal(h.capture.on, true);
+    h.flow.stop();
+});
+
 test('opt-in: a posted notice whose record write failed is recorded again on the next poll', async () => {
     const api = new FakeApi({ mode: 'opt_in', rule: 'owner_attests' });
     let refuse = 1;

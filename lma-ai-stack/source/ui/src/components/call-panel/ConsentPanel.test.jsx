@@ -73,12 +73,13 @@ describe('ConsentPanel', () => {
     render(<ConsentPanel state={stateWith()} />);
     expect(
       screen.getByText(
-        'Not posted yet. Recording and transcription stay withheld until the notice is recorded as posted in the meeting.',
+        'Not posted yet. Recording and transcription stay withheld until the notice is recorded as posted in ' +
+          'the meeting.',
       ),
     ).toBeInTheDocument();
   });
 
-  it('says only that a notify meeting\'s notice is not posted yet', () => {
+  it("says only that a notify meeting's notice is not posted yet", () => {
     const notify = { ...CONSENT, Mode: 'notify', Rule: null };
     render(<ConsentPanel state={stateWith({ consent: notify })} />);
     expect(screen.getByText('Not posted yet')).toBeInTheDocument();
