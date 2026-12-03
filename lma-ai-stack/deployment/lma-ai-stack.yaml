@@ -11034,6 +11034,13 @@ Resources:
           # Group allowed to install, update and uninstall MCP servers. Matches
           # UserManagementFunction.
           ADMIN_GROUP: "Admin"
+          # Each change is kept as an audit entry (admaudit#) in the meetings
+          # table, expiring with the meeting records.
+          EVENT_SOURCING_TABLE: !Ref EventSourcingTable
+          MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
+      # lma_admin_audit, which names who made each change. Pure Python.
+      Layers:
+        - !Ref ConfigurationPythonLayer
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref MCPServersTable
@@ -11043,6 +11050,15 @@ Resources:
                 - codebuild:StartBuild
                 - codebuild:BatchGetBuilds
               Resource: !GetAtt MCPLayerBuildProject.Arn
+            # The audit entry of each change: written only, only under admaudit#.
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource: !GetAtt EventSourcingTable.Arn
+              Condition:
+                ForAllValues:StringLike:
+                  "dynamodb:LeadingKeys":
+                    - "admaudit#*"
             - Effect: Allow
               Action:
                 - kms:Decrypt
@@ -11390,10 +11406,23 @@ Resources:
           # Group allowed to create, change, delete and import skills. Matches
           # UserManagementFunction.
           ADMIN_GROUP: "Admin"
+          # Each change is kept as an audit entry (admaudit#) in the meetings
+          # table, expiring with the meeting records.
+          EVENT_SOURCING_TABLE: !Ref EventSourcingTable
+          MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref SkillsTable
         - Statement:
+            # The audit entry of each change: written only, only under admaudit#.
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource: !GetAtt EventSourcingTable.Arn
+              Condition:
+                ForAllValues:StringLike:
+                  "dynamodb:LeadingKeys":
+                    - "admaudit#*"
             - Effect: Allow
               Action:
                 - kms:Decrypt
@@ -12047,6 +12076,16 @@ Resources:
                       - "pmr#*"
                       # The audit entry of consent records erased with an account.
                       - "cnsaudit#*"
+              # The audit entry of each Admin change to an account
+              # (lma_admin_audit): written only, only under admaudit#.
+              - Effect: Allow
+                Action:
+                  - "dynamodb:PutItem"
+                Resource: !GetAtt EventSourcingTable.Arn
+                Condition:
+                  ForAllValues:StringLike:
+                    "dynamodb:LeadingKeys":
+                      - "admaudit#*"
               # A consent erased with its account is withdrawn first, and each
               # meeting in progress that counted it is told.
               - Effect: Allow

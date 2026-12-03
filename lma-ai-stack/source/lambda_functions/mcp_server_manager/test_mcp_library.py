@@ -273,6 +273,9 @@ class FakeTable:
             raise RuntimeError("ConditionalCheckFailed")
         self.items[Item["ServerId"]] = copy.deepcopy(Item)
 
+    def delete_item(self, Key):
+        self.items.pop(Key["ServerId"], None)
+
     def update_item(
         self,
         Key,
@@ -592,3 +595,141 @@ def test_an_entry_without_authentication_keeps_a_servers_credentials_and_clears_
     assert target.items["local"]["AuthConfig"]["token"] == "kept-token"
     assert target.items["local"]["RequiresAuth"] is True
     assert "CredentialsRequired" not in target.items["waiting"]
+
+
+# ── who made each change ───────────────────────────────────────────────────
+
+NAMED_ADMIN = {
+    "claims": {"cognito:groups": ["Admin"], "cognito:username": "u-1", "email": "ops@example.com"}
+}
+#: Values given in a request that nothing recorded may hold.
+WITHHELD = ("value-to-withhold-0101", "value-to-withhold-0102", "value-to-withhold-0103")
+
+
+def _audit_lines(caplog) -> List[Dict[str, Any]]:
+    prefix = "admin action: "
+    return [
+        json.loads(r.getMessage()[len(prefix) :])
+        for r in caplog.records
+        if r.getMessage().startswith(prefix)
+    ]
+
+
+@pytest.fixture
+def audited(monkeypatch, caplog):
+    monkeypatch.setattr(index, "EVENT_SOURCING_TABLE", "events")
+    caplog.set_level("INFO")
+    return caplog
+
+
+def test_an_install_names_the_admin_on_the_server_and_in_its_audit_entry(audited, audit_table):
+    target = FakeTable([])
+    _run(
+        target,
+        "installMCPServer",
+        NAMED_ADMIN,
+        input={
+            "ServerId": "fetch",
+            "Name": "Fetch",
+            "NpmPackage": "mcp-server-fetch",
+            "PackageType": "pypi",
+            "Version": "1.2.0",
+            "AuthConfig": json.dumps({"authType": "bearer", "token": WITHHELD[0]}),
+        },
+    )
+    stored = target.items["fetch"]
+    assert stored["InstalledBy"] == stored["UpdatedBy"] == "ops@example.com"
+    (line,) = _audit_lines(audited)
+    assert (line["Action"], line["Actor"], line["Target"]) == (
+        "mcp_server.install",
+        "ops@example.com",
+        "fetch",
+    )
+    assert line["Details"] == {
+        "Name": "Fetch",
+        "PackageType": "pypi",
+        "Package": "mcp-server-fetch",
+        "Version": "1.2.0",
+        "RequiresAuth": False,
+    }
+    (put,) = audit_table.items
+    assert put["Item"]["PK"]["S"].startswith("admaudit#")
+    assert WITHHELD[0] not in json.dumps(put) + json.dumps(line)
+
+
+def test_a_remote_servers_endpoint_is_not_recorded(audited, audit_table):
+    endpoint = "https://mcp.example.com/sse?key=" + WITHHELD[1]
+    _run(
+        FakeTable([]),
+        "installMCPServer",
+        NAMED_ADMIN,
+        input={
+            "ServerId": "remote",
+            "Name": "Remote",
+            "NpmPackage": endpoint,
+            "PackageType": "streamable-http",
+            "ServerUrl": endpoint,
+        },
+    )
+    lines = _audit_lines(audited)
+    assert [line["Action"] for line in lines] == ["mcp_server.install"]
+    assert WITHHELD[1] not in json.dumps(lines) + json.dumps(audit_table.items)
+
+
+def test_an_update_and_an_uninstall_name_the_admin(audited):
+    target = FakeTable([_record("pkg", "Pkg", NpmPackage="mcp-server-fetch", PackageType="pypi")])
+    _run(target, "updateMCPServer", NAMED_ADMIN, input={"ServerId": "pkg", "Version": "2.0"})
+    assert target.items["pkg"]["UpdatedBy"] == "ops@example.com"
+    _run(target, "uninstallMCPServer", NAMED_ADMIN, serverId="pkg")
+    lines = _audit_lines(audited)
+    assert [(line["Action"], line["Actor"], line["Target"]) for line in lines] == [
+        ("mcp_server.update", "ops@example.com", "pkg"),
+        ("mcp_server.uninstall", "ops@example.com", "pkg"),
+    ]
+    assert lines[0]["Details"] == {"From": "latest", "Version": "2.0"}
+
+
+def test_entering_credentials_records_the_admin_and_the_type_and_never_the_credentials(audited):
+    target = FakeTable([_record("waiting", "Waiting", CredentialsRequired=True)])
+    _run(
+        target,
+        "updateMCPServerCredentials",
+        NAMED_ADMIN,
+        input={
+            "ServerId": "waiting",
+            "AuthConfig": json.dumps({"authType": "bearer", "token": WITHHELD[2]}),
+        },
+    )
+    assert target.items["waiting"]["UpdatedBy"] == "ops@example.com"
+    (line,) = _audit_lines(audited)
+    assert (line["Action"], line["Details"]) == (
+        "mcp_server.set_credentials",
+        {"AuthType": "bearer"},
+    )
+    assert WITHHELD[2] not in " ".join(r.getMessage() for r in audited.records)
+
+
+def test_an_import_names_the_caller_on_each_server_it_creates_or_updates(audited):
+    target = FakeTable([_record("none-server", "No auth", UpdatedBy="earlier@example.com")])
+    created = _record("pkg", "Pkg", NpmPackage="mcp-server-fetch", PackageType="pypi")
+    document = _export([_record("none-server", "No auth", Description="new"), created])
+    _run(target, "importMCPServerLibrary", IAM, library=json.dumps(document))
+    assert target.items["none-server"]["UpdatedBy"] == "the-signing-principal"
+    assert "InstalledBy" not in target.items["none-server"]
+    assert target.items["pkg"]["InstalledBy"] == "the-signing-principal"
+    lines = _audit_lines(audited)
+    assert sorted((line["Action"], line["Target"]) for line in lines) == [
+        ("mcp_server.import_create", "pkg"),
+        ("mcp_server.import_update", "none-server"),
+    ]
+    assert {line["Actor"] for line in lines} == {"the-signing-principal"}
+
+
+def test_a_refused_install_records_nothing(audited, audit_table):
+    _run(
+        FakeTable([]),
+        "installMCPServer",
+        NAMED_ADMIN,
+        input={"ServerId": "bad", "Name": "Bad", "NpmPackage": "git+https://example.test/r.git"},
+    )
+    assert _audit_lines(audited) == [] and audit_table.items == []

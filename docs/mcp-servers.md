@@ -13,6 +13,7 @@ title: "MCP Servers"
 - [Package Specifiers](#package-specifiers)
 - [Stored Server Credentials](#stored-server-credentials)
 - [Exporting and Importing the Server Library](#exporting-and-importing-the-server-library)
+- [Who Made Each Change](#who-made-each-change)
 - [Built-in LMA MCP Tools](#built-in-lma-mcp-tools)
 - [MCP Layer Rebuild](#mcp-layer-rebuild)
 - [OAuth Callback URLs](#oauth-callback-urls)
@@ -133,6 +134,14 @@ A stored type the release does not recognise is exported as `unknown`, with none
 **A server that needs credentials waits for them.** An imported server whose authentication type needs credentials is marked **Needs credentials** on the MCP Servers page, and the meeting assistant does not load it until an Admin enters them with **Enter credentials** on its card (`updateMCPServerCredentials`, or the OAuth flow for an `oauth2` server). The form opens on the authentication type the server needs, with the header or variable names and OAuth client settings the file gave it already filled in and every credential empty. A later export still lists those settings.
 
 The export and the import accept the Admin group and IAM-signed requests, which is how the SDK and CLI call them; an IAM caller is a principal with `appsync:GraphQL` permission on the deployment's API. The roles the stacks create for their own functions and for the Virtual Participant are denied the import explicitly, even where they may call every other mutation. Entering credentials is for the Admin group only.
+
+## Who Made Each Change
+
+Each install, update, uninstall, credentials entry with **Enter credentials** (`updateMCPServerCredentials`) and library import is recorded once it is made, naming the Admin (or, for an SDK or CLI call, the IAM principal) who made it and when, in a log line of the `MCPServerManager` function and as an audit entry in the meetings table that expires with the meeting records. [Who made each change](user-management.md#who-made-each-change) describes both, and the identity recorded. Configuring a server's OAuth credentials through the OAuth sign-in (`initOAuthFlow` and `handleOAuthCallback`, in the `OAuthManager` function) is not recorded this way yet, and does not set `InstalledBy` or `UpdatedBy`.
+
+The entry's `Target` is always the server's id. For an install, and for each server an import creates or updates, `Details` holds the server's `Name`, `PackageType` and `RequiresAuth` and, for a package server, its `Package` and `Version`. An update records only the `Version` it moved `From` and the new `Version`, entering credentials records only the `AuthType`, and an uninstall records no `Details`. Nothing recorded holds a credential, and a remote server's endpoint is not recorded, because an endpoint URL can carry a key.
+
+The server's own record names the actor too: `InstalledBy` beside `InstalledAt` when the server is installed or created by an import, and `UpdatedBy` beside `UpdatedAt` on every later change made through the `MCPServerManager` function. An OAuth sign-in updates `UpdatedAt` and leaves `UpdatedBy` as it was. These are stored in the MCP servers table and are not part of the `MCPServer` GraphQL type. A server installed by an earlier release has no `InstalledBy`, and gains `UpdatedBy` the next time it is changed.
 
 ## Built-in LMA MCP Tools
 

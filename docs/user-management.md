@@ -20,6 +20,7 @@ LMA ships with a built-in **User Management** page that lets administrators crea
 - [Last sign-in](#last-sign-in)
 - [Last active](#last-active)
 - [Exporting users for an access review](#exporting-users-for-an-access-review)
+- [Who made each change](#who-made-each-change)
 - [Security model](#security-model)
 - [Guard rails](#guard-rails)
 - [Email domain restrictions](#email-domain-restrictions)
@@ -224,6 +225,42 @@ new.user@example.com,new.user@example.com,User,FORCE_CHANGE_PASSWORD,true,2026-1
 In the CSV and table, a user with no recorded sign-in (or activity) shows `Not recorded`, and every user shows `Unavailable` when the times could not be read (with a warning on standard error saying why, for example a stack not yet updated to a version that records them). In JSON, `last_sign_in_at` and `last_active_at` are `null` in both cases, and `last_sign_in_available` (`false` when the times could not be read) tells them apart.
 
 The command runs with your AWS credentials, not as an LMA user, so it needs IAM permissions on the stack's resources rather than membership of the `Admin` group. The permissions are listed under [`lma users list`](lma-cli.md#lma-users-list--list-users-for-an-access-review).
+
+## Who made each change
+
+Each change an Admin makes on this page is recorded once it has been made, with who made it and when: creating a user, changing a user's role, setting or confirming a user's names, and deleting a user. Changes to the installed [MCP servers](mcp-servers.md#who-made-each-change), except an OAuth sign-in, and to the meeting assistant's [skills](meeting-assistant-skills.md#who-made-each-change) are recorded the same way. A change that is refused (for example, an Admin changing their own role) or that is rolled back records nothing.
+
+The person who made the change, the **actor**, is named with the same identity the configuration store records as a revision's author (see [What a revision records](configuration-store.md#what-a-revision-records)): their email address, or their Cognito username where the token carries none, read from the verified token and never from the request. A skill or MCP server change made with the LMA SDK or CLI is signed with AWS credentials, so its actor is the signing IAM principal's ARN.
+
+Each change is recorded in two places:
+
+- **A log line.** The function that made the change (`UserManagement`, `MCPServerManager` or `SkillsManager`, under `/<stack-name>/lambda/`) logs one line at INFO that starts with `admin action:`, followed by a JSON object with `AuditId`, `Action`, `Actor`, `Target`, `At` (ISO 8601, UTC) and, for some actions, `Details`. The log line is written first, so it is there even if the audit entry below cannot be written. It is kept for the stack's `CloudWatchLogsExpirationInDays`.
+- **An audit entry in the meetings table.** The same fields are written to the AI stack's `EventSourcingTable` with `PK = admaudit#<YYYY-MM>` (the month of `At`) and `SK = <At>#<AuditId>`. Each entry expires with the meeting records (`ExpiresAfter`, from the `MeetingRecordExpirationInDays` parameter). Each of the three functions may only put items under `admaudit#`, and may not read or delete them; the functions write each entry with a put that is conditional on its key being new, so they do not replace an existing one. If the entry cannot be written, the change still succeeds and the function logs a warning naming the `AuditId`.
+
+To list a month's entries, newest first, with your AWS credentials:
+
+```bash
+aws dynamodb query --table-name <EventSourcingTable> \
+  --key-condition-expression "PK = :pk" \
+  --expression-attribute-values '{":pk": {"S": "admaudit#2026-12"}}' \
+  --no-scan-index-forward
+```
+
+| `Action` | Made by | `Target` | `Details` |
+|---|---|---|---|
+| `user.create` | `createUser` | The new user's address | `role`; `forMeeting`, whether the user was invited to a meeting; `namesSet`, whether names were given |
+| `user.set_role` | `setUserRole` | The user's username | `from` and `to`, the old and new roles |
+| `user.set_names` | `setUserAccountNames` (**Edit names** and **Confirm names**) | The user's username | `confirmOnly`, true for **Confirm names**. The names themselves are not recorded |
+| `user.delete` | `deleteUser` | The user's username, or, when their consent records were deleted with them, their Cognito `sub` only | `role`; `subject`, the Cognito `sub`; `consentRecordsDeleted` |
+| `mcp_server.install`, `mcp_server.update`, `mcp_server.uninstall` | `installMCPServer`, `updateMCPServer`, `uninstallMCPServer` | The server's id | See [MCP Servers](mcp-servers.md#who-made-each-change) |
+| `mcp_server.set_credentials` | `updateMCPServerCredentials` | The server's id | `AuthType` only |
+| `mcp_server.import_create`, `mcp_server.import_update` | `importMCPServerLibrary`, one entry per server it creates or updates | The server's id | As for an install |
+| `skill.create`, `skill.update`, `skill.delete` | `createSkill`, `updateSkill`, `deleteSkill` | The skill's id | `Name`; for an update, `PreviousUpdatedBy` |
+| `skill.import_create`, `skill.import_update` | `importSkill`, and `importSkillLibrary` for each skill it creates or updates | The skill's id | `Name` |
+
+No entry holds credentials, passwords, a skill's text or a person's names: `Details` holds only the fields listed above, and the `AuthConfig` and `ImportedAuth` fields of an MCP server are dropped from anything recorded.
+
+A user's names keep their own record of who last set them, `UpdatedBy` on the names item, and a skill keeps `CreatedBy` and `UpdatedBy` (see [What a Skill Holds](meeting-assistant-skills.md#what-a-skill-holds)). The audit entries add what those records cannot show: every change rather than only the latest, deletions, and the changes that keep no record of their own, such as a role change.
 
 ## Security model
 

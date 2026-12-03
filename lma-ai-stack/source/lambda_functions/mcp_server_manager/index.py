@@ -24,6 +24,9 @@ from datetime import datetime
 from typing import Any, Dict, Optional, Tuple
 
 import boto3
+
+# The configuration layer: who made each change (see _audit).
+import lma_admin_audit  # pylint: disable=import-error
 import mcp_library
 from botocore.exceptions import ClientError
 
@@ -41,6 +44,10 @@ CODEBUILD_PROJECT = os.environ.get("CODEBUILD_PROJECT", "")
 MAX_SERVERS_PER_ACCOUNT = 5
 ACCOUNT_ID = os.environ.get("AWS_ACCOUNT_ID", "")
 ADMIN_GROUP = os.environ.get("ADMIN_GROUP", "Admin")
+# The meetings table, which keeps an audit entry of each change (admaudit#),
+# expiring with the meeting records.
+EVENT_SOURCING_TABLE = os.environ.get("EVENT_SOURCING_TABLE", "")
+MEETING_RECORD_EXPIRATION_DAYS = float(os.environ.get("MEETING_RECORD_EXPIRATION_IN_DAYS", "90"))
 
 # Installed servers are account-wide and their packages are baked into the shared
 # meeting-assist Lambda layer, so changing them is an administrator operation.
@@ -120,6 +127,49 @@ def _get_caller_identity(event: Dict[str, Any]) -> Dict[str, Any]:
         "groups": list(groups),
         "is_admin": ADMIN_GROUP in groups,
     }
+
+
+def _actor(event: Dict[str, Any]) -> str:
+    """Who made the request, as the configuration store names a revision's author.
+
+    The email address, else the Cognito username, else the subject; an
+    IAM-signed caller by its principal's ARN. Recorded as a server's
+    ``InstalledBy`` and ``UpdatedBy`` and in its audit entries.
+    """
+    return lma_admin_audit.actor_of(event)
+
+
+def _audit(event: Dict[str, Any], action: str, server_id: str, details: Dict[str, Any]) -> None:
+    """Log, and keep as an audit entry, a change to a server once it is made.
+
+    ``details`` never holds credentials: lma_admin_audit also drops AuthConfig
+    and ImportedAuth from whatever it is given. Never raises.
+    """
+    lma_admin_audit.record(
+        action,
+        server_id,
+        _actor(event),
+        details=details,
+        table=EVENT_SOURCING_TABLE,
+        expiration_days=MEETING_RECORD_EXPIRATION_DAYS,
+    )
+
+
+def _audited_definition(server: Dict[str, Any]) -> Dict[str, Any]:
+    """What an audit entry records of a server's definition.
+
+    A package server's package and version; never a remote server's endpoint,
+    which can carry a key in its query string, and never its credentials.
+    """
+    details = {
+        "Name": server.get("Name"),
+        "PackageType": server.get("PackageType"),
+        "RequiresAuth": bool(server.get("RequiresAuth")),
+    }
+    if server.get("PackageType") != "streamable-http":
+        details["Package"] = server.get("NpmPackage")
+        details["Version"] = server.get("Version")
+    return details
 
 
 def _is_iam_caller(event: Dict[str, Any]) -> bool:
@@ -292,6 +342,7 @@ def install_mcp_server(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
         # Store server configuration in DynamoDB
         now = datetime.utcnow().isoformat() + "Z"
+        who = _actor(event)
         server_url = input_data.get("ServerUrl")  # For HTTP servers
 
         item = {
@@ -304,7 +355,9 @@ def install_mcp_server(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             "Transport": transport,
             "RequiresAuth": requires_auth,
             "InstalledAt": now,
+            "InstalledBy": who,
             "UpdatedAt": now,
+            "UpdatedBy": who,
         }
 
         # HTTP servers are immediately active (no build needed)
@@ -320,6 +373,7 @@ def install_mcp_server(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
         table.put_item(Item=item)
         logger.info(f"Stored MCP server config: {server_id}")
+        _audit(event, "mcp_server.install", server_id, _audited_definition(item))
 
         # Trigger CodeBuild only for package-based servers (not HTTP servers)
         build_id = None
@@ -417,6 +471,7 @@ def uninstall_mcp_server(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         table.delete_item(Key={"AccountId": account_id, "ServerId": server_id})
 
         logger.info(f"Deleted MCP server: {server_id} from account {account_id}")
+        _audit(event, "mcp_server.uninstall", server_id, {})
 
         # Trigger CodeBuild to rebuild Strands Lambda layer
         if CODEBUILD_PROJECT:
@@ -502,16 +557,26 @@ def update_mcp_server(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         now = datetime.utcnow().isoformat() + "Z"
         table.update_item(
             Key={"AccountId": account_id, "ServerId": server_id},
-            UpdateExpression="SET Version = :version, #status = :status, UpdatedAt = :updated",
+            UpdateExpression=(
+                "SET Version = :version, #status = :status, UpdatedAt = :updated, "
+                "UpdatedBy = :updatedBy"
+            ),
             ExpressionAttributeNames={"#status": "Status"},
             ExpressionAttributeValues={
                 ":version": new_version,
                 ":status": "UPDATING",
                 ":updated": now,
+                ":updatedBy": _actor(event),
             },
         )
 
         logger.info(f"Updated server {server_id} to version {new_version}")
+        _audit(
+            event,
+            "mcp_server.update",
+            server_id,
+            {"From": response["Item"].get("Version"), "Version": new_version},
+        )
 
         # Trigger CodeBuild to rebuild layer with new version
         build_id = None
@@ -690,7 +755,9 @@ def _definition(server: "mcp_library.ImportedServer") -> Dict[str, Any]:
     return item
 
 
-def _create_item(account_id: str, step: "mcp_library.ImportStep", now: str) -> Dict[str, Any]:
+def _create_item(
+    account_id: str, step: "mcp_library.ImportStep", now: str, who: str
+) -> Dict[str, Any]:
     server = step.server
     assert server is not None
     item = {
@@ -698,7 +765,9 @@ def _create_item(account_id: str, step: "mcp_library.ImportStep", now: str) -> D
         "ServerId": step.server_id,
         **_definition(server),
         "InstalledAt": now,
+        "InstalledBy": who,
         "UpdatedAt": now,
+        "UpdatedBy": who,
         "Status": "ACTIVE" if server.package_type == "streamable-http" else "INSTALLING",
     }
     # No AuthConfig: the credentials are entered on this deployment. The
@@ -712,7 +781,7 @@ def _create_item(account_id: str, step: "mcp_library.ImportStep", now: str) -> D
 
 
 def _update_request(
-    existing: Dict[str, Any], step: "mcp_library.ImportStep", now: str
+    existing: Dict[str, Any], step: "mcp_library.ImportStep", now: str, who: str
 ) -> Tuple[Dict[str, Any], bool]:
     """The update_item arguments for an import that updates a server, and whether to rebuild."""
     server = step.server
@@ -721,7 +790,11 @@ def _update_request(
     names = {f"#{k}": k for k in definition}
     values: Dict[str, Any] = {f":{k}": v for k, v in definition.items()}
     values[":updatedAt"] = now
-    sets = [f"#{k} = :{k}" for k in definition] + ["UpdatedAt = :updatedAt"]
+    values[":updatedBy"] = who
+    sets = [f"#{k} = :{k}" for k in definition] + [
+        "UpdatedAt = :updatedAt",
+        "UpdatedBy = :updatedBy",
+    ]
     removes = [
         k
         for k, present in (("ServerUrl", server.server_url), ("Description", server.description))
@@ -770,26 +843,34 @@ def _update_request(
     )
 
 
-def _apply_step(table: Any, account_id: str, step: "mcp_library.ImportStep") -> Dict[str, Any]:
+def _apply_step(
+    table: Any, account_id: str, step: "mcp_library.ImportStep", event: Dict[str, Any]
+) -> Dict[str, Any]:
     """Carry out one create or update of an import; the result reported for it."""
     server = step.server
     assert server is not None
     now = datetime.utcnow().isoformat() + "Z"
+    who = _actor(event)
     key = {"AccountId": account_id, "ServerId": step.server_id}
     if step.action == "create":
-        table.put_item(
-            Item=_create_item(account_id, step, now),
-            ConditionExpression="attribute_not_exists(ServerId)",
-        )
+        item = _create_item(account_id, step, now, who)
+        table.put_item(Item=item, ConditionExpression="attribute_not_exists(ServerId)")
         rebuild = server.package_type != "streamable-http"
         needs_credentials = server.needs_credentials
     else:
         existing = table.get_item(Key=key).get("Item", {})
-        request, rebuild = _update_request(existing, step, now)
+        request, rebuild = _update_request(existing, step, now, who)
         table.update_item(Key=key, **request)
         needs_credentials = server.needs_credentials and (
             not step.keep_credentials or bool(existing.get("CredentialsRequired"))
         )
+        item = {**existing, **_definition(server)}
+    _audit(
+        event,
+        "mcp_server.import_create" if step.action == "create" else "mcp_server.import_update",
+        step.server_id,
+        _audited_definition(item),
+    )
     result = {
         "Name": step.name,
         "ServerId": step.server_id,
@@ -858,7 +939,7 @@ def import_mcp_server_library(event: Dict[str, Any], context: Any) -> Dict[str, 
             results.append(_skipped(step.name, "", "skipped", step.message))
             continue
         try:
-            results.append(_apply_step(table, account_id, step))
+            results.append(_apply_step(table, account_id, step, event))
         except Exception as exc:  # pylint: disable=broad-except
             logger.error("Import of MCP server %s failed: %s", step.name, exc)
             results.append(_skipped(step.name, step.server_id, "failed", str(exc)))
@@ -916,7 +997,8 @@ def update_mcp_server_credentials(event: Dict[str, Any], context: Any) -> Dict[s
         table.update_item(
             Key={"AccountId": account_id, "ServerId": server_id},
             UpdateExpression=(
-                "SET AuthConfig = :config, RequiresAuth = :requires, UpdatedAt = :updated "
+                "SET AuthConfig = :config, RequiresAuth = :requires, UpdatedAt = :updated, "
+                "UpdatedBy = :updatedBy "
                 "REMOVE CredentialsRequired, RequiredAuthType, ImportedAuth"
             ),
             ConditionExpression="attribute_exists(ServerId)",
@@ -924,6 +1006,7 @@ def update_mcp_server_credentials(event: Dict[str, Any], context: Any) -> Dict[s
                 ":config": auth_config,
                 ":requires": True,
                 ":updated": datetime.utcnow().isoformat() + "Z",
+                ":updatedBy": _actor(event),
             },
         )
     except ClientError as exc:
@@ -931,6 +1014,8 @@ def update_mcp_server_credentials(event: Dict[str, Any], context: Any) -> Dict[s
             return {"ServerId": server_id, "Success": False, "Message": "Server not found"}
         raise
     logger.info("Stored credentials for MCP server %s", server_id)
+    # The authentication type only: never the credentials themselves.
+    _audit(event, "mcp_server.set_credentials", server_id, {"AuthType": auth_type})
     return {"ServerId": server_id, "Success": True, "Message": "Credentials saved"}
 
 
