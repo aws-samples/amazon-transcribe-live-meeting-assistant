@@ -107,10 +107,13 @@ deleted while the other is kept, or later.
 - **On a deployment with no end-of-meeting summary** (`EndOfCallTranscriptSummary`
   set to `LAMBDA` with no `EndOfCallLambdaHookFunctionArn`), the delay counts
   from the end of the meeting.
-- **After a deletion made immediately**, the meeting is checked once more ten
-  minutes later. That removes anything written for the meeting after the
-  deletion, such as a meeting assistant answer that was still being written or
-  a segment the speech engine corrected after the meeting ended.
+- **After a transcript deletion**, whether made immediately or at its
+  scheduled time, the meeting is checked once more ten minutes later. That
+  removes anything written for the meeting after the deletion, such as a
+  meeting assistant answer that was still being written, a segment the speech
+  engine corrected after the meeting ended, or a file attached to a meeting
+  assistant conversation through an upload link signed just before the
+  deletion (each link lasts five minutes).
 
 - **When the meeting is reopened** by a Virtual Participant
   [rejoin](virtual-participant.md#rejoin), or continued from the Desktop Capture

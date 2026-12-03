@@ -52,9 +52,12 @@ their username, never the name itself), the conversation and the attachment id:
 person part comes from the verified identity on upload and from the requester
 the backend names on read, never from an argument a signed-in caller supplies,
 so a file is found only for the person who attached it. A file older than
-``ASSISTANT_ATTACHMENT_LIFETIME_SECONDS`` is not answered, and the bucket's
-lifecycle rule deletes the folder's files a day after they are written; meeting
-and transcript deletion remove the meeting's folder with the rest.
+``ASSISTANT_ATTACHMENT_LIFETIME_SECONDS`` is not answered, nor is any file once
+the meeting's transcript is deleted, and the bucket's lifecycle rule deletes the
+folder's files a day after they are written; meeting and transcript deletion
+remove the meeting's folder with the rest, and transcript deletion removes it
+again when it checks the meeting once more, after any upload link signed before
+the deletion has expired.
 """
 
 from __future__ import annotations
@@ -140,7 +143,8 @@ ASSISTANT_PREFIX = os.environ.get("ASSISTANT_ATTACHMENTS_PREFIX", "lma-assistant
 #: How long after upload a file is answered to the meeting assistant. The
 #: bucket's lifecycle rule for the folder deletes it a day after it is written.
 ASSISTANT_ATTACHMENT_LIFETIME_SECONDS = 24 * 3600
-#: How long an upload link may be used.
+#: How long an upload link may be used. Transcript deletion checks the meeting
+#: once more SWEEP_MINUTES later, which must be longer than this.
 UPLOAD_LINK_SECONDS = 300
 #: A conversation id, made by the chat panel (a UUID).
 CONVERSATION_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
@@ -581,8 +585,9 @@ def get_assistant_attachment(
 
     Backend roles only. The key is built from the requester the backend names,
     so only that person's own files are ever found. None for a file that is
-    not there or is older than the attachment lifetime; a file of a type or size
-    the assistant does not read is answered without a link.
+    not there or is older than the attachment lifetime, and for every file once
+    the meeting's transcript is deleted; a file of a type or size the assistant
+    does not read is answered without a link.
     """
     if not caller.get("is_backend"):
         raise ForbiddenError("Unauthorized: backend roles only")
@@ -593,6 +598,11 @@ def get_assistant_attachment(
     if not isinstance(requester, str) or not requester.strip():
         raise BadRequestError("requester is required")
     key = assistant_key(call_id, requester.strip(), conversation_id, attachment_id)
+    # The meeting's files go with its transcript, so none is answered after it,
+    # including one stored through an upload link signed just before.
+    if transcript_deleted(call_id):
+        LOGGER.info("no assistant attachment answered: the transcript has been deleted")
+        return None
     try:
         head = S3.head_object(Bucket=RECORDINGS_BUCKET, Key=key)
     except ClientError as error:

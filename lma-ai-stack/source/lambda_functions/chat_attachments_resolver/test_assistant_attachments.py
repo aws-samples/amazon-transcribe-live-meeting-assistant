@@ -275,6 +275,14 @@ def test_the_backend_reads_the_requesters_own_file_with_a_signed_link(monkeypatc
     assert urlparse(answer["DownloadUrl"]).path.lstrip("/") == stored()
 
 
+def test_no_file_is_answered_once_the_meetings_transcript_is_deleted(monkeypatch):
+    head = FakeS3Head({stored(): (NOW, "application/pdf", 1234)})
+    monkeypatch.setattr(index.S3, "head_object", head)
+    monkeypatch.setattr(index, "DYNAMODB", FakeDynamo(transcript_deleted=True))
+    assert read(BACKEND) is None
+    assert head.asked == []
+
+
 def test_another_persons_file_is_never_found(monkeypatch):
     head = FakeS3Head({stored("owner@example.com"): (NOW, "application/pdf", 1234)})
     monkeypatch.setattr(index.S3, "head_object", head)

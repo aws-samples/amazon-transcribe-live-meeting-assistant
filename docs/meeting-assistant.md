@@ -108,7 +108,10 @@ it is attached, with a button to remove it from the conversation.
   new tab, or signing out, starts a conversation without them. Deleting the
   meeting deletes its attached files, and so does deleting its transcript,
   including **Retention › Delete the transcript after the summary**; once a
-  meeting's transcript has been deleted, no file can be attached to it. See
+  meeting's transcript has been deleted, no file can be attached to it and the
+  assistant reads none of its files. A file stored through a link signed just
+  before the deletion is deleted when the meeting is checked once more, ten
+  minutes after the deletion. See
   [Privacy and Data Handling](privacy-and-data-handling.md#data-inventory).
 - **What it is never part of.** The files are not added to the meeting's
   transcript, summary, meeting record, exports or archives, and are not indexed by
