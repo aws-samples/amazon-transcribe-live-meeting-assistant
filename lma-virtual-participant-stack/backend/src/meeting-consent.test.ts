@@ -19,6 +19,9 @@ import type { ConsentApi, ConsentRecord, RecordEventInput, StartConsentInput } f
 import { ConsentApiError } from './consent-api.js';
 import {
     CHAT_OFF_DETAIL,
+    NOTICE_CHAT_OFF_DETAIL,
+    NOTICE_NOT_POSTED_DETAIL,
+    NOTICE_PENDING_DETAIL,
     ConsentFlowDeps,
     DEFAULT_CONSENT_SETTINGS,
     MAX_EVIDENCE_IMAGES,
@@ -59,11 +62,17 @@ function evaluate(record: ConsentRecord): { status: string; allowed: boolean } {
     }
     if ([...latest.values()].includes('objection')) return { status: 'objected', allowed: false };
     if (record.Mode === 'notify') return { status: record.NoticePostedAt ? 'granted' : 'pending', allowed: true };
-    if (record.Rule === 'owner_attests') return record.Attestation ? { status: 'granted', allowed: true } : { status: 'pending', allowed: false };
+    // An opt-in meeting is granted once its rule is met and its notice is recorded as posted.
+    const granted = (met: boolean) =>
+        met && (record.NoticePostedAt || grantsWithoutNotice) ? { status: 'granted', allowed: true } : { status: 'pending', allowed: false };
+    if (record.Rule === 'owner_attests') return granted(!!record.Attestation);
     const present = (record.Participants ?? []).map(normalizeParticipantName);
     if (present.length === 0) return { status: 'pending', allowed: false };
-    return present.every((name) => latest.get(name) === 'consent') ? { status: 'granted', allowed: true } : { status: 'pending', allowed: false };
+    return granted(present.every((name) => latest.get(name) === 'consent'));
 }
+
+/** Set by a test to answer as a resolver that grants opt-in without the notice on record. */
+let grantsWithoutNotice = false;
 
 class FakeApi implements ConsentApi {
     record: ConsentRecord | null = null;
@@ -1509,7 +1518,7 @@ test('a notice posted at once that matches the record is posted once', async () 
     h.flow.stop();
 });
 
-test('a chat the platform shows as turned off stops the notice retries, and the detail line says so', async () => {
+test('a chat the platform shows as turned off stops the notice retries, and the detail line says the meeting is not recorded without its notice', async () => {
     let attempts = 0;
     const h = await harness({
         deployment: OPT_IN_EACH,
@@ -1528,8 +1537,7 @@ test('a chat the platform shows as turned off stops the notice retries, and the 
     await h.settle();
     assert.equal(attempts, first, 'not tried again');
     assert.ok(!h.api.calls.includes('recordNotice'), 'a notice nobody saw is not recorded as posted');
-    const last = h.details[h.details.length - 1];
-    assert.ok(last.startsWith('Waiting for consent') && last.endsWith(CHAT_OFF_DETAIL), last);
+    assert.equal(h.details[h.details.length - 1], NOTICE_CHAT_OFF_DETAIL);
     h.flow.stop();
 });
 
@@ -2527,5 +2535,192 @@ test('an objection already on the record is not taken for a new one by a poll th
     assert.ok(api.calls.filter((c) => c === 'get').length >= 2, 'the poll read the record during the start');
     assert.deepEqual(h.left, []);
     assert.ok(!h.chat.some((m) => m.includes('was recorded in LMA')), h.chat.join('\n'));
+    h.flow.stop();
+});
+
+// ─── Opt-in waits for the notice ────────────────────────────────────────────
+
+test('opt-in: everyone present covered in advance is not captured until the notice is recorded as posted', async () => {
+    const api = new AdvanceApi({ mode: 'opt_in', rule: 'each_participant' });
+    api.covered = new Set(['Bo Chen', 'Cy Diaz']);
+    const names = ['Bo Chen', 'Cy Diaz'];
+    let failing = true;
+    const h = await harness({ deployment: OPT_IN_EACH, api, readRoster: async () => names, sendFails: () => failing });
+    h.flow.noteAttendeeCount(3);
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(api.record?.Status, 'pending');
+    assert.equal(h.capture.on, false, 'everyone present is covered, but nobody has been asked');
+    assert.equal(h.capture.releases, 0);
+    failing = false;
+    h.advance(NOTICE_RETRY_MS);
+    await h.flow.pollOnce();
+    await h.settle();
+    assert.ok(api.record?.NoticePostedAt, 'the notice is recorded once posted');
+    assert.equal(h.capture.on, true, 'and capture starts then');
+    h.flow.stop();
+});
+
+test('opt-in: a consent said aloud before the notice is posted waits for the notice', async () => {
+    let failing = true;
+    const h = await harness({
+        deployment: { ...OPT_IN_EACH, readSpokenReplies: true },
+        readRoster: async () => ['Bo Chen'],
+        sendFails: () => failing,
+    });
+    h.flow.noteAttendeeCount(2);
+    await h.flow.syncRoster();
+    await h.flow.handleChat('Bo Chen', 'LMA, I consent');
+    await h.settle();
+    assert.equal(h.api.record?.Status, 'pending');
+    assert.equal(h.capture.on, false);
+    assert.equal(h.details[h.details.length - 1], NOTICE_PENDING_DETAIL);
+    failing = false;
+    h.advance(NOTICE_RETRY_MS);
+    await h.flow.pollOnce();
+    await h.settle();
+    assert.equal(h.capture.on, true);
+    h.flow.stop();
+});
+
+test('opt-in: capture is withheld while the notice is not on the record, whatever CaptureAllowed says', async () => {
+    grantsWithoutNotice = true;
+    try {
+        const h = await harness({ deployment: { mode: 'opt_in', consentRule: 'owner_attests' }, sendFails: () => true });
+        h.api.attest();
+        await h.flow.pollOnce();
+        await h.settle();
+        assert.equal(h.api.record?.CaptureAllowed, true, 'the record answers as a resolver that does not check the notice');
+        assert.equal(h.capture.on, false, 'the VP does not capture on it');
+        assert.equal(h.details[h.details.length - 1], NOTICE_PENDING_DETAIL);
+        h.flow.stop();
+    } finally {
+        grantsWithoutNotice = false;
+    }
+});
+
+test('opt-in: with the chat turned off before the notice was posted, the attestation does not start capture', async () => {
+    const h = await harness({
+        deployment: { mode: 'opt_in', consentRule: 'owner_attests', readSpokenReplies: true },
+        sendFails: () => true,
+        chatTurnedOff: () => true,
+    });
+    h.api.attest();
+    await h.flow.pollOnce();
+    await h.settle();
+    assert.equal(h.api.record?.Status, 'pending');
+    assert.equal(h.capture.on, false);
+    assert.equal(h.capture.releases, 0);
+    assert.equal(h.details[h.details.length - 1], NOTICE_CHAT_OFF_DETAIL);
+    assert.ok(!h.api.calls.includes('recordNotice'));
+    h.flow.stop();
+});
+
+test('opt-in: a notice whose attempts are used up leaves capture withheld, and the detail line says why', async () => {
+    const h = await harness({ deployment: { mode: 'opt_in', consentRule: 'owner_attests' }, screenshots: false, sendFails: () => true });
+    for (let i = 0; i < MAX_NOTICE_ATTEMPTS + 2; i += 1) {
+        h.advance(NOTICE_RETRY_MS);
+        await h.flow.pollOnce();
+    }
+    h.api.attest();
+    await h.flow.pollOnce();
+    await h.settle();
+    assert.equal(h.capture.on, false);
+    assert.equal(h.details[h.details.length - 1], NOTICE_NOT_POSTED_DETAIL);
+    h.flow.stop();
+});
+
+test('opt-in: a notice write that keeps failing is tried again at most once per retry interval', async () => {
+    const api = new FakeApi({ mode: 'opt_in', rule: 'owner_attests' });
+    let failures = 0;
+    api.recordNotice = async () => {
+        failures += 1;
+        throw new Error('recordMeetingConsentNotice failed');
+    };
+    const h = await harness({ deployment: { mode: 'opt_in', consentRule: 'owner_attests' }, api, screenshots: false });
+    const first = failures;
+    for (let i = 0; i < 5; i += 1) await h.flow.pollOnce();
+    assert.equal(failures, first + 1, 'once on the first poll, not on every poll');
+    h.advance(NOTICE_RETRY_MS);
+    await h.flow.pollOnce();
+    assert.equal(failures, first + 2, 'again once the interval has passed');
+    assert.equal(h.capture.on, false);
+    h.flow.stop();
+});
+
+test('opt-in: an objection awaiting its record keeps its detail line when the notice attempts run out', async () => {
+    let failRecordEvent = true;
+    const api = new FakeApi({ mode: 'opt_in', rule: 'each_participant' });
+    const recordEvent = api.recordEvent.bind(api);
+    api.recordEvent = async (input) => {
+        if (failRecordEvent) throw new Error('recordMeetingConsentEvent failed');
+        return recordEvent(input);
+    };
+    const h = await harness({ deployment: OPT_IN_EACH, api, screenshots: false, sendFails: (m) => m.some((x) => x.includes('would like to record')) });
+    await h.flow.handleChat('Bo Chen', 'I object');
+    await h.settle();
+    for (let i = 0; i < MAX_NOTICE_ATTEMPTS + 2; i += 1) {
+        h.advance(NOTICE_RETRY_MS);
+        await h.flow.pollOnce();
+    }
+    await h.settle();
+    assert.equal(h.details[h.details.length - 1], 'Not recording: a participant objected to recording.');
+    assert.ok(!h.details.includes(NOTICE_NOT_POSTED_DETAIL), h.details.join('\n'));
+    failRecordEvent = false;
+    h.flow.stop();
+});
+
+test('opt-in: the line naming attendees covered in advance is recorded only after the notice', async () => {
+    const api = new AdvanceApi({ mode: 'opt_in', rule: 'each_participant' });
+    api.covered = new Set(['Bo Chen']);
+    let refuse = 1;
+    const recordNotice = api.recordNotice.bind(api);
+    api.recordNotice = async (text: string) => {
+        if (refuse > 0) {
+            refuse -= 1;
+            throw new Error('recordMeetingConsentNotice failed');
+        }
+        return recordNotice(text);
+    };
+    const h = await harness({ deployment: OPT_IN_EACH, api, readRoster: async () => ['Bo Chen'] });
+    h.flow.noteAttendeeCount(2);
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(api.record?.NoticePostedAt, undefined, 'the first write of the notice failed');
+    assert.deepEqual(api.noticeTexts, [], 'and nothing else was recorded as a notice before it');
+    assert.equal(h.capture.on, false);
+    await h.flow.pollOnce();
+    await h.settle();
+    // Read again: the deepEqual above narrows the field's type to an empty list.
+    const recorded: string[] = (api as FakeApi).noticeTexts;
+    assert.ok(recorded[0].includes('would like to record and transcribe'), recorded.join('\n'));
+    assert.ok(recorded.includes(ADVANCE_LINE_TWO.replace(' and Cy Diaz', '')), recorded.join('\n'));
+    assert.equal(h.capture.on, true);
+    h.flow.stop();
+});
+
+test('opt-in: a posted notice whose record write failed is recorded again on the next poll', async () => {
+    const api = new FakeApi({ mode: 'opt_in', rule: 'owner_attests' });
+    let refuse = 1;
+    const recordNotice = api.recordNotice.bind(api);
+    api.recordNotice = async (text: string) => {
+        if (refuse > 0) {
+            refuse -= 1;
+            api.calls.push('recordNotice:failed');
+            throw new Error('recordMeetingConsentNotice failed');
+        }
+        return recordNotice(text);
+    };
+    const h = await harness({ deployment: { mode: 'opt_in', consentRule: 'owner_attests' }, api });
+    assert.ok(h.chat.some((m) => m.includes('Nothing is recorded')), 'the notice was posted');
+    assert.equal(api.record?.NoticePostedAt, undefined);
+    api.attest();
+    await h.flow.pollOnce();
+    await h.settle();
+    assert.ok(api.record?.NoticePostedAt, 'recorded on the poll');
+    assert.equal(api.calls.filter((c) => c === 'recordNotice').length, 1);
+    assert.equal(h.capture.on, true);
+    await h.flow.pollOnce();
+    assert.equal(api.calls.filter((c) => c === 'recordNotice').length, 1, 'not recorded twice');
     h.flow.stop();
 });

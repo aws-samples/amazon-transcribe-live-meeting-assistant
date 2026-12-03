@@ -31,7 +31,11 @@ Modes, from least to most strict:
       agreed.
 
     ``objected`` while any participant's latest reply is an objection, whatever
-    the rule, so an attestation never outweighs an objection.
+    the rule, so an attestation never outweighs an objection. Under either rule
+    the status stays ``pending`` until the notice is recorded as posted
+    (``NoticePostedAt``), even when every participant present is covered by a
+    consent given in advance or has consented aloud: nobody has been asked
+    until the notice is in the meeting.
 
 A participant's *latest* reply is the one that counts, so somebody who objected
 and then consented has consented. Replies are matched to participants by display
@@ -731,18 +735,29 @@ def evaluate(record: Optional[Mapping[str, Any]]) -> Tuple[str, bool, str]:
         return STATUS_PENDING, True, "the notice has not been posted yet; nobody has objected"
     rule = record.get("Rule")
     if rule == RULE_OWNER_ATTESTS:
-        if record.get("Attestation"):
-            return STATUS_GRANTED, True, "the meeting owner attested that everyone agreed"
-        return STATUS_PENDING, False, "waiting for the meeting owner to attest"
-    participants = {normalize_name(name) for name in record.get("Participants") or []}
-    participants.discard("")
-    if not participants:
-        return STATUS_PENDING, False, "no participants are listed yet"
-    waiting = sorted(name for name in participants if decisions.get(name) != DECISION_CONSENT)
-    if waiting:
-        noun = "participant has" if len(waiting) == 1 else "participants have"
-        return STATUS_PENDING, False, f"{len(waiting)} {noun} not consented yet"
-    return STATUS_GRANTED, True, "every participant consented"
+        if not record.get("Attestation"):
+            return STATUS_PENDING, False, "waiting for the meeting owner to attest"
+        granted = "the meeting owner attested that everyone agreed"
+    else:
+        participants = {normalize_name(name) for name in record.get("Participants") or []}
+        participants.discard("")
+        if not participants:
+            return STATUS_PENDING, False, "no participants are listed yet"
+        waiting = sorted(name for name in participants if decisions.get(name) != DECISION_CONSENT)
+        if waiting:
+            noun = "participant has" if len(waiting) == 1 else "participants have"
+            return STATUS_PENDING, False, f"{len(waiting)} {noun} not consented yet"
+        granted = "every participant consented"
+    # The rule is met, but an opt-in meeting is granted only once its notice is
+    # recorded as posted: whoever is present has then been asked, whatever
+    # consent was given in advance or aloud before it.
+    if not record.get("NoticePostedAt"):
+        return (
+            STATUS_PENDING,
+            False,
+            f"{granted}, but the consent notice has not been recorded as posted in the meeting",
+        )
+    return STATUS_GRANTED, True, granted
 
 
 def capture_allowed(record: Optional[Mapping[str, Any]], deployment_mode: str = MODE_OFF) -> bool:
