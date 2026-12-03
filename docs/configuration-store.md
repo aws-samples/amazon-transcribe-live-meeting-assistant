@@ -1374,7 +1374,10 @@ timing) are listed there too, though no release had them as parameters.
 - `lma_config/setting_defaults.json` holds each setting's shipped default and
   type, by section and setting, and, for each one that was a stack
   parameter in a release, the parameter it replaced
-  (`formerParameter`). The seeder writes the defaults into `Config#default`,
+  (`formerParameter`). A former parameter can stay in a nested stack as the
+  task's fallback with a default of its own: Virtual Participant › Introduction
+  message ships empty, and while it is empty the Virtual Participant stack's
+  `IntroMessage` parameter, at the built-in message, is posted. The seeder writes the defaults into `Config#default`,
   under the content of the other default files and the `ConfigurationPreset` and
   `CustomConfigPath` stack parameters.
 - `read_setting(section, setting)` is how a Python reader gets a value: the

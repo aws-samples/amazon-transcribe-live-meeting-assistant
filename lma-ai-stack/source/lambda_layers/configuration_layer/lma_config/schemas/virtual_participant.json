@@ -27,7 +27,7 @@
       "format": "textarea",
       "rows": 3,
       "title": "Introduction message",
-      "description": "Posted in the meeting chat when it joins; empty for the default. {LMA_USER} adds the user's name, {LMA_HANDLE} the name to address it by. One line.",
+      "description": "Posted in the meeting chat when it joins; empty for the default. {LMA_USER} adds the user's name, {LMA_HANDLE} the name to address it by. No line breaks.",
       "examples": ["Hello. I am LMA, taking notes for {LMA_USER}. Type \"LMA {LMA_HANDLE} leave\" to remove me."],
       "maxLength": 400,
       "pattern": "^[^\\r\\n]*$"
