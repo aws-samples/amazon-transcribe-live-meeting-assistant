@@ -109,8 +109,11 @@ export interface MeetingDetails {
 
 /**
  * The introduction message posted when the VP joins, unless INTRO_MESSAGE
- * (the `IntroMessage` stack parameter) replaces it. `{LMA_USER}` is replaced
- * with the name of the user who invited the VP.
+ * replaces it. INTRO_MESSAGE is the Configuration page's Virtual Participant ›
+ * Introduction message when that holds text (stack-settings.ts applies it at
+ * start), else the `IntroMessage` stack parameter. `{LMA_USER}` is replaced
+ * with the name of the user who invited the VP, and `{LMA_HANDLE}` with the
+ * name to add after "LMA" to address this VP.
  *
  * Kept identical to the `IntroMessage` parameter default in
  * lma-virtual-participant-stack/template.yaml, which is what a deployed VP
