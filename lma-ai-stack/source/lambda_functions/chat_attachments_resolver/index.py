@@ -575,7 +575,10 @@ def get_assistant_attachment(
     try:
         head = S3.head_object(Bucket=RECORDINGS_BUCKET, Key=key)
     except ClientError as error:
-        if str((error.response.get("Error") or {}).get("Code")) in _ABSENT_CODES:
+        code = str((error.response.get("Error") or {}).get("Code"))
+        if code in _ABSENT_CODES:
+            # The code only: never the key or the requester.
+            LOGGER.info("no assistant attachment answered: S3 %s", code)
             return None
         raise
     uploaded = head.get("LastModified")
@@ -583,6 +586,7 @@ def get_assistant_attachment(
         return None
     expires = uploaded + timedelta(seconds=ASSISTANT_ATTACHMENT_LIFETIME_SECONDS)
     if (now or datetime.now(timezone.utc)) >= expires:
+        LOGGER.info("no assistant attachment answered: older than its lifetime")
         return None
     content_type = head.get("ContentType")
     size = head.get("ContentLength")

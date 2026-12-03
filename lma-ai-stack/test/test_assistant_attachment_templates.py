@@ -154,3 +154,20 @@ def test_the_resolver_takes_the_types_and_sizes_the_meeting_assistant_reads(monk
     assert resolver.MAX_ASSISTANT_IMAGE_BYTES == assistant.MAX_IMAGE_BYTES
     assert resolver.MAX_ASSISTANT_DOCUMENT_BYTES == assistant.MAX_DOCUMENT_BYTES
     assert not any("presentation" in t or "powerpoint" in t for t in resolver.ASSISTANT_DOCUMENT_TYPES)
+
+
+CHAT_INTERFACE = REPO / "lma-ai-stack" / "source" / "lambda_functions" / "strands_chat_interface" / "lambda_function.py"
+CONVERSATION_ATTACHMENTS = REPO / "lma-meetingassist-setup-stack" / "src" / "conversation_attachments.py"
+
+
+def test_the_id_rules_and_file_cap_are_the_same_in_every_copy(monkeypatch) -> None:
+    """The resolver, the chat interface and the meeting assistant check the same ids and cap."""
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    monkeypatch.syspath_prepend(str(MEETING_ATTACHMENTS.parent))
+    resolver = _module(RESOLVER_CODE, "chat_attachments_resolver_for_ids")
+    chat = _module(CHAT_INTERFACE, "strands_chat_interface_for_ids")
+    assistant = _module(CONVERSATION_ATTACHMENTS, "conversation_attachments_for_ids")
+    for module in (chat, assistant):
+        assert module.CONVERSATION_ID.pattern == resolver.CONVERSATION_ID.pattern, module.__name__
+        assert module.ATTACHMENT_ID.pattern == resolver.ATTACHMENT_ID.pattern, module.__name__
+    assert chat.MAX_ATTACHMENTS == assistant.MAX_ATTACHMENTS == 5

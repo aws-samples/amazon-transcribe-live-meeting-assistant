@@ -6,9 +6,11 @@
 import { util } from '@aws-appsync/utils';
 
 /**
- * Forwards getChatAttachments to the chat attachments resolver Lambda: the
- * arguments, the verified identity and the field name, which is what the
- * Lambda's access check reads (the same payload as videoKeyframesLambda.js).
+ * Forwards the chat attachments resolver's fields (getChatAttachments, and
+ * createAssistantAttachmentUpload and getAssistantAttachment, declared in
+ * lma-ai-lambda-resolvers.yaml) to its Lambda: the arguments, the verified
+ * identity and the field name, which is what the Lambda's access check reads
+ * (the same payload as videoKeyframesLambda.js).
  * @param {import('@aws-appsync/utils').Context} ctx the context
  * @returns {import('@aws-appsync/utils').LambdaRequest} the request
  */

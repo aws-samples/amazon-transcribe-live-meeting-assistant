@@ -146,6 +146,9 @@ def attached(deployment: rbac.Deployment, accounts, meeting) -> dict:
 
 
 def _read_as_backend(deployment, meeting, attached, requester: str) -> dict | None:
+    arn = deployment.session.client("sts").get_caller_identity().get("Arn", "")
+    if ":assumed-role/" not in arn:
+        pytest.skip("getAssistantAttachment answers an assumed role over IAM; these credentials are an IAM user's")
     status, body = probe.sigv4_graphql(
         deployment.session,
         deployment.graphql_url,

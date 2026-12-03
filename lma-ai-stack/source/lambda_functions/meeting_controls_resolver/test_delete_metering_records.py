@@ -120,6 +120,7 @@ def test_deleting_a_meeting_deletes_its_notifications(monkeypatch) -> None:
         "delete_keyframes",
         "delete_consent_evidence",
         "delete_chat_attachments",
+        "delete_assistant_attachments",
     ):
         monkeypatch.setattr(index, step, lambda callid: 0)
     monkeypatch.setattr(index, "get_call_details", lambda *a: {"getCall": {}})
@@ -179,6 +180,7 @@ def test_deleting_a_meeting_deletes_its_whiteboards(monkeypatch) -> None:
         "delete_keyframes",
         "delete_consent_evidence",
         "delete_chat_attachments",
+        "delete_assistant_attachments",
         "delete_meeting_notifications",
     ):
         monkeypatch.setattr(index, step, lambda callid: 0)
