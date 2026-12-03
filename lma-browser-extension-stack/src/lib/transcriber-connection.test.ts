@@ -3,6 +3,7 @@
  * This file is licensed under the MIT-0 License.
  * See the LICENSE file in the project root for full license information.
  */
+import type { Mock } from 'vitest';
 import {
   SUPPORT_CACHE_MS,
   TOKEN_PROTOCOL,
@@ -80,13 +81,13 @@ describe('the capabilities document', () => {
   });
 });
 
-const respond = (status: number, body?: unknown) => jest.fn(async () => ({
+const respond = (status: number, body?: unknown) => vi.fn(async () => ({
   status,
   json: async () => {
     if (body === undefined) throw new SyntaxError('not JSON');
     return body;
   },
-})) as unknown as typeof fetch & jest.Mock;
+})) as unknown as typeof fetch & Mock;
 
 describe('tokenProtocolSupport', () => {
   test('asks without a token or credentials, and bypasses the HTTP cache', async () => {
@@ -112,7 +113,7 @@ describe('tokenProtocolSupport', () => {
   });
 
   test('a network error, a timeout or a server error is not an answer, and is asked again', async () => {
-    const failing = jest.fn(async () => { throw new TypeError('Failed to fetch'); }) as unknown as typeof fetch & jest.Mock;
+    const failing = vi.fn(async () => { throw new TypeError('Failed to fetch'); }) as unknown as typeof fetch & Mock;
     await expect(tokenProtocolSupport(ENDPOINT, { fetchImpl: failing })).resolves.toBe('unknown');
     await expect(tokenProtocolSupport(ENDPOINT, { fetchImpl: failing })).resolves.toBe('unknown');
     expect(failing).toHaveBeenCalledTimes(2);
@@ -150,7 +151,7 @@ describe('choosing how to pass the tokens', () => {
   });
 
   test('asks the transcriber before choosing', async () => {
-    const checkSupport = jest.fn(async () => 'unsupported' as TokenProtocolSupport);
+    const checkSupport = vi.fn(async () => 'unsupported' as TokenProtocolSupport);
     const connection = await prepareTranscriberConnection(ENDPOINT, TOKENS, checkSupport);
     expect(checkSupport).toHaveBeenCalledWith(ENDPOINT);
     expect(connection.url).toBe(transcriberUrl(ENDPOINT, TOKENS));
