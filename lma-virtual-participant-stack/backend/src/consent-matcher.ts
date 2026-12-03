@@ -192,9 +192,15 @@ export function classifyChatReply(
  */
 export const SPOKEN_LMA_MISHEARINGS: readonly string[] = ['alame'];
 
-/** Whole words only; an entry is matched as written, its punctuation included. */
+/**
+ * Whole words only; an entry is matched as written, its punctuation included.
+ * Empty entries are dropped, and with none left the pattern matches nothing,
+ * so an empty alternation can never read every utterance as addressed to LMA.
+ */
 export function spokenLmaMishearingPattern(words: readonly string[]): RegExp {
-    return new RegExp(`(^|[^\\p{L}\\p{N}])(?:${words.map(escapeRegExp).join('|')})(?=$|[^\\p{L}\\p{N}])`, 'giu');
+    const entries = words.map((word) => word.trim()).filter((word) => word.length > 0);
+    if (entries.length === 0) return /(?!)/gu;
+    return new RegExp(`(^|[^\\p{L}\\p{N}])(?:${entries.map(escapeRegExp).join('|')})(?=$|[^\\p{L}\\p{N}])`, 'giu');
 }
 
 const SPOKEN_LMA_MISHEARING = spokenLmaMishearingPattern(SPOKEN_LMA_MISHEARINGS);

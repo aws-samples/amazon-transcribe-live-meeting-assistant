@@ -52,6 +52,14 @@ test('a mis-hearing entry is matched as written, not as a pattern', () => {
     assert.equal('elkma, I consent'.replace(pattern, '$1LMA'), 'elkma, I consent');
 });
 
+test('an empty mis-hearing list, or an empty entry, reads nothing as LMA', () => {
+    for (const words of [[], [''], ['  ']]) {
+        const said = 'Well, I consent.';
+        assert.equal(said.replace(spokenLmaMishearingPattern(words), '$1LMA'), said, JSON.stringify(words));
+    }
+    assert.equal('alame, I consent'.replace(spokenLmaMishearingPattern(['', 'alame']), '$1LMA'), 'LMA, I consent');
+});
+
 test('a spoken reply counts only when addressed to LMA', () => {
     assert.equal(classifySpoken('LMA, I consent.'), 'consent');
     assert.equal(classifySpoken('I agree, LMA'), 'consent');
