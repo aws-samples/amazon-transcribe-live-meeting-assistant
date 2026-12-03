@@ -154,7 +154,7 @@ const ws = new WebSocket(WS_URL, [
 ]);
 ```
 
-The upgrade URL then carries no token; access logs record request URLs, not this header. `lma-transcriber` must be offered, and the server answers with it, never with a value that carries a token (a browser closes a connection whose answer is not one of the values it offered). The ID and refresh tokens are optional, as in the other options. Each value must be a valid HTTP token, which Cognito's tokens are: they consist of letters, digits, `-`, `_` and `.`. Only the subprotocols of the request's `Sec-WebSocket-Protocol` header are read, so a transcriber deployed before this option was added rejects such a request with `401`; a client that must also work with one can retry with the query string, as the LMA web UI does.
+The upgrade URL then carries no token; access logs record request URLs, not this header. `lma-transcriber` must be offered, and the server answers with it, never with a value that carries a token (a browser closes a connection whose answer is not one of the values it offered). The ID and refresh tokens are optional, as in the other options. Each value must be a valid HTTP token, which Cognito's tokens are: they consist of letters, digits, `-`, `_` and `.`. Only the subprotocols of the request's `Sec-WebSocket-Protocol` header are read, so a transcriber deployed before this option was added rejects such a request with `401`; a client that must also work with one can retry with the query string, as the LMA clients do (see Option B).
 
 #### Option B: Query String Parameters
 
@@ -162,7 +162,18 @@ The upgrade URL then carries no token; access logs record request URLs, not this
 wss://<CLOUDFRONT_DOMAIN>/api/v1/ws?authorization=Bearer%20<access_token>&id_token=<id_token>&refresh_token=<refresh_token>
 ```
 
-Every version of the transcriber accepts this form, and the browser extension, the desktop capture apps and the reference clients use it. The query string is part of the request URL, which access logs record; prefer Option A where the client allows.
+Every version of the transcriber accepts this form. The query string is part of the request URL, which access logs record; prefer Option A where the client allows.
+
+The LMA clients use Option A and fall back to this form for a transcriber that does not read subprotocols:
+
+| Client | Falls back to the query string when |
+|--------|-------------------------------------|
+| Web UI (Stream Audio page) | a connection that offered subprotocols closes before it opens; the next connection after that tries the subprotocols again |
+| Browser extension | a connection that offered subprotocols closes before it opens: the consent settings request and the audio connection retry at once with the query string, the screen video connection uses it on its next reconnect, and the connection after that tries the subprotocols again ([Browser extension](browser-extension.md)) |
+| Desktop Capture Apps (Windows and macOS) | the connection that offered subprotocols fails before it opens; the app retries it once at once with the query string, and its next connection tries the subprotocols again ([Desktop Capture App](desktop-capture-app.md)) |
+| Synthetic meeting kit (`scripts/synthetic_meetings`) and load simulator (`utilities/load-simulator`) | the upgrade that offered subprotocols is answered `401` |
+
+Each client uses the query string from the start when a token contains a character that a subprotocol value cannot carry, which Cognito's tokens do not.
 
 #### Option C: HTTP Headers
 

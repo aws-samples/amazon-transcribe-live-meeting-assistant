@@ -271,6 +271,9 @@ public static class SelfTest
         Console.WriteLine("\nAuto-stop after silence:");
         foreach (var (caseName, caseGot, caseWant) in SilenceAutoStop.SelfTestCases()) Check(caseName, caseGot, caseWant);
 
+        Console.WriteLine("\nTokens offered to the transcriber (subprotocols, query string fallback):");
+        foreach (var (caseName, caseGot, caseWant) in TranscriberAuthSelfTest.SelfTestCases()) Check(caseName, caseGot, caseWant);
+
         Console.WriteLine("\nStereo mixer (idle channel, stalls, buffer cap):");
         foreach (var (caseName, caseGot, caseWant) in StereoMixerSelfTest.SelfTestCases()) Check(caseName, caseGot, caseWant);
 

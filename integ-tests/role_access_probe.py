@@ -36,6 +36,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import transcriber_auth
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MATRIX_PATH = REPO_ROOT / "lma-ai-stack" / "source" / "appsync" / "role-matrix.json"
 SCHEMA_PATH = REPO_ROOT / "lma-ai-stack" / "source" / "appsync" / "schema.graphql"
@@ -326,11 +328,12 @@ def transcriber_status(deployment: Deployment, user: RoleUser) -> int:
     """The HTTP status of a WebSocket upgrade with the user's access token: 101 when accepted."""
     import websockets  # pylint: disable=import-outside-toplevel
 
-    url = f"{deployment.outputs['LMAWebsocketEndpoint']}?authorization=Bearer%20{user.tokens['access']}"
+    endpoint = deployment.outputs["LMAWebsocketEndpoint"]
+    tokens = {"access": user.tokens["access"]}
 
     async def attempt() -> int:
         try:
-            async with websockets.connect(url, open_timeout=25):
+            async with transcriber_auth.connect(endpoint, tokens, open_timeout=25):
                 return 101
         except websockets.exceptions.InvalidStatus as error:
             return error.response.status_code

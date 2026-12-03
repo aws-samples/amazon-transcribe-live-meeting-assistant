@@ -46,6 +46,7 @@ from typing import Any
 
 import meeting_cleanup
 import role_access_probe as rbac
+import transcriber_auth
 
 SUITE_AUTH = "AppSync authentication"
 SUITE_ROLES = "AppSync role matrix"
@@ -687,10 +688,11 @@ def transcriber_start_on(deployment: rbac.Deployment, user: rbac.RoleUser, call_
     """(observed, detail) for a START naming ``call_id`` from ``user``: refused or accepted."""
     import websockets  # pylint: disable=import-outside-toplevel
 
-    url = f"{deployment.outputs['LMAWebsocketEndpoint']}?authorization=Bearer%20{user.tokens['access']}"
+    endpoint = deployment.outputs["LMAWebsocketEndpoint"]
+    tokens = {"access": user.tokens["access"]}
 
     async def attempt() -> tuple[str, str]:
-        async with websockets.connect(url, open_timeout=25) as ws:
+        async with transcriber_auth.connect(endpoint, tokens, open_timeout=25) as ws:
             await ws.send(
                 json.dumps(
                     {

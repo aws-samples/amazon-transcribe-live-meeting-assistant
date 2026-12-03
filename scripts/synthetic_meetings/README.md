@@ -89,6 +89,10 @@ turns out on the meeting timeline as a stereo track (REMOTE speakers on the left
 channel, `ch_0`, the meeting audio; LOCAL speakers on the right channel, `ch_1`,
 the microphone), signs in as a Cognito user and streams the audio to the
 transcriber's WebSocket (`LMAWebsocketEndpoint`), as the Stream Audio page does.
+It offers the user's tokens as WebSocket subprotocols, so the upgrade URL
+carries none, and connects again with them in the query string if the
+transcriber answers `401`, as one deployed before it read subprotocols does
+(docs/websocket-streaming-api.md, section 4).
 It asks for speaker diarization on each channel that has more than one speaker.
 
 - It exercises the transcriber, the speech engine the stack uses for the API

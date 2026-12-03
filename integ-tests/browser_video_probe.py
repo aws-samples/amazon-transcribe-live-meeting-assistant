@@ -32,7 +32,9 @@ import json
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Callable
+
+import transcriber_auth
 
 from desktop_video_probe import (
     KEYFRAME_SECONDS,
@@ -91,20 +93,16 @@ def new_call_id(label: str) -> str:
     return f"browser-video-probe-{label}-{datetime.now(UTC).strftime('%Y%m%dT%H%M%S')}"
 
 
-def ws_url(endpoint: str, tokens: dict) -> str:
-    return (
-        f"{endpoint}?authorization=Bearer%20{tokens['access']}"
-        f"&id_token={tokens['id']}&refresh_token={tokens['refresh']}"
-    )
+def ws_opener(endpoint: str, tokens: dict) -> Callable[[], Any]:
+    """Opens a connection to the transcriber with the tokens offered as subprotocols."""
+    return lambda: transcriber_auth.connect(endpoint, tokens, max_size=None, open_timeout=25)
 
 
-async def _settings_answer(url: str, client_type: str | None) -> dict | None:
-    import websockets
-
+async def _settings_answer(open_socket: Callable[[], Any], client_type: str | None) -> dict | None:
     frame: dict[str, Any] = {"callEvent": "CONSENT_SETTINGS"}
     if client_type:
         frame["clientType"] = client_type
-    async with websockets.connect(url, max_size=None, open_timeout=25) as ws:
+    async with open_socket() as ws:
         await ws.send(json.dumps(frame))
         deadline = time.monotonic() + 15
         while (remaining := deadline - time.monotonic()) > 0:
@@ -119,10 +117,10 @@ async def _settings_answer(url: str, client_type: str | None) -> dict | None:
 
 def settings_answer(endpoint: str, tokens: dict, client_type: str | None) -> dict | None:
     """The transcriber's CONSENT_SETTINGS answer for this client, or None if it gives none."""
-    return asyncio.run(_settings_answer(ws_url(endpoint, tokens), client_type))
+    return asyncio.run(_settings_answer(ws_opener(endpoint, tokens), client_type))
 
 
-async def _stream_leg(url: str, start: dict, media: Media, leg: Leg, *, fragments: int | None,
+async def _stream_leg(open_socket: Callable[[], Any], start: dict, media: Media, leg: Leg, *, fragments: int | None,
                       wait_for_grant: bool, objection_after_fragments: int | None) -> None:
     import websockets
 
@@ -139,7 +137,7 @@ async def _stream_leg(url: str, start: dict, media: Media, leg: Leg, *, fragment
     granted = asyncio.Event()
     audio_closed = asyncio.Event()
 
-    async with websockets.connect(url, max_size=None, open_timeout=25) as audio_ws:
+    async with open_socket() as audio_ws:
         await audio_ws.send(json.dumps(start))
         t0 = time.monotonic()
 
@@ -179,7 +177,7 @@ async def _stream_leg(url: str, start: dict, media: Media, leg: Leg, *, fragment
                     pass
             if audio_closed.is_set():
                 return
-            async with websockets.connect(url, max_size=None, open_timeout=25) as video_ws:
+            async with open_socket() as video_ws:
                 video_start = time.monotonic()
                 leg.video_offset_seconds = round(video_start - t0, 3)
                 reader = None
@@ -270,7 +268,7 @@ def stream_leg(endpoint: str, tokens: dict, username: str, media: Media, *, clie
     if consent is not None:
         start["consent"] = consent
     leg = Leg(call_id=call_id, client_type=client_type, session_number=session_number)
-    asyncio.run(_stream_leg(ws_url(endpoint, tokens), start, media, leg, fragments=fragments,
+    asyncio.run(_stream_leg(ws_opener(endpoint, tokens), start, media, leg, fragments=fragments,
                             wait_for_grant=wait_for_grant, objection_after_fragments=objection_after_fragments))
     return leg
 

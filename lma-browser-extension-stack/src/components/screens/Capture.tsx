@@ -32,7 +32,6 @@ import {
   fetchConsentSettings,
   renderNotice,
   startBlockedReason,
-  transcriberUrl,
 } from '../../lib/consent';
 
 function Capture() {
@@ -74,7 +73,7 @@ function Capture() {
     if (isTranscribing || !settings.wssEndpoint || !signedIn) return undefined;
     let cancelled = false;
     setConsentLoading(true);
-    fetchConsentSettings(transcriberUrl(settings.wssEndpoint, userRef.current)).then((answer) => {
+    fetchConsentSettings(settings.wssEndpoint, userRef.current).then((answer) => {
       if (!cancelled) {
         setConsentSettings(answer);
         setConsentLoading(false);

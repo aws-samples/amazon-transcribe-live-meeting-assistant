@@ -307,6 +307,9 @@ enum SelfTest {
         print("\nAuto-stop after silence:")
         for (name, got, want) in SilenceAutoStopSelfTest.cases() { check(name, got, want) }
 
+        print("\nTokens offered to the transcriber (subprotocols, query string fallback):")
+        for (name, got, want) in TranscriberAuthSelfTest.cases() { check(name, got, want) }
+
         print("\nStereo mixer (idle channel, stalls, buffer cap):")
         for (name, got, want) in StereoMixerSelfTest.cases() { check(name, got, want) }
 

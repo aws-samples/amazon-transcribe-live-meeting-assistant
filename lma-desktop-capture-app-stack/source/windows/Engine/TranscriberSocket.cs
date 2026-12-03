@@ -7,20 +7,18 @@ namespace LMA;
 
 /// <summary>
 /// Speaks the LMA WebSocket transcriber protocol:
-///   1. connect wss://.../api/v1/ws  (Cognito access token in the query string)
+///   1. connect wss://.../api/v1/ws  (Cognito tokens as WebSocket subprotocols)
 ///   2. send one JSON text frame  { ..., callEvent: "START" }
 ///   3. stream raw interleaved 16-bit LE PCM as binary frames
 ///   4. send JSON text frame { ..., callEvent: "END" } and close
 ///
-/// AUTH NOTE (learned the hard way, do NOT "fix" back to headers):
-/// The server's jwtVerifier accepts the token from EITHER the `authorization`
-/// header OR the `authorization` query param. BUT the transcriber sits behind a
-/// CloudFront distribution whose OriginRequestPolicy uses an explicit header
-/// whitelist that does NOT include `Authorization`. CloudFront therefore STRIPS
-/// the Authorization header before it reaches the origin, so header auth yields
-/// a 401. QueryStringBehavior is `all`, so the query string survives. We must
-/// authenticate the browser's way: query params. The Node CLI gets away with
-/// headers only because it connects straight to the origin/ALB, bypassing CloudFront.
+/// AUTH NOTE: the transcriber sits behind a CloudFront distribution whose
+/// origin request policy forwards only a fixed list of headers, which does not
+/// include `Authorization`, so header auth through CloudFront yields a 401.
+/// The tokens are offered as WebSocket subprotocols instead, with the query
+/// string as the fallback for a transcriber that predates them; see
+/// TranscriberAuth.cs. The Node CLI (utilities/websocket-client) uses headers
+/// only because it connects straight to the origin, bypassing CloudFront.
 ///
 /// Ported from macOS TranscriberSocket.swift; uses ClientWebSocket (BCL).
 /// </summary>
@@ -192,44 +190,34 @@ public sealed class TranscriberSocket
             if (_intentionalClose) { EndConnectAttempt(); return; }
         }
 
-        // Append auth as query params (see AUTH NOTE above) — CloudFront forwards
-        // the query string but strips the Authorization header. Mirrors the
-        // browser client's useWebSocket queryParams.
         var access = AccessToken;
         var idToken = IdToken;
         lock (_stateLock) { _presentedAccessToken = access; }
 
-        var url = AuthorizedUri(_config.Endpoint, access, idToken);
-
-        var ws = new ClientWebSocket();
-        // Keep the response around on a failed upgrade so a 401/403 is readable
-        // as a STATUS CODE (ws.HttpStatusCode) instead of having to be scraped
-        // out of the exception message — that is what drives the auth-vs-
-        // transient classification below.
-        ws.Options.CollectHttpResponseDetails = true;
-        ApplyAuthHeaders(ws, access, idToken);
-
-        _ws = ws;
         _cts = new CancellationTokenSource();
+        ClientWebSocket ws;
+        TokenTransport transport;
         try
         {
-            await ws.ConnectAsync(url, _cts.Token);
+            // Subprotocols first, then the query string if that connection fails
+            // before it opens (TranscriberAuth.ConnectPlan).
+            (ws, transport) = await TranscriberAuth.ConnectAsync(_config.Endpoint, access, idToken, _cts.Token,
+                // Keep the response around on a failed upgrade so a 401/403 is
+                // readable as a STATUS CODE instead of having to be scraped out
+                // of the exception message — that is what drives the auth-vs-
+                // transient classification below.
+                configure: socket => socket.Options.CollectHttpResponseDetails = true);
         }
         catch (Exception err)
         {
             // Failed WS upgrade — including a rejected handshake (bad/expired token → 401).
-            int? status = null;
-            try
-            {
-                var code = (int)ws.HttpStatusCode;
-                if (code != 0) status = code;   // 0 = never reached an HTTP response
-            }
-            catch { /* not collected */ }
+            int? status = (err as TranscriberConnectException)?.HttpStatus;
             EndConnectAttempt();      // this attempt resolved (in failure)
             if (_intentionalClose) return;
             HandleTaskError(status, err);
             return;
         }
+        _ws = ws;
 
         // didOpen: healthy connection resets backoff, sends a fresh START, flushes buffer.
         // This connection has had no START yet: consent frames wait for the one
@@ -244,53 +232,16 @@ public sealed class TranscriberSocket
             _handshakeFailures = 0;
             _refreshAttemptedThisCycle = false;
         }
-        Console.WriteLine($"✓ WebSocket open → {_config.Endpoint}");
+        Console.WriteLine($"✓ WebSocket open → {_config.Endpoint} (tokens {Describe(transport)})");
         OnStateChange?.Invoke(true);
         SendStart();       // fresh START every (re)connect; server has no resume
         FlushPending();    // replay audio buffered during the outage
         _ = ReceiveLoop(ws, _cts.Token);
     }
 
-    /// <summary>
-    /// The upgrade URI for `endpoint`, with the auth in the query string as the
-    /// AUTH NOTE above requires. Shared with ConsentSettingsFetcher, whose
-    /// short-lived socket authenticates the same way.
-    /// </summary>
-    public static Uri AuthorizedUri(string endpoint, string access, string idToken)
-    {
-        var builder = new UriBuilder(endpoint);
-        var query = new StringBuilder(builder.Query.TrimStart('?'));
-        void AddParam(string k, string v)
-        {
-            if (query.Length > 0) query.Append('&');
-            query.Append(Uri.EscapeDataString(k)).Append('=').Append(Uri.EscapeDataString(v));
-        }
-        AddParam("authorization", $"Bearer {access}");
-        if (!string.IsNullOrEmpty(idToken)) AddParam("id_token", idToken);
-        // NOTE: `refresh_token` is deliberately NOT sent. The server only copies
-        // it into the Kinesis START/END events as `RefreshToken` and has no
-        // consumer for it, so sending the real one would persist a long-lived
-        // credential into CloudFront/ALB access logs and the event stream for no
-        // benefit. Omitting beats the old `refresh_token=""` placeholder, which
-        // claimed to carry something and carried nothing. The param is optional
-        // server-side (`refreshToken?: string` — see index.ts / eventtypes.ts).
-        builder.Query = query.ToString();
-        return builder.Uri;
-    }
-
-    /// <summary>
-    /// Also set the auth headers — harmless if forwarded, and lets this same
-    /// client work if pointed straight at the origin/ALB (no CloudFront).
-    /// </summary>
-    public static void ApplyAuthHeaders(ClientWebSocket ws, string access, string idToken)
-    {
-        try
-        {
-            ws.Options.SetRequestHeader("authorization", $"Bearer {access}");
-            if (!string.IsNullOrEmpty(idToken)) ws.Options.SetRequestHeader("id_token", idToken);
-        }
-        catch { /* some headers are restricted; query params carry the auth anyway */ }
-    }
+    /// <summary>How a connection carried its tokens, for a log line (never the tokens).</summary>
+    public static string Describe(TokenTransport transport) =>
+        transport == TokenTransport.Subprotocols ? "as subprotocols" : "in the query string";
 
     /// <summary>
     /// START handshake — must be the first frame; audio before this is dropped
@@ -404,7 +355,7 @@ public sealed class TranscriberSocket
                 .ContinueWith(t =>
                 {
                     if (t.Exception != null && !_intentionalClose)
-                        Console.Error.WriteLine($"PCM send error: {t.Exception.GetBaseException().Message}");
+                        Console.Error.WriteLine($"PCM send error: {RedactTokens(t.Exception.GetBaseException().Message)}");
                 }, TaskContinuationOptions.OnlyOnFaulted);
         }
     }
@@ -504,7 +455,7 @@ public sealed class TranscriberSocket
             .ContinueWith(t =>
             {
                 if (t.Exception != null)
-                    Console.Error.WriteLine($"{label} send error: {t.Exception.GetBaseException().Message}");
+                    Console.Error.WriteLine($"{label} send error: {RedactTokens(t.Exception.GetBaseException().Message)}");
                 else
                     Console.WriteLine($"→ sent {label}");
             });
@@ -567,7 +518,7 @@ public sealed class TranscriberSocket
             // receive always errors when we cancel/abort the socket).
             if (_intentionalClose) return;
             // Redacted: some socket errors embed the request URL, which carries
-            // the access token in its query string.
+            // the tokens in the query string form.
             Console.Error.WriteLine($"WS receive/closed: {RedactTokens(err.Message)}");
             _isOpen = false;
             OnStateChange?.Invoke(false);
@@ -697,23 +648,6 @@ public sealed class TranscriberSocket
         return false;
     }
 
-    /// <summary>
-    /// Strip JWT-shaped substrings out of text destined for a log.
-    ///
-    /// Handshake errors can embed the failing URL, and ours carries the access
-    /// token in the query string (see the AUTH NOTE) — so printing one verbatim
-    /// writes a LIVE credential to stdout/stderr, where it can be captured by a
-    /// launcher, pasted into a bug report, or shipped to a log collector.
-    /// Redacting only the token keeps the rest of the diagnostic (host, path,
-    /// error code) intact, and catches the percent-encoded `Bearer%20eyJ…` form
-    /// too (base64url characters and '.' survive percent-encoding unchanged).
-    ///
-    /// Cognito access/id tokens are always JWTs, hence matching on that shape.
-    /// </summary>
-    public static string RedactTokens(string text)
-    {
-        // header.payload.signature — base64url segments, header always "eyJ…".
-        return Regex.Replace(text, "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+",
-                             "<redacted-jwt>");
-    }
+    /// <summary>Strip tokens out of text destined for a log (TranscriberAuth.RedactTokens).</summary>
+    public static string RedactTokens(string text) => TranscriberAuth.RedactTokens(text);
 }
