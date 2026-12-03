@@ -2794,6 +2794,8 @@ Resources:
             ExpiredObjectDeleteMarker: true
       CorsConfiguration:
         CorsRules:
+          # Also serves the meeting assistant's attached files, PUT from the
+          # browser to lma-assistant-attachments/ (docs/meeting-assistant.md).
           - Id: LmaUploadsPendingPutFromBrowser
             AllowedMethods:
               - PUT

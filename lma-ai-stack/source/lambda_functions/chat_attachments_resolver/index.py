@@ -488,6 +488,19 @@ def assistant_key(call_id: str, username: str, conversation_id: Any, attachment_
     return f"{ASSISTANT_PREFIX}{folder}/{person_folder(username)}/{conversation_id}/{attachment_id}"
 
 
+def transcript_deleted(call_id: str) -> bool:
+    """Whether the meeting record carries TranscriptDeletedAt (transcript_deletion stamps it)."""
+    item = (
+        DYNAMODB.get_item(
+            TableName=EVENT_SOURCING_TABLE,
+            Key={"PK": {"S": f"c#{call_id}"}, "SK": {"S": f"c#{call_id}"}},
+            ProjectionExpression="TranscriptDeletedAt",
+        ).get("Item")
+        or {}
+    )
+    return "TranscriptDeletedAt" in item
+
+
 def _iso(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
@@ -518,6 +531,12 @@ def create_assistant_attachment_upload(
         raise BadRequestError("Size must be the file's size in bytes")
     if size > limit:
         raise BadRequestError(f"The file is larger than {limit:,} bytes, the limit for its type")
+    # Transcript deletion removes the meeting's attached files once, so none is
+    # taken after it: the meeting's files go with its transcript.
+    if transcript_deleted(data["CallId"]):
+        raise ForbiddenError(
+            "This meeting's transcript has been deleted, so files can no longer be attached to it"
+        )
     attachment_id = secrets.token_urlsafe(16)
     conversation_id = data.get("ConversationId")
     key = assistant_key(data["CallId"], caller["username"], conversation_id, attachment_id)
@@ -549,7 +568,9 @@ def create_assistant_attachment_upload(
     }
 
 
-#: What S3 answers for an object that is not there (403 to a reader without list permission).
+#: What S3 answers for an object that is not there: 404, or 403 to a reader without
+#: list permission, which this function's role deliberately has none of. The code
+#: is logged, so a 403 from a grant gone missing can be told from a 404.
 _ABSENT_CODES = frozenset({"404", "403", "NoSuchKey", "NotFound", "Forbidden", "AccessDenied"})
 
 

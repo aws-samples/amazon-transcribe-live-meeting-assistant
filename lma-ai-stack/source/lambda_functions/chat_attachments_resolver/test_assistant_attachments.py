@@ -61,14 +61,18 @@ def person(username: str) -> str:
 class FakeDynamo:
     """The meeting row only: owned by owner@, shared with friend@."""
 
+    def __init__(self, transcript_deleted: bool = False) -> None:
+        self.transcript_deleted = transcript_deleted
+
     def get_item(self, **kwargs):
         assert kwargs["Key"]["PK"]["S"] == f"c#{CALL}"
-        return {
-            "Item": {
-                "Owner": {"S": "owner@example.com"},
-                "SharedWith": {"S": "[friend@example.com]"},
-            }
+        item = {
+            "Owner": {"S": "owner@example.com"},
+            "SharedWith": {"S": "[friend@example.com]"},
         }
+        if self.transcript_deleted:
+            item["TranscriptDeletedAt"] = {"S": "2026-11-01T11:00:00Z"}
+        return {"Item": item}
 
 
 class FakeS3Head:
@@ -170,6 +174,12 @@ def test_the_upload_expires_a_day_after_it_is_signed():
         now=NOW,
     )
     assert answer["ExpiresAt"] == "2026-11-02T12:00:00.000Z"
+
+
+def test_no_file_is_taken_once_the_meetings_transcript_is_deleted(monkeypatch):
+    monkeypatch.setattr(index, "DYNAMODB", FakeDynamo(transcript_deleted=True))
+    with pytest.raises(index.ForbiddenError, match="transcript has been deleted"):
+        upload(OWNER)
 
 
 def test_a_user_who_may_not_read_the_meeting_is_refused():
