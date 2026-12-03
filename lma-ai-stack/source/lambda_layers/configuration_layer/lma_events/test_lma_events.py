@@ -309,3 +309,48 @@ def test_the_notification_request_carries_the_short_timeout(monkeypatch):
     assert lma_events.notify_summary_ready("call-1") is True
     assert seen["timeout"] == lma_events.NOTIFICATION_TIMEOUT_SECONDS
     assert lma_events.NOTIFICATION_TIMEOUT_SECONDS <= 5
+
+
+def test_a_published_event_is_logged_with_its_meeting_and_event_id_under_a_warning_root(bus):
+    """A Powertools function leaves the root logger at WARNING; the line still reaches its handler."""
+    import logging  # noqa: PLC0415
+
+    class Collect(logging.Handler):
+        def __init__(self):
+            super().__init__()
+            self.lines = []
+
+        def emit(self, record):
+            self.lines.append(record.getMessage())
+
+    root, handler = logging.getLogger(), Collect()
+    before = root.level
+    root.setLevel(logging.WARNING)
+    root.addHandler(handler)
+    try:
+        lma_events.LOGGER.setLevel(logging.INFO)  # what the module sets from LOG_LEVEL
+        detail = lma_events.meeting_detail(MEETING)
+        assert lma_events.publish(
+            lma_events.MEETING_ENDED, detail, client=RecordingEvents(), sink=[].append
+        )
+        line = next(text for text in handler.lines if "published a meeting event" in text)
+        assert "call-1" in line and "'eventId': 'e-1'" in line and "Meeting Ended" in line
+    finally:
+        root.removeHandler(handler)
+        root.setLevel(before)
+
+
+def test_the_module_logs_at_the_functions_log_level(monkeypatch):
+    import importlib  # noqa: PLC0415
+    import logging  # noqa: PLC0415
+
+    try:
+        monkeypatch.setenv("LOG_LEVEL", "debug")
+        assert importlib.reload(lma_events).LOGGER.level == logging.DEBUG
+        monkeypatch.setenv("LOG_LEVEL", "not-a-level")
+        assert importlib.reload(lma_events).LOGGER.level == logging.INFO
+        monkeypatch.delenv("LOG_LEVEL")
+        assert importlib.reload(lma_events).LOGGER.level == logging.INFO
+    finally:
+        monkeypatch.delenv("LOG_LEVEL", raising=False)
+        importlib.reload(lma_events)

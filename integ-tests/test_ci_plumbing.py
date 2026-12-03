@@ -2870,3 +2870,70 @@ def test_the_triage_agent_is_told_how_to_reach_lmas_logs() -> None:
         if rule.startswith("Bash(aws "):
             verb = rule.split()[2]
             assert verb.startswith(("describe-", "list-", "get-", "filter-", "start-query", "query", "scan")), rule
+
+
+def _events_observed(control):
+    return {
+        "timeline": {"rule_ready": "t1"},
+        "received": [{"detailType": "Virtual Participant Status Changed"}],
+        "control_events": control,
+        "control_rule_age_s": 86400.0,
+    }
+
+
+def test_a_missing_event_the_control_rule_saw_is_put_on_the_runs_new_rule() -> None:
+    import meeting_events_probe  # noqa: PLC0415
+
+    text = meeting_events_probe.diagnosis(
+        _events_observed([{"detailType": "Meeting Started", "meetingId": "m"}]), "Meeting Started"
+    )
+    assert "only the run's new rule missed it" in text and "86400 s old" in text
+    assert '"rule_ready": "t1"' in text
+
+
+def test_a_missing_event_the_control_rule_did_not_see_is_put_on_publishing() -> None:
+    import meeting_events_probe  # noqa: PLC0415
+
+    text = meeting_events_probe.diagnosis(_events_observed([]), "Meeting Started")
+    assert "not published for this meeting" in text
+    assert "control rule: not read" in meeting_events_probe.diagnosis(
+        _events_observed(None), "Meeting Started"
+    )
+
+
+class _ControlQueue:
+    def __init__(self, bodies):
+        self.batches = [
+            [{"Body": json.dumps(b), "ReceiptHandle": str(i)} for i, b in enumerate(bodies)]
+        ]
+        self.deleted, self.released = [], []
+
+    def receive_message(self, **_kwargs):
+        return {"Messages": self.batches.pop(0) if self.batches else []}
+
+    def delete_message(self, QueueUrl, ReceiptHandle):  # noqa: N803 - boto3's names
+        self.deleted.append(ReceiptHandle)
+
+    def change_message_visibility(self, QueueUrl, ReceiptHandle, VisibilityTimeout):  # noqa: N803
+        self.released.append(ReceiptHandle)
+
+
+def test_the_control_queue_read_takes_this_meetings_events_and_releases_others() -> None:
+    import meeting_events_probe  # noqa: PLC0415
+
+    mine = {"detail-type": "Meeting Started", "id": "e1", "time": "t", "detail": {"meetingId": "m", "owner": "x"}}
+    other = {"detail-type": "Meeting Started", "id": "e2", "time": "t", "detail": {"meetingId": "n"}}
+    queue = _ControlQueue([mine, other])
+    found = meeting_events_probe.read_control(queue, "q", "m")
+    assert found == [
+        {"detailType": "Meeting Started", "id": "e1", "time": "t", "meetingId": "m", "vpStatus": None}
+    ]
+    assert queue.deleted == ["0"] and queue.released == ["1"]
+
+
+def test_the_control_rule_takes_only_probe_meetings_from_lma() -> None:
+    import meeting_events_probe  # noqa: PLC0415
+
+    pattern = meeting_events_probe.CONTROL_PATTERN
+    assert pattern["source"] == ["lma"]
+    assert pattern["detail"]["meetingId"] == [{"prefix": "integ-test-events-"}]

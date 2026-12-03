@@ -146,6 +146,150 @@ def wait_for_rule(
     )
 
 
+#: The standing control rule: made once per bus and never removed by a run, so
+#: it is long past any delay a new rule has before it matches. It takes every
+#: LMA event for a probe meeting, so when the run's own rule misses an event the
+#: report says whether the bus carried it at all (see control_events).
+CONTROL_RULE = "lma-integ-events-control"
+CONTROL_PATTERN = {"source": ["lma"], "detail": {"meetingId": [{"prefix": "integ-test-events-"}]}}
+#: An hour: messages of runs that never read them expire on their own.
+CONTROL_RETENTION_SECONDS = 3600
+_CREATED_PREFIX = "created "
+
+
+def _control_queue_name(bus: str) -> str:
+    return f"{bus}-integ-control"[:80]
+
+
+def ensure_control(events, sqs, bus: str) -> tuple[str, float | None]:
+    """The control queue's URL, and the control rule's age in seconds.
+
+    Created when missing and left alone otherwise: updating a rule would make it
+    new again. The age is None when the rule's description carries no creation
+    time.
+    """
+    queue_url = sqs.create_queue(
+        QueueName=_control_queue_name(bus),
+        Attributes={
+            "SqsManagedSseEnabled": "true",
+            "MessageRetentionPeriod": str(CONTROL_RETENTION_SECONDS),
+        },
+    )["QueueUrl"]
+    try:
+        described = events.describe_rule(Name=CONTROL_RULE, EventBusName=bus)
+    except events.exceptions.ResourceNotFoundException:
+        described = None
+    if described is None:
+        queue_arn = sqs.get_queue_attributes(
+            QueueUrl=queue_url, AttributeNames=["QueueArn"]
+        )["Attributes"]["QueueArn"]
+        created = datetime.now(UTC).isoformat(timespec="seconds")
+        rule_arn = events.put_rule(
+            Name=CONTROL_RULE,
+            EventBusName=bus,
+            EventPattern=json.dumps(CONTROL_PATTERN),
+            State="ENABLED",
+            Description=f"{_CREATED_PREFIX}{created}; standing control for the meeting events integration test",
+        )["RuleArn"]
+        _allow_rule(sqs, queue_url, queue_arn, rule_arn)
+        events.put_targets(
+            Rule=CONTROL_RULE, EventBusName=bus, Targets=[{"Id": "queue", "Arn": queue_arn}]
+        )
+        return queue_url, 0.0
+    description = described.get("Description") or ""
+    if not description.startswith(_CREATED_PREFIX):
+        return queue_url, None
+    created_at = datetime.fromisoformat(description[len(_CREATED_PREFIX) :].split(";")[0])
+    return queue_url, (datetime.now(UTC) - created_at).total_seconds()
+
+
+def _allow_rule(sqs, queue_url: str, queue_arn: str, rule_arn: str) -> None:
+    sqs.set_queue_attributes(
+        QueueUrl=queue_url,
+        Attributes={
+            "Policy": json.dumps(
+                {
+                    "Version": "2012-10-17",
+                    "Statement": [
+                        {
+                            "Effect": "Allow",
+                            "Principal": {"Service": "events.amazonaws.com"},
+                            "Action": "sqs:SendMessage",
+                            "Resource": queue_arn,
+                            "Condition": {"ArnEquals": {"aws:SourceArn": rule_arn}},
+                        }
+                    ],
+                }
+            )
+        },
+    )
+
+
+def read_control(sqs, queue_url: str, call_id: str, passes: int = 5) -> list[dict]:
+    """This meeting's events from the control queue, in a short summary form.
+
+    Events of other runs sharing the queue are made visible again at once, for
+    their own run to read.
+    """
+    found: list[dict] = []
+    for _ in range(passes):
+        response = sqs.receive_message(
+            QueueUrl=queue_url, MaxNumberOfMessages=10, WaitTimeSeconds=2
+        )
+        messages = response.get("Messages", [])
+        if not messages:
+            break
+        for message in messages:
+            event = json.loads(message["Body"])
+            detail = event.get("detail") or {}
+            if detail.get("meetingId") == call_id:
+                found.append(_brief(event))
+                sqs.delete_message(QueueUrl=queue_url, ReceiptHandle=message["ReceiptHandle"])
+            else:
+                sqs.change_message_visibility(
+                    QueueUrl=queue_url, ReceiptHandle=message["ReceiptHandle"], VisibilityTimeout=0
+                )
+    return found
+
+
+def _brief(event: dict, received_at: str | None = None) -> dict:
+    """An event's identity and timing, for the report: never its whole detail."""
+    detail = event.get("detail") or {}
+    brief = {
+        "detailType": event.get("detail-type"),
+        "id": event.get("id"),
+        "time": event.get("time"),
+        "meetingId": detail.get("meetingId"),
+        "vpStatus": detail.get("vpStatus"),
+    }
+    if received_at:
+        brief["receivedAt"] = received_at
+    return brief
+
+
+def diagnosis(observed: dict[str, Any], detail_type: str) -> str:
+    """What a missing event says, from the control rule and the run's timeline."""
+    control = observed.get("control_events")
+    age = observed.get("control_rule_age_s")
+    lines = [f"timeline: {json.dumps(observed.get('timeline') or {})}"]
+    lines.append(f"received by the run's rule: {json.dumps(observed.get('received') or [])}")
+    if control is None:
+        lines.append("control rule: not read")
+    else:
+        seen = [e for e in control if e["detailType"] == detail_type]
+        aged = "unknown age" if age is None else f"{age:.0f} s old"
+        lines.append(
+            f"control rule ({CONTROL_RULE}, {aged}): "
+            + (
+                f"saw {detail_type} — the bus carried it and only the run's new rule missed it"
+                if seen
+                else f"did not see {detail_type} either — it was not published for this meeting"
+            )
+        )
+        lines.append(f"control events: {json.dumps(control)}")
+    return "\n".join(lines)
+
+
 def run_probe(
     stack_name: str, region: str | None = None, timeout_s: float = 180.0
 ) -> dict[str, Any]:
@@ -174,12 +318,27 @@ def run_probe(
         "queue_url": None,
         "vp_table": vp_table,
         "events": [],
+        "received": [],
+        "timeline": {},
+        "control_events": None,
+        "control_rule_age_s": None,
     }
+    timeline = observed["timeline"]
+
+    def mark(step: str) -> None:
+        timeline[step] = _now()
 
     # From here on every step can raise, and the fixture never receives a
     # result to clean up after; so whatever this run has made is removed
     # before the error goes on. ``cleanup`` skips what was never created.
     try:
+        # The standing control rule first (see CONTROL_RULE). Advisory: a run
+        # that cannot make or read it still tests the bus with its own rule.
+        try:
+            control_url, observed["control_rule_age_s"] = ensure_control(events, sqs, bus)
+        except Exception as error:  # noqa: BLE001 - the control only explains failures
+            control_url = None
+            timeline["control_error"] = type(error).__name__
         # The queue and the rule, before anything is published.
         queue_url = sqs.create_queue(
             QueueName=name, Attributes={"SqsManagedSseEnabled": "true"}
@@ -200,29 +359,13 @@ def run_probe(
             State="ENABLED",
             Description="Temporary rule for the meeting events integration test",
         )["RuleArn"]
-        sqs.set_queue_attributes(
-            QueueUrl=queue_url,
-            Attributes={
-                "Policy": json.dumps(
-                    {
-                        "Version": "2012-10-17",
-                        "Statement": [
-                            {
-                                "Effect": "Allow",
-                                "Principal": {"Service": "events.amazonaws.com"},
-                                "Action": "sqs:SendMessage",
-                                "Resource": queue_arn,
-                                "Condition": {"ArnEquals": {"aws:SourceArn": rule_arn}},
-                            }
-                        ],
-                    }
-                )
-            },
-        )
+        _allow_rule(sqs, queue_url, queue_arn, rule_arn)
         events.put_targets(
             Rule=name, EventBusName=bus, Targets=[{"Id": "queue", "Arn": queue_arn}]
         )
+        mark("rule_created")
         wait_for_rule(events, sqs, bus, queue_url, call_id)
+        mark("rule_ready")
 
         def put(record: dict) -> None:
             kinesis.put_record(
@@ -237,6 +380,7 @@ def run_probe(
             "IdToken": "",
             "RefreshToken": "",
         }
+        mark("start_put")
         put(
             {
                 **envelope,
@@ -285,6 +429,7 @@ def run_probe(
         put({**envelope, "EventType": "ADD_SUMMARY", "CallSummaryText": SUMMARY_TEXT})
         time.sleep(5)
         put({**envelope, "EventType": "END", "CreatedAt": _now()})
+        mark("end_put")
 
         deadline = time.monotonic() + timeout_s
         seen: list[dict] = []
@@ -298,6 +443,7 @@ def run_probe(
                 # A later copy of the probe's own event is not one of LMA's.
                 if event.get("source") != RULE_READY_SOURCE:
                     seen.append(event)
+                    observed["received"].append(_brief(event, _now()))
                 sqs.delete_message(
                     QueueUrl=queue_url, ReceiptHandle=message["ReceiptHandle"]
                 )
@@ -316,6 +462,12 @@ def run_probe(
                 settling = True
                 deadline = min(deadline, time.monotonic() + 20)
         observed["events"] = seen
+        mark("collected")
+        if control_url:
+            try:
+                observed["control_events"] = read_control(sqs, control_url, call_id)
+            except Exception as error:  # noqa: BLE001 - the control only explains failures
+                timeline["control_error"] = type(error).__name__
     except BaseException:
         observed["events"] = []
         cleanup(stack_name, observed, region=region)
