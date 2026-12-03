@@ -62,8 +62,8 @@ def _assert_noncurrent_versions_and_markers_removed(rules: dict[str, dict], buck
     assert rule, f"{bucket} has no ExpireNoncurrentVersions rule: {sorted(rules)}"
     assert rule["Status"] == "Enabled", rule
     assert _whole_bucket(rule), rule
-    assert rule["NoncurrentVersionExpiration"]["NoncurrentDays"] == 1, rule
-    assert rule["Expiration"].get("ExpiredObjectDeleteMarker") is True, rule
+    assert rule.get("NoncurrentVersionExpiration", {}).get("NoncurrentDays") == 1, rule
+    assert rule.get("Expiration", {}).get("ExpiredObjectDeleteMarker") is True, rule
 
 
 def test_logging_bucket_deletes_access_logs_after_180_days(deployment: dict) -> None:
