@@ -26,7 +26,8 @@ holds one key:
    the meeting with an example.com address and unshares it again, reads the
    recording link from get_meeting_record, starts the meeting's consent as
    opt-in with the each-participant rule (the strictest choice, which every
-   deployment allows), records a notice and a reply as the owner and reads
+   deployment allows), records a notice as a backend role (SigV4, when the
+   runner's credentials are an assumed role) and a reply as the owner, reads
    the record back with get_meeting_consent, and deletes the meeting with
    delete_meeting, first without confirm (nothing may be deleted) and then with
    it; and schedules a meeting two days ahead with schedule_meeting twice, the
@@ -58,7 +59,8 @@ import meeting_cleanup
 from mcp_api_key_probe import LIST_KEYS, REVOKE_KEY, ProbeError, _graphql, _graphql_url, _post
 from ws_stream_probe import _mint_tokens, _outputs, _stack_resources
 
-#: The consent mutations the meeting page makes, as the meeting's owner.
+#: The consent mutations: the first and last as the meeting page makes them, as
+#: the meeting's owner; the notice as a backend role records it (SigV4).
 START_CONSENT = """
 mutation Start($input: StartMeetingConsentInput!) { startMeetingConsent(input: $input) { CallId } }
 """
@@ -459,8 +461,31 @@ class Probe:
         status = _fetch_status(link)
         self.observed["record_link_fetch_status"] = status
 
+    def _record_notice_as_backend(self) -> None:
+        """Record the notice as the Virtual Participant and the transcriber do: signed with SigV4.
+
+        Only a backend role may record a notice, and the consent API treats only
+        an assumed role's credentials as one; with other credentials the step is
+        noted as skipped.
+        """
+        from security_access_probe import sigv4_graphql  # pylint: disable=import-outside-toplevel
+
+        arn = self.d.session.client("sts").get_caller_identity()["Arn"]
+        if ":assumed-role/" not in arn:
+            self.observed["consent_notice_skipped"] = True
+            return
+        _status, body = sigv4_graphql(
+            self.d.session,
+            self.d.graphql_url,
+            RECORD_NOTICE,
+            {"input": {"CallId": self.call_id, "Channel": "chat"}},
+        )
+        if body.get("errors") or not body.get("data"):
+            raise ProbeError(f"recordMeetingConsentNotice: {body.get('errors') or body}")
+
     def _consent(self, key: str) -> None:
-        """Start consent as opt-in, record a notice and a reply as the owner, read it back.
+        """Start consent as opt-in and record a reply as the owner, with the notice recorded
+        between them as a backend role records it, and read the record back.
 
         Opt-in with the each-participant rule is the strictest choice, so a
         deployment that does not let a meeting choose its own still allows it.
@@ -473,7 +498,7 @@ class Probe:
                 START_CONSENT,
                 {"input": {"CallId": self.call_id, "Mode": "opt_in", "Rule": "each_participant"}},
             )
-            _graphql(url, token, RECORD_NOTICE, {"input": {"CallId": self.call_id, "Channel": "chat"}})
+            self._record_notice_as_backend()
             _graphql(
                 url,
                 token,

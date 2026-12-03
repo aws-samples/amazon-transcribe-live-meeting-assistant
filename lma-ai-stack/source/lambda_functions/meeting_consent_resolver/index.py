@@ -20,7 +20,11 @@ Who may do what:
                                 strict one, which the Create Virtual Participant
                                 form reads to show which choices apply.
 ``startMeetingConsent``         The owner, an Admin or a backend role.
-``recordMeetingConsentNotice``  The owner, an Admin or a backend role.
+``recordMeetingConsentNotice``  A backend role only: the Virtual Participant, once
+                                it has posted the notice in the meeting, and the
+                                transcriber, for the streaming client whose capture
+                                session is starting. Recorded at the time of the
+                                request.
 ``setMeetingConsentParticipants`` The owner, an Admin or a backend role.
 ``recordMeetingConsentEvent``   A backend role, for a reply read from the chat or
                                 the speech. A signed-in user with access to the
@@ -703,14 +707,21 @@ def start_meeting_consent(caller: Mapping[str, Any], data: Mapping[str, Any]) ->
 
 
 def record_meeting_consent_notice(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict:
+    """Record that the notice was posted in the meeting, now. Backend roles only.
+
+    Opt-in capture waits for this record (lma_consent.rules), so it is written
+    only by the components that post the notice or start a capture after the
+    owner confirmed it, at the time they do so. A ``PostedAt`` in the input is
+    not used.
+    """
     call_id = data["CallId"]
+    if not caller["is_backend"]:
+        raise refuse(caller, call_id, "record a notice")
     channel = one_of(data.get("Channel"), consent.NOTICE_CHANNELS, "Channel")
 
-    def change(record, _meeting, access, now):
-        if not (access["owner"] or access["admin"] or access["backend"]):
-            raise refuse(caller, call_id, "record a notice")
+    def change(record, _meeting, _access, now):
         record = require_started(record)
-        posted_at = data.get("PostedAt") or now
+        posted_at = now
         notice = {
             "Channel": channel,
             "Text": consent.clip(data.get("Text"), consent.MAX_NOTICE_LENGTH)

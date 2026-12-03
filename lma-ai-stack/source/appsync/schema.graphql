@@ -515,7 +515,7 @@ type Mutation @aws_iam {
 	# access rule of each; see the Meeting consent section below and
 	# docs/meeting-consent.md.
 	startMeetingConsent(input: StartMeetingConsentInput!): MeetingConsentUpdate @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
-	recordMeetingConsentNotice(input: RecordMeetingConsentNoticeInput!): MeetingConsentUpdate @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	recordMeetingConsentNotice(input: RecordMeetingConsentNoticeInput!): MeetingConsentUpdate @aws_iam
 	setMeetingConsentParticipants(input: SetMeetingConsentParticipantsInput!): MeetingConsentUpdate @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
 	recordMeetingConsentEvent(input: RecordMeetingConsentEventInput!): MeetingConsentUpdate @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
 	attestMeetingConsent(input: AttestMeetingConsentInput!): MeetingConsentUpdate @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
@@ -2556,7 +2556,8 @@ input RecordMeetingConsentNoticeInput {
 	Channel: String!
 	# What was posted; omitted, the meeting's NoticeText.
 	Text: String
-	# Omitted, now.
+	# Not used: a notice is recorded at the time of the request. Kept so that
+	# existing callers that send it are still accepted.
 	PostedAt: AWSDateTime
 }
 
