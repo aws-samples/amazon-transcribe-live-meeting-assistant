@@ -58,6 +58,7 @@ import { pageSpeakersFor } from './calleventdata/speaker-fusion';
 import { bindLogContext, runWithLogContext, LogContext } from './utils/log-context';
 
 import { authorizationOf, checkBearer, getAuthenticatedCaller } from './utils/jwt-verifier';
+import { WEBSOCKET_PLUGIN_OPTIONS, tokensFromProtocols } from './utils/token-protocol';
 import { HEALTH_CHECK_PATH, registerRequestAuthentication, trustProxy } from './utils/request-auth';
 import {
     VerifiedStartCaller,
@@ -261,8 +262,10 @@ const server = fastify({
     // load balancer's: see TRUSTED_PROXY_HOPS in utils/request-auth.ts.
     trustProxy,
 });
-// register the @fastify/websocket plugin with the fastify server
-server.register(websocket);
+// register the @fastify/websocket plugin with the fastify server; it answers a
+// client that offers its tokens as subprotocols with one that carries none
+// (utils/token-protocol.ts).
+server.register(websocket, WEBSOCKET_PLUGIN_OPTIONS);
 
 // Every request except the load balancer's health check is limited per client
 // address, and every one except the health check and CORS preflights is
@@ -635,8 +638,9 @@ const onTextMessage = async (
     const query = request.query as queryobj;
     const headers = request.headers as headersobj;
     const auth = authorizationOf(request);
-    const idToken = query.id_token || headers.id_token;
-    const refreshToken = query.refresh_token || headers.refresh_token;
+    const protocolTokens = tokensFromProtocols(request.headers['sec-websocket-protocol']);
+    const idToken = query.id_token || headers.id_token || protocolTokens.id;
+    const refreshToken = query.refresh_token || headers.refresh_token || protocolTokens.refresh;
 
     const match = auth?.match(/^Bearer (.+)$/);
     let callMetaData: CallMetaData;

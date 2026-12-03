@@ -257,7 +257,9 @@ def test_the_sign_in_table_is_keyed_by_sub_encrypted_and_kept_with_the_user_pool
         "SSEType": "KMS",
         "KMSMasterKeyId": {"Ref": "CustomerManagedEncryptionKeyArn"},
     }
-    assert properties["PointInTimeRecoverySpecification"] == {"PointInTimeRecoveryEnabled": True}
+    # Its point-in-time recovery follows MeetingDataPointInTimeRecoveryDays, which
+    # test_meeting_data_point_in_time_recovery.py checks.
+    assert "PointInTimeRecoverySpecification" in properties
     assert table["DeletionPolicy"] == resources["UserPool"]["DeletionPolicy"]
 
 

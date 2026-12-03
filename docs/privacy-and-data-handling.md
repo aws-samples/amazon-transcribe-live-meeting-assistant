@@ -266,7 +266,7 @@ the **Retention** section of the Configuration page (see
 | `AudioRecordingExpirationInDays` | Stack parameter | 90 | The S3 lifecycle rules on audio and video recordings |
 | `CloudWatchLogsExpirationInDays` | Stack parameter | 90 | The retention of the stack's CloudWatch log groups |
 | `VPSchedulerStateMachineLogsExpirationInDays` | Stack parameter | 7 | The retention of the scheduled Virtual Participant state machine's log group |
-| `MeetingDataPointInTimeRecoveryDays` | Stack parameter | 35 | The DynamoDB point-in-time recovery window of the tables that hold meeting content: for how many days a deleted item can still be restored. 0 turns point-in-time recovery off on them. See [Point-in-time recovery of the DynamoDB tables](#point-in-time-recovery-of-the-dynamodb-tables) |
+| `MeetingDataPointInTimeRecoveryDays` | Stack parameter | 35 | The DynamoDB point-in-time recovery window of the tables that hold meeting content or personal data about accounts: for how many days a deleted item can still be restored. 0 turns point-in-time recovery off on them. See [Point-in-time recovery of the DynamoDB tables](#point-in-time-recovery-of-the-dynamodb-tables) |
 | **Retention › Delete the transcript after the summary** | Setting | Off | Deletes each meeting's transcript at a fixed time after its summary; see [Deleting data](#deleting-data) |
 
 A value saved in the Retention section applies to records written about five
@@ -328,7 +328,7 @@ are rewritten or expire (see
 | **Last sign-in times**: when each user last signed in with their password, for user access reviews | The Cognito stack's sign-in table, one item per user keyed by Cognito sub | Until the user is deleted on the User Management page; each sign-in replaces the time | None. Deleting a user on the User Management page deletes their item; a user deleted directly in Cognito (the console or `admin-delete-user`) leaves it until the table is deleted. The table is kept with the user pool when `EnableDataRetentionOnDelete` is `true`. See [Last sign-in](user-management.md#last-sign-in) | Not affected |
 | **Last active times**: when each user was last active (their latest sign-in, token renewal or MCP API key use, to within 15 minutes), for user access reviews, and when each MCP API key was last used | The Cognito stack's sign-in table (the user's time, in the same item as the last sign-in) and the MCP API key table (the key's time, on the key's item) | The user's time as for the last sign-in; the key's time until the key is revoked. Each time is overwritten, at most once every 15 minutes, by the next activity; no history is kept | None. Deleting a user on the User Management page deletes their sign-in item; revoking a key deletes its item. See [Last active](user-management.md#last-active) | Not affected |
 | **CloudWatch logs** of the Lambda functions, containers, MicroVMs and the GraphQL API | CloudWatch Logs log groups | 90 days (7 for the scheduler state machine) | `CloudWatchLogsExpirationInDays`; `LogLevel` and `AppSyncFieldLogLevel` decide whether meeting content is logged (see [Logging](#logging)) | Not affected |
-| **S3 server access logs** of the stack's buckets, which name the objects read and written, and so the file names derived from meeting IDs | The stack's logging bucket, encrypted with Amazon S3 managed keys | 180 days | Fixed lifecycle rule | Not affected |
+| **Access logs**: the S3 server access logs of the stack's buckets, which name the objects read and written, and so the file names derived from meeting IDs; and the access logs of the web app's and the WebSocket transcriber's CloudFront distributions, which record each request's client address, path and query string | The stack's logging bucket, encrypted with Amazon S3 managed keys | 180 days, then deleted within about two more days. See [Earlier versions in the logging bucket](#earlier-versions-in-the-logging-bucket) | Fixed lifecycle rules (`DeleteOldLogs`, `ExpireNoncurrentVersions`) | Not affected |
 | **Virtual Participant browser profiles** (meeting-platform cookies, per user) | The Virtual Participant profiles bucket | 365 days after the profile was last saved | Removed when the user removes their Zoom credentials. See [Persistent Chromium profile per user](zoom-credentials-and-join-reliability.md#persistent-chromium-profile-per-user) | Not affected |
 | **Downloads**: transcript, summary, slide and whiteboard exports, the meeting pack and email drafts | Produced in the user's browser and saved on the user's device | Outside LMA | Outside LMA. See [Transcript Downloads](web-ui-guide.md#transcript-downloads) | Not affected |
 | **Meeting archives**: the ZIP files **Download › Everything (.zip)**, **Key frames (.zip)** and **All attachments (.zip)** prepare, the [meeting export](meeting-export.md) files **Download › Meeting export (.json)** and the MCP `get_meeting_export` tool prepare, and a status file for each | The recordings bucket, `lma-meeting-archives/<meeting>/`, encrypted with the stack's key. Each is a copy of the meeting's files as they were when it was prepared; the consent record and evidence are in it only for the meeting's owner or an Admin | 1 day | Fixed lifecycle rule (`MeetingArchiveCleanup`), which also removes an unfinished upload after a day. **Delete the transcript after the summary** deletes the meeting's archives, every version, with the transcript; an archive still being built then is removed when it is finished, and its status file says why. See [Everything as one archive](web-ui-guide.md#everything-as-one-archive) | Deleted, every version. An archive whose build was still running when the meeting was deleted is removed, with its status file, when the build finishes. One that finishes in the few seconds between the deletion of the meeting's archive folder and that of its record is left to the lifecycle rule, which removes it a day after it was written (up to about two) |
@@ -360,7 +360,7 @@ that neither the retention settings nor deleting a meeting change:
 |---|---|
 | The Kinesis call data stream | 24 hours |
 | The meetings table's DynamoDB stream | 24 hours |
-| The point-in-time recovery of the DynamoDB tables that hold meeting content | `MeetingDataPointInTimeRecoveryDays` days, 35 by default; a deleted item can be restored from it until then. With 0 there is no point-in-time recovery on these tables and nothing to restore from. See [Point-in-time recovery of the DynamoDB tables](#point-in-time-recovery-of-the-dynamodb-tables) |
+| The point-in-time recovery of the DynamoDB tables that hold meeting content or personal data about accounts | `MeetingDataPointInTimeRecoveryDays` days, 35 by default; a deleted item can be restored from it until then. With 0 there is no point-in-time recovery on these tables and nothing to restore from. See [Point-in-time recovery of the DynamoDB tables](#point-in-time-recovery-of-the-dynamodb-tables) |
 | AWS Backup plans, on-demand DynamoDB backups and table exports, if anyone has set them up in the account | As each was configured; LMA creates none of them and the stack parameters do not change them |
 | Earlier versions of objects in the recordings bucket | Up to about two days after they stop being current; see [Earlier versions in the recordings bucket](#earlier-versions-in-the-recordings-bucket). Deleting a meeting, **Delete the transcript after the summary** and **Delete the recordings after the summary** delete every version of the files they remove at once |
 | A meeting archive prepared for download | One day after it was written (up to about two, with its earlier version), whatever the retention settings say of the files it copied. Deleting the meeting, and **Delete the transcript after the summary**, delete its archives at once, every version. **Delete the recordings after the summary** and the other retention rules do not reach into an archive already prepared. A person who downloaded an archive keeps their copy, as with any download |
@@ -397,6 +397,22 @@ and leave the rest to the rule: a consent evidence image deleted once checked,
 with **Keep evidence screenshots** off; an uploaded file once it is processed;
 and a Virtual Participant's video segments once its video is assembled.
 
+### Earlier versions in the logging bucket
+
+The logging bucket also has S3 Versioning turned on, and works the same way. Its
+`DeleteOldLogs` rule expires a log file 180 days after it was written, which turns
+the file into a noncurrent version behind a delete marker; its
+`ExpireNoncurrentVersions` rule removes that version a day later and the delete
+marker once no version is left behind it. A log file is therefore deleted 180
+days after it was written, plus up to about two days for Amazon S3 to apply the
+rules. Nothing in LMA reads an earlier version of a log file.
+
+A stack deployed before the `ExpireNoncurrentVersions` rule was added still holds
+the noncurrent versions of every log file that has expired so far. The rule
+applies to those as well once the stack is updated: they are already more than a
+day old, so Amazon S3 removes them, with their delete markers, within about two
+days of the update.
+
 ### Point-in-time recovery of the DynamoDB tables
 
 DynamoDB point-in-time recovery keeps a continuous backup of a table, from which
@@ -410,9 +426,10 @@ means that, for as long as the recovery period lasts, a deletion from the table 
 not final.
 
 The `MeetingDataPointInTimeRecoveryDays` stack parameter sets the recovery period
-of the tables that hold meeting content. It is a whole number from 0 to 35, and 35,
-the longest period DynamoDB offers, is the default, so a deployment that does not
-set it keeps the 35-day window earlier versions had.
+of the tables that hold meeting content, and of the tables that hold personal data
+about accounts. It is a whole number from 0 to 35, and 35, the longest period
+DynamoDB offers, is the default, so a deployment that does not set it keeps the
+35-day window earlier versions had.
 
 | Table | What it holds |
 |---|---|
@@ -421,6 +438,8 @@ set it keeps the 35-day window earlier versions had.
 | The Virtual Participant task registry | Each launched Virtual Participant's launch configuration, with the meeting's ID, name and time; each item expires about nine hours after the launch |
 | The troubleshooting jobs table | The troubleshooting agent's answers, which can name a meeting and quote its logs; each job expires after seven days |
 | The voice enrollment table (only with `EnableVoiceEnrollment=true`) | Voiceprints |
+| The Cognito stack's sign-in table | Each user's last password sign-in and last active times, keyed by their Cognito sub; a user's item is deleted with the user |
+| The MCP API key table (only with the MCP server deployed) | Each user's MCP API key, stored as a hash, with the user's username and Cognito sub, whether they are an Admin, and when the key was created and last used; a key's item is deleted when the key is revoked |
 
 - **1 to 35**: point-in-time recovery is on, with that recovery period. An item
   deleted from one of these tables can still be restored until that many days
@@ -439,13 +458,19 @@ Changing the parameter is a stack update that changes the tables' backup setting
 in place; the tables are not replaced. DynamoDB charges for point-in-time recovery
 by table size, not by the length of the period, so only 0 changes its cost.
 
+Earlier versions applied the parameter to the meeting content tables only, and
+kept the sign-in and MCP API key tables at 35 days. Updating a stack to a version
+that applies it to them as well changes those two tables in place to the
+parameter's value, as described above; with the default of 35 nothing changes.
+
 The other tables keep point-in-time recovery on for 35 days, because none of them
-holds meeting content and each is worth restoring after a mistake: the
-configuration table and its profiles (whose earlier objects in the configuration
-bucket are also kept for 35 days), the prompt template, chat button, Nova Sonic
-and speech engine configuration tables, the MCP server, skill and MCP API key
-tables, the OAuth state table, the selector cache, and the Cognito stack's sign-in
-table (each user's last sign-in and last active times). The voice consent log also
+holds meeting content or personal data about accounts, and each is worth
+restoring after a mistake: the configuration table and its profiles (whose
+earlier objects in the configuration bucket are also kept for 35 days), the
+prompt template, chat button, Nova Sonic and speech engine configuration tables,
+the MCP server and skill tables, the OAuth state table (whose items last ten
+minutes and name an MCP server and an OAuth client, not a user), and the selector
+cache. The voice consent log also
 keeps 35 days: it is the append-only audit trail of consent given and withdrawn,
 LMA never deletes from it, and it holds no voiceprint or meeting content.
 

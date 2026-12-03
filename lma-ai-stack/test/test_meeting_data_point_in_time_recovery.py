@@ -1,23 +1,25 @@
 # Copyright (c) 2025 Amazon.com
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
-"""The point-in-time recovery window of the tables that hold meeting content (no AWS).
+"""The point-in-time recovery window of the tables that hold meeting content and
+personal data about accounts (no AWS).
 
-`MeetingDataPointInTimeRecoveryDays` (lma-main.yaml, passed to the AI stack)
-sets the DynamoDB point-in-time recovery of every table that holds meeting
-content: 0 turns it off, 1 to 35 keeps it on with that recovery period. Every
-other table keeps a 35-day window. See docs/privacy-and-data-handling.md and
-docs/transcript-deletion.md.
+`MeetingDataPointInTimeRecoveryDays` (lma-main.yaml, passed to the AI and Cognito
+stacks) sets the DynamoDB point-in-time recovery of every table that holds meeting
+content or personal data about accounts: 0 turns it off, 1 to 35 keeps it on with
+that recovery period. Every other table keeps a 35-day window. See
+docs/privacy-and-data-handling.md and docs/transcript-deletion.md.
 
 Checked statically:
 
 - every `AWS::DynamoDB::Table` in the repository's templates is classified here,
-  either as a meeting content table or as a table that keeps 35 days, so a new
-  table cannot be added without deciding which it is;
-- the parameter is declared the same way in both templates, shown in the
-  console's Retention group with a label, and passed to the AI stack;
-- each content table's specification, evaluated for 0, 1, 7 and 35, is off at 0
-  and on with that recovery period otherwise, and none of them sets point-in-time
+  either as a table that follows the parameter or as a table that keeps 35 days,
+  so a new table cannot be added without deciding which it is;
+- the parameter is declared the same way in lma-main.yaml and in every template
+  that has such a table, shown in the console's Retention group with a label,
+  and passed to each of those stacks;
+- each such table's specification, evaluated for 0, 1, 7 and 35, is off at 0 and
+  on with that recovery period otherwise, and none of them sets point-in-time
   recovery to a fixed value;
 - each other table keeps point-in-time recovery on, with the 35-day default.
 """
@@ -35,6 +37,12 @@ PARAMETER = "MeetingDataPointInTimeRecoveryDays"
 CONDITION = "HasMeetingDataPointInTimeRecovery"
 TABLE_TYPE = "AWS::DynamoDB::Table"
 
+AI_STACK = TEMPLATE.relative_to(REPO_ROOT).as_posix()
+COGNITO_STACK = "lma-cognito-stack/deployment/lma-cognito-stack.yaml"
+
+#: The nested stack in lma-main.yaml that deploys each template with such a table.
+NESTED_STACKS = {AI_STACK: "AISTACK", COGNITO_STACK: "COGNITOSTACK"}
+
 #: Tables that hold meeting content, all in the AI stack, and what each holds.
 CONTENT_TABLES = {
     # Meeting records, transcript segments, summaries, consent records, chat lines
@@ -51,26 +59,38 @@ CONTENT_TABLES = {
     "VoiceEnrollmentTable",
 }
 
+#: Every table whose point-in-time recovery follows the parameter, by template:
+#: the meeting content tables, and the tables that hold personal data about
+#: accounts.
+FOLLOWING_TABLES = {
+    AI_STACK: CONTENT_TABLES
+    | {
+        # Each user's MCP API keys (hashed), with the user's ID and when each key
+        # was last used.
+        "MCPApiKeysTable",
+    },
+    # Each user's last password sign-in and last active times, for access reviews.
+    COGNITO_STACK: {"UserSignInTable"},
+}
+
 #: Tables that keep the 35-day window, by template, and why.
 OTHER_TABLES = {
-    "lma-ai-stack/deployment/lma-ai-stack.yaml": {
+    AI_STACK: {
         # Append-only audit trail of consent given and withdrawn; nothing in LMA
         # deletes from it, and no voiceprint or meeting content is in it.
         "VoiceConsentLogTable",
         # Deployment configuration and its profiles.
         "ConfigurationTable",
-        # Account-level MCP server, skill and API key (hashed) definitions.
+        # Account-level MCP server and skill definitions.
         "MCPServersTable",
-        "MCPApiKeysTable",
         "SkillsTable",
-        # Short-lived OAuth flow state.
+        # Short-lived OAuth flow state: the MCP server, the OAuth client and a
+        # PKCE challenge, with no user identity.
         "OAuthStateTable",
         # CSS selectors of meeting-platform pages.
         "DomSelectorCache",
     },
     "lma-asr-microvm-stack/template.yaml": {"AsrConfigTable"},
-    # Each user's last password sign-in time, for access reviews; no meeting content.
-    "lma-cognito-stack/deployment/lma-cognito-stack.yaml": {"UserSignInTable"},
     "lma-chat-button-config-stack/deployment/chat-button-config.yaml": {"ChatButtonConfigTable"},
     "lma-llm-template-setup-stack/deployment/llm-template-setup.yaml": {"LLMPromptTemplateTable"},
     "lma-nova-sonic-config-stack/deployment/nova-sonic-config.yaml": {"NovaSonicConfigTable"},
@@ -101,14 +121,17 @@ def _tables() -> dict[tuple[str, str], dict]:
     return found
 
 
+def _following() -> list[tuple[str, str]]:
+    return sorted((path, t) for path, ids in FOLLOWING_TABLES.items() for t in ids)
+
+
+def _others() -> set[tuple[str, str]]:
+    return {(path, t) for path, ids in OTHER_TABLES.items() for t in ids}
+
+
 @pytest.fixture(scope="module")
 def tables() -> dict[tuple[str, str], dict]:
     return _tables()
-
-
-@pytest.fixture(scope="module")
-def ai_stack() -> dict:
-    return load(TEMPLATE)
 
 
 @pytest.fixture(scope="module")
@@ -140,19 +163,19 @@ def _condition(name: str, days: str, conditions: dict) -> bool:
 
 
 def test_every_table_is_classified(tables):
-    classified = {(TEMPLATE.relative_to(REPO_ROOT).as_posix(), t) for t in CONTENT_TABLES}
-    classified |= {(path, t) for path, ids in OTHER_TABLES.items() for t in ids}
+    following = set(_following())
+    assert not following & _others(), "a table is listed both as following and as keeping 35 days"
+    classified = following | _others()
     assert set(tables) == classified, (
-        "classify each table as meeting content (CONTENT_TABLES) or as keeping 35 days "
-        f"(OTHER_TABLES): unclassified {sorted(set(tables) - classified)}, "
+        "classify each table as following the parameter (FOLLOWING_TABLES) or as keeping "
+        f"35 days (OTHER_TABLES): unclassified {sorted(set(tables) - classified)}, "
         f"no longer declared {sorted(classified - set(tables))}"
     )
 
 
-@pytest.mark.parametrize("which", ["main", "ai_stack"])
-def test_parameter_allows_only_whole_days_from_0_to_35_defaulting_to_35(which, request):
-    template = request.getfixturevalue(which)
-    parameter = template["Parameters"][PARAMETER]
+@pytest.mark.parametrize("path", ["lma-main.yaml", *sorted(FOLLOWING_TABLES)])
+def test_parameter_allows_only_whole_days_from_0_to_35_defaulting_to_35(path):
+    parameter = load(REPO_ROOT / path)["Parameters"][PARAMETER]
     assert parameter["Type"] == "Number"
     assert parameter["MinValue"] == 0
     assert parameter["MaxValue"] == 35
@@ -160,8 +183,10 @@ def test_parameter_allows_only_whole_days_from_0_to_35_defaulting_to_35(which, r
     assert [int(v) for v in parameter["AllowedValues"]] == list(range(36))
 
 
-def test_main_stack_passes_the_parameter_to_the_ai_stack(main):
-    assert main["Resources"]["AISTACK"]["Properties"]["Parameters"][PARAMETER] == {"Ref": PARAMETER}
+@pytest.mark.parametrize("path", sorted(FOLLOWING_TABLES))
+def test_main_stack_passes_the_parameter_to_each_stack_with_such_a_table(main, path):
+    nested = main["Resources"][NESTED_STACKS[path]]["Properties"]
+    assert nested["Parameters"][PARAMETER] == {"Ref": PARAMETER}
 
 
 def test_parameter_is_in_the_retention_group_with_a_label(main):
@@ -171,29 +196,31 @@ def test_parameter_is_in_the_retention_group_with_a_label(main):
     assert interface["ParameterLabels"][PARAMETER]["default"]
 
 
-@pytest.mark.parametrize("table", sorted(CONTENT_TABLES))
+@pytest.mark.parametrize(("path", "table"), _following())
 @pytest.mark.parametrize("days", ["0", "1", "7", "35"])
-def test_content_table_point_in_time_recovery_follows_the_parameter(ai_stack, table, days):
-    spec = ai_stack["Resources"][table]["Properties"]["PointInTimeRecoverySpecification"]
-    resolved = _evaluate(spec, days, ai_stack["Conditions"])
+def test_table_point_in_time_recovery_follows_the_parameter(path, table, days):
+    template = load(REPO_ROOT / path)
+    spec = template["Resources"][table]["Properties"]["PointInTimeRecoverySpecification"]
+    resolved = _evaluate(spec, days, template["Conditions"])
     if days == "0":
         assert resolved == {"PointInTimeRecoveryEnabled": False}
     else:
         assert resolved == {"PointInTimeRecoveryEnabled": True, "RecoveryPeriodInDays": int(days)}
 
 
-@pytest.mark.parametrize("table", sorted(CONTENT_TABLES))
-def test_content_table_does_not_set_point_in_time_recovery_to_a_fixed_value(ai_stack, table):
-    spec = ai_stack["Resources"][table]["Properties"]["PointInTimeRecoverySpecification"]
+@pytest.mark.parametrize(("path", "table"), _following())
+def test_table_does_not_set_point_in_time_recovery_to_a_fixed_value(path, table):
+    template = load(REPO_ROOT / path)
+    spec = template["Resources"][table]["Properties"]["PointInTimeRecoverySpecification"]
     assert set(spec) == {"Fn::If"} and spec["Fn::If"][0] == CONDITION, spec
     when_on = spec["Fn::If"][1]
     assert when_on["RecoveryPeriodInDays"] == {"Ref": PARAMETER}
 
 
 def test_other_tables_keep_a_35_day_window(tables):
-    content = {(TEMPLATE.relative_to(REPO_ROOT).as_posix(), t) for t in CONTENT_TABLES}
+    following = set(_following())
     for key, resource in tables.items():
-        if key in content:
+        if key in following:
             continue
         spec = resource["Properties"].get("PointInTimeRecoverySpecification")
         assert spec is not None, f"{key} has no point-in-time recovery"

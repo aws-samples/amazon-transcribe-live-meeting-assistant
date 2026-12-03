@@ -126,6 +126,59 @@ def test_the_content_retention_rules_are_unchanged(main: dict) -> None:
         assert rules[rule_id]["ExpirationInDays"] == days, rule_id
 
 
+# ── logging bucket ──────────────────────────────────────────────────────────
+
+
+def _logging_rules(main: dict) -> dict:
+    rules = main["LoggingBucket"]["Properties"]["LifecycleConfiguration"]["Rules"]
+    return {rule["Id"]: rule for rule in rules}
+
+
+def test_the_logging_bucket_expires_access_logs_after_180_days(main: dict) -> None:
+    assert main["LoggingBucket"]["Properties"]["VersioningConfiguration"]["Status"] == "Enabled"
+    rule = _logging_rules(main)["DeleteOldLogs"]
+    assert rule["Status"] == "Enabled"
+    assert rule["ExpirationInDays"] == 180
+
+
+def test_noncurrent_log_versions_and_expired_delete_markers_are_removed(main: dict) -> None:
+    rule = _logging_rules(main)["ExpireNoncurrentVersions"]
+    assert rule["Status"] == "Enabled"
+    assert rule["NoncurrentVersionExpiration"] == {"NoncurrentDays": 1}
+    assert rule["ExpiredObjectDeleteMarker"] is True
+    # S3 refuses ExpiredObjectDeleteMarker alongside an expiry of current objects.
+    assert "ExpirationInDays" not in rule and "ExpirationDate" not in rule
+    for narrowing in ("Prefix", "TagFilters", "ObjectSizeGreaterThan", "ObjectSizeLessThan"):
+        assert narrowing not in rule, narrowing
+
+
+BUCKET_TEMPLATES = (
+    MAIN,
+    AI_STACK,
+    REPO_ROOT / "lma-asr-microvm-stack" / "template.yaml",
+)
+
+
+@pytest.mark.parametrize("path", BUCKET_TEMPLATES, ids=lambda p: p.relative_to(REPO_ROOT).as_posix())
+def test_versioned_buckets_whose_objects_expire_also_expire_noncurrent_versions(path: Path) -> None:
+    """In a versioned bucket an expiry only hides the object behind a delete
+    marker; without a noncurrent rule the data itself is kept."""
+    for logical_id, resource in _resources(path).items():
+        if not isinstance(resource, dict) or resource.get("Type") != "AWS::S3::Bucket":
+            continue
+        props = resource.get("Properties") or {}
+        if (props.get("VersioningConfiguration") or {}).get("Status") != "Enabled":
+            continue
+        rules = (props.get("LifecycleConfiguration") or {}).get("Rules") or []
+        if not any("ExpirationInDays" in r or "ExpirationDate" in r for r in rules):
+            continue
+        assert any(
+            "NoncurrentVersionExpiration" in r or "NoncurrentVersionExpirationInDays" in r
+            for r in rules
+            if not set(r) & {"Prefix", "TagFilters"}
+        ), f"{logical_id} expires objects but keeps their noncurrent versions"
+
+
 def _validate_parameters_module(monkeypatch, function: str = "ValidateParametersFunction"):
     """A main-template function's inline code, run with cfnresponse replaced."""
     import sys

@@ -331,9 +331,11 @@ Parameters:
     Description: >-
       The point-in-time recovery window, in days, of the tables that hold meeting
       content: the meetings table, the Virtual Participant table and its task registry,
-      the troubleshooting jobs table and the voice enrollment table. 0 turns point-in-time recovery off
-      on them, so a deleted item cannot be restored; 1 to 35 keeps it on with that
-      recovery period. Every other table keeps a 35-day window.
+      the troubleshooting jobs table and the voice enrollment table; and of the tables
+      that hold personal data about accounts: the MCP API key table here and the
+      Cognito stack's sign-in table. 0 turns point-in-time recovery off on them, so a
+      deleted item cannot be restored; 1 to 35 keeps it on with that recovery period.
+      Every other table keeps a 35-day window.
 
   # NOTE: These parameters are dynamically updated during release
   BootstrapBucketBaseName:
@@ -9416,8 +9418,14 @@ Resources:
           Projection:
             ProjectionType: ALL
       BillingMode: PAY_PER_REQUEST
-      PointInTimeRecoverySpecification:
-        PointInTimeRecoveryEnabled: true
+      # Each item names a user and when their key was last used, so the table
+      # follows the meeting data window: a revoked key's item is restorable for
+      # that many days, or not at all with 0.
+      PointInTimeRecoverySpecification: !If
+        - HasMeetingDataPointInTimeRecovery
+        - PointInTimeRecoveryEnabled: true
+          RecoveryPeriodInDays: !Ref MeetingDataPointInTimeRecoveryDays
+        - PointInTimeRecoveryEnabled: false
       SSESpecification:
         SSEEnabled: true
         SSEType: KMS

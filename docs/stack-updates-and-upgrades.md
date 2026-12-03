@@ -118,7 +118,7 @@ after the table.
 | `VPProfilesBucket` | AI stack | Virtual participant browser profiles |
 | `CallEventProcessorDiscardedRecordsQueue` | AI stack | Transcript records the pipeline did not apply, awaiting triage |
 | `RecordingsBucket` | Main stack | Meeting audio and video recordings, and transcript files |
-| `LoggingBucket` | Main stack | S3 server access logs and load balancer logs |
+| `LoggingBucket` | Main stack | S3 server access logs and the CloudFront distributions' access logs |
 | `CustomerManagedEncryptionKey` | Main stack | The KMS key every other retained resource is encrypted with |
 | `UserPool` | Cognito stack | User accounts and group memberships |
 | `IdentityPool` | Cognito stack | Identity pool and the identity ids issued from it |

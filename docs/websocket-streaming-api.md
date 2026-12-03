@@ -134,15 +134,27 @@ The User Pool ID and App Client ID are available from the LMA CloudFormation sta
 
 ### Passing Tokens to the Server
 
-Tokens can be provided in **either** HTTP headers or query string parameters on the WebSocket upgrade request. Both methods are supported; you may use whichever is more convenient for your client platform.
+Tokens can be provided as WebSocket subprotocols, as query string parameters, or as HTTP headers on the WebSocket upgrade request. The server reads the query string first, then the headers, then the subprotocols, and accepts a request that carries the tokens in any of them.
 
-#### Option A: HTTP Headers (recommended)
+#### Option A: WebSocket Subprotocols (recommended)
+
+Offer `lma-transcriber` and one subprotocol value per token:
 
 ```
-authorization: Bearer <access_token>
-id_token: <id_token>
-refresh_token: <refresh_token>
+Sec-WebSocket-Protocol: lma-transcriber, lma-transcriber.access-token.<access_token>, lma-transcriber.id-token.<id_token>, lma-transcriber.refresh-token.<refresh_token>
 ```
+
+In a browser, pass them as the second argument of the `WebSocket` constructor:
+
+```javascript
+const ws = new WebSocket(WS_URL, [
+  'lma-transcriber',
+  `lma-transcriber.access-token.${ACCESS_TOKEN}`,
+  `lma-transcriber.id-token.${ID_TOKEN}`,
+]);
+```
+
+The upgrade URL then carries no token; access logs record request URLs, not this header. `lma-transcriber` must be offered, and the server answers with it, never with a value that carries a token (a browser closes a connection whose answer is not one of the values it offered). The ID and refresh tokens are optional, as in the other options. Each value must be a valid HTTP token, which Cognito's tokens are: they consist of letters, digits, `-`, `_` and `.`. Only the subprotocols of the request's `Sec-WebSocket-Protocol` header are read, so a transcriber deployed before this option was added rejects such a request with `401`; a client that must also work with one can retry with the query string, as the LMA web UI does.
 
 #### Option B: Query String Parameters
 
@@ -150,7 +162,17 @@ refresh_token: <refresh_token>
 wss://<CLOUDFRONT_DOMAIN>/api/v1/ws?authorization=Bearer%20<access_token>&id_token=<id_token>&refresh_token=<refresh_token>
 ```
 
-> **Note:** Query string parameters are useful for browser-based clients where the native `WebSocket` API does not support custom headers.
+Every version of the transcriber accepts this form, and the browser extension, the desktop capture apps and the reference clients use it. The query string is part of the request URL, which access logs record; prefer Option A where the client allows.
+
+#### Option C: HTTP Headers
+
+```
+authorization: Bearer <access_token>
+id_token: <id_token>
+refresh_token: <refresh_token>
+```
+
+The server reads these headers, but the CloudFront distribution in front of it forwards only the headers its origin request policy names, and these are not among them. Use this option only for a client that connects to the transcriber's load balancer directly, as `utilities/websocket-client` does; through the CloudFront endpoint, use Option A or B.
 
 ### What the Server Records
 
@@ -175,15 +197,18 @@ PascalCase `AccessToken` / `IdToken` / `RefreshToken` used on the Kinesis record
 as `[REDACTED]`. Everything else about the frame is logged normally, so a frame that omits
 a field still shows as omitted.
 
+The `sec-websocket-protocol` header, which carries the tokens of Option A, is not on the
+allowlist, so it is counted with the other headers and never logged.
+
 This holds whichever option above you choose, so a client that passes tokens on the query
-string does not produce different log content than one using headers. It also holds at
+string does not produce different log content than one using subprotocols or headers. It also holds at
 every log level, including `LogLevel: DEBUG`.
 
 ### Authentication Failure
 
 If authentication fails, the server responds with **HTTP 401 Unauthorized** before the WebSocket upgrade completes, and the connection is rejected. Common failure reasons:
 
-- Missing `authorization` header/parameter
+- No access token: no `authorization` query parameter or header, and no `lma-transcriber.access-token.` subprotocol
 - Token not prefixed with `Bearer `
 - Expired or invalid JWT token
 - Token not issued by the expected Cognito User Pool
@@ -990,7 +1015,7 @@ speaking on both channels therefore gets a different number on each.
 
 | Scenario | HTTP Status | Description |
 |----------|-------------|-------------|
-| Missing authorization | `401` | No `authorization` header or query parameter provided |
+| Missing authorization | `401` | No `authorization` query parameter or header, and no `lma-transcriber.access-token.` subprotocol |
 | Invalid Bearer format | `401` | Token is not in `Bearer <token>` format |
 | Expired/invalid JWT | `401` | Token failed Cognito verification |
 | Too many requests | `429` | The client address made more requests in the minute than the [request rate limit](#request-rate-limit) allows; retry after the `retry-after` seconds |
@@ -1113,14 +1138,13 @@ const CHUNK_SIZE = SAMPLE_RATE * CHANNELS * BYTES_PER_SAMPLE * (CHUNK_DURATION_M
 
 const callId = randomUUID();
 
-// 1. Connect with authentication headers
-const ws = new WebSocket(WS_URL, {
-  headers: {
-    authorization: `Bearer ${ACCESS_TOKEN}`,
-    id_token: ID_TOKEN,
-    refresh_token: REFRESH_TOKEN,
-  },
-});
+// 1. Connect with the tokens as subprotocols (section 4, Option A)
+const ws = new WebSocket(WS_URL, [
+  'lma-transcriber',
+  `lma-transcriber.access-token.${ACCESS_TOKEN}`,
+  `lma-transcriber.id-token.${ID_TOKEN}`,
+  `lma-transcriber.refresh-token.${REFRESH_TOKEN}`,
+]);
 
 ws.on('open', () => {
   console.log('Connected');
@@ -1175,7 +1199,7 @@ ws.on('error', (err) => {
 
 ### 10.2 JavaScript (Browser)
 
-Browser WebSocket does not support custom headers, so use query string authentication:
+Browser WebSocket does not support custom headers, so pass the tokens as subprotocols:
 
 ```javascript
 const WS_URL = 'wss://<CLOUDFRONT_DOMAIN>/api/v1/ws';
@@ -1185,9 +1209,13 @@ const REFRESH_TOKEN = '<cognito_refresh_token>';
 
 const SAMPLE_RATE = 16000;
 
-// 1. Connect with auth tokens in query string
-const wsUrl = `${WS_URL}?authorization=${encodeURIComponent('Bearer ' + ACCESS_TOKEN)}&id_token=${encodeURIComponent(ID_TOKEN)}&refresh_token=${encodeURIComponent(REFRESH_TOKEN)}`;
-const ws = new WebSocket(wsUrl);
+// 1. Connect with the tokens as subprotocols (section 4, Option A)
+const ws = new WebSocket(WS_URL, [
+  'lma-transcriber',
+  `lma-transcriber.access-token.${ACCESS_TOKEN}`,
+  `lma-transcriber.id-token.${ID_TOKEN}`,
+  `lma-transcriber.refresh-token.${REFRESH_TOKEN}`,
+]);
 
 const callId = crypto.randomUUID();
 
@@ -1289,13 +1317,15 @@ CHUNK_SIZE = SAMPLE_RATE * CHANNELS * BYTES_PER_SAMPLE * CHUNK_DURATION_MS // 10
 async def stream_audio(pcm_file_path: str):
     call_id = str(uuid.uuid4())
 
-    headers = {
-        "authorization": f"Bearer {ACCESS_TOKEN}",
-        "id_token": ID_TOKEN,
-        "refresh_token": REFRESH_TOKEN,
-    }
+    # The tokens as subprotocols (section 4, Option A).
+    subprotocols = [
+        "lma-transcriber",
+        f"lma-transcriber.access-token.{ACCESS_TOKEN}",
+        f"lma-transcriber.id-token.{ID_TOKEN}",
+        f"lma-transcriber.refresh-token.{REFRESH_TOKEN}",
+    ]
 
-    async with websockets.connect(WS_URL, extra_headers=headers) as ws:
+    async with websockets.connect(WS_URL, subprotocols=subprotocols) as ws:
         # Send START
         start_msg = json.dumps({
             "callEvent": "START",
@@ -1410,7 +1440,7 @@ These environment variables configure the server and are provided here for refer
 ├─────────────────────────────────────────────────────────┤
 │ Endpoint:  wss://<CLOUDFRONT_DOMAIN>/api/v1/ws          │
 │ Auth:      Bearer <cognito_access_token>                │
-│            (header or query string)                     │
+│            (subprotocol, query string or header)        │
 │ Audio:     16-bit PCM, little-endian                    │
 │            8000 or 16000 Hz, mono or stereo             │
 │ Protocol:  Text frames = JSON control messages          │

@@ -36,7 +36,7 @@ import useSettingsContext from '../../contexts/settings';
 import { getTimestampStr } from '../common/utilities';
 import createUploadMeeting from '../../graphql/queries/createUploadMeeting';
 import { uploadErrorMessage, uploadLanguageLabel } from './upload-language';
-import useTranscriberSocket, { transcriberUrl } from '../../hooks/use-transcriber-socket';
+import useTranscriberSocket, { openTranscriberSocket } from '../../hooks/use-transcriber-socket';
 import { STREAM_AUDIO_CLIENT_TYPE, toStreamingFrame } from '../common/streaming-frame';
 import {
   noticeWithVideo,
@@ -395,8 +395,10 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
       logger.debug(`DEBUG - StreamAudio: no fresh session for the video connection: ${error}`);
     }
     tokens = tokens || currentSession?.tokens;
-    return new window.WebSocket(
-      transcriberUrl(settings.WSEndpoint, tokens?.accessToken?.toString() ?? '', tokens?.idToken?.toString() ?? ''),
+    return openTranscriberSocket(
+      settings.WSEndpoint,
+      tokens?.accessToken?.toString() ?? '',
+      tokens?.idToken?.toString() ?? '',
     );
   };
 
