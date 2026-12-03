@@ -174,7 +174,7 @@ def _status_controls(page, seen: dict[str, Any]) -> None:
     status.get_by_role("button", name=re.compile("^Guidance on")).click()
     popover = page.get_by_test_id("live-status-popover-guidance")
     popover.wait_for(state="visible", timeout=PAGE_WAIT_MS)
-    switch = popover.get_by_role("checkbox", name=re.compile("for this meeting"))
+    switch = popover.get_by_role("switch", name=re.compile("for this meeting"))
     seen["guidance_popover_switch_on"] = switch.first.is_checked()
     seen["guidance_popover_mute"] = (
         popover.get_by_role("checkbox", name="Mute it for me on this meeting").count() == 1

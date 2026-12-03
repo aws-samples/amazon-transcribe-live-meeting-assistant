@@ -62,7 +62,7 @@ describe('LiveGuidancePanel', () => {
   it('turns guidance on through the guidance change, which is updateCallGuidance', async () => {
     const onToggle = vi.fn(async () => ({ ok: true }));
     renderPanel({ onToggle });
-    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('switch'));
     await waitFor(() => expect(onToggle).toHaveBeenCalledWith(true));
     const [field, query] = PREPARATION_MUTATIONS.guidance;
     expect(field).toBe('updateCallGuidance');
@@ -72,13 +72,13 @@ describe('LiveGuidancePanel', () => {
 
   it('shows the server message when the switch is refused', async () => {
     renderPanel({ onToggle: vi.fn(async () => ({ ok: false, message: 'You do not have permission.' })) });
-    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('switch'));
     expect(await screen.findByText('You do not have permission.')).toBeTruthy();
   });
 
   it('cannot be switched once the meeting has ended, or by a viewer who may not change it', () => {
     renderPanel({ isLive: false });
-    expect(screen.getByRole('checkbox').disabled).toBe(true);
+    expect(screen.getByRole('switch').disabled).toBe(true);
     expect(screen.getByText('Live guidance runs only while the meeting is in progress.')).toBeTruthy();
   });
 
@@ -86,8 +86,8 @@ describe('LiveGuidancePanel', () => {
     const { container, rerender } = renderPanel({ readOnly: true });
     expect(container.querySelector('[data-testid="live-guidance-panel"]')).toBeNull();
     rerender(<LiveGuidancePanel item={{ ...ITEM, guidanceEnabled: true }} readOnly isLive />);
-    expect(screen.getByRole('checkbox').checked).toBe(true);
-    expect(screen.getByRole('checkbox').disabled).toBe(true);
+    expect(screen.getByRole('switch').checked).toBe(true);
+    expect(screen.getByRole('switch').disabled).toBe(true);
   });
 
   it('says the digest was published', async () => {

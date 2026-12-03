@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 # The page's route in the web UI (SHARED_MEETINGS_PATH in the UI's routes/constants.js).
 SHARED_MEETINGS_PATH = "/shared-meetings"
 
-# A checkbox's name as assistive technology reads it: the elements its
+# A switch's name as assistive technology reads it: the elements its
 # aria-labelledby names first, then aria-label, then a <label> for it. A
 # Cloudscape Toggle names its input with aria-labelledby (a span beside it, not
 # a <label>), so neither aria-label nor the input's labels hold its text.
@@ -110,7 +110,7 @@ def read_shared_meeting_page(url: str, username: str, password: str, call_id: st
         page.wait_for_timeout(3000)
         run.tabs = [t.strip() for t in page.get_by_role("tab").all_inner_texts()]
         run.buttons = [b.strip() for b in page.get_by_role("button").all_inner_texts() if b.strip()]
-        run.switches = [c.evaluate(_ACCESSIBLE_NAME).strip() for c in page.get_by_role("checkbox").all()]
+        run.switches = [c.evaluate(_ACCESSIBLE_NAME).strip() for c in page.get_by_role("switch").all()]
         run.breadcrumbs = [b.strip() for b in page.get_by_label("Breadcrumbs").get_by_role("link").all_inner_texts()]
         run.assistant_panel = page.locator("#meeting-assistant-panel iframe[src*='strands-chat.html']").count() > 0
         run.text = page.inner_text("body")

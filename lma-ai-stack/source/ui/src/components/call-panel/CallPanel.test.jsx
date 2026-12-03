@@ -2156,7 +2156,7 @@ describe('the meeting preparation', () => {
     callsContext.value = { calls: [], sendUpdateMeetingPreparation: send, sendRequestMeetingDigest: vi.fn() };
     renderPage({ item: { ...ITEM, recordingStatusLabel: IN_PROGRESS_STATUS }, url: '/calls/m?tab=live' });
     fireEvent.click(
-      within(screen.getByTestId('live-guidance-panel')).getByRole('checkbox', { name: /for this meeting/ }),
+      within(screen.getByTestId('live-guidance-panel')).getByRole('switch', { name: /for this meeting/ }),
     );
     await waitFor(() => expect(send).toHaveBeenCalledWith(ITEM.callId, 'guidance', { GuidanceEnabled: true }));
   });
@@ -2331,7 +2331,7 @@ describe('the Participant mode', () => {
       .filter((name) => screen.queryByRole('button', { name }))
       .map(rowItem);
     expect(new Set(items).size).toBe(items.length);
-    expect(screen.getByRole('checkbox', { name: 'Translate' })).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'Translate' })).toBeTruthy();
     expect(screen.getByTestId('meeting-cost-chip')).toBeTruthy();
     expect(screen.getByTestId('meeting-context-panel')).toBeTruthy();
     expect(screen.getAllByTestId('checklist-panel').length).toBeGreaterThan(0);
@@ -2381,12 +2381,12 @@ describe('the Participant mode', () => {
     renderMode(true);
     expect(tabLabels()).toEqual(['Summary', 'Transcript', 'Details']);
     expect(screen.getByText('Hello everyone.')).toBeTruthy();
-    expect(screen.getByRole('checkbox', { name: 'Auto-scroll' })).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'Auto-scroll' })).toBeTruthy();
     ['Share', 'Download', 'More actions', 'Name speakers'].forEach((name) =>
       expect(screen.queryByRole('button', { name })).toBeNull(),
     );
     // Translation is the viewer's own, with their identity pool credentials.
-    expect(screen.getByRole('checkbox', { name: 'Translate' })).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'Translate' })).toBeTruthy();
     expect(screen.queryByTestId('meeting-cost-chip')).toBeNull();
     expect(screen.queryByTestId('meeting-context-panel')).toBeNull();
     expect(screen.queryByTestId('checklist-panel')).toBeNull();
@@ -2585,7 +2585,7 @@ describe('the Live panel', () => {
     fireEvent.click(part);
     expect(part.getAttribute('aria-expanded')).toBe('true');
     const popover = screen.getByTestId('live-status-popover-guidance');
-    fireEvent.click(within(popover).getByRole('checkbox', { name: /On for this meeting/ }));
+    fireEvent.click(within(popover).getByRole('switch', { name: /On for this meeting/ }));
     await waitFor(() => expect(send).toHaveBeenCalledWith(LIVE.callId, 'guidance', { GuidanceEnabled: false }));
     expect(selectedTab().textContent).toBe('Transcript');
     // Muting is the user's own, and the rest is a link to the Live tab.
@@ -2640,7 +2640,7 @@ describe('the Live panel', () => {
     // A shared user still turns live guidance on and off.
     fireEvent.click(within(screen.getByTestId('live-status')).getByRole('button', { name: /Guidance on/ }));
     expect(
-      within(screen.getByTestId('live-status-popover-guidance')).getByRole('checkbox', { name: /On for this meeting/ })
+      within(screen.getByTestId('live-status-popover-guidance')).getByRole('switch', { name: /On for this meeting/ })
         .disabled,
     ).toBe(false);
   });
@@ -2806,10 +2806,10 @@ describe('the Live tab', () => {
     fireEvent.click(await within(status).findByRole('button', { name: 'Whiteboards off' }));
     const popover = screen.getByTestId('live-status-popover-whiteboards');
     expect(within(popover).getByText('No whiteboards yet.')).toBeTruthy();
-    fireEvent.click(within(popover).getByRole('checkbox', { name: /Assistant keeps whiteboards updated/ }));
+    fireEvent.click(within(popover).getByRole('switch', { name: /Assistant keeps whiteboards updated/ }));
     await waitFor(() => expect(within(status).getByRole('button', { name: 'Whiteboards on' })).toBeTruthy());
     expect(responses.requests.some((query) => query.includes('updateCallWhiteboards'))).toBe(true);
-    const tabSwitch = within(tabPanel('Live')).getByRole('checkbox', { name: /Assistant keeps whiteboards updated/ });
+    const tabSwitch = within(tabPanel('Live')).getByRole('switch', { name: /Assistant keeps whiteboards updated/ });
     expect(tabSwitch.checked).toBe(true);
   });
 });

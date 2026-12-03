@@ -122,7 +122,7 @@ def run_stream_page(url: str, username: str, password: str, *, seconds: float, t
         page.on("console", lambda m: run.console.append(m.text[:300]))
         page.on("dialog", lambda d: d.accept())
         _open_stream_page(page, url, username, password)
-        switch = page.get_by_role("checkbox", name=re.compile("Also record screen video"))
+        switch = page.get_by_role("switch", name=re.compile("Also record screen video"))
         switch.wait_for(timeout=30000)
         switch.check()
         page.get_by_label("Meeting Topic").fill(topic)
@@ -237,7 +237,7 @@ def run_stream_page_audio(url: str, username: str, password: str, *, seconds: fl
         _open_stream_page(page, url, username, password)
         topic_field = page.get_by_label("Meeting Topic")
         topic_field.wait_for(timeout=30000)
-        video = page.get_by_role("checkbox", name=re.compile("Also record screen video"))
+        video = page.get_by_role("switch", name=re.compile("Also record screen video"))
         if video.count() and video.is_checked():
             video.uncheck()
         topic_field.fill(topic)

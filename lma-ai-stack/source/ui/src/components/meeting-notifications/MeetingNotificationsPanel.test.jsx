@@ -175,7 +175,7 @@ describe('MeetingNotificationsPanel', () => {
     await waitFor(() => expect(titles()).toEqual(['Title a']));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Dismiss Title a' })));
     expect(titles()).toEqual([]);
-    await act(async () => fireEvent.click(screen.getByRole('checkbox', { name: /Show dismissed/ })));
+    await act(async () => fireEvent.click(screen.getByRole('switch', { name: /Show dismissed/ })));
     expect(titles()).toEqual(['Title a']);
     expect(screen.getByRole('button', { name: 'Restore' })).toBeTruthy();
   });
