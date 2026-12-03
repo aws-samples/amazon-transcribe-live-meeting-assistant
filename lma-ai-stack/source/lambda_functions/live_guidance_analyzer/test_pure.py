@@ -130,7 +130,8 @@ def test_the_transcript_names_segments_and_keeps_only_speech():
 def test_only_segments_after_the_marker_are_new():
     """The layer's selection (lma_live_pass/test_lma_live_pass.py) on this function's segments."""
     marker = SEGMENTS[9].end
-    assert [s.segment_id for s in live_pass.new_segments(SEGMENTS, marker)][0] == "seg-11"
+    read = [s.segment_id for s in SEGMENTS[:10]]
+    assert [s.segment_id for s in live_pass.new_segments(SEGMENTS, marker, read)][0] == "seg-11"
     assert len(live_pass.new_segments(SEGMENTS, None)) == 24
 
 
