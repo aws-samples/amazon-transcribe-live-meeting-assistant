@@ -692,3 +692,273 @@ def test_a_sign_in_whose_audit_entry_cannot_be_written_still_succeeds(
     result, _, _ = _sign_in("example-server", starter=NAMED_ADMIN, finisher=NAMED_ADMIN)
     assert result["success"] is True
     assert len(_audit_lines(audited)) == 1
+
+
+# ---------------------------------------------------------------------------
+# What the log lines hold
+# ---------------------------------------------------------------------------
+#
+# The function has two paths, the start of a sign-in and its callback. It has
+# no token refresh path to cover.
+
+#: A server whose identifier is its own endpoint, as the UI falls back to.
+ENDPOINT_ID = "https://server.example.test/mcp?key=value-to-withhold-0212"
+
+
+def _logged(caplog: pytest.LogCaptureFixture) -> str:
+    """Everything the function logged, formatted as a handler would write it."""
+    return caplog.text + "\n".join(r.getMessage() for r in caplog.records)
+
+
+def _assert_withheld(logged: str, *extra: str) -> None:
+    assert logged, "nothing was logged"
+    for value in (*WITHHELD.values(), *extra):
+        assert value not in logged
+    assert "http://" not in logged and "https://" not in logged
+
+
+@pytest.fixture
+def logs(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture:
+    caplog.set_level("DEBUG")
+    return caplog
+
+
+@pytest.mark.parametrize("server_id", ["example-server", ENDPOINT_ID])
+@pytest.mark.parametrize("existing", [None, {"ServerId": "x", "Name": "Installed Example"}])
+def test_log_lines_of_a_completed_sign_in_omit_urls_and_credentials(
+    logs, server_id: str, existing: Optional[Dict[str, Any]]
+) -> None:
+    result, _, _ = _sign_in(server_id, starter=NAMED_ADMIN, finisher=NAMED_ADMIN, existing=existing)
+
+    assert result["success"] is True
+    logged = _logged(logs)
+    _assert_withheld(logged, ENDPOINT_ID)
+    # The server stays identifiable: by name, or by the audit entries' digest.
+    assert f"OAuth flow completed for server {index.lma_admin_audit.reference(server_id)}" in logged
+
+
+def test_the_start_log_line_names_the_request_shape_not_its_values(logs) -> None:
+    state_table, servers_table = _init_tables([])
+    fields = {
+        "serverId": ENDPOINT_ID,
+        "serverName": "Example Server",
+        "provider": "example",
+        "clientId": WITHHELD["clientId"],
+        "authorizationUrl": WITHHELD["authorizationUrl"],
+        "tokenUrl": WITHHELD["tokenUrl"],
+        "codeChallenge": WITHHELD["codeChallenge"],
+        "serverUrl": WITHHELD["serverUrl"],
+        "scopes": ["read", "write"],
+    }
+    with mock.patch.object(
+        index.dynamodb, "Table", side_effect=_tables(state_table, servers_table)
+    ):
+        result = index.handler(_event("initOAuthFlow", ADMIN_CLAIMS, **fields), None)
+
+    assert "authorizationUrl" in result
+    logged = _logged(logs)
+    _assert_withheld(logged, ENDPOINT_ID, result["state"])
+    digest = index.lma_admin_audit.reference(ENDPOINT_ID)
+    assert (
+        f"server={digest} name=Example Server provider=example scopes=2 pkce=True serverUrl=True"
+        in logged
+    )
+
+
+def test_a_rejected_start_logs_the_error_class_not_the_value(logs) -> None:
+    # Neither a registry name nor a well-formed endpoint, so the rejection's
+    # message, which goes back to the caller, quotes it.
+    server_id = "https://server.example.test/a b?key=value-to-withhold-0213"
+    with mock.patch.object(index.dynamodb, "Table", return_value=mock.Mock()):
+        result = index.handler(_init_event(serverId=server_id), None)
+
+    assert result["success"] is False
+    assert server_id in result["error"]
+    logged = _logged(logs)
+    _assert_withheld(logged, server_id, "value-to-withhold-0213")
+    assert "Rejected OAuth flow request (ValidationError)" in logged
+
+
+def test_a_start_that_fails_logs_the_error_class_and_where_not_the_message(logs) -> None:
+    state_table, servers_table = _init_tables([])
+    state_table.put_item.side_effect = RuntimeError(WITHHELD["authorizationUrl"])
+    with mock.patch.object(
+        index.dynamodb, "Table", side_effect=_tables(state_table, servers_table)
+    ):
+        result = index.handler(
+            _init_event(
+                clientId=WITHHELD["clientId"],
+                authorizationUrl=WITHHELD["authorizationUrl"],
+                tokenUrl=WITHHELD["tokenUrl"],
+                codeChallenge=WITHHELD["codeChallenge"],
+            ),
+            None,
+        )
+
+    assert result["success"] is False
+    logged = _logged(logs)
+    _assert_withheld(logged)
+    assert "Error initializing OAuth flow (RuntimeError)" in logged
+    assert "init_oauth_flow" in logged
+
+
+class _RefusedTokenResponse:
+    """A token endpoint's refusal, whose body echoes the request."""
+
+    status_code = 400
+    text = json.dumps(
+        {
+            "error": "invalid_request",
+            "client_id": WITHHELD["clientId"],
+            "code": WITHHELD["code"],
+            "token_url": WITHHELD["tokenUrl"],
+        }
+    )
+
+
+def _callback(post: Dict[str, Any], encrypt: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    state_table = mock.Mock()
+    state_table.get_item.return_value = {
+        "Item": {
+            **STATE_ROW,
+            "ServerId": ENDPOINT_ID,
+            "ClientId": WITHHELD["clientId"],
+            "TokenUrl": WITHHELD["tokenUrl"],
+            "CodeChallenge": WITHHELD["codeChallenge"],
+            "ServerUrl": WITHHELD["serverUrl"],
+        }
+    }
+    servers_table = mock.Mock()
+    servers_table.get_item.return_value = {}
+    servers_table.query.return_value = {"Items": []}
+    event = _event(
+        "handleOAuthCallback",
+        ADMIN_CLAIMS,
+        code=WITHHELD["code"],
+        state=WITHHELD["state"],
+        codeVerifier=WITHHELD["codeVerifier"],
+    )
+    with (
+        mock.patch.object(index.dynamodb, "Table", side_effect=_tables(state_table, servers_table)),
+        mock.patch.object(index.requests, "post", **post),
+        mock.patch.object(index, "encrypt_token", **(encrypt or {"return_value": "encrypted"})),
+    ):
+        return index.handler(event, None)
+
+
+@pytest.mark.parametrize(
+    ("post", "encrypt", "expected"),
+    [
+        # Refused with PKCE, then refused again without it.
+        ({"return_value": _RefusedTokenResponse()}, None, "Token exchange failed with HTTP 400"),
+        # The endpoint cannot be reached; the error's message names it.
+        (
+            {"side_effect": index.requests.ConnectionError(WITHHELD["tokenUrl"])},
+            None,
+            "Token request failed (ConnectionError)",
+        ),
+        # A failure after the exchange, whose message holds a token.
+        (
+            {"return_value": _WithheldTokenResponse()},
+            {"side_effect": RuntimeError(WITHHELD["access_token"])},
+            "Error handling OAuth callback (RuntimeError)",
+        ),
+    ],
+    ids=["token-refused", "token-unreachable", "after-exchange"],
+)
+def test_log_lines_of_a_failed_callback_omit_urls_and_credentials(
+    logs, post: Dict[str, Any], encrypt: Optional[Dict[str, Any]], expected: str
+) -> None:
+    result = _callback(post, encrypt)
+
+    assert result["success"] is False
+    logged = _logged(logs)
+    _assert_withheld(logged, ENDPOINT_ID)
+    assert expected in logged
+
+
+def test_a_failed_encryption_logs_the_error_class_not_the_message(logs) -> None:
+    failure = RuntimeError(WITHHELD["access_token"])
+    with mock.patch.object(index.kms, "encrypt", side_effect=failure):
+        with pytest.raises(RuntimeError):
+            index.encrypt_token(WITHHELD["access_token"])
+    logged = _logged(logs)
+    _assert_withheld(logged)
+    assert "Token encryption failed (RuntimeError)" in logged
+
+
+# Every log call in index.py passes only these: text, a value through one of
+# the helpers named here, a count or a presence (len, bool), or one of the
+# names here. Anything else, an f-string, or a traceback with its message fails
+# test_every_log_call_passes_only_reviewed_values. Add to these lists only a
+# value that holds no endpoint URL, token, authorization code, PKCE value,
+# state, client id or secret, or provider response body.
+LOG_SAFE_CALLS = frozenset({"_ref", "_error_class", "_frames", "len", "bool"})
+LOG_SAFE_NAMES = frozenset({"ADMIN_GROUP", "ACCOUNT_ID", "account_id", "MAX_SERVERS_PER_ACCOUNT"})
+#: caller["username"] and caller["groups"], in _require_admin.
+LOG_SAFE_KEYS = frozenset({"username", "groups"})
+LOG_SAFE_ATTRIBUTES = frozenset({"status_code"})
+LOG_METHODS = frozenset({"debug", "info", "warning", "warn", "error", "critical", "log"})
+
+
+def _log_safe(node: ast.AST) -> bool:
+    if isinstance(node, ast.Constant):
+        return True
+    if isinstance(node, ast.Name):
+        return node.id in LOG_SAFE_NAMES
+    if isinstance(node, ast.Call):
+        return isinstance(node.func, ast.Name) and node.func.id in LOG_SAFE_CALLS
+    if isinstance(node, ast.Subscript):
+        return isinstance(node.slice, ast.Constant) and node.slice.value in LOG_SAFE_KEYS
+    if isinstance(node, ast.Attribute):
+        return node.attr in LOG_SAFE_ATTRIBUTES
+    return False
+
+
+def unreviewed_log_calls(source: str) -> list:
+    """Each log call in ``source`` that passes a value outside the reviewed set."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if not (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in {"logger", "LOGGER", "logging"}
+        ):
+            continue
+        method = node.func.attr
+        if method == "exception":
+            found.append((node.lineno, "exception() logs the message"))
+            continue
+        if method not in LOG_METHODS:
+            continue
+        if any(kw.arg in {"exc_info", "stack_info", "extra"} for kw in node.keywords):
+            found.append((node.lineno, "exc_info, stack_info or extra"))
+        for arg in node.args:
+            if not _log_safe(arg):
+                found.append((node.lineno, ast.unparse(arg)))
+    return found
+
+
+def test_every_log_call_passes_only_reviewed_values() -> None:
+    source = Path(index.__file__).read_text(encoding="utf-8")
+    assert unreviewed_log_calls(source) == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'logger.info("Init OAuth flow request: %s", input_data)',
+        'logger.info("Token endpoint %s", token_url)',
+        'logger.error(f"Token exchange failed: {error_msg}")',
+        'logger.error("Token exchange failed: %s", token_response.text)',
+        'logger.warning("Rejected: %s", exc)',
+        'logger.info("Server %s", state_data["TokenUrl"])',
+        'logger.info("Server %s", str(server_id))',
+        'logger.exception("Error handling OAuth callback")',
+        'logger.error("Error", exc_info=True)',
+        'logger.info("Request", extra={"input": input_data})',
+    ],
+)
+def test_the_log_check_catches_a_log_call_that_passes_an_unreviewed_value(line: str) -> None:
+    assert unreviewed_log_calls(line)
