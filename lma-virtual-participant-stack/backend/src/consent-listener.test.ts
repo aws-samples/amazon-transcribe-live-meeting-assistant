@@ -15,7 +15,7 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { ConsentListener, HeardResult, ListenerEngines } from './consent-listener.js';
+import { ConsentListener, HeardResult, ListenerEngines, ListeningStats } from './consent-listener.js';
 import { noteParticipantSeen } from './consent-roster.js';
 import type { SpokenUtterance } from './spoken-replies.js';
 import type { AsrEngineName } from './asr-microvm-client.js';
@@ -107,6 +107,77 @@ for (const engine of ['transcribe', 'microvm'] as const) {
         assert.equal(state.capturing, false);
     });
 }
+
+/** `seconds` of a 1 kHz sine at `amplitude` (of full scale), as mono 16 kHz PCM16. */
+function tone(seconds: number, amplitude: number): Buffer {
+    const samples = Math.round(16000 * seconds);
+    const pcm = Buffer.alloc(samples * 2);
+    for (let i = 0; i < samples; i += 1) {
+        pcm.writeInt16LE(Math.round(amplitude * 32767 * Math.sin((2 * Math.PI * 1000 * i) / 16000)), i * 2);
+    }
+    return pcm;
+}
+
+test('the listening stats give the level sent, and count silent seconds', () => {
+    const stats = new ListeningStats();
+    stats.notePcm(Buffer.alloc(2 * SECOND)); // two seconds of all-zero samples
+    stats.notePcm(tone(1, 0.1)); // a sine at a tenth of full scale: about -23 dBFS
+    const line = stats.summary();
+    assert.match(line, /^3\.0s of audio sent; 0 final result\(s\) \(none\); level mean /);
+    assert.match(line, /loudest second -23\.0 dBFS/);
+    assert.match(line, /2 of 3 whole second\(s\) below -60 dBFS/);
+});
+
+test('the listening stats read a sample split across two chunks', () => {
+    const whole = new ListeningStats();
+    const split = new ListeningStats();
+    const pcm = tone(1, 0.5);
+    whole.notePcm(pcm);
+    split.notePcm(pcm.subarray(0, 1001));
+    split.notePcm(pcm.subarray(1001));
+    assert.equal(split.summary(), whole.summary());
+});
+
+test('the listening stats count final results and say how long ago the last one ended', () => {
+    const stats = new ListeningStats();
+    stats.notePcm(Buffer.alloc(10 * SECOND));
+    stats.noteFinal(2.5);
+    stats.noteFinal(4);
+    assert.equal(stats.finalResults, 2);
+    assert.match(stats.summary(), /2 final result\(s\) \(last ending at 4\.0s, 6\.0s before now\)/);
+    assert.match(new ListeningStats().summary(), /level no audio$/);
+});
+
+test('a listening session reports its numbers as it runs and when it closes, never what was said', async () => {
+    const lines: string[] = [];
+    const { engines, state } = fakeEngines('microvm');
+    const listener = new ConsentListener({
+        engines,
+        ownIdentities: ['LMA'],
+        lagSeconds: () => 0,
+        onHeard: () => undefined,
+        sleep: async () => undefined,
+        healthySessionMs: 0,
+        reportEverySeconds: 2,
+        report: (line) => lines.push(line),
+    });
+    listener.start();
+    await until(() => state.capturing);
+    state.feed!(Buffer.alloc(SECOND));
+    assert.equal(lines.length, 0, 'nothing before the first interval');
+    state.feed!(Buffer.alloc(SECOND));
+    state.onFinal!({ text: 'LMA I consent', startSec: 0.5, endSec: 1.5 });
+    state.feed!(Buffer.alloc(3 * SECOND));
+    await listener.stop();
+    assert.equal(lines.length, 3, lines.join('\n'));
+    assert.match(lines[0], /^\[consent\] listening for spoken replies: 2\.0s of audio sent; 0 final result\(s\) \(none\)/);
+    assert.match(lines[1], /^\[consent\] listening for spoken replies: 5\.0s of audio sent; 1 final result\(s\)/);
+    assert.match(
+        lines[2],
+        /^\[consent\] the session listening for spoken replies closed: 5\.0s of audio sent; 1 final result\(s\) \(last ending at 1\.5s, 3\.5s before now\)/,
+    );
+    assert.ok(lines.every((line) => !line.includes('I consent')), 'no heard text in a log line');
+});
 
 test('with no MicroVM engine session, the listener uses Amazon Transcribe', async () => {
     const { engines, state } = fakeEngines('microvm', { microvmAvailable: false });

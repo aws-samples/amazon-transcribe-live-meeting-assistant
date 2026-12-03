@@ -22,6 +22,11 @@
  *   transcript, the recording or the logs, and its text is not kept once the
  *   consent flow has read it.
  * - Partial results are never read.
+ * - What it logs about a session is numbers only (ListeningStats): seconds of
+ *   audio sent, how many final results came back and when the last one did,
+ *   and the audio level sent, so a spoken reply that was never acted on
+ *   leaves a trace that tells silent audio from an engine that finalises
+ *   nothing, without logging what was said.
  * - When consent is granted the session is closed, and transcription starts on
  *   sessions of its own, so no audio heard while consent was awaited reaches
  *   the transcript.
@@ -39,6 +44,111 @@ const log = createLogger('consent-listener');
 
 /** Mono 16 kHz PCM16, the format both engines are sent. */
 const BYTES_PER_SECOND = 16000 * 2;
+const SAMPLES_PER_SECOND = 16000;
+
+/** A second of audio whose level is below this is counted as silent. */
+export const SILENT_SECOND_DBFS = -60;
+
+/** The level of `sumSquares` over `samples` PCM16 samples, in dBFS (-Infinity for digital silence). */
+const dbfs = (sumSquares: number, samples: number): number =>
+    samples > 0 ? 10 * Math.log10(sumSquares / samples / (32768 * 32768)) : -Infinity;
+
+const formatDb = (value: number): string => (Number.isFinite(value) ? `${value.toFixed(1)} dBFS` : 'digital silence');
+
+/**
+ * Numbers about one listening session, for its log lines: never its text.
+ * The audio clock is the session's own (seconds of audio sent to it), the
+ * clock its final results are timed on.
+ */
+export class ListeningStats {
+    private bytes = 0;
+
+    private sumSquares = 0;
+
+    private samples = 0;
+
+    private secondSquares = 0;
+
+    private secondSamples = 0;
+
+    private loudestSecond = -Infinity;
+
+    private seconds = 0;
+
+    private silentSeconds = 0;
+
+    private carry: number | null = null;
+
+    private finals = 0;
+
+    private lastFinalEnd: number | null = null;
+
+    /** Seconds of audio sent so far. */
+    get audioSeconds(): number {
+        return this.bytes / BYTES_PER_SECOND;
+    }
+
+    /** How many final results the session has returned. */
+    get finalResults(): number {
+        return this.finals;
+    }
+
+    notePcm(pcm: Buffer): void {
+        this.bytes += pcm.length;
+        let offset = 0;
+        // A chunk can end in the middle of a sample; its first byte waits for the next chunk.
+        if (this.carry !== null && pcm.length > 0) {
+            this.addSample(Buffer.from([this.carry, pcm[0]]).readInt16LE(0));
+            this.carry = null;
+            offset = 1;
+        }
+        for (; offset + 1 < pcm.length; offset += 2) {
+            this.addSample(pcm.readInt16LE(offset));
+        }
+        if (offset < pcm.length) this.carry = pcm[offset];
+    }
+
+    /** A final result with text, ending at `endSec` on the session's audio clock. */
+    noteFinal(endSec: number): void {
+        this.finals += 1;
+        if (Number.isFinite(endSec)) {
+            this.lastFinalEnd = Math.max(this.lastFinalEnd ?? 0, endSec);
+        }
+    }
+
+    /** One line: audio sent, final results and the last one's time, and the level sent. */
+    summary(): string {
+        const sent = this.audioSeconds;
+        const last =
+            this.finals === 0
+                ? 'none'
+                : this.lastFinalEnd === null
+                  ? 'untimed'
+                  : `last ending at ${this.lastFinalEnd.toFixed(1)}s, ${Math.max(0, sent - this.lastFinalEnd).toFixed(1)}s before now`;
+        const level =
+            this.samples === 0
+                ? 'no audio'
+                : `mean ${formatDb(dbfs(this.sumSquares, this.samples))}, loudest second ${formatDb(this.loudestSecond)}, ` +
+                  `${this.silentSeconds} of ${this.seconds} whole second(s) below ${SILENT_SECOND_DBFS} dBFS`;
+        return `${sent.toFixed(1)}s of audio sent; ${this.finals} final result(s) (${last}); level ${level}`;
+    }
+
+    private addSample(sample: number): void {
+        const square = sample * sample;
+        this.sumSquares += square;
+        this.samples += 1;
+        this.secondSquares += square;
+        this.secondSamples += 1;
+        if (this.secondSamples === SAMPLES_PER_SECOND) {
+            const level = dbfs(this.secondSquares, this.secondSamples);
+            this.seconds += 1;
+            if (level < SILENT_SECOND_DBFS) this.silentSeconds += 1;
+            if (level > this.loudestSecond) this.loudestSecond = level;
+            this.secondSquares = 0;
+            this.secondSamples = 0;
+        }
+    }
+}
 
 /** One final result, timed on the session's own audio clock (seconds of audio sent to it). */
 export interface HeardResult {
@@ -88,6 +198,10 @@ export interface ConsentListenerOptions {
     maxFailures?: number;
     clock?: () => number;
     sleep?: (ms: number) => Promise<void>;
+    /** Seconds of audio between a session's progress lines (ListeningStats); 0 for none. */
+    reportEverySeconds?: number;
+    /** Where the session's progress and closing lines go; the logger by default. */
+    report?: (line: string) => void;
 }
 
 export class ConsentListener {
@@ -114,6 +228,12 @@ export class ConsentListener {
 
     private bytesSent = 0;
 
+    private stats: ListeningStats | null = null;
+
+    private nextReportSeconds = 0;
+
+    private readonly report: (line: string) => void;
+
     /** Bumped on every start and stop, so a session opened for an older request is closed. */
     private generation = 0;
 
@@ -127,6 +247,7 @@ export class ConsentListener {
         this.onHeard = options.onHeard ?? noteSpokenUtterance;
         this.clock = options.clock ?? Date.now;
         this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+        this.report = options.report ?? ((line) => log.info(line));
     }
 
     /** Whether listening has been asked for and not stopped. */
@@ -226,6 +347,10 @@ export class ConsentListener {
         }
         this.session = session;
         this.bytesSent = 0;
+        const stats = new ListeningStats();
+        this.stats = stats;
+        const every = this.options.reportEverySeconds ?? 60;
+        this.nextReportSeconds = every;
         this.timeline = new RosterTimeline(this.options.ownIdentities);
         const speaking = this.options.currentSpeaker?.();
         if (speaking) this.timeline.record(0, speaking);
@@ -233,6 +358,11 @@ export class ConsentListener {
         this.stopCapture = this.options.engines.captureMeetingAudio((pcm) => {
             if (this.session !== open) return;
             this.bytesSent += pcm.length;
+            stats.notePcm(pcm);
+            if (every > 0 && stats.audioSeconds >= this.nextReportSeconds) {
+                this.nextReportSeconds += every;
+                this.report(`[consent] listening for spoken replies: ${stats.summary()}`);
+            }
             open.push(pcm);
         });
         log.info(`[consent] listening for spoken replies (${this.engine === 'microvm' ? 'MicroVM engine' : 'Amazon Transcribe'})`);
@@ -253,6 +383,11 @@ export class ConsentListener {
         this.stopCapture?.();
         this.stopCapture = null;
         this.timeline = null;
+        const stats = this.stats;
+        this.stats = null;
+        if (session && stats) {
+            this.report(`[consent] the session listening for spoken replies closed: ${stats.summary()}`);
+        }
         if (session) {
             try {
                 await session.close();
@@ -266,6 +401,7 @@ export class ConsentListener {
     private heard(result: HeardResult): void {
         const text = (result.text || '').trim();
         if (!text) return;
+        this.stats?.noteFinal(result.endSec);
         const timeline = this.timeline;
         const name = timeline && !timeline.isEmpty ? timeline.speakerFor(result.startSec, result.endSec, this.options.lagSeconds()) : null;
         // Handed on and not kept: the consent flow reads it as a reply or drops it.
