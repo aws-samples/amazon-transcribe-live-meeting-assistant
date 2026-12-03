@@ -14,6 +14,19 @@ enum TokenTransport: String {
     var logDescription: String { self == .subprotocols ? "as subprotocols" : "in the query string" }
 }
 
+/// Whether the transcriber reads tokens from subprotocols, from its
+/// capabilities document (`TranscriberAuth.tokenProtocolSupport`).
+enum TokenProtocolSupport: String {
+    /// It answered 200 naming `lma-transcriber`.
+    case supported = "Supported"
+    /// It answered 401: a transcriber that predates the capabilities route
+    /// authenticates every path, that one included.
+    case unsupported = "Unsupported"
+    /// No answer: a network error, a timeout, a rate limit, a server or
+    /// CloudFront error. A transcriber that reads subprotocols can give any of these.
+    case unknown = "Unknown"
+}
+
 /// How every socket this client opens to the transcriber (audio, video, the
 /// consent-settings request) presents its tokens.
 ///
@@ -30,11 +43,15 @@ enum TokenTransport: String {
 /// `lma-transcriber`. The upgrade URL then carries no token, so the request
 /// line that access logs record carries none either.
 ///
-/// A transcriber deployed before it read subprotocols refuses such a request
-/// with 401. So a connect attempt is a plan of up to two connections: the
-/// subprotocol form, then, only if that one fails before the socket opens, the
-/// query string form, at once. The next connect starts from the subprotocols
-/// again, so a client updated before its stack moves over when the stack does.
+/// The app is installed separately from the stack and can be newer than its
+/// transcriber, so before each connect it asks the transcriber what it
+/// supports, with an unauthenticated GET of `/api/v1/capabilities` beside the
+/// WebSocket path (`tokenProtocolSupport`). Only a 401 from that path, which is
+/// what a transcriber without the route answers, puts the tokens in the query
+/// string. Any other outcome leaves them in the subprotocols, and a connection
+/// that fails is retried the same way: an expired token, a rate limit, a dropped
+/// network or a CloudFront 502 fails a connection to any transcriber, so it is
+/// never a reason to put a token in the URL.
 ///
 /// The server's answer needs no check of its own: `lma-transcriber` is one of
 /// the values offered, and a connection that opens has authenticated, whatever
@@ -46,7 +63,7 @@ enum TranscriberAuth {
     static let tokenProtocol = "lma-transcriber"
 
     // A subprotocol value must be an HTTP token. Cognito's tokens are base64url
-    // segments joined by dots, which are; anything else goes on the query string.
+    // segments joined by dots, which are.
     private static let protocolSafe = CharacterSet(
         charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~-")
 
@@ -64,9 +81,12 @@ enum TranscriberAuth {
         return protocols
     }
 
-    /// The connections one connect attempt may make, in order.
-    static func connectPlan(accessToken access: String, idToken: String) -> [TokenTransport] {
-        tokenProtocols(accessToken: access, idToken: idToken) != nil ? [.subprotocols, .queryString] : [.queryString]
+    /// The connections one connect attempt may make, in order: the query string
+    /// only for a transcriber that answered that it does not read subprotocols,
+    /// otherwise the subprotocols. One connection either way: a connection that
+    /// fails is not followed by one in the other form.
+    static func connectPlan(support: TokenProtocolSupport) -> [TokenTransport] {
+        support == .unsupported ? [.queryString] : [.subprotocols]
     }
 
     /// After the connection at `failedAt` in `plan` failed: the index of the one
@@ -96,8 +116,10 @@ enum TranscriberAuth {
         var protocols: [String]?
         switch transport {
         case .subprotocols:
-            guard let offered = tokenProtocols(accessToken: access, idToken: idToken) else { return nil }
-            protocols = offered
+            // Without a token that can be a subprotocol, only lma-transcriber is
+            // offered, and the transcriber refuses the connection: the token is
+            // not moved to the URL.
+            protocols = tokenProtocols(accessToken: access, idToken: idToken) ?? [tokenProtocol]
         case .queryString:
             var items = comps.queryItems ?? []
             items.append(URLQueryItem(name: "authorization", value: "Bearer \(access)"))
@@ -118,6 +140,92 @@ enum TranscriberAuth {
         }
         for (name, value) in extraHeaders { req.setValue(value, forHTTPHeaderField: name) }
         return req
+    }
+
+    // MARK: Capability check
+
+    /// How long an answer from the capabilities document is kept, so that a
+    /// stack update or rollback is seen within minutes.
+    static let supportCacheSeconds: TimeInterval = 300
+
+    /// The capabilities document beside a WebSocket endpoint:
+    /// `wss://host/api/v1/ws` -> `https://host/api/v1/capabilities`. nil for
+    /// an endpoint that is not a ws:// or wss:// URL.
+    static func capabilitiesURL(endpoint: String) -> URL? {
+        guard var comps = URLComponents(string: endpoint), let host = comps.host, !host.isEmpty else { return nil }
+        switch comps.scheme?.lowercased() {
+        case "wss": comps.scheme = "https"
+        case "ws": comps.scheme = "http"
+        default: return nil
+        }
+        let path = comps.path
+        let parent = path.range(of: "/", options: .backwards).map { String(path[..<$0.lowerBound]) } ?? ""
+        comps.path = parent + "/capabilities"
+        comps.query = nil
+        comps.fragment = nil
+        return comps.url
+    }
+
+    /// What a response from the capabilities path says: 200 naming
+    /// `lma-transcriber` is support, 401 is its absence, anything else
+    /// (including no response, `status` nil) is no answer.
+    static func support(status: Int?, body: Data?) -> TokenProtocolSupport {
+        if status == 401 { return .unsupported }
+        guard status == 200, let body = body,
+              let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              json["tokenProtocol"] as? String == tokenProtocol else { return .unknown }
+        return .supported
+    }
+
+    private static let cacheLock = NSLock()
+    private static var supportCache: [String: (support: TokenProtocolSupport, at: Date)] = [:]
+
+    /// The answer kept for `endpoint`, if it is recent enough.
+    static func cachedSupport(endpoint: String, now: Date = Date()) -> TokenProtocolSupport? {
+        cacheLock.lock(); defer { cacheLock.unlock() }
+        guard let entry = supportCache[endpoint], now.timeIntervalSince(entry.at) < supportCacheSeconds else {
+            return nil
+        }
+        return entry.support
+    }
+
+    /// Keep an answer; `unknown` is not one, and is asked again next time.
+    static func rememberSupport(_ support: TokenProtocolSupport, endpoint: String, now: Date = Date()) {
+        guard support != .unknown else { return }
+        cacheLock.lock(); defer { cacheLock.unlock() }
+        supportCache[endpoint] = (support, now)
+    }
+
+    /// For `--selftest`: forget every answer.
+    static func resetSupportCache() {
+        cacheLock.lock(); defer { cacheLock.unlock() }
+        supportCache = [:]
+    }
+
+    /// Whether the transcriber at `endpoint` reads tokens from subprotocols,
+    /// from an unauthenticated GET of its capabilities document: no token is
+    /// sent. An answer is kept for `supportCacheSeconds`.
+    static func tokenProtocolSupport(endpoint: String, timeout: TimeInterval = 5) async -> TokenProtocolSupport {
+        if let cached = cachedSupport(endpoint: endpoint) { return cached }
+        guard let url = capabilitiesURL(endpoint: endpoint) else { return .unknown }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        req.httpMethod = "GET"
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.finishTasksAndInvalidate() }
+        // A data task rather than `data(for:)`, which swift-corelibs-foundation
+        // lacks, as in MeetingReopen.swift.
+        let (status, body): (Int?, Data?) = await withCheckedContinuation { done in
+            session.dataTask(with: req) { data, response, error in
+                if error != nil {
+                    done.resume(returning: (nil, nil))
+                } else {
+                    done.resume(returning: ((response as? HTTPURLResponse)?.statusCode, data))
+                }
+            }.resume()
+        }
+        let answer = support(status: status, body: body)
+        rememberSupport(answer, endpoint: endpoint)
+        return answer
     }
 
     /// Strip tokens out of text destined for a log: subprotocol values that

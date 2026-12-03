@@ -140,8 +140,7 @@ public sealed class VideoSocket
         ClientWebSocket ws;
         try
         {
-            // Same authentication as the audio socket: subprotocols first, then
-            // the query string (TranscriberAuth.ConnectPlan).
+            // Same authentication as the audio socket (TranscriberAuth.ConnectAsync).
             (ws, _) = await TranscriberAuth.ConnectAsync(
                 _config.Endpoint, _config.AccessToken, _config.IdToken, _cts.Token);
         }

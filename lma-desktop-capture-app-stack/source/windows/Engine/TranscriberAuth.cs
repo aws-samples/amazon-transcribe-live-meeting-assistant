@@ -1,5 +1,7 @@
+using System.Net;
 using System.Net.WebSockets;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace LMA;
@@ -11,6 +13,20 @@ public enum TokenTransport
     Subprotocols,
     /// <summary>As the `authorization` / `id_token` query parameters, which every transcriber accepts.</summary>
     QueryString,
+}
+
+/// <summary>
+/// Whether the transcriber reads tokens from subprotocols, from its capabilities
+/// document (TranscriberAuth.TokenProtocolSupportAsync).
+/// </summary>
+public enum TokenProtocolSupport
+{
+    /// <summary>It answered 200 naming `lma-transcriber`.</summary>
+    Supported,
+    /// <summary>It answered 401: a transcriber that predates the capabilities route authenticates every path, that one included.</summary>
+    Unsupported,
+    /// <summary>No answer: a network error, a timeout, a rate limit, a server or CloudFront error. A transcriber that reads subprotocols can give any of these.</summary>
+    Unknown,
 }
 
 /// <summary>
@@ -30,11 +46,15 @@ public enum TokenTransport
 /// `lma-transcriber`. The upgrade URL then carries no token, so the request
 /// line that access logs record carries none either.
 ///
-/// A transcriber deployed before it read subprotocols refuses such a request
-/// with 401. So a connect attempt is a plan of up to two connections: the
-/// subprotocol form, then, only if that one fails before the socket opens, the
-/// query string form, at once. The next connect starts from the subprotocols
-/// again, so a client updated before its stack moves over when the stack does.
+/// The app is installed separately from the stack and can be newer than its
+/// transcriber, so before each connect it asks the transcriber what it
+/// supports, with an unauthenticated GET of `/api/v1/capabilities` beside the
+/// WebSocket path (TokenProtocolSupportAsync). Only a 401 from that path, which
+/// is what a transcriber without the route answers, puts the tokens in the
+/// query string. Any other outcome leaves them in the subprotocols, and a
+/// connection that fails is retried the same way: an expired token, a rate
+/// limit, a dropped network or a CloudFront 502 fails a connection to any
+/// transcriber, so it is never a reason to put a token in the URL.
 ///
 /// The server's answer needs no check of its own: ClientWebSocket fails the
 /// handshake when a server answers with a subprotocol that was not offered, and
@@ -49,7 +69,7 @@ public static class TranscriberAuth
     public const string TokenProtocol = "lma-transcriber";
 
     // A subprotocol value must be an HTTP token. Cognito's tokens are base64url
-    // segments joined by dots, which are; anything else goes on the query string.
+    // segments joined by dots, which are.
     private static readonly Regex ProtocolSafe = new("^[A-Za-z0-9._~-]+$", RegexOptions.CultureInvariant);
 
     /// <summary>
@@ -66,11 +86,16 @@ public static class TranscriberAuth
         return protocols;
     }
 
-    /// <summary>The connections one connect attempt may make, in order.</summary>
-    public static IReadOnlyList<TokenTransport> ConnectPlan(string access, string idToken) =>
-        TokenProtocols(access, idToken) != null
-            ? new[] { TokenTransport.Subprotocols, TokenTransport.QueryString }
-            : new[] { TokenTransport.QueryString };
+    /// <summary>
+    /// The connections one connect attempt may make, in order: the query string
+    /// only for a transcriber that answered that it does not read subprotocols,
+    /// otherwise the subprotocols. One connection either way: a connection that
+    /// fails is not followed by one in the other form.
+    /// </summary>
+    public static IReadOnlyList<TokenTransport> ConnectPlan(TokenProtocolSupport support) =>
+        support == TokenProtocolSupport.Unsupported
+            ? new[] { TokenTransport.QueryString }
+            : new[] { TokenTransport.Subprotocols };
 
     /// <summary>
     /// After the connection at `failedAt` in `plan` failed: the index of the one
@@ -112,7 +137,10 @@ public static class TranscriberAuth
     {
         if (transport == TokenTransport.Subprotocols)
         {
-            foreach (var protocol in TokenProtocols(access, idToken) ?? Array.Empty<string>())
+            // Without a token that can be a subprotocol, only lma-transcriber is
+            // offered, and the transcriber refuses the connection: the token is
+            // not moved to the URL.
+            foreach (var protocol in TokenProtocols(access, idToken) ?? new[] { TokenProtocol })
             {
                 ws.Options.AddSubProtocol(protocol);
             }
@@ -148,7 +176,131 @@ public static class TranscriberAuth
     }
 
     /// <summary>
-    /// Open a socket to the transcriber as ConnectPlan says. `configure` runs on
+    /// How long an answer from the capabilities document is kept, so that a
+    /// stack update or rollback is seen within minutes.
+    /// </summary>
+    public static readonly TimeSpan SupportCacheDuration = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// The capabilities document beside a WebSocket endpoint:
+    /// `wss://host/api/v1/ws` -> `https://host/api/v1/capabilities`. null for an
+    /// endpoint that is not a ws:// or wss:// URL.
+    /// </summary>
+    public static Uri? CapabilitiesUri(string endpoint)
+    {
+        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)) return null;
+        string scheme;
+        if (uri.Scheme == "wss") scheme = "https";
+        else if (uri.Scheme == "ws") scheme = "http";
+        else return null;
+        var path = uri.AbsolutePath;
+        var slash = path.LastIndexOf('/');
+        var builder = new UriBuilder(uri)
+        {
+            Scheme = scheme,
+            Port = uri.IsDefaultPort ? -1 : uri.Port,
+            Path = (slash >= 0 ? path[..slash] : "") + "/capabilities",
+            Query = "",
+            Fragment = "",
+        };
+        return builder.Uri;
+    }
+
+    /// <summary>
+    /// What a response from the capabilities path says: 200 naming
+    /// `lma-transcriber` is support, 401 is its absence, anything else
+    /// (including no response, `status` null) is no answer.
+    /// </summary>
+    public static TokenProtocolSupport SupportFrom(int? status, string? body)
+    {
+        if (status == 401) return TokenProtocolSupport.Unsupported;
+        if (status != 200 || string.IsNullOrEmpty(body)) return TokenProtocolSupport.Unknown;
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("tokenProtocol", out var value)
+                && value.ValueKind == JsonValueKind.String
+                && value.GetString() == TokenProtocol
+                ? TokenProtocolSupport.Supported
+                : TokenProtocolSupport.Unknown;
+        }
+        catch (JsonException)
+        {
+            return TokenProtocolSupport.Unknown;
+        }
+    }
+
+    private static readonly object CacheLock = new();
+    private static readonly Dictionary<string, (TokenProtocolSupport Support, DateTimeOffset At)> SupportCache = new();
+
+    /// <summary>The answer kept for `endpoint`, if it is recent enough.</summary>
+    public static TokenProtocolSupport? CachedSupport(string endpoint, DateTimeOffset now)
+    {
+        lock (CacheLock)
+        {
+            return SupportCache.TryGetValue(endpoint, out var entry) && now - entry.At < SupportCacheDuration
+                ? entry.Support
+                : null;
+        }
+    }
+
+    /// <summary>Keep an answer; Unknown is not one, and is asked again next time.</summary>
+    public static void RememberSupport(TokenProtocolSupport support, string endpoint, DateTimeOffset now)
+    {
+        if (support == TokenProtocolSupport.Unknown) return;
+        lock (CacheLock) { SupportCache[endpoint] = (support, now); }
+    }
+
+    /// <summary>For `--selftest`: forget every answer.</summary>
+    public static void ResetSupportCache()
+    {
+        lock (CacheLock) { SupportCache.Clear(); }
+    }
+
+    // One client for every capability check; each request has its own timeout.
+    private static readonly HttpClient CapabilitiesClient = new(new HttpClientHandler { UseCookies = false })
+    {
+        Timeout = Timeout.InfiniteTimeSpan,
+    };
+
+    /// <summary>
+    /// Whether the transcriber at `endpoint` reads tokens from subprotocols,
+    /// from an unauthenticated GET of its capabilities document: no token is
+    /// sent. An answer is kept for SupportCacheDuration.
+    /// </summary>
+    public static async Task<TokenProtocolSupport> TokenProtocolSupportAsync(
+        string endpoint, CancellationToken ct, TimeSpan? timeout = null)
+    {
+        var cached = CachedSupport(endpoint, DateTimeOffset.UtcNow);
+        if (cached != null) return cached.Value;
+        var uri = CapabilitiesUri(endpoint);
+        if (uri == null) return TokenProtocolSupport.Unknown;
+        var answer = TokenProtocolSupport.Unknown;
+        try
+        {
+            using var timed = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timed.CancelAfter(timeout ?? TimeSpan.FromSeconds(5));
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            request.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
+            using var response = await CapabilitiesClient.SendAsync(request, timed.Token).ConfigureAwait(false);
+            var status = (int)response.StatusCode;
+            var body = status == (int)HttpStatusCode.OK
+                ? await response.Content.ReadAsStringAsync(timed.Token).ConfigureAwait(false)
+                : null;
+            answer = SupportFrom(status, body);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            answer = TokenProtocolSupport.Unknown;   // a network error or a timeout
+        }
+        RememberSupport(answer, endpoint, DateTimeOffset.UtcNow);
+        return answer;
+    }
+
+    /// <summary>
+    /// Open a socket to the transcriber as ConnectPlan says, from what
+    /// TokenProtocolSupportAsync answered. `configure` runs on
     /// each new ClientWebSocket before it connects. A failure is a
     /// TranscriberConnectException carrying the HTTP status of the last
     /// connection, when it got one.
@@ -157,7 +309,8 @@ public static class TranscriberAuth
         string endpoint, string access, string idToken, CancellationToken ct,
         Action<ClientWebSocket>? configure = null)
     {
-        var plan = ConnectPlan(access, idToken);
+        var support = await TokenProtocolSupportAsync(endpoint, ct).ConfigureAwait(false);
+        var plan = ConnectPlan(support);
         return await RunPlanAsync(plan, async transport =>
         {
             var ws = new ClientWebSocket();

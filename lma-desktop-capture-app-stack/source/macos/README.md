@@ -25,10 +25,11 @@ huddle / phone bridge) — no Chrome tab sharing, no Virtual Participant bot.
 > fixed list of headers, which does not include `Authorization`. The client
 > offers the tokens as **WebSocket subprotocols** instead
 > (`lma-transcriber`, `lma-transcriber.access-token.<token>`,
-> `lma-transcriber.id-token.<token>`), and falls back to the query string
-> (`?authorization=Bearer%20...&id_token=...`) at once when that connection
-> fails before it opens, as it does against a transcriber from before
-> subprotocols. The Node CLI at `utilities/websocket-client` uses headers only
+> `lma-transcriber.id-token.<token>`), and uses the query string
+> (`?authorization=Bearer%20...&id_token=...`) only when the transcriber's
+> capabilities document (`/api/v1/capabilities`) answers 401, as a transcriber
+> from before subprotocols does. A connection that fails is not retried with
+> the tokens in the URL. The Node CLI at `utilities/websocket-client` uses headers only
 > because it hits the origin directly, bypassing CloudFront. See
 > `TranscriberAuth.swift`.
 
@@ -51,8 +52,8 @@ client at `utilities/websocket-client/`).
 ## The wire protocol (what this client implements)
 
 1. `wss://<cloudfront-domain>/api/v1/ws`, Cognito **access and id tokens** as
-   WebSocket subprotocols, answered with `lma-transcriber` (the query string as
-   the fallback; see the AUTH note above).
+   WebSocket subprotocols, answered with `lma-transcriber` (the query string
+   only for a transcriber that predates them; see the AUTH note above).
 2. One JSON text frame: `{callId, agentId, fromNumber, toNumber, samplingRate, callEvent:"START"}`.
 3. Raw **16-bit LE PCM, 2-channel interleaved**, ~100 ms binary frames.
    **ch0 = meeting/system audio (→ REMOTE), ch1 = mic (→ LOCAL).**

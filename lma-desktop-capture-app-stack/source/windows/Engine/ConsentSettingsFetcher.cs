@@ -30,7 +30,8 @@ public static class ConsentSettingsFetcher
             if (string.IsNullOrEmpty(access)) return null;
 
             using var cts = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(6));
-            // Subprotocols first, then the query string (TranscriberAuth.ConnectPlan).
+            // The subprotocols, or the query string only for a transcriber whose
+            // capabilities say it does not read them (TranscriberAuth.ConnectAsync).
             using var ws = (await TranscriberAuth.ConnectAsync(config.Endpoint, access, idToken, cts.Token)).Socket;
 
             var request = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(Consent.SettingsRequest));

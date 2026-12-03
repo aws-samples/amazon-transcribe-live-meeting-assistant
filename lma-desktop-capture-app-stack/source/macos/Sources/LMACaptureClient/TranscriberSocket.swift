@@ -10,8 +10,8 @@ import Foundation
 /// origin request policy forwards only a fixed list of headers, which does not
 /// include `Authorization` (see lma-websocket-transcriber.yaml), so header auth
 /// through CloudFront yields a 401. The tokens are offered as WebSocket
-/// subprotocols instead, with the query string as the fallback for a
-/// transcriber that predates them; see TranscriberAuth.swift. The Node CLI
+/// subprotocols instead, and in the query string only for a transcriber whose
+/// capabilities say it predates them; see TranscriberAuth.swift. The Node CLI
 /// (utilities/websocket-client) uses headers only because it connects straight
 /// to the origin, bypassing CloudFront.
 final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSessionTaskDelegate {
@@ -69,9 +69,9 @@ final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSession
     /// and a reconnect timer can fire during that window.
     private var connectInFlight = false
     /// The connections the current connect attempt may make
-    /// (TranscriberAuth.connectPlan), which one is in progress, and whether it
-    /// opened. A connection that fails before it opens moves on to the next one
-    /// at once; the next connect starts a new plan.
+    /// (TranscriberAuth.connectPlan: one, in the form the transcriber's
+    /// capabilities call for), which one is in progress, and whether it opened.
+    /// The next connect starts a new plan.
     private var attemptPlan: [TokenTransport] = []
     private var attemptIndex = 0
     private var openedThisAttempt = false
@@ -149,33 +149,37 @@ final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSession
         // Single-flight: never let two attempts overlap (see `connectInFlight`).
         guard beginConnectAttempt() else { return }
         stateLock.lock(); attemptPlan = []; attemptIndex = 0; stateLock.unlock()
-        // Renew FIRST when the token we are about to present is at/near expiry.
-        // Without this, a Start after the Mac woke from sleep — or after an hour
-        // idle in the menu bar — opens a socket we already know will 401, and
-        // the user watches it fail before it recovers.
-        guard let tokens = tokens, tokens.needsRefreshBeforeUse else {
-            openSocket()
-            return
-        }
+        let tokens = self.tokens
+        let endpoint = config.endpoint
         Task { [weak self] in
-            await tokens.refreshIfNeeded()
-            guard let self = self else { return }
-            guard !self.intentionalClose else { self.endConnectAttempt(); return }
+            // Renew FIRST when the token we are about to present is at/near
+            // expiry. Without this, a Start after the Mac woke from sleep — or
+            // after an hour idle in the menu bar — opens a socket we already
+            // know will 401, and the user watches it fail before it recovers.
             // Open regardless of the refresh outcome: if it failed transiently
             // the old token may still work, and if it failed for good the
             // handshake's own error path produces the right message.
-            self.openSocket()
+            if let tokens = tokens, tokens.needsRefreshBeforeUse {
+                await tokens.refreshIfNeeded()
+            }
+            // Whether this transcriber reads the tokens from subprotocols
+            // (TranscriberAuth.tokenProtocolSupport). An answer is kept for a
+            // few minutes, so a reconnect usually does not ask again.
+            let support = await TranscriberAuth.tokenProtocolSupport(endpoint: endpoint)
+            guard let self = self else { return }
+            guard !self.intentionalClose else { self.endConnectAttempt(); return }
+            self.openSocket(support: support)
         }
     }
 
-    private func openSocket() {
+    private func openSocket(support: TokenProtocolSupport) {
         let access = accessToken
         let id = idToken
         stateLock.lock()
         presentedAccessToken = access
-        // The first connection of an attempt makes its plan from the tokens it
-        // presents; a fallback connection keeps it.
-        if attemptPlan.isEmpty { attemptPlan = TranscriberAuth.connectPlan(accessToken: access, idToken: id) }
+        // The first connection of an attempt makes its plan from what the
+        // transcriber said it supports.
+        if attemptPlan.isEmpty { attemptPlan = TranscriberAuth.connectPlan(support: support) }
         let transport = attemptPlan[attemptIndex]
         openedThisAttempt = false
         stateLock.unlock()
@@ -196,17 +200,6 @@ final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSession
         task = session.webSocketTask(with: req)
         task.resume()
         receiveLoop() // drain server frames (also surfaces close/errors)
-    }
-
-    /// When the connection that just failed did so before it opened and the
-    /// plan has another one: move to it, and true. The caller then opens it at
-    /// once, still holding the connect attempt.
-    private func advanceToFallback() -> Bool {
-        stateLock.lock(); defer { stateLock.unlock() }
-        guard let next = TranscriberAuth.nextAttempt(attemptPlan, failedAt: attemptIndex, opened: openedThisAttempt)
-        else { return false }
-        attemptIndex = next
-        return true
     }
 
     /// START handshake — must be the first frame; audio before this is dropped server-side.
@@ -378,8 +371,8 @@ final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSession
                 // pending receive always errors when we cancel the task).
                 if self.intentionalClose { return }
                 // A connection that never opened is handled where it completes
-                // (didCompleteWithError), which may fall back to the query string
-                // at once; reconnecting from here as well would open a second one.
+                // (didCompleteWithError); reconnecting from here as well would
+                // open a second one.
                 self.stateLock.lock()
                 let opened = self.openedThisAttempt
                 self.stateLock.unlock()
@@ -449,15 +442,9 @@ final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSession
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     didCompleteWithError error: Error?) {
         isOpen = false
-        // Subprotocols refused before the socket opened (a transcriber that
-        // predates them answers 401): try the query string at once, within the
-        // same connect attempt, before anything counts as a failure.
-        // Only for the current task: a completion of an earlier one must not
-        // open a second socket beside it.
-        if !intentionalClose, task === self.task, advanceToFallback() {
-            openSocket()
-            return
-        }
+        // A connection refused before it opened is not retried in the other
+        // form: it fails like any other, below, and the next connect asks the
+        // transcriber's capabilities again only once its answer has expired.
         endConnectAttempt()      // this attempt resolved (in failure)
         onStateChange?(false)
         guard !intentionalClose else { return }

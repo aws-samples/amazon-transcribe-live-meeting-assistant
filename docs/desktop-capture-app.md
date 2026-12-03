@@ -40,10 +40,12 @@ https://github.com/user-attachments/assets/9b323496-4eb9-4f22-aa45-0f2f05afaa2e
 - The app sends your sign-in tokens to the transcriber as WebSocket
   subprotocols, so the connection URL carries none
   ([WebSocket Streaming API, section 4](websocket-streaming-api.md#4-authentication)).
-  If a connection made that way is refused before it opens, as it is by a
-  transcriber from before that option, the app connects again at once with the
-  tokens in the query string, and the next connection tries the subprotocols
-  first again. The app never writes a token to its log.
+  Before it connects, the app reads the transcriber's capabilities document
+  (`/api/v1/capabilities`, which needs no token), and puts the tokens in the
+  query string only when that answers `401`, as a transcriber from before the
+  subprotocol option does. The answer is kept for five minutes. A connection
+  that fails is retried with the subprotocols, never with the tokens in the URL.
+  The app never writes a token to its log.
 - **macOS** captures system audio via **ScreenCaptureKit** (loopback) and the
   mic via **AVAudioEngine**. **Windows** captures system audio via **WASAPI
   loopback** and the mic via **WASAPI capture**. On both, the two mono sources
@@ -978,7 +980,7 @@ Windows, with `build-windows.ps1 -SelfContained`; `macos-latest` for macOS, with
 `make-app.sh`) and runs its `--selftest`; a failing self-test fails the job. The
 `--selftest` checks are offline: the SRP sign-in arithmetic against known
 answers, token refresh scheduling and failure classification, how the tokens
-are offered to the transcriber (and the fallback to the query string), log
+are offered to the transcriber (and when the query string is used instead), log
 redaction, meeting ids, the meeting consent step and continuing a meeting. They do not capture audio or
 screen, and the runners grant no microphone or screen recording permission, so
 capture still needs a person on a real machine.

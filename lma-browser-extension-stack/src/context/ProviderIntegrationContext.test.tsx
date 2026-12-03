@@ -11,9 +11,10 @@
 import React from 'react';
 import { act, render, waitFor } from '@testing-library/react';
 import IntegrationProvider, { useIntegration } from './ProviderIntegrationContext';
-import { resetTranscriberTransport } from '../lib/transcriber-connection';
+import { resetTokenProtocolSupport } from '../lib/transcriber-connection';
 
 const socket: { sent: any[], options: any, url: any } = { sent: [], options: null, url: null };
+const capabilities: { status: number, requests: string[] } = { status: 200, requests: [] };
 
 vi.mock('react-use-websocket', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-use-websocket')>();
@@ -77,7 +78,14 @@ beforeEach(() => {
   socket.sent = [];
   socket.options = null;
   socket.url = null;
-  resetTranscriberTransport();
+  resetTokenProtocolSupport();
+  // The transcriber's capabilities document (lib/transcriber-connection.ts).
+  capabilities.status = 200;
+  capabilities.requests = [];
+  (global as any).fetch = async (url: string) => {
+    capabilities.requests.push(url);
+    return { status: capabilities.status, json: async () => ({ tokenProtocol: 'lma-transcriber' }) };
+  };
   listeners = [];
   runtimeMessages.length = 0;
   tabMessages.length = 0;
@@ -273,35 +281,34 @@ describe('the audio connection\'s tokens', () => {
     expect(socket.options).not.toHaveProperty('queryParams');
   });
 
-  test('go in the query string on an immediate retry when the subprotocol connection is refused before opening', async () => {
+  test('stay out of the URL when the connection is refused before opening, which stops the capture', async () => {
     renderProvider();
     await startCapture(NOTIFY_CONSENT);
     await act(async () => { await socket.url(); });
     act(() => socket.options.onError({ type: 'error' }));
     act(() => socket.options.onClose({ code: 1006 }));
-    expect(socket.options.shouldReconnect({ code: 1006 })).toBe(true);
-    expect(socket.options.reconnectInterval).toBe(0);
-    expect(integration.isTranscribing).toBe(true);
+    expect(socket.options.shouldReconnect({ code: 1006 })).toBe(false);
+    await waitFor(() => expect(integration.isTranscribing).toBe(false));
+    // The next connection (the user starts again) offers the subprotocols again.
+    await expect(socket.url()).resolves.toBe(ENDPOINT);
+    expect(socket.options.protocols?.[0]).toBe('lma-transcriber');
+  });
 
+  test('stay out of the URL when the capability check gets no answer', async () => {
+    capabilities.status = 502;
+    renderProvider();
+    await expect(socket.url()).resolves.toBe(ENDPOINT);
+    expect(socket.options.protocols?.[0]).toBe('lma-transcriber');
+    expect(capabilities.requests).toEqual(['https://transcriber.example/api/v1/capabilities']);
+  });
+
+  test('go in the query string for a transcriber that answers the capability check 401', async () => {
+    capabilities.status = 401;
+    renderProvider();
     await expect(socket.url()).resolves.toBe(
       `${ENDPOINT}?authorization=Bearer%20access&id_token=id&refresh_token=refresh`,
     );
     expect(socket.options.protocols).toBeUndefined();
-    act(() => socket.options.onOpen({ type: 'open' }));
-    act(() => socket.options.onClose({ code: 1001 }));
-    expect(socket.options.shouldReconnect({ code: 1001 })).toBe(false);
-    await waitFor(() => expect(integration.isTranscribing).toBe(false));
-  });
-
-  test('a refused query string retry stops the capture', async () => {
-    renderProvider();
-    await startCapture(NOTIFY_CONSENT);
-    await act(async () => { await socket.url(); });
-    act(() => socket.options.onClose({ code: 1006 }));
-    expect(socket.options.shouldReconnect({ code: 1006 })).toBe(true);
-    await act(async () => { await socket.url(); });
-    act(() => socket.options.onError({ type: 'error' }));
-    await waitFor(() => expect(integration.isTranscribing).toBe(false));
   });
 
   test('a subprotocol connection that opened and then closed stops the capture, as before', async () => {
