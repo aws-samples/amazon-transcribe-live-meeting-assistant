@@ -149,7 +149,7 @@ final class VideoSocket: NSObject, URLSessionWebSocketDelegate, URLSessionTaskDe
                 return
             }
             self.task.send(.data(data)) { err in
-                if let err = err { FileHandle.standardError.write("video send error: \(err)\n".data(using: .utf8)!) }
+                if let err = err { FileHandle.standardError.write("video send error: \(TranscriberAuth.redactingTokens("\(err)"))\n".data(using: .utf8)!) }
             }
         }
     }
@@ -221,7 +221,7 @@ final class VideoSocket: NSObject, URLSessionWebSocketDelegate, URLSessionTaskDe
               let str = String(data: json, encoding: .utf8) else { return }
         task.send(.string(str)) { err in
             if let err = err {
-                FileHandle.standardError.write("\(label) send error: \(err)\n".data(using: .utf8)!)
+                FileHandle.standardError.write("\(label) send error: \(TranscriberAuth.redactingTokens("\(err)"))\n".data(using: .utf8)!)
             } else {
                 print("→ sent \(label)")
             }
@@ -291,8 +291,11 @@ final class VideoSocket: NSObject, URLSessionWebSocketDelegate, URLSessionTaskDe
                     didCompleteWithError error: Error?) {
         queue.async { self.isOpen = false }
         guard !intentionalClose else { return }
-        // Subprotocols refused before the socket opened: the query string, at once.
-        if let next = TranscriberAuth.nextAttempt(attemptPlan, failedAt: attemptIndex, opened: openedThisAttempt) {
+        // Subprotocols refused before the socket opened: the query string, at
+        // once. Only for the current task: a completion of an earlier one must
+        // not open a second socket beside it.
+        if task === self.task,
+           let next = TranscriberAuth.nextAttempt(attemptPlan, failedAt: attemptIndex, opened: openedThisAttempt) {
             attemptIndex = next
             openConnection()
             return

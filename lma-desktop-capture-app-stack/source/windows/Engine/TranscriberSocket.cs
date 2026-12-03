@@ -355,7 +355,7 @@ public sealed class TranscriberSocket
                 .ContinueWith(t =>
                 {
                     if (t.Exception != null && !_intentionalClose)
-                        Console.Error.WriteLine($"PCM send error: {t.Exception.GetBaseException().Message}");
+                        Console.Error.WriteLine($"PCM send error: {RedactTokens(t.Exception.GetBaseException().Message)}");
                 }, TaskContinuationOptions.OnlyOnFaulted);
         }
     }
@@ -455,7 +455,7 @@ public sealed class TranscriberSocket
             .ContinueWith(t =>
             {
                 if (t.Exception != null)
-                    Console.Error.WriteLine($"{label} send error: {t.Exception.GetBaseException().Message}");
+                    Console.Error.WriteLine($"{label} send error: {RedactTokens(t.Exception.GetBaseException().Message)}");
                 else
                     Console.WriteLine($"→ sent {label}");
             });

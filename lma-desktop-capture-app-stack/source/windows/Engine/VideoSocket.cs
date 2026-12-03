@@ -190,7 +190,7 @@ public sealed class VideoSocket
                 .ContinueWith(t =>
                 {
                     if (t.Exception != null && !_intentionalClose)
-                        Console.Error.WriteLine($"video send error: {t.Exception.GetBaseException().Message}");
+                        Console.Error.WriteLine($"video send error: {TranscriberSocket.RedactTokens(t.Exception.GetBaseException().Message)}");
                 }, TaskContinuationOptions.OnlyOnFaulted);
         }
     }
@@ -288,7 +288,7 @@ public sealed class VideoSocket
             .ContinueWith(t =>
             {
                 if (t.Exception != null)
-                    Console.Error.WriteLine($"{label} send error: {t.Exception.GetBaseException().Message}");
+                    Console.Error.WriteLine($"{label} send error: {TranscriberSocket.RedactTokens(t.Exception.GetBaseException().Message)}");
                 else
                     Console.WriteLine($"→ sent {label}");
             });

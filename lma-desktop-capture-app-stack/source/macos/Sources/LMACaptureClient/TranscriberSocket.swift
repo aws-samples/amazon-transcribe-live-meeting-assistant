@@ -295,7 +295,7 @@ final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSession
                 return
             }
             self.task.send(.data(data)) { err in
-                if let err = err { FileHandle.standardError.write("PCM send error: \(err)\n".data(using: .utf8)!) }
+                if let err = err { FileHandle.standardError.write("PCM send error: \(TranscriberAuth.redactingTokens("\(err)"))\n".data(using: .utf8)!) }
             }
         }
     }
@@ -361,7 +361,7 @@ final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSession
               let str = String(data: json, encoding: .utf8) else { return }
         task.send(.string(str)) { err in
             if let err = err {
-                FileHandle.standardError.write("\(label) send error: \(err)\n".data(using: .utf8)!)
+                FileHandle.standardError.write("\(label) send error: \(TranscriberAuth.redactingTokens("\(err)"))\n".data(using: .utf8)!)
             } else {
                 print("→ sent \(label)")
             }
@@ -452,7 +452,9 @@ final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSession
         // Subprotocols refused before the socket opened (a transcriber that
         // predates them answers 401): try the query string at once, within the
         // same connect attempt, before anything counts as a failure.
-        if !intentionalClose, advanceToFallback() {
+        // Only for the current task: a completion of an earlier one must not
+        // open a second socket beside it.
+        if !intentionalClose, task === self.task, advanceToFallback() {
             openSocket()
             return
         }
