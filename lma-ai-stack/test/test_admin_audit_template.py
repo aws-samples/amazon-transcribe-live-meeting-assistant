@@ -3,9 +3,10 @@
 # See the LICENSE file in the project root for full license information.
 """The functions that record who made an Admin change can write its audit entry (no AWS).
 
-User management, the MCP server manager and the skills manager each record their
-changes with lma_admin_audit (the configuration layer), which writes an entry to
-the meetings table under ``admaudit#``, expiring with the meeting records. Each
+User management, the MCP server manager, the OAuth manager (an MCP server's OAuth
+sign-in) and the skills manager each record their changes with lma_admin_audit
+(the configuration layer), which writes an entry to the meetings table under
+``admaudit#``, expiring with the meeting records. Each
 function has the layer, the table and the retention, and may put items under
 ``admaudit#`` with a statement that grants nothing else.
 """
@@ -15,7 +16,12 @@ from __future__ import annotations
 import pytest
 from ai_stack_templates import flattened
 
-FUNCTIONS = ("UserManagementFunction", "MCPServerManagerFunction", "SkillsManagerFunction")
+FUNCTIONS = (
+    "UserManagementFunction",
+    "MCPServerManagerFunction",
+    "OAuthManagerFunction",
+    "SkillsManagerFunction",
+)
 
 
 def _statements(resources: dict, function: dict) -> list:

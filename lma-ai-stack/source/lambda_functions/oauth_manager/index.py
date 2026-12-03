@@ -16,6 +16,9 @@ the MCPServerManager function:
      (`@aws_cognito_user_pools(cognito_groups: ["Admin"])`)
   2. This handler re-checks the caller's `cognito:groups` claim, so the resolver
      directive is never the only control
+
+A completed sign-in is recorded as an Admin change with lma_admin_audit, as the
+MCPServerManager function records its changes: see _audit.
 """
 
 import base64
@@ -29,6 +32,9 @@ from typing import Any, Dict
 from urllib.parse import urlencode
 
 import boto3
+
+# The configuration layer: who made each change (see _audit).
+import lma_admin_audit  # pylint: disable=import-error
 import requests
 
 # Configure logging
@@ -46,6 +52,13 @@ KMS_KEY_ID = os.environ.get("KMS_KEY_ID", "")
 OAUTH_CALLBACK_URL = os.environ.get("OAUTH_CALLBACK_URL", "")
 ACCOUNT_ID = os.environ.get("AWS_ACCOUNT_ID", "")
 ADMIN_GROUP = os.environ.get("ADMIN_GROUP", "Admin")
+# The meetings table, which keeps an audit entry of each completed sign-in
+# (admaudit#), expiring with the meeting records.
+EVENT_SOURCING_TABLE = os.environ.get("EVENT_SOURCING_TABLE", "")
+MEETING_RECORD_EXPIRATION_DAYS = float(os.environ.get("MEETING_RECORD_EXPIRATION_IN_DAYS", "90"))
+
+#: The action a completed OAuth sign-in is recorded as.
+AUDIT_ACTION = "mcp_server.oauth_sign_in"
 
 # Both fields write to the account-wide MCP servers table, so both are
 # administrator operations. Kept in step with mcp_server_manager.ADMIN_ONLY_FIELDS.
@@ -163,6 +176,47 @@ def _at_server_limit(servers_table: Any, account_id: str) -> bool:
     return len(response.get("Items", [])) >= MAX_SERVERS_PER_ACCOUNT
 
 
+def _actor(event: Dict[str, Any]) -> str:
+    """Who made the request, as the configuration store names a revision's author.
+
+    The same identity mcp_server_manager records: the email address, else the
+    Cognito username, else the subject, read from the AppSync identity block
+    and never from the request's arguments.
+    """
+    return lma_admin_audit.actor_of(event)
+
+
+def _audit(
+    event: Dict[str, Any],
+    server_id: str,
+    *,
+    name: Any,
+    created: bool,
+    started_by: Any,
+) -> None:
+    """Log, and keep as an audit entry, a sign-in once its credentials are stored.
+
+    Records who completed it, which server, whether the callback created the
+    server's row, and who started the sign-in (from the state row this function
+    wrote at initOAuthFlow, never from the request). Never a token, the
+    authorization code, the PKCE values, the state, the client id or secret, or
+    the authorization, token or server URLs. Never raises.
+    """
+    details: Dict[str, Any] = {"AuthType": "oauth2", "Created": created}
+    if name:
+        details["Name"] = lma_admin_audit.reference(name)
+    if started_by:
+        details["StartedBy"] = str(started_by)
+    lma_admin_audit.record(
+        AUDIT_ACTION,
+        lma_admin_audit.reference(server_id),
+        _actor(event),
+        details=details,
+        table=EVENT_SOURCING_TABLE,
+        expiration_days=MEETING_RECORD_EXPIRATION_DAYS,
+    )
+
+
 def encrypt_token(token: str) -> str:
     """Encrypt token using KMS"""
     try:
@@ -261,6 +315,9 @@ def init_oauth_flow(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             "ClientId": client_id,
             "TokenUrl": token_url,
             "CodeChallenge": code_challenge,
+            # Who started the sign-in, from the verified identity; the callback
+            # records it with the completed sign-in.
+            "InitiatedBy": _actor(event),
             "CreatedAt": datetime.utcnow().isoformat(),
             "ExpiresAt": int(time.time()) + 600,  # 10 minutes TTL
         }
@@ -418,6 +475,7 @@ def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]
             },
         }
 
+        who = _actor(event)
         if "Item" in server_response:
             # Server exists - update auth config
             logger.info(f"Updating existing server {server_id} with OAuth tokens")
@@ -426,13 +484,21 @@ def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]
                 # An imported server waits for its credentials until now
                 # (mcp_server_manager's library import).
                 UpdateExpression=(
-                    "SET AuthConfig = :config, UpdatedAt = :updated "
+                    "SET AuthConfig = :config, UpdatedAt = :updated, UpdatedBy = :updatedBy "
                     "REMOVE CredentialsRequired, RequiredAuthType, ImportedAuth"
                 ),
                 ExpressionAttributeValues={
                     ":config": json.dumps(auth_config),
                     ":updated": datetime.utcnow().isoformat(),
+                    ":updatedBy": who,
                 },
+            )
+            _audit(
+                event,
+                server_id,
+                name=server_response["Item"].get("Name"),
+                created=False,
+                started_by=state_data.get("InitiatedBy"),
             )
         else:
             # Server doesn't exist - create it with OAuth config
@@ -475,7 +541,9 @@ def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]
                 "AuthConfig": json.dumps(auth_config),
                 "RequiresAuth": True,
                 "InstalledAt": now,
+                "InstalledBy": who,
                 "UpdatedAt": now,
+                "UpdatedBy": who,
             }
 
             # Add ServerUrl if provided
@@ -483,6 +551,13 @@ def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]
                 server_item["ServerUrl"] = state_data["ServerUrl"]
 
             servers_table.put_item(Item=server_item)
+            _audit(
+                event,
+                server_id,
+                name=server_item["Name"],
+                created=True,
+                started_by=state_data.get("InitiatedBy"),
+            )
 
         # Clean up state
         state_table.delete_item(Key={"State": state})

@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import ast
+import hashlib
+import json
 import os
 import re
 import sys
@@ -405,3 +407,288 @@ def test_callback_updating_an_existing_row_leaves_the_count_alone() -> None:
     servers_table.update_item.assert_called_once()
     servers_table.put_item.assert_not_called()
     servers_table.query.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Who connected each server (lma_admin_audit)
+# ---------------------------------------------------------------------------
+
+NAMED_ADMIN = {"cognito:groups": ["Admin"], "cognito:username": "u-1", "email": "ops@example.com"}
+OTHER_ADMIN = {"cognito:groups": ["Admin"], "cognito:username": "u-2", "email": "lead@example.com"}
+
+#: Values given to, or produced by, a sign-in that nothing recorded may hold.
+WITHHELD = {
+    "code": "value-to-withhold-0201",
+    "state": "value-to-withhold-0202",
+    "codeVerifier": "value-to-withhold-0203",
+    "clientId": "value-to-withhold-0204",
+    "codeChallenge": "value-to-withhold-0205",
+    "access_token": "value-to-withhold-0206",
+    "refresh_token": "value-to-withhold-0207",
+    "authorizationUrl": "https://authorize.example.test/value-to-withhold-0208",
+    "tokenUrl": "https://token.example.test/value-to-withhold-0209",
+    "serverUrl": "https://server.example.test/mcp?key=value-to-withhold-0210",
+}
+
+
+def _audit_lines(caplog: pytest.LogCaptureFixture) -> list:
+    prefix = "admin action: "
+    return [
+        json.loads(r.getMessage()[len(prefix) :])
+        for r in caplog.records
+        if r.getMessage().startswith(prefix)
+    ]
+
+
+class _WithheldTokenResponse:
+    status_code = 200
+    text = ""
+
+    @staticmethod
+    def json() -> Dict[str, Any]:
+        return {
+            "access_token": WITHHELD["access_token"],
+            "refresh_token": WITHHELD["refresh_token"],
+            "expires_in": 3600,
+        }
+
+
+@pytest.fixture
+def audited(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture):
+    monkeypatch.setattr(index, "EVENT_SOURCING_TABLE", "events")
+    caplog.set_level("INFO")
+    return caplog
+
+
+def _sign_in(
+    server_id: str,
+    *,
+    starter: Dict[str, Any],
+    finisher: Dict[str, Any],
+    existing: Optional[Dict[str, Any]] = None,
+    server_name: Optional[str] = "Example Server",
+) -> tuple:
+    """Run initOAuthFlow as ``starter`` and handleOAuthCallback as ``finisher``.
+
+    The state row initOAuthFlow writes is the one the callback reads back, so
+    what the callback records of who started the sign-in is what the init wrote.
+    """
+    stored_state: Dict[str, Any] = {}
+    state_table = mock.Mock()
+    state_table.put_item.side_effect = lambda Item: stored_state.update(Item)
+    state_table.get_item.side_effect = lambda Key: {"Item": dict(stored_state)}
+    servers_table = mock.Mock()
+    servers_table.get_item.return_value = {"Item": dict(existing)} if existing else {}
+    servers_table.query.return_value = {"Items": []}
+
+    init_fields = {
+        "serverId": server_id,
+        "provider": "example",
+        "clientId": WITHHELD["clientId"],
+        "authorizationUrl": WITHHELD["authorizationUrl"],
+        "tokenUrl": WITHHELD["tokenUrl"],
+        "codeChallenge": WITHHELD["codeChallenge"],
+        "serverUrl": WITHHELD["serverUrl"],
+    }
+    if server_name:
+        init_fields["serverName"] = server_name
+    with (
+        mock.patch.object(index.dynamodb, "Table", side_effect=_tables(state_table, servers_table)),
+        mock.patch.object(index.requests, "post", return_value=_WithheldTokenResponse()),
+        mock.patch.object(index, "encrypt_token", side_effect=lambda token: f"enc({token})"),
+    ):
+        started = index.handler(_event("initOAuthFlow", starter, **init_fields), None)
+        assert "authorizationUrl" in started
+        result = index.handler(
+            _event(
+                "handleOAuthCallback",
+                finisher,
+                code=WITHHELD["code"],
+                state=WITHHELD["state"],
+                codeVerifier=WITHHELD["codeVerifier"],
+            ),
+            None,
+        )
+    return result, stored_state, servers_table
+
+
+def test_init_keeps_who_started_the_sign_in_on_the_state_row(audited) -> None:
+    _, stored_state, _ = _sign_in("example-server", starter=NAMED_ADMIN, finisher=NAMED_ADMIN)
+    assert stored_state["InitiatedBy"] == "ops@example.com"
+
+
+def test_starting_a_sign_in_records_no_audit_entry(audited, audit_table) -> None:
+    """Only a completed sign-in changes a server, so only the callback records one."""
+    state_table, servers_table = _init_tables([])
+    with mock.patch.object(
+        index.dynamodb, "Table", side_effect=_tables(state_table, servers_table)
+    ):
+        index.handler(
+            _event(
+                "initOAuthFlow",
+                NAMED_ADMIN,
+                **{
+                    "serverId": "example-server",
+                    "clientId": "c",
+                    "authorizationUrl": "https://example.test/authorize",
+                    "tokenUrl": "https://example.test/token",
+                },
+            ),
+            None,
+        )
+    assert _audit_lines(audited) == []
+    assert audit_table.items == []
+
+
+def test_a_sign_in_that_creates_the_server_names_the_admin_and_keeps_an_entry(
+    audited, audit_table
+) -> None:
+    result, _, servers_table = _sign_in("example-server", starter=NAMED_ADMIN, finisher=NAMED_ADMIN)
+
+    assert result == {"success": True, "serverId": "example-server"}
+    item = servers_table.put_item.call_args.kwargs["Item"]
+    assert item["InstalledBy"] == item["UpdatedBy"] == "ops@example.com"
+    (line,) = _audit_lines(audited)
+    assert (line["Action"], line["Actor"], line["Target"]) == (
+        "mcp_server.oauth_sign_in",
+        "ops@example.com",
+        "example-server",
+    )
+    assert line["Details"] == {
+        "AuthType": "oauth2",
+        "Created": True,
+        "Name": "Example Server",
+        "StartedBy": "ops@example.com",
+    }
+    (put,) = audit_table.items
+    assert put["TableName"] == "events"
+    assert put["Item"]["PK"]["S"].startswith("admaudit#")
+    assert put["Item"]["Action"] == {"S": "mcp_server.oauth_sign_in"}
+    assert put["Item"]["Actor"] == {"S": "ops@example.com"}
+    assert "ExpiresAfter" in put["Item"]
+
+
+def test_a_sign_in_for_an_installed_server_records_who_completed_and_who_started_it(
+    audited, audit_table
+) -> None:
+    result, _, servers_table = _sign_in(
+        "example-server",
+        starter=NAMED_ADMIN,
+        finisher=OTHER_ADMIN,
+        existing={"ServerId": "example-server", "Name": "Installed Example"},
+    )
+
+    assert result["success"] is True
+    values = servers_table.update_item.call_args.kwargs["ExpressionAttributeValues"]
+    assert values[":updatedBy"] == "lead@example.com"
+    assert (
+        "UpdatedBy = :updatedBy" in servers_table.update_item.call_args.kwargs["UpdateExpression"]
+    )
+    (line,) = _audit_lines(audited)
+    assert line["Actor"] == "lead@example.com"
+    assert line["Details"] == {
+        "AuthType": "oauth2",
+        "Created": False,
+        "Name": "Installed Example",
+        "StartedBy": "ops@example.com",
+    }
+    assert len(audit_table.items) == 1
+
+
+def test_the_recorded_actor_comes_from_the_verified_identity_not_the_request(audited) -> None:
+    """An argument naming someone else changes nothing that is recorded."""
+    state_table = mock.Mock()
+    state_table.get_item.return_value = {"Item": {**STATE_ROW, "InitiatedBy": "ops@example.com"}}
+    servers_table = mock.Mock()
+    servers_table.get_item.return_value = {}
+    servers_table.query.return_value = {"Items": []}
+    event = _event(
+        "handleOAuthCallback",
+        NAMED_ADMIN,
+        code="c",
+        state="state-1",
+        actor="someone-else@example.com",
+        InitiatedBy="someone-else@example.com",
+    )
+    with (
+        mock.patch.object(index.dynamodb, "Table", side_effect=_tables(state_table, servers_table)),
+        mock.patch.object(index.requests, "post", return_value=_FakeTokenResponse()),
+        mock.patch.object(index, "encrypt_token", return_value="encrypted"),
+    ):
+        index.handler(event, None)
+    (line,) = _audit_lines(audited)
+    assert line["Actor"] == "ops@example.com"
+    assert line["Details"]["StartedBy"] == "ops@example.com"
+
+
+@pytest.mark.parametrize("existing", [None, {"ServerId": "x", "Name": "Installed Example"}])
+def test_nothing_recorded_holds_a_credential_the_state_or_a_url(
+    audited, audit_table, existing
+) -> None:
+    _sign_in("example-server", starter=NAMED_ADMIN, finisher=OTHER_ADMIN, existing=existing)
+
+    recorded = json.dumps(_audit_lines(audited)) + json.dumps(audit_table.items)
+    assert _audit_lines(audited) and audit_table.items
+    for value in WITHHELD.values():
+        assert value not in recorded
+    assert "http://" not in recorded and "https://" not in recorded
+
+
+def test_a_server_whose_identifier_is_its_endpoint_is_recorded_by_digest(
+    audited, audit_table
+) -> None:
+    """The UI falls back to the endpoint URL as the server's id; no URL is recorded."""
+    endpoint = "https://server.example.test/mcp?key=value-to-withhold-0211"
+    result, _, servers_table = _sign_in(
+        endpoint, starter=NAMED_ADMIN, finisher=NAMED_ADMIN, server_name=None
+    )
+
+    assert result["success"] is True
+    assert servers_table.put_item.call_args.kwargs["Item"]["ServerId"] == endpoint
+    (line,) = _audit_lines(audited)
+    digest = hashlib.sha256(endpoint.encode("utf-8")).hexdigest()[:16]
+    assert line["Target"] == f"endpoint-sha256:{digest}"
+    # With no name given, the row is named by its id, and so is the entry.
+    assert line["Details"]["Name"] == f"endpoint-sha256:{digest}"
+    recorded = json.dumps(line) + json.dumps(audit_table.items)
+    assert "value-to-withhold-0211" not in recorded
+    assert "https://" not in recorded
+
+
+def test_a_created_server_without_a_name_is_recorded_under_its_id(audited) -> None:
+    """The entry names the server as its new row does."""
+    _sign_in("example-server", starter=NAMED_ADMIN, finisher=NAMED_ADMIN, server_name=None)
+    (line,) = _audit_lines(audited)
+    assert line["Details"]["Name"] == "example-server"
+
+
+def test_a_server_name_holding_an_endpoint_is_recorded_by_digest(audited) -> None:
+    _sign_in(
+        "example-server",
+        starter=NAMED_ADMIN,
+        finisher=NAMED_ADMIN,
+        existing={"ServerId": "example-server", "Name": "https://server.example.test/mcp"},
+    )
+    (line,) = _audit_lines(audited)
+    assert line["Details"]["Name"].startswith("endpoint-sha256:")
+
+
+def test_a_refused_sign_in_records_nothing(audited, audit_table) -> None:
+    existing = [{"ServerId": f"s{n}"} for n in range(index.MAX_SERVERS_PER_ACCOUNT)]
+    result, _, _ = _run_callback(STATE_ROW, existing)
+    assert result["success"] is False
+    assert _audit_lines(audited) == []
+    assert audit_table.items == []
+
+
+def test_a_sign_in_whose_audit_entry_cannot_be_written_still_succeeds(
+    audited, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _Failing:
+        def put_item(self, **kwargs: Any) -> dict:
+            raise RuntimeError("unavailable")
+
+    monkeypatch.setattr(index.lma_admin_audit, "default_client", lambda: _Failing())
+    result, _, _ = _sign_in("example-server", starter=NAMED_ADMIN, finisher=NAMED_ADMIN)
+    assert result["success"] is True
+    assert len(_audit_lines(audited)) == 1

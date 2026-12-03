@@ -19,9 +19,21 @@ Participant. Then:
     ``to`` User, and each with an ``ExpiresAfter`` within the meeting records'
     retention of now. The display name itself is in neither entry.
 
+``test_an_mcp_servers_oauth_sign_in_keeps_who_started_it_and_records_nothing_until_it_completes``
+    The Admin starts an MCP server OAuth sign-in (initOAuthFlow) for a server id
+    no deployment uses, with endpoints under ``example.invalid``. The sign-in's
+    state record then names the Admin as ``InitiatedBy``. A callback
+    (handleOAuthCallback) with a code no provider issued fails at the token
+    exchange, and neither call leaves an audit entry for the server. A completed
+    sign-in needs a real OAuth provider, so the entry it writes
+    (``mcp_server.oauth_sign_in``) is covered by the OAuthManager unit tests;
+    this checks that the deployed function has the audit module and records the
+    starter from the verified token. Skipped when the account is at its MCP
+    server limit, which refuses a sign-in for a new server.
+
 Teardown deletes the audit entries it found, the Participant's names and their
-search entries by their keys, and both users. Needs pycognito and graphql-core
-(requirements.txt).
+search entries by their keys, the sign-in's state record, and both users. Needs
+pycognito and graphql-core (requirements.txt).
 """
 
 from __future__ import annotations
@@ -159,3 +171,74 @@ def test_an_admins_changes_to_an_account_are_kept_naming_the_admin(deployment, u
         assert users["display"] not in str(entry)
     details = by_action["user.set_role"]["Details"]["M"]
     assert (details["from"]["S"], details["to"]["S"]) == ("Participant", "User")
+
+
+INIT_OAUTH_FLOW = (
+    "mutation Init($input: InitOAuthFlowInput!) { initOAuthFlow(input: $input) "
+    "{ authorizationUrl state success error } }"
+)
+OAUTH_CALLBACK = (
+    "mutation Callback($input: OAuthCallbackInput!) { handleOAuthCallback(input: $input) "
+    "{ success serverId error } }"
+)
+#: How long to wait, after the callback, for an entry that must not appear. The
+#: function writes an entry before it answers, so one would already be there;
+#: the wait only allows for a read that lags the write.
+NO_ENTRY_WAIT_S = 10.0
+
+
+def test_an_mcp_servers_oauth_sign_in_keeps_who_started_it_and_records_nothing_until_it_completes(
+    deployment, users, stamp, started
+) -> None:
+    admin = users["admin"]
+    server_id = f"integ-audit-oauth-{stamp}"
+    ddb = deployment.session.client("dynamodb")
+    events = deployment.ai_resources["EventSourcingTable"]
+    state_table = deployment.ai_resources["OAuthStateTable"]
+    state = ""
+    try:
+        begun = _data(
+            probe.call(
+                deployment,
+                admin,
+                INIT_OAUTH_FLOW,
+                {
+                    "input": {
+                        "serverId": server_id,
+                        "provider": "custom",
+                        "clientId": f"integ-client-{stamp}",
+                        "authorizationUrl": "https://authorize.example.invalid/authorize",
+                        "tokenUrl": "https://token.example.invalid/token",
+                        "codeChallenge": f"integ-challenge-{stamp}",
+                        "serverName": f"Integ Audit OAuth {stamp}",
+                    }
+                },
+            ),
+            "initOAuthFlow",
+        )
+        if begun.get("success") is False and "Maximum" in (begun.get("error") or ""):
+            pytest.skip(f"the account is at its MCP server limit: {begun['error']}")
+        assert begun.get("authorizationUrl"), begun
+        state = begun["state"]
+        row = ddb.get_item(TableName=state_table, Key={"State": {"S": state}}).get("Item") or {}
+        actor = probe.claims(admin.tokens["id"]).get("email") or admin.username
+        assert row.get("InitiatedBy") == {"S": actor}, row
+
+        answered = _data(
+            probe.call(
+                deployment,
+                admin,
+                OAUTH_CALLBACK,
+                {"input": {"code": f"integ-code-{stamp}", "state": state, "codeVerifier": "v" * 43}},
+            ),
+            "handleOAuthCallback",
+        )
+        assert answered.get("success") is False, answered
+
+        time.sleep(NO_ENTRY_WAIT_S)
+        assert _entries_for(ddb, events, _months(started), server_id) == []
+    finally:
+        if state:
+            ddb.delete_item(TableName=state_table, Key={"State": {"S": state}})
+        for item in _entries_for(ddb, events, _months(started), server_id):
+            ddb.delete_item(TableName=events, Key={"PK": item["PK"], "SK": item["SK"]})

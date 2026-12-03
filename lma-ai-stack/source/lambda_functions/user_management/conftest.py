@@ -4,8 +4,9 @@
 """Puts the configuration layer on the path, as the Lambda runtime does, and
 keeps every test's audit entries (lma_admin_audit) in memory.
 
-The same file is in mcp_server_manager, skills_manager and user_management;
-each directory's tests run on their own, so keep the three copies alike.
+The same file is in mcp_server_manager, oauth_manager, skills_manager and
+user_management; each directory's tests run on their own, so keep the four
+copies alike.
 """
 
 import sys
