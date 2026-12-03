@@ -679,11 +679,23 @@ right only when the second clause continues the first, for example "Priya object
 and LMA stops recording at once", where the second clause is the result of the
 first.
 
+The same goes for a second fact tucked in after a comma as a bare noun phrase. "We
+start in FDE Discovery, the app a pod uses before the contract is signed" makes
+the listener work out how the second half relates to the first. Spoken aloud, that
+reads as compressed writing, not speech. Give the second fact its own sentence:
+"We'll start the demo in the FDE Discovery app. FDE teams use it in the discovery
+stages, before the customer contract is signed." Alternatively, connect it with an
+explicit bridge such as "which is", "where" or "because": "We'll start the demo in
+the FDE Discovery app, which is what's used before the customer contract is
+signed." Spell out shorthand like "pod" when you do.
+
 Before recording, read every `say:` line in the storyboard aloud, along with every
-line of `narration.md` you edit, and check each "and", ";" or ", but" that joins
-two clauses. If the clauses would still make sense in the other order, or with
-"also" between them, they are separate facts: split the sentence, or cut the one
-the viewer does not need.
+line of `narration.md` you edit. Check each "and", ";" or ", but" that joins two
+clauses, and each comma followed by a noun phrase that describes what came before
+it. If two clauses would still make sense in the other order, or with "also"
+between them, they are separate facts: split the sentence, or cut the one the
+viewer does not need. If a noun phrase after a comma adds a fact, make it its own
+sentence or open it with "which is".
 
 ---
 
