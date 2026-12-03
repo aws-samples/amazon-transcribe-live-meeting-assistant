@@ -26,6 +26,7 @@ RECORD = {
         ],
         "Events": [
             {
+                "EventId": "ev1",
                 "ParticipantName": "ana silva",
                 "Decision": "objection",
                 "Source": "chat",
@@ -47,7 +48,7 @@ RECORD = {
             {"ParticipantName": "Owner", "Decision": "consent", "Source": "attestation"},
         ],
         "Attestation": None,
-        "Evidence": [{"EvidenceId": "e1"}, {"EvidenceId": "e2"}],
+        "Evidence": [{"EvidenceId": "e1", "EventId": "ev1"}, {"EvidenceId": "e2"}],
     },
 }
 
@@ -64,6 +65,8 @@ def test_the_consent_record_is_returned_without_its_images(meeting, who):
     answer = consent.execute(who, "m1")
     query = meeting.calls[0][0]
     assert "SignedUrl" not in query and "S3Key" not in query
+    # Each image's event, from which every event's evidenceIds are given.
+    assert "EventId" in query.split("Evidence {", 1)[1].split("}", 1)[0]
     assert answer["hasEvidence"] is True
     assert "Evidence" not in str(answer["events"])
     assert "evidence" not in answer
@@ -94,7 +97,7 @@ def test_the_consent_values_are_lma_s_own_and_unchanged(meeting):
                 "matchBasis": None,
                 "matchedNameSource": None,
                 "givenInAdvance": None,
-                "evidenceIds": [],
+                "evidenceIds": ["e1"],
             },
             {
                 "participantName": "Ana Silva",

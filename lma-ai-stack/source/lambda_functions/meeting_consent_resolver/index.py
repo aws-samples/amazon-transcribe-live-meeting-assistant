@@ -1424,8 +1424,11 @@ def verify_meeting_consent_evidence(caller: Mapping[str, Any], data: Mapping[str
             # check of a chat image does not expect it there.
             "ConsentedOutsideChat": consent.consented_outside_chat(then),
             # Each reply's who, what and how, for the comparison; never its words.
+            # The event the image was taken for, when it names one.
+            "EventId": entry.get("EventId"),
             "RecordReplies": [
                 {
+                    "EventId": e.get("EventId"),
                     "ParticipantName": e.get("ParticipantName"),
                     "Decision": e.get("Decision"),
                     "Source": e.get("Source"),

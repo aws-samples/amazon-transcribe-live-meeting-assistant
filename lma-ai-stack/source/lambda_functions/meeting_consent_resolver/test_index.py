@@ -924,12 +924,42 @@ def test_a_check_compares_the_image_with_the_record_when_it_was_taken(dynamo, mo
     assert before["RecordReplies"] == [] and before["ConsentedOutsideChat"] == []
     assert before["OwnNames"] == []
     # Taken after both: who, what and how of each, never the words.
+    events = dynamo.consent()["Events"]
     assert after["RecordReplies"] == [
-        {"ParticipantName": "Ana", "Decision": "consent", "Source": "chat"},
-        {"ParticipantName": "Bo", "Decision": "consent", "Source": "voice"},
+        {
+            "EventId": events[0]["EventId"],
+            "ParticipantName": "Ana",
+            "Decision": "consent",
+            "Source": "chat",
+        },
+        {
+            "EventId": events[1]["EventId"],
+            "ParticipantName": "Bo",
+            "Decision": "consent",
+            "Source": "voice",
+        },
     ]
     assert after["ConsentedOutsideChat"] == ["Bo"]
     assert after["OwnNames"] == ["Notetaker"]
+    assert after["EventId"] is None
+
+
+def test_a_check_is_sent_the_event_its_image_was_taken_for(dynamo, monkeypatch) -> None:
+    verifier = FakeLambda(VERIFIED)
+    evidence_meeting(monkeypatch, verifier)
+    record = call(
+        "recordMeetingConsentEvent",
+        BACKEND,
+        ParticipantName="Bo",
+        Decision="objection",
+        Source="chat",
+    )["Consent"]
+    event_id = record["Events"][-1]["EventId"]
+    evidence_id = call(
+        "addMeetingConsentEvidence", BACKEND, S3Key=f"{FOLDER}objection.jpg", EventId=event_id
+    )["Consent"]["Evidence"][-1]["EvidenceId"]
+    call("verifyMeetingConsentEvidence", user(OWNER), EvidenceId=evidence_id)
+    assert verifier.payloads[0]["EventId"] == event_id
 
 
 @pytest.mark.parametrize(

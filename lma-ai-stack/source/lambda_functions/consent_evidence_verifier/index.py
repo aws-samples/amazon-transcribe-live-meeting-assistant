@@ -156,7 +156,9 @@ def verify(event: Dict[str, Any]) -> Dict[str, Any]:
         for block in ((response.get("output") or {}).get("message") or {}).get("content") or []
     )
     parsed = pure.parse_answer(text, lma_messages, own_names)
-    judged = pure.verdict(parsed, record_replies, outside_chat)
+    judged = pure.verdict(
+        parsed, record_replies, outside_chat, str(event.get("EventId") or "") or None
+    )
     # Sizes and the verdict, never the content: names and replies are meeting data.
     LOGGER.info(
         "verified consent evidence of %s with %s: readable=%s verdict=%s replies=%d",

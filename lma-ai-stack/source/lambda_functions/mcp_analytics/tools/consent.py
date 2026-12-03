@@ -77,6 +77,7 @@ query GetMeetingConsent($CallId: ID!) {
       }
       Evidence {
         EvidenceId
+        EventId
       }
     }
   }

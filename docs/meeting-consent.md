@@ -2148,6 +2148,16 @@ the same way whichever model answered, and comes with one sentence saying why
 | `not_visible` | Not visible in the screenshot | What would confirm the record is not in the image: the answer could not be read; the model's confidence is below 0.5; a participant whose latest reply on the record was typed in the chat has no visible latest reply saying the same (they are listed as `MissingParticipants`); or no typed reply is expected and the notice is not visible. |
 | `confirmed` | Confirmed | Otherwise: every latest reply on the record that was typed in the chat is visible as its sender's latest visible reply, or, with none expected, the notice is visible; and nothing visible disagrees with the record. |
 
+When the image was taken for one event (its evidence entry's `EventId`, as the
+Virtual Participant stores it), only that participant's latest typed reply
+decides between `confirmed` and `not_visible`: it is the reply the VP scrolled
+into view, and in a busy chat somebody else's earlier reply may have scrolled
+away. Other typed replies out of view are still listed in
+`MissingParticipants`, and the sentence says they are out of view and that the
+image was not taken for them, without changing the verdict. An image that names
+no event (the notice, an attestation, or one added by another client) is
+judged against every latest typed reply on the record.
+
 Only replies typed in the chat are looked for in a chat image. A reply said
 aloud, entered in LMA or given in advance is never looked for and never makes
 a participant "missing": its event is its evidence (for a spoken reply, with

@@ -243,6 +243,31 @@ def test_an_attestation_is_not_a_reply_to_look_for() -> None:
     assert judged["Verdict"] == "confirmed" and judged["MissingParticipants"] == []
 
 
+def test_the_reply_the_image_was_taken_for_decides_and_others_out_of_view_are_said() -> None:
+    # Ana typed a consent long ago; the image was taken when Bo typed an objection.
+    record = [
+        {**chat("Ana Silva"), "EventId": "e1"},
+        {**chat("Bo Chen", "objection"), "EventId": "e2"},
+    ]
+    replies = [{"name": "Bo Chen", "text": "LMA, I object", "decision": "objection"}]
+    parsed = pure.parse_answer(answer(replies=replies))
+    judged = pure.verdict(parsed, record, (), "e2")
+    assert judged["Verdict"] == "confirmed"
+    assert judged["MissingParticipants"] == ["Ana Silva"]
+    assert judged["Explanation"] == (
+        "The screenshot shows the latest typed reply of Bo Chen as the record holds it; the "
+        "latest typed reply of Ana Silva, which the image was not taken for, is out of view."
+    )
+    # With no event named, or one not on the record, every typed reply is looked for.
+    assert pure.verdict(parsed, record)["Verdict"] == "not_visible"
+    assert pure.verdict(parsed, record, (), "unknown")["Verdict"] == "not_visible"
+    # The reply it was taken for out of view is still not visible.
+    hidden = pure.parse_answer(
+        answer(replies=[replies[0] | {"name": "Ana Silva", "decision": "consent"}])
+    )
+    assert pure.verdict(hidden, record, (), "e2")["Verdict"] == "not_visible"
+
+
 def test_many_names_are_counted_rather_than_listed() -> None:
     names = [f"Person {i}" for i in range(7)]
     judged = judge([chat(name) for name in names], replies=[])

@@ -427,8 +427,16 @@ def verdict(
     parsed: Mapping[str, Any],
     record_replies: Sequence[Mapping[str, Any]] = (),
     outside_chat: Sequence[str] = (),
+    subject_event_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """The image compared with the replies the record held when it was taken.
+
+    ``subject_event_id`` is the event the image was taken for (its evidence
+    entry's ``EventId``), when it names one in ``record_replies``. Then only
+    that participant's latest typed reply decides between ``confirmed`` and
+    ``not_visible``: the VP scrolls that reply into view, and an earlier reply
+    of somebody else may have scrolled away in a busy chat. Other typed replies
+    out of view are still listed and said, without changing the verdict.
 
     ``record_replies`` are the record's events up to the image's capture, in
     the order recorded (``ParticipantName``, ``Decision``, ``Source``).
@@ -458,7 +466,22 @@ def verdict(
     deciding = rules.latest_replies(record_replies)
     visible = _latest_visible(parsed.get("Replies") or [])
     contradictions = _contradictions(parsed, visible, deciding, _held_decisions(record_replies))
-    expected = [(key, e) for key, e in deciding.items() if e.get("Source") == SOURCE_CHAT]
+    typed = [(key, e) for key, e in deciding.items() if e.get("Source") == SOURCE_CHAT]
+    subject = next(
+        (e for e in record_replies if subject_event_id and e.get("EventId") == subject_event_id),
+        None,
+    )
+    if subject is not None:
+        subject_key = rules.normalize_name(subject.get("ParticipantName"))
+        expected = [(key, e) for key, e in typed if key == subject_key]
+        others = [(key, e) for key, e in typed if key != subject_key]
+    else:
+        expected, others = typed, []
+    out_of_view = [
+        e.get("ParticipantName")
+        for key, e in others
+        if (visible.get(key) or {}).get("Decision") != e.get("Decision")
+    ]
     agrees = [(visible.get(key) or {}).get("Decision") == e.get("Decision") for key, e in expected]
     shown = [e.get("ParticipantName") for (_key, e), ok in zip(expected, agrees) if ok]
     missing = [e.get("ParticipantName") for (_key, e), ok in zip(expected, agrees) if not ok]
@@ -501,7 +524,13 @@ def verdict(
             explanation = (
                 "The screenshot shows the notice, and no reply in it disagrees with the record"
             )
-        explanation += _earlier_clause(changed) + "."
+        explanation += _earlier_clause(changed)
+        if out_of_view:
+            explanation += (
+                f"; the latest typed reply of {_names(out_of_view)}, which the image was not "
+                "taken for, is out of view"
+            )
+        explanation += "."
     return {
         "Verdict": result,
         # Within the stored limit; a long list of names is what would exceed it.
@@ -511,6 +540,8 @@ def verdict(
             else explanation[: rules.MAX_EXPLANATION_LENGTH - 1] + "…"
         ),
         "LatestReplyApplied": applied,
-        "MissingParticipants": [name for name in missing if name][: rules.MAX_PARTICIPANTS],
+        "MissingParticipants": [name for name in missing + out_of_view if name][
+            : rules.MAX_PARTICIPANTS
+        ],
         "ConsentedOutsideChat": list(outside_chat)[: rules.MAX_PARTICIPANTS],
     }

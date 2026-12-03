@@ -41,7 +41,6 @@ import contextlib
 import io
 import json
 import os
-import re
 import uuid
 
 import pytest
@@ -61,10 +60,6 @@ NOTICE = (
 )
 CONSENT_PHRASES = ["I consent", "I agree"]
 OBJECTION_PHRASES = ["I object", "I do not consent", "stop recording"]
-
-
-def _posix(name: str) -> str:
-    return re.sub(r"_+$", "", re.sub(r"^_+", "", re.sub(r"[^a-zA-Z0-9_.]", "_", name)))
 
 
 def chat_jpeg(messages: list[tuple[str, str]]) -> bytes:
@@ -132,8 +127,10 @@ def model_id(stack) -> str | None:
 @pytest.fixture(scope="module")
 def meeting(stack):
     """A synthetic meeting's evidence folder, emptied of every version afterwards."""
+    from meeting_consent_probe import evidence_folder
+
     call_id = f"LMA integ evidence verdicts {uuid.uuid4().hex[:8]}"
-    folder = f"lma-consent-evidence/{_posix(call_id)}/"
+    folder = evidence_folder(call_id)
     yield {"call_id": call_id, "folder": folder}
     s3 = stack.session.client("s3")
     for page in s3.get_paginator("list_object_versions").paginate(
