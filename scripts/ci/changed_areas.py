@@ -403,8 +403,10 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     ("integ-tests/test_whiteboard_diagram_subset.py", "layers"),
     # ...and the VP stack's own template: the IntroMessage default
     # (chat-commands.test.ts) and the MicroVM terminate-hook timeout
-    # (microvm-supervisor.test.ts).
-    (f"{VP}/template.yaml", "vp"),
+    # (microvm-supervisor.test.ts). The configuration layer's schema tests hold
+    # the IntroMessage default to the Introduction message setting's schema
+    # (lma_config/test_schema.py).
+    (f"{VP}/template.yaml", ("vp", "layers")),
     # The Lambda and layer tests read the UI's GraphQL subscriptions and its shared
     # helpers (speaker modes, channels, summary state) to keep the two sides equal.
     (f"{UI}/src/graphql/**", "lambdas"),
