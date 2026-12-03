@@ -213,6 +213,18 @@ def ensure_control(events, sqs, bus: str) -> tuple[str, float | None]:
         )["RuleArn"]
     else:
         rule_arn = described["Arn"]
+        pattern = json.loads(described.get("EventPattern") or "{}")
+        if described.get("State") != "ENABLED" or pattern != CONTROL_PATTERN:
+            # Disabled, or made with an older pattern: it delivers nothing for a
+            # probe meeting, so it is put back as it should be, and is new.
+            events.put_rule(
+                Name=CONTROL_RULE,
+                EventBusName=bus,
+                EventPattern=json.dumps(CONTROL_PATTERN),
+                State="ENABLED",
+                Description=described.get("Description") or "",
+            )
+            fresh = True
     if json.loads(attributes.get("Policy") or "{}") != _queue_policy(queue_arn, rule_arn):
         _allow_rule(sqs, queue_url, queue_arn, rule_arn)
         fresh = True
@@ -279,7 +291,14 @@ def read_control(
             )
             messages = response.get("Messages", [])
             if not messages:
-                drained = True
+                # Messages another run holds are not returned either; drained only
+                # when none are in flight apart from the ones this read holds.
+                held = int(
+                    sqs.get_queue_attributes(
+                        QueueUrl=queue_url, AttributeNames=["ApproximateNumberOfMessagesNotVisible"]
+                    )["Attributes"].get("ApproximateNumberOfMessagesNotVisible", 0)
+                )
+                drained = held <= len(others)
                 break
             for message in messages:
                 event = json.loads(message["Body"])
@@ -311,7 +330,7 @@ def remove_control(stack_name: str, region: str | None = None) -> list[str]:
     sqs = session.client("sqs")
     bus = bus_name(stack_name, region=region)
     if not bus:
-        return []
+        return ["find the stack's meeting event bus: it has no MeetingEventBusName output"]
     gone = (events.exceptions.ResourceNotFoundException, sqs.exceptions.QueueDoesNotExist)
     failed: list[str] = []
     for label, step in (
@@ -348,10 +367,28 @@ def _brief(event: dict, received_at: str | None = None) -> dict:
     return brief
 
 
-def diagnosis(observed: dict[str, Any], detail_type: str) -> str:
-    """What a missing event says, from the control rule and the run's timeline."""
+def _matching(briefs: list[dict] | None, detail_type: str, vp_status: str | None) -> int:
+    """How many distinct events (by EventBridge id) are of this type and status."""
+    ids = {
+        b.get("id") or json.dumps(b, sort_keys=True)
+        for b in briefs or []
+        if b.get("detailType") == detail_type and (vp_status is None or b.get("vpStatus") == vp_status)
+    }
+    return len(ids)
+
+
+def diagnosis(observed: dict[str, Any], detail_type: str, vp_status: str | None = None) -> str:
+    """What the control rule and the run's timeline say about one expected event.
+
+    ``vp_status`` narrows a Virtual Participant Status Changed to one status. A
+    verdict on publishing is given only when the run's rule received none: when
+    it received some, the failure is about how many, and both rules' counts are
+    given instead.
+    """
+    what = detail_type + (f" {vp_status}" if vp_status else "")
     control = observed.get("control_events")
     age = observed.get("control_rule_age_s")
+    received = _matching(observed.get("received"), detail_type, vp_status)
     lines = [f"timeline: {json.dumps(observed.get('timeline') or {})}"]
     lines.append(f"received by the run's rule: {json.dumps(observed.get('received') or [])}")
     error = (observed.get("timeline") or {}).get("control_error")
@@ -360,24 +397,26 @@ def diagnosis(observed: dict[str, Any], detail_type: str) -> str:
     elif control is None:
         lines.append("control rule: not read (set LMA_INTEG_EVENTS_CONTROL=1 to use it)")
     else:
-        seen = [e for e in control if e["detailType"] == detail_type]
+        seen = _matching(control, detail_type, vp_status)
         aged = "unknown age" if age is None else f"{age:.0f} s old"
         head = f"control rule ({CONTROL_RULE}, {aged}): "
-        if seen:
+        if received:
             lines.append(
-                head + f"saw {detail_type} — the bus carried it and only the run's new rule missed it"
+                head + f"saw {seen} {what}, the run's rule {received} — not a missed event"
+            )
+        elif seen:
+            lines.append(
+                head + f"saw {what} — the bus carried it and only the run's new rule missed it"
             )
         elif age is None or age < CONTROL_MIN_AGE_SECONDS:
             lines.append(
-                head + f"did not see {detail_type}, but it is too new to tell whether it was published"
+                head + f"did not see {what}, but it is too new to tell whether it was published"
             )
         elif not observed.get("control_drained", True):
-            lines.append(
-                head + f"did not see {detail_type}, but its queue was not read to the end"
-            )
+            lines.append(head + f"did not see {what}, but its queue was not read to the end")
         else:
             lines.append(
-                head + f"did not see {detail_type} either — it was not published for this meeting"
+                head + f"did not see {what} either — it was not published for this meeting"
             )
         lines.append(f"control events: {json.dumps(control)}")
     return "\n".join(lines)

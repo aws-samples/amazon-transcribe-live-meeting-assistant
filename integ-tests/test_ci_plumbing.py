@@ -2907,9 +2907,19 @@ class _ControlQueue:
             [{"Body": json.dumps(b), "ReceiptHandle": str(i)} for i, b in enumerate(bodies)]
         ]
         self.deleted, self.released = [], []
+        self.in_flight = 0  # held by another reader
+
+    def get_queue_attributes(self, QueueUrl, AttributeNames):  # noqa: N803
+        held = self.in_flight + len(self.released_pending())
+        return {"Attributes": {"ApproximateNumberOfMessagesNotVisible": str(held)}}
+
+    def released_pending(self):
+        return [m for batch in self.received for m in batch if m["ReceiptHandle"] not in self.deleted]
 
     def receive_message(self, **_kwargs):
-        return {"Messages": self.batches.pop(0) if self.batches else []}
+        batch = self.batches.pop(0) if self.batches else []
+        self.received = [*getattr(self, "received", []), batch]
+        return {"Messages": batch}
 
     def delete_message(self, QueueUrl, ReceiptHandle):  # noqa: N803 - boto3's names
         self.deleted.append(ReceiptHandle)
@@ -3043,7 +3053,12 @@ def _whole_control(age_days: int = 1) -> dict:
 
     created = (datetime.now(timezone.utc) - timedelta(days=age_days)).isoformat(timespec="seconds")
     return {
-        "rule": {"Arn": "arn:rule", "Description": f"created {created}; standing control"},
+        "rule": {
+            "Arn": "arn:rule",
+            "Description": f"created {created}; standing control",
+            "State": "ENABLED",
+            "EventPattern": json.dumps(meeting_events_probe.CONTROL_PATTERN),
+        },
         "targets": [{"Id": "queue", "Arn": "arn:q"}],
         "policy": meeting_events_probe._queue_policy("arn:q", "arn:rule"),
     }
@@ -3094,3 +3109,58 @@ def test_a_control_rule_that_could_not_be_read_says_why() -> None:
     observed = {**_events_observed(None), "timeline": {"control_error": "AccessDeniedException"}}
     text = meeting_events_probe.diagnosis(observed, "Meeting Started")
     assert "not read (AccessDeniedException)" in text and "set LMA_INTEG_EVENTS_CONTROL" not in text
+
+
+def test_a_control_read_with_another_runs_messages_in_flight_is_not_drained() -> None:
+    import meeting_events_probe  # noqa: PLC0415
+
+    queue = _ControlQueue([])
+    queue.batches = []
+    queue.in_flight = 2
+    found, drained = meeting_events_probe.read_control(queue, "q", "m")
+    assert found == [] and not drained
+
+
+def test_a_disabled_or_outdated_control_rule_is_put_back_and_counts_as_new() -> None:
+    import meeting_events_probe  # noqa: PLC0415
+
+    for change in ({"State": "DISABLED"}, {"EventPattern": json.dumps({"source": ["lma"]})}):
+        whole = _whole_control()
+        aws = _FakeControlAws(**{**whole, "rule": {**whole["rule"], **change}})
+        _url, age = meeting_events_probe.ensure_control(aws, aws, "bus")
+        assert age == 0.0 and aws.calls == ["put_rule"]
+
+
+def _counted(received, control):
+    return {**_events_observed(control), "received": received}
+
+
+def test_too_many_events_is_not_read_as_a_missed_one() -> None:
+    import meeting_events_probe  # noqa: PLC0415
+
+    two = [{"detailType": "Meeting Started", "id": "a"}, {"detailType": "Meeting Started", "id": "b"}]
+    text = meeting_events_probe.diagnosis(_counted(two, two), "Meeting Started")
+    assert "saw 2 Meeting Started, the run's rule 2 — not a missed event" in text
+    assert "missed it" not in text and "not published" not in text
+
+
+def test_a_missing_vp_status_is_judged_on_that_status_alone() -> None:
+    import meeting_events_probe  # noqa: PLC0415
+
+    vp = "Virtual Participant Status Changed"
+    run = [{"detailType": vp, "id": "1", "vpStatus": "INITIALIZING"}]
+    control = [*run, {"detailType": vp, "id": "2", "vpStatus": "JOINING"}]
+    missing = meeting_events_probe.diagnosis(_counted(run, control), vp, "MANUAL_ACTION_REQUIRED")
+    assert "did not see Virtual Participant Status Changed MANUAL_ACTION_REQUIRED either" in missing
+    carried = meeting_events_probe.diagnosis(_counted(run, control), vp, "JOINING")
+    assert "saw Virtual Participant Status Changed JOINING — the bus carried it" in carried
+
+
+def test_removing_the_control_rule_from_a_stack_without_a_bus_is_reported(monkeypatch) -> None:
+    import meeting_events_probe  # noqa: PLC0415
+
+    monkeypatch.setattr(meeting_events_probe, "bus_name", lambda *_a, **_k: None)
+    monkeypatch.setattr(meeting_events_probe.boto3, "Session", lambda **_k: type("S", (), {"client": lambda self, _n: None})())
+    assert meeting_events_probe.remove_control("stack") == [
+        "find the stack's meeting event bus: it has no MeetingEventBusName output"
+    ]

@@ -56,10 +56,10 @@ def _of_type(observed, detail_type):
     ]
 
 
-def _diagnosis(observed, detail_type):
+def _diagnosis(observed, detail_type, vp_status=None):
     from meeting_events_probe import diagnosis
 
-    return diagnosis(observed, detail_type)
+    return diagnosis(observed, detail_type, vp_status)
 
 
 def _one(observed, detail_type):
@@ -146,8 +146,11 @@ def test_each_vp_status_change_is_one_event_and_other_writes_are_none(observed) 
         "occurredAt",
     ).values()
     statuses = sorted(event["detail"]["vpStatus"] for event in vp_events)
-    assert statuses == ["INITIALIZING", "JOINING", "MANUAL_ACTION_REQUIRED"], (
-        f"{statuses}\n{_diagnosis(observed, 'Virtual Participant Status Changed')}"
+    expected = ["INITIALIZING", "JOINING", "MANUAL_ACTION_REQUIRED"]
+    assert statuses == expected, f"{statuses}\n" + "\n".join(
+        _diagnosis(observed, "Virtual Participant Status Changed", status)
+        for status in expected
+        if statuses.count(status) != 1
     )
 
 
