@@ -287,6 +287,9 @@ OTHER_FIELDS = [
     # from the meeting in the resolver.
     ("Mutation", "publishMeetingNotification"),
     ("Mutation", "addChatToken"),
+    # A signed upload for the caller's own meeting assistant conversation about one
+    # meeting, authorized in the resolver by getCall's rule (Admins and Users only).
+    ("Mutation", "createAssistantAttachmentUpload"),
     # One meeting at a time, authorized per meeting by the resolver against its
     # owner and share list rather than by group.
     ("Mutation", "updateSpeakerIdentities"),
@@ -436,6 +439,9 @@ OTHER_FIELDS = [
     ("Query", "getVideoKeyframes"),
     # One meeting's chat attachments, authorized in the resolver by getCall's rule.
     ("Query", "getChatAttachments"),
+    # A file of one requester's meeting assistant conversation, for the meeting
+    # assistant: backend roles only (@aws_iam alone).
+    ("Query", "getAssistantAttachment"),
     # One meeting's consent record, authorized in the resolver by getCall's rule.
     ("Query", "getMeetingConsent"),
     # One meeting's notifications, after meetingAccess.js applies getCall's rule.

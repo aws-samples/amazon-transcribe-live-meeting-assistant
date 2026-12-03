@@ -52,6 +52,7 @@ below are tested against it, so the table and the deployed behaviour agree.
 | Meeting consent records | Yes | Yes | No | Admin: every meeting. User: the meetings they own or that are shared with them. |
 | A meeting's stored chat attachments: their cards, AI titles and summaries, and downloading them | Yes | Yes | Yes | Admin: every meeting. User: their own meetings and those shared with them. Participant: the meetings shared with them, read-only, without the attachment's sharing list or storage key. Every role downloads through short-lived links the server signs on request, after the meeting-access check; no other attachment operation admits a Participant. |
 | The meeting assistant chat on a meeting's page | Yes | Yes | Yes | Admin: every meeting. User: their own meetings and those shared with them. Participant: the meetings shared with them, answered with the tools approved for Participant use and from that meeting only, and not added to its transcript. For every role, a question and its streamed answer are delivered to the person who asked only. |
+| Attaching files to the meeting assistant conversation on a meeting's page | Yes | Yes | No | For a meeting the caller may read: Admin, every meeting; User, their own meetings and those shared with them. A file is kept for the attacher's conversation only and only the meeting assistant reads it, for the person who attached it. Participants attach no files. |
 | The Meetings Query Tool, the knowledge base, the chat buttons, the meeting page's chat notifications, and reading the installed MCP servers and skills | Yes | Yes | No |  |
 | Meeting sources: Stream Audio/Video, Upload Audio, the browser extension and the Desktop Capture App | Yes | Yes | No |  |
 | Virtual Participant: launch, schedule, view, share, end and rejoin | Yes | Yes | No | Admin: every Virtual Participant. User: their own and those shared with them. |
@@ -508,7 +509,10 @@ or to the key that encrypts it: `CognitoAuthorizedRole` (Admin and User) allows 
 deployment settings parameter, Amazon Translate and the Virtual Participant scheduler, and
 `CognitoParticipantRole` allows transcript translation only. The bucket's other prefixes,
 such as `lma-transcripts/`, `lma-uploads-pending/` and `lma-video-chunks/`, are read only
-by the backend functions that own them.
+by the backend functions that own them. The files people attach to their meeting
+assistant conversation, under `lma-assistant-attachments/`, are written through an upload
+link signed for the person attaching and read only by the meeting assistant, for that
+person; see [Attaching files](meeting-assistant.md#attaching-files).
 
 After a stack update, reload any browser tab that had the web UI open before the update;
 a page loaded before the update cannot play recordings until it is reloaded.

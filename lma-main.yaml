@@ -2770,6 +2770,14 @@ Resources:
             ExpirationInDays: 1
             AbortIncompleteMultipartUpload:
               DaysAfterInitiation: 1
+          # Files people attach to their meeting assistant conversation
+          # (docs/meeting-assistant.md), kept for that conversation only: the
+          # meeting assistant stops reading one 24 hours after it was attached,
+          # and this rule deletes it a day after it was written.
+          - Id: AssistantAttachmentCleanup
+            Status: Enabled
+            Prefix: "lma-assistant-attachments/"
+            ExpirationInDays: 1
           # The bucket is versioned, so an expiry above or a deletion by LMA
           # turns the current version into a noncurrent one (or adds a delete
           # marker). Noncurrent versions of every object are removed one day

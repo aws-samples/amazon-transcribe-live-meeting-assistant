@@ -924,3 +924,18 @@ def test_an_archive_that_cannot_be_deleted_fails_the_invocation_for_a_retry(aws,
     aws.s3.fail_deletes = True
     with pytest.raises(RuntimeError, match="download archives"):
         lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+
+
+def test_deleting_the_transcript_deletes_the_files_attached_to_assistant_conversations(aws):
+    """Every version of every person's files under the meeting's folder; another meeting's stay."""
+    name = lf.posixify_filename(CALL_ID)
+    folder = f"lma-assistant-attachments/{name}/"
+    aws.s3.put(f"{folder}{'a' * 32}/conversation-1/f1", count=2)
+    aws.s3.put(f"{folder}{'b' * 32}/conversation-2/f2")
+    kept = f"lma-assistant-attachments/{name}0/{'a' * 32}/conversation-1/kept"
+    aws.s3.put(kept)
+    outcome = lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert not [k for k in aws.s3.versions if k.startswith(folder)]
+    assert kept in aws.s3.versions
+    # The fixture's three transcript files, and the two attached files.
+    assert outcome["filesDeleted"] == 5

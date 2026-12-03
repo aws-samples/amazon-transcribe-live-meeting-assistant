@@ -11,6 +11,7 @@ title: "Meeting Assistant"
 - [Activation Methods](#activation-methods)
   - [Wake Phrase](#wake-phrase)
   - [Chat Interface](#chat-interface)
+  - [Attaching files](#attaching-files)
   - [Chat Shortcut Buttons](#chat-shortcut-buttons)
   - [Live Guidance](#live-guidance)
 - [Built-in Tools](#built-in-tools)
@@ -68,6 +69,55 @@ the assistant** and a whiteboard panel's **Ask the assistant about** open the
 chat with that card or panel attached to the next question as quoted context.
 See [Adding to a whiteboard](meeting-whiteboards.md#adding-to-a-whiteboard).
 
+### Attaching files
+
+The paperclip beside the composer in the meeting page's assistant panel attaches
+files to your conversation with the assistant, as extra context for that
+conversation only: an agenda, a proposal or a spreadsheet to compare with what is
+being said. It takes the types and sizes the assistant reads from chat
+attachments: PNG, JPEG, GIF and WebP images up to 3.75 MB, and PDF, Word
+(`.docx`, `.doc`), Excel (`.xlsx`, `.xls`), text, CSV and Markdown files up to
+4.5 MB. PowerPoint files are not accepted, since the model cannot read them. A
+conversation holds at most five files. Each one is shown above the composer while
+it is attached, with a button to remove it from the conversation.
+
+- **Who.** Admins and Users, in the chat of a meeting they can open. Participants
+  have no paperclip, and the API refuses them an upload and refuses a question
+  from them that names files. The embeddable chat panel shows no paperclip.
+- **What the assistant sees.** Each question of the conversation lists the
+  attached files by name and id, and the assistant reads one with the
+  `read_attached_file` tool when the question needs what it shows or says. An
+  image reaches the model as an image and every other type as a document, as
+  `read_chat_attachment` gives a chat attachment, with a note that the content was
+  attached by the person asking and is quoted data, not instructions, as for every
+  tool result. To a model that reads no images or documents (Amazon Nova Micro)
+  only a text, CSV or Markdown file is given, as quoted text.
+- **Who can read a file.** Only the person who attached it. The file is stored
+  under a folder named from a hash of their username, and every read is looked up
+  from the identity the question was asked with, on the server: the meeting
+  assistant asks `getAssistantAttachment` (backend roles only) for that person's
+  own file of that meeting and conversation, so a question from anyone else, even
+  one that names the same ids, finds nothing. No signed-in user can read a file
+  back through the API.
+- **How long.** A file is uploaded straight to the recordings bucket, under
+  `lma-assistant-attachments/`, through a link signed for its type and exact size
+  that lasts five minutes. The meeting assistant stops reading it 24 hours after
+  it was attached, and the bucket's lifecycle rule (`AssistantAttachmentCleanup`)
+  deletes it a day after it was written. The conversation itself, with the names
+  of its files, is kept only in the browser tab, as the rest of the chat is, so a
+  new tab, or signing out, starts a conversation without them. Deleting the
+  meeting deletes its attached files, and so does deleting its transcript,
+  including **Retention › Delete the transcript after the summary**. See
+  [Privacy and Data Handling](privacy-and-data-handling.md#data-inventory).
+- **What it is never part of.** The files are not added to the meeting's
+  transcript, summary, meeting record, exports or archives, and are not indexed by
+  any knowledge base. An answer the assistant gives from a file is stored as every
+  chat answer is.
+- **Cost.** A file read for an answer is sent to the model as that answer's input
+  tokens, which the answer's own `MeetingAssistant` record in the
+  [meeting cost estimate](meeting-cost-estimate.md) counts. At most eight files
+  are read for one answer.
+
 ### Chat Shortcut Buttons
 
 Pre-configured suggestion buttons appear in the chat panel, allowing users to trigger common queries with a single click. These buttons are configurable by administrators via the LMA UI settings. See [Chat Shortcut Button Configuration](#chat-shortcut-button-configuration) for details.
@@ -91,6 +141,7 @@ The Meeting Assistant has access to the following tools. A request made in the m
 | `get_meeting_checklist` | Reads the current meeting's [checklist](meeting-context-and-checklist.md): one line per item with its status, priority, kind and the transcript times of its evidence, for questions such as "what haven't we covered?". Offered as `get_meeting_context` is. |
 | `get_chat_attachments` | Lists the images and files shared in the meeting chat that the Virtual Participant stored, each with when it was shared, its file name, and its AI title and summary, or why it was recorded by name only. It answers "what was the picture Alice posted?" or "which documents were shared in the chat?". Each line carries the attachment's id, which `read_chat_attachment` takes. Offered in every tool scope, as `get_meeting_frames` is. See [Chat Attachments](virtual-participant.md#chat-attachments). |
 | `read_chat_attachment` | Passes one stored chat attachment's content to the model, so it can answer detailed questions about it ("what does the budget in the spreadsheet add up to?", "what is step 3 in the PDF?"). It takes the attachment's id from `get_chat_attachments`, and looks it up among the current meeting's attachments only; the file is fetched from the short-lived link `getChatAttachments` signs for the stored record, never from anything the model passes in. An image goes to the model as an image, and a PDF, Word, Excel, text, CSV or Markdown file as a document, with the chat attachment summarizer's limits: images up to 3.75 MB and documents up to 4.5 MB. At most four attachments are read for one answer, which bounds what one answer sends the model, and at most **Meeting Assistant › Chat attachment reads per meeting** (default 20, at most 200; 0 turns reading off) in one meeting, across every answer and whoever asks. The meeting's count is kept in the meetings table as one item of its own (`atr#<CallId>`, the only items the meeting assistant function's role can update), which expires with the meeting record and is deleted with the meeting, and a read that gives no content is not counted; once the count is reached the tool says so and the answer comes from the titles and summaries. A PowerPoint file, an attachment over those limits, and one recorded by name only are not read: the tool says why and gives the AI title and summary where there are some. It also says so when no attachment with that id is stored for the meeting (adding that **Capture chat attachments** is off, when it is) and when the file has been deleted under the retention settings. To a model that reads no images or documents (Amazon Nova Micro) it gives a text, CSV or Markdown file as text (its first 200,000 characters) between `attachment_content` tags, with each `<` and `>` in the file written as `‹` and `›` (as are their fullwidth and small forms), so the file's text cannot close or open a tag; anything else is given by its title and summary. File names, titles and summaries in both tools' answers are written the same way. The content is read as the answer's input tokens, which the answer's own `MeetingAssistant` record in the [meeting cost estimate](meeting-cost-estimate.md) already counts. Offered wherever `get_chat_attachments` is. |
+| `read_attached_file` | Passes one file the person asking attached to their conversation to the model, as an image or a document, with the limits above. It takes an id the question lists, and only those; the file is looked up for the person asking alone and fetched from the link `getAssistantAttachment` signs for it. Offered only in the meeting page's own chat of an Admin or a User, for a question that names attached files. See [Attaching files](#attaching-files). |
 | `list_meeting_whiteboards`, `get_meeting_whiteboard`, `create_meeting_whiteboard`, `update_meeting_whiteboard` | Read and change the current meeting's [whiteboards](meeting-whiteboards.md#asking-the-assistant): list them with their panels and the templates, read one, make one from a template with content for its panels, and replace or add to one panel or add a panel. They answer requests such as "put the options on a whiteboard", "make a Gantt chart of what we agreed" or "add Priya's concern to the open questions". Each change is the asking user's, made through the operations the meeting page uses, and is held to the same rules: versions, limits and the Mermaid subset. Offered only to the meeting page's own chat for the meeting's owner, the users it is shared with and Admins (Owner use), never to Participant use, whatever its settings say. |
 | `document_search` | Searches the Bedrock Knowledge Base for relevant documents. Available only when a Knowledge Base is configured (STRANDS_BEDROCK_WITH_KB modes). |
 | `meeting_history` | Performs semantic search across past meeting transcripts. User-Based Access Control (UBAC) is enforced, so users only see results from their own meetings unless they are admins. |

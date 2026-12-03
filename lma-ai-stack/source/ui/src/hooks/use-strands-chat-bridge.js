@@ -13,6 +13,15 @@
  * back. Every page that hosts the frame uses this hook: the meeting page
  * (CallPanel) and the embeddable chat panel (EmbedCallDetails).
  *
+ * STRANDS_ATTACH_FILE uploads a file the user attached to their assistant
+ * conversation (the paperclip, shown where the page sends `attachFiles`):
+ * createAssistantAttachmentUpload signs an upload for the signed-in user, this
+ * meeting and conversation, and the file is PUT to it as it is; the reply,
+ * STRANDS_ATTACH_FILE_RESPONSE, carries the attachment's id, which the frame
+ * then sends with each question of the conversation (STRANDS_CHAT_REQUEST's
+ * conversationId and attachments). A Participant is refused without a request,
+ * as the API would refuse them. See components/call-panel/assistant-attachments.js.
+ *
  * Only messages from the page's own origin are answered, and each reply goes to
  * the frame that asked.
  */
@@ -23,6 +32,12 @@ import { ConsoleLogger } from 'aws-amplify/utils';
 import useAppContext from '../contexts/app';
 import useUserGroups from './use-user-groups';
 import { PARTICIPANT } from '../components/common/roles';
+import {
+  MAX_ATTACHMENTS,
+  MAX_FILE_NAME_CHARS,
+  attachmentRefusal,
+  attachmentType,
+} from '../components/call-panel/assistant-attachments';
 
 const logger = new ConsoleLogger('useStrandsChatBridge');
 
@@ -84,7 +99,69 @@ export const ON_ADD_CHAT_TOKEN = `
   }
 `;
 
+export const CREATE_ASSISTANT_ATTACHMENT_UPLOAD = `
+  mutation CreateAssistantAttachmentUpload($input: CreateAssistantAttachmentUploadInput!) {
+    createAssistantAttachmentUpload(input: $input) {
+      AttachmentId
+      ConversationId
+      UploadUrl
+      ContentType
+      Size
+      ExpiresAt
+    }
+  }
+`;
+
 const errorText = (error, fallback) => error?.message || error?.errors?.[0]?.message || fallback;
+
+/**
+ * The sendChatMessage input for a question: the conversation's attached files,
+ * by id and name, only when it has any (at most MAX_ATTACHMENTS).
+ */
+export const chatMessageInput = (data) => {
+  const input = {
+    CallId: data.callId,
+    Message: data.message,
+    ConversationHistory: data.conversationHistory || [],
+  };
+  const attachments = Array.isArray(data.attachments)
+    ? data.attachments.filter((a) => a && typeof a.attachmentId === 'string' && a.attachmentId)
+    : [];
+  if (attachments.length && typeof data.conversationId === 'string' && data.conversationId) {
+    input.ConversationId = data.conversationId;
+    input.Attachments = attachments.slice(0, MAX_ATTACHMENTS).map((a) => ({
+      AttachmentId: a.attachmentId,
+      FileName: String(a.fileName || '').slice(0, MAX_FILE_NAME_CHARS),
+    }));
+  }
+  return input;
+};
+
+/**
+ * Uploads one attached file: an upload signed for the signed-in user, then the
+ * file PUT to it with the type it was signed for. Returns the attachment's id.
+ */
+export const uploadAssistantAttachment = async (gql, { callId, conversationId, fileName, file }) => {
+  const size = file?.size;
+  const refusal = attachmentRefusal(fileName, size);
+  if (refusal) throw new Error(refusal);
+  if (typeof conversationId !== 'string' || !conversationId) throw new Error('the conversation has no id');
+  const result = await gql.graphql({
+    query: CREATE_ASSISTANT_ATTACHMENT_UPLOAD,
+    variables: {
+      input: { CallId: callId, ConversationId: conversationId, ContentType: attachmentType(fileName), Size: size },
+    },
+  });
+  const upload = result?.data?.createAssistantAttachmentUpload;
+  if (!upload?.UploadUrl || !upload?.AttachmentId) throw new Error('the upload could not be prepared');
+  const response = await fetch(upload.UploadUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': upload.ContentType },
+    body: file,
+  });
+  if (!response.ok) throw new Error(`the upload was refused (HTTP ${response.status})`);
+  return upload.AttachmentId;
+};
 
 /** The chat buttons in force: the custom set when it has any button, else the defaults. */
 export const mergeChatButtons = (result) => {
@@ -234,13 +311,7 @@ const useStrandsChatBridge = (callId, { client, onAnswerComplete, onQuestion } =
         try {
           const result = await gql.graphql({
             query: SEND_CHAT_MESSAGE,
-            variables: {
-              input: {
-                CallId: data.callId,
-                Message: data.message,
-                ConversationHistory: data.conversationHistory || [],
-              },
-            },
+            variables: { input: chatMessageInput(data) },
           });
           reply({ type: 'STRANDS_CHAT_RESPONSE', messageId: data.messageId, success: true, result });
         } catch (error) {
@@ -251,6 +322,20 @@ const useStrandsChatBridge = (callId, { client, onAnswerComplete, onQuestion } =
             success: false,
             error: errorText(error, 'sendChatMessage call failed'),
           });
+        }
+      } else if (data.type === 'STRANDS_ATTACH_FILE') {
+        const respond = (outcome) =>
+          reply({ type: 'STRANDS_ATTACH_FILE_RESPONSE', requestId: data.requestId, ...outcome });
+        if (contextRef.current.role === PARTICIPANT) {
+          respond({ success: false, error: 'Files cannot be attached from this page' });
+          return;
+        }
+        try {
+          const attachmentId = await uploadAssistantAttachment(gql, data);
+          respond({ success: true, attachmentId });
+        } catch (error) {
+          logger.error('Attaching a file failed', error);
+          respond({ success: false, error: errorText(error, 'the file could not be attached') });
         }
       } else if (data.type === 'STRANDS_SETUP_TOKEN_SUBSCRIPTION') {
         try {

@@ -2556,6 +2556,8 @@ describe('the Live panel', () => {
       expect.objectContaining({
         type: 'STRANDS_HOST_FEATURES',
         conversationKey: `lma-chat-conversation:alice:${LIVE.callId}`,
+        // The paperclip is offered on the page of the people running the meeting.
+        attachFiles: true,
       }),
       window.location.origin,
     );

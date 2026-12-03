@@ -304,6 +304,7 @@ are rewritten or expire (see
 | **Transcript segments**: every turn, partial or final, on every channel | The meetings table, the meeting's transcript items | 90 days | `TranscriptionExpirationInDays`; **Days to keep transcript segments**; **Delete the transcript after the summary** | Deleted |
 | **Meeting chat lines** a Virtual Participant adds to the transcript | Stored with the transcript segments | As the transcript | As the transcript; **Virtual Participant › Add the meeting chat to the transcript** (default On) decides whether they are captured. See [Meeting Chat in the Transcript](virtual-participant.md#meeting-chat-in-the-transcript) | Deleted |
 | **Chat attachments**: images and files shared in the meeting chat, and each one's AI title and summary | Files in the recordings bucket, `lma-chat-attachments/<meeting>/`, encrypted with the stack's key; one item each in the meetings table (file name, kind, type, size, title, summary). Captured only from a chat line that is added to the transcript, and only while **Virtual Participant › Capture chat attachments** (default Off) is on; an attachment that is not stored keeps its file name only | 90 days | Items: as the transcript, including **Delete the transcript after the summary**. Files: the `lma-chat-attachments/` lifecycle rule, from `TranscriptionExpirationInDays`, and deleted with the transcript. **AI titles and summaries for chat attachments** (default On) decides whether the model reads them for a title and summary; the meeting assistant's model reads one when a question asks about its content (`read_chat_attachment`). See [Chat Attachments](virtual-participant.md#chat-attachments) | Deleted; the files, every version |
+| **Files attached to a meeting assistant conversation**: images and documents an Admin or User attaches with the paperclip in the meeting page's assistant panel, for that conversation only | Files in the recordings bucket, `lma-assistant-attachments/<meeting>/<person>/<conversation>/`, encrypted with the stack's key. `<person>` is a hash of the uploader's username, not the name itself. No item in any table; the file name is kept only in the browser tab's conversation and sent with each question | 1 day | Fixed lifecycle rule (`AssistantAttachmentCleanup`), which deletes each file a day after it was written (up to about two, with its earlier version). The meeting assistant stops reading a file 24 hours after it was attached, and reads it only for the person who attached it (`read_attached_file`). Deleted, every version, with the transcript, including **Delete the transcript after the summary**. Never added to the transcript, summary, meeting record, exports or archives; an answer the assistant gives from a file is kept as every assistant answer is. See [Attaching files](meeting-assistant.md#attaching-files) | Deleted, every version |
 | **Summary** | On the meeting record; with the transcript knowledge base deployed, also as a file in the recordings bucket (see the next rows) | As the meeting record; the file as the transcript files | As the meeting record. Kept when the transcript is deleted after the summary | Deleted |
 | **Meeting assistant answers** | Stored with the transcript segments | As the transcript | As the transcript | Deleted |
 | **Other model outputs**: the derived agenda, speaker names found from the transcript, key-frame text | On the meeting record (agenda, speaker names) or on the key-frame items (text) | As the record they are on | As that record | Deleted |
@@ -363,6 +364,7 @@ that neither the retention settings nor deleting a meeting change:
 | The point-in-time recovery of the DynamoDB tables that hold meeting content or personal data about accounts | `MeetingDataPointInTimeRecoveryDays` days, 35 by default; a deleted item can be restored from it until then. With 0 there is no point-in-time recovery on these tables and nothing to restore from. See [Point-in-time recovery of the DynamoDB tables](#point-in-time-recovery-of-the-dynamodb-tables) |
 | AWS Backup plans, on-demand DynamoDB backups and table exports, if anyone has set them up in the account | As each was configured; LMA creates none of them and the stack parameters do not change them |
 | Earlier versions of objects in the recordings bucket | Up to about two days after they stop being current; see [Earlier versions in the recordings bucket](#earlier-versions-in-the-recordings-bucket). Deleting a meeting, **Delete the transcript after the summary** and **Delete the recordings after the summary** delete every version of the files they remove at once |
+| A file attached to a meeting assistant conversation | One day after it was written (up to about two, with its earlier version); the meeting assistant stops reading it 24 hours after it was attached. Deleting the meeting, and **Delete the transcript after the summary**, delete it at once, every version |
 | A meeting archive prepared for download | One day after it was written (up to about two, with its earlier version), whatever the retention settings say of the files it copied. Deleting the meeting, and **Delete the transcript after the summary**, delete its archives at once, every version. **Delete the recordings after the summary** and the other retention rules do not reach into an archive already prepared. A person who downloaded an archive keeps their copy, as with any download |
 | CloudWatch logs | `CloudWatchLogsExpirationInDays` |
 | Amazon Bedrock model invocation logging | As configured for the account. Off by default; if the account has it on, every prompt is logged, including summary prompts that contain the whole transcript |
@@ -533,9 +535,10 @@ within the minute it is due.
   been turned off.
 - **What is deleted.** Every transcript segment, the chat lines a Virtual
   Participant added and the chat attachments stored with them (their records,
-  and every version of their files), the meeting assistant answers, the
-  transcript files in the recordings bucket (every version), and their entries
-  in the transcript knowledge base.
+  and every version of their files), the meeting assistant answers, the files
+  people attached to their meeting assistant conversations about the meeting
+  (every version), the transcript files in the recordings bucket (every
+  version), and their entries in the transcript knowledge base.
 - **What is kept.** The summary (on the meeting and in the knowledge base), the
   meeting record, key frames and their text, and the consent record. The audio
   and video recordings follow their own setting, below. Turn **Record meeting
@@ -597,6 +600,8 @@ Deleting a meeting removes, for that meeting:
 - the usage records behind its cost estimate;
 - its key-frame items and images, and its consent evidence images;
 - its chat attachments: their items, and every version of their files;
+- every version of the files people attached to their meeting assistant
+  conversations about it;
 - its notifications, and every user's dismissals and mutes on it;
 - its audio recording and its video recording, with any video segments still in
   the bucket;

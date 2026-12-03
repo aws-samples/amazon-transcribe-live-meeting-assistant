@@ -482,6 +482,11 @@ Resources:
                   - !Sub
                     - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Query/fields/getChatAttachments"
                     - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
+                  # read_attached_file: a file the person asking attached to their
+                  # conversation, looked up for them alone (docs/meeting-assistant.md).
+                  - !Sub
+                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Query/fields/getAssistantAttachment"
+                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
                   # The whiteboard tools, for the meeting page's own chat:
                   # read the meeting's whiteboards, make one, change one
                   # (docs/meeting-whiteboards.md). Never delete.

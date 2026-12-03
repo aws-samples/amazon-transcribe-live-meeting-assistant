@@ -117,3 +117,83 @@ def test_the_question_and_its_answer_are_for_the_person_who_asked(ask, username,
     payload = ask(username, groups, MEETING)
     assert payload["Requester"] == username
     assert ask.returned["Requester"] == username
+
+
+# ── files attached to the conversation ──────────────────────────────────────
+
+CONVERSATION = "3f2c9a4e-1b7d-4c55-9a0e-6b1f2d3c4e5f"
+
+
+@pytest.fixture
+def ask_with(monkeypatch):
+    sent = []
+
+    class Lambda:
+        def invoke(self, **kwargs):
+            sent.append(json.loads(kwargs["Payload"]))
+
+    monkeypatch.setattr(chat, "lambda_client", Lambda())
+    monkeypatch.setattr(
+        chat, "dynamodb", type("R", (), {"Table": lambda self, _n: Table(MEETING)})()
+    )
+
+    def run(username, groups, **extra):
+        sent.clear()
+        chat.lambda_handler(
+            {
+                "arguments": {"input": {"CallId": "m1", "Message": "compare", **extra}},
+                "identity": {"username": username, "groups": groups},
+            },
+            None,
+        )
+        return sent[0]
+
+    return run
+
+
+def test_an_owners_attached_files_are_passed_to_the_meeting_assistant(ask_with) -> None:
+    payload = ask_with(
+        OWNER,
+        [],
+        ConversationId=CONVERSATION,
+        Attachments=[
+            {"AttachmentId": "abc_DEF-1", "FileName": "  Q3\nplan.pdf "},
+            {"AttachmentId": "abc_DEF-1", "FileName": "again.pdf"},
+            {"AttachmentId": "x2", "FileName": None},
+        ],
+    )
+    assert payload["AssistantAttachments"] == {
+        "ConversationId": CONVERSATION,
+        "Attachments": [
+            {"AttachmentId": "abc_DEF-1", "FileName": "Q3 plan.pdf"},
+            {"AttachmentId": "x2", "FileName": ""},
+        ],
+    }
+
+
+def test_a_question_without_files_carries_none(ask_with) -> None:
+    assert "AssistantAttachments" not in ask_with(SHARED_USER, [], ConversationId=CONVERSATION)
+
+
+def test_a_participant_who_names_files_is_refused(ask_with) -> None:
+    with pytest.raises(PermissionError):
+        ask_with(
+            PAT, ["Participant"], ConversationId=CONVERSATION, Attachments=[{"AttachmentId": "a1"}]
+        )
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"Attachments": [{"AttachmentId": "a1"}]},
+        {"ConversationId": "../x", "Attachments": [{"AttachmentId": "a1"}]},
+        {"ConversationId": CONVERSATION, "Attachments": [{"AttachmentId": "../../other"}]},
+        {
+            "ConversationId": CONVERSATION,
+            "Attachments": [{"AttachmentId": f"a{i}"} for i in range(6)],
+        },
+    ],
+)
+def test_a_malformed_list_of_files_is_refused(ask_with, extra) -> None:
+    with pytest.raises(ValueError):
+        ask_with(OWNER, [], **extra)

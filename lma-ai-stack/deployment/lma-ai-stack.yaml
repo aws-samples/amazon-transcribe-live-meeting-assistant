@@ -4877,6 +4877,7 @@ Resources:
                     "s3:prefix":
                       - !Sub "${TranscriptFilePrefix}*"
                       - "lma-chat-attachments/*"
+                      - "lma-assistant-attachments/*"
                       - "lma-meeting-archives/*"
                       - !Sub "${AudioFilePrefix}*"
                       - "lma-video-recordings/*"
@@ -4888,6 +4889,7 @@ Resources:
                 Resource:
                   - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/${TranscriptFilePrefix}*"
                   - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/lma-chat-attachments/*"
+                  - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/lma-assistant-attachments/*"
                   - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/lma-meeting-archives/*"
                   - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/${AudioFilePrefix}*"
                   - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/lma-video-recordings/*"
@@ -5976,7 +5978,8 @@ Resources:
       CodeUri: ../source/lambda_functions/chat_attachments_resolver
       Description: >-
         Lambda resolver for a meeting's chat attachments, with signed links to
-        their content
+        their content, and for the files attached to a meeting assistant
+        conversation
       MemorySize: 256
       Timeout: 30
       Tracing: Active
@@ -5985,6 +5988,7 @@ Resources:
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
           RECORDINGS_BUCKET: !Ref S3BucketName
           ATTACHMENTS_PREFIX: "lma-chat-attachments/"
+          ASSISTANT_ATTACHMENTS_PREFIX: "lma-assistant-attachments/"
           ADMIN_GROUP: "Admin"
           LOG_LEVEL: !Ref LogLevel
       LoggingConfig:
@@ -6055,6 +6059,16 @@ Resources:
                 Action:
                   - s3:GetObject
                 Resource: !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/lma-chat-attachments/*"
+              # The files people attach to their meeting assistant conversation:
+              # their upload links (PUT) and the meeting assistant's reads (HEAD
+              # and GET) act with this role's access, in that folder only. The
+              # bucket's lifecycle rule deletes the files a day after they are
+              # written. RecordingsBucketEncryptionKeyPolicy covers the key.
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/lma-assistant-attachments/*"
               - Effect: Allow
                 Action:
                   - kms:Decrypt
@@ -6996,6 +7010,7 @@ Resources:
         AppSyncGraphQLUrl: !GetAtt AppSyncApiEncrypted.GraphQLUrl
         AsyncAgentAssistOrchestratorArn: !GetAtt AsyncAgentAssistOrchestrator.Arn
         BedrockKnowledgeBaseID: !Ref BedrockKnowledgeBaseID
+        ChatAttachmentsDataSourceName: !GetAtt ChatAttachmentsLambdaDataSource.Name
         CloudWatchLogsExpirationInDays: !Ref CloudWatchLogsExpirationInDays
         ConfigurationBucket: !Ref ConfigurationBucket
         ConfigurationPythonLayer: !Ref ConfigurationPythonLayer

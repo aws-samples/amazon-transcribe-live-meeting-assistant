@@ -38,6 +38,7 @@ import guidance_research
 import meeting_agenda
 import meeting_preparation
 import meeting_attachments
+import conversation_attachments
 import meeting_frames
 import meeting_skills
 import meeting_whiteboard_tools
@@ -2532,6 +2533,117 @@ def create_read_chat_attachment_tool(call_id: str, model_id: str, message_id: st
     return read_chat_attachment
 
 
+def create_read_attached_file_tool(
+    call_id: str,
+    model_id: str,
+    requester: str,
+    attached: 'conversation_attachments.Attached',
+    message_id: str = None,
+):
+    """Factory for the tool that gives the agent a file the person asking attached.
+
+    Offered only to the meeting page's own chat (no tool scope), for a question
+    from an Admin or a User that names files attached to their conversation
+    (conversation_attachments.from_event). Only an id the question named is
+    looked up, through getAssistantAttachment, which finds the file among
+    ``requester``'s own files of this meeting and conversation only and not once
+    it is older than the attachment lifetime. The content goes to the model as
+    an image or document block, as a chat attachment's does, and is billed as
+    the answer's input tokens, which the answer's own metering record counts.
+    """
+    from strands import tool
+
+    accepts_files = meeting_frames.model_accepts_images(model_id)
+    reads = itertools.count(1)
+    read_count = [0]
+
+    def run_query(document: str, variables: Dict[str, Any]) -> Dict[str, Any]:
+        from gql import gql
+        client = new_appsync_client(APPSYNC_GRAPHQL_URL)
+        return client.execute(gql(document), variable_values=variables)
+
+    def read(attachment_id: str) -> Tuple[Dict[str, Any], str]:
+        valid_id = conversation_attachments.valid_id(attachment_id)
+        name = attached.name_of(valid_id) if valid_id else None
+        if name is None:
+            return conversation_attachments.not_named_result(), 'not named'
+        if read_count[0] >= conversation_attachments.MAX_READS_PER_ANSWER:
+            return {'status': 'success', 'content': [{'text': conversation_attachments.TOO_MANY_READS}]}, 'read limit'
+        record = conversation_attachments.load(
+            run_query, call_id, attached.conversation_id, valid_id, requester
+        )
+        if record is None:
+            return conversation_attachments.not_found_result(name), 'not found'
+        refused = conversation_attachments.unreadable_result(record, name, accepts_files=accepts_files)
+        if refused is not None:
+            return refused, 'not read'
+        content_type = record.get('ContentType')
+        try:
+            body = meeting_attachments.download(
+                record.get('DownloadUrl'), meeting_attachments.size_limit(content_type)
+            )
+        except meeting_attachments.ContentGone as gone:
+            return conversation_attachments.not_found_result(name), f'content not found (HTTP {gone.status})'
+        if body is None:
+            return conversation_attachments.too_large_result(name), 'too large'
+        read_count[0] += 1
+        result = conversation_attachments.content_result(
+            record, name, body, accepts_files=accepts_files,
+            document=conversation_attachments.document_name(valid_id, next(reads)),
+        )
+        return result, f'{len(body)} bytes'
+
+    @tool
+    def read_attached_file(attachment_id: str) -> dict:
+        """Read one file the person asking attached to this conversation: see the image, or the
+        full text of the PDF, Word, Excel, text, CSV or Markdown file.
+
+        Use this when the request needs what an attached file shows or says: "Compare the
+        proposal I attached with what was said", "Is the agenda I attached covered?",
+        "What does the spreadsheet add up to?". The attached files and their ids are listed in
+        the request.
+
+        Args:
+            attachment_id: The file's id, as the request lists it after "id".
+
+        Returns:
+            The file's content, or why it cannot be read.
+        """
+        if call_id and message_id and APPSYNC_GRAPHQL_URL:
+            send_thinking_step_to_appsync(call_id, message_id, {
+                'type': 'tool_use',
+                'tool_name': 'read_attached_file',
+                'tool_input': {'attachment_id': attachment_id},
+                'timestamp': datetime.utcnow().isoformat()
+            }, 0)
+        success = True
+        try:
+            result, outcome = read(attachment_id)
+        except Exception as e:
+            # The error's type and code only: never the file or its link.
+            logger.error(
+                f"Error reading an attached file of {call_id}: {type(e).__name__} "
+                f"({meeting_attachments.error_code(e)})"
+            )
+            result = {'status': 'error', 'content': [{'text': "The attached file could not be read just now."}]}
+            outcome = 'error'
+            success = False
+        # The outcome only: never the file's name or content.
+        logger.info(f"Read attached file tool for {call_id}: {outcome}")
+        if call_id and message_id and APPSYNC_GRAPHQL_URL:
+            summary = result['content'][0].get('text', '') if result.get('content') else ''
+            send_thinking_step_to_appsync(call_id, message_id, {
+                'type': 'tool_result',
+                'tool_name': 'read_attached_file',
+                'result': summary[:160],
+                'success': success,
+                'timestamp': datetime.utcnow().isoformat()
+            }, 1)
+        return result
+
+    return read_attached_file
+
+
 def create_meeting_frames_tool(call_id: str, dynamodb_table_name: str, model_id: str,
                                show_inline: bool, message_id: str = None,
                                include_assistant: bool = True):
@@ -4089,6 +4201,22 @@ def handler(event, context):
             ))
             logger.info("Chat attachments tools enabled")
 
+        # The files the person asking attached to their conversation: for the
+        # meeting page's own chat only (no tool scope, which a Participant's
+        # page and a request made in the meeting carry), and read for that
+        # person alone. See conversation_attachments.
+        attached_files = (
+            conversation_attachments.from_event(event)
+            if APPSYNC_GRAPHQL_URL and requester and not request_scope.tool_scope
+            else None
+        )
+        if attached_files:
+            tools.append(create_read_attached_file_tool(
+                call_id=call_id, model_id=model_id, requester=requester,
+                attached=attached_files, message_id=message_id,
+            ))
+            logger.info(f"Attached file tool enabled ({len(attached_files.files)} file(s))")
+
         # The meeting's whiteboards: read and changed for the signed-in user of
         # the meeting page's own chat only (Owner use), the people who see
         # them. A request made in the meeting reaches everyone there, and a
@@ -4280,6 +4408,9 @@ def handler(event, context):
                 logger.info(f"Including {len(recent_history)} messages from conversation history")
             else:
                 context_message = f"User Request: {user_input}"
+            # In the request rather than the system prompt, which is cached.
+            if attached_files:
+                context_message += conversation_attachments.question_note(attached_files)
             
             # Handle streaming vs non-streaming. Tokens are only streamed when
             # someone can receive them: onAddChatToken delivers a token only to
