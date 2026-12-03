@@ -66,7 +66,16 @@ def consent_events(consent: Mapping[str, Any], speakers: Any = None) -> List[Dic
     matched (``list``, ``display_name`` or ``short_name``) and the consent
     given in advance it counted (:func:`given_in_advance`); null on every other
     event.
+
+    ``evidenceIds`` are the ids of the evidence images taken for the event
+    (an evidence entry's ``EventId``), empty when none was. Neither the images,
+    their keys nor the reply's words are part of this output. Added within
+    version 1 of the export's schema, so an older export may not have it.
     """
+    taken_for: Dict[str, List[str]] = {}
+    for entry in consent.get("Evidence") or []:
+        if isinstance(entry, Mapping) and entry.get("EventId") and entry.get("EvidenceId"):
+            taken_for.setdefault(str(entry["EventId"]), []).append(str(entry["EvidenceId"]))
     out = []
     for event in consent.get("Events") or []:
         if not isinstance(event, Mapping):
@@ -85,6 +94,7 @@ def consent_events(consent: Mapping[str, Any], speakers: Any = None) -> List[Dic
                 "matchBasis": pre.get("MatchBasis") if pre else None,
                 "matchedNameSource": pre.get("MatchedNameSource") if pre else None,
                 "givenInAdvance": given_in_advance(pre),
+                "evidenceIds": taken_for.get(str(event.get("EventId") or ""), []),
             }
         )
     return out

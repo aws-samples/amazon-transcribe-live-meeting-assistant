@@ -67,7 +67,7 @@ NOTICE = (
     f"{LMA_USER} would like to record and transcribe this meeting ({MEETING_NAME}) with Live "
     "Meeting Assistant. Nothing is recorded or transcribed until everyone has agreed."
 )
-VERDICTS = {"supports_consent", "objection_found", "inconclusive"}
+VERDICTS = {"confirmed", "not_visible", "contradicts"}
 # Seconds into the notify meeting's audio at which the objection is sent, and
 # the audio streamed in all. Long enough before it for Transcribe to have
 # returned segments, and long enough after it that a gate that did not close
@@ -272,7 +272,8 @@ def test_attested_opt_in_meeting_evidence_is_checked(granted) -> None:
         f"or failed (is the evidence check model enabled in Bedrock?): {granted['session'].summary()}"
     )
     assert verification.get("Verdict") in VERDICTS, verification
-    assert verification.get("ModelId"), verification
+    assert verification.get("Explanation"), verification
+    assert (verification.get("Details") or {}).get("ModelId"), verification
     assert verification.get("VerifiedAt"), verification
 
 

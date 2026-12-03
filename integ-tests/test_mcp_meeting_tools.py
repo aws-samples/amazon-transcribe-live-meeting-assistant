@@ -192,6 +192,8 @@ def test_the_consent_record_is_given_in_lma_s_own_values(observed) -> None:
             "matchBasis": None,
             "matchedNameSource": None,
             "givenInAdvance": None,
+            # No evidence image was taken for an entry made on the page.
+            "evidenceIds": [],
         }
     ], consent["events"]
     assert replies[0]["at"], replies

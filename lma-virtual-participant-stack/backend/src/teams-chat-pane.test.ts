@@ -181,7 +181,7 @@ test('teams.ts runs posts, the consent screenshots and the chat watch under one 
     assert.equal((source.match(/new AsyncLock\(\)/g) ?? []).length, 1);
     const send = source.slice(source.indexOf('private async sendMessages('), source.indexOf('private async sendMessagesNow('));
     assert.match(send, /return this\.chatLock\.run\(\(\) => this\.sendMessagesNow\(page, messages\)\);/);
-    assert.match(source, /screenshots: \(\) => this\.chatLock\.run\(\(\) => captureMeetingPanels\(page, \{/);
+    assert.match(source, /screenshots: \(focus\) => this\.chatLock\.run\(\(\) => captureMeetingPanels\(page, \{/);
     assert.match(source, /await this\.chatLock\.runIfFree\(async \(\) => \{\s+const readerInstalled/);
     // Nothing that runs under the lock takes it again (that would wait forever).
     const now = source.slice(source.indexOf('private async sendMessagesNow('), source.indexOf('private async clickSendButton('));

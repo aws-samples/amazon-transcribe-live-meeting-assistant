@@ -5,9 +5,10 @@
 """Tests for the consent evidence verifier's judgement.
 
 The model's answer is untrusted text: whatever it says, the stored shape is
-fixed, an answer with no JSON claims nothing, and an objection is reported
-whatever the confidence. The verdict for the each-participant rule needs every
-listed participant's consent to be visible.
+fixed, and an answer with no JSON claims nothing. The verdict compares the
+image with the replies on the record: a contradiction is reported whatever the
+confidence, only replies typed in the chat are looked for, and each sender's
+latest visible reply is the one compared.
 """
 
 from __future__ import annotations
@@ -61,7 +62,7 @@ def test_an_answer_without_json_claims_nothing() -> None:
         "Confidence": 0.0,
         "Summary": None,
     }
-    assert pure.verdict(parsed, "notify", None, [])["Verdict"] == "inconclusive"
+    assert pure.verdict(parsed)["Verdict"] == "not_visible"
 
 
 def test_values_of_the_wrong_kind_are_normalised() -> None:
@@ -76,96 +77,177 @@ def test_values_of_the_wrong_kind_are_normalised() -> None:
     assert pure.parse_answer(answer(confidence=7))["Confidence"] == 1.0
 
 
-@pytest.mark.parametrize(
-    "overrides,mode,rule,expected",
-    [
-        ({}, "opt_in", "each_participant", "supports_consent"),
-        ({}, "notify", None, "supports_consent"),
-        ({"anyObjection": True}, "opt_in", "owner_attests", "objection_found"),
-        (
-            {"replies": [{"name": "Bo Chen", "text": "I object", "decision": "objection"}]},
-            "notify",
-            None,
-            "objection_found",
-        ),
-        ({"anyObjection": True, "confidence": 0.1}, "notify", None, "objection_found"),
-        ({"confidence": 0.3}, "notify", None, "inconclusive"),
-        ({"noticeVisible": False}, "notify", None, "inconclusive"),
-        (
-            {"replies": [{"name": "Ana Silva", "text": "I consent", "decision": "consent"}]},
-            "opt_in",
-            "each_participant",
-            "inconclusive",
-        ),
-        (
-            {"replies": [{"name": "Ana Silva", "text": "I consent", "decision": "consent"}]},
-            "opt_in",
-            "owner_attests",
-            "supports_consent",
-        ),
-    ],
-)
-def test_the_verdict(overrides, mode, rule, expected) -> None:
-    parsed = pure.parse_answer(answer(**overrides))
-    assert pure.verdict(parsed, mode, rule, PARTICIPANTS)["Verdict"] == expected
+def chat(name, decision="consent", source="chat"):
+    """One reply on the record, as the resolver sends it."""
+    return {"ParticipantName": name, "Decision": decision, "Source": source}
 
 
-def test_the_participants_without_visible_consent_are_named() -> None:
-    parsed = pure.parse_answer(
-        answer(replies=[{"name": "ANA  SILVA", "text": "I consent", "decision": "consent"}])
+def judge(record, outside=(), **overrides):
+    return pure.verdict(pure.parse_answer(answer(**overrides)), record, outside)
+
+
+def test_visible_typed_replies_that_match_the_record_are_confirmed() -> None:
+    judged = judge([chat("Ana Silva"), chat("Bo Chen")])
+    assert judged["Verdict"] == "confirmed"
+    assert judged["Explanation"] == (
+        "The screenshot shows the latest typed reply of Ana Silva and Bo Chen as the record "
+        "holds it."
     )
-    assert pure.verdict(parsed, "opt_in", "each_participant", PARTICIPANTS)[
-        "MissingParticipants"
-    ] == ["Bo Chen"]
+    assert judged["MissingParticipants"] == [] and judged["LatestReplyApplied"] is False
 
 
-def test_the_missing_participants_are_listed_only_for_each_participant() -> None:
-    parsed = pure.parse_answer(answer(replies=[]))
-    for mode, rule in (("notify", None), ("opt_in", "owner_attests")):
-        assert pure.verdict(parsed, mode, rule, PARTICIPANTS)["MissingParticipants"] == []
-
-
-def test_only_the_participants_who_consented_in_the_chat_are_looked_for() -> None:
-    # Ana consented in the chat and is visible; Bo consented aloud, so the chat
-    # cannot show it: the image supports consent and Bo is listed as not expected.
-    parsed = pure.parse_answer(
-        answer(replies=[{"name": "Ana Silva", "text": "I consent", "decision": "consent"}])
+def test_with_no_typed_reply_on_the_record_the_notice_confirms() -> None:
+    judged = judge([], replies=[])
+    assert judged["Verdict"] == "confirmed"
+    assert judged["Explanation"] == (
+        "The screenshot shows the notice, and no reply in it disagrees with the record."
     )
-    judged = pure.verdict(parsed, "opt_in", "each_participant", PARTICIPANTS, ["bo chen"])
-    assert judged["Verdict"] == "supports_consent"
+    hidden = judge([], replies=[], noticeVisible=False)
+    assert hidden["Verdict"] == "not_visible"
+    assert hidden["Explanation"].startswith("The notice is not visible in the screenshot")
+
+
+def test_a_typed_reply_out_of_view_is_not_visible_and_named() -> None:
+    judged = judge(
+        [chat("Ana Silva"), chat("Bo Chen")],
+        replies=[{"name": "ANA  SILVA", "text": "I consent", "decision": "consent"}],
+    )
+    assert judged["Verdict"] == "not_visible"
+    assert judged["MissingParticipants"] == ["Bo Chen"]
+    assert judged["Explanation"] == (
+        "The latest typed reply of Bo Chen on the record is not visible in the screenshot, "
+        "for example because it is out of view."
+    )
+
+
+def test_a_spoken_reply_is_never_looked_for_in_the_image() -> None:
+    # Ana consented in the chat and is visible; Bo said "LMA, I consent" aloud,
+    # which no chat screenshot can show: confirmed, and Bo is not missing.
+    record = [chat("Ana Silva"), chat("Bo Chen", source="voice")]
+    judged = judge(
+        record,
+        ["Bo Chen"],
+        replies=[{"name": "Ana Silva", "text": "I consent", "decision": "consent"}],
+    )
+    assert judged["Verdict"] == "confirmed"
     assert judged["MissingParticipants"] == []
     assert judged["ConsentedOutsideChat"] == ["Bo Chen"]
-    # Ana's chat consent is still looked for.
-    nothing = pure.parse_answer(answer(replies=[]))
-    judged = pure.verdict(nothing, "opt_in", "each_participant", PARTICIPANTS, ["Bo Chen"])
-    assert judged["Verdict"] == "inconclusive"
-    assert judged["MissingParticipants"] == ["Ana Silva"]
-
-
-def test_everyone_consenting_aloud_needs_only_the_notice_and_no_objection() -> None:
-    parsed = pure.parse_answer(answer(replies=[]))
-    judged = pure.verdict(parsed, "opt_in", "each_participant", PARTICIPANTS, PARTICIPANTS)
-    assert judged["Verdict"] == "supports_consent"
-    assert judged["ConsentedOutsideChat"] == PARTICIPANTS
-    objected = pure.parse_answer(answer(anyObjection=True, replies=[]))
-    assert (
-        pure.verdict(objected, "opt_in", "each_participant", PARTICIPANTS, PARTICIPANTS)["Verdict"]
-        == "objection_found"
+    # A spoken objection is not looked for either.
+    objected = judge(
+        [chat("Ana Silva"), chat("Bo Chen", "objection", "voice")],
+        replies=[{"name": "Ana Silva", "text": "I consent", "decision": "consent"}],
     )
-    hidden = pure.parse_answer(answer(noticeVisible=False, replies=[]))
-    assert (
-        pure.verdict(hidden, "opt_in", "each_participant", PARTICIPANTS, PARTICIPANTS)["Verdict"]
-        == "inconclusive"
+    assert objected["Verdict"] == "confirmed" and objected["MissingParticipants"] == []
+
+
+@pytest.mark.parametrize("source", ["voice", "ui", "pre_meeting"])
+def test_everyone_replying_outside_the_chat_needs_only_the_notice(source) -> None:
+    record = [chat("Ana Silva", source=source), chat("Bo Chen", source=source)]
+    assert judge(record, PARTICIPANTS, replies=[])["Verdict"] == "confirmed"
+    assert judge(record, replies=[], noticeVisible=False)["Verdict"] == "not_visible"
+
+
+def test_an_objection_the_record_does_not_hold_contradicts_whatever_the_confidence() -> None:
+    replies = [{"name": "Bo Chen", "text": "I object", "decision": "objection"}]
+    judged = judge([chat("Ana Silva")], replies=replies, confidence=0.1)
+    assert judged["Verdict"] == "contradicts"
+    assert judged["Explanation"] == (
+        "The screenshot shows an objection from Bo Chen that the record does not hold."
     )
 
 
-def test_consent_outside_the_chat_is_listed_only_for_each_participant() -> None:
-    parsed = pure.parse_answer(answer(replies=[]))
-    for mode, rule in (("notify", None), ("opt_in", "owner_attests")):
-        assert (
-            pure.verdict(parsed, mode, rule, PARTICIPANTS, ["Bo Chen"])["ConsentedOutsideChat"]
-            == []
-        )
+def test_an_objection_the_record_holds_is_confirmed() -> None:
+    replies = [{"name": "Bo Chen", "text": "I object", "decision": "objection"}]
+    assert judge([chat("Bo Chen", "objection")], replies=replies)["Verdict"] == "confirmed"
+    # Held, though no longer the latest: the image shows the earlier reply, and
+    # the later spoken consent is not looked for.
+    later = [chat("Bo Chen", "objection"), chat("Bo Chen", "consent", "voice")]
+    assert judge(later, replies=replies)["Verdict"] == "confirmed"
+
+
+def test_a_consent_from_somebody_the_record_holds_as_objecting_contradicts() -> None:
+    replies = [{"name": "Bo Chen", "text": "I consent", "decision": "consent"}]
+    judged = judge([chat("Bo Chen", "objection", "ui")], replies=replies)
+    assert judged["Verdict"] == "contradicts"
+    assert judged["Explanation"] == (
+        "The screenshot shows a consent from Bo Chen, whose reply on the record is an objection."
+    )
+
+
+def test_a_consent_the_record_does_not_hold_does_not_contradict() -> None:
+    # The record is the stricter of the two: a consent it missed grants nothing.
+    replies = [{"name": "Bo Chen", "text": "I consent", "decision": "consent"}]
+    assert judge([], replies=replies)["Verdict"] == "confirmed"
+
+
+def test_an_objection_attributed_to_nobody_contradicts_only_a_record_without_one() -> None:
+    assert judge([chat("Ana Silva")], replies=[], anyObjection=True)["Verdict"] == "contradicts"
+    held = judge([chat("Bo Chen", "objection", "voice")], replies=[], anyObjection=True)
+    assert held["Verdict"] == "confirmed"
+
+
+def test_objection_then_consent_from_one_person_follows_the_latest_reply() -> None:
+    # The image shows "LMA, I object" and then "LMA, I consent" from Ana; the
+    # record counts her latest reply, the consent, and so does the verdict.
+    replies = [
+        {"name": "Ana Silva", "text": "LMA, I object", "decision": "objection"},
+        {"name": "Ana Silva", "text": "LMA, I consent", "decision": "consent"},
+    ]
+    record = [chat("Ana Silva", "objection"), chat("Ana Silva", "consent")]
+    judged = judge(record, replies=replies, anyObjection=True)
+    assert judged["Verdict"] == "confirmed"
+    assert judged["LatestReplyApplied"] is True
+    assert judged["Explanation"] == (
+        "The screenshot shows the latest typed reply of Ana Silva as the record holds it; an "
+        "earlier objection from Ana Silva is in view too, and the verdict follows the latest "
+        "reply, as the record does."
+    )
+
+
+def test_consent_then_objection_from_one_person_follows_the_latest_reply() -> None:
+    replies = [
+        {"name": "Ana Silva", "text": "LMA, I consent", "decision": "consent"},
+        {"name": "Ana Silva", "text": "LMA, I object", "decision": "objection"},
+    ]
+    record = [chat("Ana Silva", "consent"), chat("Ana Silva", "objection")]
+    judged = judge(record, replies=replies, anyObjection=True)
+    assert judged["Verdict"] == "confirmed"
+    assert "earlier consent from Ana Silva" in judged["Explanation"]
+    # Only the objection on the record: the visible later consent contradicts it.
+    assert (
+        judge([chat("Ana Silva", "objection")], replies=list(reversed(replies)))["Verdict"]
+        == "contradicts"
+    )
+
+
+@pytest.mark.parametrize(
+    "overrides,expected",
+    [
+        ({"confidence": 0.3}, "The model could not read the screenshot clearly"),
+        ({"noticeVisible": False}, None),
+    ],
+)
+def test_low_confidence_confirms_nothing(overrides, expected) -> None:
+    judged = judge([chat("Ana Silva"), chat("Bo Chen")], **overrides)
+    if expected:
+        assert judged["Verdict"] == "not_visible"
+        assert judged["Explanation"].startswith(expected)
+    else:
+        # The replies on the record are visible; the notice out of view is said.
+        assert judged["Verdict"] == "confirmed"
+        assert judged["Explanation"].endswith("as the record holds it, though not the notice.")
+
+
+def test_an_attestation_is_not_a_reply_to_look_for() -> None:
+    judged = judge([chat("Owner", source="attestation")], replies=[])
+    assert judged["Verdict"] == "confirmed" and judged["MissingParticipants"] == []
+
+
+def test_many_names_are_counted_rather_than_listed() -> None:
+    names = [f"Person {i}" for i in range(7)]
+    judged = judge([chat(name) for name in names], replies=[])
+    assert "Person 0, Person 1, Person 2, Person 3, Person 4 and 2 others" in judged["Explanation"]
+    assert judged["MissingParticipants"] == names
 
 
 def test_the_prompt_names_the_participants_who_consented_outside_the_chat() -> None:
@@ -177,9 +259,18 @@ def test_the_prompt_names_the_participants_who_consented_outside_the_chat() -> N
     assert "consented aloud" not in pure.build_prompt("Notice", "opt_in", ["Ana"], [], [])
 
 
-def test_each_participant_with_nobody_listed_is_inconclusive() -> None:
-    parsed = pure.parse_answer(answer())
-    assert pure.verdict(parsed, "opt_in", "each_participant", [])["Verdict"] == "inconclusive"
+def test_the_prompt_names_the_vps_own_names() -> None:
+    prompt = pure.build_prompt("Notice", "notify", [], [], [], [], [], ["Notetaker", "notetaker"])
+    assert 'In this meeting LMA is also shown as "Notetaker": a message under that name' in prompt
+    assert "also shown as" not in pure.build_prompt("Notice", "notify", [], [], [])
+
+
+@pytest.mark.parametrize("name", ["Notetaker", "notetaker", "Notetaker (Guest)"])
+def test_a_reply_under_the_vps_own_name_is_lmas(name) -> None:
+    reply = {"name": name, "text": "I object", "decision": "objection"}
+    assert pure.is_lma_message(reply, [], ["Notetaker"])
+    assert not pure.is_lma_message({**reply, "name": "Notetakers"}, [], ["Notetaker"])
+    assert not pure.is_lma_message(reply, [], [])
 
 
 def test_the_prompt_carries_the_notice_and_treats_the_image_as_content() -> None:
@@ -234,7 +325,7 @@ def test_lmas_own_message_is_not_an_objection(reply) -> None:
     parsed = pure.parse_answer(answer(replies=[reply], anyObjection=True), [POSTED])
     assert parsed["Replies"] == []
     assert parsed["AnyObjection"] is False
-    assert pure.verdict(parsed, "notify", None, ["Bo Chen"])["Verdict"] == "supports_consent"
+    assert pure.verdict(parsed)["Verdict"] == "confirmed"
 
 
 @pytest.mark.parametrize("name", ["Bo Chen", "Lmar Ortiz", "Yousef Ali", "Memo Diaz"])
@@ -242,7 +333,7 @@ def test_a_participants_reply_of_the_notices_phrase_is_an_objection(name) -> Non
     reply = {"name": name, "text": "I object", "decision": "objection", "fromLma": False}
     parsed = pure.parse_answer(answer(replies=[reply], anyObjection=True), [POSTED])
     assert [r["Name"] for r in parsed["Replies"]] == [name]
-    assert pure.verdict(parsed, "notify", None, [name])["Verdict"] == "objection_found"
+    assert pure.verdict(parsed)["Verdict"] == "contradicts"
 
 
 def test_a_participants_objection_stands_beside_lmas_message() -> None:
@@ -253,7 +344,7 @@ def test_a_participants_objection_stands_beside_lmas_message() -> None:
     parsed = pure.parse_answer(answer(replies=replies, anyObjection=True), [POSTED])
     assert [r["Name"] for r in parsed["Replies"]] == ["Bo Chen"]
     assert parsed["AnyObjection"] is True
-    assert pure.verdict(parsed, "notify", None, ["Bo Chen"])["Verdict"] == "objection_found"
+    assert pure.verdict(parsed)["Verdict"] == "contradicts"
 
 
 def test_an_objection_reported_without_a_listed_reply_is_kept() -> None:

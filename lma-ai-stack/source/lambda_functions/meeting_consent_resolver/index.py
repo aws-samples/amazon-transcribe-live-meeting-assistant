@@ -112,6 +112,12 @@ BACKEND_ATTRIBUTION = "LMA"
 WRITE_ATTEMPTS = 5
 EVIDENCE_KINDS = ("screenshot", "invitation")
 MAX_KEY_LENGTH = 256
+MAX_EVENT_ID_LENGTH = 64
+#: The names the capture client that took an image is shown under, kept on it.
+MAX_OWN_NAMES = 3
+#: How far after an image's capture time a reply still counts as on the record
+#: when it was taken: the client's clock and the backend's differ a little.
+CAPTURE_SLACK_SECONDS = 5
 
 DYNAMODB = boto3.client("dynamodb", config=CLIENT_CONFIG)
 # The verifier makes one model call; wait for it a little longer than AppSync
@@ -1280,26 +1286,81 @@ def add_meeting_consent_evidence(caller: Mapping[str, Any], data: Mapping[str, A
     if not key_in_folder(key, evidence_folder(call_id)):
         raise BadRequestError(f"S3Key must be under {evidence_folder(call_id)}")
     kind = one_of(data.get("Kind"), EVIDENCE_KINDS, "Kind", default="screenshot")
+    event_id = consent.clip(data.get("EventId"), MAX_EVENT_ID_LENGTH)
+    own_names = own_names_of(data.get("OwnNames"))
 
     def change(record, _meeting, _access, now):
         record = require_started(record)
         evidence = list(record.get("Evidence") or [])
         if len(evidence) >= consent.MAX_EVIDENCE:
             raise BadRequestError(f"a meeting keeps at most {consent.MAX_EVIDENCE} evidence images")
-        evidence.append(
-            {
-                "EvidenceId": uuid.uuid4().hex[:16],
-                "Kind": kind,
-                "S3Key": key,
-                "CapturedAt": data.get("CapturedAt") or now,
-                "AddedAt": now,
-                "Note": consent.clip(data.get("Note"), consent.MAX_TEXT_LENGTH),
-            }
-        )
+        entry = {
+            "EvidenceId": uuid.uuid4().hex[:16],
+            "Kind": kind,
+            "S3Key": key,
+            "CapturedAt": data.get("CapturedAt") or now,
+            "AddedAt": now,
+            "Note": consent.clip(data.get("Note"), consent.MAX_TEXT_LENGTH),
+        }
+        # The event the image was taken for, when it is one of this record's.
+        if event_id and any(e.get("EventId") == event_id for e in record.get("Events") or []):
+            entry["EventId"] = event_id
+        elif event_id:
+            LOGGER.info("evidence for %s names no event on its record; not linked", call_id)
+        if own_names:
+            entry["OwnNames"] = own_names
+        evidence.append(entry)
         record["Evidence"] = evidence
         return record
 
     return write_consent(caller, call_id, change)
+
+
+def own_names_of(value: Any) -> List[str]:
+    """The names an image's capture client is shown under, each clipped, at most three."""
+    if not isinstance(value, list):
+        return []
+    names: List[str] = []
+    for name in value:
+        text = consent.clip(name, consent.MAX_NAME_LENGTH)
+        if isinstance(text, str) and text.strip() and text.strip() not in names:
+            names.append(text.strip())
+    return names[:MAX_OWN_NAMES]
+
+
+def _instant(value: Any) -> Optional[float]:
+    """Seconds since the epoch of an ISO 8601 time, or None when it is not one."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when.timestamp()
+
+
+def events_when_captured(record: Mapping[str, Any], entry: Mapping[str, Any]) -> List[Dict]:
+    """The record's events as they stood when the image of ``entry`` was taken.
+
+    Events recorded more than a few seconds after the image's capture time are
+    left out, so an image checked later is still compared with what the record
+    held when it was taken, not with replies given since. An event with no
+    readable time is kept, and so is every event when the image has none.
+    """
+    events = [dict(e) for e in record.get("Events") or [] if isinstance(e, Mapping)]
+    captured = _instant(entry.get("CapturedAt"))
+    if captured is None:
+        return events
+    kept = []
+    for event in events:
+        at = _instant(event.get("RecordedAt"))
+        if at is None:
+            at = _instant(event.get("OccurredAt"))
+        if at is None or at <= captured + CAPTURE_SLACK_SECONDS:
+            kept.append(event)
+    return kept
 
 
 def find_evidence(record: Mapping[str, Any], evidence_id: str) -> Dict[str, Any]:
@@ -1344,6 +1405,8 @@ def verify_meeting_consent_evidence(caller: Mapping[str, Any], data: Mapping[str
             "the image of this evidence has been deleted, so it cannot be checked"
         )
     settings = consent_settings()
+    # The image is compared with the replies on the record when it was taken.
+    then = {**record, "Events": events_when_captured(record, entry)}
     verification = run_verifier(
         {
             "CallId": call_id,
@@ -1351,12 +1414,24 @@ def verify_meeting_consent_evidence(caller: Mapping[str, Any], data: Mapping[str
             "NoticeText": record.get("NoticeText"),
             # The notices as posted, which can run longer than NoticeText.
             "LmaMessages": [n.get("Text") for n in record.get("Notices") or [] if n.get("Text")],
+            # The names the capture client that took the image is shown under:
+            # a message under one of them is LMA's own, never a reply.
+            "OwnNames": entry.get("OwnNames") or [],
             "Mode": record.get("Mode"),
             "Rule": record.get("Rule"),
             "Participants": record.get("Participants") or [],
             # Consent said aloud or entered in LMA is not in the chat, so the
             # check of a chat image does not expect it there.
-            "ConsentedOutsideChat": consent.consented_outside_chat(record),
+            "ConsentedOutsideChat": consent.consented_outside_chat(then),
+            # Each reply's who, what and how, for the comparison; never its words.
+            "RecordReplies": [
+                {
+                    "ParticipantName": e.get("ParticipantName"),
+                    "Decision": e.get("Decision"),
+                    "Source": e.get("Source"),
+                }
+                for e in then["Events"]
+            ],
             "ConsentPhrases": settings["consentPhrases"],
             "ObjectionPhrases": settings["objectionPhrases"],
             "ModelId": settings["verifierModelId"],

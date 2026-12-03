@@ -107,14 +107,19 @@ export const describeConsentState = (frame) => {
     return { type: frame.captureAllowed ? 'warning' : 'error', text: frame.message };
   }
   if (frame.evidence) {
+    // The three verdicts compare the image with the record; the last three
+    // are those of a check made before that, still answered by an older stack.
     const verdicts = {
+      confirmed: 'the check confirmed it against the record',
+      not_visible: 'the check could not see in it what would confirm the record',
+      contradicts: 'the check found something in it that the record does not hold',
       supports_consent: 'the check found the notice and no objection',
       objection_found: 'the check found an objection',
       inconclusive: 'the check was inconclusive',
     };
     const verdict = verdicts[frame.evidence.verdict];
     return {
-      type: frame.evidence.verdict === 'objection_found' ? 'warning' : 'success',
+      type: ['contradicts', 'objection_found'].includes(frame.evidence.verdict) ? 'warning' : 'success',
       text: `Evidence screenshot stored on the meeting${verdict ? `; ${verdict}` : ''}.`,
     };
   }

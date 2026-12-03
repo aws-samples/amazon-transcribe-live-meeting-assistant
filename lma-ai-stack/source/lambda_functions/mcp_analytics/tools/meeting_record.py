@@ -137,6 +137,7 @@ query GetMeetingConsent($CallId: ID!) {
         ImageDeletedAt
         Verification {
           Verdict
+          Explanation
           Summary
           VerifiedAt
         }

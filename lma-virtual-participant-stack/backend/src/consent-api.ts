@@ -23,11 +23,14 @@ export interface ConsentEvent {
     Decision?: string | null;
     Source?: string | null;
     Text?: string | null;
+    OccurredAt?: string | null;
 }
 
 export interface ConsentEvidenceEntry {
     EvidenceId?: string | null;
     S3Key?: string | null;
+    /** The event the image was taken for, when it named one that is on the record. */
+    EventId?: string | null;
 }
 
 export interface ConsentRecord {
@@ -101,6 +104,10 @@ export interface AddEvidenceInput {
     S3Key: string;
     CapturedAt: string;
     Note?: string;
+    /** The event on the record the image was taken for (the resolver drops one it does not hold). */
+    EventId?: string;
+    /** The names this VP is shown under in the meeting; a message under one is LMA's own. */
+    OwnNames?: string[];
 }
 
 /** What the flow needs from the API; a test supplies its own. */
@@ -153,7 +160,7 @@ export const CONSENT_RECORD_FIELDS = `
     Participants ParticipantsSeen
     Events { EventId ParticipantName Decision Source Text OccurredAt RecordedAt RecordedBy }
     Attestation { AttestedBy Method Statement AttestedAt RecordedBy }
-    Evidence { EvidenceId Kind S3Key CapturedAt AddedAt Note }
+    Evidence { EvidenceId Kind S3Key CapturedAt AddedAt Note EventId }
     StatusHistory { Status CaptureAllowed At Reason }
     StartedAt StartedBy UpdatedAt Version`;
 

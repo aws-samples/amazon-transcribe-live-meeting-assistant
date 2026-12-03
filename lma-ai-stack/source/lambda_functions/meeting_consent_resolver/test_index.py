@@ -783,19 +783,23 @@ class DeletingS3(FakeS3):
 VERIFIED = {
     "Ok": True,
     "Verification": {
-        "Verdict": "objection_found",
+        "Verdict": "contradicts",
+        "Explanation": "The screenshot shows an objection from Bo that the record does not hold.",
+        "LatestReplyApplied": False,
         "MissingParticipants": [],
         "Readable": True,
         "NoticeVisible": True,
         "NoticeMatches": True,
         "Replies": [{"Name": "Bo", "Text": "I object", "Decision": "objection"}],
         "AnyObjection": True,
-        "Confidence": 0.9,
-        "Summary": "Bo objects.",
-        "ModelId": "amazon.nova-lite-v1:0",
+        "Details": {
+            "ModelId": "amazon.nova-lite-v1:0",
+            "Confidence": 0.9,
+            "Summary": "Bo objects.",
+            "InputTokens": 800,
+            "OutputTokens": 120,
+        },
         "VerifiedAt": "2026-11-02T10:02:00.000Z",
-        "InputTokens": 800,
-        "OutputTokens": 120,
     },
 }
 
@@ -815,8 +819,8 @@ def test_a_check_is_stored_on_the_evidence_and_leaves_the_status(dynamo, monkeyp
     evidence_id = evidence_meeting(monkeypatch, verifier)
     result = call("verifyMeetingConsentEvidence", user(OWNER), EvidenceId=evidence_id)
     entry = result["Consent"]["Evidence"][0]
-    assert entry["Verification"]["Verdict"] == "objection_found"
-    assert entry["Verification"]["Confidence"] == 0.9
+    assert entry["Verification"]["Verdict"] == "contradicts"
+    assert entry["Verification"]["Details"]["Confidence"] == 0.9
     assert entry["Verification"]["VerifiedBy"] == OWNER
     # Supporting evidence only: the replies recorded decide the status.
     assert result["Consent"]["Status"] == "pending"
@@ -855,6 +859,93 @@ def test_a_check_is_sent_the_notices_as_posted(dynamo, monkeypatch) -> None:
     call("recordMeetingConsentNotice", BACKEND, Channel="chat", Text=posted)
     call("verifyMeetingConsentEvidence", user(OWNER), EvidenceId=evidence_id)
     assert verifier.payloads[0]["LmaMessages"] == [posted]
+
+
+def test_evidence_names_its_event_only_when_the_record_holds_it(dynamo, monkeypatch) -> None:
+    evidence_meeting(monkeypatch, FakeLambda(VERIFIED))
+    record = call(
+        "recordMeetingConsentEvent",
+        BACKEND,
+        ParticipantName="Bo",
+        Decision="objection",
+        Source="chat",
+    )["Consent"]
+    event_id = record["Events"][-1]["EventId"]
+    for given in (event_id, "not-an-event"):
+        call(
+            "addMeetingConsentEvidence",
+            BACKEND,
+            S3Key=f"{FOLDER}chat-{given}.jpg",
+            EventId=given,
+            OwnNames=["LMA - Ana", "  ", 7, "Notetaker", "LMA - Ana"],
+        )
+    linked, unlinked = dynamo.consent()["Evidence"][1:]
+    assert linked["EventId"] == event_id
+    assert "EventId" not in unlinked
+    assert linked["OwnNames"] == ["LMA - Ana", "Notetaker"]
+
+
+def test_a_check_compares_the_image_with_the_record_when_it_was_taken(dynamo, monkeypatch) -> None:
+    verifier = FakeLambda(VERIFIED)
+    evidence_meeting(monkeypatch, verifier)
+    call("setMeetingConsentParticipants", BACKEND, Participants=["Ana", "Bo"])
+    call(
+        "recordMeetingConsentEvent",
+        BACKEND,
+        ParticipantName="Ana",
+        Decision="consent",
+        Source="chat",
+    )
+    call(
+        "recordMeetingConsentEvent",
+        BACKEND,
+        ParticipantName="Bo",
+        Decision="consent",
+        Source="voice",
+        Text="LMA, I consent",
+    )
+    early = call(
+        "addMeetingConsentEvidence",
+        BACKEND,
+        S3Key=f"{FOLDER}early.jpg",
+        CapturedAt="2020-01-01T00:00:00.000Z",
+    )["Consent"]["Evidence"][-1]["EvidenceId"]
+    late = call(
+        "addMeetingConsentEvidence",
+        BACKEND,
+        S3Key=f"{FOLDER}late.jpg",
+        CapturedAt="2099-01-01T00:00:00.000Z",
+        OwnNames=["Notetaker"],
+    )["Consent"]["Evidence"][-1]["EvidenceId"]
+    call("verifyMeetingConsentEvidence", user(OWNER), EvidenceId=early)
+    call("verifyMeetingConsentEvidence", user(OWNER), EvidenceId=late)
+    before, after = verifier.payloads
+    # Taken before any reply: nothing on the record to compare with.
+    assert before["RecordReplies"] == [] and before["ConsentedOutsideChat"] == []
+    assert before["OwnNames"] == []
+    # Taken after both: who, what and how of each, never the words.
+    assert after["RecordReplies"] == [
+        {"ParticipantName": "Ana", "Decision": "consent", "Source": "chat"},
+        {"ParticipantName": "Bo", "Decision": "consent", "Source": "voice"},
+    ]
+    assert after["ConsentedOutsideChat"] == ["Bo"]
+    assert after["OwnNames"] == ["Notetaker"]
+
+
+@pytest.mark.parametrize(
+    "event,captured,kept",
+    [
+        ({"RecordedAt": "2026-11-02T10:00:04.000Z"}, "2026-11-02T10:00:00.000Z", True),
+        ({"RecordedAt": "2026-11-02T10:00:06.000Z"}, "2026-11-02T10:00:00.000Z", False),
+        ({"OccurredAt": "2026-11-02T10:00:06+00:00"}, "2026-11-02T10:00:00Z", False),
+        ({"RecordedAt": "not a time"}, "2026-11-02T10:00:00.000Z", True),
+        ({"RecordedAt": "2026-11-02T10:00:06.000Z"}, None, True),
+    ],
+)
+def test_the_events_when_captured_allow_a_few_seconds_of_clock_skew(event, captured, kept) -> None:
+    record = {"Events": [{"EventId": "e", **event}]}
+    found = index.events_when_captured(record, {"CapturedAt": captured})
+    assert bool(found) is kept
 
 
 @pytest.mark.parametrize(
@@ -896,7 +987,7 @@ def test_without_keeping_screenshots_the_image_is_deleted_after_its_check(
     result = call("verifyMeetingConsentEvidence", BACKEND, EvidenceId=evidence_id)
     assert s3.deleted == [f"{FOLDER}chat.jpg"]
     entry = result["Consent"]["Evidence"][0]
-    assert entry["ImageDeletedAt"] and entry["Verification"]["Verdict"] == "objection_found"
+    assert entry["ImageDeletedAt"] and entry["Verification"]["Verdict"] == "contradicts"
     assert call("getMeetingConsent", user(OWNER))["Consent"]["Evidence"][0]["SignedUrl"] is None
     with pytest.raises(index.BadRequestError, match="deleted"):
         call("verifyMeetingConsentEvidence", BACKEND, EvidenceId=evidence_id)
@@ -907,7 +998,7 @@ def test_a_failed_deletion_keeps_the_stored_check(dynamo, monkeypatch) -> None:
     evidence_id = evidence_meeting(monkeypatch, FakeLambda(VERIFIED), keepEvidenceScreenshots=False)
     result = call("verifyMeetingConsentEvidence", BACKEND, EvidenceId=evidence_id)
     entry = result["Consent"]["Evidence"][0]
-    assert entry["Verification"]["Verdict"] == "objection_found"
+    assert entry["Verification"]["Verdict"] == "contradicts"
     assert not entry.get("ImageDeletedAt")
 
 
@@ -940,7 +1031,7 @@ def test_a_deleted_image_whose_mark_cannot_be_written_still_answers(dynamo, monk
     monkeypatch.setattr(index, "write_consent", flaky)
     result = call("verifyMeetingConsentEvidence", BACKEND, EvidenceId=evidence_id)
     assert calls == ["store", "mark_deleted"] and s3.deleted
-    assert result["Consent"]["Evidence"][0]["Verification"]["Verdict"] == "objection_found"
+    assert result["Consent"]["Evidence"][0]["Verification"]["Verdict"] == "contradicts"
 
 
 # ── a meeting name with dots ────────────────────────────────────────────────

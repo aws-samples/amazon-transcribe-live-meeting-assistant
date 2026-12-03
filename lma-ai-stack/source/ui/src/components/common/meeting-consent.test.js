@@ -14,6 +14,7 @@ import {
   statusIndicatorType,
   unidentifiedLabel,
   unidentifiedPresentCount,
+  verificationView,
 } from './meeting-consent';
 import { getTextFileFormattedMeetingDetails } from './summary';
 
@@ -71,7 +72,7 @@ describe('meeting-consent', () => {
     expect(latestDecisions([advance, withdrawn]).get('cy diaz')).toBe('objection');
     const texts = buildTimeline({ Events: [advance, withdrawn] }).map((e) => e.text);
     expect(texts).toEqual([
-      'Cy Diaz consented (given in advance, matched to the participant list by display name)',
+      'Cy Diaz consented, given in advance, matched to the participant list by display name',
       'Cy Diaz withdrew the consent they gave in advance',
     ]);
   });
@@ -164,7 +165,7 @@ describe('meeting-consent', () => {
     expect(text).toContain('- Cy Diaz: no reply (not present at the time of this download)');
     expect(text).toContain(
       '- screenshot captured 2026-11-02T10:02:30.000Z. ' +
-        'Image check: Objection found (model amazon.nova-lite-v1:0, confidence 0.9)',
+        'Image check: Objection found (older check). Details: model amazon.nova-lite-v1:0, confidence 0.9',
     );
     expect(text).toContain('not a legal determination');
     expect(consentAsText(null)).toBe('');
@@ -185,7 +186,7 @@ describe('meeting-consent', () => {
     });
     expect(text).toContain(
       '- Meeting chat when Bo Chen objected (screenshot captured 2026-11-02T10:02:30.000Z). ' +
-        'Image check: Objection found (model amazon.nova-lite-v1:0, confidence 0.9)',
+        'Image check: Objection found (older check). Details: model amazon.nova-lite-v1:0, confidence 0.9',
     );
     expect(text).toContain(
       '- Participant list when Bo Chen objected (screenshot captured 2026-11-02T10:02:31.000Z). ' +
@@ -219,11 +220,101 @@ describe('meeting-consent', () => {
       ],
     });
     expect(text).toContain('- Meeting chat when Bo Chen consented (screenshot captured x). Image check: not run');
-    expect(text).toContain('- screenshot captured y. Not checked: participant lists are kept as a record');
     expect(text).toContain(
-      'Image check: Supports consent (model m, confidence 0.8). ' +
-        'Consented aloud or in LMA, so not expected in this image: Bo Chen',
+      '- screenshot 2026-11-02T10-02-31-000Z-participants-abc123.jpg captured y. ' +
+        'Not checked: participant lists are kept as a record',
     );
+    expect(text).toContain(
+      'Image check: Supports consent (older check). ' +
+        'Consented aloud or in LMA, so not expected in this image: Bo Chen. Details: model m, confidence 0.8',
+    );
+  });
+
+  it('gives one timeline line per event: who, typed or aloud, the words, and its screenshots', () => {
+    const consent = {
+      Events: [
+        { EventId: 'a', ParticipantName: 'Ana Silva', Decision: 'consent', Source: 'chat', Text: 'LMA, I consent' },
+        {
+          EventId: 'b',
+          ParticipantName: 'Bo Chen',
+          Decision: 'objection',
+          Source: 'voice',
+          Text: 'LMA, I object',
+          SpeakerLink: { Basis: 'same_segment' },
+        },
+        { EventId: 'c', ParticipantName: 'Cy Diaz', Decision: 'objection', Source: 'ui', RecordedBy: 'owner' },
+      ],
+      Evidence: [
+        {
+          EvidenceId: 'v1',
+          EventId: 'a',
+          S3Key: 'lma-consent-evidence/m1/2026-11-02T10-01-00-000Z-chat-aaa111.jpg',
+          SignedUrl: 'https://example.com/chat',
+          Note: 'Meeting chat when Ana Silva consented',
+        },
+        {
+          EvidenceId: 'v2',
+          EventId: 'a',
+          S3Key: 'lma-consent-evidence/m1/2026-11-02T10-01-01-000Z-participants-bbb222.jpg',
+          ImageDeletedAt: '2026-11-02T10:01:05.000Z',
+          Note: 'Participant list when Ana Silva consented',
+        },
+        { EvidenceId: 'v3', S3Key: 'lma-consent-evidence/m1/notice-chat-ccc333.jpg' },
+      ],
+    };
+    const lines = buildTimeline(consent);
+    expect(lines.map((entry) => entry.text)).toEqual([
+      'Ana Silva consented, typed in the meeting chat: "LMA, I consent"',
+      'Bo Chen objected, said aloud, from its transcript line: "LMA, I object"',
+      'Cy Diaz objected, entered on the meeting page by owner',
+    ]);
+    expect(lines.map((entry) => entry.evidence.map((item) => item.EvidenceId))).toEqual([['v1', 'v2'], [], []]);
+    const text = consentAsText(consent);
+    expect(text).toContain(
+      '(no time) Ana Silva consented, typed in the meeting chat: "LMA, I consent" ' +
+        '[screenshot 2026-11-02T10-01-00-000Z-chat-aaa111.jpg; screenshot deleted after its check]',
+    );
+    expect(text).not.toContain('https://example.com/chat');
+  });
+
+  it('shows a check compared with the record: its verdict, its sentence and its details', () => {
+    const view = verificationView({
+      Verdict: 'confirmed',
+      Explanation:
+        'The screenshot shows the latest typed reply of Ana Silva as the record holds it; an earlier objection ' +
+        'from Ana Silva is in view too, and the verdict follows the latest reply, as the record does.',
+      LatestReplyApplied: true,
+      Details: { ModelId: 'amazon.nova-lite-v1:0', Confidence: 0.9, Summary: 'Ana objects, then consents.' },
+    });
+    expect(view.label).toBe('Confirmed');
+    expect(view.color).toBe('green');
+    expect(view.explanation).toMatch(/follows the latest reply/);
+    expect(view.details).toBe('model amazon.nova-lite-v1:0, confidence 0.9');
+    expect(view.modelSummary).toBe('Ana objects, then consents.');
+    const missing = verificationView({ Verdict: 'not_visible', MissingParticipants: ['Bo Chen'], Details: {} });
+    expect(missing.label).toBe('Not visible in the screenshot');
+    expect(missing.missing).toBe('Typed reply not visible for: Bo Chen');
+    expect(verificationView({ Verdict: 'contradicts' }).color).toBe('red');
+  });
+
+  it('still shows a check stored before the image was compared with the record', () => {
+    const view = verificationView({
+      Verdict: 'inconclusive',
+      Summary: 'The notice is visible; one reply is cut off.',
+      MissingParticipants: ['Bo Chen'],
+      ModelId: 'amazon.nova-lite-v1:0',
+      Confidence: 0.4,
+      InputTokens: 2630,
+      OutputTokens: 110,
+    });
+    expect(view.label).toBe('Inconclusive (older check)');
+    expect(view.legacy).toBe(true);
+    expect(view.color).toBe('grey');
+    expect(view.explanation).toBe('The notice is visible; one reply is cut off.');
+    expect(view.modelSummary).toBe('');
+    expect(view.missing).toBe('No visible consent from: Bo Chen');
+    expect(view.details).toBe('model amazon.nova-lite-v1:0, confidence 0.4, 2630 input and 110 output tokens');
+    expect(verificationView(null)).toBeNull();
   });
 
   it('adds the record to the summary download only when there is one', () => {

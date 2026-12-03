@@ -2385,6 +2385,10 @@ type MeetingConsentEvidence @aws_cognito_user_pools
 	CapturedAt: AWSDateTime
 	AddedAt: AWSDateTime
 	Note: String
+	# The event (EventId) the image was taken for, such as a typed objection.
+	# Null for an image taken for no single event, or added before images named
+	# their event.
+	EventId: ID
 	# An hour-long link to the image, filled in by getMeetingConsent only, and
 	# not once the image has been deleted.
 	SignedUrl: String
@@ -2395,13 +2399,23 @@ type MeetingConsentEvidence @aws_cognito_user_pools
 	ImageDeletedAt: AWSDateTime
 }
 
-# A vision model's reading of one evidence image: supporting evidence, which
-# never changes the record's Status.
+# A vision model's reading of one evidence image, compared with the replies
+# the record held when the image was taken: supporting evidence, which never
+# changes the record's Status.
 type MeetingConsentVerification @aws_cognito_user_pools
 @aws_iam {
-	# "supports_consent", "objection_found" or "inconclusive".
+	# "confirmed", "not_visible" (not visible in the screenshot) or
+	# "contradicts". A check stored before these has "supports_consent",
+	# "objection_found" or "inconclusive", which describe the image alone.
 	Verdict: String
-	# The participants listed as present with no visible reply reading as consent.
+	# One sentence on why: what the image shows against the record.
+	Explanation: String
+	# True when a sender's earlier visible reply decided otherwise and the
+	# verdict follows their latest reply, as the record does.
+	LatestReplyApplied: Boolean
+	# The participants whose latest reply on the record was typed in the chat
+	# and is not visible in the image. In a check stored before the three
+	# verdicts above: the participants with no visible reply reading as consent.
 	MissingParticipants: [String]
 	# The participants listed as present whose consent was said aloud or entered
 	# in LMA, so it is not expected in a chat image.
@@ -2412,12 +2426,25 @@ type MeetingConsentVerification @aws_cognito_user_pools
 	NoticeMatches: Boolean
 	Replies: [MeetingConsentVerifiedReply]
 	AnyObjection: Boolean
-	# From 0 to 1, as the model reported it.
+	# The model, its confidence, its own summary and the tokens the check used.
+	Details: MeetingConsentVerificationDetails
+	# In a check stored before Details: the same values, at the top level.
 	Confidence: Float
 	Summary: String
 	ModelId: String
 	VerifiedAt: AWSDateTime
 	VerifiedBy: String
+	InputTokens: Int
+	OutputTokens: Int
+}
+
+type MeetingConsentVerificationDetails @aws_cognito_user_pools
+@aws_iam {
+	ModelId: String
+	# From 0 to 1, as the model reported it.
+	Confidence: Float
+	# The model's own one-sentence summary of the image.
+	Summary: String
 	InputTokens: Int
 	OutputTokens: Int
 }
@@ -2583,6 +2610,13 @@ input AddMeetingConsentEvidenceInput {
 	Kind: String
 	CapturedAt: AWSDateTime
 	Note: String
+	# The event on the record the image was taken for; not stored when the
+	# record has no such event.
+	EventId: ID
+	# The display names the capture client that took the image is shown under
+	# in the meeting (at most 3). A message under one of them is LMA's own, and
+	# the evidence check never reads it as a reply.
+	OwnNames: [String]
 }
 
 # The owner, an Admin or a backend role. Where evidence screenshots are not

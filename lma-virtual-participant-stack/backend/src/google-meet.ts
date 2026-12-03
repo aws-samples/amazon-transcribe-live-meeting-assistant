@@ -1610,15 +1610,20 @@ export default class GoogleMeet {
 
         // The meeting consent flow, when the meeting runs one (meeting-consent.ts).
         // The People panel takes the chat's place in the side panel, so the chat
-        // is reopened after the screenshot of it.
+        // is reopened after the screenshot of it. The chat is opened first
+        // (openChatPanel does nothing when it is open), so its screenshot
+        // shows it.
         attachMeetingConsent(page, {
             send: (messages) => this.sendMessages(page, messages),
-            panels: toolbarPanels(page, {
-                listVisible: [...MEET_SELECTORS.peopleList],
-                open: [...MEET_SELECTORS.peopleButton],
-                close: [],
-                reopenChat: () => this.openChatPanel(page),
-            }),
+            panels: {
+                ...toolbarPanels(page, {
+                    listVisible: [...MEET_SELECTORS.peopleList],
+                    open: [...MEET_SELECTORS.peopleButton],
+                    close: [],
+                    reopenChat: () => this.openChatPanel(page),
+                }),
+                showChat: () => this.openChatPanel(page),
+            },
             leave: (objector) => {
                 details.start = false;
                 this.requestEnd({ reason: 'consent-objection', trigger: 'consent-objection', requestedBy: objector });

@@ -94,6 +94,7 @@ def test_the_consent_values_are_lma_s_own_and_unchanged(meeting):
                 "matchBasis": None,
                 "matchedNameSource": None,
                 "givenInAdvance": None,
+                "evidenceIds": [],
             },
             {
                 "participantName": "Ana Silva",
@@ -106,6 +107,7 @@ def test_the_consent_values_are_lma_s_own_and_unchanged(meeting):
                 "matchBasis": None,
                 "matchedNameSource": None,
                 "givenInAdvance": None,
+                "evidenceIds": [],
             },
             {
                 "participantName": "Bo Chen",
@@ -118,6 +120,7 @@ def test_the_consent_values_are_lma_s_own_and_unchanged(meeting):
                 "matchBasis": None,
                 "matchedNameSource": None,
                 "givenInAdvance": None,
+                "evidenceIds": [],
             },
             {
                 "participantName": "Owner",
@@ -130,6 +133,7 @@ def test_the_consent_values_are_lma_s_own_and_unchanged(meeting):
                 "matchBasis": None,
                 "matchedNameSource": None,
                 "givenInAdvance": None,
+                "evidenceIds": [],
             },
         ],
         "attestation": None,

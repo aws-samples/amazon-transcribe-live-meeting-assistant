@@ -2035,7 +2035,11 @@ export default class Teams {
             chatTurnedOff: () => this.chatTurnedOff,
             readRoster: lightMeetings ? () => this.readPeopleRoster(page) : undefined,
             // Taken while no post is being typed, and a post waits for them.
-            screenshots: () => this.chatLock.run(() => captureMeetingPanels(page, {
+            // The chat is brought on screen first the one way the VP does
+            // (restoreChat: a no-op when it is open), and the reply the
+            // screenshots are for scrolled into view where the pane renders it.
+            screenshots: (focus) => this.chatLock.run(() => captureMeetingPanels(page, {
+                showChat: () => this.restoreChat(page),
                 showParticipants: async () => {
                     if (!lightMeetings || page.isClosed()) return false;
                     if (this.peopleGuard.disabled) {
@@ -2054,7 +2058,7 @@ export default class Teams {
                     peopleClicked = false;
                     await this.closePeoplePane(page);
                 },
-            })),
+            }, focus)),
             leave: (objector) => {
                 details.start = false;
                 this.requestEnd({ reason: 'consent-objection', trigger: 'consent-objection', requestedBy: objector });

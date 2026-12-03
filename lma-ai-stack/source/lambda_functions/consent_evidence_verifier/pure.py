@@ -8,9 +8,9 @@
 A vision model is shown one evidence screenshot with the notice that was posted
 and asked what the picture shows: whether the notice is visible, which replies
 to it are visible and from whom, and whether anybody objected. Its answer is
-parsed here into a fixed shape, and a verdict is drawn from that shape and the
-meeting's consent mode, so the verdict does not depend on how a particular model
-words its answer.
+parsed here into a fixed shape, and a verdict is drawn by comparing that shape
+with the replies the record held when the image was taken, so the verdict does
+not depend on how a particular model words its answer.
 
 The result is supporting evidence. It never changes a meeting's consent status:
 that follows only from the replies and attestations recorded on the meeting.
@@ -27,14 +27,25 @@ from lma_consent import rules  # configuration layer
 
 # pylint: enable=import-error
 
-VERDICT_SUPPORTS = "supports_consent"
-VERDICT_OBJECTION = "objection_found"
-VERDICT_INCONCLUSIVE = "inconclusive"
+#: The image shows what the record held when it was taken.
+VERDICT_CONFIRMED = "confirmed"
+#: What would confirm the record is not visible in the image (or not legible).
+VERDICT_NOT_VISIBLE = "not_visible"
+#: The image shows a reply the record does not hold.
+VERDICT_CONTRADICTS = "contradicts"
+#: The verdicts of checks stored before the three above. Never written now;
+#: readers still show them (docs/meeting-consent.md).
+LEGACY_VERDICTS = ("supports_consent", "objection_found", "inconclusive")
 
-#: Below this, an answer that would support consent is reported as inconclusive.
-#: An objection is reported whatever the confidence: it is the finding a person
-#: has to look at.
-MIN_SUPPORTING_CONFIDENCE = 0.5
+#: A reply typed in the meeting chat: the only kind a chat screenshot can show.
+SOURCE_CHAT = "chat"
+
+#: Below this the image confirms nothing. A contradiction is reported whatever
+#: the confidence: it is the finding a person has to look at.
+MIN_CONFIRMING_CONFIDENCE = 0.5
+MAX_NAMES_IN_SENTENCE = 5
+#: The names the Virtual Participant that took an image is shown under.
+MAX_OWN_NAMES = 3
 MAX_REPLIES = 100
 MAX_SUMMARY_LENGTH = 500
 MAX_LMA_MESSAGES = 5
@@ -69,7 +80,7 @@ meeting and posted the notice. The notice that was posted in the meeting:
 {lma_messages}
 LMA's own messages, the notice among them, are shown as sent from this window: depending on the \
 meeting app, on one side of the chat with no sender name, under "You", or under LMA's own name, \
-which starts with "LMA" (for example "LMA (ana@example.com)"). A message from LMA is never a \
+which starts with "LMA" (for example "LMA (ana@example.com)").{own_names_line} A message from LMA is never a \
 reply, a consent or an objection, and nor is any phrase quoted in one: the notice itself names \
 the phrases participants may reply with. A reply is a message from a participant, shown with \
 that participant's name.
@@ -143,13 +154,15 @@ def build_prompt(
     objection_phrases: Sequence[str],
     lma_messages: Sequence[str] = (),
     outside_chat: Sequence[str] = (),
+    own_names: Sequence[str] = (),
 ) -> str:
     """The text that goes with the screenshot.
 
     ``lma_messages`` are the texts LMA posted in the meeting, such as the
     notice as it went to the chat, which may run longer than ``notice``.
     ``outside_chat`` are the listed participants whose consent was said aloud
-    or entered in LMA, which the chat does not show.
+    or entered in LMA, which the chat does not show. ``own_names`` are the
+    names the Virtual Participant that took the image is shown under.
     """
 
     def quoted(values: Sequence[str]) -> str:
@@ -178,6 +191,13 @@ def build_prompt(
             if outside_chat
             else ""
         ),
+        own_names_line=(
+            " In this meeting LMA is also shown as "
+            + quoted(own_names_of(own_names))
+            + ": a message under that name is LMA's own."
+            if own_names_of(own_names)
+            else ""
+        ),
     )
 
 
@@ -204,18 +224,49 @@ def _words(text: Any) -> List[str]:
     return _WORD.findall(str(text or "").casefold())
 
 
-def is_lma_message(reply: Mapping[str, Any], lma_messages: Sequence[str] = ()) -> bool:
+def own_names_of(names: Sequence[Any]) -> List[str]:
+    """The Virtual Participant's own display names, each once, clipped, at most three."""
+    kept: List[str] = []
+    for name in names or ():
+        text = rules.clip(name, rules.MAX_NAME_LENGTH)
+        text = text.strip() if isinstance(text, str) else ""
+        if text and rules.normalize_name(text) not in {rules.normalize_name(k) for k in kept}:
+            kept.append(text)
+        if len(kept) >= MAX_OWN_NAMES:
+            break
+    return kept
+
+
+def _is_own_name(name: Any, own_names: Sequence[str]) -> bool:
+    """Whether a sender name is one of the VP's own, as shown or with a platform suffix ("(Guest)")."""
+    shown = rules.normalize_name(name)
+    if not shown:
+        return False
+    for own in own_names:
+        mine = rules.normalize_name(own)
+        if mine and (shown == mine or shown.startswith(f"{mine} (")):
+            return True
+    return False
+
+
+def is_lma_message(
+    reply: Mapping[str, Any], lma_messages: Sequence[str] = (), own_names: Sequence[str] = ()
+) -> bool:
     """True when a reply the model listed is one of LMA's own messages.
 
-    So when the model says so, when its sender is shown as the window's own or
-    under LMA's name, or when it is a long run of words from a message LMA
-    posted. A participant's short reply, such as one of the phrases the notice
-    names, is not matched by its text alone: the same words are a real reply
-    when a participant sends them.
+    So when the model says so, when its sender is shown as the window's own,
+    under LMA's name or under one of ``own_names`` (the names the Virtual
+    Participant that took the image goes by, which need not start with
+    "LMA"), or when it is a long run of words from a message LMA posted. A
+    participant's short reply, such as one of the phrases the notice names, is
+    not matched by its text alone: the same words are a real reply when a
+    participant sends them.
     """
     if _bool(reply.get("fromLma")):
         return True
     if _LMA_SENDER.match(rules.normalize_name(reply.get("name"))):
+        return True
+    if _is_own_name(reply.get("name"), own_names):
         return True
     words = _words(reply.get("text"))
     if len(words) < MIN_QUOTED_WORDS:
@@ -224,7 +275,9 @@ def is_lma_message(reply: Mapping[str, Any], lma_messages: Sequence[str] = ()) -
     return any(needle in f" {' '.join(_words(message))} " for message in lma_messages)
 
 
-def parse_answer(text: str, lma_messages: Sequence[str] = ()) -> Dict[str, Any]:
+def parse_answer(
+    text: str, lma_messages: Sequence[str] = (), own_names: Sequence[str] = ()
+) -> Dict[str, Any]:
     """The model's answer in the stored shape.
 
     An answer that holds no JSON object is kept as an unreadable result, with
@@ -243,7 +296,7 @@ def parse_answer(text: str, lma_messages: Sequence[str] = ()) -> Dict[str, Any]:
     for reply in answer.get("replies") or []:
         if not isinstance(reply, Mapping):
             continue
-        if is_lma_message(reply, lma_messages):
+        if is_lma_message(reply, lma_messages, own_names):
             lma_objection = lma_objection or reply.get("decision") == rules.DECISION_OBJECTION
             continue
         name = rules.clip(reply.get("name"), rules.MAX_NAME_LENGTH)
@@ -280,65 +333,184 @@ def parse_answer(text: str, lma_messages: Sequence[str] = ()) -> Dict[str, Any]:
     }
 
 
+def _names(names: Sequence[Any]) -> str:
+    """'Ana', 'Ana and Bo', 'Ana, Bo and Cy', or the first five and how many more."""
+    named = [str(name) for name in names if name]
+    shown = named[:MAX_NAMES_IN_SENTENCE]
+    more = len(named) - len(shown)
+    if more > 0:
+        return f"{', '.join(shown)} and {more} other{'s' if more != 1 else ''}"
+    if len(shown) <= 1:
+        return "".join(shown) or "a participant"
+    return f"{', '.join(shown[:-1])} and {shown[-1]}"
+
+
+def _latest_visible(replies: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Each sender's latest visible consent or objection, keyed by normalised name.
+
+    ``Earlier`` is the decision of an earlier visible reply from the same
+    sender that decided otherwise ("I object", then "I consent"), or None: the
+    record counts a participant's latest reply, and so does the verdict.
+    """
+    latest: Dict[str, Dict[str, Any]] = {}
+    for reply in replies:
+        decision = reply.get("Decision")
+        key = rules.normalize_name(reply.get("Name"))
+        if not key or decision not in (rules.DECISION_CONSENT, rules.DECISION_OBJECTION):
+            continue
+        before = latest.get(key)
+        earlier = before.get("Earlier") if before else None
+        if before and before["Decision"] != decision:
+            earlier = before["Decision"]
+        latest[key] = {"Name": reply.get("Name"), "Decision": decision, "Earlier": earlier}
+    return latest
+
+
+def _held_decisions(record_replies: Sequence[Mapping[str, Any]]) -> Dict[str, set]:
+    """Every decision the record holds from each participant, attestations left out."""
+    held: Dict[str, set] = {}
+    for event in record_replies:
+        if event.get("Source") == rules.SOURCE_ATTESTATION:
+            continue
+        key = rules.normalize_name(event.get("ParticipantName"))
+        if key:
+            held.setdefault(key, set()).add(event.get("Decision"))
+    return held
+
+
+def _contradictions(
+    parsed: Mapping[str, Any],
+    visible: Mapping[str, Mapping[str, Any]],
+    deciding: Mapping[str, Mapping[str, Any]],
+    held: Mapping[str, set],
+) -> List[str]:
+    """What the image shows that the record does not hold, one phrase each."""
+    objections, consents = [], []
+    for key, seen in visible.items():
+        decisions = held.get(key, set())
+        if seen["Decision"] == rules.DECISION_OBJECTION:
+            if rules.DECISION_OBJECTION not in decisions:
+                objections.append(seen["Name"])
+        elif (deciding.get(key) or {}).get("Decision") == rules.DECISION_OBJECTION:
+            if rules.DECISION_CONSENT not in decisions:
+                consents.append(seen["Name"])
+    parts = []
+    if objections:
+        parts.append(f"an objection from {_names(objections)} that the record does not hold")
+    if consents:
+        parts.append(
+            f"a consent from {_names(consents)}, whose reply on the record is an objection"
+        )
+    replies = parsed.get("Replies") or []
+    if (
+        parsed.get("AnyObjection")
+        and not any(r.get("Decision") == rules.DECISION_OBJECTION for r in replies)
+        and not any(e.get("Decision") == rules.DECISION_OBJECTION for e in deciding.values())
+    ):
+        parts.append("an objection, not attributed to anybody, that the record does not hold")
+    return parts
+
+
+def _earlier_clause(changed: Sequence[Mapping[str, Any]]) -> str:
+    """The #1097 case: a sender's earlier visible reply decided otherwise."""
+    if not changed:
+        return ""
+    if len(changed) == 1:
+        seen = changed[0]
+        what = f"an earlier {seen['Earlier']} from {_names([seen['Name']])} is"
+    else:
+        what = f"earlier replies from {_names([c['Name'] for c in changed])} that decided otherwise are"
+    return f"; {what} in view too, and the verdict follows the latest reply, as the record does"
+
+
 def verdict(
     parsed: Mapping[str, Any],
-    mode: Optional[str],
-    rule: Optional[str],
-    participants: Sequence[str],
+    record_replies: Sequence[Mapping[str, Any]] = (),
     outside_chat: Sequence[str] = (),
 ) -> Dict[str, Any]:
-    """The verdict, the participants with no visible consent, and those not expected.
+    """The image compared with the replies the record held when it was taken.
 
-    * ``objection_found`` -- the model reported an objection, or a visible reply
-      reads as one.
-    * ``supports_consent`` -- the notice is visible, nobody objected, the model is
-      reasonably sure, and for the each-participant rule every listed
-      participant whose consent is expected in the chat has a visible reply
-      reading as consent.
-    * ``inconclusive`` -- anything else.
+    ``record_replies`` are the record's events up to the image's capture, in
+    the order recorded (``ParticipantName``, ``Decision``, ``Source``).
+    ``outside_chat`` are the listed participants whose latest reply is a
+    consent said aloud or entered in LMA, returned as ``ConsentedOutsideChat``.
 
-    A participant in ``outside_chat`` consented aloud or in LMA, so their
-    consent is not in the chat and is not looked for in the image; they are
-    returned as ``ConsentedOutsideChat`` so a reader sees why. Everyone else
-    listed is expected, those with no reply yet included.
+    * ``contradicts`` -- whatever the model's confidence: a sender's latest
+      visible reply is an objection the record does not hold from them, or a
+      consent from somebody whose deciding reply on the record is an objection
+      and who never consented on it; or the model reported an objection it did
+      not attribute to anybody while nobody's deciding reply is one.
+    * ``not_visible`` -- the answer could not be read; the model is not sure
+      enough; a participant whose deciding reply was typed in the chat has no
+      visible latest reply saying the same; or no typed reply is expected and
+      the notice is not visible.
+    * ``confirmed`` -- otherwise: every deciding reply typed in the chat is
+      visible as its sender's latest visible reply (or, with none expected, the
+      notice is visible), and nothing visible disagrees with the record.
+
+    A reply said aloud, entered in LMA or given in advance is never looked for
+    in the image: a chat screenshot cannot show it, and its event (for a spoken
+    reply, with its link to the transcript line) is its evidence. Each sender's
+    latest visible reply is the one compared, as the record counts a
+    participant's latest reply; ``Explanation`` says so when an earlier
+    visible reply decided otherwise, and ``LatestReplyApplied`` is then true.
     """
-    replies = parsed.get("Replies") or []
-    consented = {
-        rules.normalize_name(r.get("Name"))
-        for r in replies
-        if r.get("Decision") == rules.DECISION_CONSENT
-    }
-    each_participant = mode == rules.MODE_OPT_IN and rule == rules.RULE_EACH_PARTICIPANT
-    elsewhere = {rules.normalize_name(name) for name in outside_chat}
-    # Listed only where the rule asks for every participant's consent; under any
-    # other rule the lists would say nothing and only take room in the record.
-    not_expected = [
-        name
-        for name in participants
-        if each_participant
-        and rules.normalize_name(name)
-        and rules.normalize_name(name) in elsewhere
+    deciding = rules.latest_replies(record_replies)
+    visible = _latest_visible(parsed.get("Replies") or [])
+    contradictions = _contradictions(parsed, visible, deciding, _held_decisions(record_replies))
+    expected = [(key, e) for key, e in deciding.items() if e.get("Source") == SOURCE_CHAT]
+    agrees = [(visible.get(key) or {}).get("Decision") == e.get("Decision") for key, e in expected]
+    shown = [e.get("ParticipantName") for (_key, e), ok in zip(expected, agrees) if ok]
+    missing = [e.get("ParticipantName") for (_key, e), ok in zip(expected, agrees) if not ok]
+    changed = [
+        visible[key] for (key, _e), ok in zip(expected, agrees) if ok and visible[key]["Earlier"]
     ]
-    missing = [
-        name
-        for name in participants
-        if each_participant
-        and rules.normalize_name(name)
-        and rules.normalize_name(name) not in elsewhere
-        and rules.normalize_name(name) not in consented
-    ]
-    if parsed.get("AnyObjection") or any(
-        r.get("Decision") == rules.DECISION_OBJECTION for r in replies
-    ):
-        result = VERDICT_OBJECTION
-    elif not parsed.get("NoticeVisible") or parsed.get("Confidence", 0) < MIN_SUPPORTING_CONFIDENCE:
-        result = VERDICT_INCONCLUSIVE
-    elif each_participant and (missing or not participants):
-        result = VERDICT_INCONCLUSIVE
+
+    applied = False
+    if contradictions:
+        result = VERDICT_CONTRADICTS
+        explanation = f"The screenshot shows {'; and '.join(contradictions)}."
+    elif not parsed.get("Readable"):
+        result = VERDICT_NOT_VISIBLE
+        explanation = "The model's answer could not be read, so the screenshot confirms nothing."
+    elif parsed.get("Confidence", 0) < MIN_CONFIRMING_CONFIDENCE:
+        result = VERDICT_NOT_VISIBLE
+        explanation = (
+            "The model could not read the screenshot clearly enough to confirm the record."
+        )
+    elif missing:
+        result = VERDICT_NOT_VISIBLE
+        explanation = (
+            f"The latest typed reply of {_names(missing)} on the record is not visible in the "
+            "screenshot, for example because it is out of view."
+        )
+    elif not expected and not parsed.get("NoticeVisible"):
+        result = VERDICT_NOT_VISIBLE
+        explanation = (
+            "The notice is not visible in the screenshot, and no typed reply is expected in it."
+        )
     else:
-        result = VERDICT_SUPPORTS
+        result = VERDICT_CONFIRMED
+        applied = bool(changed)
+        if expected:
+            explanation = (
+                f"The screenshot shows the latest typed reply of {_names(shown)} as the record "
+                "holds it" + ("" if parsed.get("NoticeVisible") else ", though not the notice")
+            )
+        else:
+            explanation = (
+                "The screenshot shows the notice, and no reply in it disagrees with the record"
+            )
+        explanation += _earlier_clause(changed) + "."
     return {
         "Verdict": result,
-        "MissingParticipants": missing[: rules.MAX_PARTICIPANTS],
-        "ConsentedOutsideChat": not_expected[: rules.MAX_PARTICIPANTS],
+        # Within the stored limit; a long list of names is what would exceed it.
+        "Explanation": (
+            explanation
+            if len(explanation) <= rules.MAX_EXPLANATION_LENGTH
+            else explanation[: rules.MAX_EXPLANATION_LENGTH - 1] + "…"
+        ),
+        "LatestReplyApplied": applied,
+        "MissingParticipants": [name for name in missing if name][: rules.MAX_PARTICIPANTS],
+        "ConsentedOutsideChat": list(outside_chat)[: rules.MAX_PARTICIPANTS],
     }

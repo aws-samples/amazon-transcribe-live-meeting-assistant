@@ -38,15 +38,14 @@ import {
   MODE_LABELS,
   RULE_LABELS,
   STATUS_LABELS,
-  VERDICT_LABELS,
   buildTimeline,
-  consentedOutsideChatLabel,
+  evidenceFileName,
   participantRows,
   statusIndicatorType,
   uncheckedEvidenceLabel,
   unidentifiedLabel,
   unidentifiedPresentCount,
-  verdictColor,
+  verificationView,
 } from '../common/meeting-consent';
 
 /* eslint-disable react/prop-types */
@@ -104,6 +103,7 @@ const EvidenceItem = ({ item, onVerify, canVerify }) => {
     }
   };
   const verification = item.Verification;
+  const view = verificationView(verification);
   return (
     <Box padding="xs">
       <SpaceBetween size="xs">
@@ -127,25 +127,30 @@ const EvidenceItem = ({ item, onVerify, canVerify }) => {
           {`${item.Kind === 'invitation' ? 'Invitation' : 'Screenshot'} captured ${formatTime(item.CapturedAt)}`}
           {item.Note ? ` — ${item.Note}` : ''}
         </Box>
-        {verification ? (
+        {view ? (
           <SpaceBetween size="xxs">
             <SpaceBetween size="xxs" direction="horizontal" alignItems="center">
               <Box fontSize="body-s">Image check:</Box>
-              <Badge color={verdictColor(verification.Verdict)}>
-                {VERDICT_LABELS[verification.Verdict] || verification.Verdict}
-              </Badge>
-              <Box fontSize="body-s" color="text-body-secondary">
-                {`confidence ${verification.Confidence ?? '?'}, ${verification.ModelId || 'model'}`}
-              </Box>
+              <Badge color={view.color}>{view.label}</Badge>
             </SpaceBetween>
-            {verification.Summary && <Box fontSize="body-s">{verification.Summary}</Box>}
-            {(verification.MissingParticipants || []).length > 0 && (
-              <Box fontSize="body-s">{`No visible consent from: ${verification.MissingParticipants.join(', ')}`}</Box>
-            )}
-            {consentedOutsideChatLabel(verification) && (
+            {view.explanation && <Box fontSize="body-s">{view.explanation}</Box>}
+            {view.missing && <Box fontSize="body-s">{view.missing}</Box>}
+            {view.outside && (
               <Box fontSize="body-s" color="text-body-secondary">
-                {consentedOutsideChatLabel(verification)}
+                {view.outside}
               </Box>
+            )}
+            {(view.details || view.modelSummary) && (
+              <ExpandableSection headerText="Check details" variant="footer">
+                <SpaceBetween size="xxs">
+                  {view.details && <Box fontSize="body-s">{view.details}</Box>}
+                  {view.modelSummary && (
+                    <Box fontSize="body-s" color="text-body-secondary">
+                      {`The model's summary: ${view.modelSummary}`}
+                    </Box>
+                  )}
+                </SpaceBetween>
+              </ExpandableSection>
             )}
           </SpaceBetween>
         ) : (
@@ -162,6 +167,26 @@ const EvidenceItem = ({ item, onVerify, canVerify }) => {
             fails; the entry now shows the image as deleted after its check. */}
         {failure && !item.ImageDeletedAt && <StatusIndicator type="error">{failure}</StatusIndicator>}
       </SpaceBetween>
+    </Box>
+  );
+};
+
+/** A timeline line's link to a screenshot taken for its event, or what became of the image. */
+const TimelineScreenshot = ({ item }) => {
+  const what = /^Participant list\b/.test(item.Note || '') ? 'participant list' : 'screenshot';
+  if (item.SignedUrl && !item.ImageDeletedAt) {
+    return (
+      <>
+        {' · '}
+        <Link href={item.SignedUrl} external fontSize="body-s" ariaLabel={`Open the ${what} ${evidenceFileName(item)}`}>
+          {what}
+        </Link>
+      </>
+    );
+  }
+  return (
+    <Box variant="span" fontSize="body-s" color="text-status-inactive">
+      {` · ${what} ${item.ImageDeletedAt ? 'deleted after its check' : 'not available'}`}
     </Box>
   );
 };
@@ -409,8 +434,9 @@ const ConsentPanel = ({ state, canEdit = false, isOwner = false, isAdmin = false
               ))}
             </ColumnLayout>
             <Box fontSize="body-s" color="text-body-secondary">
-              An image check reports what a model reads in that image alone, so it can differ from the status above. It
-              is supporting evidence only and never changes the status.
+              An image check compares what a model reads in that image with the replies on record when it was taken:
+              confirmed, not visible in the screenshot, or contradicts the record. A reply said aloud is evidenced by
+              its event, not by a chat screenshot. A check is supporting evidence only and never changes the status.
             </Box>
           </div>
         )}
@@ -424,6 +450,9 @@ const ConsentPanel = ({ state, canEdit = false, isOwner = false, isAdmin = false
                     {`${formatTime(entry.at) || '—'}  `}
                   </Box>
                   {entry.text}
+                  {(entry.evidence || []).map((item) => (
+                    <TimelineScreenshot key={item.EvidenceId} item={item} />
+                  ))}
                 </Box>
               ))}
             </SpaceBetween>
