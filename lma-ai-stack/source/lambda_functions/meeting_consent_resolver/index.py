@@ -960,7 +960,8 @@ def reconcile_advance_consents(  # pylint: disable=too-many-arguments,too-many-p
     (``names_of``); a match whose listed address has a consent that covers
     this meeting now is recorded as that person's consent, with the consent's
     scope, times and text hash, the basis of the match and which of the
-    person's names matched. A consent counts only when the account that holds
+    person's names matched (for a phone label, the number that matched,
+    masked, never in full). A consent counts only when the account that holds
     the listed address now gave it (its ``Subject``). ``applied`` gets each
     consent's key, so the consent can note this meeting, for a withdrawal to
     reach it.
@@ -1054,6 +1055,12 @@ def reconcile_advance_consents(  # pylint: disable=too-many-arguments,too-many-p
                     "MatchBasis": consent.MATCH_DISPLAY_NAME,
                     "MatchedNameSource": person.get("source") or account_names.SOURCE_LIST,
                     "ListedName": consent.clip(person.get("name"), consent.MAX_NAME_LENGTH),
+                    # For a phone label: which of the person's numbers, masked.
+                    **(
+                        {"MatchedPhoneNumber": person["phone_number"]}
+                        if person.get("phone_number")
+                        else {}
+                    ),
                 },
             }
         )
@@ -1155,6 +1162,11 @@ def advance_consent_withdrawn(data: Mapping[str, Any]) -> Dict[str, Any]:
                         "Withdrawn": True,
                         "MatchBasis": pre.get("MatchBasis"),
                         "MatchedNameSource": pre.get("MatchedNameSource"),
+                        **(
+                            {"MatchedPhoneNumber": pre["MatchedPhoneNumber"]}
+                            if pre.get("MatchedPhoneNumber")
+                            else {}
+                        ),
                     },
                 }
             )

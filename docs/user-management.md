@@ -114,25 +114,32 @@ meeting whose list has the account's address once an Admin has set or
 confirmed them, so an entry with the address alone can still match (see
 [The match is by display name](meeting-consent.md#the-match-is-by-display-name)).
 Names a person sets for themselves help others find them in the participant
-list's account search at once, and count in a match once confirmed.
+list's account search at once, and count in a match once confirmed. An account
+can also keep up to three **phone numbers**, which match the label a meeting
+platform shows for someone who joins by phone (`1202****123`); they follow the
+same confirmation rule and are never used by the account search (see
+[Attendees who join by phone](meeting-consent.md#attendees-who-join-by-phone)).
 
 - The **Names in meetings** column of the users table shows each user's
   display name with their short names in brackets, or, when they have no
   display name, the user pool's standard `name` attribute, which stands in for
-  it. The text filter searches it too. Names not confirmed yet are listed
-  after them, as **Not confirmed**.
+  it, followed by the user's phone numbers. The text filter searches it too.
+  Names and phone numbers not confirmed yet are listed after them, as **Not
+  confirmed**.
 - **Create user** takes both, optionally; they are confirmed.
-- **Edit names**, with one user selected, changes them for any user; the names
-  saved are confirmed, and so is the user pool's `name` attribute when no
-  display name is saved.
+- **Edit names**, with one user selected, changes them, and the user's phone
+  numbers, for any user; the names and numbers saved are confirmed, and so is
+  the user pool's `name` attribute when no display name is saved.
 - **Confirm names**, with one user selected who has names not confirmed yet,
-  confirms their names as the list shows them, including the user pool's `name`
-  attribute when it is shown as the display name; if the names or that
-  attribute changed since the list was read, nothing is confirmed and
+  confirms their names and phone numbers as the list shows them, including the
+  user pool's `name` attribute when it is shown as the display name; if the
+  names, the numbers or that attribute changed since the list was read, nothing
+  is confirmed and
   **Refresh** shows the new ones.
 - Each person also sets their own on **My consents › Your names in meetings**,
-  whatever their role. A name they add or change waits for an Admin to confirm
-  it; the names they keep unchanged stay confirmed.
+  whatever their role, with their phone numbers. A name or number they add or
+  change waits for an Admin to confirm it; the ones they keep unchanged stay
+  confirmed.
 - A Participant account made with **Create accounts for participants without
   one** goes by the name its list entry gives it, confirmed when an Admin made
   the account.
@@ -145,8 +152,12 @@ A display name is at most 100 characters and each short name at most 50; names
 are trimmed, `<`, `>` and control characters are refused, and a short name that
 repeats another, or the display name, ignoring case and spacing, is kept once.
 Short names are typed separated by commas. Clearing both fields removes the
-names. The names are kept in LMA, with the account's consents given in advance,
-not in the user pool, and the user pool's schema is not changed.
+names. Phone numbers are typed separated by commas too, each with its country
+code and starting with `+`, and are kept as their digits with the country code;
+clearing the field removes them. The names and numbers are kept in LMA, with
+the account's consents given in advance, not in the user pool (the user pool's
+`phone_number` attribute is neither read nor written), and the user pool's
+schema is not changed.
 
 ## Deleting users
 
@@ -250,7 +261,7 @@ aws dynamodb query --table-name <EventSourcingTable> \
 |---|---|---|---|
 | `user.create` | `createUser` | The new user's address | `role`; `forMeeting`, whether the user was invited to a meeting; `namesSet`, whether names were given |
 | `user.set_role` | `setUserRole` | The user's username | `from` and `to`, the old and new roles |
-| `user.set_names` | `setUserAccountNames` (**Edit names** and **Confirm names**) | The user's username | `confirmOnly`, true for **Confirm names**. The names themselves are not recorded |
+| `user.set_names` | `setUserAccountNames` (**Edit names** and **Confirm names**) | The user's username | `confirmOnly`, true for **Confirm names**, and `phoneNumbersSet`, whether phone numbers were sent. The names and numbers themselves are not recorded |
 | `participant_account.create` | `createParticipantAccounts`, one entry per account it creates; an account that already existed, or that was not created, gets none. The actor is the Admin or the meeting's owner who asked | The new account's address | `role` (always `Participant`); `callerRole`, `Admin` or `User`; `meetingKind`, `call` when the meeting was named by its id, `vp` when it was named by its Virtual Participant; `meeting`, that id, or a digest of it where the id holds a URL; `namesSet`, whether the name the participant list gives the person was kept for the account. The name itself is not recorded |
 | `user.delete` | `deleteUser` | The user's username, or, when their consent records were deleted with them, their Cognito `sub` only | `role`; `subject`, the Cognito `sub`; `consentRecordsDeleted` |
 | `mcp_server.install`, `mcp_server.update`, `mcp_server.uninstall` | `installMCPServer`, `updateMCPServer`, `uninstallMCPServer` | The server's id, or a digest of it where the id holds a URL | See [MCP Servers](mcp-servers.md#who-made-each-change) |

@@ -21,6 +21,8 @@ export const listUsers = /* GraphQL */ `
         displayName
         shortNames
         unconfirmedNames
+        phoneNumbers
+        unconfirmedPhoneNumbers
       }
       lastSignInAvailable
     }
@@ -52,6 +54,8 @@ export const setUserAccountNames = /* GraphQL */ `
       displayName
       shortNames
       unconfirmedNames
+      phoneNumbers
+      unconfirmedPhoneNumbers
     }
   }
 `;

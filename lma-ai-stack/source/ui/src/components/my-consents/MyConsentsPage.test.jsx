@@ -449,9 +449,43 @@ describe('Your names in meetings', () => {
     fireEvent.click(screen.getByText('Save names').closest('button'));
     await waitFor(() => expect(calls('updateMyAccountNames')).toHaveLength(1));
     expect(calls('updateMyAccountNames')[0].variables).toEqual({
-      input: { DisplayName: 'Ana Silva', ShortNames: ['Ana', 'A. Silva'] },
+      input: { DisplayName: 'Ana Silva', ShortNames: ['Ana', 'A. Silva'], PhoneNumbers: [] },
     });
     expect(await screen.findByText(/Your names are saved/)).toBeTruthy();
+  });
+
+  it('explains why to add a phone number and saves the numbers typed', async () => {
+    answer(withNames({ DisplayName: 'Ana Silva', ShortNames: [], AccountName: null, PhoneNumbers: ['12025550123'] }));
+    renderAt('/consents');
+    const numbers = await screen.findByLabelText('Phone numbers');
+    await waitFor(() => expect(numbers.value).toBe('+12025550123'));
+    expect(
+      screen.getByText(/If you join meetings by phone, the meeting may show your number instead of your name/),
+    ).toBeTruthy();
+    fireEvent.change(numbers, { target: { value: '+12025550123, +44 20 7946 0018' } });
+    fireEvent.click(screen.getByText('Save names').closest('button'));
+    await waitFor(() => expect(calls('updateMyAccountNames')).toHaveLength(1));
+    expect(calls('updateMyAccountNames')[0].variables.input.PhoneNumbers).toEqual(['+12025550123', '+44 20 7946 0018']);
+  });
+
+  it('lists the numbers that wait for an administrator, and refuses one without a country code', async () => {
+    answer(
+      withNames({
+        DisplayName: 'Ana Silva',
+        ShortNames: [],
+        AccountName: null,
+        UnconfirmedNames: [],
+        PhoneNumbers: ['12025550123'],
+        UnconfirmedPhoneNumbers: ['12025550123'],
+      }),
+    );
+    renderAt('/consents');
+    expect(await screen.findByText('Waiting for an administrator to confirm: +12025550123')).toBeTruthy();
+    expect(screen.queryByText(/Confirmed by an administrator/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Phone numbers'), { target: { value: '202 555 0123' } });
+    expect(await screen.findByText(/Write 202 555 0123 with its country code/)).toBeTruthy();
+    const save = screen.getByText('Save names').closest('button');
+    expect(save.disabled || save.getAttribute('aria-disabled') === 'true').toBe(true);
   });
 
   it('lists the names that wait for an administrator to confirm them', async () => {

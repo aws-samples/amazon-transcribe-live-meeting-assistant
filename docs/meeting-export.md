@@ -224,7 +224,8 @@ tool, which is built by the same code:
   `matchBasis` says how the attendee was matched to the participant list
   (`display_name`), `matchedNameSource` which of the listed person's names it
   was (`list`, the list entry's name; `display_name` or `short_name`, a name
-  their LMA account goes by; see
+  their LMA account goes by; `phone_number`, the phone label the platform showed
+  for one of their account's phone numbers, which is not exported; see
   [The match is by display name](meeting-consent.md#the-match-is-by-display-name)),
   and `givenInAdvance` gives the consent's `scope`, `grantedAt`, `validUntil`,
   `noticeHash`, `noticeVersion` and `withdrawn`, never the person's address.
