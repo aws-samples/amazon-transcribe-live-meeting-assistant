@@ -50,6 +50,8 @@ vi.mock('../../contexts/settings', () => ({
 import StreamAudio from './StreamAudio';
 // eslint-disable-next-line import/first
 import { DEFAULT_VIDEO_NOTICE_TEXT, VIDEO_CONSTRAINTS } from './screen-video';
+// eslint-disable-next-line import/first
+import { resetTranscriberTransport } from '../../hooks/use-transcriber-socket';
 
 const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
 
@@ -84,8 +86,10 @@ function FakeMediaRecorder(stream, options) {
 }
 FakeMediaRecorder.isTypeSupported = () => true;
 
-function FakeWebSocket(url) {
+function FakeWebSocket(url, protocols) {
   this.url = url;
+  this.protocols = protocols;
+  this.addEventListener = () => {};
   this.sent = [];
   this.send = (data) => this.sent.push(data);
   this.close = (code) => {
@@ -140,6 +144,7 @@ const startStreaming = async () => {
 
 describe('StreamAudio screen video', () => {
   beforeEach(() => {
+    resetTranscriberTransport();
     socket.sent = [];
     media.recorders = [];
     media.sockets = [];
@@ -190,7 +195,13 @@ describe('StreamAudio screen video', () => {
     expect(screen.getByTestId('screen-video-preview')).toBeTruthy();
 
     const ws = await deliverChunk();
-    expect(ws.url).toContain('wss://transcriber.example/api/v1/ws?authorization=Bearer%20access');
+    // The tokens are offered as subprotocols, not in the URL.
+    expect(ws.url).toBe('wss://transcriber.example/api/v1/ws');
+    expect(ws.protocols).toEqual([
+      'lma-transcriber',
+      'lma-transcriber.access-token.access',
+      'lma-transcriber.id-token.id',
+    ]);
     expect(videoJson(ws)[0]).toMatchObject({ callEvent: 'START_VIDEO', callId: start.callId });
     expect(ws.sent.filter((m) => typeof m !== 'string')).toHaveLength(1);
 

@@ -9,6 +9,7 @@ import dotenv from 'dotenv';
 import { normalizeErrorForLogging } from './common';
 import { describeRequest, redactTokenLike } from './log-redaction';
 import { claimedGroups, effectiveRole, mayUseTranscriber } from './roles';
+import { tokensFromProtocols } from './token-protocol';
 
 // dotenv v17 prints an "injected env" banner to stdout by default; quiet
 // suppresses it to keep production logs clean.
@@ -67,12 +68,20 @@ export type BearerCheck =
     | { readonly ok: true; readonly caller: AuthenticatedCaller }
     | { readonly ok: false; readonly status: 401 | 403; readonly reason: string };
 
-/** The `authorization` value a request carries: the query string's, else the header's. */
+/**
+ * The `authorization` value a request carries: the query string's, else the
+ * header's, else `Bearer <token>` for an access token offered as a WebSocket
+ * subprotocol (utils/token-protocol.ts).
+ */
 export const authorizationOf = (request: FastifyRequest): string | undefined => {
     const query = (request.query ?? {}) as Partial<queryobj>;
     const headers = (request.headers ?? {}) as Partial<headersobj>;
     const auth = query.authorization || headers.authorization;
-    return typeof auth === 'string' ? auth : undefined;
+    if (typeof auth === 'string' && auth) {
+        return auth;
+    }
+    const { access } = tokensFromProtocols(request.headers?.['sec-websocket-protocol']);
+    return access ? `Bearer ${access}` : undefined;
 };
 
 /**

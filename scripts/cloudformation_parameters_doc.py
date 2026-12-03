@@ -336,7 +336,7 @@ CLASSIFICATION: Dict[str, Classification] = {
     ),
     "MeetingDataPointInTimeRecoveryDays": _c(
         RESOURCE,
-        "Sets the point-in-time recovery of the tables that hold meeting content: off at 0, otherwise on with that recovery period.",
+        "Sets the point-in-time recovery of the tables that hold meeting content or personal data about accounts: off at 0, otherwise on with that recovery period.",
     ),
     "AudioRecordingExpirationInDays": _c(
         RESOURCE,

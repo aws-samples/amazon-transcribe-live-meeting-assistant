@@ -1,0 +1,94 @@
+# Copyright (c) 2025 Amazon.com
+# This file is licensed under the MIT-0 License.
+# See the LICENSE file in the project root for full license information.
+"""The deployed transcriber accepts tokens offered as WebSocket subprotocols.
+
+See docs/websocket-streaming-api.md, section 4.
+
+Through the stack's CloudFront WebSocket endpoint (``LMAWebsocketEndpoint``), so
+that the distribution's origin request policy is exercised as well as the
+server:
+
+``test_tokens_offered_as_subprotocols_are_accepted``
+    A connection whose URL carries no token, offering ``lma-transcriber`` and the
+    test user's tokens as subprotocols, opens; the server answers with
+    ``lma-transcriber``; and it answers ``CONSENT_SETTINGS``, which needs an
+    authenticated connection.
+``test_tokens_in_the_query_string_are_still_accepted``
+    The query string form opens and is answered as before, with no subprotocol.
+
+Read-only and seconds: ``CONSENT_SETTINGS`` creates no meeting. Opt-in like the
+other streaming tests: needs a Cognito test user (``LMA_TEST_USERNAME`` /
+``LMA_TEST_PASSWORD`` or ``LMA_TEST_USER_SECRET_ID``) and pycognito + websockets
+(integ-tests/requirements.txt); skips without them.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+
+import cognito_test_user
+import pytest
+
+TOKEN_PROTOCOL = "lma-transcriber"
+TIMEOUT_SECONDS = 20
+
+
+@pytest.fixture(scope="module")
+def target(client) -> dict:
+    if not cognito_test_user.available(client.region):
+        pytest.skip(f"no Cognito test user — {cognito_test_user.describe_sources()}")
+    try:
+        import pycognito  # noqa: F401
+        import websockets  # noqa: F401
+    except ImportError:
+        pytest.skip("pycognito / websockets not installed (pip install -r integ-tests/requirements.txt)")
+    from meeting_consent_probe import Stack, tokens_for_test_user
+
+    stack = Stack.find(client.stack_name, client.region)
+    _, tokens = tokens_for_test_user(stack)
+    return {"endpoint": stack.outputs["LMAWebsocketEndpoint"], "tokens": tokens}
+
+
+async def _ask_settings(url: str, subprotocols: list[str] | None) -> tuple[str | None, dict | None]:
+    import websockets
+
+    kwargs = {"subprotocols": subprotocols} if subprotocols else {}
+    async with websockets.connect(url, max_size=None, open_timeout=25, **kwargs) as ws:
+        await ws.send(json.dumps({"callEvent": "CONSENT_SETTINGS"}))
+        deadline = time.monotonic() + TIMEOUT_SECONDS
+        while (remaining := deadline - time.monotonic()) > 0:
+            try:
+                raw = await asyncio.wait_for(ws.recv(), remaining)
+            except TimeoutError:
+                break
+            if isinstance(raw, str) and json.loads(raw).get("event") == "CONSENT_SETTINGS":
+                return ws.subprotocol, json.loads(raw)
+        return ws.subprotocol, None
+
+
+def test_tokens_offered_as_subprotocols_are_accepted(target: dict) -> None:
+    tokens = target["tokens"]
+    subprotocols = [
+        TOKEN_PROTOCOL,
+        f"{TOKEN_PROTOCOL}.access-token.{tokens['access']}",
+        f"{TOKEN_PROTOCOL}.id-token.{tokens['id']}",
+        f"{TOKEN_PROTOCOL}.refresh-token.{tokens['refresh']}",
+    ]
+    assert "?" not in target["endpoint"]
+    selected, settings = asyncio.run(_ask_settings(target["endpoint"], subprotocols))
+    assert selected == TOKEN_PROTOCOL
+    assert settings is not None, "the transcriber did not answer CONSENT_SETTINGS"
+
+
+def test_tokens_in_the_query_string_are_still_accepted(target: dict) -> None:
+    tokens = target["tokens"]
+    url = (
+        f"{target['endpoint']}?authorization=Bearer%20{tokens['access']}"
+        f"&id_token={tokens['id']}&refresh_token={tokens['refresh']}"
+    )
+    selected, settings = asyncio.run(_ask_settings(url, None))
+    assert selected is None
+    assert settings is not None, "the transcriber did not answer CONSENT_SETTINGS"
