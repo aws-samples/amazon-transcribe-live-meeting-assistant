@@ -19,11 +19,10 @@
  */
 
 import {
+  TokenProtocolSupport,
   TranscriberTokens,
-  transcriberConnection,
-  transcriberConnectionClosed,
-  transcriberConnectionOpened,
-  transcriberConnectionWouldRetry,
+  prepareTranscriberConnection,
+  tokenProtocolSupport,
 } from './transcriber-connection';
 
 export const CONSENT_MODE_OFF = 'off';
@@ -191,14 +190,22 @@ export const describeConsentState = (frame: Record<string, any> | null): { type:
  * transcriber, or no connection): the step is then not shown, and START
  * carries mode off, which an opt-in deployment refuses with a message.
  *
- * The tokens are offered as subprotocols (lib/transcriber-connection.ts); a
- * connection refused before it opens is retried once, at once, with the
- * tokens in the query string, for a transcriber that predates that form.
+ * The tokens are offered as subprotocols, or in the query string only for a
+ * transcriber that answered that it does not read them
+ * (lib/transcriber-connection.ts). A connection that fails is not retried.
  */
 export const fetchConsentSettings = (
   endpoint: string,
   tokens: TranscriberTokens,
-  { timeoutMs = 10000, WebSocketClass = WebSocket }: { timeoutMs?: number, WebSocketClass?: typeof WebSocket } = {},
+  {
+    timeoutMs = 10000,
+    WebSocketClass = WebSocket,
+    checkSupport = tokenProtocolSupport,
+  }: {
+    timeoutMs?: number,
+    WebSocketClass?: typeof WebSocket,
+    checkSupport?: (endpoint: string) => Promise<TokenProtocolSupport>,
+  } = {},
 ): Promise<ConsentSettings | null> => new Promise((resolve) => {
   let done = false;
   let socket: WebSocket | undefined;
@@ -214,8 +221,8 @@ export const fetchConsentSettings = (
     resolve(value);
   };
   const timer = setTimeout(() => finish(null), timeoutMs);
-  const open = (retried: boolean) => {
-    const connection = transcriberConnection(endpoint, tokens);
+  prepareTranscriberConnection(endpoint, tokens, checkSupport).then((connection) => {
+    if (done) return;
     let current: WebSocket;
     try {
       current = connection.protocols
@@ -227,25 +234,13 @@ export const fetchConsentSettings = (
     }
     socket = current;
     current.onopen = () => {
-      transcriberConnectionOpened(connection);
       current.send(JSON.stringify({ callEvent: 'CONSENT_SETTINGS', clientType: CLIENT_TYPE }));
     };
     current.onmessage = (event: MessageEvent) => {
       const frame = parseServerFrame(event.data);
       if (frame?.event === 'CONSENT_SETTINGS') finish(frame as ConsentSettings);
     };
-    // An error is followed by a close, which decides whether to retry.
-    current.onerror = () => {
-      if (!transcriberConnectionWouldRetry(connection) || retried) finish(null);
-    };
-    current.onclose = () => {
-      if (done || socket !== current) return;
-      if (transcriberConnectionClosed(connection) && !retried) {
-        open(true);
-        return;
-      }
-      finish(null);
-    };
-  };
-  open(false);
+    current.onerror = () => finish(null);
+    current.onclose = () => finish(null);
+  }, () => finish(null));
 });

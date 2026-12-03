@@ -22,11 +22,26 @@ server:
     answered with ``lma-transcriber``; its query string fallback is not needed.
     The load simulator's WebSocket driver makes the same attempts, and the
     integration probes (``transcriber_auth.py``) offer the same subprotocols.
+``test_the_capabilities_document_is_answered_without_a_token``
+    ``GET /api/v1/capabilities`` beside the WebSocket path, with no token,
+    answers 200 with ``{"tokenProtocol": "lma-transcriber"}``, uncached and
+    readable from any origin. The browser extension and the Desktop Capture
+    Apps read it before they connect, and put the tokens in the query string
+    only after a 401 from it, which is what a transcriber without the route
+    answers.
+``test_a_refused_connection_leaves_the_capabilities_unchanged``
+    A connection that offers a token the transcriber does not accept is refused
+    before it opens, as an expired one is, while the capabilities document still
+    says the transcriber reads subprotocols. So a refused connection is not a
+    sign that the transcriber predates them, and the clients do not treat it as
+    one.
 
-Read-only and seconds: ``CONSENT_SETTINGS`` creates no meeting. Opt-in like the
-other streaming tests: needs a Cognito test user (``LMA_TEST_USERNAME`` /
-``LMA_TEST_PASSWORD`` or ``LMA_TEST_USER_SECRET_ID``) and pycognito + websockets
-(integ-tests/requirements.txt); skips without them.
+Read-only and seconds: ``CONSENT_SETTINGS`` creates no meeting. The first three
+tests are opt-in like the other streaming tests: they need a Cognito test user
+(``LMA_TEST_USERNAME`` / ``LMA_TEST_PASSWORD`` or ``LMA_TEST_USER_SECRET_ID``)
+and pycognito + websockets (integ-tests/requirements.txt), and skip without
+them. The last two need only the stack's outputs (and websockets for the
+second).
 """
 
 from __future__ import annotations
@@ -35,7 +50,10 @@ import asyncio
 import json
 import sys
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 import cognito_test_user
 import pytest
@@ -120,3 +138,56 @@ def test_the_synthetic_meeting_client_connects_with_subprotocols(target: dict) -
 
     assert asyncio.run(run()) == SUBPROTOCOL
     assert attempts == [True], "the first attempt, with the tokens as subprotocols, did not open"
+
+
+def _capabilities_url(endpoint: str) -> str:
+    """``wss://host/api/v1/ws`` -> ``https://host/api/v1/capabilities``, as the clients derive it."""
+    parts = urlsplit(endpoint)
+    scheme = {"wss": "https", "ws": "http"}[parts.scheme]
+    return urlunsplit((scheme, parts.netloc, parts.path.rsplit("/", 1)[0] + "/capabilities", "", ""))
+
+
+def _get_capabilities(endpoint: str) -> tuple[int, dict[str, str], bytes]:
+    request = urllib.request.Request(_capabilities_url(endpoint), method="GET")
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            return response.status, {k.lower(): v for k, v in response.headers.items()}, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, {k.lower(): v for k, v in error.headers.items()}, error.read()
+
+
+def test_the_capabilities_document_is_answered_without_a_token(outputs: dict) -> None:
+    endpoint = outputs["LMAWebsocketEndpoint"]
+    status, headers, body = _get_capabilities(endpoint)
+    assert status == 200, f"capabilities answered {status}: {body[:200]!r}"
+    assert json.loads(body) == {"tokenProtocol": SUBPROTOCOL}
+    assert headers.get("cache-control") == "no-store"
+    assert headers.get("access-control-allow-origin") == "*"
+
+
+def test_a_refused_connection_leaves_the_capabilities_unchanged(outputs: dict) -> None:
+    try:
+        import websockets
+    except ImportError:
+        pytest.skip("websockets not installed (pip install -r integ-tests/requirements.txt)")
+    endpoint = outputs["LMAWebsocketEndpoint"]
+    # A well-formed token the user pool did not sign, as an expired one is refused.
+    not_signed = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJub3QtYS11c2VyIn0.c2lnbmF0dXJl"
+
+    async def attempt() -> int | None:
+        try:
+            async with websockets.connect(
+                endpoint,
+                subprotocols=transcriber_auth.token_subprotocols({"access": not_signed}),
+                open_timeout=25,
+            ):
+                return None
+        except Exception as error:  # noqa: BLE001 (the refusal's class varies by websockets version)
+            return getattr(getattr(error, "response", None), "status_code", None) or getattr(
+                error, "status_code", None
+            )
+
+    refused_with = asyncio.run(attempt())
+    assert refused_with == 401, f"expected the upgrade to be refused with 401, got {refused_with!r}"
+    status, _, body = _get_capabilities(endpoint)
+    assert status == 200 and json.loads(body) == {"tokenProtocol": SUBPROTOCOL}

@@ -14,7 +14,7 @@
 import { useCallback, useRef } from 'react';
 import { renderHook, waitFor } from '@testing-library/react';
 import useWebSocket from 'react-use-websocket';
-import { TranscriberConnection, resetTranscriberTransport, transcriberConnection } from './transcriber-connection';
+import { TranscriberConnection, transcriberConnection } from './transcriber-connection';
 
 const ENDPOINT = 'wss://transcriber.example/api/v1/ws';
 const TOKENS = { access_token: 'a.b.c', id_token: 'd.e.f', refresh_token: 'g.h.i' };
@@ -24,7 +24,6 @@ describe('the transcriber connection with react-use-websocket', () => {
   const original = global.WebSocket;
 
   beforeEach(() => {
-    resetTranscriberTransport();
     constructed = [];
     function FakeWebSocket(this: any, url: string, protocols?: string[]) {
       constructed.push({ url, protocols });
@@ -48,7 +47,7 @@ describe('the transcriber connection with react-use-websocket', () => {
       const connectionRef = useRef<TranscriberConnection | null>(null);
       // Stable, as in the provider: a new URL function reopens the socket.
       const getSocketUrl = useCallback(async () => {
-        connectionRef.current = transcriberConnection(ENDPOINT, TOKENS);
+        connectionRef.current = transcriberConnection(ENDPOINT, TOKENS, 'supported');
         return connectionRef.current.url;
       }, []);
       return useWebSocket(getSocketUrl, {

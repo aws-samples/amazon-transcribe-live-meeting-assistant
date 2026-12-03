@@ -6,7 +6,8 @@
 
 /**
  * Which requests the transcriber answers without an access token: only the
- * load balancer's health check (GET of its exact path) and CORS preflights;
+ * load balancer's health check (GET of its exact path), the capabilities
+ * document (GET of its exact path) and CORS preflights;
  * and how many requests one client address may make. The server here is a
  * real Fastify instance with the real hook, the real rate limit plugin and the
  * real WebSocket plugin; only the token verification is a stub, so no user
@@ -39,6 +40,7 @@ const viaSocket = (headers: Record<string, string> = {}): Partial<IncomingMessag
 const buildServer = async (requestsPerMinute?: number, logLines?: string[]): Promise<FastifyInstance> => {
     const { registerRequestAuthentication, HEALTH_CHECK_PATH, trustProxy } = await import('./request-auth');
     const { getAuthenticatedCaller } = await import('./jwt-verifier');
+    const { CAPABILITIES_PATH, sendCapabilities } = await import('./token-protocol');
     // Wired as index.ts wires it: the WebSocket plugin registered unawaited
     // before the hook, and the routes added once it has loaded.
     const logger = logLines
@@ -53,6 +55,7 @@ const buildServer = async (requestsPerMinute?: number, logLines?: string[]): Pro
         socket.on('message', () => socket.send(JSON.stringify(getAuthenticatedCaller(request) ?? null)));
     });
     app.get(HEALTH_CHECK_PATH, () => ({ Healthy: true }));
+    app.get(CAPABILITIES_PATH, (_request, reply) => sendCapabilities(reply));
     await app.ready();
     return app;
 };
@@ -120,6 +123,50 @@ test('only the exact health check path is answered without a token', async () =>
     }
 });
 
+test('the capabilities document answers without a token, and names the token subprotocol', async () => {
+    const app = await buildServer();
+    try {
+        for (const url of ['/api/v1/capabilities', '/api/v1/capabilities?x=1']) {
+            const response = await app.inject({ method: 'GET', url });
+            assert.equal(response.statusCode, 200, url);
+            assert.deepEqual(response.json(), { tokenProtocol: 'lma-transcriber' }, url);
+            assert.equal(response.headers['cache-control'], 'no-store', url);
+            assert.equal(response.headers['access-control-allow-origin'], '*', url);
+        }
+    } finally {
+        await app.close();
+    }
+});
+
+test('only a GET of the exact capabilities path is answered without a token', async () => {
+    const app = await buildServer();
+    try {
+        for (const url of ['/api/v1/capabilities/', '/api/v1/capability', '/api/v1/ws/capabilities', '/api/v2/capabilities']) {
+            const response = await app.inject({ method: 'GET', url });
+            assert.equal(response.statusCode, 401, url);
+        }
+        for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'] as const) {
+            const response = await app.inject({ method, url: '/api/v1/capabilities' });
+            assert.equal(response.statusCode, 401, method);
+        }
+    } finally {
+        await app.close();
+    }
+});
+
+test('a GET without a token of a path the server does not exempt is answered 401', async () => {
+    // What a client reads as "this transcriber does not accept tokens as
+    // subprotocols": a transcriber without the capabilities route exempts no
+    // such path, and its hook answers a GET of it, like any other path, 401.
+    const app = await buildServer();
+    try {
+        const response = await app.inject({ method: 'GET', url: '/api/v1/not-a-route' });
+        assert.equal(response.statusCode, 401);
+    } finally {
+        await app.close();
+    }
+});
+
 test('an upgrade with a valid token opens with the verified caller on the connection', async () => {
     const app = await buildServer();
     try {
@@ -134,9 +181,17 @@ test('an upgrade with a valid token opens with the verified caller on the connec
     }
 });
 
-test('only a GET of the exact health check path and CORS preflights skip authentication', async () => {
+test('only a GET of the exact health check or capabilities path and CORS preflights skip authentication', async () => {
     const { isAnsweredWithoutToken } = await import('./request-auth');
     assert.equal(isAnsweredWithoutToken({ method: 'GET', url: '/health/check' }), true);
+    assert.equal(isAnsweredWithoutToken({ method: 'GET', url: '/api/v1/capabilities' }), true);
+    assert.equal(isAnsweredWithoutToken({ method: 'GET', url: '/api/v1/capabilities?x=1' }), true);
+    for (const url of ['/api/v1/capabilities/', '/API/V1/CAPABILITIES', '/api/v1/ws?/api/v1/capabilities']) {
+        assert.equal(isAnsweredWithoutToken({ method: 'GET', url }), false, url);
+    }
+    for (const method of ['HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']) {
+        assert.equal(isAnsweredWithoutToken({ method, url: '/api/v1/capabilities' }), false, method);
+    }
     assert.equal(isAnsweredWithoutToken({ method: 'GET', url: '/health/check?x=1' }), true);
     assert.equal(isAnsweredWithoutToken({ method: 'OPTIONS', url: '/api/v1/ws' }), true);
     assert.equal(isAnsweredWithoutToken({ method: 'OPTIONS', url: '/health/check' }), true);

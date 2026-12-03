@@ -58,11 +58,12 @@ alongside the browser and the Node CLI.
    `lma-transcriber.id-token.<ID_TOKEN>`), and the server answers with
    `lma-transcriber`; the URL carries no token. Not an `Authorization` header:
    the transcriber sits behind CloudFront, whose origin request policy forwards
-   only a fixed list of headers, so a header is dropped → 401. If the
-   subprotocol connection fails before it opens (a transcriber from before
-   subprotocols answers 401), the client connects again at once with
-   `?authorization=Bearer%20<ACCESS_TOKEN>&id_token=<ID_TOKEN>`; the next
-   connection starts from the subprotocols again (`Engine/TranscriberAuth.cs`).
+   only a fixed list of headers, so a header is dropped → 401. The client
+   uses `?authorization=Bearer%20<ACCESS_TOKEN>&id_token=<ID_TOKEN>` instead
+   only when the transcriber's capabilities document (`/api/v1/capabilities`,
+   read without a token) answers 401, as a transcriber from before
+   subprotocols does; a connection that fails is not retried with the tokens
+   in the URL (`Engine/TranscriberAuth.cs`).
    `refresh_token` is deliberately **not** sent: the server has no consumer for
    it. The same values are also set as headers, which lets the client work
    against the origin directly.

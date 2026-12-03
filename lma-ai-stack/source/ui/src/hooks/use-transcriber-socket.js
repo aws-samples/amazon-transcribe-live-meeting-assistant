@@ -23,22 +23,14 @@ const useWebSocket =
 const logger = new ConsoleLogger('useTranscriberSocket');
 
 /**
- * The transcriber's upgrade URL with the tokens in the query string, the way
- * every transcriber accepts them. The refresh token is not available from
- * Amplify v6 and the transcriber does not need it.
- */
-export const transcriberUrl = (endpoint, accessToken, idToken) => {
-  const query =
-    `authorization=${encodeURIComponent(`Bearer ${accessToken}`)}` +
-    `&id_token=${encodeURIComponent(idToken)}&refresh_token=`;
-  return `${endpoint}${endpoint.includes('?') ? '&' : '?'}${query}`;
-};
-
-/**
  * The subprotocol a transcriber that accepts tokens as subprotocols answers
  * with (docs/websocket-streaming-api.md, section 4). A browser WebSocket cannot
  * set headers, but it can offer subprotocols, so the tokens are offered as
  * subprotocol values and the upgrade URL carries none.
+ *
+ * The web UI is served by the same stack as its transcriber, so it never puts
+ * the tokens in the query string: a connection that does not open is retried
+ * the same way, with tokens fetched afresh.
  */
 export const TOKEN_PROTOCOL = 'lma-transcriber';
 
@@ -56,57 +48,21 @@ export const transcriberProtocols = (accessToken, idToken) => {
   return protocols;
 };
 
-// Shared by every connection the page opens to the transcriber. Set when a
-// connection that offered the tokens as subprotocols closed without opening,
-// as it does against a transcriber not yet updated to accept them (during a
-// stack update, or after one rolled back): the next connection then uses the
-// query string, and the one after that tries the subprotocols again.
-const transport = { useQuery: false };
-
 /**
- * How to open the next connection: `{ url, protocols }` for `new WebSocket`,
- * with the tokens as subprotocols unless the last such connection failed.
+ * How to open a connection: `{ url, protocols }` for `new WebSocket`. The URL
+ * is the endpoint as it is. Without a token that can be carried as a
+ * subprotocol (no session yet), only `lma-transcriber` is offered: the
+ * transcriber refuses the connection, and the next one fetches the tokens again.
  */
-export const transcriberConnection = (endpoint, accessToken, idToken) => {
-  const protocols = transport.useQuery ? null : transcriberProtocols(accessToken, idToken);
-  if (protocols) return { url: endpoint, protocols, viaProtocol: true, opened: false };
-  return {
-    url: transcriberUrl(endpoint, accessToken, idToken),
-    protocols: undefined,
-    viaProtocol: false,
-    opened: false,
-  };
-};
+export const transcriberConnection = (endpoint, accessToken, idToken) => ({
+  url: endpoint,
+  protocols: transcriberProtocols(accessToken, idToken) ?? [TOKEN_PROTOCOL],
+});
 
-/** Record that a connection from transcriberConnection opened. */
-export const transcriberConnectionOpened = (connection) => {
-  if (!connection) return;
-  // eslint-disable-next-line no-param-reassign
-  connection.opened = true;
-  if (!connection.viaProtocol) transport.useQuery = false;
-};
-
-/** Record that a connection from transcriberConnection closed. */
-export const transcriberConnectionClosed = (connection) => {
-  if (!connection || connection.opened) return;
-  // Closed before it opened: switch to the other way of passing the tokens.
-  transport.useQuery = connection.viaProtocol;
-};
-
-/** For tests: start again from the subprotocols. */
-export const resetTranscriberTransport = () => {
-  transport.useQuery = false;
-};
-
-/** A WebSocket to the transcriber, opened as transcriberConnection says and recorded. */
+/** A WebSocket to the transcriber, with the tokens offered as subprotocols. */
 export const openTranscriberSocket = (endpoint, accessToken, idToken, WebSocketClass = window.WebSocket) => {
   const connection = transcriberConnection(endpoint, accessToken, idToken);
-  const socket = connection.protocols
-    ? new WebSocketClass(connection.url, connection.protocols)
-    : new WebSocketClass(connection.url);
-  socket.addEventListener('open', () => transcriberConnectionOpened(connection));
-  socket.addEventListener('close', () => transcriberConnectionClosed(connection));
-  return socket;
+  return new WebSocketClass(connection.url, connection.protocols);
 };
 
 /** 1 s, 2 s, 4 s, then every 5 s: soon enough that little audio is lost to a short drop. */
@@ -128,7 +84,7 @@ const useTranscriberSocket = ({ endpoint, session, onOpen, onMessage, onResumeEx
   sessionRef.current = session;
   const callbacks = useRef({});
   callbacks.current = { onOpen, onMessage, onResumeExpired };
-  // The connection getSocketUrl last chose (transcriberConnection).
+  // The connection getSocketUrl last made (transcriberConnection).
   const connectionRef = useRef(null);
 
   const streamRef = useRef(null);
@@ -169,14 +125,12 @@ const useTranscriberSocket = ({ endpoint, session, onOpen, onMessage, onResumeEx
     },
     onOpen: (event) => {
       logger.debug('Transcriber connection open');
-      transcriberConnectionOpened(connectionRef.current);
       stream.opened(event.target);
       callbacks.current.onOpen?.(event);
     },
     onMessage: (event) => callbacks.current.onMessage?.(event),
     onClose: (event) => {
       logger.debug(`Transcriber connection closed (${event?.code})`);
-      transcriberConnectionClosed(connectionRef.current);
       stream.closed(event.target);
     },
     onError: (event) => logger.debug('Transcriber connection error', event),

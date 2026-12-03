@@ -14,12 +14,16 @@
  * always offered first, so the browser accepts the answer.
  *
  * The extension is installed separately from the stack and can be newer than
- * its transcriber. A transcriber that predates this form refuses such a
- * connection before it opens; the next connection then carries the tokens in
- * the query string, which every transcriber accepts, and the one after that
- * offers the subprotocols again. The audio connection and the consent settings
- * request retry at once; the screen video connection retries on its own
- * schedule.
+ * its transcriber, so before it connects it asks the transcriber what it
+ * supports, with an unauthenticated GET of `/api/v1/capabilities` beside the
+ * WebSocket path (tokenProtocolSupport). A transcriber that reads subprotocols
+ * answers 200 naming `lma-transcriber`; one that predates them has no such
+ * route and answers 401, as it does any request without a token. Only that 401
+ * puts the tokens in the query string, which every transcriber accepts. Every
+ * other outcome (a network error, a timeout, a rate limit, a 5xx from the
+ * transcriber or CloudFront) leaves the tokens in the subprotocols. A
+ * connection that fails is never what moves them to the URL: an expired token,
+ * a rate limit or a dropped network fails a connection to any transcriber.
  *
  * Nothing here logs a URL or a subprotocol: both can carry a token.
  */
@@ -33,7 +37,11 @@ export const TOKEN_PROTOCOL = 'lma-transcriber';
 // segments joined by dots, which are.
 const PROTOCOL_SAFE = /^[A-Za-z0-9._~-]+$/;
 
-/** The transcriber's upgrade URL with the tokens in the query string, the way every transcriber accepts them. */
+/**
+ * The transcriber's upgrade URL with the tokens in the query string, the way
+ * every transcriber accepts them. Used only for a transcriber that answered that
+ * it does not read them from subprotocols.
+ */
 export const transcriberUrl = (endpoint: string, tokens: TranscriberTokens): string => {
   const query = `authorization=${encodeURIComponent(`Bearer ${tokens.access_token ?? ''}`)}`
     + `&id_token=${encodeURIComponent(tokens.id_token ?? '')}&refresh_token=${encodeURIComponent(tokens.refresh_token ?? '')}`;
@@ -51,73 +59,153 @@ export const transcriberProtocols = (tokens: TranscriberTokens): string[] | null
   return protocols;
 };
 
-/** One connection's way of passing the tokens, and whether it opened. */
+/**
+ * Whether the transcriber reads tokens from subprotocols: `supported` and
+ * `unsupported` are its answers, `unknown` means no answer was had (a network
+ * error, a timeout, a rate limit, a server or CloudFront error).
+ */
+export type TokenProtocolSupport = 'supported' | 'unsupported' | 'unknown';
+
+/**
+ * The capabilities document beside a WebSocket endpoint:
+ * `wss://host/api/v1/ws` -> `https://host/api/v1/capabilities`. null for an
+ * endpoint that is not a ws:// or wss:// URL.
+ */
+export const capabilitiesUrl = (endpoint: string): string | null => {
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'wss:' && url.protocol !== 'ws:') return null;
+  url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
+  url.pathname = `${url.pathname.replace(/\/[^/]*$/, '')}/capabilities`;
+  url.search = '';
+  url.hash = '';
+  return url.toString();
+};
+
+/**
+ * What a response from the capabilities path says. 401 is the answer of a
+ * transcriber without the route (it authenticates every path it does not
+ * exempt); a transcriber with it answers 200 and never 401. Anything else is
+ * not an answer.
+ */
+export const supportFromResponse = (status: number, body: unknown): TokenProtocolSupport => {
+  if (status === 401) return 'unsupported';
+  if (status === 200 && (body as { tokenProtocol?: unknown } | null)?.tokenProtocol === TOKEN_PROTOCOL) {
+    return 'supported';
+  }
+  return 'unknown';
+};
+
+/** How long an answer is kept, so that a stack update or a rollback is seen within minutes. */
+export const SUPPORT_CACHE_MS = 5 * 60 * 1000;
+
+// Answers per endpoint, shared by every connection the panel opens. `unknown` is never kept.
+const supportCache = new Map<string, { support: TokenProtocolSupport, at: number }>();
+
+/** For tests: forget every answer. */
+export const resetTokenProtocolSupport = (): void => {
+  supportCache.clear();
+};
+
+export type SupportCheckOptions = {
+  fetchImpl?: typeof fetch,
+  timeoutMs?: number,
+  now?: () => number,
+};
+
+/**
+ * Whether the transcriber at `endpoint` reads tokens from subprotocols, from
+ * an unauthenticated GET of its capabilities document (no token is sent). An
+ * answer is kept for SUPPORT_CACHE_MS; no answer is asked again next time.
+ */
+export const tokenProtocolSupport = async (
+  endpoint: string,
+  { fetchImpl = globalThis.fetch, timeoutMs = 3000, now = Date.now }: SupportCheckOptions = {},
+): Promise<TokenProtocolSupport> => {
+  const cached = supportCache.get(endpoint);
+  if (cached && now() - cached.at < SUPPORT_CACHE_MS) return cached.support;
+  const url = capabilitiesUrl(endpoint);
+  if (!url || typeof fetchImpl !== 'function') return 'unknown';
+  const controller = typeof AbortController === 'function' ? new AbortController() : undefined;
+  const timer = setTimeout(() => controller?.abort(), timeoutMs);
+  let support: TokenProtocolSupport = 'unknown';
+  try {
+    const response = await fetchImpl(url, {
+      method: 'GET', cache: 'no-store', credentials: 'omit', signal: controller?.signal,
+    });
+    let body: unknown = null;
+    if (response.status === 200) {
+      try {
+        body = await response.json();
+      } catch {
+        body = null;
+      }
+    }
+    support = supportFromResponse(response.status, body);
+  } catch {
+    support = 'unknown';
+  } finally {
+    clearTimeout(timer);
+  }
+  if (support !== 'unknown') supportCache.set(endpoint, { support, at: now() });
+  return support;
+};
+
+/** One connection's URL and subprotocols, for `new WebSocket`. */
 export type TranscriberConnection = {
   url: string,
   protocols: string[] | undefined,
-  viaProtocol: boolean,
-  opened: boolean,
-};
-
-// Shared by every connection the panel opens to the transcriber: set when a
-// connection that offered the tokens as subprotocols closed without opening.
-const transport = { useQuery: false };
-
-/** How to open the next connection: with the tokens as subprotocols unless the last such connection failed. */
-export const transcriberConnection = (endpoint: string, tokens: TranscriberTokens): TranscriberConnection => {
-  const protocols = transport.useQuery ? null : transcriberProtocols(tokens);
-  if (protocols) return { url: endpoint, protocols, viaProtocol: true, opened: false };
-  return { url: transcriberUrl(endpoint, tokens), protocols: undefined, viaProtocol: false, opened: false };
-};
-
-/** Record that a connection from transcriberConnection opened. */
-export const transcriberConnectionOpened = (connection: TranscriberConnection | null | undefined): void => {
-  if (!connection) return;
-  // eslint-disable-next-line no-param-reassign
-  connection.opened = true;
-  if (!connection.viaProtocol) transport.useQuery = false;
 };
 
 /**
- * Record that a connection from transcriberConnection closed. True when it
- * offered the subprotocols and never opened, so that the caller retries, and
- * the retry carries the tokens in the query string.
+ * How to open a connection to a transcriber whose support is `support`: the
+ * tokens in the query string only when it answered that it does not read them
+ * from subprotocols; otherwise as subprotocols, with the URL as it is. Without
+ * a token that can be a subprotocol, only `lma-transcriber` is offered, and the
+ * transcriber refuses the connection.
  */
-export const transcriberConnectionClosed = (connection: TranscriberConnection | null | undefined): boolean => {
-  if (!connection || connection.opened) return false;
-  transport.useQuery = connection.viaProtocol;
-  return connection.viaProtocol;
-};
-
-/** Whether a connection that has not closed yet would be retried if it closed now. */
-export const transcriberConnectionWouldRetry = (connection: TranscriberConnection | null | undefined): boolean =>
-  Boolean(connection && connection.viaProtocol && !connection.opened);
-
-/** For tests: start again from the subprotocols. */
-export const resetTranscriberTransport = (): void => {
-  transport.useQuery = false;
-};
-
-/**
- * A WebSocket to the transcriber, opened as transcriberConnection says, whose
- * open and close are recorded. The caller retries a refused connection.
- */
-export const openTranscriberSocket = (
+export const transcriberConnection = (
   endpoint: string,
   tokens: TranscriberTokens,
+  support: TokenProtocolSupport,
+): TranscriberConnection => {
+  if (support === 'unsupported') return { url: transcriberUrl(endpoint, tokens), protocols: undefined };
+  return { url: endpoint, protocols: transcriberProtocols(tokens) ?? [TOKEN_PROTOCOL] };
+};
+
+/** Ask the transcriber what it supports (tokenProtocolSupport), then say how to connect to it. */
+export const prepareTranscriberConnection = async (
+  endpoint: string,
+  tokens: TranscriberTokens,
+  checkSupport: (endpoint: string) => Promise<TokenProtocolSupport> = tokenProtocolSupport,
+): Promise<TranscriberConnection> => transcriberConnection(endpoint, tokens, await checkSupport(endpoint));
+
+/** Create a WebSocket for a connection, without quoting its URL or subprotocols in an error. */
+export const createTranscriberSocket = (
+  connection: TranscriberConnection,
   WebSocketClass: typeof WebSocket = WebSocket,
 ): WebSocket => {
-  const connection = transcriberConnection(endpoint, tokens);
-  let socket: WebSocket;
   try {
-    socket = connection.protocols
+    return connection.protocols
       ? new WebSocketClass(connection.url, connection.protocols)
       : new WebSocketClass(connection.url);
   } catch {
     // The browser's message quotes the URL or subprotocol it refused.
     throw new Error('The transcriber connection could not be created.');
   }
-  socket.addEventListener('open', () => transcriberConnectionOpened(connection));
-  socket.addEventListener('close', () => { transcriberConnectionClosed(connection); });
-  return socket;
 };
+
+/** A WebSocket to the transcriber, opened as prepareTranscriberConnection says. */
+export const openTranscriberSocket = async (
+  endpoint: string,
+  tokens: TranscriberTokens,
+  WebSocketClass: typeof WebSocket = WebSocket,
+  checkSupport: (endpoint: string) => Promise<TokenProtocolSupport> = tokenProtocolSupport,
+): Promise<WebSocket> => createTranscriberSocket(
+  await prepareTranscriberConnection(endpoint, tokens, checkSupport),
+  WebSocketClass,
+);

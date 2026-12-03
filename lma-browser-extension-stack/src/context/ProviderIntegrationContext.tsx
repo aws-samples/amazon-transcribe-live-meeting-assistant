@@ -15,10 +15,7 @@ import { CONSENT_MODE_OPT_IN, OBJECTION_NOT_SENT, captureStopped, consentPayload
 import {
   TranscriberConnection,
   openTranscriberSocket,
-  transcriberConnection,
-  transcriberConnectionClosed,
-  transcriberConnectionOpened,
-  transcriberConnectionWouldRetry,
+  prepareTranscriberConnection,
 } from '../lib/transcriber-connection';
 import { VIDEO_OFF, VideoState, createPanelVideo } from '../lib/panel-video';
 
@@ -104,8 +101,8 @@ function IntegrationProvider({ children }: any) {
   const panelVideoRef = useRef<ReturnType<typeof createPanelVideo> | null>(null);
   if (panelVideoRef.current === null) {
     panelVideoRef.current = createPanelVideo({
-      // The tokens as subprotocols; after a refusal before opening, the
-      // video's own reconnect carries them in the query string.
+      // The tokens as subprotocols, or in the query string for a transcriber
+      // that answered that it does not read them (lib/transcriber-connection.ts).
       openSocket: async () => openTranscriberSocket(settings.wssEndpoint as string, userRef.current),
       // To the recorder in the captured tab only, as StartTranscription is
       // sent: every open tab has a recorder.
@@ -128,15 +125,14 @@ function IntegrationProvider({ children }: any) {
   const startSentRef = useRef(false);
 
   // The audio connection's tokens (lib/transcriber-connection.ts): offered as
-  // subprotocols, and read through userRef when each connection is made, so
-  // that a token refresh does not reopen the connection mid-meeting. A
-  // connection refused before it opened (by a transcriber that predates the
-  // subprotocol form) is retried at once with the tokens in the query string.
+  // subprotocols, or in the query string only for a transcriber that answered
+  // that it does not read them, and read through userRef when each connection
+  // is made, so that a token refresh does not reopen the connection
+  // mid-meeting.
   const connectionRef = useRef<TranscriberConnection | null>(null);
-  const retryRef = useRef(false);
   const wssEndpoint = settings.wssEndpoint as string;
   const getSocketUrl = useCallback(async () => {
-    const connection = transcriberConnection(wssEndpoint, userRef.current);
+    const connection = await prepareTranscriberConnection(wssEndpoint, userRef.current);
     connectionRef.current = connection;
     return connection.url;
   }, [wssEndpoint]);
@@ -148,7 +144,6 @@ function IntegrationProvider({ children }: any) {
       return connectionRef.current?.protocols;
     },
     onOpen: () => {
-      transcriberConnectionOpened(connectionRef.current);
       console.log('Transcriber connection open');
     },
     onMessage: (event) => {
@@ -168,26 +163,15 @@ function IntegrationProvider({ children }: any) {
     // The events are not logged whole: their socket's URL can carry the tokens.
     onClose: (event) => {
       console.log(`Transcriber connection closed (${event.code})`);
-      retryRef.current = transcriberConnectionClosed(connectionRef.current);
-      if (retryRef.current) {
-        console.log('Retrying the transcriber connection with the tokens in the query string');
-        return;
-      }
       stopTranscription();
     },
     onError: () => {
       console.log('Transcriber connection error');
-      // A refusal before opening is followed by a close, which retries.
-      if (transcriberConnectionWouldRetry(connectionRef.current)) return;
       stopTranscription();
     },
-    // Only the retry above: any other close stops the capture, as before.
-    shouldReconnect: () => {
-      const retry = retryRef.current;
-      retryRef.current = false;
-      return retry;
-    },
-    reconnectInterval: 0,
+    // Any close stops the capture, a connection that never opened included:
+    // it is not retried with the tokens anywhere else.
+    shouldReconnect: () => false,
   }, shouldConnect);
 
   const connectionStatus = {

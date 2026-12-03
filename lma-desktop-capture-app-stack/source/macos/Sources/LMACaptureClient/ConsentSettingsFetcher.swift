@@ -26,16 +26,18 @@ enum ConsentSettingsFetcher {
 
         let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }
-        let plan = TranscriberAuth.connectPlan(accessToken: access, idToken: idToken)
         // The connection in progress, so the timeout can cancel it.
         let current = CurrentTask()
         return await withTaskGroup(of: Consent.Settings?.self) { group in
-            // The send is inside the timed task too: it waits for the upgrade, so
-            // an unreachable endpoint is bounded by `timeout` rather than by the
-            // session's request timeout. A send that fails is a connection that
-            // did not open: the next one of the plan (subprotocols, then the
-            // query string) is tried at once.
+            // The capability check and the send are inside the timed task too:
+            // both wait on the network, so an unreachable endpoint is bounded by
+            // `timeout` rather than by the session's request timeout. The plan
+            // has one connection (TranscriberAuth.connectPlan); a send that
+            // fails is a connection that did not open, and is not retried.
             group.addTask {
+                let support = await TranscriberAuth.tokenProtocolSupport(
+                    endpoint: config.endpoint, timeout: min(timeout / 2, 3))
+                let plan = TranscriberAuth.connectPlan(support: support)
                 var index = 0
                 while true {
                     guard let request = TranscriberAuth.upgradeRequest(

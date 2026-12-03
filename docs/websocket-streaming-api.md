@@ -102,15 +102,17 @@ GET /health/check
 This is the load balancer target group's health check, which the load balancer sends to each task directly; the
 CloudFront endpoint does not forward it, because the load balancer forwards only `/api/v1/*` to the tasks.
 It returns `200 OK` when the server is healthy, or `503` when CPU utilization exceeds the configured threshold.
-A `GET` of this exact path is the only request the server answers without an access token, apart from CORS
-preflight `OPTIONS` requests. Any other method on the path needs a token like every other request. Health
+A `GET` of this exact path and a `GET` of the capabilities document (`/api/v1/capabilities`, see
+[Option A](#option-a-websocket-subprotocols-recommended)) are the only requests the server answers without an
+access token, apart from CORS preflight `OPTIONS` requests. Any other method on either path needs a token like
+every other request. Health
 checks are not counted against the [request rate limit](#request-rate-limit).
 
 ---
 
 ## 4. Authentication
 
-The WebSocket server requires a valid **Amazon Cognito JWT access token** for authentication. The token is verified against the LMA Cognito User Pool before the WebSocket upgrade is completed. Every request is authenticated this way except `GET /health/check` (and CORS preflight `OPTIONS` requests); any other method on `/health/check` is authenticated too.
+The WebSocket server requires a valid **Amazon Cognito JWT access token** for authentication. The token is verified against the LMA Cognito User Pool before the WebSocket upgrade is completed. Every request is authenticated this way except `GET /health/check`, `GET /api/v1/capabilities` (a fixed document naming the subprotocol the server answers with) and CORS preflight `OPTIONS` requests; any other method on either path is authenticated too.
 
 The server verifies the connection's token again when it receives a START, and accepts the START only when the token is still valid, carries a username, and names the same user as the upgrade did. The meeting a START creates is owned by that user. A START that fails this check is answered with a `CONSENT_STATE` frame with `captureAllowed: false` and code `CALLER_NOT_VERIFIED`, and the connection is closed with code `1008`. Reconnect with a fresh access token.
 
@@ -154,7 +156,19 @@ const ws = new WebSocket(WS_URL, [
 ]);
 ```
 
-The upgrade URL then carries no token; access logs record request URLs, not this header. `lma-transcriber` must be offered, and the server answers with it, never with a value that carries a token (a browser closes a connection whose answer is not one of the values it offered). The ID and refresh tokens are optional, as in the other options. Each value must be a valid HTTP token, which Cognito's tokens are: they consist of letters, digits, `-`, `_` and `.`. Only the subprotocols of the request's `Sec-WebSocket-Protocol` header are read, so a transcriber deployed before this option was added rejects such a request with `401`; a client that must also work with one can retry with the query string, as the LMA clients do (see Option B).
+The upgrade URL then carries no token; access logs record request URLs, not this header. `lma-transcriber` must be offered, and the server answers with it, never with a value that carries a token (a browser closes a connection whose answer is not one of the values it offered). The ID and refresh tokens are optional, as in the other options. Each value must be a valid HTTP token, which Cognito's tokens are: they consist of letters, digits, `-`, `_` and `.`. Only the subprotocols of the request's `Sec-WebSocket-Protocol` header are read, so a transcriber deployed before this option was added rejects such a request with `401`.
+
+A client that must also work with such a transcriber can ask first. `GET /api/v1/capabilities`, beside the WebSocket path (`https://<CLOUDFRONT_DOMAIN>/api/v1/capabilities`), is answered without a token:
+
+```
+HTTP/1.1 200 OK
+Cache-Control: no-store
+Access-Control-Allow-Origin: *
+
+{"tokenProtocol": "lma-transcriber"}
+```
+
+A transcriber deployed before the document was added has no such route and answers `401`, as it does every request without a token. Use the query string (Option B) only after that `401`. Every other outcome (a network error, a timeout, `429`, a `5xx` from the transcriber or from CloudFront) is no answer: keep offering the subprotocols, and ask again on a later connection. Do not switch to the query string because a connection that offered subprotocols failed: an expired token, the request rate limit, a dropped network or a CloudFront `502` fail a connection to a transcriber that reads subprotocols in the same way. The document is rate limited like every other request.
 
 #### Option B: Query String Parameters
 
@@ -164,16 +178,16 @@ wss://<CLOUDFRONT_DOMAIN>/api/v1/ws?authorization=Bearer%20<access_token>&id_tok
 
 Every version of the transcriber accepts this form. The query string is part of the request URL, which access logs record; prefer Option A where the client allows.
 
-The LMA clients use Option A and fall back to this form for a transcriber that does not read subprotocols:
+The LMA clients use Option A, and use this form only for a transcriber that does not read subprotocols:
 
-| Client | Falls back to the query string when |
-|--------|-------------------------------------|
-| Web UI (Stream Audio page) | a connection that offered subprotocols closes before it opens; the next connection after that tries the subprotocols again |
-| Browser extension | a connection that offered subprotocols closes before it opens: the consent settings request and the audio connection retry at once with the query string, the screen video connection uses it on its next reconnect, and the connection after that tries the subprotocols again ([Browser extension](browser-extension.md)) |
-| Desktop Capture Apps (Windows and macOS) | the connection that offered subprotocols fails before it opens; the app retries it once at once with the query string, and its next connection tries the subprotocols again ([Desktop Capture App](desktop-capture-app.md)) |
+| Client | Uses the query string when |
+|--------|----------------------------|
+| Web UI (Stream Audio page) | never: the page is served by the same stack as its transcriber. A connection that does not open is retried with the subprotocols |
+| Browser extension | the capabilities document (Option A) answered `401`; the answer is kept for five minutes ([Browser extension](browser-extension.md)) |
+| Desktop Capture Apps (Windows and macOS) | the capabilities document answered `401`; the answer is kept for five minutes ([Desktop Capture App](desktop-capture-app.md)) |
 | Synthetic meeting kit (`scripts/synthetic_meetings`) and load simulator (`utilities/load-simulator`) | the upgrade that offered subprotocols is answered `401` |
 
-Each client uses the query string from the start when a token contains a character that a subprotocol value cannot carry, which Cognito's tokens do not.
+The web UI, the browser extension and the Desktop Capture Apps never put a token in the URL because a connection failed, and a token that a subprotocol value cannot carry (Cognito's tokens can always be carried) is not put in the URL either: only `lma-transcriber` is offered, and the transcriber refuses the connection.
 
 #### Option C: HTTP Headers
 

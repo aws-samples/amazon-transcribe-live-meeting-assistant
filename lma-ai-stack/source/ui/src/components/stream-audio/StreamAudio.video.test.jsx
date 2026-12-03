@@ -53,8 +53,6 @@ vi.mock('../../contexts/settings', () => ({
 import StreamAudio from './StreamAudio';
 // eslint-disable-next-line import/first
 import { DEFAULT_VIDEO_NOTICE_TEXT, VIDEO_CONSTRAINTS } from './screen-video';
-// eslint-disable-next-line import/first
-import { resetTranscriberTransport } from '../../hooks/use-transcriber-socket';
 
 const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
 
@@ -147,7 +145,6 @@ const startStreaming = async () => {
 
 describe('StreamAudio screen video', () => {
   beforeEach(() => {
-    resetTranscriberTransport();
     socket.sent = [];
     media.recorders = [];
     media.sockets = [];

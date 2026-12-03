@@ -199,8 +199,8 @@ public sealed class TranscriberSocket
         TokenTransport transport;
         try
         {
-            // Subprotocols first, then the query string if that connection fails
-            // before it opens (TranscriberAuth.ConnectPlan).
+            // The subprotocols, or the query string only for a transcriber whose
+            // capabilities say it does not read them (TranscriberAuth.ConnectAsync).
             (ws, transport) = await TranscriberAuth.ConnectAsync(_config.Endpoint, access, idToken, _cts.Token,
                 // Keep the response around on a failed upgrade so a 401/403 is
                 // readable as a STATUS CODE instead of having to be scraped out

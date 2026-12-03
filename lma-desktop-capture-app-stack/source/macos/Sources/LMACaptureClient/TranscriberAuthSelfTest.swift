@@ -4,11 +4,12 @@ import FoundationNetworking
 #endif
 
 /// `--selftest` cases for `TranscriberAuth`, as (name, got, want): the
-/// subprotocols offered, when the query string is used instead, the fallback
-/// from one to the other, and log redaction of both forms. No network: the
-/// fallback is driven through `nextAttempt`, as the sockets drive it, with fake
-/// connections. Foundation only, like ConsentSelfTest.swift. The Windows
-/// client's TranscriberAuthSelfTest.cs checks the same behaviour.
+/// subprotocols offered, how the transcriber's capabilities document is read,
+/// that only its 401 brings the query string, that a refused connection is not
+/// followed by one with the tokens in the URL, and log redaction of both forms.
+/// No network: plans are driven through `nextAttempt`, as the sockets drive
+/// them, with fake connections. Foundation only, like ConsentSelfTest.swift.
+/// The Windows client's TranscriberAuthSelfTest.cs checks the same behaviour.
 enum TranscriberAuthSelfTest {
     private static let access = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.sig1"
     private static let id = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ5In0.sig2"
@@ -18,14 +19,17 @@ enum TranscriberAuthSelfTest {
         values.map { $0.joined(separator: " | ") } ?? "null"
     }
 
-    private static func plan(_ access: String, _ id: String) -> String {
-        TranscriberAuth.connectPlan(accessToken: access, idToken: id).map(\.rawValue).joined(separator: ",")
+    private static func plan(_ support: TokenProtocolSupport) -> String {
+        TranscriberAuth.connectPlan(support: support).map(\.rawValue).joined(separator: ",")
+    }
+
+    private static func support(_ status: Int?, _ body: String?) -> String {
+        TranscriberAuth.support(status: status, body: body.map { Data($0.utf8) }).rawValue
     }
 
     /// Run a plan whose connections fail as `fails` says, moving on as the
     /// sockets do; the transports tried, and the outcome.
-    private static func drive(_ plan: [TokenTransport], fails: (TokenTransport) -> Bool,
-                              cancelled: Bool = false) -> String {
+    private static func drive(_ plan: [TokenTransport], fails: (TokenTransport) -> Bool) -> String {
         var tried: [String] = []
         var index = 0
         var outcome = ""
@@ -33,7 +37,7 @@ enum TranscriberAuthSelfTest {
             let transport = plan[index]
             tried.append(transport.rawValue)
             if !fails(transport) { outcome = "open via \(transport.rawValue)"; break }
-            guard !cancelled, let next = TranscriberAuth.nextAttempt(plan, failedAt: index, opened: false) else {
+            guard let next = TranscriberAuth.nextAttempt(plan, failedAt: index, opened: false) else {
                 outcome = "failed: \(transport.rawValue) refused"
                 break
             }
@@ -61,9 +65,47 @@ enum TranscriberAuthSelfTest {
         out.append(("no access token → no subprotocols",
                     join(TranscriberAuth.tokenProtocols(accessToken: "", idToken: id)), "null"))
 
-        out.append(("plan: subprotocols, then the query string", plan(access, id), "Subprotocols,QueryString"))
-        out.append(("plan: the query string only when a token cannot be a subprotocol",
-                    plan("a b", id), "QueryString"))
+        out.append(("plan: subprotocols only, for a transcriber that reads them",
+                    plan(.supported), "Subprotocols"))
+        out.append(("plan: subprotocols only, when the capability check got no answer",
+                    plan(.unknown), "Subprotocols"))
+        out.append(("plan: the query string only for a transcriber that answered 401",
+                    plan(.unsupported), "QueryString"))
+
+        let document = "{\"tokenProtocol\":\"lma-transcriber\"}"
+        out.append(("capabilities 200 naming lma-transcriber → supported", support(200, document), "Supported"))
+        out.append(("capabilities 401 → unsupported", support(401, nil), "Unsupported"))
+        for status in [403, 404, 429, 500, 502, 503, 504] {
+            out.append(("capabilities \(status) → no answer", support(status, nil), "Unknown"))
+        }
+        out.append(("capabilities: no response (network error, timeout) → no answer", support(nil, nil), "Unknown"))
+        out.append(("capabilities 200 that is not the document → no answer", support(200, "<html>"), "Unknown"))
+        out.append(("capabilities 200 naming another protocol → no answer",
+                    support(200, "{\"tokenProtocol\":\"other\"}"), "Unknown"))
+        out.append(("capabilities URL is beside the WebSocket path, over HTTPS",
+                    TranscriberAuth.capabilitiesURL(endpoint: endpoint + "?x=1")?.absoluteString ?? "nil",
+                    "https://x.cloudfront.net/api/v1/capabilities"))
+        out.append(("capabilities URL over HTTP for ws://",
+                    TranscriberAuth.capabilitiesURL(endpoint: "ws://localhost:8080/api/v1/ws")?.absoluteString ?? "nil",
+                    "http://localhost:8080/api/v1/capabilities"))
+        out.append(("no capabilities URL for an endpoint that is not ws:// or wss://",
+                    TranscriberAuth.capabilitiesURL(endpoint: "https://x/api/v1/ws")?.absoluteString ?? "nil", "nil"))
+
+        TranscriberAuth.resetSupportCache()
+        let start = Date()
+        TranscriberAuth.rememberSupport(.unknown, endpoint: endpoint, now: start)
+        out.append(("no answer is not kept",
+                    TranscriberAuth.cachedSupport(endpoint: endpoint, now: start)?.rawValue ?? "nil", "nil"))
+        TranscriberAuth.rememberSupport(.unsupported, endpoint: endpoint, now: start)
+        out.append(("an answer is kept for a while",
+                    TranscriberAuth.cachedSupport(endpoint: endpoint,
+                                                  now: start.addingTimeInterval(299))?.rawValue ?? "nil",
+                    "Unsupported"))
+        out.append(("then asked again",
+                    TranscriberAuth.cachedSupport(endpoint: endpoint,
+                                                  now: start.addingTimeInterval(300))?.rawValue ?? "nil",
+                    "nil"))
+        TranscriberAuth.resetSupportCache()
 
         let viaProtocols = TranscriberAuth.upgradeRequest(
             endpoint: endpoint, transport: .subprotocols, accessToken: access, idToken: id)
@@ -80,22 +122,28 @@ enum TranscriberAuthSelfTest {
         out.append(("query string request offers no subprotocols",
                     viaQuery?.value(forHTTPHeaderField: "Sec-WebSocket-Protocol") ?? "nil", "nil"))
 
-        let full = TranscriberAuth.connectPlan(accessToken: access, idToken: id)
+        let supported = TranscriberAuth.connectPlan(support: .supported)
+        let unknown = TranscriberAuth.connectPlan(support: .unknown)
         out.append(("subprotocols accepted → no second connection",
-                    drive(full, fails: { _ in false }), "Subprotocols -> open via Subprotocols"))
-        out.append(("subprotocols refused before open → query string at once",
-                    drive(full, fails: { $0 == .subprotocols }), "Subprotocols,QueryString -> open via QueryString"))
-        out.append(("both refused → the query string's failure is reported",
-                    drive(full, fails: { _ in true }), "Subprotocols,QueryString -> failed: QueryString refused"))
+                    drive(supported, fails: { _ in false }), "Subprotocols -> open via Subprotocols"))
+        // A connection to a transcriber that reads subprotocols can fail before
+        // it opens too (an expired token, a rate limit, a dropped network, a
+        // CloudFront 502): the tokens are not then put in the URL.
+        out.append(("subprotocols refused before open → no query string connection",
+                    drive(supported, fails: { _ in true }), "Subprotocols -> failed: Subprotocols refused"))
+        out.append(("no capability answer, subprotocols refused → no query string connection",
+                    drive(unknown, fails: { _ in true }), "Subprotocols -> failed: Subprotocols refused"))
         out.append(("query-only plan refused → no further connection",
-                    drive(TranscriberAuth.connectPlan(accessToken: "a b", idToken: id), fails: { _ in true }),
+                    drive(TranscriberAuth.connectPlan(support: .unsupported), fails: { _ in true }),
                     "QueryString -> failed: QueryString refused"))
-        out.append(("cancelled → no fallback connection",
-                    drive(full, fails: { _ in true }, cancelled: true), "Subprotocols -> failed: Subprotocols refused"))
         out.append(("a connection that opened is not retried by the plan",
-                    "\(TranscriberAuth.nextAttempt(full, failedAt: 0, opened: true) == nil)", "true"))
-        out.append(("the next connect starts from the subprotocols again",
-                    plan(access, id).components(separatedBy: ",")[0], "Subprotocols"))
+                    "\(TranscriberAuth.nextAttempt(supported, failedAt: 0, opened: true) == nil)", "true"))
+        let unsafe = TranscriberAuth.upgradeRequest(
+            endpoint: endpoint, transport: .subprotocols, accessToken: "a b", idToken: id)
+        out.append(("a token that cannot be a subprotocol is not put in the URL",
+                    unsafe?.url?.absoluteString ?? "nil", endpoint))
+        out.append(("a token that cannot be a subprotocol: only lma-transcriber is offered",
+                    unsafe?.value(forHTTPHeaderField: "Sec-WebSocket-Protocol") ?? "nil", "lma-transcriber"))
 
         let withTokens = "URLError: offered lma-transcriber.access-token.\(access), lma-transcriber.id-token.\(id), "
             + "lma-transcriber.refresh-token.opaque.value_1 failed"

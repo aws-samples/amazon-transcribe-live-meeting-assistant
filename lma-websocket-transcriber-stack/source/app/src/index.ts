@@ -58,7 +58,12 @@ import { pageSpeakersFor } from './calleventdata/speaker-fusion';
 import { bindLogContext, runWithLogContext, LogContext } from './utils/log-context';
 
 import { authorizationOf, checkBearer, getAuthenticatedCaller } from './utils/jwt-verifier';
-import { WEBSOCKET_PLUGIN_OPTIONS, tokensFromProtocols } from './utils/token-protocol';
+import {
+    CAPABILITIES_PATH,
+    WEBSOCKET_PLUGIN_OPTIONS,
+    sendCapabilities,
+    tokensFromProtocols,
+} from './utils/token-protocol';
 import { HEALTH_CHECK_PATH, registerRequestAuthentication, trustProxy } from './utils/request-auth';
 import {
     VerifiedStartCaller,
@@ -308,6 +313,11 @@ server.after(() => {
         }
     );
 });
+
+// What this transcriber supports, read without a token by the clients that may
+// meet an older transcriber before they decide how to send their tokens
+// (utils/token-protocol.ts).
+server.get(CAPABILITIES_PATH, { logLevel: 'warn' }, (_request, reply) => sendCapabilities(reply));
 
 type HealthCheckRemoteInfo = {
     addr: string;

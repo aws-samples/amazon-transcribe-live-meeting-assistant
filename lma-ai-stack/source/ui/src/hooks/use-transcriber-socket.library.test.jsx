@@ -19,7 +19,7 @@ vi.mock('aws-amplify/auth', () => ({
 }));
 
 // eslint-disable-next-line import/first
-import useTranscriberSocket, { resetTranscriberTransport } from './use-transcriber-socket';
+import useTranscriberSocket from './use-transcriber-socket';
 
 const ENDPOINT = 'wss://transcriber.example/api/v1/ws';
 
@@ -27,7 +27,6 @@ describe('useTranscriberSocket with react-use-websocket', () => {
   let constructed;
 
   beforeEach(() => {
-    resetTranscriberTransport();
     constructed = [];
     function FakeWebSocket(url, protocols) {
       constructed.push({ url, protocols });

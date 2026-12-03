@@ -18,7 +18,7 @@ import {
   startBlockedReason,
   withoutConsent,
 } from './consent';
-import { resetTranscriberTransport } from './transcriber-connection';
+import { TokenProtocolSupport, transcriberUrl } from './transcriber-connection';
 import { DEFAULT_VIDEO_NOTICE_TEXT, noticeWithVideo } from './screen-video';
 
 const OPT_IN: ConsentSettings = {
@@ -138,16 +138,21 @@ describe('fetchConsentSettings', () => {
     send(data: string) { this.sent.push(data); }
     close() { this.closed = true; }
   }
-  const options = { WebSocketClass: FakeSocket as unknown as typeof WebSocket };
+  const supported = async (): Promise<TokenProtocolSupport> => 'supported';
+  const options = { WebSocketClass: FakeSocket as unknown as typeof WebSocket, checkSupport: supported };
+  // The capability check is asynchronous: the socket is created after it.
+  const created = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return FakeSocket.last;
+  };
 
   beforeEach(() => {
     FakeSocket.all = [];
-    resetTranscriberTransport();
   });
 
   test('asks for the settings naming this client, and closes the connection', async () => {
     const answer = fetchConsentSettings('wss://x', TOKENS, options);
-    const socket = FakeSocket.last;
+    const socket = await created();
     socket.onopen?.();
     expect(JSON.parse(socket.sent[0])).toEqual({ callEvent: 'CONSENT_SETTINGS', clientType: 'BROWSER_EXTENSION' });
     socket.onmessage?.({ data: JSON.stringify({ ...NOTIFY, videoAllowed: true }) });
@@ -155,8 +160,9 @@ describe('fetchConsentSettings', () => {
     expect(socket.closed).toBe(true);
   });
 
-  test('offers the tokens as subprotocols, with none in the URL', () => {
+  test('offers the tokens as subprotocols, with none in the URL', async () => {
     fetchConsentSettings('wss://x', TOKENS, options);
+    await created();
     expect(FakeSocket.all).toHaveLength(1);
     expect(FakeSocket.last.url).toBe('wss://x');
     expect(FakeSocket.last.protocols).toEqual([
@@ -167,27 +173,34 @@ describe('fetchConsentSettings', () => {
     ]);
   });
 
-  test('retries once with the query string when the subprotocol connection is refused before opening', async () => {
+  test('gives null, without a second connection, when the connection fails before opening', async () => {
+    // A transcriber that reads subprotocols can refuse a connection too (an
+    // expired token, a rate limit, a dropped network): the tokens are not
+    // then sent in the URL.
     const answer = fetchConsentSettings('wss://x', TOKENS, options);
-    const refused = FakeSocket.last;
+    const refused = await created();
     refused.onerror?.();
     refused.onclose?.();
-    expect(FakeSocket.all).toHaveLength(2);
-    const retry = FakeSocket.last;
-    expect(retry.protocols).toBeUndefined();
-    expect(retry.url).toBe('wss://x?authorization=Bearer%20acc.ess.tok&id_token=id.tok.en&refresh_token=ref.resh');
-    retry.onopen?.();
-    retry.onmessage?.({ data: JSON.stringify(NOTIFY) });
-    await expect(answer).resolves.toMatchObject({ mode: 'notify' });
+    await expect(answer).resolves.toBeNull();
+    expect(FakeSocket.all).toHaveLength(1);
+    expect(FakeSocket.all[0].url).toBe('wss://x');
   });
 
-  test('gives null, without a third connection, when the query string retry is refused too', async () => {
-    const answer = fetchConsentSettings('wss://x', TOKENS, options);
-    FakeSocket.last.onclose?.();
-    FakeSocket.last.onerror?.();
-    FakeSocket.last.onclose?.();
-    await expect(answer).resolves.toBeNull();
-    expect(FakeSocket.all).toHaveLength(2);
+  test('a capability check that got no answer still offers the subprotocols', async () => {
+    fetchConsentSettings('wss://x', TOKENS, { ...options, checkSupport: async () => 'unknown' });
+    const socket = await created();
+    expect(socket.url).toBe('wss://x');
+    expect(socket.protocols?.[0]).toBe('lma-transcriber');
+  });
+
+  test('uses the query string for a transcriber that answered that it does not read subprotocols', async () => {
+    const answer = fetchConsentSettings('wss://x', TOKENS, { ...options, checkSupport: async () => 'unsupported' });
+    const socket = await created();
+    expect(socket.protocols).toBeUndefined();
+    expect(socket.url).toBe(transcriberUrl('wss://x', TOKENS));
+    socket.onopen?.();
+    socket.onmessage?.({ data: JSON.stringify(NOTIFY) });
+    await expect(answer).resolves.toMatchObject({ mode: 'notify' });
   });
 
   test('gives null when the transcriber does not answer', async () => {

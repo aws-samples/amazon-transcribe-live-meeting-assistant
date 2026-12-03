@@ -105,11 +105,18 @@ final class VideoSocket: NSObject, URLSessionWebSocketDelegate, URLSessionTaskDe
     private var openedThisAttempt = false
 
     func connect() {
-        // Same authentication as the audio socket: subprotocols first, then the
-        // query string if that connection fails before it opens.
-        attemptPlan = TranscriberAuth.connectPlan(accessToken: config.accessToken, idToken: config.idToken)
-        attemptIndex = 0
-        openConnection()
+        // Same authentication as the audio socket: the subprotocols, or the
+        // query string only for a transcriber whose capabilities say it does
+        // not read them (TranscriberAuth.tokenProtocolSupport, whose answer the
+        // audio socket has usually just fetched).
+        let endpoint = config.endpoint
+        Task { [weak self] in
+            let support = await TranscriberAuth.tokenProtocolSupport(endpoint: endpoint)
+            guard let self = self, !self.intentionalClose else { return }
+            self.attemptPlan = TranscriberAuth.connectPlan(support: support)
+            self.attemptIndex = 0
+            self.openConnection()
+        }
     }
 
     private func openConnection() {
@@ -219,6 +226,9 @@ final class VideoSocket: NSObject, URLSessionWebSocketDelegate, URLSessionTaskDe
     private func sendJSON(_ obj: [String: Any], label: String) {
         guard let json = try? JSONSerialization.data(withJSONObject: obj),
               let str = String(data: json, encoding: .utf8) else { return }
+        // connect() creates the first socket only once the capability check
+        // has answered, so a video stopped before then has no socket to send on.
+        guard let task = task else { return }
         task.send(.string(str)) { err in
             if let err = err {
                 FileHandle.standardError.write("\(label) send error: \(TranscriberAuth.redactingTokens("\(err)"))\n".data(using: .utf8)!)
@@ -236,8 +246,8 @@ final class VideoSocket: NSObject, URLSessionWebSocketDelegate, URLSessionTaskDe
             case .failure(let err):
                 if self.intentionalClose { return }
                 // A connection that never opened is handled where it completes
-                // (didCompleteWithError), which may fall back to the query string
-                // at once; reconnecting from here as well would open a second one.
+                // (didCompleteWithError); reconnecting from here as well would
+                // open a second one.
                 guard current === self.task, self.openedThisAttempt else { return }
                 // A server close can surface here before the close delegate.
                 if self.handleServerClose(self.task.closeCode.rawValue, self.task.closeReason) { return }
@@ -291,15 +301,8 @@ final class VideoSocket: NSObject, URLSessionWebSocketDelegate, URLSessionTaskDe
                     didCompleteWithError error: Error?) {
         queue.async { self.isOpen = false }
         guard !intentionalClose else { return }
-        // Subprotocols refused before the socket opened: the query string, at
-        // once. Only for the current task: a completion of an earlier one must
-        // not open a second socket beside it.
-        if task === self.task,
-           let next = TranscriberAuth.nextAttempt(attemptPlan, failedAt: attemptIndex, opened: openedThisAttempt) {
-            attemptIndex = next
-            openConnection()
-            return
-        }
+        // A connection refused before it opened is not retried in the other
+        // form: it counts as a failure, below, like any other.
         if !everOpened {
             handshakeFailures += 1
             if handshakeFailures >= maxHandshakeFailures {
