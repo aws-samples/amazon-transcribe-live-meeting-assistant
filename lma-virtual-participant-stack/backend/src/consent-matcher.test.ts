@@ -16,6 +16,7 @@ import {
     atLeastAsStrict,
     classifyChatReply,
     classifySpokenReply,
+    spokenLmaMishearingPattern,
     noticeChatMessages,
     normalizeReplyText,
     renderNotice,
@@ -29,6 +30,35 @@ const CONSENT = DEFAULT_CONSENT_SETTINGS.consentPhrases;
 const OBJECTION = DEFAULT_CONSENT_SETTINGS.objectionPhrases;
 const classify = (message: string) => classifyChatReply(message, CONSENT, OBJECTION);
 const classifySpoken = (utterance: string) => classifySpokenReply(utterance, CONSENT, OBJECTION);
+
+test('a spoken reply addressed to a measured mis-hearing of LMA counts', () => {
+    // Transcripts a speech engine produced for "LMA, please stop recording now".
+    assert.equal(classifySpoken('Alame, please stop recording now.'), 'objection');
+    assert.equal(classifySpoken('alame I consent'), 'consent');
+    assert.equal(classifySpoken('ALAME consent'), 'consent');
+});
+
+test('a mis-hearing of LMA is read only as a whole word, and only when spoken', () => {
+    assert.equal(classifySpoken('Alameda, please stop recording now.'), null);
+    assert.equal(classifySpoken('Alma, I consent.'), null, 'a common name is not read as LMA');
+    assert.equal(classifySpoken('Game, I object.'), null, 'a common word is not read as LMA');
+    // The chat reads what was typed: a typed "Alame" is not an addressee.
+    assert.equal(classify('Alame consent'), null);
+});
+
+test('a mis-hearing entry is matched as written, not as a pattern', () => {
+    const pattern = spokenLmaMishearingPattern(['el.ma']);
+    assert.equal('el.ma, I consent'.replace(pattern, '$1LMA'), 'LMA, I consent');
+    assert.equal('elkma, I consent'.replace(pattern, '$1LMA'), 'elkma, I consent');
+});
+
+test('an empty mis-hearing list, or an empty entry, reads nothing as LMA', () => {
+    for (const words of [[], [''], ['  ']]) {
+        const said = 'Well, I consent.';
+        assert.equal(said.replace(spokenLmaMishearingPattern(words), '$1LMA'), said, JSON.stringify(words));
+    }
+    assert.equal('alame, I consent'.replace(spokenLmaMishearingPattern(['', 'alame']), '$1LMA'), 'LMA, I consent');
+});
 
 test('a spoken reply counts only when addressed to LMA', () => {
     assert.equal(classifySpoken('LMA, I consent.'), 'consent');
