@@ -8,6 +8,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { Box } from '@cloudscape-design/components';
 import { ConsoleLogger } from 'aws-amplify/utils';
 
+import { quoteFlowchartLabels } from './mermaid-labels';
 import { mermaidProblem } from './whiteboard-model';
 
 const logger = new ConsoleLogger('MermaidDiagram');
@@ -23,6 +24,21 @@ export const SANITIZE_OPTIONS = {
   USE_PROFILES: { svg: true, svgFilters: true },
   FORBID_TAGS: ['image', 'feImage', 'a'],
 };
+
+/**
+ * The background of an edge label, the colour of the panel it is drawn on: white
+ * in the light theme (and in the Whiteboards PDF), and Cloudscape's dark container
+ * background in the dark theme.
+ */
+export const EDGE_LABEL_BACKGROUND = { light: '#ffffff', dark: '#161d26' };
+
+/**
+ * Mermaid draws an edge label's background at half opacity, so with labels as SVG
+ * text the arrow shows through it and the label reads as struck through. Drawn
+ * opaque, the arrow stops at the label. It is part of the drawing's own style
+ * sheet, so the PDF's picture of the drawing has it too.
+ */
+export const EDGE_LABEL_CSS = '.edgeLabel rect { opacity: 1 !important; }';
 
 /**
  * Mermaid and DOMPurify, loaded the first time a diagram is shown, so a page
@@ -49,6 +65,9 @@ export const loadMermaid = () => {
           htmlLabels: false,
           flowchart: { htmlLabels: false },
           suppressErrorRendering: true,
+          // Edge labels on an opaque background of the panel's colour (EDGE_LABEL_CSS).
+          themeVariables: { edgeLabelBackground: EDGE_LABEL_BACKGROUND.light },
+          themeCSS: EDGE_LABEL_CSS,
         });
         return {
           render: async (id, source) => {
@@ -67,6 +86,24 @@ export const loadMermaid = () => {
       });
   }
   return mermaidPromise;
+};
+
+/**
+ * A diagram drawn with `render(id, source)` (loadMermaid), each source passed
+ * through `prepare` first. A flowchart that cannot be drawn as written is drawn
+ * once more with its unquoted node labels quoted (quoteFlowchartLabels), and
+ * only while the result is still in the subset. When the repair changes nothing
+ * or leaves the subset, the first attempt's error is thrown; when the second
+ * attempt fails, its error is. The panel's own source is never changed.
+ */
+export const renderDiagram = async (render, id, source, prepare = (text) => text) => {
+  try {
+    return await render(id, prepare(source));
+  } catch (error) {
+    const repaired = quoteFlowchartLabels(source);
+    if (repaired === source || mermaidProblem(repaired)) throw error;
+    return render(id, prepare(repaired));
+  }
 };
 
 const Source = ({ text, note }) => (
@@ -150,7 +187,10 @@ export const ganttLayout = (source, width) => {
  */
 export const sourceToDraw = (source, width, dark = false) => {
   const init = {};
-  if (dark) init.theme = 'dark';
+  if (dark) {
+    init.theme = 'dark';
+    init.themeVariables = { edgeLabelBackground: EDGE_LABEL_BACKGROUND.dark };
+  }
   if (/^\s*(%%[^\n]*\n\s*)*gantt\b/.test(source)) {
     const layout = ganttLayout(source, width);
     init.gantt = {
@@ -216,12 +256,40 @@ const useDrawingContext = (ref, follow) => {
   return { width, dark };
 };
 
+/**
+ * Whether the drawn diagram in the element `ref` holds is wider than its panel,
+ * and so scrolls sideways: measured once it is drawn (`drawing` changes) and
+ * whenever the element's size changes.
+ */
+const useOverflowing = (ref, drawing) => {
+  const [overflowing, setOverflowing] = useState(false);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || !drawing) {
+      setOverflowing(false);
+      return undefined;
+    }
+    const measure = () => setOverflowing(element.scrollWidth > element.clientWidth + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref, drawing]);
+  return overflowing;
+};
+
+/** Said under a diagram wider than its panel, which scrolls sideways. */
+export const SCROLL_NOTE = 'This diagram is wider than the panel: scroll sideways to see all of it.';
+
 /** A diagram panel's content, drawn; its source, when it cannot be drawn. */
 const MermaidDiagram = ({ text }) => {
   const id = `wb-diagram-${useId().replace(/[^A-Za-z0-9_-]/g, '')}`;
   const [svg, setSvg] = useState(null);
   const [failed, setFailed] = useState(false);
   const boxRef = useRef(null);
+  const diagramRef = useRef(null);
+  const overflowing = useOverflowing(diagramRef, svg);
   const source = (text || '').trim();
   const problem = source ? mermaidProblem(source) : null;
   // Only a Gantt chart is drawn at a width of its own; others are drawn once and scaled.
@@ -236,7 +304,7 @@ const MermaidDiagram = ({ text }) => {
     // A Gantt chart on a tab that is not shown waits until it is laid out.
     if (isGantt && !width && typeof ResizeObserver !== 'undefined') return undefined;
     loadMermaid()
-      .then((renderer) => renderer.render(id, sourceToDraw(source, width, dark)))
+      .then((renderer) => renderDiagram(renderer.render, id, source, (drawn) => sourceToDraw(drawn, width, dark)))
       .then((sanitized) => {
         if (!current) return;
         if (sanitized) setSvg(sanitized);
@@ -263,14 +331,28 @@ const MermaidDiagram = ({ text }) => {
     const markup = { __html: svg };
     // A Gantt chart is drawn at the width it needs, and scrolls at that width.
     const least = isGantt ? leastDrawnWidth(svg, 1) : leastDrawnWidth(svg);
+    // A diagram wider than its panel scrolls sideways at a readable size rather
+    // than shrinking (LEAST_DIAGRAM_SCALE). The scrollbar is always shown (the
+    // CSS), a note says so, and the diagram can be scrolled from the keyboard.
+    const scrolling = overflowing ? { tabIndex: 0, role: 'region', 'aria-label': 'Diagram, scrolls sideways' } : {};
     shown = (
-      <div
-        className="whiteboard-diagram"
-        data-testid="whiteboard-diagram"
-        style={least ? { '--whiteboard-diagram-least-width': `${least}px` } : undefined}
-        // eslint-disable-next-line react/no-danger
-        dangerouslySetInnerHTML={markup}
-      />
+      <div>
+        <div
+          ref={diagramRef}
+          className={`whiteboard-diagram${overflowing ? ' whiteboard-diagram-scrolls' : ''}`}
+          data-testid="whiteboard-diagram"
+          style={least ? { '--whiteboard-diagram-least-width': `${least}px` } : undefined}
+          // eslint-disable-next-line react/jsx-props-no-spreading
+          {...scrolling}
+          // eslint-disable-next-line react/no-danger
+          dangerouslySetInnerHTML={markup}
+        />
+        {overflowing && (
+          <Box variant="small" color="text-status-inactive">
+            {SCROLL_NOTE}
+          </Box>
+        )}
+      </div>
     );
   }
   // Measured whatever is shown, so a redrawn chart gets the panel's width.

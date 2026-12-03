@@ -35,7 +35,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import WhiteboardMarkdown from './WhiteboardMarkdown';
-import { loadMermaid } from './MermaidDiagram';
+import { loadMermaid, renderDiagram } from './MermaidDiagram';
 import { KIND_MERMAID, SOURCE_ASSISTANT, TEMPLATES, mermaidProblem } from './whiteboard-model';
 import { BuildSuperseded, buildPdf, isWideTable } from '../common/pdf-export';
 import { coverBlocks } from '../common/pdf-cover';
@@ -264,7 +264,8 @@ export const BACK_TO_PORTRAIT = Object.freeze({ kind: 'pageBreak', orientation: 
 let diagramCount = 0;
 
 /**
- * A diagram's source drawn as the page draws it, then as a picture: the
+ * A diagram's source drawn as the page draws it (renderDiagram, which retries a
+ * flowchart with its node labels quoted), then as a picture: the
  * picture ({ data, width, height, format }), or null when it cannot be drawn.
  * Mermaid draws in an element it adds to the page (`d<id>`) and, when the
  * source cannot be drawn, leaves its error picture there; whatever it left
@@ -275,7 +276,7 @@ export const drawDiagram = async (source, { renderer = loadMermaid, rasterize = 
   const id = `wb-pdf-diagram-${diagramCount}`;
   try {
     const { render } = await renderer();
-    const svg = await render(id, source);
+    const svg = await renderDiagram(render, id, source);
     if (!svg) return null;
     return await rasterize(svg);
   } finally {

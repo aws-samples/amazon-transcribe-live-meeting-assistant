@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -156,6 +157,7 @@ def test_every_template_but_blank_tells_the_assistant_how_to_keep_each_panel() -
             if panel["Title"] != "Notes":
                 assert panel["Title"] in template["guidance"], (name, panel["Title"])
     assert "dateFormat YYYY-MM-DD" in rules.template_purpose("gantt")
+    assert "double quotes" in rules.template_purpose("architecture")
     assert "As a <role>" in rules.template_purpose("user_stories")
     assert rules.template_purpose("no-such-template") == ""
 
@@ -588,3 +590,23 @@ def test_settings_take_the_shipped_values_and_bounds() -> None:
 def test_versions_sort_by_number() -> None:
     keys = [rules.version_key("wb", n) for n in (10, 2, 1)]
     assert sorted(keys) == [rules.version_key("wb", n) for n in (1, 2, 10)]
+
+
+def test_the_architecture_templates_example_node_is_a_quoted_flowchart_label() -> None:
+    """The example node in the Architecture guidance is written id["label"], the form
+    Mermaid parses whatever punctuation the label holds, and is in the subset."""
+    guidance = rules.TEMPLATES["architecture"]["guidance"]
+    examples = re.findall(r'\b[A-Za-z_][\w-]*\["[^"]*"\]', guidance)
+    assert examples == ['api["Orders API [Service: Python]"]']
+    rules.check_mermaid(f"flowchart LR\n  {examples[0]} --> db")
+    # No unquoted bracketed label is left in the example.
+    assert not re.search(r'\w\[[^"\]]', guidance)
+
+
+def test_the_architecture_templates_example_arrow_has_a_quoted_label() -> None:
+    """The Architecture guidance's arrow example is an edge label between bars and in
+    double quotes, -->|"…"|, which is in the subset."""
+    guidance = rules.TEMPLATES["architecture"]["guidance"]
+    edges = re.findall(r"-->\|[^|]*\|", guidance)
+    assert edges == ['-->|"HTTPS"|']
+    rules.check_mermaid(f"flowchart LR\n  web {edges[0]} api")

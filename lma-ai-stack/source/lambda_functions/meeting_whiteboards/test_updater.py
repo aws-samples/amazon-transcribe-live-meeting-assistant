@@ -253,3 +253,8 @@ def test_the_meetings_date_is_given_in_utc_and_left_out_when_unknown() -> None:
 def test_the_model_is_told_every_rule_of_the_diagram_subset() -> None:
     assert "gantt" in updater.FIXED_INSTRUCTIONS
     assert "url( or @import" in updater.FIXED_INSTRUCTIONS
+    assert (
+        "every node label, edge label and subgraph title in double quotes, as "
+        'A["Name (note)"] -->|"calls (v2)"| B, with a " inside one written as #quot;'
+        in updater.FIXED_INSTRUCTIONS
+    )
