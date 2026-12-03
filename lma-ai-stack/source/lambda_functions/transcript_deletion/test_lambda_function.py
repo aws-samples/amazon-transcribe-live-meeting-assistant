@@ -10,6 +10,7 @@ so the handler runs end to end without AWS.
 """
 
 import json
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -939,3 +940,75 @@ def test_deleting_the_transcript_deletes_the_files_attached_to_assistant_convers
     assert kept in aws.s3.versions
     # The fixture's three transcript files, and the two attached files.
     assert outcome["filesDeleted"] == 5
+
+
+# ── the check once more, and the files attached to assistant conversations ──
+
+
+def _assistant_folder() -> str:
+    return f"lma-assistant-attachments/{lf.posixify_filename(CALL_ID)}/"
+
+
+def _run_schedule(aws, name):
+    """Run the named schedule's target as EventBridge Scheduler would, which then deletes it."""
+    definition = aws.scheduler.schedules.pop(name)
+    return lf.handler(json.loads(definition["Target"]["Input"]), CONTEXT)
+
+
+def test_a_scheduled_transcript_deletion_schedules_a_sweep_of_its_own(aws):
+    outcome = lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert outcome["action"] == "deleted"
+    name = lf.sweep_schedule_name(CALL_ID)
+    assert name != lf.schedule_name(CALL_ID)
+    assert list(aws.scheduler.schedules) == [name]
+    assert abs(_minutes_from_now(_scheduled_at(aws)) - lf.SWEEP_MINUTES) < 1.1
+    assert json.loads(aws.scheduler.schedules[name]["Target"]["Input"]) == {
+        "CallId": CALL_ID,
+        "Trigger": "scheduled",
+        "Sweep": True,
+    }
+
+
+def test_the_sweep_after_a_scheduled_deletion_removes_an_assistant_attachment_stored_since(aws):
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    late = f"{_assistant_folder()}{'a' * 32}/conversation-1/late"
+    aws.s3.put(late, count=2)
+    _run_schedule(aws, lf.sweep_schedule_name(CALL_ID))
+    assert late not in aws.s3.versions
+
+
+def test_the_sweep_after_an_immediate_deletion_removes_an_assistant_attachment_stored_since(
+    aws, monkeypatch
+):
+    _set_delay(monkeypatch, 0)
+    lf.handler({"CallId": CALL_ID, "Trigger": "summary-written"}, CONTEXT)
+    late = f"{_assistant_folder()}{'a' * 32}/conversation-1/late"
+    aws.s3.put(late)
+    _run_schedule(aws, lf.schedule_name(CALL_ID))
+    assert late not in aws.s3.versions
+
+
+def test_the_sweep_schedules_no_other(aws):
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    _run_schedule(aws, lf.sweep_schedule_name(CALL_ID))
+    assert aws.scheduler.schedules == {}
+
+
+def test_a_retried_scheduled_deletion_keeps_one_sweep(aws):
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert list(aws.scheduler.schedules) == [lf.sweep_schedule_name(CALL_ID)]
+
+
+def test_sweep_schedule_names_fit_the_scheduler_limits():
+    name = lf.sweep_schedule_name("x" * 500)
+    assert len(name) <= 64
+    assert all(c.isalnum() or c in "-_." for c in name)
+    assert lf.sweep_schedule_name("a") != lf.sweep_schedule_name("b")
+
+
+def test_the_sweep_runs_after_every_assistant_attachment_upload_link_has_expired():
+    """The resolver's upload link lifetime, read from its source, with a minute to spare."""
+    source = (FUNCTION_DIR.parent / "chat_attachments_resolver" / "index.py").read_text()
+    (seconds,) = re.findall(r"^UPLOAD_LINK_SECONDS = (\d+)$", source, re.MULTILINE)
+    assert lf.SWEEP_MINUTES * 60 >= int(seconds) + 60

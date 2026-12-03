@@ -487,6 +487,12 @@ def test_a_scheduled_deletion_runs_even_if_the_setting_was_turned_off(aws, monke
     assert _scheduled_recordings()["action"] == "deleted"
 
 
+def test_a_scheduled_recordings_deletion_schedules_no_sweep(aws):
+    # A recording stored after the deletion is deleted when it arrives instead.
+    _scheduled_recordings()
+    assert not aws.scheduler.schedules
+
+
 def test_the_two_settings_are_independent(aws, monkeypatch):
     monkeypatch.setattr(lf, "current_delay", lambda: 15)
     _set_delay(monkeypatch, 0)

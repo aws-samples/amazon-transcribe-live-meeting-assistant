@@ -29,6 +29,8 @@ function is invoked with the meeting's ``CallId`` and a ``Trigger``:
 ``scheduled``
     By the one-time EventBridge Scheduler schedule either of the above made.
     Deletes: the transcript, or with ``"Kind": "recordings"`` the recordings.
+    The schedule that checks the meeting once more after a deletion also
+    says ``"Sweep": true``.
 ``meeting-reopened``
     By the call event processor, with the ``SessionNumber``, when a rejoined
     session of the meeting has started and made it live again
@@ -48,6 +50,11 @@ A schedule is only ever moved earlier, so a redelivered END cannot postpone a
 deletion. After a deletion made on the spot, one more is scheduled
 ``SWEEP_MINUTES`` later, which removes anything written for the meeting after
 it: a late assistant answer, or a segment an engine corrected after the end.
+After a scheduled transcript deletion, one more is scheduled the same way, on
+a schedule of its own (sweep_schedule_name), since the schedule that ran
+deletes itself. Either check also removes a file attached to an assistant
+conversation through an upload link signed just before the deletion, since
+every such link has expired by then. The check itself schedules no other.
 
 What is deleted, for the meeting:
 
@@ -148,7 +155,10 @@ IS_TRANSCRIPT_SUMMARY_ENABLED = (
     os.environ.get("IS_TRANSCRIPT_SUMMARY_ENABLED", "true").lower() == "true"
 )
 
-#: Minutes after a deletion made on the spot at which the meeting is swept once more.
+#: Minutes after a deletion at which the meeting is swept once more: longer than
+#: an assistant attachment upload link lasts (the chat attachments resolver's
+#: UPLOAD_LINK_SECONDS, five minutes), so a file stored through a link signed
+#: just before the deletion is there to be removed.
 SWEEP_MINUTES = 10
 
 MEETING_ENDED = "meeting-ended"
@@ -283,6 +293,16 @@ def schedule_name(call_id: str, kind: str = TRANSCRIPT) -> str:
     scheduled, moved and cancelled independently.
     """
     return f"{KINDS[kind].what}-" + hashlib.sha256(call_id.encode("utf-8")).hexdigest()[:48]
+
+
+def sweep_schedule_name(call_id: str) -> str:
+    """The name of the check once more after a scheduled transcript deletion.
+
+    Apart from schedule_name: the schedule that ran the deletion deletes itself
+    once it has invoked this function, so the check is not written under its name.
+    """
+    digest = hashlib.sha256(call_id.encode("utf-8")).hexdigest()[:40]
+    return f"{KINDS[TRANSCRIPT].what}-sweep-{digest}"
 
 
 # ── the meeting record ──────────────────────────────────────────────────────
@@ -1053,9 +1073,18 @@ def _target_arn(context: Any) -> str:
 
 
 def schedule_deletion(
-    call_id: str, moment: datetime, context: Any, kind: str = TRANSCRIPT
+    call_id: str,
+    moment: datetime,
+    context: Any,
+    kind: str = TRANSCRIPT,
+    sweep: bool = False,
+    name: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Schedule the meeting's deletion of ``kind`` for ``moment``, unless one is due sooner."""
+    """Schedule the meeting's deletion of ``kind`` for ``moment``, unless one is due sooner.
+
+    ``sweep`` marks the run as the check once more after a deletion, which
+    schedules no other; ``name`` replaces the kind's schedule name.
+    """
     spec = KINDS[kind]
     meeting = read_meeting(call_id) or {}
     current = _parse_iso(meeting.get(spec.scheduled_field))
@@ -1069,7 +1098,7 @@ def schedule_deletion(
         return {"action": "unchanged", "scheduledFor": _iso(current)}
 
     definition = {
-        "Name": schedule_name(call_id, kind),
+        "Name": name or schedule_name(call_id, kind),
         "GroupName": SCHEDULE_GROUP_NAME,
         "ScheduleExpression": f"at({moment.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%S})",
         "ScheduleExpressionTimezone": "UTC",
@@ -1086,6 +1115,7 @@ def schedule_deletion(
                     "CallId": call_id,
                     "Trigger": SCHEDULED,
                     **({"Kind": kind} if kind != TRANSCRIPT else {}),
+                    **({"Sweep": True} if sweep else {}),
                 }
             ),
             "RetryPolicy": {"MaximumEventAgeInSeconds": 86400, "MaximumRetryAttempts": 185},
@@ -1198,9 +1228,28 @@ def cancel_deletion(call_id: str, session: int, kind: str = TRANSCRIPT) -> Dict[
 
 def delete_now(call_id: str, trigger: str, context: Any, kind: str = TRANSCRIPT) -> Dict[str, Any]:
     outcome = delete_kind(call_id, trigger, kind)
-    outcome["sweep"] = schedule_deletion(
-        call_id, _now() + timedelta(minutes=SWEEP_MINUTES), context, kind
+    outcome["sweep"] = schedule_sweep(call_id, context, kind)
+    return outcome
+
+
+def schedule_sweep(
+    call_id: str, context: Any, kind: str, name: Optional[str] = None
+) -> Dict[str, Any]:
+    """Schedule the check once more, SWEEP_MINUTES after a deletion just made."""
+    return schedule_deletion(
+        call_id, _now() + timedelta(minutes=SWEEP_MINUTES), context, kind, sweep=True, name=name
     )
+
+
+def delete_scheduled(call_id: str, kind: str, sweep: bool, context: Any) -> Dict[str, Any]:
+    """Run a scheduled deletion and, after the transcript's unless it is the sweep, a sweep.
+
+    A recording stored after its deletion is deleted when it arrives
+    (recording_added), so the recordings need no sweep.
+    """
+    outcome = delete_kind(call_id, SCHEDULED, kind)
+    if kind == TRANSCRIPT and not sweep:
+        outcome["sweep"] = schedule_sweep(call_id, context, kind, sweep_schedule_name(call_id))
     return outcome
 
 
@@ -1242,7 +1291,7 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         kind = event.get("Kind", TRANSCRIPT)
         if kind not in KINDS:
             raise ValueError("expected a Kind of " + ", ".join(KINDS))
-        return delete_kind(call_id, trigger, kind)
+        return delete_scheduled(call_id, kind, event.get("Sweep") is True, context)
     if trigger == RECORDING_ADDED:
         return recording_added(call_id)
 

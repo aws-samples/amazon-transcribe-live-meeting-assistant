@@ -13,7 +13,9 @@ docs/transcript-deletion.md for the behaviour asserted:
   segments and files were removed;
 - the transcript file the summary step writes for the knowledge base is gone
   from the recordings bucket, every version of it;
-- a sweep is scheduled for ten minutes later.
+- a sweep is scheduled for ten minutes later, and run early with its own
+  input it deletes a file attached to an assistant conversation since the
+  deletion, every version of it.
 
 Opt-in. It runs only with ``LMA_TEST_TRANSCRIPT_DELETION=1``, because it
 changes a deployment-wide setting while it runs (every meeting that ends in
@@ -164,3 +166,60 @@ def test_a_sweep_is_scheduled_after_an_immediate_deletion(deleted, stack) -> Non
     assert due, f"no sweep is scheduled for {deleted['call_id']}: {meeting}"
     minutes = (_parse(due) - _parse(meeting["TranscriptDeletedAt"])).total_seconds() / 60
     assert 9 <= minutes <= 12, f"the sweep is {minutes:.1f} minutes after the deletion"
+
+
+def test_the_sweep_removes_an_assistant_attachment_stored_after_the_deletion(deleted, stack) -> None:
+    """The sweep's own input, run now, deletes every version of a file stored since the deletion.
+
+    A file attached to an assistant conversation through an upload link signed
+    just before the deletion can be stored up to five minutes after it. This
+    stores one in the meeting's folder, as such an upload would, and invokes
+    the deletion function with the sweep schedule's input rather than waiting
+    ten minutes for it; the schedule still runs at its time, and finds nothing.
+    """
+    import hashlib
+    import json
+    import re
+
+    call_id = deleted["call_id"]
+    group = _ai_physical_id(stack, "TranscriptDeletionScheduleGroup")
+    # The function's schedule_name: after a deletion made immediately, the sweep
+    # replaces the meeting's transcript schedule.
+    name = "transcript-" + hashlib.sha256(call_id.encode("utf-8")).hexdigest()[:48]
+    schedule = stack.session.client("scheduler").get_schedule(Name=name, GroupName=group)
+    sweep = json.loads(schedule["Target"]["Input"])
+    assert sweep == {"CallId": call_id, "Trigger": "scheduled", "Sweep": True}, sweep
+
+    folder = re.sub(r"_+$", "", re.sub(r"^_+", "", re.sub(r"[^a-zA-Z0-9_.]", "_", call_id)))
+    key = f"lma-assistant-attachments/{folder}/integ-tests/conversation-integ/late"
+    s3 = stack.session.client("s3")
+    s3.put_object(Bucket=stack.recordings_bucket, Key=key, Body=b"late", ContentType="text/plain")
+    try:
+        function = _ai_physical_id(stack, "TranscriptDeletionFunction")
+        response = stack.session.client("lambda").invoke(
+            FunctionName=function, Payload=json.dumps(sweep).encode("utf-8")
+        )
+        assert "FunctionError" not in response, response["Payload"].read()
+        listed = s3.list_object_versions(Bucket=stack.recordings_bucket, Prefix=key)
+        remaining = [v for v in listed.get("Versions", []) + listed.get("DeleteMarkers", []) if v["Key"] == key]
+        assert remaining == [], f"{key} still has {len(remaining)} version(s) after the sweep"
+    finally:
+        listed = s3.list_object_versions(Bucket=stack.recordings_bucket, Prefix=key)
+        left = [
+            {"Key": v["Key"], "VersionId": v["VersionId"]}
+            for v in listed.get("Versions", []) + listed.get("DeleteMarkers", [])
+            if v["Key"] == key
+        ]
+        if left:
+            s3.delete_objects(Bucket=stack.recordings_bucket, Delete={"Objects": left, "Quiet": True})
+
+
+def _ai_physical_id(stack, logical_id: str) -> str:
+    """The physical id of one of the AI nested stack's resources."""
+    cfn = stack.session.client("cloudformation")
+    ai_stack = cfn.describe_stack_resource(StackName=stack.name, LogicalResourceId="AISTACK")[
+        "StackResourceDetail"
+    ]["PhysicalResourceId"]
+    return cfn.describe_stack_resource(StackName=ai_stack, LogicalResourceId=logical_id)[
+        "StackResourceDetail"
+    ]["PhysicalResourceId"]
