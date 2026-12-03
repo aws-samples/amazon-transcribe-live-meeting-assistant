@@ -76,7 +76,7 @@ def main(argv=None):
         f"  sources (out):                     "
         f"{dict(Counter(i.get('source', '<missing>') for i in migrated))}"
     )
-    print("\nNext: make srt-scan && git add .srt/issues.json")
+    print("\nNext: make srt-scan && make srt-save-suppressions && git add .srt/suppressions.json")
 
 
 if __name__ == "__main__":
