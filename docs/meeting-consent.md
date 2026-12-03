@@ -2148,15 +2148,14 @@ the same way whichever model answered, and comes with one sentence saying why
 | `not_visible` | Not visible in the screenshot | What would confirm the record is not in the image: the answer could not be read; the model's confidence is below 0.5; a participant whose latest reply on the record was typed in the chat has no visible latest reply saying the same (they are listed as `MissingParticipants`); or no typed reply is expected and the notice is not visible. |
 | `confirmed` | Confirmed | Otherwise: every latest reply on the record that was typed in the chat is visible as its sender's latest visible reply, or, with none expected, the notice is visible; and nothing visible disagrees with the record. |
 
-When the image was taken for one event (its evidence entry's `EventId`, as the
-Virtual Participant stores it), only that participant's latest typed reply
-decides between `confirmed` and `not_visible`: it is the reply the VP scrolled
-into view, and in a busy chat somebody else's earlier reply may have scrolled
-away. Other typed replies out of view are still listed in
+When the image was taken for one event (the `EventId` on its evidence entry),
+only the latest typed reply of that event's participant decides between
+`confirmed` and `not_visible`: it is the reply the VP scrolled into view, and
+in a busy chat the earlier replies may have scrolled out of view. Other typed replies out of view are still listed in
 `MissingParticipants`, and the sentence says they are out of view and that the
 image was not taken for them, without changing the verdict. An image that names
-no event (the notice, an attestation, or one added by another client) is
-judged against every latest typed reply on the record.
+no event, such as one taken for the notice or an attestation, is judged
+against every latest typed reply on the record.
 
 Only replies typed in the chat are looked for in a chat image. A reply said
 aloud, entered in LMA or given in advance is never looked for and never makes
@@ -2170,6 +2169,12 @@ reply yet is not looked for either: there is nothing of theirs on the record
 to confirm. A consent visible in the image that the record does not hold does
 not contradict it, because the record is the stricter of the two: a consent it
 missed grants nothing.
+
+A sender's name as the model read it is matched to the record's names: the
+same name, or else the one participant whose name is the same without a
+platform suffix such as "(Guest)", or that the name read begins or is begun by
+("Bo" for "Bo Chen"). When more than one participant fits, the name read is
+kept as it is.
 
 Each sender's **latest** visible reply is the one compared, because the record
 counts a participant's latest reply. So an image that shows *"LMA, I object"*

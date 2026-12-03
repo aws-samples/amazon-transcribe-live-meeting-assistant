@@ -268,6 +268,23 @@ def test_the_reply_the_image_was_taken_for_decides_and_others_out_of_view_are_sa
     assert pure.verdict(hidden, record, (), "e2")["Verdict"] == "not_visible"
 
 
+@pytest.mark.parametrize("shown", ["Bo Chen (Guest)", "Bo", "BO CHEN (External)"])
+def test_a_sender_read_with_a_suffix_or_a_shortened_name_is_the_participant_on_record(
+    shown,
+) -> None:
+    replies = [{"name": shown, "text": "LMA, I object", "decision": "objection"}]
+    judged = judge([chat("Ana Silva"), chat("Bo Chen", "objection")], replies=replies)
+    assert judged["Verdict"] != "contradicts", judged
+    # Ana's typed consent is out of view, so not confirmed; Bo is not missing.
+    assert judged["MissingParticipants"] == ["Ana Silva"]
+
+
+def test_a_shortened_name_matching_two_participants_is_not_guessed() -> None:
+    replies = [{"name": "Bo", "text": "LMA, I object", "decision": "objection"}]
+    judged = judge([chat("Bo Chen"), chat("Bo Diaz")], replies=replies)
+    assert judged["Verdict"] == "contradicts"
+
+
 def test_many_names_are_counted_rather_than_listed() -> None:
     names = [f"Person {i}" for i in range(7)]
     judged = judge([chat(name) for name in names], replies=[])

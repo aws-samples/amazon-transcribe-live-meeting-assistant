@@ -366,6 +366,47 @@ def _latest_visible(replies: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str,
     return latest
 
 
+_NAME_SUFFIX = re.compile(r"\s*\([^()]*\)$")
+
+
+def _bare(key: str) -> str:
+    """A normalised name without a trailing platform suffix ("bo chen (guest)" -> "bo chen")."""
+    return _NAME_SUFFIX.sub("", key).strip()
+
+
+def _on_record(
+    visible: Mapping[str, Dict[str, Any]], record_keys: Sequence[str]
+) -> Dict[str, Dict[str, Any]]:
+    """``visible`` keyed by the record's names where a sender's name, as the model read it, is one.
+
+    The record's names come from the meeting page and the image's from the
+    model's reading of it, so they can differ by a platform suffix ("Bo Chen
+    (Guest)") or by a name the chat shortens ("Bo" for "Bo Chen"). A sender is
+    matched to the record's name that equals theirs, then to the only one that
+    is the same without a suffix, or that one of the two begins (by whole
+    words). A sender with no such single match keeps the name read.
+    """
+    keys = list(record_keys)
+    out: Dict[str, Dict[str, Any]] = {}
+    for key, seen in visible.items():
+        match = key if key in keys else None
+        if match is None:
+            bare = _bare(key)
+            candidates = [
+                k
+                for k in keys
+                if bare
+                and (
+                    _bare(k) == bare
+                    or _bare(k).startswith(f"{bare} ")
+                    or bare.startswith(f"{_bare(k)} ")
+                )
+            ]
+            match = candidates[0] if len(candidates) == 1 else key
+        out[match] = seen
+    return out
+
+
 def _held_decisions(record_replies: Sequence[Mapping[str, Any]]) -> Dict[str, set]:
     """Every decision the record holds from each participant, attestations left out."""
     held: Dict[str, set] = {}
@@ -464,8 +505,9 @@ def verdict(
     visible reply decided otherwise, and ``LatestReplyApplied`` is then true.
     """
     deciding = rules.latest_replies(record_replies)
-    visible = _latest_visible(parsed.get("Replies") or [])
-    contradictions = _contradictions(parsed, visible, deciding, _held_decisions(record_replies))
+    held = _held_decisions(record_replies)
+    visible = _on_record(_latest_visible(parsed.get("Replies") or []), list(held))
+    contradictions = _contradictions(parsed, visible, deciding, held)
     typed = [(key, e) for key, e in deciding.items() if e.get("Source") == SOURCE_CHAT]
     subject = next(
         (e for e in record_replies if subject_event_id and e.get("EventId") == subject_event_id),
