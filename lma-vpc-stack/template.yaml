@@ -20,6 +20,22 @@ Parameters:
     Type: String
     Description: ARN of the customer managed KMS key for encryption
 
+  CreateBlockPublicAccessExclusions:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >-
+      Exclude the two public subnets from VPC Block Public Access, so that the
+      load balancers CloudFront calls and the NAT gateways keep working in an
+      account or Region where Block Public Access is turned on. The private
+      subnets and the VPC itself are not excluded.
+
+Conditions:
+  ShouldCreateBlockPublicAccessExclusions:
+    !Equals [!Ref CreateBlockPublicAccessExclusions, "true"]
+
 Outputs:
   VPC:
     Description: VPC
@@ -277,6 +293,44 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub "${LMAStackName}/PublicSubnet2NATGateway"
+
+  # VPC Block Public Access (BPA) exclusions for the public subnets.
+  #
+  # With BPA turned on for the account and Region, traffic between the internet
+  # gateway and every subnet that is not excluded is dropped (in block-ingress
+  # mode, inbound traffic only). The public subnets hold the internet-facing
+  # load balancers that the WebSocket transcriber's and the Virtual Participant
+  # live view's CloudFront distributions call, and the NAT gateways the private
+  # subnets reach the internet through, so without these exclusions the capture
+  # clients cannot open a stream. CloudFront VPC origins would not avoid this:
+  # BPA blocks VPC origin traffic as well. The exclusions are scoped to the two
+  # public subnets; the private subnets, where the tasks run, and the VPC as a
+  # whole stay under the account's BPA mode. Each load balancer's security group
+  # admits only CloudFront's origin-facing addresses, and its listener forwards
+  # only requests that carry the distribution's origin header.
+  #
+  # Creating an exclusion succeeds whether or not BPA is on, so an account that
+  # turns BPA on later keeps working. An AWS Organizations declarative policy can
+  # forbid exclusions; set the parameter to false there.
+  PublicSubnet1BlockPublicAccessExclusion:
+    Type: AWS::EC2::VPCBlockPublicAccessExclusion
+    Condition: ShouldCreateBlockPublicAccessExclusions
+    Properties:
+      SubnetId: !Ref PublicSubnet1
+      InternetGatewayExclusionMode: allow-bidirectional
+      Tags:
+        - Key: Name
+          Value: !Sub "${LMAStackName}/PublicSubnet1"
+
+  PublicSubnet2BlockPublicAccessExclusion:
+    Type: AWS::EC2::VPCBlockPublicAccessExclusion
+    Condition: ShouldCreateBlockPublicAccessExclusions
+    Properties:
+      SubnetId: !Ref PublicSubnet2
+      InternetGatewayExclusionMode: allow-bidirectional
+      Tags:
+        - Key: Name
+          Value: !Sub "${LMAStackName}/PublicSubnet2"
 
   PrivateSubnet1:
     Type: AWS::EC2::Subnet

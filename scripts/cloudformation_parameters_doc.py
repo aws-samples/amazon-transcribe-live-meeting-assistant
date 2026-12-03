@@ -366,6 +366,10 @@ CLASSIFICATION: Dict[str, Classification] = {
     "PrivateSubnet2": _c(
         RESOURCE, "A subnet the transcriber and Virtual Participant tasks are placed in."
     ),
+    "CreateVpcBlockPublicAccessExclusions": _c(
+        RESOURCE,
+        "Decides whether the VPC stack creates VPC Block Public Access exclusions for its public subnets.",
+    ),
     # Operational Monitoring
     "EnableOperationalAlarms": _c(RESOURCE, "Decides whether the operational alarms exist."),
     "TranscribeConcurrentStreamAlarmThreshold": _c(
