@@ -919,6 +919,10 @@ nightly_integ_tests:
     # launches a Virtual Participant). Opt-in for a local run; run every night.
     LMA_TEST_PLAYBOOK_DEFAULT: "1"
     LMA_TEST_VP_VIDEO_LAUNCH: "1"
+    # Keeps the meeting events probe's standing control rule on the bus, so a
+    # missed event's failure says whether the bus carried it
+    # (integ-tests/meeting_events_probe.py, CONTROL_RULE).
+    LMA_INTEG_EVENTS_CONTROL: "1"
     # Each result line is written as the test ends, so the log's timestamps
     # say when each test finished.
     PYTHONUNBUFFERED: "1"

@@ -2924,11 +2924,45 @@ def test_the_control_queue_read_takes_this_meetings_events_and_releases_others()
     mine = {"detail-type": "Meeting Started", "id": "e1", "time": "t", "detail": {"meetingId": "m", "owner": "x"}}
     other = {"detail-type": "Meeting Started", "id": "e2", "time": "t", "detail": {"meetingId": "n"}}
     queue = _ControlQueue([mine, other])
-    found = meeting_events_probe.read_control(queue, "q", "m")
+    found, drained = meeting_events_probe.read_control(queue, "q", "m")
     assert found == [
         {"detailType": "Meeting Started", "id": "e1", "time": "t", "meetingId": "m", "vpStatus": None}
     ]
-    assert queue.deleted == ["0"] and queue.released == ["1"]
+    assert drained and queue.deleted == ["0"] and queue.released == ["1"]
+
+
+def test_a_control_queue_read_that_stops_at_its_limit_says_so() -> None:
+    import meeting_events_probe  # noqa: PLC0415
+
+    other = {"detail-type": "Meeting Started", "id": "e2", "time": "t", "detail": {"meetingId": "n"}}
+    queue = _ControlQueue([other])
+    queue.batches = [list(queue.batches[0]) for _ in range(3)]
+    found, drained = meeting_events_probe.read_control(queue, "q", "m", passes=3)
+    assert found == [] and not drained
+    observed = {**_events_observed([]), "control_drained": False}
+    assert "not read to the end" in meeting_events_probe.diagnosis(observed, "Meeting Started")
+
+
+def test_a_control_rule_too_new_to_tell_does_not_blame_publishing() -> None:
+    import meeting_events_probe  # noqa: PLC0415
+
+    for age in (0.0, None):
+        observed = {**_events_observed([]), "control_rule_age_s": age}
+        text = meeting_events_probe.diagnosis(observed, "Meeting Started")
+        assert "too new to tell" in text and "not published" not in text
+
+
+def test_the_control_rule_is_used_only_where_it_is_asked_for(monkeypatch) -> None:
+    """A probe run by hand leaves nothing standing on someone's bus."""
+    import meeting_events_probe  # noqa: PLC0415
+    import yaml  # noqa: PLC0415
+
+    monkeypatch.delenv(meeting_events_probe.CONTROL_ENV_VAR, raising=False)
+    assert not meeting_events_probe.control_enabled()
+    monkeypatch.setenv(meeting_events_probe.CONTROL_ENV_VAR, "1")
+    assert meeting_events_probe.control_enabled()
+    config = yaml.safe_load((Path(__file__).resolve().parents[1] / ".gitlab-ci.yml").read_text())
+    assert config["nightly_integ_tests"]["variables"][meeting_events_probe.CONTROL_ENV_VAR] == "1"
 
 
 def test_the_control_rule_takes_only_probe_meetings_from_lma() -> None:

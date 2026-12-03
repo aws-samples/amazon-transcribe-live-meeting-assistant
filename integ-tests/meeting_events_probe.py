@@ -18,9 +18,16 @@ meeting through every transition that publishes an event:
   nothing launches.
 
 Then reads the queue until all four detail-types have arrived or the time is up,
-and returns what it saw. Everything it made -- the rule and its target, the
+and returns what it saw. Everything a run made -- the rule and its target, the
 queue, the meeting's rows and the Virtual Participant row -- is deleted by
 ``cleanup``.
+
+With LMA_INTEG_EVENTS_CONTROL=1 (set on the nightly's test shards) the probe
+also keeps a standing control rule and queue on the bus (CONTROL_RULE), which
+a run does not delete: when an event is missing, ``diagnosis`` says whether
+that older rule saw it. Remove them with ``remove_control``, or
+``python integ-tests/meeting_events_probe.py <stack-name> --remove-control``,
+before switching EnableMeetingEvents off or deleting the stack.
 
 Used by test_meeting_events.py, and runnable on its own:
 
@@ -30,6 +37,7 @@ Used by test_meeting_events.py, and runnable on its own:
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 import uuid
@@ -154,6 +162,13 @@ CONTROL_RULE = "lma-integ-events-control"
 CONTROL_PATTERN = {"source": ["lma"], "detail": {"meetingId": [{"prefix": "integ-test-events-"}]}}
 #: An hour: messages of runs that never read them expire on their own.
 CONTROL_RETENTION_SECONDS = 3600
+#: The environment variable that turns the control rule on (see the docstring).
+CONTROL_ENV_VAR = "LMA_INTEG_EVENTS_CONTROL"
+#: Younger than this, the control rule may still be starting up itself, so a
+#: miss of both rules says nothing about publishing. wait_for_rule's budget.
+CONTROL_MIN_AGE_SECONDS = 120.0
+#: Receives before read_control gives up; enough to pass a few runs' backlog.
+CONTROL_READ_PASSES = 15
 _CREATED_PREFIX = "created "
 
 
@@ -225,31 +240,71 @@ def _allow_rule(sqs, queue_url: str, queue_arn: str, rule_arn: str) -> None:
     )
 
 
-def read_control(sqs, queue_url: str, call_id: str, passes: int = 5) -> list[dict]:
-    """This meeting's events from the control queue, in a short summary form.
+def control_enabled() -> bool:
+    return os.environ.get(CONTROL_ENV_VAR, "") not in ("", "0", "false")
 
-    Events of other runs sharing the queue are made visible again at once, for
-    their own run to read.
+
+def read_control(
+    sqs, queue_url: str, call_id: str, passes: int = CONTROL_READ_PASSES
+) -> tuple[list[dict], bool]:
+    """This meeting's events from the control queue, and whether the queue was read to the end.
+
+    Events of other runs sharing the queue are made visible again, after the
+    read, for their own run to read; while it lasts they stay hidden, so the
+    read moves on past them. False means the read stopped at ``passes`` with
+    messages still arriving, so an event of this meeting may not have been
+    reached.
     """
     found: list[dict] = []
-    for _ in range(passes):
-        response = sqs.receive_message(
-            QueueUrl=queue_url, MaxNumberOfMessages=10, WaitTimeSeconds=2
-        )
-        messages = response.get("Messages", [])
-        if not messages:
-            break
-        for message in messages:
-            event = json.loads(message["Body"])
-            detail = event.get("detail") or {}
-            if detail.get("meetingId") == call_id:
-                found.append(_brief(event))
-                sqs.delete_message(QueueUrl=queue_url, ReceiptHandle=message["ReceiptHandle"])
-            else:
+    others: list[str] = []
+    drained = False
+    try:
+        for _ in range(passes):
+            response = sqs.receive_message(
+                QueueUrl=queue_url, MaxNumberOfMessages=10, WaitTimeSeconds=2, VisibilityTimeout=60
+            )
+            messages = response.get("Messages", [])
+            if not messages:
+                drained = True
+                break
+            for message in messages:
+                event = json.loads(message["Body"])
+                detail = event.get("detail") or {}
+                if detail.get("meetingId") == call_id:
+                    found.append(_brief(event))
+                    sqs.delete_message(QueueUrl=queue_url, ReceiptHandle=message["ReceiptHandle"])
+                else:
+                    others.append(message["ReceiptHandle"])
+    finally:
+        for handle in others:
+            try:
                 sqs.change_message_visibility(
-                    QueueUrl=queue_url, ReceiptHandle=message["ReceiptHandle"], VisibilityTimeout=0
+                    QueueUrl=queue_url, ReceiptHandle=handle, VisibilityTimeout=0
                 )
-    return found
+            except Exception:  # noqa: BLE001 - it becomes visible again on its own
+                pass
+    return found, drained
+
+
+def remove_control(stack_name: str, region: str | None = None) -> None:
+    """Delete the standing control rule, its target and its queue, where they exist."""
+    session = boto3.Session(region_name=region)
+    events = session.client("events")
+    sqs = session.client("sqs")
+    bus = bus_name(stack_name, region=region)
+    if not bus:
+        return
+    for step in (
+        lambda: events.remove_targets(Rule=CONTROL_RULE, EventBusName=bus, Ids=["queue"]),
+        lambda: events.delete_rule(Name=CONTROL_RULE, EventBusName=bus),
+        lambda: sqs.delete_queue(
+            QueueUrl=sqs.get_queue_url(QueueName=_control_queue_name(bus))["QueueUrl"]
+        ),
+    ):
+        try:
+            step()
+        except Exception:  # noqa: BLE001 - best effort; a missing part is fine
+            pass
 
 
 def _brief(event: dict, received_at: str | None = None) -> dict:
@@ -274,18 +329,27 @@ def diagnosis(observed: dict[str, Any], detail_type: str) -> str:
     lines = [f"timeline: {json.dumps(observed.get('timeline') or {})}"]
     lines.append(f"received by the run's rule: {json.dumps(observed.get('received') or [])}")
     if control is None:
-        lines.append("control rule: not read")
+        lines.append("control rule: not read (set LMA_INTEG_EVENTS_CONTROL=1 to use it)")
     else:
         seen = [e for e in control if e["detailType"] == detail_type]
         aged = "unknown age" if age is None else f"{age:.0f} s old"
-        lines.append(
-            f"control rule ({CONTROL_RULE}, {aged}): "
-            + (
-                f"saw {detail_type} — the bus carried it and only the run's new rule missed it"
-                if seen
-                else f"did not see {detail_type} either — it was not published for this meeting"
+        head = f"control rule ({CONTROL_RULE}, {aged}): "
+        if seen:
+            lines.append(
+                head + f"saw {detail_type} — the bus carried it and only the run's new rule missed it"
             )
-        )
+        elif age is None or age < CONTROL_MIN_AGE_SECONDS:
+            lines.append(
+                head + f"did not see {detail_type}, but it is too new to tell whether it was published"
+            )
+        elif not observed.get("control_drained", True):
+            lines.append(
+                head + f"did not see {detail_type}, but its queue was not read to the end"
+            )
+        else:
+            lines.append(
+                head + f"did not see {detail_type} either — it was not published for this meeting"
+            )
         lines.append(f"control events: {json.dumps(control)}")
     return "\n".join(lines)
 
@@ -322,6 +386,7 @@ def run_probe(
         "timeline": {},
         "control_events": None,
         "control_rule_age_s": None,
+        "control_drained": None,
     }
     timeline = observed["timeline"]
 
@@ -334,11 +399,12 @@ def run_probe(
     try:
         # The standing control rule first (see CONTROL_RULE). Advisory: a run
         # that cannot make or read it still tests the bus with its own rule.
-        try:
-            control_url, observed["control_rule_age_s"] = ensure_control(events, sqs, bus)
-        except Exception as error:  # noqa: BLE001 - the control only explains failures
-            control_url = None
-            timeline["control_error"] = type(error).__name__
+        control_url = None
+        if control_enabled():
+            try:
+                control_url, observed["control_rule_age_s"] = ensure_control(events, sqs, bus)
+            except Exception as error:  # noqa: BLE001 - the control only explains failures
+                timeline["control_error"] = type(error).__name__
         # The queue and the rule, before anything is published.
         queue_url = sqs.create_queue(
             QueueName=name, Attributes={"SqsManagedSseEnabled": "true"}
@@ -465,7 +531,9 @@ def run_probe(
         mark("collected")
         if control_url:
             try:
-                observed["control_events"] = read_control(sqs, control_url, call_id)
+                observed["control_events"], observed["control_drained"] = read_control(
+                    sqs, control_url, call_id
+                )
             except Exception as error:  # noqa: BLE001 - the control only explains failures
                 timeline["control_error"] = type(error).__name__
     except BaseException:
@@ -509,6 +577,10 @@ def cleanup(
 
 if __name__ == "__main__":
     stack = sys.argv[1] if len(sys.argv) > 1 else "LMA"
+    if "--remove-control" in sys.argv[2:]:
+        remove_control(stack)
+        print(f"removed {CONTROL_RULE} and its queue, where they existed")
+        sys.exit(0)
     if not bus_name(stack):
         print(
             "no MeetingEventBusName output: EnableMeetingEvents is false on this stack"

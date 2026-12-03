@@ -324,7 +324,7 @@ def test_a_published_event_is_logged_with_its_meeting_and_event_id_under_a_warni
             self.lines.append(record.getMessage())
 
     root, handler = logging.getLogger(), Collect()
-    before = root.level
+    before, module_before = root.level, lma_events.LOGGER.level
     root.setLevel(logging.WARNING)
     root.addHandler(handler)
     try:
@@ -338,6 +338,7 @@ def test_a_published_event_is_logged_with_its_meeting_and_event_id_under_a_warni
     finally:
         root.removeHandler(handler)
         root.setLevel(before)
+        lma_events.LOGGER.setLevel(module_before)
 
 
 def test_the_module_logs_at_the_functions_log_level(monkeypatch):
