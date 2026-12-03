@@ -671,6 +671,20 @@ word "click". No findings and no hedging — a demo shows what the product does;
 something needs a caveat, it goes in `not_shown` and the docs entry, not the voice
 track.
 
+**One idea per sentence; join clauses only when they are about the same thing.** A
+narrator who pairs two unrelated facts with "and" sounds machine-written, because
+people do not talk that way. "It's a prototype, and the customer is made up" is
+two separate statements: say one of them, or give each its own sentence. "And" is
+right only when the second clause continues the first, for example "Priya objects,
+and LMA stops recording at once", where the second clause is the result of the
+first.
+
+Before recording, read every `say:` line in the storyboard aloud, along with every
+line of `narration.md` you edit, and check each "and", ";" or ", but" that joins
+two clauses. If the clauses would still make sense in the other order, or with
+"also" between them, they are separate facts: split the sentence, or cut the one
+the viewer does not need.
+
 ---
 
 ## After stop
