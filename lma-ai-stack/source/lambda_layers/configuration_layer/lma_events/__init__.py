@@ -39,6 +39,13 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Iterable, Mapping, Optional
 
 LOGGER = logging.getLogger(__name__)
+# Its own level, from the function's LOG_LEVEL: a function that logs through
+# Powertools leaves the root logger at WARNING, which would drop the INFO line
+# each published event writes, and with it the record of what was published.
+try:
+    LOGGER.setLevel(os.environ.get("LOG_LEVEL", "INFO").strip().upper() or "INFO")
+except ValueError:
+    LOGGER.setLevel(logging.INFO)
 
 SOURCE = "lma"
 VERSION = 1
@@ -353,6 +360,7 @@ def publish(
         )
         _emit_metric(PUBLISH_FAILED_METRIC, sink)
         return False
+    ids["eventId"] = ((response.get("Entries") or [{}])[0]).get("EventId")
     LOGGER.info("published a meeting event: %s", ids)
     _emit_metric(PUBLISHED_METRIC, sink)
     return True

@@ -124,6 +124,26 @@ The job also sets `LMA_TEST_LARGE_EXPORT` = `1`, so the meeting-export case that
 writes more than 6 MB of transcript (`integ-tests/test_meeting_export.py`), which
 a local run skips unless asked for, runs every night.
 
+The job also sets `LMA_INTEG_EVENTS_CONTROL` = `1`. With it, the meeting events
+test (`integ-tests/test_meeting_events.py`) keeps a standing EventBridge rule,
+`lma-integ-events-control`, on the stack's meeting event bus. The rule sends
+every LMA event for a probe meeting (a `meetingId` starting
+`integ-test-events-`) to the SQS queue `<bus name>-integ-control`, whose
+messages expire after an hour. Each run makes and deletes its own rule. The
+control rule stays, so when a run's rule misses an event, the failure can say
+whether that older rule saw it: if it did, the bus carried the event and the
+run's new rule missed it; if it did not, the event was not published for that
+meeting. A local run leaves it out unless you set the variable.
+
+The stack's own help for `EnableMeetingEvents` asks you to remove rules you
+added to the bus before switching meeting events off, and the control rule
+counts. Remove it, and its target and queue, before you switch meeting events
+off or delete the stack:
+
+```bash
+AWS_PROFILE=<profile> python integ-tests/meeting_events_probe.py <stack-name> --remove-control
+```
+
 ### The build, without a Docker daemon
 
 `nightly_publish` sets **`SAM_BUILD_IN_CONTAINER=false`**, which builds the
