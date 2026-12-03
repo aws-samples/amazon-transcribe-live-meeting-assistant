@@ -1531,6 +1531,98 @@ def test_a_summary_without_action_items_clears_the_ones_an_earlier_summary_left(
     assert print_ast(sent["ActionItems"]) == "[]"
 
 
+def _query_fields(session: Any) -> List[str]:
+    """The top-level field of each query (not mutation) the session was sent."""
+    return [
+        query.definitions[0].selection_set.selections[0].name.value
+        for query in session.queries
+        if query.definitions[0].operation.value == "query"
+    ]
+
+
+def test_a_summary_without_a_list_clears_the_items_the_meeting_holds(
+    schema, emitted, deletion_function, monkeypatch
+):
+    """A summary function that answers no list, a custom one under the LAMBDA option
+    say, does not leave an earlier summary's items under its text."""
+    session = QueuedSession(
+        schema,
+        [
+            {"getCall": {"CallId": "call-1", "ActionItems": [{"Text": "Send the plan"}]}},
+            {"addCallSummaryText": {"CallId": "call-1"}},
+        ],
+    )
+    process_event(
+        session,
+        {"EventType": "ADD_SUMMARY", "CallId": "call-1", "CallSummaryText": '{"SUMMARY": "ok"}'},
+        monkeypatch,
+    )
+    assert _query_fields(session) == ["getCall"]
+    (sent,) = mutation_inputs(session, "addCallSummaryText")
+    assert print_ast(sent["ActionItems"]) == "[]"
+
+
+@pytest.mark.parametrize(
+    "meeting",
+    [
+        {"getCall": {"CallId": "call-1", "ActionItems": None}},
+        {"getCall": {"CallId": "call-1", "ActionItems": []}},
+        {"getCall": None},
+        RuntimeError("AppSync unavailable"),
+    ],
+    ids=["no items", "an empty list", "no meeting", "a failed read"],
+)
+def test_a_summary_without_a_list_writes_none_to_a_meeting_without_items(
+    schema, emitted, deletion_function, monkeypatch, meeting
+):
+    session = QueuedSession(schema, [meeting, {"addCallSummaryText": {"CallId": "call-1"}}])
+    process_event(
+        session,
+        {"EventType": "ADD_SUMMARY", "CallId": "call-1", "CallSummaryText": '{"SUMMARY": "ok"}'},
+        monkeypatch,
+    )
+    (sent,) = mutation_inputs(session, "addCallSummaryText")
+    assert "ActionItems" not in sent
+    assert sent["CallSummaryText"] == '{"SUMMARY": "ok"}'
+
+
+def test_a_summary_with_its_own_list_does_not_read_the_meeting(
+    schema, emitted, deletion_function, monkeypatch
+):
+    session = QueuedSession(schema, [{"addCallSummaryText": {"CallId": "call-1"}}])
+    process_event(
+        session,
+        {
+            "EventType": "ADD_SUMMARY",
+            "CallId": "call-1",
+            "CallSummaryText": '{"SUMMARY": "ok"}',
+            "ActionItems": [{"Text": "x"}],
+        },
+        monkeypatch,
+    )
+    assert _query_fields(session) == []
+
+
+def test_a_failed_summary_does_not_read_or_clear_the_meetings_items(
+    schema, emitted, deletion_function, monkeypatch
+):
+    session = QueuedSession(
+        schema,
+        [
+            {"getCall": {"CallId": "call-1", "ActionItems": [{"Text": "Send the plan"}]}},
+            {"addCallSummaryText": {"CallId": "call-1"}},
+        ],
+    )
+    process_event(
+        session,
+        {"EventType": "ADD_SUMMARY", "CallId": "call-1", "CallSummaryText": "An error occurred."},
+        monkeypatch,
+    )
+    assert _query_fields(session) == []
+    (sent,) = mutation_inputs(session, "addCallSummaryText")
+    assert "ActionItems" not in sent
+
+
 def test_action_items_are_not_stored_without_their_summary(
     schema, emitted, deletion_function, monkeypatch
 ):
@@ -1612,10 +1704,16 @@ def _summary_event() -> Dict[str, Any]:
 def _store_rejected_summary(schema, monkeypatch, meeting: Any) -> tuple:
     """An ADD_SUMMARY whose write is rejected; getCall then answers with ``meeting``.
 
+    The first getCall is the read of the meeting's action items before the write
+    (a summary without a list), which finds none.
+
     Returns the session and the hook client, with the transcript deletion and the
     post-call summary hook both configured, so a test can assert neither ran.
     """
-    session = QueuedSession(schema, [_condition_failure(), {"getCall": meeting}])
+    session = QueuedSession(
+        schema,
+        [{"getCall": {"CallId": "call-1"}}, _condition_failure(), {"getCall": meeting}],
+    )
     hook = run_with(
         session,
         _summary_event(),

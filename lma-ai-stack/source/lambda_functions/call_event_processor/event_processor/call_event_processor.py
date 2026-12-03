@@ -2192,6 +2192,49 @@ def queue_attachment_summary(attachment: Mapping[str, Any]) -> None:
         )
 
 
+async def meeting_holds_action_items(
+    message: Mapping[str, Any],
+    appsync_session: AppsyncAsyncClientSession,
+) -> bool:
+    """Whether the meeting holds action items an earlier summary listed.
+
+    Read only for a summary that came without a list. False when the API's
+    schema has no Call.ActionItems or the meeting cannot be read: the summary is
+    then stored as before, and its items, if any, stay until the next summary
+    or Regenerate.
+    """
+    call_id = message.get("CallId")
+    schema_document = appsync_session.client.schema
+    if not call_id or not schema_document:
+        return False
+    schema = DSLSchema(schema_document)
+    if "ActionItems" not in schema.Call._type.fields:
+        return False
+    query = dsl_gql(
+        DSLQuery(
+            schema.Query.getCall.args(CallId=call_id).select(
+                schema.Call.CallId,
+                schema.Call.ActionItems.select(schema.ActionItem.Text),
+            )
+        )
+    )
+    try:
+        result = await execute_gql_query_with_retries(
+            query, client_session=appsync_session, logger=LOGGER
+        )
+    except Exception as error:  # pylint: disable=broad-except
+        LOGGER.warning(
+            "ADD_SUMMARY: could not read the meeting's action items; the summary is "
+            "stored without clearing them - error: [%s]",
+            describe_exception(error),
+            extra=dict(call_id=call_id),
+        )
+        return False
+    call = result.get("getCall") if isinstance(result, dict) else None
+    items = call.get("ActionItems") if isinstance(call, dict) else None
+    return isinstance(items, list) and len(items) > 0
+
+
 async def execute_add_call_summary_text_mutation(
     message: Dict[str, Any],
     appsync_session: AppsyncAsyncClientSession,
@@ -2214,6 +2257,12 @@ async def execute_add_call_summary_text_mutation(
     inputs = {key: value for key, value in message.items() if key != "ActionItems"}
     if call_summary_text and isinstance(message.get("ActionItems"), list):
         inputs["ActionItems"] = message["ActionItems"]
+    elif call_summary_text and await meeting_holds_action_items(message, appsync_session):
+        # A summary that came with no list (a summary function that lists none,
+        # such as a custom one under the LAMBDA option) clears a list an earlier
+        # summary left, as Regenerate does (summary_regenerator.outcome_extras).
+        # A meeting that holds none is written no list, so it stays without one.
+        inputs["ActionItems"] = []
 
     if not appsync_session.client.schema:
         raise ValueError("invalid AppSync schema")

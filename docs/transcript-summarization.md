@@ -117,7 +117,8 @@ A meeting's profile is its `SummaryProfile`. It can be set:
 
 - **When a Virtual Participant is started or scheduled**, with **Summary
   profile** in the form's Meeting preparation section, and changed while it
-  waits for its scheduled launch. **Join again** keeps it.
+  waits for its scheduled launch. **Join again** keeps it, and checks it
+  against the configuration as the form's start and schedule do.
 - **On the meeting page**, with the edit button beside **Summary profile** in
   the Meeting Summary panel.
 - **Through MCP**, as `summaryProfile` on `schedule_meeting`,
@@ -191,6 +192,10 @@ Every item is checked before it is stored:
 
 - An owner the meeting did not name is dropped rather than kept. A kept owner
   must be one of the meeting's speakers as named, or appear in what was said.
+  An owner that names no one person is dropped too, even when it was said: an
+  indefinite word ("someone", "anyone", "we"), a placeholder ("TBD"), or a
+  group ("the team", "the IT team", "the legal department"). A speaker's own
+  name is kept whatever it is.
 - A date that is not a real date is dropped, and its wording is kept.
 - A time outside the meeting is dropped.
 - The segment is found from the time rather than taken from the model.
@@ -203,7 +208,8 @@ when it was not.
 The items are stored on the meeting as `ActionItems`, with the summary they were
 listed with. The meeting page shows them below the summary as a table, with
 **No owner** and **No due date** flagged. A later summary from a profile without
-structured action items clears them. They are also in the
+structured action items clears them, as does a later summary from a
+[LAMBDA](#lambda-option) function that returns no `actionItems`. They are also in the
 [meeting export](meeting-export.md).
 
 ## BEDROCK Option (Default)
@@ -330,7 +336,9 @@ Your Lambda function:
   `actionItems` (a list of
   [structured action items](#structured-action-items), in the stored form) and
   `actionItemsStatus` (`generated` or `failed`) beside `summary`; a function
-  that returns the summary alone is handled as before.
+  that returns the summary alone is handled as before, except that action
+  items an earlier summary left on the meeting are cleared with it, so the
+  stored items always belong to the stored summary (as with **Regenerate**).
 - May return `{"summary": "Nothing to summarise: the meeting has no transcript"}` for a meeting with nothing to summarize. That exact text (compared ignoring case and a final full stop) is not stored as the summary; the meeting is shown as having nothing to summarise, as the Bedrock summarizer's own answer for such a meeting is.
 - The summary value supports Markdown formatting.
 

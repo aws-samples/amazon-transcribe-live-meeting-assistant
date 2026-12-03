@@ -123,6 +123,57 @@ def test_an_owner_named_in_the_transcript_but_not_speaking_is_kept() -> None:
     assert items[0]["segmentId"] == "s2"
 
 
+#: A transcript that says each of these words, so only the owner check can drop them.
+GROUP_TRANSCRIPT = (
+    "Priya Shah: Someone should book it, or anyone. We will see; everyone agrees. "
+    "Sam Lee: The team can do it, or the IT team, or the legal department. Owner TBD. "
+    "Jordan will review it."
+)
+
+
+@pytest.mark.parametrize(
+    "owner",
+    [
+        "Someone",
+        "anyone",
+        "Everyone",
+        "We",
+        "the team",
+        "The IT team",
+        "the legal department",
+        "TBD",
+    ],
+)
+def test_an_owner_that_names_no_one_person_is_dropped(owner) -> None:
+    items = sp.validate_action_items(
+        _answer([{"text": "Book the room", "owner": owner, "startTime": 1}]),
+        SEGMENTS,
+        NAMES,
+        GROUP_TRANSCRIPT,
+    )
+    assert items[0]["owner"] is None
+
+
+def test_a_person_named_in_the_same_transcript_is_still_kept() -> None:
+    items = sp.validate_action_items(
+        _answer([{"text": "Review it", "owner": "Jordan", "startTime": 1}]),
+        SEGMENTS,
+        NAMES,
+        GROUP_TRANSCRIPT,
+    )
+    assert items[0]["owner"] == "Jordan"
+
+
+def test_a_speakers_exact_name_is_kept_even_when_it_reads_as_a_group() -> None:
+    items = sp.validate_action_items(
+        _answer([{"text": "Send the notes", "owner": "Support Team", "startTime": 1}]),
+        SEGMENTS,
+        [*NAMES, "Support Team"],
+        "",
+    )
+    assert items[0]["owner"] == "Support Team"
+
+
 def test_an_owner_nobody_named_is_dropped_rather_than_kept() -> None:
     items = sp.validate_action_items(
         _answer([{"text": "Book the room", "owner": "The project manager", "startTime": 1}]),

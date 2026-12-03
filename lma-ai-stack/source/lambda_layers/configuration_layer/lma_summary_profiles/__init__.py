@@ -223,11 +223,78 @@ def parse_action_items(answer: Any) -> List[Any]:
     raise MalformedActionItems("the answer is not a JSON array")
 
 
+#: Owners that name no one person: indefinite pronouns, the people in the room
+#: as a whole, and placeholders. Compared with the whole owner, case-folded.
+NOT_A_PERSON = frozenset(
+    {
+        "all",
+        "all of us",
+        "anybody",
+        "anyone",
+        "each of us",
+        "everybody",
+        "everyone",
+        "everyone else",
+        "i",
+        "me",
+        "n/a",
+        "no one",
+        "nobody",
+        "none",
+        "somebody",
+        "someone",
+        "tbd",
+        "them",
+        "they",
+        "unassigned",
+        "unknown",
+        "us",
+        "we",
+        "whoever",
+        "you",
+    }
+)
+
+#: The last word of an owner that names a group rather than a person
+#: ("the team", "the IT team", "Legal department").
+GROUP_WORDS = frozenset(
+    {
+        "board",
+        "committee",
+        "crew",
+        "department",
+        "dept",
+        "folks",
+        "group",
+        "office",
+        "people",
+        "squad",
+        "staff",
+        "team",
+        "teams",
+    }
+)
+
+
+def _names_no_person(owner: str) -> bool:
+    """Whether an owner is an indefinite word, a placeholder or a group."""
+    words = re.findall(r"[\w/']+", owner.casefold())
+    if not words:
+        return True
+    return " ".join(words) in NOT_A_PERSON or words[-1] in GROUP_WORDS
+
+
 def _owner_named(owner: str, names: Sequence[str], transcript: str) -> bool:
-    """Whether an owner appears as said: among the speakers, or in the transcript text."""
+    """Whether an owner is one person, as said: a speaker's name, or a name in the
+    transcript text that is not an indefinite word or a group.
+
+    A speaker's exact name is kept whatever it is.
+    """
     folded = owner.casefold()
     if any(folded == str(name).casefold() for name in names if name):
         return True
+    if _names_no_person(owner):
+        return False
     return bool(re.search(r"(?<!\w)" + re.escape(folded) + r"(?!\w)", transcript.casefold()))
 
 
@@ -263,7 +330,9 @@ def validate_action_items(
     check out is set to null rather than kept:
 
     * ``owner`` must be a speaker's name or appear in the transcript -- a name
-      as said, never one the model supplied;
+      as said, never one the model supplied -- and, unless it is a speaker's
+      name, not an indefinite word ("someone", "we"), a placeholder ("TBD") or
+      a group ("the team", "the IT team");
     * ``dueDate`` must be a real date written YYYY-MM-DD;
     * ``startTime`` must fall within the meeting, and ``segmentId`` is the
       segment at that time, found here, not taken from the model.
