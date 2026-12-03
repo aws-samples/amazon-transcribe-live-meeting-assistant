@@ -1394,9 +1394,25 @@ async def get_call_state(
     capture session that last started (``SessionStartedNumber``; 1 when the
     meeting was never rejoined, or could not be read).
     """
+    status, started_session, _whiteboards = await get_call_end_state(message, appsync_session)
+    return status, started_session
+
+
+async def get_call_end_state(
+    message: Dict[str, Any],
+    appsync_session: AppsyncAsyncClientSession,
+) -> Tuple[Optional[str], int, bool]:
+    """:func:`get_call_state`, and whether the meeting has the whiteboards'
+    assistant on (``WhiteboardsEnabled``), which the END handler reads to decide
+    whether to queue the whiteboards' run at the meeting's end.
+
+    The switch is True only when the meeting says so; a meeting that could not
+    be read is taken to have it on, as the fail-open contract below treats an
+    unknown status, so the run's own check of the meeting decides.
+    """
     call_id = message.get("CallId")
     if not call_id or not appsync_session.client.schema:
-        return None, 1
+        return None, 1, True
 
     schema = DSLSchema(appsync_session.client.schema)
     query = dsl_gql(
@@ -1405,6 +1421,7 @@ async def get_call_state(
                 schema.Call.CallId,
                 schema.Call.Status,
                 schema.Call.SessionStartedNumber,
+                *whiteboards_field(schema),
             )
         )
     )
@@ -1425,7 +1442,7 @@ async def get_call_state(
             describe_exception(error),
             extra=dict(frames=traceback_frames(error)),
         )
-        return None, 1
+        return None, 1, True
 
     # Optional, not required: a null getCall or a response without one leaves the
     # status unknown, and an unknown status is what the fail-open contract above
@@ -1439,7 +1456,9 @@ async def get_call_state(
         "current call status",
         extra=dict(call_id=call_id, status=status, started_session=started_session),
     )
-    return status, started_session
+    # A meeting row that could not be read (no getCall) is taken to have it on.
+    whiteboards = call.get("WhiteboardsEnabled") is True if isinstance(call, dict) else True
+    return status, started_session, whiteboards
 
 
 async def execute_get_transcript_segments_query(
@@ -2960,7 +2979,7 @@ async def _process_event_api_mutation(
         # onwards is redelivered; the summary orchestrator is not idempotent, so
         # invoking it again would produce a second summary and a second
         # ADD_SUMMARY write for the same meeting.
-        current_status, started_session = await get_call_state(
+        current_status, started_session, whiteboards_on = await get_call_end_state(
             message=message, appsync_session=appsync_session
         )
         was_already_ended = current_status == "ENDED"
@@ -3021,10 +3040,10 @@ async def _process_event_api_mutation(
         # the retry schedules it. The function is idempotent, and returns at
         # once while the Retention section leaves transcripts alone.
         # The whiteboards' last run, so they include the meeting's last minutes.
-        # Queued for every meeting that ends: the function reads the meeting's
-        # WhiteboardsEnabled and returns at once, with no model call, when the
-        # assistant's updates are off.
-        if MEETING_WHITEBOARDS_ARN and not was_already_ended:
+        # Queued only for a meeting whose WhiteboardsEnabled is on, as read
+        # above (or that could not be read); the function checks the meeting
+        # again, and returns at once, with no model call, when it is off.
+        if MEETING_WHITEBOARDS_ARN and not was_already_ended and whiteboards_on:
             queue_whiteboard_run(message.get("CallId"), "final")
 
         # Live guidance's run at the end: a final pass over what no run read,

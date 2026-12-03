@@ -294,9 +294,11 @@ finished speech segment of the meeting can start one. A run happens:
   until it ended. These runs still wait **Seconds between runs** and count
   against **Runs per meeting at most**, so they cost no more than any other run.
   A run asked for with **Update now** counts among the three;
-- once more when the meeting ends, so the whiteboards include its last minutes,
-  unless a run is still in progress at that moment, in which case that run is
-  the last;
+- once more when the meeting ends, so the whiteboards include its last minutes.
+  If a run is still in progress at that moment, the run at the end is tried
+  again once that run's hold on the meeting has lapsed (within about three
+  minutes), up to twice, unless the meeting has used **Runs per meeting at
+  most**;
 - never after the transcript has been deleted.
 
 A meeting whose assistant updates are on and that has no whiteboard gets one
@@ -333,7 +335,9 @@ version.
 
 A run that fails is logged and skipped; the next run, an interval later, reads
 the meeting again. A run that fails still counts against **Runs per meeting at
-most**, so a model that keeps failing uses up the meeting's runs.
+most**, so a model that keeps failing uses up the meeting's runs. A default
+whiteboard a failed run made counts as made, so it is not made again if people
+delete it.
 
 "What was said since the last run" also includes a segment that ended up to two
 minutes before the last run's latest segment but was finalized after that run,
@@ -407,9 +411,11 @@ including whiteboards written entirely by hand**:
   transcript (**Days to keep transcript segments**), capped at the meeting's
   own expiry;
 - they are deleted when [the transcript is deleted after the
-  summary](transcript-deletion.md), and nothing more can be written to them
-  afterwards;
-- they are deleted when the meeting is deleted.
+  summary](transcript-deletion.md); from the moment the deletion is recorded,
+  none of them, and none of their versions, is returned, and nothing more can
+  be written to them;
+- they are deleted when the meeting is deleted, once more after the meeting
+  record itself is gone.
 
 To keep what a whiteboard holds for longer, copy it into the meeting context or
 the summary, or download the meeting export or the Everything archive, before
@@ -543,8 +549,8 @@ lines; see [Text in PDF files](web-ui-guide.md#text-in-pdf-files).
 | Operation | What it does |
 |---|---|
 | `listMeetingWhiteboards(CallId)` | The meeting's whiteboards with their panels, its `WhiteboardsEnabled`, whether the deployment allows the assistant's updates, the most whiteboards it may have, and `Writable` (false once the transcript is deleted). |
-| `getMeetingWhiteboard(CallId, WhiteboardId, Version)` | One whiteboard, or one earlier version of it. |
-| `listMeetingWhiteboardVersions(CallId, WhiteboardId, Limit, NextToken)` | Its versions, newest first, without their panels: `Version`, `Source`, `UpdatedBy`, `UpdatedAt`, `ChangedPanels`. |
+| `getMeetingWhiteboard(CallId, WhiteboardId, Version)` | One whiteboard, or one earlier version of it; null once the transcript is deleted. |
+| `listMeetingWhiteboardVersions(CallId, WhiteboardId, Limit, NextToken)` | Its versions, newest first, without their panels: `Version`, `Source`, `UpdatedBy`, `UpdatedAt`, `ChangedPanels`; none once the transcript is deleted. |
 | `createMeetingWhiteboard(input)` | `CallId`, and any of `Title`, `Template`, `Instructions`, `AssistantUpdates`, `Panels` (the template's when absent). |
 | `updateMeetingWhiteboard(input)` | `CallId`, `WhiteboardId`, `BaseVersion`, and any of `Title`, `Instructions`, `AssistantUpdates`, `Panels` (the whole new list; a panel with no `PanelId` is new), or `RestoreVersion`. Or, sent alone, `AppendToPanel` (`Title`, `Content`, `KeepWithAssistant`, `PanelId`): the text is added at the end of the Markdown panel `PanelId` while the whiteboard has it, else of the whiteboard's first Markdown panel with that title (compared ignoring case and spacing), or as a new panel of that title after the others, on the whiteboard as it is when the change arrives; `BaseVersion` is required but not checked, and a change written meanwhile is read again and the text added to it. |
 | `deleteMeetingWhiteboard(input)` | `CallId`, `WhiteboardId`. Deletes the whiteboard and its versions. |

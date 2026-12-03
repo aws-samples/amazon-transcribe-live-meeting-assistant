@@ -1329,7 +1329,9 @@ Resources:
   # once it has run, and one that fails is not retried: the next segment makes
   # another. The live guidance analyzer also makes one here for a meeting's next
   # point of its planned length (Trigger "milestone"), named for the meeting and
-  # the point, so each is made once.
+  # the point, so each is made once. The whiteboards function makes one for the
+  # run at a meeting's end (Trigger "final") that found another run holding the
+  # meeting, just after that run's lease, at most twice per meeting.
   LivePassFollowUpScheduleGroup:
     Type: AWS::Scheduler::ScheduleGroup
 
@@ -1446,6 +1448,10 @@ Resources:
           # account's partition, as the Skills Manager stores them.
           SKILLS_TABLE: !Ref SkillsTable
           SKILLS_ACCOUNT_ID: !Ref AWS::AccountId
+          # The one-time schedule that tries the run at a meeting's end again
+          # when another run held the meeting, in the live passes' follow-up group.
+          FOLLOW_UP_SCHEDULE_GROUP: !Ref LivePassFollowUpScheduleGroup
+          FOLLOW_UP_SCHEDULER_ROLE_ARN: !GetAtt LivePassFollowUpSchedulerRole.Arn
       Layers:
         - !Ref ConfigurationPythonLayer
       LoggingConfig:
@@ -1604,6 +1610,20 @@ Resources:
                 Condition:
                   StringEquals:
                     "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
+              # The run at a meeting's end, tried again once the run that held
+              # the meeting is done: a one-time schedule in the live passes'
+              # follow-up group, run as its role.
+              - Effect: Allow
+                Action:
+                  - scheduler:CreateSchedule
+                Resource: !Sub "arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${LivePassFollowUpScheduleGroup}/*"
+              - Effect: Allow
+                Action:
+                  - iam:PassRole
+                Resource: !GetAtt LivePassFollowUpSchedulerRole.Arn
+                Condition:
+                  StringEquals:
+                    "iam:PassedToService": !Sub "scheduler.${AWS::URLSuffix}"
 
   AppSyncMeetingWhiteboardsLambdaRole:
     Type: AWS::IAM::Role

@@ -845,6 +845,7 @@ def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
         )
         appsync_session.execute(mutation)
         delete_listed_row(callid, call_details.get("CreatedAt"), listPK, listSK)
+        sweep_meeting_whiteboards_again(callid)
     except ClientError as err:
         logger.error(
             "Error deleting meetings %s: %s",
@@ -906,11 +907,27 @@ def delete_meeting_whiteboards(callid):
     with the transcript, so without this a deleted meeting's would remain until then.
 
     It runs beside the other steps while the meeting row still exists, so a
-    whiteboard write committed in that moment can remain after it. Such a row
-    still expires with the transcript, and once deleteCall removes the meeting
-    row the resolver refuses every further write, since each write checks it.
+    whiteboard write committed in that moment can remain after it; delete_meeting
+    therefore sweeps the partition once more after deleteCall has removed the
+    meeting row (sweep_meeting_whiteboards_again). From then on the resolver
+    refuses every write, since each write checks the meeting row, so that sweep
+    is the last.
     """
     return _delete_partition(f"wb#{callid}", "whiteboard row", callid)
+
+
+def sweep_meeting_whiteboards_again(callid):
+    """The second sweep of the meeting's whiteboard rows, after deleteCall.
+
+    The meeting is already deleted, so a failure here is logged rather than
+    raised: whatever it leaves expires with the transcript. Returns the rows
+    deleted, or None when the sweep failed.
+    """
+    try:
+        return delete_meeting_whiteboards(callid)
+    except Exception as exc:  # noqa: BLE001  pylint: disable=broad-except
+        logger.warning("Second sweep of the whiteboard rows of %s failed: %s", callid, exc)
+        return None
 
 
 def _delete_partition(pk, kind, callid):

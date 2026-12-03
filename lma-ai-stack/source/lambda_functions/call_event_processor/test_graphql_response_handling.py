@@ -3674,11 +3674,38 @@ def test_a_meeting_that_ends_queues_the_last_whiteboard_run_once(
         session = QueuedSession(
             schema,
             [
-                {"getCall": {"CallId": "call-1", "Status": status}},
+                {"getCall": {"CallId": "call-1", "Status": status, "WhiteboardsEnabled": True}},
                 {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}},
             ],
         )
         process_event(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+    assert _whiteboard_runs(whiteboards_hook) == [{"CallId": "call-1", "Trigger": "final"}]
+    assert "WhiteboardsEnabled" in print_ast(session.queries[0])
+
+
+@pytest.mark.parametrize("enabled", [False, None])
+def test_a_meeting_with_whiteboards_off_queues_no_whiteboard_run_at_its_end(
+    schema, emitted, whiteboards_hook, monkeypatch, enabled
+):
+    meeting = {"CallId": "call-1", "Status": "STARTED"}
+    if enabled is not None:
+        meeting["WhiteboardsEnabled"] = enabled
+    session = QueuedSession(
+        schema,
+        [{"getCall": meeting}, {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}}],
+    )
+    process_event(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+    assert _whiteboard_runs(whiteboards_hook) == []
+
+
+def test_a_meeting_that_could_not_be_read_at_its_end_still_queues_the_whiteboard_run(
+    schema, emitted, whiteboards_hook, monkeypatch
+):
+    session = QueuedSession(
+        schema,
+        [{"getCall": None}, {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}}],
+    )
+    process_event(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
     assert _whiteboard_runs(whiteboards_hook) == [{"CallId": "call-1", "Trigger": "final"}]
 
 
