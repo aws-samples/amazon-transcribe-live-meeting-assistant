@@ -226,6 +226,9 @@ final class VideoSocket: NSObject, URLSessionWebSocketDelegate, URLSessionTaskDe
     private func sendJSON(_ obj: [String: Any], label: String) {
         guard let json = try? JSONSerialization.data(withJSONObject: obj),
               let str = String(data: json, encoding: .utf8) else { return }
+        // connect() creates the first socket only once the capability check
+        // has answered, so a video stopped before then has no socket to send on.
+        guard let task = task else { return }
         task.send(.string(str)) { err in
             if let err = err {
                 FileHandle.standardError.write("\(label) send error: \(TranscriberAuth.redactingTokens("\(err)"))\n".data(using: .utf8)!)

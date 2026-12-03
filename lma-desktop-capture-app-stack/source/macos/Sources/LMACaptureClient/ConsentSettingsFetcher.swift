@@ -36,7 +36,7 @@ enum ConsentSettingsFetcher {
             // fails is a connection that did not open, and is not retried.
             group.addTask {
                 let support = await TranscriberAuth.tokenProtocolSupport(
-                    endpoint: config.endpoint, timeout: min(timeout, 5))
+                    endpoint: config.endpoint, timeout: min(timeout / 2, 3))
                 let plan = TranscriberAuth.connectPlan(support: support)
                 var index = 0
                 while true {

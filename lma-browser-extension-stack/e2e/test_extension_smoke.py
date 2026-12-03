@@ -38,6 +38,11 @@ from playwright import sync_api
 
 OFFLINE = eb.OFFLINE_CONFIG
 TOKEN_ENDPOINT = f"{OFFLINE['cognitoDomain']}/oauth2/token"
+# The transcriber's capabilities document, beside its WebSocket path, which the
+# signed-in panel reads before it connects (src/lib/transcriber-connection.ts).
+CAPABILITIES_ENDPOINT = (
+    OFFLINE["wssEndpoint"].replace("wss://", "https://", 1).rsplit("/", 1)[0] + "/capabilities"
+)
 SIGNED_IN_NAME = "E2E Test User"
 
 
@@ -60,6 +65,8 @@ class _Network:
     def __init__(self, local_origin: str) -> None:
         self.local_origin = local_origin
         self.token_requests: list[dict[str, list[str]]] = []
+        # The headers of each capabilities request, which carries no token.
+        self.capabilities_requests: list[dict[str, str]] = []
         self.refused: list[str] = []
 
     def handle(self, route) -> None:
@@ -74,6 +81,14 @@ class _Network:
                 content_type="application/json",
                 headers={"Access-Control-Allow-Origin": "*"},
                 body=json.dumps(_tokens()),
+            )
+        elif url == CAPABILITIES_ENDPOINT and request.method == "GET":
+            self.capabilities_requests.append(dict(request.headers))
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                headers={"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"},
+                body=json.dumps({"tokenProtocol": "lma-transcriber"}),
             )
         else:
             self.refused.append(url)
@@ -121,9 +136,14 @@ def browser(tmp_path_factory, fixture_server):
 def network(browser) -> Iterator[_Network]:
     net = browser["network"]
     net.token_requests.clear()
+    net.capabilities_requests.clear()
     net.refused.clear()
     yield net
     assert not net.refused, f"the extension tried to reach the network: {net.refused}"
+    for headers in net.capabilities_requests:
+        assert "authorization" not in {name.lower() for name in headers}, (
+            "the capabilities request carried a token"
+        )
 
 
 @pytest.fixture

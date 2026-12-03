@@ -352,6 +352,10 @@ final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSession
     private func sendJSON(_ obj: [String: Any], label: String) {
         guard let json = try? JSONSerialization.data(withJSONObject: obj),
               let str = String(data: json, encoding: .utf8) else { return }
+        // connect() creates the first socket only once the capability check
+        // (and any token refresh) has finished, so a frame sent before then has
+        // no socket to go on.
+        guard let task = task else { return }
         task.send(.string(str)) { err in
             if let err = err {
                 FileHandle.standardError.write("\(label) send error: \(TranscriberAuth.redactingTokens("\(err)"))\n".data(using: .utf8)!)

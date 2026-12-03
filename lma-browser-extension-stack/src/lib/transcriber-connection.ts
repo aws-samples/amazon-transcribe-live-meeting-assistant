@@ -124,7 +124,7 @@ export type SupportCheckOptions = {
  */
 export const tokenProtocolSupport = async (
   endpoint: string,
-  { fetchImpl = globalThis.fetch, timeoutMs = 5000, now = Date.now }: SupportCheckOptions = {},
+  { fetchImpl = globalThis.fetch, timeoutMs = 3000, now = Date.now }: SupportCheckOptions = {},
 ): Promise<TokenProtocolSupport> => {
   const cached = supportCache.get(endpoint);
   if (cached && now() - cached.at < SUPPORT_CACHE_MS) return cached.support;

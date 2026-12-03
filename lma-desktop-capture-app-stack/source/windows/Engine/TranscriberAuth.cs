@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -280,7 +281,7 @@ public static class TranscriberAuth
         try
         {
             using var timed = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timed.CancelAfter(timeout ?? TimeSpan.FromSeconds(5));
+            timed.CancelAfter(timeout ?? TimeSpan.FromSeconds(3));
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
             using var response = await CapabilitiesClient.SendAsync(request, timed.Token).ConfigureAwait(false);

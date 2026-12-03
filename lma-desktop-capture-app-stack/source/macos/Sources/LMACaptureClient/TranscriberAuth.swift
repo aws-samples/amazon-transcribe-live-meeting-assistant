@@ -205,7 +205,7 @@ enum TranscriberAuth {
     /// Whether the transcriber at `endpoint` reads tokens from subprotocols,
     /// from an unauthenticated GET of its capabilities document: no token is
     /// sent. An answer is kept for `supportCacheSeconds`.
-    static func tokenProtocolSupport(endpoint: String, timeout: TimeInterval = 5) async -> TokenProtocolSupport {
+    static func tokenProtocolSupport(endpoint: String, timeout: TimeInterval = 3) async -> TokenProtocolSupport {
         if let cached = cachedSupport(endpoint: endpoint) { return cached }
         guard let url = capabilitiesURL(endpoint: endpoint) else { return .unknown }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
