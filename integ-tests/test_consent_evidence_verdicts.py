@@ -345,6 +345,8 @@ def test_another_typed_reply_out_of_view_is_named_without_changing_the_verdict(
         f"the image was taken for Ana Silva's consent, which it shows; {described(verification)}"
     )
     assert verification["MissingParticipants"] == ["Bo Chen"], described(verification)
+    # The sentence is built in code, not by the model: this is pure.verdict's
+    # wording for an out-of-view reply the image was not taken for, and changes with it.
     assert "Bo Chen, which the image was not taken for, is out of view" in verification["Explanation"], (
         described(verification)
     )

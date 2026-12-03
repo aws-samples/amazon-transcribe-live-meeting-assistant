@@ -2242,14 +2242,16 @@ followed by an objection (`objection_found`):
 These measurements were taken with the earlier verdicts, which judged the
 image alone, and before the instruction above about which replies to list.
 The three verdicts that compare the image with the record have not been
-measured across models in the same way. With the verifier's prompt and
-verdict run on the six synthetic screenshots that
-`integ-tests/test_consent_evidence_verdicts.py` uses (Amazon Nova Lite twice
-each, Amazon Nova 2 Lite and Claude Haiku 4.5 once each), every model gave the
-expected verdict and listed no reply that was not in the image; that test
-checks the six cases against the deployment's own model. Six synthetic
-screenshots are a small sample with
-clean, legible text. Real chat panels are smaller, busier and partly hidden, so
+measured across models in the same way. In a one-off manual run, when this
+instruction was added, of the verifier's prompt and verdict code on the six
+synthetic screenshots that `integ-tests/test_consent_evidence_verdicts.py`
+builds (Amazon Nova Lite twice each, Amazon Nova 2 Lite and Claude Haiku 4.5
+once each), every model gave the expected verdict and listed no reply that was
+not in the image. Nothing in the repository repeats that run across models;
+the integration test checks the six cases against the deployment's own model,
+so run it with each model to measure a prompt change. Six synthetic
+screenshots are a small sample with clean, legible text. Real chat panels are
+smaller, busier and partly hidden, so
 expect more `not_visible` results from them, and choose a larger model if the
 default reads them poorly.
 
