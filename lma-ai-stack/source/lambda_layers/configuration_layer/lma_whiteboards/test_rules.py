@@ -239,6 +239,34 @@ def test_diagrams_in_the_subset_are_accepted(text: str) -> None:
     rules.check_mermaid(text)
 
 
+#: The integration test that stores diagrams through the API, whose diagrams the
+#: server must accept as written (scripts/ci/changed_areas.py runs this file
+#: when it changes).
+DIAGRAM_SUBSET_INTEG_TEST = (
+    Path(__file__).resolve().parents[5] / "integ-tests" / "test_whiteboard_diagram_subset.py"
+)
+
+
+def _integ_diagram(name: str) -> str:
+    """A module-level string constant of the integration test, read without importing it."""
+    import ast  # pylint: disable=import-outside-toplevel
+
+    tree = ast.parse(DIAGRAM_SUBSET_INTEG_TEST.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == name for t in node.targets
+        ):
+            return ast.literal_eval(node.value)
+    raise AssertionError(f"{DIAGRAM_SUBSET_INTEG_TEST.name} has no {name}")
+
+
+@pytest.mark.parametrize("name", ["ACCEPTED", "PUNCTUATED"])
+def test_the_diagrams_the_integration_test_stores_are_accepted(name: str) -> None:
+    text = _integ_diagram(name)
+    assert text.startswith("flowchart")
+    rules.check_mermaid(text)
+
+
 @pytest.mark.parametrize(
     "text, message",
     [

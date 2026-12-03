@@ -986,11 +986,16 @@ Opening and closing panels is best effort: a button the VP cannot find means a
 chat screenshot without a participant list, never a held-up meeting. The panel
 buttons, the participant-name reading, and spoken replies on every join were
 written against each platform's current page and have not all been exercised
-in a live meeting yet. On Google Meet in particular, neither the chat sender
-reading nor the speaking-tile reading has been confirmed in a live meeting (see
-[Google Meet](virtual-participant.md#google-meet) in the Virtual Participant guide), so a
-reply there could be recorded under the wrong name until they are; use the
-owner-attests rule on Meet where that matters. On the Teams browser join, the
+in a live meeting yet. On Google Meet, the chat sender reading is confirmed in
+a live meeting: on 2026-11-30, in a Google Meet meeting with three guests who
+typed their replies in the chat, the VP thanked each guest by name and named
+the one who objected. The speaking-tile reading, which names the person behind
+a spoken reply, has not been confirmed in a live meeting (see
+[Google Meet](virtual-participant.md#google-meet) in the Virtual Participant
+guide), so a reply said aloud on Meet could be recorded under the wrong name
+until it is. Typed replies need no workaround; where participants may reply
+aloud and who replied matters, use the owner-attests rule on Meet. On the Teams
+browser join, the
 People pane's list, the message headings and their senders (the organizer's
 and an anonymous guest's) were measured in live meetings with test clients on
 2026-11-15, but the VP's own reading of them has not yet run in a live meeting.

@@ -395,6 +395,9 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # The upload failure reasons' tests hold the sentences to the upload page
     # (lma_upload_failures/test_lma_upload_failures.py).
     ("docs/upload-audio.md", "layers"),
+    # The whiteboard rules' tests hold check_mermaid to the diagrams the whiteboard
+    # integration test stores (lma_whiteboards/test_rules.py).
+    ("integ-tests/test_whiteboard_diagram_subset.py", "layers"),
     # ...and the VP stack's own template: the IntroMessage default
     # (chat-commands.test.ts) and the MicroVM terminate-hook timeout
     # (microvm-supervisor.test.ts).
