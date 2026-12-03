@@ -256,10 +256,12 @@ NOT_A_PERSON = frozenset(
 )
 
 #: The last word of an owner that names a group rather than a person
-#: ("the team", "the IT team", "Legal department").
+#: ("the team", "the IT team", "Legal department"). Only the last word is
+#: compared, on purpose, so that a doubtful owner is kept rather than dropped:
+#: "Team Alpha" and "the IT team lead" pass. Words that are also common
+#: surnames ("Board") are left out; a speaker's own name is kept whatever it is.
 GROUP_WORDS = frozenset(
     {
-        "board",
         "committee",
         "crew",
         "department",

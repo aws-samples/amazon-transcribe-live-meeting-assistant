@@ -164,6 +164,17 @@ def test_a_person_named_in_the_same_transcript_is_still_kept() -> None:
     assert items[0]["owner"] == "Jordan"
 
 
+@pytest.mark.parametrize("owner", ["Rachel Board", "Team Alpha", "the IT team lead"])
+def test_only_the_last_word_marks_a_group_and_a_board_surname_is_kept(owner) -> None:
+    items = sp.validate_action_items(
+        _answer([{"text": "Review it", "owner": owner, "startTime": 1}]),
+        SEGMENTS,
+        NAMES,
+        f"Sam Lee: {owner} will review it.",
+    )
+    assert items[0]["owner"] == owner
+
+
 def test_a_speakers_exact_name_is_kept_even_when_it_reads_as_a_group() -> None:
     items = sp.validate_action_items(
         _answer([{"text": "Send the notes", "owner": "Support Team", "startTime": 1}]),

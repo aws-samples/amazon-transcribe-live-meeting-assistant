@@ -2262,6 +2262,10 @@ async def execute_add_call_summary_text_mutation(
         # such as a custom one under the LAMBDA option) clears a list an earlier
         # summary left, as Regenerate does (summary_regenerator.outcome_extras).
         # A meeting that holds none is written no list, so it stays without one.
+        # The Bedrock summarizer already answers [] for a meeting that holds
+        # items, so for it this read finds none; the record does not say which
+        # summary function answered, so the read is made for every summary
+        # without a list (one getCall per meeting end).
         inputs["ActionItems"] = []
 
     if not appsync_session.client.schema:
