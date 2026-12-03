@@ -108,16 +108,16 @@ def test_an_entry_is_logged_and_written_with_the_retention_of_meeting_records(ca
 def test_credentials_never_reach_the_log_or_the_entry(caplog) -> None:
     client = Client()
     caplog.set_level("INFO", logger="lma_admin_audit")
-    secret = "token-value-123"
+    withheld = "value-to-withhold-123"
 
     audit.record(
         "mcp_server.set_credentials",
         "server-1",
         "a@example.com",
         details={
-            "AuthConfig": json.dumps({"authType": "bearer", "token": secret}),
-            "ImportedAuth": secret,
-            "Nested": {"token": secret},
+            "AuthConfig": json.dumps({"authType": "bearer", "token": withheld}),
+            "ImportedAuth": withheld,
+            "Nested": {"token": withheld},
             "AuthType": "bearer",
         },
         table="events",
@@ -125,8 +125,8 @@ def test_credentials_never_reach_the_log_or_the_entry(caplog) -> None:
         now=NOW,
     )
 
-    assert secret not in " ".join(r.getMessage() for r in caplog.records)
-    assert secret not in json.dumps(client.items)
+    assert withheld not in " ".join(r.getMessage() for r in caplog.records)
+    assert withheld not in json.dumps(client.items)
     assert client.items[0]["Item"]["Details"] == {"M": {"AuthType": {"S": "bearer"}}}
 
 

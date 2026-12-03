@@ -602,6 +602,8 @@ def test_an_entry_without_authentication_keeps_a_servers_credentials_and_clears_
 NAMED_ADMIN = {
     "claims": {"cognito:groups": ["Admin"], "cognito:username": "u-1", "email": "ops@example.com"}
 }
+#: Values given in a request that nothing recorded may hold.
+WITHHELD = ("value-to-withhold-0101", "value-to-withhold-0102", "value-to-withhold-0103")
 
 
 def _audit_lines(caplog) -> List[Dict[str, Any]]:
@@ -632,7 +634,7 @@ def test_an_install_names_the_admin_on_the_server_and_in_its_audit_entry(audited
             "NpmPackage": "mcp-server-fetch",
             "PackageType": "pypi",
             "Version": "1.2.0",
-            "AuthConfig": json.dumps({"authType": "bearer", "token": SECRETS[0]}),
+            "AuthConfig": json.dumps({"authType": "bearer", "token": WITHHELD[0]}),
         },
     )
     stored = target.items["fetch"]
@@ -652,11 +654,11 @@ def test_an_install_names_the_admin_on_the_server_and_in_its_audit_entry(audited
     }
     (put,) = audit_table.items
     assert put["Item"]["PK"]["S"].startswith("admaudit#")
-    assert SECRETS[0] not in json.dumps(put) + json.dumps(line)
+    assert WITHHELD[0] not in json.dumps(put) + json.dumps(line)
 
 
 def test_a_remote_servers_endpoint_is_not_recorded(audited, audit_table):
-    endpoint = "https://mcp.example.com/sse?key=" + SECRETS[1]
+    endpoint = "https://mcp.example.com/sse?key=" + WITHHELD[1]
     _run(
         FakeTable([]),
         "installMCPServer",
@@ -671,7 +673,7 @@ def test_a_remote_servers_endpoint_is_not_recorded(audited, audit_table):
     )
     lines = _audit_lines(audited)
     assert [line["Action"] for line in lines] == ["mcp_server.install"]
-    assert SECRETS[1] not in json.dumps(lines) + json.dumps(audit_table.items)
+    assert WITHHELD[1] not in json.dumps(lines) + json.dumps(audit_table.items)
 
 
 def test_an_update_and_an_uninstall_name_the_admin(audited):
@@ -695,7 +697,7 @@ def test_entering_credentials_records_the_admin_and_the_type_and_never_the_crede
         NAMED_ADMIN,
         input={
             "ServerId": "waiting",
-            "AuthConfig": json.dumps({"authType": "bearer", "token": SECRETS[2]}),
+            "AuthConfig": json.dumps({"authType": "bearer", "token": WITHHELD[2]}),
         },
     )
     assert target.items["waiting"]["UpdatedBy"] == "ops@example.com"
@@ -704,21 +706,23 @@ def test_entering_credentials_records_the_admin_and_the_type_and_never_the_crede
         "mcp_server.set_credentials",
         {"AuthType": "bearer"},
     )
-    assert SECRETS[2] not in " ".join(r.getMessage() for r in audited.records)
+    assert WITHHELD[2] not in " ".join(r.getMessage() for r in audited.records)
 
 
 def test_an_import_names_the_caller_on_each_server_it_creates_or_updates(audited):
     target = FakeTable([_record("none-server", "No auth", UpdatedBy="earlier@example.com")])
-    document = _export([_record("none-server", "No auth", Description="new"), RECORDS[1]])
+    created = _record("pkg", "Pkg", NpmPackage="mcp-server-fetch", PackageType="pypi")
+    document = _export([_record("none-server", "No auth", Description="new"), created])
     _run(target, "importMCPServerLibrary", IAM, library=json.dumps(document))
     assert target.items["none-server"]["UpdatedBy"] == "the-signing-principal"
     assert "InstalledBy" not in target.items["none-server"]
-    assert target.items["bearer-server"]["InstalledBy"] == "the-signing-principal"
-    assert sorted((line["Action"], line["Target"]) for line in _audit_lines(audited)) == [
-        ("mcp_server.import_create", "bearer-server"),
+    assert target.items["pkg"]["InstalledBy"] == "the-signing-principal"
+    lines = _audit_lines(audited)
+    assert sorted((line["Action"], line["Target"]) for line in lines) == [
+        ("mcp_server.import_create", "pkg"),
         ("mcp_server.import_update", "none-server"),
     ]
-    assert SECRETS[0] not in " ".join(r.getMessage() for r in audited.records)
+    assert {line["Actor"] for line in lines} == {"the-signing-principal"}
 
 
 def test_a_refused_install_records_nothing(audited, audit_table):

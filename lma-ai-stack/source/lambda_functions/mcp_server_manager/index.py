@@ -24,14 +24,11 @@ from datetime import datetime
 from typing import Any, Dict, Optional, Tuple
 
 import boto3
+
+# The configuration layer: who made each change (see _audit).
+import lma_admin_audit  # pylint: disable=import-error
 import mcp_library
 from botocore.exceptions import ClientError
-
-try:
-    # The configuration layer: who made each change (see _audit).
-    import lma_admin_audit  # pylint: disable=import-error
-except ImportError:  # pragma: no cover - the layer is attached in the template
-    lma_admin_audit = None
 
 # Configure logging
 logger = logging.getLogger()
@@ -139,8 +136,6 @@ def _actor(event: Dict[str, Any]) -> str:
     IAM-signed caller by its principal's ARN. Recorded as a server's
     ``InstalledBy`` and ``UpdatedBy`` and in its audit entries.
     """
-    if lma_admin_audit is None:  # pragma: no cover - the layer is attached in the template
-        return _get_caller_identity(event)["username"] or "unknown"
     return lma_admin_audit.actor_of(event)
 
 
@@ -150,9 +145,6 @@ def _audit(event: Dict[str, Any], action: str, server_id: str, details: Dict[str
     ``details`` never holds credentials: lma_admin_audit also drops AuthConfig
     and ImportedAuth from whatever it is given. Never raises.
     """
-    if lma_admin_audit is None:  # pragma: no cover - the layer is attached in the template
-        logger.info("admin action: %s", json.dumps({"Action": action, "Target": server_id}))
-        return
     lma_admin_audit.record(
         action,
         server_id,

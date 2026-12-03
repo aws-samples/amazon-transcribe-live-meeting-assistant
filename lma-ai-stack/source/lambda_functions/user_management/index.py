@@ -43,7 +43,6 @@ each at most once per 15 minutes. It is read and reported as the last sign-in is
 """
 
 import hashlib
-import json
 import logging
 import os
 import re
@@ -53,6 +52,9 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 
 import boto3
+
+# The configuration layer: who made each change (see _audit).
+import lma_admin_audit  # pylint: disable=import-error
 from botocore.exceptions import BotoCoreError, ClientError
 
 logger = logging.getLogger()
@@ -127,15 +129,6 @@ def _audit(event, action, target, details=None):
     meetings table under ``admaudit#``, expiring with the meeting records. It
     never raises: the change is already made.
     """
-    try:
-        # pylint: disable-next=import-outside-toplevel,import-error
-        import lma_admin_audit
-    except ImportError:
-        logger.info(
-            "admin action: %s",
-            json.dumps({"Action": action, "Target": target, "Actor": "unknown"}, sort_keys=True),
-        )
-        return None
     return lma_admin_audit.record(
         action,
         target,
