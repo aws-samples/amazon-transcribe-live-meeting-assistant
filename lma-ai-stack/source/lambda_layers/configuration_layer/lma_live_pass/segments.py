@@ -19,7 +19,7 @@ the start of the meeting); each function keeps its own segment type.
 from __future__ import annotations
 
 import math
-from typing import Any, Iterable, List, Optional, Protocol, Sequence, TypeVar
+from typing import Any, Iterable, List, Protocol, Sequence, TypeVar
 
 #: How far before the last run's marker a run looks again.
 OVERLAP_SECONDS = 120.0
@@ -44,21 +44,16 @@ def seconds(value: Any) -> float:
     return number if math.isfinite(number) else 0.0
 
 
-def new_segments(
-    segments: Sequence[S], marker: Any, shown: Optional[Iterable[str]] = None
-) -> List[S]:
+def new_segments(segments: Sequence[S], marker: Any, shown: Iterable[str] = ()) -> List[S]:
     """The segments the last run did not read.
 
-    Those that ended after the last run's marker and, when the run recorded the
-    segments it read near its marker (``shown``), those that ended within
-    OVERLAP_SECONDS before it and are not among them. A state row written before
-    ``shown`` was recorded is read by the marker alone, as it was.
+    Those that ended after the last run's marker, and those that ended within
+    OVERLAP_SECONDS before it and are not among the ids it recorded (``shown``).
+    With no marker (no run has read the meeting), every segment.
     """
     if marker is None:
         return list(segments)
     after = seconds(marker)
-    if shown is None:
-        return [s for s in segments if s.end > after]
     seen = set(shown)
     return [
         s
@@ -75,18 +70,10 @@ def next_marker(fresh: Sequence[Segment], marker: Any) -> float:
 def shown_after_run(
     segments: Sequence[Segment],
     marker: Any,
-    shown: Optional[Iterable[str]],
+    shown: Iterable[str],
     fresh: Sequence[Segment],
 ) -> List[str]:
-    """The ShownSegmentIds to record after a run that read ``fresh``.
-
-    For a state row without them (``shown`` None, a row from before they were
-    recorded), the earlier runs are taken to have read every segment up to
-    their marker, as the marker-only reading did, so those are not read again.
-    """
-    if shown is None:
-        old = seconds(marker) if marker is not None else None
-        shown = [s.segment_id for s in segments if old is not None and s.end <= old]
+    """The ShownSegmentIds to record after a run that read ``fresh``."""
     every = [*shown, *(s.segment_id for s in fresh)]
     return shown_near(segments, every, next_marker(fresh, marker))
 

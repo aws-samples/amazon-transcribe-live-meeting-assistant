@@ -42,6 +42,9 @@ def read_final_rows(
 
     With ``fields``, each row holds those attributes only, so a long meeting's
     read does not carry the text of every line to a caller that needs none of it.
+    DynamoDB applies its 1 MB page limit, and charges its read capacity, on the
+    whole rows before the projection, so ``fields`` does not reduce the number of
+    pages read, or their cost, for a long meeting.
     """
     table = calls_table()
     kwargs: Dict[str, Any] = {"KeyConditionExpression": Key("PK").eq(f"trs#{call_id}")}

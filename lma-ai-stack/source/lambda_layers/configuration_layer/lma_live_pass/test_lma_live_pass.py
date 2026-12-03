@@ -267,9 +267,16 @@ def test_a_segment_before_the_overlap_is_not_read_again() -> None:
     assert [s.segment_id for s in live_pass.new_segments(segments, 110, [])] == ["c"]
 
 
-def test_a_state_row_without_shown_ids_is_read_by_its_marker_alone() -> None:
+def test_a_segment_in_the_overlap_that_no_run_recorded_is_read() -> None:
+    """Every state row with a marker records ShownSegmentIds; an empty record rereads the overlap."""
     segments = [_segment("late", 95), _segment("c", 130)]
-    assert [s.segment_id for s in live_pass.new_segments(segments, 110, None)] == ["c"]
+    assert [s.segment_id for s in live_pass.new_segments(segments, 110)] == ["late", "c"]
+    assert [s.segment_id for s in live_pass.new_segments(segments, 110, [])] == ["late", "c"]
+
+
+def test_a_meeting_no_run_has_read_reads_every_segment() -> None:
+    segments = [_segment("a", 10), _segment("b", 200)]
+    assert live_pass.new_segments(segments, None) == segments
 
 
 def test_the_shown_ids_kept_are_those_near_the_marker() -> None:
@@ -283,14 +290,12 @@ def test_the_shown_ids_kept_are_those_near_the_marker() -> None:
     assert live_pass.shown_near(segments, ["old", "a", "b"], 110) == ["a", "b"]
 
 
-def test_after_a_row_without_shown_ids_what_its_marker_covered_is_not_read_again() -> None:
-    """A meeting running during a stack update: its earlier runs read up to the marker."""
+def test_the_next_run_reads_only_a_late_segment_the_last_one_did_not_record() -> None:
     segments = [_segment("a", 90), _segment("b", 110), _segment("c", 150)]
-    fresh = live_pass.new_segments(segments, 110, None)
+    fresh = live_pass.new_segments(segments, 110, ["a", "b"])
     assert [s.segment_id for s in fresh] == ["c"]
-    recorded = live_pass.shown_after_run(segments, 110, None, fresh)
+    recorded = live_pass.shown_after_run(segments, 110, ["a", "b"], fresh)
     assert recorded == ["a", "b", "c"]
-    # The next run, after a late segment ending inside the overlap, reads only that one.
     later = [*segments, _segment("late", 100), _segment("d", 200)]
     assert [s.segment_id for s in live_pass.new_segments(later, 150, recorded)] == ["late", "d"]
 
@@ -298,7 +303,7 @@ def test_after_a_row_without_shown_ids_what_its_marker_covered_is_not_read_again
 def test_a_first_run_records_its_segments_near_its_marker() -> None:
     segments = [_segment("a", 10), _segment("b", 200)]
     assert live_pass.next_marker(segments, None) == 200
-    assert live_pass.shown_after_run(segments, None, None, segments) == ["b"]
+    assert live_pass.shown_after_run(segments, None, [], segments) == ["b"]
 
 
 def test_the_marker_never_moves_back() -> None:

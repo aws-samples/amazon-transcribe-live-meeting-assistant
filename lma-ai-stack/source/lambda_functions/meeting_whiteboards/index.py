@@ -1577,8 +1577,7 @@ def _update(  # pylint: disable=too-many-arguments,too-many-locals
         rows, meeting.get("SpeakerIdentities"), meeting.get("CustomerPhoneNumber")
     )
     last_marker = state.get("LastSegmentEndTime")
-    # A state row from before ShownSegmentIds was recorded is read by its marker alone.
-    shown = _json_list(state.get("ShownSegmentIds")) if "ShownSegmentIds" in state else None
+    shown = _json_list(state.get("ShownSegmentIds"))
     # Update now on a meeting that has ended reads its whole transcript (the
     # most recent part when long, as any run's): the run at its end has read
     # everything already, and a whiteboard added, given new instructions or
