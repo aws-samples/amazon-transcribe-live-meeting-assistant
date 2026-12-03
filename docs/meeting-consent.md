@@ -834,6 +834,20 @@ When consent is given, the listening session is closed before capture starts,
 and transcription opens sessions of its own, so no audio heard while consent was
 awaited reaches the transcript.
 
+**What the VP logs about a listening session.** Numbers only, never what was
+heard: every minute of audio sent, and again when the session closes, a line
+such as *"[consent] listening for spoken replies: 120.0s of audio sent; 2 final
+result(s) (last ending at 95.3s, 24.7s before now); level mean -38.2 dBFS,
+loudest second -24.9 dBFS, 31 of 120 whole second(s) below -60 dBFS"*. When a
+reply said aloud was acted on late or not at all, these lines tell the two
+likely causes apart. If the level is near silence, the meeting audio did not
+reach the session. If the level is that of speech but there are few or no final
+results, the engine heard the audio but did not finalise it. Only final results
+with text are counted, so an engine that finalises only empty results also
+shows none. For the MicroVM
+engine, the MicroVM's own session summary (`recognizer_events`, `segments`) says
+the same from the engine's side.
+
 **What this means for processing.** While consent is awaited the meeting audio
 is processed by the transcription engine, although nothing is kept apart from
 the reply events. With Amazon Transcribe, that audio is sent to the Amazon
