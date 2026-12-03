@@ -122,7 +122,10 @@ def _get_caller_identity(event):
 
 
 def _audit(event, action, target, details=None):
-    """Log, and keep as an audit entry, an Admin's change once it is made.
+    """Log, and keep as an audit entry, a change to an account once it is made.
+
+    The changes are an Admin's, except createParticipantAccounts, which a
+    meeting's owner may also make.
 
     lma_admin_audit (the configuration layer) names the Admin as the
     configuration store names a revision's author, and writes the entry to the
@@ -926,6 +929,9 @@ def _delete_notification_preferences(username):
 #      UTC day, across both operations (each counted once, however often it is
 #      read), so a list cannot be rewritten again and again to look up any
 #      address in the user pool.
+#   8. Each account created is recorded (_audit, participant_account.create),
+#      naming the caller from the verified token, the meeting the request named
+#      and the new account's address; never the name the list gives it.
 # The owner is compared exactly, as the meeting preparation resolver's write
 # condition and the web UI compare it.
 
@@ -1411,18 +1417,21 @@ def _name_new_participant(email, name, created_by, confirmed=False):
     The account then goes by that name in every meeting that lists its address,
     not only this one. A name that is not a valid display name is not kept. It
     is confirmed (``confirmed``) only when an Admin creates the account; the
-    list entry's name counts in that meeting either way.
+    list entry's name counts in that meeting either way. Returns True when the
+    name was kept.
     """
     if not name or not EVENT_SOURCING_TABLE:
-        return
+        return False
     try:
         names = _clean_names({"displayName": name})
         sub = _attr(cognito.admin_get_user(UserPoolId=USER_POOL_ID, Username=email), "sub") or ""
         if names and sub:
             _save_names(email, sub, names, created_by, confirmed=confirmed)
+            return True
     except Exception:  # pylint: disable=broad-except
         # The account was created and invited; only its name is missing.
         logger.warning("Could not keep a new participant account's name", exc_info=True)
+    return False
 
 
 def create_participant_accounts(event, args):
@@ -1430,7 +1439,8 @@ def create_participant_accounts(event, args):
     caller = _get_caller_identity(event)
     payload = args.get("input") or {}
     meeting = _meeting_for_caller(caller, payload)
-    invitation = _invitation_metadata(PARTICIPANT_ROLE, _meeting_ref(payload), meeting)
+    meeting_kind, meeting_id = _meeting_ref(payload)
+    invitation = _invitation_metadata(PARTICIPANT_ROLE, (meeting_kind, meeting_id), meeting)
     listed = {p["email"].casefold(): p["email"] for p in meeting["participants"]}
     listed_names = {p["email"].casefold(): p["name"] for p in meeting["participants"]}
 
@@ -1504,11 +1514,25 @@ def create_participant_accounts(event, args):
             logger.warning("Could not create a participant account: %s", exc)
             outcome = "failed"
         if outcome == "created":
-            _name_new_participant(
+            named = _name_new_participant(
                 email,
                 listed_names.get(email.casefold()),
                 caller["username"],
                 confirmed=caller["is_admin"],
+            )
+            # One entry per account, as createUser records one; the name itself
+            # is not recorded, and a meeting id holding a URL is a digest.
+            _audit(
+                event,
+                "participant_account.create",
+                email,
+                {
+                    "role": PARTICIPANT_ROLE,
+                    "callerRole": caller["role"],
+                    "meetingKind": meeting_kind,
+                    "meeting": lma_admin_audit.reference(meeting_id),
+                    "namesSet": named,
+                },
             )
         if outcome != "created" and limited:
             _release_daily_slot(caller["username"], now)

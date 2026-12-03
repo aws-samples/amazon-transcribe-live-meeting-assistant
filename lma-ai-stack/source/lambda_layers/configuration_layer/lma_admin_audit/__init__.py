@@ -4,7 +4,9 @@
 """Who made an administrative change, and when: a log line and an audit entry.
 
 The User Management page's account changes (``createUser``, ``setUserRole``,
-``deleteUser``, ``setUserAccountNames``), the MCP server changes
+``deleteUser``, ``setUserAccountNames``), the Participant accounts an Admin or
+a meeting's owner creates from a meeting page (``createParticipantAccounts``,
+one entry per account), the MCP server changes
 (``installMCPServer``, ``updateMCPServer``, ``uninstallMCPServer``,
 ``updateMCPServerCredentials``, ``importMCPServerLibrary``, and an MCP
 server's OAuth sign-in, ``handleOAuthCallback``) and the meeting
