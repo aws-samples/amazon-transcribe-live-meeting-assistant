@@ -556,6 +556,9 @@ def test_no_whiteboard_or_version_is_read_once_the_transcript_is_deleted(table) 
     assert call("getMeetingWhiteboard", user(OWNER), Version=1, **ids) is None
     versions = call("listMeetingWhiteboardVersions", user(OWNER), **ids)
     assert versions == {"Items": [], "NextToken": None}
+    # Whatever token is sent: there is nothing to page through.
+    stale = call("listMeetingWhiteboardVersions", user(OWNER), NextToken="not-a-token", **ids)
+    assert stale == {"Items": [], "NextToken": None}
 
 
 def test_every_row_that_holds_content_takes_the_transcripts_expiry(table) -> None:
@@ -994,6 +997,14 @@ def test_the_run_at_the_end_is_tried_again_once_the_run_holding_the_meeting_is_d
     running["answers"].append({"whiteboards": [], "notes": ""})
     assert index.handler(json.loads(schedule["Target"]["Input"]), _Context())["ran"] is True
     assert running["lease"].claims[-1]["ignore_interval"] is True
+
+
+def test_the_retry_targets_the_function_without_a_qualifier(held) -> None:
+    class Aliased:
+        invoked_function_arn = WHITEBOARDS_ARN + ":live"
+
+    index.handler({"CallId": CALL, "Trigger": "final"}, Aliased())
+    assert held.made[0]["Target"]["Arn"] == WHITEBOARDS_ARN
 
 
 def test_a_lease_given_back_just_now_is_tried_again_after_a_short_delay(held, running) -> None:

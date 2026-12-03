@@ -650,21 +650,19 @@ def run_probe(stack_name: str, region: str | None = None) -> dict:  # noqa: C901
         # The control meeting's transcript recorded as deleted while its
         # whiteboard rows are still stored, as between the deletion being
         # recorded and the sweep of the rows: none of them is returned.
-        if observed.get("manual"):
-            mark_transcript_deleted(control)
-            manual_id = observed["manual"]["WhiteboardId"]
-            ids = {"c": control.call_id, "w": manual_id}
-            observed["marked_rows_kept"] = len(control.whiteboard_rows())
-            observed["marked_get"] = probe.gql(GET, ids)["getMeetingWhiteboard"]
-            observed["marked_get_version"] = probe.gql(GET_VERSION, {**ids, "v": 1})[
-                "getMeetingWhiteboard"
-            ]
-            observed["marked_versions"] = probe.gql(VERSIONS, ids)[
-                "listMeetingWhiteboardVersions"
-            ]["Items"]
-            observed["marked_list"] = probe.gql(LIST, {"c": control.call_id})[
-                "listMeetingWhiteboards"
-            ]["Items"]
+        mark_transcript_deleted(control)
+        ids = {"c": control.call_id, "w": observed["manual"]["WhiteboardId"]}
+        observed["marked_rows_kept"] = len(control.whiteboard_rows())
+        observed["marked_get"] = probe.gql(GET, ids)["getMeetingWhiteboard"]
+        observed["marked_get_version"] = probe.gql(GET_VERSION, {**ids, "v": 1})[
+            "getMeetingWhiteboard"
+        ]
+        observed["marked_versions"] = probe.gql(VERSIONS, ids)[
+            "listMeetingWhiteboardVersions"
+        ]["Items"]
+        observed["marked_list"] = probe.gql(LIST, {"c": control.call_id})[
+            "listMeetingWhiteboards"
+        ]["Items"]
     finally:
         for meeting in (assisted, control):
             try:

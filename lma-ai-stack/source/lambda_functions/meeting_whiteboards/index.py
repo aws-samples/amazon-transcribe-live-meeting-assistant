@@ -668,10 +668,10 @@ def list_versions(caller: Mapping[str, Any], arguments: Mapping[str, Any]) -> Di
         "ProjectionExpression": "PK, SK, WhiteboardId, #v, Title, #s, ChangedPanels, UpdatedBy, UpdatedAt",
         "ExpressionAttributeNames": {"#s": "Source", "#v": "Version"},
     }
-    start = _decode_token(arguments.get("NextToken"), call_id, whiteboard_id)
     # No versions once the meeting's transcript is deleted, as in get_whiteboard.
     if meeting.get("TranscriptDeletedAt"):
         return {"Items": [], "NextToken": None}
+    start = _decode_token(arguments.get("NextToken"), call_id, whiteboard_id)
     if start:
         kwargs["ExclusiveStartKey"] = start
     response = DYNAMODB.query(**kwargs)
@@ -1549,6 +1549,11 @@ def scheduler_client() -> Any:
     return _SCHEDULER[0]
 
 
+def unqualified_arn(arn: Any) -> str:
+    """The function's ARN without a version or alias, which the follow-up role may invoke."""
+    return ":".join(str(arn or "").split(":")[:7])
+
+
 def final_retry_schedule(
     function_arn: str, call_id: str, at: float, attempt: int
 ) -> Dict[str, Any]:
@@ -1803,7 +1808,7 @@ def handler(event: Dict[str, Any], _context: Any) -> Any:
         result = run(
             call_id,
             trigger,
-            function_arn=str(getattr(_context, "invoked_function_arn", "") or ""),
+            function_arn=unqualified_arn(getattr(_context, "invoked_function_arn", "")),
             retry=retry if isinstance(retry, int) and not isinstance(retry, bool) else 0,
         )
         LOGGER.info("Whiteboards run for %s: %s", call_id, result.get("reason") or "done")
