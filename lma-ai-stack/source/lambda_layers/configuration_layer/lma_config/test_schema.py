@@ -24,6 +24,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -113,6 +114,42 @@ def test_the_shipped_display_name_and_its_examples_pass_the_schema():
     assert shipped == "LMA - {LMA_USER}"
     for value in [shipped, *display_name["examples"]]:
         assert schema.check(display_name, value) == [], value
+
+
+INTRO_MESSAGE_VALUES = AI_STACK.parent / "test-fixtures" / "intro-message-values.json"
+
+
+def test_the_introduction_message_accepts_one_line_of_bounded_length():
+    """The table the web UI's copy of the validator runs too."""
+    table = json.loads(INTRO_MESSAGE_VALUES.read_text(encoding="utf-8"))
+    intro = schema.section_schema("virtual_participant")["properties"]["introMessage"]
+    assert intro["maxLength"] == table["maxLength"]
+    for value in [*table["accepted"], "x" * table["maxLength"]]:
+        assert schema.check(intro, value) == [], value
+    for value in [*table["refused"], "x" * (table["maxLength"] + 1)]:
+        assert schema.check(intro, value), value
+
+
+def test_the_shipped_introduction_message_is_empty_and_the_parameter_default_fits():
+    """Empty is the shipped default, so the IntroMessage parameter is posted until one is saved.
+
+    The parameter's default, which is the built-in one, has to be a value the
+    setting accepts too, so an administrator can start from it.
+    """
+    intro = schema.section_schema("virtual_participant")["properties"]["introMessage"]
+    defaults = json.loads((Path(schema.__file__).parent / "setting_defaults.json").read_text())
+    shipped = defaults["virtual_participant"]["introMessage"]
+    assert shipped == {"type": "string", "default": "", "formerParameter": "IntroMessage"}
+    template = (AI_STACK.parent / "lma-virtual-participant-stack" / "template.yaml").read_text()
+    block = re.search(
+        r"\n  IntroMessage:\n    Type: String\n    Default: >-\n((?:      .*\n)+)", template
+    )
+    assert block, "the IntroMessage parameter is not found in the Virtual Participant template"
+    parameter_default = " ".join(
+        line.strip() for line in block.group(1).splitlines() if line.strip()
+    )
+    for value in ["", parameter_default, *intro["examples"]]:
+        assert schema.check(intro, value) == [], value
 
 
 def test_the_chat_buttons_are_the_one_section_a_profile_replaces_whole():

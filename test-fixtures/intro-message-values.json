@@ -1,0 +1,18 @@
+{
+  "description": "Values for the Virtual Participant Introduction message setting (virtual_participant.introMessage) and whether its schema accepts them. Empty means the IntroMessage stack parameter, or the built-in default, is posted. A message is one line of at most maxLength characters, counted before {LMA_USER} and {LMA_HANDLE} are filled in; each test also checks a message of exactly maxLength characters and one of maxLength + 1. Run against the shipped schema by both copies of the schema validator: lma_config/test_schema.py and the web UI's schema-validation.test.js.",
+  "maxLength": 400,
+  "accepted": [
+    "",
+    "   ",
+    "Hello. I am an AI Live Meeting Assistant (LMA). I was invited by {LMA_USER} to join this call. Type \"LMA leave\" in chat to remove me, or \"LMA help\" to see the other commands. If there is more than one LMA here, add my name: \"LMA {LMA_HANDLE} leave\". To learn more please visit: https://amazon.com/live-meeting-assistant.",
+    "Hello. I am LMA, taking notes for {LMA_USER}. Type \"LMA {LMA_HANDLE} leave\" to remove me.",
+    "Bonjour ! Je suis l'assistant de réunion de {LMA_USER}.",
+    "LMA is here — type \"LMA help\" for the commands.\tThanks."
+  ],
+  "refused": [
+    "Hello.\nType LMA leave to remove me.",
+    "Hello.\r\nType LMA leave to remove me.",
+    "Hello.\rType LMA leave to remove me.",
+    "Hello from LMA.\n"
+  ]
+}

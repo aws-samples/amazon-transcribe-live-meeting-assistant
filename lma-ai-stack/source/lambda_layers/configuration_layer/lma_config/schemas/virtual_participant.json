@@ -21,8 +21,19 @@
       "maxLength": 128,
       "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9 '._@-]|\\{LMA_USER\\})*$"
     },
-    "voiceAssistantProvider": {
+    "introMessage": {
       "order": 1,
+      "type": "string",
+      "format": "textarea",
+      "rows": 3,
+      "title": "Introduction message",
+      "description": "Posted in the meeting chat when it joins; empty for the default. {LMA_USER} adds the user's name, {LMA_HANDLE} the name to address it by. One line.",
+      "examples": ["Hello. I am LMA, taking notes for {LMA_USER}. Type \"LMA {LMA_HANDLE} leave\" to remove me."],
+      "maxLength": 400,
+      "pattern": "^[^\\r\\n]*$"
+    },
+    "voiceAssistantProvider": {
+      "order": 2,
       "type": "string",
       "title": "Voice assistant",
       "description": "Spoken answers: none, ElevenLabs (needs its API key on the stack), or Amazon Nova Sonic.",
@@ -34,7 +45,7 @@
       }
     },
     "voiceAssistantActivationMode": {
-      "order": 2,
+      "order": 3,
       "type": "string",
       "title": "Voice assistant activation mode",
       "description": "Wake phrase, or always active for the whole meeting (costs more). strands_tool is not implemented yet.",
@@ -46,7 +57,7 @@
       }
     },
     "voiceAssistantWakePhrases": {
-      "order": 3,
+      "order": 4,
       "type": "string",
       "title": "Wake phrases",
       "description": "Comma-separated phrases that activate the voice assistant, any case.",
@@ -55,7 +66,7 @@
       "maxLength": 512
     },
     "voiceAssistantActivationDuration": {
-      "order": 4,
+      "order": 5,
       "type": "integer",
       "title": "Seconds the voice assistant stays active",
       "description": "How long the voice assistant stays active after a wake phrase.",
@@ -63,7 +74,7 @@
       "maximum": 300
     },
     "elevenLabsAgentId": {
-      "order": 5,
+      "order": 6,
       "type": "string",
       "title": "ElevenLabs agent ID",
       "description": "An ElevenLabs agent for a customised voice assistant; empty for the default one.",
@@ -71,7 +82,7 @@
       "pattern": "^([A-Za-z0-9_-]{10,})?$"
     },
     "simliFaceId": {
-      "order": 6,
+      "order": 7,
       "type": "string",
       "title": "Simli face ID",
       "description": "The Simli avatar's face; the avatar is on only when this and the Simli API key are set.",
@@ -79,7 +90,7 @@
       "pattern": "^[A-Za-z0-9_-]*$"
     },
     "attendeePollMs": {
-      "order": 7,
+      "order": 8,
       "type": "integer",
       "title": "Teams: milliseconds between meeting checks",
       "description": "How often a Teams Virtual Participant checks whether its meeting is still running.",
@@ -87,7 +98,7 @@
       "maximum": 120000
     },
     "pollsBeforeEnd": {
-      "order": 8,
+      "order": 9,
       "type": "integer",
       "title": "Teams: checks alone before leaving",
       "description": "Checks in a row showing one attendee or none before the Virtual Participant leaves.",
@@ -95,7 +106,7 @@
       "maximum": 90
     },
     "pollsBeforeEndMissing": {
-      "order": 9,
+      "order": 10,
       "type": "integer",
       "title": "Teams: checks without a meeting before leaving",
       "description": "Checks in a row showing no attendee count or controls before it leaves. Raise it if it leaves early.",
@@ -103,19 +114,19 @@
       "maximum": 90
     },
     "captureMeetingChat": {
-      "order": 10,
+      "order": 11,
       "type": "boolean",
       "title": "Add the meeting chat to the transcript",
       "description": "Add messages sent to everyone in the meeting chat to the transcript (Zoom, Teams and Google Meet)."
     },
     "captureChatAttachments": {
-      "order": 11,
+      "order": 12,
       "type": "boolean",
       "title": "Capture chat attachments",
       "description": "Store images and files shared in the meeting chat with the meeting (up to 25 MB each)."
     },
     "chatAttachmentSummaries": {
-      "order": 12,
+      "order": 13,
       "type": "boolean",
       "title": "AI titles and summaries for chat attachments",
       "description": "Have the Meeting assistant model title and summarize each stored chat attachment. Billed to the meeting."

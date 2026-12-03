@@ -9,6 +9,7 @@
  *
  * - A value the configuration holds replaces the task's variable; one it does not
  *   hold leaves the variable as the task was started with it (the parameter's).
+ *   A blank introduction message counts as one it does not hold.
  * - Redaction is derived as the template derives it: the flag, and en-US.
  * - Amazon Transcribe options that fail the deploy-time combination checks are
  *   left alone as a whole, while the Virtual Participant's own settings still
@@ -19,7 +20,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { ConfigurationStore } from './configuration-store.js';
-import { applyConfiguredSettings, applySections } from './stack-settings.js';
+import { BLANK_KEEPS_TASK_VALUE, applyConfiguredSettings, applySections } from './stack-settings.js';
 
 const started = (): Record<string, string | undefined> => ({
     TRANSCRIBE_LANGUAGE_CODE: 'en-US',
@@ -66,6 +67,42 @@ test('the display name is applied with its {LMA_USER} placeholder kept for detai
     const unchanged = { ...started(), LMA_IDENTITY: 'LMA ({LMA_USER})' };
     applySections({ virtual_participant: {} }, unchanged);
     assert.equal(unchanged['LMA_IDENTITY'], 'LMA ({LMA_USER})');
+});
+
+test('the introduction message replaces the task value only when it holds text', () => {
+    const custom = 'Hello from the IntroMessage parameter, {LMA_USER}.';
+    const env = { ...started(), INTRO_MESSAGE: custom };
+    const result = applySections(
+        { virtual_participant: { introMessage: 'LMA here for {LMA_USER}: "LMA {LMA_HANDLE} leave" removes me.' } },
+        env,
+    );
+    // The placeholders are kept for details.ts to fill.
+    assert.equal(env['INTRO_MESSAGE'], 'LMA here for {LMA_USER}: "LMA {LMA_HANDLE} leave" removes me.');
+    assert.ok(result.applied.includes('INTRO_MESSAGE'));
+
+    // Empty is the shipped default and means "not set here": the parameter stands.
+    for (const blank of ['', '   ']) {
+        const kept = { ...started(), INTRO_MESSAGE: custom };
+        const outcome = applySections({ virtual_participant: { introMessage: blank } }, kept);
+        assert.equal(kept['INTRO_MESSAGE'], custom, JSON.stringify(blank));
+        assert.equal(outcome.applied.includes('INTRO_MESSAGE'), false);
+    }
+    const absent = { ...started(), INTRO_MESSAGE: custom };
+    applySections({ virtual_participant: {} }, absent);
+    assert.equal(absent['INTRO_MESSAGE'], custom);
+
+    // A task started without the variable keeps none, so details.ts uses its default.
+    const unset = started();
+    applySections({ virtual_participant: { introMessage: '' } }, unset);
+    assert.equal('INTRO_MESSAGE' in unset, false);
+});
+
+test('only the introduction message treats a blank value as not set', () => {
+    // Every other text setting applies what is saved, an empty one included.
+    assert.deepEqual([...BLANK_KEEPS_TASK_VALUE], ['INTRO_MESSAGE']);
+    const env = started();
+    applySections({ virtual_participant: { elevenLabsAgentId: '' } }, env);
+    assert.equal(env['ELEVENLABS_AGENT_ID'], '');
 });
 
 test('the meeting chat switch is applied as text, and left unset when the configuration has no value', () => {

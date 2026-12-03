@@ -241,6 +241,11 @@
       "default": "LMA - {LMA_USER}",
       "formerParameter": "LMAIdentity"
     },
+    "introMessage": {
+      "type": "string",
+      "default": "",
+      "formerParameter": "IntroMessage"
+    },
     "voiceAssistantProvider": {
       "type": "string",
       "default": "none",

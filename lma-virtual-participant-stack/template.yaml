@@ -36,6 +36,12 @@ Parameters:
     Type: String
     Default: 'LMA - {LMA_USER}'
 
+  # The introduction message is also the Configuration page setting Virtual
+  # Participant > Introduction message (virtual_participant.introMessage),
+  # applied over INTRO_MESSAGE when the VP starts when it holds text
+  # (backend/src/stack-settings.ts). Its shipped default is empty, so this
+  # parameter, which lma-main.yaml does not pass, is used until one is saved;
+  # its default is DEFAULT_INTRO_MESSAGE in backend/src/details.ts.
   IntroMessage:
     Type: String
     Default: >-
