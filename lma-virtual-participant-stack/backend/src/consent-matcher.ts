@@ -184,14 +184,20 @@ export function classifyChatReply(
  * "LMA" in spoken replies only (never in the chat, where "LMA" is typed).
  * Each entry is a transcript actually observed for "LMA", and none is a
  * common word or name, so ordinary speech is not read as addressed to LMA:
- * "Alma" and "game", say, stay out. Grow it from real transcripts only.
+ * "Alma" and "game", say, stay out. Grow it from real transcripts only, and
+ * note where each one was seen.
+ *
+ * - "alame": the ASR MicroVM engine's parakeet-tdt-0.6b-v3 bundle, English, a
+ *   Zoom browser join, for "LMA, please stop recording now" (issue #1096).
  */
 export const SPOKEN_LMA_MISHEARINGS: readonly string[] = ['alame'];
 
-const SPOKEN_LMA_MISHEARING = new RegExp(
-    `(^|[^\\p{L}\\p{N}])(?:${SPOKEN_LMA_MISHEARINGS.join('|')})(?=$|[^\\p{L}\\p{N}])`,
-    'giu',
-);
+/** Whole words only; an entry is matched as written, its punctuation included. */
+export function spokenLmaMishearingPattern(words: readonly string[]): RegExp {
+    return new RegExp(`(^|[^\\p{L}\\p{N}])(?:${words.map(escapeRegExp).join('|')})(?=$|[^\\p{L}\\p{N}])`, 'giu');
+}
+
+const SPOKEN_LMA_MISHEARING = spokenLmaMishearingPattern(SPOKEN_LMA_MISHEARINGS);
 
 /**
  * `consent`, `objection` or null for one final utterance heard in the meeting.

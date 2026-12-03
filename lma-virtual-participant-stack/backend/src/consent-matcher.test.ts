@@ -16,6 +16,7 @@ import {
     atLeastAsStrict,
     classifyChatReply,
     classifySpokenReply,
+    spokenLmaMishearingPattern,
     noticeChatMessages,
     normalizeReplyText,
     renderNotice,
@@ -43,6 +44,12 @@ test('a mis-hearing of LMA is read only as a whole word, and only when spoken', 
     assert.equal(classifySpoken('Game, I object.'), null, 'a common word is not read as LMA');
     // The chat reads what was typed: a typed "Alame" is not an addressee.
     assert.equal(classify('Alame consent'), null);
+});
+
+test('a mis-hearing entry is matched as written, not as a pattern', () => {
+    const pattern = spokenLmaMishearingPattern(['el.ma']);
+    assert.equal('el.ma, I consent'.replace(pattern, '$1LMA'), 'LMA, I consent');
+    assert.equal('elkma, I consent'.replace(pattern, '$1LMA'), 'elkma, I consent');
 });
 
 test('a spoken reply counts only when addressed to LMA', () => {
