@@ -23,7 +23,8 @@ Reached two ways:
   playbooks.py and docs/meeting-playbooks.md.
 * **A run** of the assistant -- invoked asynchronously by the call event
   processor for a finished speech segment of a meeting whose
-  ``WhiteboardsEnabled`` is true, once more when the meeting ends, and on
+  ``WhiteboardsEnabled`` is true, once more when the meeting ends (tried again
+  by a one-time schedule when another run holds the meeting then), and on
   request. A run takes the meeting's lease (lma_live_pass, on ``wb#<CallId>`` /
   ``updater``), reads what was said since the last run, makes one model call for
   all the whiteboards it updates, and writes each change through the
@@ -43,6 +44,7 @@ docs/meeting-whiteboards.md.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -608,6 +610,10 @@ def get_whiteboard(
     call_id = required_call_id(arguments)
     meeting = load_for_read(caller, call_id)
     whiteboard_id = rules_id(arguments.get("WhiteboardId"))
+    # A meeting whose transcript is deleted has no whiteboards, as in
+    # list_whiteboards, also before the sweep of its rows has reached them.
+    if meeting.get("TranscriptDeletedAt"):
+        return None
     version = arguments.get("Version")
     if version is None:
         board = read_board(call_id, whiteboard_id)
@@ -662,6 +668,9 @@ def list_versions(caller: Mapping[str, Any], arguments: Mapping[str, Any]) -> Di
         "ProjectionExpression": "PK, SK, WhiteboardId, #v, Title, #s, ChangedPanels, UpdatedBy, UpdatedAt",
         "ExpressionAttributeNames": {"#s": "Source", "#v": "Version"},
     }
+    # No versions once the meeting's transcript is deleted, as in get_whiteboard.
+    if meeting.get("TranscriptDeletedAt"):
+        return {"Items": [], "NextToken": None}
     start = _decode_token(arguments.get("NextToken"), call_id, whiteboard_id)
     if start:
         kwargs["ExclusiveStartKey"] = start
@@ -1521,8 +1530,106 @@ def ensure_default_board(call_id: str, boards: List[Dict[str, Any]]) -> List[Dic
     return [created] if created else read_boards(call_id)
 
 
-def run(call_id: str, trigger: str = "auto") -> Dict[str, Any]:
-    """One run of the assistant over a meeting's whiteboards."""
+#: The run at a meeting's end that found another run holding the meeting is
+#: tried again by a one-time schedule (the live passes' follow-up group and role,
+#: as the call event processor's follow-ups), at most this many times.
+FINAL_RETRIES = 2
+FOLLOW_UP_SCHEDULE_GROUP = os.environ.get("FOLLOW_UP_SCHEDULE_GROUP", "")
+FOLLOW_UP_SCHEDULER_ROLE_ARN = os.environ.get("FOLLOW_UP_SCHEDULER_ROLE_ARN", "")
+#: Seconds after the other run's lease ends that the retry runs.
+FINAL_RETRY_SLACK_SECONDS = 5
+#: The least delay of a retry, for a lease that was given back just now.
+FINAL_RETRY_MIN_DELAY_SECONDS = 15
+_SCHEDULER: List[Any] = []
+
+
+def scheduler_client() -> Any:
+    if not _SCHEDULER:
+        _SCHEDULER.append(boto3.client("scheduler", config=CLIENT_CONFIG))
+    return _SCHEDULER[0]
+
+
+def unqualified_arn(arn: Any) -> str:
+    """The function's ARN without a version or alias, which the follow-up role may invoke."""
+    return ":".join(str(arn or "").split(":")[:7])
+
+
+def final_retry_schedule(
+    function_arn: str, call_id: str, at: float, attempt: int
+) -> Dict[str, Any]:
+    """The one-time schedule that tries the run at a meeting's end again at ``at``.
+
+    Named for the meeting and the attempt, so a second request for the same try
+    is a ConflictException. It deletes itself once it has run, and the
+    Scheduler does not retry it.
+    """
+    when = datetime.fromtimestamp(int(at) + 1, tz=timezone.utc)
+    meeting = hashlib.sha256(call_id.encode("utf-8")).hexdigest()[:20]
+    return {
+        "Name": f"wf-{meeting}-r{attempt}",
+        "GroupName": FOLLOW_UP_SCHEDULE_GROUP,
+        "ScheduleExpression": f"at({when:%Y-%m-%dT%H:%M:%S})",
+        "ScheduleExpressionTimezone": "UTC",
+        "FlexibleTimeWindow": {"Mode": "OFF"},
+        "ActionAfterCompletion": "DELETE",
+        "Target": {
+            "Arn": function_arn,
+            "RoleArn": FOLLOW_UP_SCHEDULER_ROLE_ARN,
+            "Input": json.dumps({"CallId": call_id, "Trigger": "final", "Retry": attempt}),
+            "RetryPolicy": {"MaximumRetryAttempts": 0, "MaximumEventAgeInSeconds": 300},
+        },
+    }
+
+
+def final_run_refused(
+    call_id: str, settings: rules.Settings, function_arn: str, retry: int, now: float
+) -> Dict[str, Any]:
+    """The run at a meeting's end could not take the meeting: try it again once
+    the run that holds it is done, unless the meeting has used its runs.
+
+    The run at the end ignores the interval, so its claim is refused only while
+    another run holds the lease or once the meeting has used Runs per meeting at
+    most. The retry is scheduled just after that lease ends; a run that ends
+    sooner gives it back sooner, and the retry finds it free.
+    """
+    state = LIVE.read(call_id)
+    if int(live_pass.seconds(state.get("RunCount"))) >= settings.max_runs_per_meeting:
+        return {"ran": False, "reason": "the meeting has used its runs"}
+    held_until = live_pass.seconds(state.get("LeaseUntil"))
+    at = max(now + FINAL_RETRY_MIN_DELAY_SECONDS, held_until + FINAL_RETRY_SLACK_SECONDS)
+    scheduled = False
+    if retry < FINAL_RETRIES and function_arn and FOLLOW_UP_SCHEDULE_GROUP:
+        try:
+            scheduler_client().create_schedule(
+                **final_retry_schedule(function_arn, call_id, at, retry + 1)
+            )
+            scheduled = True
+        except ClientError as error:
+            scheduled = error.response.get("Error", {}).get("Code") == "ConflictException"
+            if not scheduled:
+                LOGGER.warning("The end-of-meeting run of %s not rescheduled: %s", call_id, error)
+    if not scheduled:
+        LOGGER.warning(
+            "The whiteboards' run at the end of %s did not happen: another run held the meeting",
+            call_id,
+        )
+        return {"ran": False, "reason": "another run held the meeting at its end"}
+    return {
+        "ran": False,
+        "reason": "another run holds the meeting; the run at its end is tried again after it",
+        # This invocation's time; one already scheduled (a ConflictException) keeps its own.
+        "retryAt": int(at) + 1,
+    }
+
+
+def run(
+    call_id: str, trigger: str = "auto", function_arn: str = "", retry: int = 0
+) -> Dict[str, Any]:
+    """One run of the assistant over a meeting's whiteboards.
+
+    ``function_arn`` is this function's, which a retry of the run at the
+    meeting's end invokes; ``retry`` counts those retries.
+    """
     settings = load_settings()
     meeting = read_meeting(call_id, full=True)
     reason = why_not(meeting, settings, trigger)
@@ -1540,17 +1647,22 @@ def run(call_id: str, trigger: str = "auto") -> Dict[str, Any]:
         # The run at the meeting's end waits for nothing but the lease.
         ignore_interval=trigger == "final",
     )
+    if state is None and trigger == "final":
+        return final_run_refused(call_id, settings, function_arn, retry, now)
     if state is None:
         return {
             "ran": False,
             "reason": "another run holds the meeting, ran recently, or used its runs",
         }
     lease = state["LeaseUntil"]
+    # What the run has settled before it failed, kept on the state row as a run
+    # that finishes keeps it: that the meeting's default whiteboard was decided.
+    settled: Dict[str, Any] = {}
     try:
-        return _update(call_id, meeting, settings, state, now, trigger)
+        return _update(call_id, meeting, settings, state, now, trigger, settled)
     except Exception:  # pylint: disable=broad-except
         LOGGER.exception("Whiteboards run failed for %s; the next one waits an interval", call_id)
-        LIVE.release(call_id, lease, ran=True, now=now)
+        LIVE.release(call_id, lease, ran=True, now=now, **settled)
         return {"ran": False, "reason": "the run failed"}
 
 
@@ -1570,7 +1682,11 @@ def _update(  # pylint: disable=too-many-arguments,too-many-locals
     state: Mapping[str, Any],
     now: float,
     trigger: str,
+    settled: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
+    """The run under its lease. ``settled`` is filled with what the state row is
+    to keep should the run fail after it (``DefaultMade``)."""
+    settled = {} if settled is None else settled
     lease = state["LeaseUntil"]
     rows = _segment_rows(call_id)
     segments = updater.final_segments(
@@ -1601,6 +1717,9 @@ def _update(  # pylint: disable=too-many-arguments,too-many-locals
             return {"ran": False, "reason": "a playbook is being applied"}
         if held is None:
             boards = ensure_default_board(call_id, boards)
+    # Decided from here on, as every release below records: a run that fails
+    # after making the default does not leave it to be made again.
+    settled["DefaultMade"] = 1
     # A whiteboard whose panels are all a user's is still a target: the
     # assistant may add a panel to it.
     targets = [b for b in boards if b.get("AssistantUpdates") is not False]
@@ -1669,7 +1788,8 @@ def _update(  # pylint: disable=too-many-arguments,too-many-locals
 
 
 def handler(event: Dict[str, Any], _context: Any) -> Any:
-    """AppSync (meetingWhiteboards.request.vtl), an asynchronous run ({CallId, Trigger}),
+    """AppSync (meetingWhiteboards.request.vtl), an asynchronous run ({CallId, Trigger},
+    and Retry for a retry of the run at a meeting's end),
     or a playbook to apply to a new meeting ({PlaybookApply}; see playbooks.py)."""
     info = event.get("info")
     if not isinstance(info, Mapping) and isinstance(event.get("PlaybookApply"), Mapping):
@@ -1685,7 +1805,13 @@ def handler(event: Dict[str, Any], _context: Any) -> Any:
         )
         if not isinstance(call_id, str) or not call_id:
             return {"ran": False, "reason": "no CallId"}
-        result = run(call_id, trigger)
+        retry = event.get("Retry") if trigger == "final" else 0
+        result = run(
+            call_id,
+            trigger,
+            function_arn=unqualified_arn(getattr(_context, "invoked_function_arn", "")),
+            retry=max(0, retry) if isinstance(retry, int) and not isinstance(retry, bool) else 0,
+        )
         LOGGER.info("Whiteboards run for %s: %s", call_id, result.get("reason") or "done")
         return result
     field = str(info.get("fieldName") or "")

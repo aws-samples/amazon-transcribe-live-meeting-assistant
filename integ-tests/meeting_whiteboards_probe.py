@@ -21,7 +21,9 @@ rewrites the Decisions panel; the probe then records whether the second run left
 that panel as the user wrote it. It reads the whiteboards over the hosted MCP server with a
 read-write key (and checks a read key is not offered the write tools), reads the
 meeting export, runs the transcript deletion function on the assisted meeting,
-and records the metering of both meetings.
+and records the metering of both meetings. Last, it records the control
+meeting's transcript as deleted without sweeping its rows, and reads its
+whiteboard, a version and the version list back through AppSync.
 
 The model's wording varies from run to run, so the observations are what a test
 can assert loosely: a panel the assistant filled, not its text. Every call names
@@ -152,7 +154,32 @@ VERSIONS = (
     "{ Items { Version Source UpdatedBy ChangedPanels } } }"
 )
 
+GET = (
+    "query G($c: ID!, $w: ID!) { getMeetingWhiteboard(CallId: $c, WhiteboardId: $w) {"
+    + _FIELDS
+    + "} }"
+)
+GET_VERSION = (
+    "query G($c: ID!, $w: ID!, $v: Int) { getMeetingWhiteboard(CallId: $c, WhiteboardId: $w,"
+    " Version: $v) {" + _FIELDS + "} }"
+)
+
 DESERIALIZER = TypeDeserializer()
+
+
+def mark_transcript_deleted(meeting: "Meeting") -> None:
+    """Record the meeting's transcript as deleted, as the transcript deletion does
+    first, without the sweep of its rows that follows."""
+    key = {"PK": {"S": f"c#{meeting.call_id}"}, "SK": {"S": f"c#{meeting.call_id}"}}
+    meeting.d.ddb.update_item(
+        TableName=meeting.d.table,
+        Key=key,
+        UpdateExpression="SET TranscriptDeletedAt = :t",
+        ConditionExpression="attribute_exists(PK)",
+        ExpressionAttributeValues={
+            ":t": {"S": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        },
+    )
 
 
 def _plain(item: dict) -> dict:
@@ -619,6 +646,23 @@ def run_probe(stack_name: str, region: str | None = None) -> dict:  # noqa: C901
         observed["assisted_metering"] = assisted.metering_contexts()
         observed["control_metering"] = control.metering_contexts()
         observed["control_state"] = control.state()
+
+        # The control meeting's transcript recorded as deleted while its
+        # whiteboard rows are still stored, as between the deletion being
+        # recorded and the sweep of the rows: none of them is returned.
+        mark_transcript_deleted(control)
+        ids = {"c": control.call_id, "w": observed["manual"]["WhiteboardId"]}
+        observed["marked_rows_kept"] = len(control.whiteboard_rows())
+        observed["marked_get"] = probe.gql(GET, ids)["getMeetingWhiteboard"]
+        observed["marked_get_version"] = probe.gql(GET_VERSION, {**ids, "v": 1})[
+            "getMeetingWhiteboard"
+        ]
+        observed["marked_versions"] = probe.gql(VERSIONS, ids)[
+            "listMeetingWhiteboardVersions"
+        ]["Items"]
+        observed["marked_list"] = probe.gql(LIST, {"c": control.call_id})[
+            "listMeetingWhiteboards"
+        ]["Items"]
     finally:
         for meeting in (assisted, control):
             try:
