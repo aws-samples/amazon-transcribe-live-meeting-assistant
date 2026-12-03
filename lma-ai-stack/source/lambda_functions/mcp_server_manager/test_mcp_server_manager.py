@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import ast
+import json
 import os
 import re
 import shutil
@@ -425,3 +427,283 @@ def test_install_rejects_an_unacceptable_specifier_before_storing_anything() -> 
     assert "Accepted forms" in result["Message"]
     table.put_item.assert_not_called()
     table.query.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# What the log lines hold
+# ---------------------------------------------------------------------------
+
+#: A remote server whose identifier, package and endpoint are its URL.
+ENDPOINT = "https://server.example.test/mcp?key=value-to-withhold-0301"
+AUTH_CONFIG = json.dumps(
+    {
+        "authType": "bearer",
+        "token": "value-to-withhold-0302",
+        "clientSecret": "value-to-withhold-0303",
+    }
+)
+WITHHELD = (ENDPOINT, "value-to-withhold-0301", "value-to-withhold-0302", "value-to-withhold-0303")
+ADMIN_IDENTITY = {"claims": {"cognito:groups": ["Admin"], "email": "ops@example.com"}}
+
+
+def _logged(caplog: pytest.LogCaptureFixture) -> str:
+    return caplog.text + "\n".join(r.getMessage() for r in caplog.records)
+
+
+def _assert_withheld(logged: str) -> None:
+    assert logged, "nothing was logged"
+    for value in WITHHELD:
+        assert value not in logged
+    assert "http://" not in logged and "https://" not in logged
+    assert "authType" not in logged
+
+
+def _call(field: str, table: mock.Mock, **arguments: object) -> dict:
+    event = {"info": {"fieldName": field}, "identity": ADMIN_IDENTITY, "arguments": arguments}
+    with (
+        mock.patch.object(index.dynamodb, "Table", return_value=table),
+        mock.patch.object(index, "codebuild") as codebuild,
+    ):
+        codebuild.start_build.return_value = {"build": {"id": "build-1"}}
+        return index.handler(event, None)
+
+
+@pytest.fixture
+def logs(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture:
+    caplog.set_level("DEBUG")
+    return caplog
+
+
+def _remote_install() -> dict:
+    return {
+        "ServerId": ENDPOINT,
+        "Name": ENDPOINT,
+        "NpmPackage": ENDPOINT,
+        "PackageType": "streamable-http",
+        "Transport": ["streamable-http"],
+        "ServerUrl": ENDPOINT,
+        "RequiresAuth": True,
+        "AuthConfig": AUTH_CONFIG,
+    }
+
+
+def test_install_log_lines_omit_endpoints_and_the_auth_config(logs) -> None:
+    table = mock.Mock()
+    table.query.return_value = {"Items": []}
+
+    result = _call("installMCPServer", table, input=_remote_install())
+
+    assert result["Success"] is True
+    logged = _logged(logs)
+    _assert_withheld(logged)
+    digest = index.lma_admin_audit.reference(ENDPOINT)
+    assert f"Stored MCP server config: {digest}" in logged
+    assert "'HasAuthConfig': True" in logged and "'HasServerUrl': True" in logged
+
+
+def test_a_failed_install_logs_the_error_class_not_the_message(logs) -> None:
+    table = mock.Mock()
+    table.query.return_value = {"Items": []}
+    table.put_item.side_effect = RuntimeError(f"{ENDPOINT} {AUTH_CONFIG}")
+
+    result = _call("installMCPServer", table, input=_remote_install())
+
+    assert result["Success"] is False
+    logged = _logged(logs)
+    _assert_withheld(logged)
+    assert "Error installing MCP server (RuntimeError)" in logged
+
+
+def test_a_rejected_package_logs_the_error_class_not_the_specifier(logs) -> None:
+    package = "git+https://example.test/o/r.git?key=value-to-withhold-0301"
+    result = _call(
+        "installMCPServer",
+        mock.Mock(),
+        input={"ServerId": "s1", "Name": "Example", "NpmPackage": package, "PackageType": "pypi"},
+    )
+
+    assert result["Success"] is False
+    logged = _logged(logs)
+    _assert_withheld(logged)
+    assert "Rejected MCP server package specifier for s1 (ValidationError)" in logged
+
+
+def test_update_uninstall_and_credentials_log_lines_omit_endpoints_and_credentials(logs) -> None:
+    table = mock.Mock()
+    table.get_item.return_value = {
+        "Item": {"ServerId": ENDPOINT, "Version": "1.0.0", "RequiredAuthType": "bearer"}
+    }
+
+    updated = _call("updateMCPServer", table, input={"ServerId": ENDPOINT, "Version": "2.0.0"})
+    stored = _call(
+        "updateMCPServerCredentials",
+        table,
+        input={"ServerId": ENDPOINT, "AuthConfig": AUTH_CONFIG},
+    )
+    removed = _call("uninstallMCPServer", table, serverId=ENDPOINT)
+
+    assert updated["Success"] and stored["Success"] and removed["Success"]
+    logged = _logged(logs)
+    _assert_withheld(logged)
+    digest = index.lma_admin_audit.reference(ENDPOINT)
+    for line in (
+        f"Updated server {digest} to version 2.0.0",
+        f"Stored credentials for MCP server {digest}",
+        f"Deleted MCP server: {digest}",
+    ):
+        assert line in logged
+
+
+# --- log check: kept identical in oauth_manager/test_oauth_manager.py and
+# mcp_server_manager/test_mcp_server_manager.py (a test compares the two) ---
+#
+# Every log call in each function passes only: text; a count or a presence
+# (len, bool); an exception through _error_class or _frames; a request through
+# _request_summary; one of the names, keys or attributes below; or an
+# identifier through _ref, where the identifier is one of REF_IDENTIFIERS (as a
+# variable, attribute, key or .get() key). Anything else, an f-string, or a
+# traceback with its message fails test_every_log_call_passes_only_reviewed_values.
+# Add to these lists only a value that holds no endpoint URL, credential, auth
+# config, token, authorization code, PKCE value, state, client id or secret, or
+# provider response body.
+LOG_SAFE_CALLS = frozenset({"_error_class", "_frames", "_request_summary", "len", "bool"})
+LOG_SAFE_NAMES = frozenset(
+    {"ADMIN_GROUP", "ACCOUNT_ID", "account_id", "MAX_SERVERS_PER_ACCOUNT", "build_id"}
+)
+#: caller["username"] and caller["groups"], in _require_admin.
+LOG_SAFE_KEYS = frozenset({"username", "groups"})
+#: token_response.status_code, in the OAuth callback.
+LOG_SAFE_ATTRIBUTES = frozenset({"status_code"})
+#: What _ref may be given: a server's id or name, a provider name, a version, a field name.
+REF_IDENTIFIERS = frozenset(
+    {
+        "server_id",
+        "serverId",
+        "ServerId",
+        "serverName",
+        "name",
+        "Name",
+        "provider",
+        "new_version",
+        "field_name",
+    }
+)
+LOG_METHODS = frozenset({"debug", "info", "warning", "warn", "error", "critical", "log"})
+
+
+def _is_identifier(node: ast.AST) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id in REF_IDENTIFIERS
+    if isinstance(node, ast.Attribute):
+        return node.attr in REF_IDENTIFIERS
+    if isinstance(node, ast.Subscript):
+        return isinstance(node.slice, ast.Constant) and node.slice.value in REF_IDENTIFIERS
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        return (
+            node.func.attr == "get"
+            and bool(node.args)
+            and isinstance(node.args[0], ast.Constant)
+            and node.args[0].value in REF_IDENTIFIERS
+        )
+    return False
+
+
+def _log_safe(node: ast.AST) -> bool:
+    if isinstance(node, ast.Constant):
+        return True
+    if isinstance(node, ast.Name):
+        return node.id in LOG_SAFE_NAMES
+    if isinstance(node, ast.Call):
+        if not isinstance(node.func, ast.Name):
+            return False
+        if node.func.id == "_ref":
+            return len(node.args) == 1 and _is_identifier(node.args[0])
+        return node.func.id in LOG_SAFE_CALLS
+    if isinstance(node, ast.Subscript):
+        return isinstance(node.slice, ast.Constant) and node.slice.value in LOG_SAFE_KEYS
+    if isinstance(node, ast.Attribute):
+        return node.attr in LOG_SAFE_ATTRIBUTES
+    if isinstance(node, ast.DictComp):
+        # {_ref(r["Name"]): r["Action"] for r in results}: a reference and an outcome.
+        return (
+            isinstance(node.key, ast.Call)
+            and _log_safe(node.key)
+            and isinstance(node.value, ast.Subscript)
+            and isinstance(node.value.slice, ast.Constant)
+            and node.value.slice.value == "Action"
+        )
+    return False
+
+
+def unreviewed_log_calls(source: str) -> list:
+    """Each log call in ``source`` that passes a value outside the reviewed set."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if not (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in {"logger", "LOGGER", "logging"}
+        ):
+            continue
+        method = node.func.attr
+        if method == "exception":
+            found.append((node.lineno, "exception() logs the message"))
+            continue
+        if method not in LOG_METHODS:
+            continue
+        if any(kw.arg in {"exc_info", "stack_info", "extra"} for kw in node.keywords):
+            found.append((node.lineno, "exc_info, stack_info or extra"))
+        for arg in node.args:
+            if not _log_safe(arg):
+                found.append((node.lineno, ast.unparse(arg)))
+    return found
+
+
+# --- end of log check ---
+
+
+@pytest.mark.parametrize("module", ["index.py", "mcp_library.py"])
+def test_every_log_call_passes_only_reviewed_values(module: str) -> None:
+    source = (Path(__file__).parent / module).read_text(encoding="utf-8")
+    assert unreviewed_log_calls(source) == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'logger.info("Install MCP server request: %s", input_data)',
+        'logger.info("Install request: %s", {k: v for k, v in input_data.items()})',
+        'logger.info(f"Stored MCP server config: {server_id}")',
+        'logger.info("Server %s at %s", server_id, server_url)',
+        'logger.info("Credentials %s", auth_config)',
+        'logger.info("Imported %s", {r["Name"]: r["Action"] for r in results})',
+        'logger.error("Import of %s failed: %s", step.name, exc)',
+        'logger.exception("Error installing MCP server")',
+        'logger.error("Error", exc_info=True)',
+        'logger.info("Credentials %s", _ref(auth_config))',
+        'logger.info("Endpoint %s", _ref(input_data.get("ServerUrl")))',
+        'logger.info("Credentials %s", _ref(item["AuthConfig"]))',
+    ],
+)
+def test_the_log_check_catches_a_log_call_that_passes_an_unreviewed_value(line: str) -> None:
+    assert unreviewed_log_calls(line)
+
+
+def test_a_request_summary_reports_presence_and_references() -> None:
+    summary = index._request_summary(
+        {**_remote_install(), "Version": "1.0.0", "Unlisted": "value-to-withhold-0304"}
+    )
+    digest = index.lma_admin_audit.reference(ENDPOINT)
+    assert summary == {
+        "HasUnlisted": True,
+        "ServerId": digest,
+        "Name": digest,
+        "NpmPackage": digest,
+        "PackageType": "streamable-http",
+        "Transport": ["streamable-http"],
+        "HasServerUrl": True,
+        "RequiresAuth": True,
+        "HasAuthConfig": True,
+        "Version": "1.0.0",
+    }
