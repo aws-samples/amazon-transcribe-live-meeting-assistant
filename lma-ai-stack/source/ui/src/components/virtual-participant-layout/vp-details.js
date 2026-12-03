@@ -74,6 +74,22 @@ export const mergeVpUpdate = (prev, updated) => {
 };
 
 /**
+ * The meeting page's Virtual Participant after a subscription update: the
+ * update over what the page held, except that `joinMethod`, which only the
+ * write recording it carries, is kept when an update has none, until a rejoin
+ * starts a new run. The detail page's mergeVpUpdate does more (it also latches
+ * the live view), which the meeting page does not want.
+ */
+export const mergeMeetingVpUpdate = (prev, updated) => {
+  const next = { ...prev, ...updated };
+  if (updated?.joinMethod == null) {
+    const rejoined = RUN_ENDED_STATUSES.includes(prev?.status) && updated?.status === 'INITIALIZING';
+    next.joinMethod = rejoined ? null : prev?.joinMethod ?? null;
+  }
+  return next;
+};
+
+/**
  * How the Virtual Participant joined, in words, from the record's
  * `joinMethod`; null when it is not recorded (other platforms, a VP that has
  * not been admitted yet, rows written before it was recorded). The container
