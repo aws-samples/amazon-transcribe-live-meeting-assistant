@@ -114,7 +114,8 @@ for the each-participant rule:
 
 | Join | Each participant consents | Notes |
 |---|---|---|
-| Chime, Zoom (browser and Meeting SDK), Google Meet | Supported | The platform shows chat senders and an attendee count. On Google Meet the chat sender reading is confirmed in a live meeting; the speaking-tile reading used for spoken replies is not |
+| Chime, Google Meet | Supported | The platform shows chat senders and an attendee count. On Google Meet the chat sender reading is confirmed in a live meeting; the speaking-tile reading used for spoken replies is not |
+| Zoom (browser and Meeting SDK) | Supported | The platform shows chat senders and an attendee count, and the VP reads the participants' names from Zoom's participants pane (browser join) or the SDK's attendee list (Meeting SDK join); that reading has not yet run in a live meeting. When the list cannot be read the VP falls back to the attendee count and the names it has seen |
 | Teams (browser) | Supported (**aloud only** off the light-meetings client) | On Teams' anonymous light-meetings client the VP reads each chat message's sender from the heading Teams shows with it, and the participant list from the People pane; both were measured in live meetings, but the VP's own reading of them has not yet run in one. When the People pane cannot be read the VP falls back to the attendee count and the names it has seen |
 | Teams (Azure Communication Services) | Supported | The platform gives the participants' names |
 | Webex (browser) | **Not supported** | The page shows no attendee count, so one unidentified participant is always listed. Use the owner-attests rule on Webex |
