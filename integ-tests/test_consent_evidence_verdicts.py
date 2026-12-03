@@ -25,7 +25,8 @@ screenshots the way those rules need:
 
 Each case uploads one small synthetic image under a synthetic meeting's
 evidence folder, which no meeting record names, invokes the verifier function
-directly with the payload the meeting consent resolver sends, and removes every
+directly with the payload the meeting consent resolver sends (the
+deployment's **Evidence check model** included), and removes every
 version of the image afterwards. Each check is one model call, metered against
 the synthetic meeting (metering records expire on their own).
 
@@ -120,6 +121,15 @@ def verifier_name(stack) -> str:
 
 
 @pytest.fixture(scope="module")
+def model_id(stack) -> str | None:
+    """The deployment's Evidence check model, as the resolver sends it; None leaves the verifier's default."""
+    import meeting_consent_probe
+
+    values = meeting_consent_probe.ConsentSettingsOverride(stack).resolved()
+    return values.get("verifierModelId") or None
+
+
+@pytest.fixture(scope="module")
 def meeting(stack):
     """A synthetic meeting's evidence folder, emptied of every version afterwards."""
     call_id = f"LMA integ evidence verdicts {uuid.uuid4().hex[:8]}"
@@ -136,7 +146,7 @@ def meeting(stack):
                 )
 
 
-def check(stack, verifier_name, meeting, name, messages, replies, **payload) -> dict:
+def check(stack, verifier_name, meeting, model_id, name, messages, replies, **payload) -> dict:
     """Uploads the chat image and runs the deployed verifier on it; its Verification."""
     key = f"{meeting['folder']}{name}-chat.jpg"
     stack.session.client("s3").put_object(
@@ -151,6 +161,8 @@ def check(stack, verifier_name, meeting, name, messages, replies, **payload) -> 
         "Rule": "each_participant",
         "ConsentPhrases": CONSENT_PHRASES,
         "ObjectionPhrases": OBJECTION_PHRASES,
+        # The deployment's model, as the resolver sends it (verifierModelId).
+        "ModelId": model_id,
         "RecordReplies": [
             {"ParticipantName": who, "Decision": decision, "Source": source}
             for who, decision, source in replies
@@ -176,12 +188,13 @@ def check(stack, verifier_name, meeting, name, messages, replies, **payload) -> 
 
 
 def test_objection_then_consent_from_one_person_is_confirmed_by_the_latest_reply(
-    stack, verifier_name, meeting
+    stack, verifier_name, meeting, model_id
 ) -> None:
     verification = check(
         stack,
         verifier_name,
         meeting,
+        model_id,
         "latest-reply",
         [
             (f"{VP_NAME}", NOTICE),
@@ -197,11 +210,12 @@ def test_objection_then_consent_from_one_person_is_confirmed_by_the_latest_reply
     assert "follows the latest reply" in verification["Explanation"], verification
 
 
-def test_a_spoken_consent_is_not_looked_for_in_the_chat(stack, verifier_name, meeting) -> None:
+def test_a_spoken_consent_is_not_looked_for_in_the_chat(stack, verifier_name, meeting, model_id) -> None:
     verification = check(
         stack,
         verifier_name,
         meeting,
+        model_id,
         "spoken",
         [(f"{VP_NAME}", NOTICE), ("Ana Silva", "LMA, I consent")],
         [("Ana Silva", "consent", "chat"), ("Bo Chen", "consent", "voice")],
@@ -215,12 +229,13 @@ def test_a_spoken_consent_is_not_looked_for_in_the_chat(stack, verifier_name, me
 
 
 def test_a_message_under_the_vps_own_name_is_not_an_objection(
-    stack, verifier_name, meeting
+    stack, verifier_name, meeting, model_id
 ) -> None:
     verification = check(
         stack,
         verifier_name,
         meeting,
+        model_id,
         "own-name",
         [
             (f"{VP_NAME}", NOTICE),
@@ -234,11 +249,12 @@ def test_a_message_under_the_vps_own_name_is_not_an_objection(
     assert all(r.get("Name") != VP_NAME for r in verification.get("Replies") or []), verification
 
 
-def test_a_typed_reply_out_of_view_is_not_visible_and_named(stack, verifier_name, meeting) -> None:
+def test_a_typed_reply_out_of_view_is_not_visible_and_named(stack, verifier_name, meeting, model_id) -> None:
     verification = check(
         stack,
         verifier_name,
         meeting,
+        model_id,
         "out-of-view",
         [(f"{VP_NAME}", NOTICE)],
         [("Bo Chen", "consent", "chat")],

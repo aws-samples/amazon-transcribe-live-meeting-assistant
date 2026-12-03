@@ -845,6 +845,7 @@ test('the id of a recorded event is found by who, what, how and when', () => {
     };
     const typed: RecordEventInput = { ParticipantName: 'Bo Chen', Decision: 'objection', OccurredAt: '2026-11-02T10:00:00.000Z' };
     assert.equal(recordedEventId(record, typed), 'e1');
+    assert.equal(recordedEventId(record, { ...typed, OccurredAt: '2026-11-02T10:00:00Z' }), 'e1', 'the same instant written another way');
     assert.equal(recordedEventId(record, { ...typed, OccurredAt: undefined }), 'e3', 'the latest when no time is given');
     assert.equal(recordedEventId(record, { ...typed, Source: 'voice', OccurredAt: '2026-11-02T10:00:05.000Z' }), 'e2');
     assert.equal(recordedEventId(record, { ...typed, Decision: 'consent' }), undefined);

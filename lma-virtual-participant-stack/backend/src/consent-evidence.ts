@@ -104,10 +104,19 @@ export async function revealText(root: PanelRoot, text: string): Promise<boolean
             const fold = (value: string | null) => (value || '').replace(/\s+/g, ' ').trim().toLowerCase();
             const sought = fold(needle);
             const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-            let last: Element | null = null;
+            // A reply is a short message; the notice LMA posts quotes the reply
+            // phrases inside a long one, and can be posted again after the
+            // reply. So the latest short match wins, and a long one is used
+            // only when there is no short one.
+            let short: Element | null = null;
+            let long: Element | null = null;
             for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-                if (node.parentElement && fold(node.textContent).includes(sought)) last = node.parentElement;
+                const text = fold(node.textContent);
+                if (!node.parentElement || !text.includes(sought)) continue;
+                if (text.length <= sought.length + 80) short = node.parentElement;
+                else long = node.parentElement;
             }
+            const last = short ?? long;
             if (!last) return false;
             last.scrollIntoView({ block: 'nearest', inline: 'nearest' });
             return true;

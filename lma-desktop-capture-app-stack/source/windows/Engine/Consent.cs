@@ -294,8 +294,13 @@ public static class Consent
         if (!string.IsNullOrEmpty(state.Message)) return state.Message;
         if (state.EvidenceStored)
         {
+            // The first three compare the image with the record; the last three
+            // are those of a check made by an older stack.
             return state.EvidenceVerdict switch
             {
+                "confirmed" => "Evidence screenshot stored; the check confirmed it against the record.",
+                "not_visible" => "Evidence screenshot stored; the check could not see in it what would confirm the record.",
+                "contradicts" => "Evidence screenshot stored; the check found something in it that the record does not hold.",
                 "supports_consent" => "Evidence screenshot stored; the check found the notice and no objection.",
                 "objection_found" => "Evidence screenshot stored; the check found an objection.",
                 "inconclusive" => "Evidence screenshot stored; the check was inconclusive.",
@@ -341,6 +346,10 @@ public static class Consent
         Check("state: evidence result keeps capture", (evidence?.StopsCapture ?? true).ToString(), "False");
         Check("state: evidence verdict described", evidence == null ? "null" : Describe(evidence),
             "Evidence screenshot stored; the check was inconclusive.");
+        var contradicts = ParseState(
+            "{\"event\":\"CONSENT_STATE\",\"evidence\":{\"evidenceId\":\"e\",\"stored\":true,\"verdict\":\"contradicts\"}}");
+        Check("state: a verdict compared with the record described", contradicts == null ? "null" : Describe(contradicts),
+            "Evidence screenshot stored; the check found something in it that the record does not hold.");
 
         Check("settings: shipped video sentence when none is sent", optIn.VideoNoticeText, DefaultVideoNoticeText);
         Check("settings: video allowed when the answer does not say", optIn.VideoAllowed.ToString(), "True");

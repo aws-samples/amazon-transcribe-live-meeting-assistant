@@ -1999,7 +1999,8 @@ export function recordedEventId(record: ConsentRecord | null, event: RecordEvent
                 normalizeParticipantName(e.ParticipantName) === key &&
                 e.Decision === event.Decision &&
                 (e.Source ?? 'chat') === source &&
-                (!event.OccurredAt || !e.OccurredAt || e.OccurredAt === event.OccurredAt),
+                // Compared as instants: the API may write the time back in another form.
+                (!event.OccurredAt || !e.OccurredAt || Date.parse(e.OccurredAt) === Date.parse(event.OccurredAt)),
         )
         .pop();
     return found?.EventId ?? undefined;

@@ -175,6 +175,13 @@ test('the reply scrolled into view is the latest element holding its words', asy
         { textContent: 'Reply "LMA, I object" to object.', parentElement: element('notice') },
         { textContent: 'lma,   I OBJECT', parentElement: element('reply') },
         { textContent: 'Bo Chen objected.', parentElement: element('ack') },
+        // The notice posted again after the reply: long, so the reply still wins.
+        {
+            textContent:
+                'Ana Silva would like to record and transcribe this meeting with Live Meeting Assistant. ' +
+                'Reply "LMA, I consent" to agree or "LMA, I object" to object.',
+            parentElement: element('notice again'),
+        },
     ];
     const globals = globalThis as Record<string, unknown>;
     const saved = { document: globals.document, NodeFilter: globals.NodeFilter };

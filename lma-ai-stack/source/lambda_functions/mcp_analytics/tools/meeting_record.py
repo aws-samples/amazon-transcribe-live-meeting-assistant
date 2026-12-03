@@ -138,6 +138,9 @@ query GetMeetingConsent($CallId: ID!) {
         Verification {
           Verdict
           Explanation
+          Details {
+            Summary
+          }
           Summary
           VerifiedAt
         }

@@ -49,6 +49,14 @@ enum ConsentSelfTest {
             check("state: evidence verdict described",
                   Consent.describe(s), "Evidence screenshot stored; the check was inconclusive.")
         }
+        let contradicts = Consent.parseFrame(
+            "{\"event\":\"CONSENT_STATE\",\"evidence\":{\"evidenceId\":\"e\",\"stored\":true,\"verdict\":\"contradicts\"}}")
+        if case .state(let s)? = contradicts {
+            check("state: a verdict compared with the record described", Consent.describe(s),
+                  "Evidence screenshot stored; the check found something in it that the record does not hold.")
+        } else {
+            check("CONSENT_STATE with a contradicts verdict parses", "nil", "state")
+        }
 
         // The video sentence: the deployment's, or the shipped one.
         check("settings: shipped video sentence when none is sent", optIn.videoNoticeText, Consent.defaultVideoNoticeText)

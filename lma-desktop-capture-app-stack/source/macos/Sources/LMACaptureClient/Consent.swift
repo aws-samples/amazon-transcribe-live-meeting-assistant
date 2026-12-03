@@ -245,6 +245,11 @@ enum Consent {
         if let message = state.message, !message.isEmpty { return message }
         if state.evidenceStored {
             switch state.evidenceVerdict {
+            // The first three compare the image with the record; the last three
+            // are those of a check made by an older stack.
+            case "confirmed": return "Evidence screenshot stored; the check confirmed it against the record."
+            case "not_visible": return "Evidence screenshot stored; the check could not see in it what would confirm the record."
+            case "contradicts": return "Evidence screenshot stored; the check found something in it that the record does not hold."
             case "supports_consent": return "Evidence screenshot stored; the check found the notice and no objection."
             case "objection_found": return "Evidence screenshot stored; the check found an objection."
             case "inconclusive": return "Evidence screenshot stored; the check was inconclusive."
