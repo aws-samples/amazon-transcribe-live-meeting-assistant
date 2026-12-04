@@ -27,6 +27,7 @@ import {
     isOwnMeetName,
     meetIndicatorSpeaking,
     meetPresentationShown,
+    meetPeopleCountWithoutPresentations,
     meetSoleOtherParticipant,
     meetTileSpeaking,
     normalizeMeetText,
@@ -536,4 +537,11 @@ test('a sign-in-only screen, or a hidden guest choice, gives no guest choice', (
     assert.equal(withDocument(signInOnly, () => findMeetGuestChoiceInPage({ pattern: MEET_GUEST_CHOICE_TEXT, mark: null })), null);
     const hidden = [fakeElement('Continue as guest', { visible: false })];
     assert.equal(withDocument(hidden, () => findMeetGuestChoiceInPage({ pattern: MEET_GUEST_CHOICE_TEXT, mark: null })), null);
+});
+
+test('a shared screen is not counted as a person present', () => {
+    assert.equal(meetPeopleCountWithoutPresentations(7, ['Ana', 'Bo', 'Bob Strahan (Presentation)']), 6);
+    assert.equal(meetPeopleCountWithoutPresentations(4, ['Ana', 'Bo is presenting', 'Presenting', 'Cy']), 2);
+    assert.equal(meetPeopleCountWithoutPresentations(5, ['Ana', null, 'Bo']), 5, 'no presentation, no change');
+    assert.equal(meetPeopleCountWithoutPresentations(1, ['Ana (Presentation)']), 1, 'never below the VP itself');
 });

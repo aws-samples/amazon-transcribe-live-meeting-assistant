@@ -496,6 +496,17 @@ const MEET_PRESENTATION_LABEL = /\(\s*presentation\s*\)|\bis presenting\b|^\s*pr
  * the `aria-label`s inside them) show a presentation. The VP never presents,
  * so a presentation on a tile is somebody else's shared screen.
  */
+/**
+ * The number of people in a Meet call from its People count and the names on
+ * its tiles. Meet counts a shared screen as one more participant ("Alice
+ * (Presentation)"), and a presentation is nobody who can consent, so each tile
+ * named as a presentation is taken off the count. Never below 1 (the VP).
+ */
+export function meetPeopleCountWithoutPresentations(count: number, tileNames: readonly (string | null | undefined)[]): number {
+    const presentations = tileNames.filter((name) => MEET_PRESENTATION_LABEL.test((name || '').replace(/\s+/g, ' '))).length;
+    return Math.max(1, count - presentations);
+}
+
 export function meetPresentationShown(labels: readonly (string | null | undefined)[]): boolean {
     return labels.some((label) => MEET_PRESENTATION_LABEL.test((label || '').replace(/\s+/g, ' ')));
 }

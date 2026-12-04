@@ -82,6 +82,7 @@ import {
     MeetChatRaw,
     MEET_CHAT_HEADER_MAX_LEVELS,
     timeFromMeetGroupHeader,
+    meetPeopleCountWithoutPresentations,
 } from './google-meet-page.js';
 import { createLogger } from './logger.js';
 import { composerHoldsWhole, createSendQueue, splitChatMessage } from './chat-send.js';
@@ -1468,8 +1469,14 @@ export default class GoogleMeet {
                 if (page.isClosed() || attendeePollInFlight) return;
                 attendeePollInFlight = true;
                 try {
-                    const reading = await this.readAttendees(page);
+                    let reading = await this.readAttendees(page);
                     if (reading.state === 'OK') {
+                        // A shared screen is counted as a participant by Meet; it is nobody present.
+                        const people = meetPeopleCountWithoutPresentations(
+                            reading.count,
+                            (await this.readTiles(page)).map((tile) => tile.name),
+                        );
+                        if (people !== reading.count) reading = { ...reading, count: people };
                         meetingConsent.noteAttendeeCount(reading.count);
                         firstAttendee.note(reading.count);
                     }
