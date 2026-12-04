@@ -109,6 +109,7 @@ def test_the_check_names_are_the_live_guidance_types():
         "action_missing_owner",
         "action_missing_due_date",
         "time_check",
+        "next_best_question",
         "fact_check",
         "lookup",
     }

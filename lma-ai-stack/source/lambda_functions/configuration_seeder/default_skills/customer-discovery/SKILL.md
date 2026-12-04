@@ -23,6 +23,7 @@ playbook:
   guidance:
     checks:
       - lookup
+      - next_best_question
       - ask_question
       - uncovered_topic
       - action_missing_owner

@@ -77,7 +77,7 @@ describe('the editor form', () => {
     expect(playbookProblems({ whiteboards: [], quickActions: [] })).toHaveLength(1);
   });
 
-  it('offers the nine live guidance checks', () => {
+  it('offers the ten live guidance checks', () => {
     expect(GUIDANCE_CHECKS.map((c) => c.value)).toEqual([
       'ask_question',
       'uncovered_topic',
@@ -86,6 +86,7 @@ describe('the editor form', () => {
       'action_missing_owner',
       'action_missing_due_date',
       'time_check',
+      'next_best_question',
       'fact_check',
       'lookup',
     ]);

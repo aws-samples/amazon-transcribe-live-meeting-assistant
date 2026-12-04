@@ -30,6 +30,11 @@ export const GUIDANCE_CHECKS = [
   { value: 'action_missing_owner', label: 'Actions without an owner', description: 'An action nobody took.' },
   { value: 'action_missing_due_date', label: 'Actions without a due date', description: 'An action with no date.' },
   { value: 'time_check', label: 'Time checks', description: 'Time nearly up with must items open.' },
+  {
+    value: 'next_best_question',
+    label: 'Next best question',
+    description: 'The one question to ask now, whom to ask, and why.',
+  },
   { value: 'fact_check', label: 'Fact checks', description: 'A claim the sources contradict.' },
   { value: 'lookup', label: 'Lookups', description: 'A term or product the meeting seems not to know.' },
 ];
