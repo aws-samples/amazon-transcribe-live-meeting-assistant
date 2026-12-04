@@ -466,7 +466,8 @@ def test_the_export_s_consent_is_the_record_as_get_meeting_consent_gives_it(fake
     document = export_of(fakes, meeting=meeting)
     valid(document)
     stored = index.read_meeting(CALL)["Consent"]
-    # What getMeetingConsent answers with, minus its signed links, as the MCP tool reads it.
+    # What getMeetingConsent answers with, minus its signed links, as the MCP tool reads it,
+    # without the evidence entries the tool adds and the export leaves out.
     answer = meeting_consent_output(
         CALL, {"CallId": CALL, "CaptureAllowed": True, "Consent": stored}
     )

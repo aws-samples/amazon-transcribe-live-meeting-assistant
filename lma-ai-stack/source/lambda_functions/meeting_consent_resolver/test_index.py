@@ -914,6 +914,96 @@ def test_evidence_names_its_event_only_when_the_record_holds_it(dynamo, monkeypa
     assert linked["OwnNames"] == ["LMA - Ana", "Notetaker"]
 
 
+REPLY_MESSAGE = {
+    "Sender": "Bo",
+    "Text": "LMA, I consent",
+    "MessageId": "m-7",
+    "PlatformTime": "4:17 AM",
+    "ReceivedAt": "2026-12-04T04:17:11.004Z",
+    "SnippetSource": "page",
+    "SnippetSha256": "a" * 64,
+    "SnippetLength": 120,
+    "Snippet": '<div data-message-id="m-7">Bo LMA, I consent</div>',
+}
+
+
+def test_a_reply_image_keeps_its_message_and_the_check_looks_for_that_reply(
+    dynamo, monkeypatch
+) -> None:
+    verifier = FakeLambda(VERIFIED)
+    evidence_meeting(monkeypatch, verifier)
+    record = call(
+        "recordMeetingConsentEvent",
+        BACKEND,
+        ParticipantName="Bo",
+        Decision="consent",
+        Source="chat",
+    )["Consent"]
+    event_id = record["Events"][-1]["EventId"]
+    added = call(
+        "addMeetingConsentEvidence",
+        BACKEND,
+        S3Key=f"{FOLDER}reply-bo.jpg",
+        EventId=event_id,
+        ChatMessage={**REPLY_MESSAGE, "Snippet": "x" * 5000},
+    )["Consent"]["Evidence"][-1]
+    stored = dynamo.consent()["Evidence"][-1]
+    assert stored["ChatMessage"]["Sender"] == "Bo"
+    assert stored["ChatMessage"]["MessageId"] == "m-7"
+    assert stored["ChatMessage"]["PlatformTime"] == "4:17 AM"
+    assert len(stored["ChatMessage"]["Snippet"]) == index.MAX_SNIPPET_LENGTH
+    call("verifyMeetingConsentEvidence", BACKEND, EvidenceId=added["EvidenceId"])
+    assert verifier.payloads[-1]["SubjectReply"] == {"Sender": "Bo", "Text": "LMA, I consent"}
+    assert verifier.payloads[-1]["EventId"] == event_id
+
+
+def test_an_image_without_a_message_asks_the_check_for_no_single_reply(dynamo, monkeypatch) -> None:
+    verifier = FakeLambda(VERIFIED)
+    evidence_meeting(monkeypatch, verifier)
+    added = call("addMeetingConsentEvidence", BACKEND, S3Key=f"{FOLDER}grant.jpg")["Consent"][
+        "Evidence"
+    ][-1]
+    assert "ChatMessage" not in dynamo.consent()["Evidence"][-1]
+    call("verifyMeetingConsentEvidence", BACKEND, EvidenceId=added["EvidenceId"])
+    assert verifier.payloads[-1]["SubjectReply"] is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"Sender": ""},
+        {"ReceivedAt": "yesterday"},
+        {"SnippetSource": "screen"},
+        {"SnippetSha256": "not-a-hash"},
+        {"SnippetLength": index.MAX_HASHED_LENGTH + 1},
+        {"SnippetLength": True},
+        {"Snippet": 7},
+    ],
+)
+def test_a_malformed_reply_message_is_refused(dynamo, monkeypatch, change) -> None:
+    evidence_meeting(monkeypatch, FakeLambda(VERIFIED))
+    with pytest.raises(index.BadRequestError):
+        call(
+            "addMeetingConsentEvidence",
+            BACKEND,
+            S3Key=f"{FOLDER}reply.jpg",
+            ChatMessage={**REPLY_MESSAGE, **change},
+        )
+
+
+def test_a_reply_message_whose_element_was_not_found_keeps_no_snippet(dynamo, monkeypatch) -> None:
+    evidence_meeting(monkeypatch, FakeLambda(VERIFIED))
+    call(
+        "addMeetingConsentEvidence",
+        BACKEND,
+        S3Key=f"{FOLDER}reply.jpg",
+        ChatMessage={**REPLY_MESSAGE, "SnippetSource": "none"},
+    )
+    message = dynamo.consent()["Evidence"][-1]["ChatMessage"]
+    assert message["SnippetSource"] == "none"
+    assert not {"Snippet", "SnippetSha256", "SnippetLength"} & set(message)
+
+
 def test_a_check_compares_the_image_with_the_record_when_it_was_taken(dynamo, monkeypatch) -> None:
     verifier = FakeLambda(VERIFIED)
     evidence_meeting(monkeypatch, verifier)

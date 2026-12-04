@@ -1055,6 +1055,14 @@ recorded as posted), and on every objection, the VP takes a screenshot of the
 meeting page with the chat open, then, where the platform allows it, opens the
 participant list, takes a second one, and puts the chat back.
 
+Each consent typed in the chat also gets a chat screenshot of its own, taken as
+soon as the reply is read, and kept with the message it was read from (see
+[Evidence for each typed reply](#evidence-for-each-typed-reply)). When the
+consent that grants the meeting was typed in the chat, the screenshots taken at
+the grant are then of the participant list only, noted *"Participant list when
+consent was granted"*: the replies already have their own chat images, and one
+image of a busy chat cannot show replies that have scrolled out of view.
+
 Before the chat's screenshot the VP makes sure the chat is open: on Google
 Meet and the Zoom browser join it opens the chat panel if it is closed, and on
 the Teams browser join it brings the chat back the one way it ever does (the
@@ -1063,8 +1071,11 @@ when the chat is already open, because the toolbar buttons are toggles. On
 Webex the chat is not reopened, because its toggle does not say whether the
 chat is open; on Amazon Chime and the SDK joins the chat is always shown.
 When the screenshots are for a reply typed in the chat, the VP then scrolls
-the latest message containing the reply's words into view, so that the reply
-the image is checked for is on screen. This is best effort: a chat that renders
+that reply's message into view, so that the reply the image is checked for is
+on screen: the element carrying the platform's id for the message where the
+chat's elements carry it, else the latest message with the reply's words whose
+element also shows the sender's name (several participants often send the same
+words), else the latest message with the words. This is best effort: a chat that renders
 only the messages in view (the Teams chat pane can) may not have the reply to
 scroll to, and the screenshot is then taken as the chat stands.
 
@@ -1109,6 +1120,44 @@ and its link to the transcript line it was read from (see
 evidence screenshots** on, those images are kept and listed like the others,
 and the owner or an Admin can still check them with **Check with model**; the
 check then does not look for the spoken reply in the image.
+
+### Evidence for each typed reply
+
+Each consent or objection typed in the meeting chat is kept with:
+
+- **its own chat screenshot**, taken when the VP reads the reply, with that
+  reply scrolled into view, stored against the reply's event (`EventId`);
+- **the message as read** (`ChatMessage` on that evidence entry): the sender's
+  display name and the text as the VP read them; the platform's id for the
+  message and the time the platform shows with it, where it gives them; when
+  the VP read it (`ReceivedAt`); and the message's element on the meeting page
+  (its HTML, as found when the reply was scrolled into view), stored as a
+  SHA-256 of what was read (at most 16,000 characters) and its first 1,500
+  characters (`Snippet`). An SDK join keeps the message as the meeting SDK gave
+  it where its element is not found. A reply whose element is not found keeps
+  no snippet (`SnippetSource` `none`).
+- **its own check**: the vision-model check of that screenshot is told the
+  reply it was taken for (its sender and text), and looks for it under the name
+  written with it. A meeting app shows a round avatar with the sender's first
+  letter or two beside each message; a reply the model lists under those
+  letters, with the subject reply's text, is taken as the subject reply's.
+
+What each platform gives:
+
+| Platform | Message id | Time shown with the message | Message element |
+|---|---|---|---|
+| Google Meet | Yes (`data-message-id`) | Yes, the group header's time | Yes |
+| Zoom (browser join) | Yes | Yes | Yes |
+| Microsoft Teams (browser join) | Yes | Yes | Yes |
+| Webex | Yes | No: the chat shows none | Yes |
+| Amazon Chime | No | No: the chat shows none | Yes |
+| Teams through Azure Communication Services, Zoom Meeting SDK | Yes | Yes | The page element, else the SDK's message |
+
+The meeting page's **Consent** section shows, under each reply's screenshot,
+the message as read, the platform's time and id, when LMA read it, and the
+message element (as text, never rendered) with its SHA-256.
+`get_meeting_consent` gives the same in its `evidence` list, without the
+images. The meeting export does not include evidence.
 
 With **Keep evidence screenshots** off, the VP stores only the screenshots it
 asks to have checked: the chat screenshot (or, where the chat and the

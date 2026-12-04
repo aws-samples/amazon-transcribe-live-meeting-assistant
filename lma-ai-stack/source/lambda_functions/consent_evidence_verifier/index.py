@@ -126,6 +126,7 @@ def verify(event: Dict[str, Any]) -> Dict[str, Any]:
         lma_messages,
         outside_chat,
         own_names,
+        event.get("SubjectReply"),
     )
     response = BEDROCK.converse(
         modelId=model_id,
@@ -155,7 +156,9 @@ def verify(event: Dict[str, Any]) -> Dict[str, Any]:
         block.get("text", "")
         for block in ((response.get("output") or {}).get("message") or {}).get("content") or []
     )
-    parsed = pure.parse_answer(text, lma_messages, own_names)
+    parsed = pure.resolve_subject_sender(
+        pure.parse_answer(text, lma_messages, own_names), event.get("SubjectReply")
+    )
     judged = pure.verdict(
         parsed, record_replies, outside_chat, str(event.get("EventId") or "") or None
     )

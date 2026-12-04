@@ -123,9 +123,9 @@ test('a list button that opens nothing visible gives no participant screenshot, 
 test('the chat is opened and the reply scrolled into view before the chat screenshot', async () => {
     const events: string[] = [];
     const page = fakePage({}, events) as unknown as Record<string, unknown>;
-    page.evaluate = async (_fn: unknown, needle: string) => {
-        events.push(`reveal ${needle}`);
-        return true;
+    page.evaluate = async (_fn: unknown, arg: { needle: string; who: string; id: string }) => {
+        events.push(`reveal ${arg.needle} from ${arg.who || '?'} id ${arg.id || '-'}`);
+        return { html: '<div>LMA, I object</div>', foundBy: 'sender' };
     };
     const shots = await captureMeetingPanels(
         page as unknown as Page,
@@ -135,13 +135,14 @@ test('the chat is opened and the reply scrolled into view before the chat screen
                 return true;
             },
         },
-        { replyText: '  LMA,\n I object ' },
+        { replyText: '  LMA,\n I object ', replySender: 'Bo Chen', replyMessageId: 'm-9' },
     );
     assert.deepEqual(
         shots.map((shot) => shot.view),
         ['chat'],
     );
-    assert.deepEqual(events, ['show chat', 'reveal LMA, I object', 'screenshot']);
+    assert.deepEqual(events, ['show chat', 'reveal LMA, I object from Bo Chen id m-9', 'screenshot']);
+    assert.deepEqual(shots[0].reply, { html: '<div>LMA, I object</div>', foundBy: 'sender' }, 'the message element goes with the chat image');
 });
 
 test('the reply is looked for in the chat root the handler gives, and a failure still takes the screenshot', async () => {
@@ -196,4 +197,22 @@ test('the reply scrolled into view is the latest element holding its words', asy
         globals.document = saved.document;
         globals.NodeFilter = saved.NodeFilter;
     }
+});
+
+test("one panel only: a reply's image is the chat alone, and the grant's is the participant list alone", async () => {
+    const events: string[] = [];
+    const list: FakeElement = { visible: false };
+    const page = fakePage(
+        {
+            '.list': list,
+            '#open': { visible: true, onClick: () => (list.visible = true) },
+            '#close': { visible: true, onClick: () => (list.visible = false) },
+        },
+        events,
+    );
+    const panels = toolbarPanels(page, { listVisible: ['.list'], open: ['#open'], close: ['#close'] });
+    const chat = await captureMeetingPanels(page, panels, { only: 'chat' });
+    assert.deepEqual(chat.map((shot) => shot.view), ['chat']);
+    const listOnly = await captureMeetingPanels(page, panels, { only: 'participants' });
+    assert.deepEqual(listOnly.map((shot) => shot.view), ['participants']);
 });

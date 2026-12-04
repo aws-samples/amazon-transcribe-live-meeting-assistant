@@ -65,9 +65,10 @@ import {
     strictness,
 } from './consent-matcher.js';
 import { ConsentRoster, UNIDENTIFIED_PARTICIPANT, onParticipantSeen } from './consent-roster.js';
-import type { ConsentApi, ConsentEvent, ConsentRecord, RecordEventInput, ReplySource } from './consent-api.js';
+import type { ChatMessageEvidence, ConsentApi, ConsentEvent, ConsentRecord, RecordEventInput, ReplySource } from './consent-api.js';
 import { ConsentApiError } from './consent-api.js';
 import { consentEvidenceKey, EvidenceFocus, EvidenceShot } from './consent-evidence.js';
+import { createHash } from 'crypto';
 import { consentHelpActive, consentHelpLineFor, setConsentHelpActive } from './consent-help.js';
 import { onSpokenUtterance, type UtteranceLine } from './spoken-replies.js';
 import { platformId, platformSpeakerFor } from './platform-speakers.js';
@@ -353,12 +354,88 @@ export const MAX_EVIDENCE_IMAGES = 24;
 /** The names stored with each image as the VP's own; the resolver keeps 3. */
 const MAX_OWN_NAMES = 3;
 
+/**
+ * What a platform's chat reader knows of one message beside its sender and
+ * text, kept as evidence of a typed consent reply or objection. Each field is
+ * absent where the platform does not give it: Chime gives no message id or
+ * time, Webex no time.
+ */
+export interface ChatMessageMeta {
+    /** The platform's id of the message (Meet's data-message-id, Zoom's, Teams' row id, the SDK's). */
+    id?: string | null;
+    /** The time the platform shows with the message, as it shows it ("4:17 AM"). */
+    platformTime?: string | null;
+    /** Where there is no page element to keep (an SDK's message event): the message as the SDK gave it. */
+    raw?: string | null;
+}
+
+/**
+ * The message meta of an SDK join's chat event: its id and time, and the event
+ * itself as JSON for the evidence snippet where the reply's page element is
+ * not found.
+ */
+export function sdkChatMeta(
+    id: string | number | null | undefined,
+    time: string | number | null | undefined,
+    event: unknown,
+): ChatMessageMeta {
+    let raw: string | null = null;
+    try {
+        raw = JSON.stringify(event) ?? null;
+    } catch {
+        raw = null;
+    }
+    return { id: id == null ? null : String(id), platformTime: time == null ? null : String(time), raw: raw ? raw.slice(0, 16_000) : null };
+}
+
+/** The most of a reply's message element (or SDK message) stored as its snippet. */
+export const MAX_MESSAGE_SNIPPET_LENGTH = 1_500;
+
+/** One typed reply's evidence: the message as read, for its screenshot's record entry. */
+interface ReplyMessage {
+    sender: string;
+    text: string;
+    receivedAt: string;
+    meta: ChatMessageMeta;
+}
+
 /** What a set of evidence screenshots is taken for. */
 export interface EvidenceSubject {
     /** The event on the record they are for; stored with each image. */
     eventId?: string;
     /** The words of the typed reply they are for, scrolled into view before the chat's screenshot. */
     replyText?: string;
+    /** The typed reply itself, kept with its chat screenshot as the message it was read from. */
+    message?: ReplyMessage;
+    /** One panel only (see EvidenceFocus.only). */
+    only?: 'chat' | 'participants';
+}
+
+/**
+ * The message evidence stored with one reply's chat screenshot: the message as
+ * the VP read it, and the page element it was found in (outerHTML), as a
+ * SHA-256 of what was read and its first MAX_MESSAGE_SNIPPET_LENGTH characters.
+ * An SDK join keeps the SDK's message instead; a reply whose element was not
+ * found keeps no snippet.
+ */
+export function chatMessageEvidence(message: ReplyMessage, html: string | null | undefined): ChatMessageEvidence {
+    const source = html ? 'page' : message.meta.raw ? 'sdk' : 'none';
+    const markup = html || message.meta.raw || '';
+    return {
+        Sender: message.sender.slice(0, 100),
+        Text: message.text.slice(0, 500),
+        ...(message.meta.id ? { MessageId: String(message.meta.id).slice(0, 200) } : {}),
+        ...(message.meta.platformTime ? { PlatformTime: String(message.meta.platformTime).slice(0, 64) } : {}),
+        ReceivedAt: message.receivedAt,
+        SnippetSource: source,
+        ...(markup
+            ? {
+                  SnippetSha256: createHash('sha256').update(markup, 'utf8').digest('hex'),
+                  Snippet: markup.slice(0, MAX_MESSAGE_SNIPPET_LENGTH),
+                  SnippetLength: markup.length,
+              }
+            : {}),
+    };
 }
 
 /**
@@ -501,6 +578,8 @@ export class MeetingConsentFlow {
     private listening = false;
 
     private evidenceUsed = 0;
+    /** The participants (normalised names) whose latest typed consent gets a chat screenshot of its own. */
+    private readonly repliesImaged = new Set<string>();
 
     private lastParticipants: string | null = null;
 
@@ -1201,11 +1280,17 @@ export class MeetingConsentFlow {
         }
         if (record.Status === 'granted' && previous?.Status !== 'granted' && this.noticePosted) {
             const { note, event } = grantEvidenceSubject(record, this.plan.mode);
-            const check = checkedForEvent(event);
-            this.queueEvidence(note, check, {
-                eventId: event?.EventId ?? undefined,
-                replyText: check && event?.Text ? event.Text : undefined,
-            });
+            if (event && event.Source === 'chat' && this.repliesImaged.has(normalizeParticipantName(event.ParticipantName))) {
+                // That reply, and each typed reply before it, has its own chat
+                // screenshot: the grant adds who was present.
+                this.queueEvidence(`when consent was granted`, false, { only: 'participants' });
+            } else {
+                const check = checkedForEvent(event);
+                this.queueEvidence(note, check, {
+                    eventId: event?.EventId ?? undefined,
+                    replyText: check && event?.Text ? event.Text : undefined,
+                });
+            }
         }
     }
 
@@ -1385,8 +1470,14 @@ export class MeetingConsentFlow {
      * Communication Services, the Zoom Meeting SDK). A reply is linked to the
      * transcript speaker last written with that id (platformIdentityLinkFor).
      */
-    async handleChat(sender: string | null, text: string | null, senderId?: string | number | null): Promise<boolean> {
+    async handleChat(
+        sender: string | null,
+        text: string | null,
+        senderId?: string | number | null,
+        message: ChatMessageMeta = {},
+    ): Promise<boolean> {
         if (!this.active || this.offChoicePending || !text || !text.trim()) return false;
+        const receivedAt = new Date(this.clock()).toISOString();
         if (this.isOwnMessage(text) || this.roster.isOwnIdentity(sender)) return false;
         // A sender shown only as a placeholder ("Unknown") is nobody this flow
         // can name: their reply is read as one with no sender.
@@ -1408,7 +1499,10 @@ export class MeetingConsentFlow {
         }
         const decision = classifyChatReply(text, this.settings.consentPhrases, this.settings.objectionPhrases);
         if (!decision) return false;
-        await this.onDecision(sender, decision, text, 'chat', undefined, platformId(senderId ?? undefined));
+        await this.onDecision(sender, decision, text, 'chat', undefined, platformId(senderId ?? undefined), {
+            receivedAt,
+            meta: message,
+        });
         return true;
     }
 
@@ -1449,6 +1543,7 @@ export class MeetingConsentFlow {
         source: ReplySource,
         line?: UtteranceLine,
         senderId?: string,
+        chat?: { receivedAt: string; meta: ChatMessageMeta },
     ): Promise<void> {
         // Some chat observers report one message twice; the second is dropped.
         const duplicateKey = `${source}|${normalizeParticipantName(sender)}|${normalizeReplyText(text)}`;
@@ -1475,7 +1570,15 @@ export class MeetingConsentFlow {
             // stands for; it is neither counted nor recorded as consent.
             if (decision === 'consent') return;
         }
-        await this.onReply(named ?? UNKNOWN_SENDER, decision, text, source, named ? line : undefined, named ? senderId : undefined);
+        await this.onReply(
+            named ?? UNKNOWN_SENDER,
+            decision,
+            text,
+            source,
+            named ? line : undefined,
+            named ? senderId : undefined,
+            chat,
+        );
     }
 
     private unattributedConsentLine(source: ReplySource): string {
@@ -1529,8 +1632,11 @@ export class MeetingConsentFlow {
         source: ReplySource,
         line?: UtteranceLine,
         senderId?: string,
+        chat?: { receivedAt: string; meta: ChatMessageMeta },
     ): Promise<void> {
         const key = normalizeParticipantName(name);
+        const message: ReplyMessage | undefined =
+            source === 'chat' && chat ? { sender: name, text, receivedAt: chat.receivedAt, meta: chat.meta } : undefined;
         const occurredAt = new Date(this.clock()).toISOString();
         const event: RecordEventInput = {
             ParticipantName: name.slice(0, 100),
@@ -1555,14 +1661,29 @@ export class MeetingConsentFlow {
                 return;
             }
             this.recentObjections.push({ key, source, at: this.clock() });
-            await this.onObjection(name, key, event);
+            await this.onObjection(name, key, event, message);
             return;
         }
         // Once per participant, whichever route it came by.
         if (this.localDecisions.get(key) === 'consent') return;
         this.localDecisions.set(key, 'consent');
         log.always(`[consent] consent from ${JSON.stringify(name)} (${source})`);
+        // Noted before the write: the write can grant the meeting, and the
+        // grant's evidence then adds only who was present.
+        if (message) this.repliesImaged.add(key);
         const record = await this.recordEvent(event);
+        if (message) {
+            // Each typed consent gets its own chat screenshot, scrolled to that
+            // reply, with the message as read: a single image taken when
+            // consent is granted cannot show replies that have scrolled away.
+            const eventId = recordedEventId(record, event);
+            this.queueEvidence(`when ${name} consented`, true, {
+                eventId,
+                replyText: text,
+                message,
+                only: 'chat',
+            });
+        }
         if (record && !this.held) return;
         if (record && this.eachParticipant) {
             const waiting = waitingFor(record).filter((who) => normalizeParticipantName(who) !== key);
@@ -1570,7 +1691,7 @@ export class MeetingConsentFlow {
         }
     }
 
-    private async onObjection(name: string, key: string, event: RecordEventInput): Promise<void> {
+    private async onObjection(name: string, key: string, event: RecordEventInput, message?: ReplyMessage): Promise<void> {
         this.objectionsInFlight.add(event);
         this.localDecisions.set(key, 'objection');
         log.always(`[consent] objection from ${JSON.stringify(name)} (${event.Source ?? 'chat'}): capture stops`);
@@ -1597,6 +1718,7 @@ export class MeetingConsentFlow {
         const recorded = await this.recordEvent(event, true);
         const check = checkedForEvent(event);
         const evidence = this.queueEvidence(`when ${name} objected`, check, {
+            message,
             eventId: recordedEventId(recorded, event),
             replyText: check ? event.Text : undefined,
         });
@@ -1839,7 +1961,12 @@ export class MeetingConsentFlow {
         }
         let shots: EvidenceShot[] = [];
         try {
-            shots = await this.io.screenshots(subject.replyText ? { replyText: subject.replyText } : {});
+            const focus: EvidenceFocus = {
+                ...(subject.replyText ? { replyText: subject.replyText } : {}),
+                ...(subject.message ? { replySender: subject.message.sender, replyMessageId: subject.message.meta.id ?? null } : {}),
+                ...(subject.only ? { only: subject.only } : {}),
+            };
+            shots = await this.io.screenshots(focus);
         } catch (error) {
             log.warn(`[consent] could not take screenshots ${note}: ${String(error)}`);
             return;
@@ -1866,6 +1993,9 @@ export class MeetingConsentFlow {
                     Note: `${what} ${note}`,
                     ...(subject.eventId ? { EventId: subject.eventId } : {}),
                     ...(this.ownNames.length ? { OwnNames: this.ownNames } : {}),
+                    ...(subject.message && shot.view !== 'participants'
+                        ? { ChatMessage: chatMessageEvidence(subject.message, shot.reply?.html) }
+                        : {}),
                 }),
             );
             const evidenceId = record?.Evidence?.find((entry) => entry.S3Key === key)?.EvidenceId;

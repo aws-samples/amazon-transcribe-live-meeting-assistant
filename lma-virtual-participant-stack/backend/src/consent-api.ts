@@ -100,6 +100,26 @@ export type SpeakerLinkInput =
     | { Basis?: 'same_segment'; SegmentId: string; Channel: string; Speaker: string }
     | { Basis: 'platform_identity'; PlatformParticipantId: string; Channel: string; Speaker: string };
 
+/**
+ * A typed reply's message as the VP read it, stored with the chat screenshot
+ * taken for it: who sent it and what it said, the platform's id and time for
+ * it where it gives them, when the VP read it, and the page element it was
+ * found in (or an SDK's message) as a SHA-256 and a bounded snippet.
+ */
+export interface ChatMessageEvidence {
+    Sender: string;
+    Text: string;
+    MessageId?: string;
+    PlatformTime?: string;
+    ReceivedAt: string;
+    /** "page" (the message's element), "sdk" (the SDK's message) or "none". */
+    SnippetSource: 'page' | 'sdk' | 'none';
+    SnippetSha256?: string;
+    Snippet?: string;
+    /** The length of what was hashed, of which Snippet is the start. */
+    SnippetLength?: number;
+}
+
 export interface AddEvidenceInput {
     S3Key: string;
     CapturedAt: string;
@@ -108,6 +128,8 @@ export interface AddEvidenceInput {
     EventId?: string;
     /** The names this VP is shown under in the meeting; a message under one is LMA's own. */
     OwnNames?: string[];
+    /** For a typed reply's chat screenshot: the message it was taken for. */
+    ChatMessage?: ChatMessageEvidence;
 }
 
 /** What the flow needs from the API; a test supplies its own. */
@@ -260,8 +282,18 @@ export function createConsentApi(callId: string, send: GraphqlSender, options: C
                 return mutate('recordMeetingConsentEvent', 'RecordMeetingConsentEventInput', withoutLink);
             }
         },
-        addEvidence: (input) =>
-            mutate('addMeetingConsentEvidence', 'AddMeetingConsentEvidenceInput', { ...input, Kind: 'screenshot' }),
+        addEvidence: async (input) => {
+            try {
+                return await mutate('addMeetingConsentEvidence', 'AddMeetingConsentEvidenceInput', { ...input, Kind: 'screenshot' });
+            } catch (error) {
+                // An API from before message evidence refuses the field; the
+                // screenshot matters more than the message beside it.
+                if (!input.ChatMessage || !(error instanceof ConsentApiError) || !/ChatMessage/.test(error.message)) throw error;
+                log.warn('[consent] the consent API does not take message evidence; the screenshot is stored without it');
+                const { ChatMessage: _unused, ...withoutMessage } = input;
+                return mutate('addMeetingConsentEvidence', 'AddMeetingConsentEvidenceInput', { ...withoutMessage, Kind: 'screenshot' });
+            }
+        },
         verifyEvidence: async (evidenceId) => {
             const query = `mutation Verify($input: VerifyMeetingConsentEvidenceInput!) {
                 verifyMeetingConsentEvidence(input: $input) { CallId } }`;

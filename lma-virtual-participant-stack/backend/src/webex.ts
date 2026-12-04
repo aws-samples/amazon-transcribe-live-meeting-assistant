@@ -939,7 +939,7 @@ export default class Webex {
             // Read from here on with its address reduced to "LMA".
             message = route.text;
             // A consent reply, or "LMA start" while consent is withheld.
-            if (await meetingConsent.handleChat(sender, message)) return;
+            if (await meetingConsent.handleChat(sender, message, undefined, { id: messageId ?? null })) return;
             // Checked ahead of pause/resume so an assistant-mode toggle lands
             // whether or not transcription is paused; the two vocabularies are
             // disjoint. `freshToggle` drops the observer's duplicate add event:

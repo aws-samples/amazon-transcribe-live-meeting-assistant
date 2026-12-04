@@ -127,6 +127,7 @@ const EvidenceItem = ({ item, onVerify, canVerify }) => {
           {`${item.Kind === 'invitation' ? 'Invitation' : 'Screenshot'} captured ${formatTime(item.CapturedAt)}`}
           {item.Note ? ` — ${item.Note}` : ''}
         </Box>
+        {item.ChatMessage && <ChatMessageEvidence message={item.ChatMessage} />}
         {view ? (
           <SpaceBetween size="xxs">
             <SpaceBetween size="xxs" direction="horizontal" alignItems="center">
@@ -168,6 +169,59 @@ const EvidenceItem = ({ item, onVerify, canVerify }) => {
         {failure && !item.ImageDeletedAt && <StatusIndicator type="error">{failure}</StatusIndicator>}
       </SpaceBetween>
     </Box>
+  );
+};
+
+/**
+ * The typed reply a chat screenshot was taken for, as the Virtual Participant
+ * read it from the meeting chat. The page element is shown as text, never
+ * rendered.
+ */
+export const ChatMessageEvidence = ({ message }) => {
+  const facts = [
+    message.PlatformTime ? `shown at ${message.PlatformTime}` : 'no time shown by the platform',
+    message.ReceivedAt ? `read by LMA ${formatTime(message.ReceivedAt)}` : null,
+    message.MessageId ? `message id ${message.MessageId}` : null,
+  ].filter(Boolean);
+  const source = {
+    page: 'its element on the meeting page',
+    sdk: 'the message as the meeting SDK gave it',
+  }[message.SnippetSource];
+  return (
+    <SpaceBetween size="xxs">
+      <Box fontSize="body-s">
+        {'Message as read: '}
+        <Box variant="span" fontWeight="bold" fontSize="body-s">
+          {message.Sender}
+        </Box>
+        {` — “${message.Text}”`}
+      </Box>
+      <Box fontSize="body-s" color="text-body-secondary">
+        {facts.join(' · ')}
+      </Box>
+      {source && message.Snippet ? (
+        <ExpandableSection headerText="Message element" variant="footer">
+          <SpaceBetween size="xxs">
+            <Box fontSize="body-s" color="text-body-secondary">
+              {`From ${source}: ${message.SnippetLength ?? message.Snippet.length} characters, SHA-256 ${
+                message.SnippetSha256 || 'not given'
+              }${
+                (message.SnippetLength ?? 0) > message.Snippet.length
+                  ? `; the first ${message.Snippet.length} shown`
+                  : ''
+              }.`}
+            </Box>
+            <Box variant="code" fontSize="body-s">
+              <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', margin: 0 }}>{message.Snippet}</pre>
+            </Box>
+          </SpaceBetween>
+        </ExpandableSection>
+      ) : (
+        <Box fontSize="body-s" color="text-status-inactive">
+          The message&apos;s element was not found on the page.
+        </Box>
+      )}
+    </SpaceBetween>
   );
 };
 

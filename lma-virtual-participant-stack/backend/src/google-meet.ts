@@ -763,7 +763,7 @@ export default class GoogleMeet {
         // sender read from the message's group header, as on Zoom and Chime. A
         // header that spans two groups gives no sender, and a consent reply
         // without one is not recorded (senderFromMeetGroupHeader).
-        if (await meetingConsent.handleChat(sender, message)) return;
+        if (await meetingConsent.handleChat(sender, message, undefined, { id: reading.id ?? null, platformTime: reading.time ?? null })) return;
         const assistantToggle = parseAssistantChatCommand(message);
         const chatQuestion = assistantToggle ? null : parseChatQuestion(message);
         // Not a branch of the chain below, so the question is still recorded as

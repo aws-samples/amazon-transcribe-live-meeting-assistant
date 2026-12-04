@@ -44,7 +44,24 @@ export interface EvidenceShot {
     view: EvidenceView;
     image: Buffer;
     capturedAt: string;
+    /**
+     * On the chat's screenshot taken for one typed reply: the reply's message
+     * element as the page held it (outerHTML, at most MAX_REPLY_HTML_LENGTH
+     * characters) and how it was found, or null when it was not found.
+     */
+    reply?: RevealedReply | null;
 }
+
+/** The message element a typed reply was found in, scrolled into view for its screenshot. */
+export interface RevealedReply {
+    /** The element's outerHTML, cut at MAX_REPLY_HTML_LENGTH characters. */
+    html: string;
+    /** Found by the platform's message id, by its text beside the sender's name, or by its text alone. */
+    foundBy: 'message-id' | 'sender' | 'text';
+}
+
+/** The most of a reply's message element kept for its evidence. */
+export const MAX_REPLY_HTML_LENGTH = 16_000;
 
 /** How a handler shows its participant list for a screenshot and then restores the chat. */
 export interface EvidencePanels {
@@ -69,6 +86,15 @@ export interface EvidencePanels {
 export interface EvidenceFocus {
     /** The words of the typed reply the screenshots are for, scrolled into view where they can be found. */
     replyText?: string;
+    /** Who sent that reply, as the chat showed them: picks their message among replies with the same words. */
+    replySender?: string | null;
+    /** The platform's id of that message, where the chat's elements carry it: found first. */
+    replyMessageId?: string | null;
+    /**
+     * One panel only: the chat (an image for one typed reply) or the
+     * participant list (who was present, beside replies imaged one by one).
+     */
+    only?: 'chat' | 'participants';
 }
 
 /** How long a chat that was just opened is given to render before its screenshot. */
@@ -127,10 +153,76 @@ export async function revealText(root: PanelRoot, text: string): Promise<boolean
 }
 
 /**
+ * Scrolls the message element of one typed reply into view, and answers it:
+ * the element carrying the platform's message id when one is given and found;
+ * else the latest short element with the reply's words whose message, up to a
+ * few levels out, also shows the sender's name; else the latest short element
+ * with the words (as revealText). Several participants often send the same
+ * words ("I consent"), so the sender decides between them. Null when nothing
+ * is found. Never throws.
+ */
+export async function revealReply(
+    root: PanelRoot,
+    text: string,
+    sender?: string | null,
+    messageId?: string | null,
+): Promise<RevealedReply | null> {
+    const wanted = text.replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!wanted) return null;
+    try {
+        return await root.evaluate(
+            ({ needle, who, id, max }: { needle: string; who: string; id: string; max: number }) => {
+                const fold = (value: string | null) => (value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                const sought = fold(needle);
+                const name = fold(who);
+                // The element a message renders as: the nearest ancestor that
+                // also shows the sender, or a few levels out when none does.
+                const messageOf = (el: Element): { el: Element; named: boolean } => {
+                    let node: Element | null = el;
+                    for (let level = 0; node && level < 6; level += 1, node = node.parentElement) {
+                        if (name && fold(node.textContent).includes(name)) return { el: node, named: true };
+                    }
+                    let out: Element = el;
+                    for (let level = 0; level < 2 && out.parentElement; level += 1) out = out.parentElement;
+                    return { el: out, named: false };
+                };
+                const done = (el: Element, foundBy: 'message-id' | 'sender' | 'text') => {
+                    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                    return { html: (el.outerHTML || '').slice(0, max), foundBy };
+                };
+                if (id) {
+                    const quoted = id.replace(/["\\]/g, '\\$&');
+                    for (const attr of ['data-message-id', 'data-mid', 'data-id', 'id']) {
+                        const el = document.querySelector(`[${attr}="${quoted}"]`);
+                        if (el) return done(el, 'message-id');
+                    }
+                }
+                const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+                let bySender: Element | null = null;
+                let byText: Element | null = null;
+                for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                    const value = fold(node.textContent);
+                    if (!node.parentElement || !value.includes(sought) || value.length > sought.length + 80) continue;
+                    const message = messageOf(node.parentElement);
+                    if (message.named) bySender = message.el;
+                    byText = message.el;
+                }
+                if (bySender) return done(bySender, 'sender');
+                if (byText) return done(byText, 'text');
+                return null;
+            },
+            { needle: wanted, who: sender || '', id: messageId || '', max: MAX_REPLY_HTML_LENGTH },
+        );
+    } catch {
+        return null;
+    }
+}
+
+/**
  * Before the chat's screenshot: the chat opened if the handler can open it,
  * and the reply the screenshots are for scrolled into view. Best effort.
  */
-async function prepareChat(page: Page, panels: EvidencePanels, focus: EvidenceFocus): Promise<void> {
+async function prepareChat(page: Page, panels: EvidencePanels, focus: EvidenceFocus): Promise<RevealedReply | null> {
     if (panels.showChat) {
         try {
             const shown = await panels.showChat();
@@ -139,11 +231,15 @@ async function prepareChat(page: Page, panels: EvidencePanels, focus: EvidenceFo
             log.warn(`[consent] could not open the chat for its evidence screenshot: ${String(error)}`);
         }
     }
+    let reply: RevealedReply | null = null;
     if (focus.replyText) {
-        const found = await revealText(panels.chatRoot ?? page, focus.replyText);
-        log.info(`[consent] the reply ${found ? 'was scrolled into view' : 'was not found on the page'} for its evidence screenshot`);
+        reply = await revealReply(panels.chatRoot ?? page, focus.replyText, focus.replySender, focus.replyMessageId);
+        log.info(
+            `[consent] the reply ${reply ? `was scrolled into view (found by ${reply.foundBy})` : 'was not found on the page'} for its evidence screenshot`,
+        );
     }
     if (panels.showChat || focus.replyText) await new Promise((resolve) => setTimeout(resolve, CHAT_SETTLE_MS));
+    return reply;
 }
 
 /**
@@ -159,10 +255,12 @@ export async function captureMeetingPanels(
 ): Promise<EvidenceShot[]> {
     const shots: EvidenceShot[] = [];
     if (page.isClosed()) return shots;
-    await prepareChat(page, panels, focus);
-    const first = await shoot(page, panels.bothVisible ? 'meeting' : 'chat');
-    if (first) shots.push(first);
-    if (panels.bothVisible || !panels.showParticipants) return shots;
+    if (focus.only !== 'participants' || panels.bothVisible) {
+        const reply = await prepareChat(page, panels, focus);
+        const first = await shoot(page, panels.bothVisible ? 'meeting' : 'chat');
+        if (first) shots.push(focus.replyText ? { ...first, reply } : first);
+    }
+    if (focus.only === 'chat' || panels.bothVisible || !panels.showParticipants) return shots;
     let shown = false;
     try {
         shown = await panels.showParticipants();
