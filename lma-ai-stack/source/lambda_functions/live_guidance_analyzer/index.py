@@ -1085,14 +1085,14 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
         unseen = [c for c in candidates if c.dedup_key not in published]
         repeats = len(candidates) - len(unseen)
         candidates = [dataclasses.replace(c, after_meeting=True) for c in unseen]
-    # At most one next best question a run, never one asked or dismissed before.
-    candidates = next_question.one_a_run(candidates)
+    # Never a question asked or dismissed before; then at most one a run, the most
+    # confident of those that may still be shown.
     asked = [
         c
         for c in candidates
         if c.type == next_question.TYPE and next_question.asked_before(c, published)
     ]
-    candidates = [c for c in candidates if c not in asked]
+    candidates = next_question.one_a_run([c for c in candidates if c not in asked])
     recent = pure.recent_publishes(_json_field(state, "PublishTimes", []), now)
     # Fact checks and lookups count toward the same cap; their times are kept
     # on the research row.

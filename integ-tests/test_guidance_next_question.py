@@ -15,8 +15,8 @@ sent at twice real time. Then:
 * at no time is more than one next best question card shown: every card but the
   newest has been withdrawn (expired);
 * every next best question card has the card's shape: the question first, with
-  whom to ask when the meeting names them, and a confidence; and a Copy question
-  button;
+  whom to ask when the meeting names them, and a confidence; and the card still
+  shown has a Copy question button;
 * no next best question card is addressed to Marco, the engineer who said the
   budget is not his to answer, about the budget;
 * *model-dependent* (marker ``model_dependent``): at least one next best question
@@ -147,8 +147,11 @@ def test_every_question_card_has_its_shape(observed) -> None:
         body = card.get("Body") or ""
         assert body.startswith("**Ask"), card
         assert "**Confidence:**" in body, card
-        labels = [a.get("label") or a.get("Label") for a in card.get("Actions") or []]
-        assert "Copy question" in labels, card
+        # A withdrawn card is published again without its actions, so only the card
+        # still shown carries Copy question.
+        if not _expired(card, observed["now"]):
+            labels = [a.get("label") or a.get("Label") for a in card.get("Actions") or []]
+            assert "Copy question" in labels, card
 
 
 def test_the_budget_question_is_not_put_to_the_engineer_who_cannot_answer_it(observed) -> None:

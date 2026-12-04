@@ -204,7 +204,9 @@ Whatever the model reports, live guidance holds these rules:
   by its dedup key, or by its wording (two questions whose content words mostly
   overlap ask the same thing), and a question like a dismissed `ask_question`
   is not suggested either. Later runs are shown the earlier questions, marked as
-  asked or dismissed.
+  asked or dismissed. This holds for the meeting's 100 most recent cards, the
+  record live guidance keeps; on a very long meeting an older question can be
+  suggested again.
 - **Answered is withdrawn.** When a run finds that the meeting has answered the
   question on the card, the card is withdrawn; when a checklist item it is about
   is covered or deferred, it is withdrawn as the other questions are.

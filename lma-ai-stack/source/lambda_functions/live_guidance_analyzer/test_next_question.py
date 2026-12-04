@@ -389,3 +389,36 @@ def test_a_question_given_as_the_title_or_body_is_taken_from_there():
         "Who signs off on it?"
     )
     assert nq.question_of({"title": "Budget owner", "body": "Ask. Who? Why?"}) == ""
+
+
+def test_a_repeated_question_does_not_hide_a_fresh_one_of_the_same_run(world):  # noqa: F811
+    hours = nbq(
+        subject="support hours time zone",
+        question="Lee, are the extended support hours Eastern or Pacific time?",
+        confidence=0.8,
+    )
+    state = world(
+        meeting=nbq_meeting(),
+        answers=[
+            answer(guidance=[nbq()]),
+            answer(guidance=[nbq(subject="migration start", confidence=0.95), hours]),
+        ],
+    )
+    automatic()
+    later(state)
+    assert automatic()["published"] == 1
+    shown = [p["dedup_key"] for p in published_questions(state) if p.get("expires_at") is None]
+    assert shown[-1] == "next_best_question:topic:support-hours-time-zone"
+
+
+def test_a_part_full_of_markdown_characters_still_fits_its_limit():
+    text = nq.body(
+        "*" * nq.MAX_QUESTION_CHARS,
+        "Lee",
+        "_" * nq.MAX_WHY_CHARS,
+        "#" * nq.MAX_COST_CHARS,
+        0.8,
+        [],
+        600,
+    )
+    assert len(text) <= 600 and text.endswith("**Confidence:** 0.80")

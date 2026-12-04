@@ -158,6 +158,16 @@ def inert(text: Any) -> str:
     return _MD_SPECIAL.sub(r"\\\1", " ".join(text.split()))
 
 
+def _cut_escaped(text: str, limit: int) -> str:
+    """Escaped text cut to ``limit``, never between a backslash and what it escapes."""
+    if len(text) <= limit:
+        return text
+    text = text[: limit - 1].rstrip()
+    if (len(text) - len(text.rstrip("\\"))) % 2:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+
 def question_of(entry: Mapping[str, Any]) -> str:
     """The question a card asks: its ``question``, else its title or body when that is
     itself one question (a model sometimes puts the question there)."""
@@ -224,8 +234,12 @@ def body(  # pylint: disable=too-many-arguments
     body together (MAX_QUESTION_CHARS and the rest), so it is an other wording that a
     long card leaves out, whole, rather than a part cut in the middle.
     """
-    question, ask_who, why_now, cost = (inert(v) for v in (question, ask_who, why_now, cost))
-    others = [inert(other) for other in others]
+    # Cut after escaping, so each part's limit holds for what is published.
+    question = _cut_escaped(inert(question), MAX_QUESTION_CHARS)
+    ask_who = _cut_escaped(inert(ask_who), MAX_ADDRESSEE_CHARS)
+    why_now = _cut_escaped(inert(why_now), MAX_WHY_CHARS)
+    cost = _cut_escaped(inert(cost), MAX_COST_CHARS)
+    others = [_cut_escaped(inert(other), MAX_ALTERNATIVE_CHARS) for other in others]
     lines = [f"**Ask {ask_who}:** {question}" if ask_who else f"**Ask:** {question}"]
     if why_now:
         lines.append(f"**Why now:** {why_now}")
