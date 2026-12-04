@@ -244,7 +244,9 @@ def test_the_configuration_guide_lists_every_setting_the_presets_set() -> None:
     )
 
 
-@pytest.mark.parametrize("preset_id", ["team-hosted-external", "customer-account"])
+@pytest.mark.parametrize(
+    "preset_id", ["team-hosted-external", "customer-account", "engagement-full-record"]
+)
 def test_each_hosting_preset_table_matches_the_shipped_preset(preset_id: str) -> None:
     title = _norm(PRESETS[preset_id]["title"]).split(" (")[0]
     checked, wrong, unknown = 0, [], []

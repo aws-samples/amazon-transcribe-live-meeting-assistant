@@ -914,7 +914,12 @@ def test_a_standing_consent_is_capped_by_the_presets_longest_period(aws, preset,
 
 
 def test_the_regulated_and_team_hosted_presets_hold_standing_consents_to_180_days():
-    for preset in ("regulated-notify", "regulated-consent-required", "team-hosted-external"):
+    for preset in (
+        "regulated-notify",
+        "regulated-consent-required",
+        "team-hosted-external",
+        "engagement-full-record",
+    ):
         values = json.loads((PRESETS / f"{preset}.json").read_text())["sections"][
             "meeting_consent"
         ]["values"]

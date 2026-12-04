@@ -396,6 +396,7 @@ Parameters:
       - team-hosted-external
       - customer-account
       - minimised-content
+      - engagement-full-record
       - none
     Description: >-
       The configuration preset the deployment's default configuration is built

@@ -587,7 +587,8 @@ The meeting export's `consent` part is the same record in the same shape; see
 One structured record of the meeting, the [meeting export](meeting-export.md)
 (`schemaVersion` 1). `include` lists the parts to add: `transcript`, `chat`,
 `summary`, `checklist`, `consent`, `actionItems`, `keyframes` and `guidance`,
-all of them by default. A large export is answered with
+all of them by default; `summary` also adds the `decisions` and `risks` its
+sections list. A large export is answered with
 `{exportUrl, expiresAt, sizeBytes}` instead: a link to it, signed for ten
 minutes.
 

@@ -1082,16 +1082,19 @@ def meeting_export(
     """
     wanted = include if include is not None else list(export.DEFAULT_INCLUDE)
     retained = not meeting.get("TranscriptDeletedAt")
+    sections = summary_sections(meeting.get("CallSummaryText"))
     if segments is None:
         segments = (
             query_items(f"trs#{call_id}")
             # The checklist evidence and the action items take their end
-            # times from the segments they name, and a consent event linked
-            # to a speaker its speakerId.
+            # times from the segments they name, a consent event linked
+            # to a speaker its speakerId, and a decision or risk the summary
+            # lists its segment.
             if retained
             and (
                 {"transcript", "chat", "checklist", "actionItems"} & set(wanted)
                 or ("consent" in wanted and has_speaker_links(meeting.get("Consent")))
+                or ("summary" in wanted and export.lists_entries(sections))
             )
             else []
         )
@@ -1112,7 +1115,7 @@ def meeting_export(
         notifications=notifications,
         whiteboards=whiteboards,
         include=wanted,
-        sections=summary_sections(meeting.get("CallSummaryText")),
+        sections=sections,
         state=state if isinstance(state, dict) else {},
         name=str(meeting.get("MeetingTopic") or meeting_title(call_id)),
         lma_version=LMA_VERSION,
