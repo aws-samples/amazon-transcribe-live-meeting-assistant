@@ -3285,6 +3285,12 @@ Resources:
               Action:
                 - lambda:InvokeFunction
               Resource: !GetAtt LambdaResolversStack.Outputs.MeetingWhiteboardsFunctionArn
+            # The custom vocabulary pass, queued when a meeting ends while
+            # suggestions are on.
+            - Effect: Allow
+              Action:
+                - lambda:InvokeFunction
+              Resource: !GetAtt LambdaResolversStack.Outputs.VocabularySuggestionsFunctionArn
             # The text of each key frame, read once it is stored.
             - Effect: Allow
               Action:
@@ -3402,6 +3408,8 @@ Resources:
           LIVE_GUIDANCE_ANALYZER_ARN: !GetAtt LambdaResolversStack.Outputs.LiveGuidanceAnalyzerFunctionArn
           # The whiteboards' assistant; see docs/meeting-whiteboards.md.
           MEETING_WHITEBOARDS_ARN: !GetAtt LambdaResolversStack.Outputs.MeetingWhiteboardsFunctionArn
+          # Custom vocabulary suggestions; see docs/transcription-and-translation.md.
+          VOCABULARY_SUGGESTIONS_ARN: !GetAtt LambdaResolversStack.Outputs.VocabularySuggestionsFunctionArn
           # Their follow-ups after a pause: one-time schedules in this group.
           FOLLOW_UP_SCHEDULE_GROUP: !GetAtt LambdaResolversStack.Outputs.LivePassFollowUpScheduleGroupName
           FOLLOW_UP_SCHEDULER_ROLE_ARN: !GetAtt LambdaResolversStack.Outputs.LivePassFollowUpSchedulerRoleArn

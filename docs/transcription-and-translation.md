@@ -21,6 +21,7 @@ title: "Transcription & Translation"
 - [Live Translation](#live-translation)
 - [Content Redaction (PII)](#content-redaction-pii)
 - [Custom Vocabulary](#custom-vocabulary)
+  - [Custom vocabulary suggestions](#custom-vocabulary-suggestions)
 - [Custom Language Models](#custom-language-models)
 - [Audio Recording](#audio-recording)
 - [Partial vs Non-Partial Transcripts](#partial-vs-non-partial-transcripts)
@@ -479,8 +480,65 @@ Custom vocabularies improve transcription accuracy for domain-specific terms, pr
 
 To use a custom vocabulary:
 
-1. Create the custom vocabulary in the Amazon Transcribe console first. Follow the [Amazon Transcribe documentation](https://docs.aws.amazon.com/transcribe/latest/dg/custom-vocabulary.html) for instructions.
-2. Set the **Transcription Custom Vocabulary Name** CloudFormation parameter to the name of your custom vocabulary when deploying or updating the LMA stack.
+1. Create the custom vocabulary in Amazon Transcribe, in the stack's account and Region, for the meeting language. Follow the [Amazon Transcribe documentation](https://docs.aws.amazon.com/transcribe/latest/dg/custom-vocabulary.html) for instructions. A vocabulary needs at least one phrase to be created; with the AWS CLI, for example:
+
+   ```bash
+   aws transcribe create-vocabulary --vocabulary-name lma-terms \
+     --language-code en-US --phrases Los-Angeles
+   ```
+
+2. Name it in **Amazon Transcribe › Custom vocabulary** on the [Configuration page](configuration-guide.md), in a Custom configuration profile, and save. It was the `CustomVocabularyName` stack parameter before 0.4.0.
+
+A custom vocabulary is used only with a fixed language: LMA does not combine one with language identification, and a meeting transcribed by an [ASR MicroVM](microvm-asr.md) does not use it. Amazon Transcribe checks the vocabulary when each meeting starts, and a meeting whose vocabulary it cannot use is not transcribed, so a vocabulary must exist and be in the `READY` state before it is named.
+
+### Custom vocabulary suggestions
+
+LMA can propose terms for the custom vocabulary from the meetings it transcribes. After a meeting ends, one model call reads its transcript for domain terms Amazon Transcribe probably misheard: product, company, service, technology and project names, acronyms and jargon written as ordinary words that sound like them, such as "cube and eighties" for Kubernetes. Each proposal is shown to Admins as a pair, *heard as* → *term*, with the phrase that would be added to the vocabulary. An Admin accepts it into the vocabulary or rejects it; a rejected pair is not suggested again.
+
+**Turning it on.** Suggestions are off by default. To turn them on, an Admin sets **Amazon Transcribe › Suggest custom vocabulary terms after each meeting** in a Custom configuration profile and saves. The setting applies to meetings that end after the save. It is independent of **Custom vocabulary**: suggestions are collected with or without a vocabulary, and one is needed only to accept them.
+
+**Where it runs, and what it costs.** The call event processor queues the pass when a meeting's END is processed, and a Lambda function in the AI stack (`VocabularySuggestionsFunction`) makes it, so a meeting's end is never delayed by it. The pass uses the **Meeting assistant** model of the Amazon Bedrock Models section, Claude Haiku 5.5 by default, because the task is short extraction over a transcript and does not need the summary model. It reads at most the first 60,000 characters of the meeting's final speech, about 15,000 tokens, without speaker names or times, and asks for at most 2,048 output tokens. The call is billed to the meeting under **Custom vocabulary suggestions** on its [cost estimate](meeting-cost-estimate.md). At the shipped Claude Haiku 5.5 prices ($0.10 per million input tokens and $0.50 per million output tokens), an hour-long meeting of about 12,000 input tokens and a few hundred output tokens comes to less than $0.002, and the bounds above cap one pass at about $0.0026. These figures are worked from the shipped price table, not measured; the estimate on each meeting shows the actual token counts. A meeting with fewer than 150 words of final speech makes no call.
+
+**What is suggested.** The model is asked for at most eight terms, the clearest first, and not for ordinary words, spelling, filler words or people's names. A proposal is kept only if:
+
+- the words it says were heard are in the meeting's transcript (compared without case, punctuation or hyphens), so a term with nothing to point at is dropped;
+- the term differs from what was heard and is not already in the configured vocabulary, as a phrase or a display form;
+- the same pair has not been rejected before, in the same language;
+- it has a phrase Amazon Transcribe accepts (see the rules below): the model's own, when it passes the rules and spells the term, or else one LMA derives from the term.
+
+A term suggested again by a later meeting is added to the same pending suggestion, which counts how many times it was suggested and keeps up to five ways it was heard. At most 200 suggestions are kept pending per language; past that, later meetings only add to the ones already pending.
+
+**Reviewing suggestions.** Open **Configuration**, expand the **Amazon Transcribe** section, and open **Custom vocabulary suggestions** at the end of it. The panel reads nothing until it is opened. It shows whether suggestions are on, the vocabulary accepted terms are added to with its state, and a table of the pending suggestions: the term, how it was heard, the **Phrase** and **Display as** that would be added (both editable), the language, how many times it was suggested, the model's reason and when it was last suggested. Select suggestions and choose:
+
+- **Accept into _vocabulary_**: accepted terms always go into the vocabulary named by **Custom vocabulary** in the profile in force, and into no other; no request can name another vocabulary, so the feature changes only the vocabulary LMA is configured to use. To add to a different vocabulary, name it in **Custom vocabulary** first. LMA reads the vocabulary's current file, adds a row for each selected suggestion, checks the result against the rules below, writes it to the AI stack's configuration bucket (`vocabulary-files/<vocabulary>.txt`) and asks Amazon Transcribe to update the vocabulary from it, in one update for all of them. Every existing row, with its SoundsLike, IPA and DisplayAs, is kept. A suggestion for another language than the vocabulary's, or whose phrase breaks a rule, is not added and the panel says why; one already in the vocabulary is settled without an update.
+- **Reject**: the suggestions are removed, and each of their heard → term pairs is remembered, as a digest, so it is not suggested again.
+
+The vocabulary is `PENDING` for a few minutes while Amazon Transcribe processes an update, then `READY`, or `FAILED` with Amazon Transcribe's reason, which the panel shows. A vocabulary that is being updated cannot be updated again until it is `READY`. Accept between meetings where you can: Amazon Transcribe uses a vocabulary only when it is `READY`, so a meeting that starts while it is being updated may not be able to use it, and LMA does not fall back to transcribing such a meeting without it. How a meeting that starts during an update behaves has not been measured.
+
+Only Admins see the panel and may list, accept or reject suggestions (`listVocabularySuggestions`, `acceptVocabularySuggestions` and `rejectVocabularySuggestions` on the AppSync API, checked at the field and again in the function); see [User-Based Access Control](user-based-access-control.md). Each accept and reject is recorded as an [administrative change](user-management.md#who-made-each-change), without the terms.
+
+**The rules a phrase is checked against.** These are Amazon Transcribe's rules for the table format of a custom vocabulary, as LMA applies them before an update:
+
+- **Phrase** (required) is the term as it is spoken. Words are joined by hyphens, never spaces (`Amazon-Bedrock`); letters spoken one at a time are each followed by a period (`A.W.S.`); numbers are spelled out (`E.C.-two`). Only letters, apostrophes, hyphens and those periods may appear, and a phrase may have at most 256 characters.
+- **DisplayAs** (optional) is how the term is written in the transcript, with any characters, including spaces and digits (`EC2`). LMA sets it only when the phrase does not already write the term, and an empty one in the panel clears it.
+- **SoundsLike** and **IPA** are never written by LMA, and are kept as they are on existing rows.
+- The whole vocabulary may hold at most 50 KB.
+
+Amazon Transcribe also checks each phrase against the character set of the vocabulary's language, which for some languages is narrower than the letter check LMA makes; a vocabulary it refuses goes to `FAILED` with the reason.
+
+**Languages.** Each suggestion belongs to one language, and is accepted only while the configured vocabulary is of that language; a suggestion for another language stays pending until it is. With a fixed **Language**, that is the meeting's language. With language identification, it is the first language identified in the meeting, and a meeting with none identified is not read. LMA does not combine a custom vocabulary with language identification (a meeting with both is transcribed with the shipped defaults for those options; see the [Configuration Guide](configuration-guide.md)), so on such a deployment suggestions are collected, and are useful once the language is fixed and a vocabulary of that language is named.
+
+**What is kept, and for how long.** Pending suggestions and rejected pairs are kept in the meetings table; see [Privacy and Data Handling Controls](privacy-and-data-handling.md#data-inventory). A pending suggestion holds the term, its phrase and display form, the model's reason, up to five short phrases of transcript it was heard as and the ids of up to ten meetings, and expires 30 days after it was last suggested, or with the meeting it was last suggested from if that is sooner. A rejected pair is kept as a digest with who rejected it and when, and holds no meeting text. Deleting a meeting does not remove a suggestion it contributed to. The function's log lines give counts only, never a term or what was heard.
+
+**Running the pass by hand.** An operator whose AWS credentials may invoke the function can run the pass on any meeting, whatever the setting says, for example to try it on a past meeting:
+
+```bash
+aws lambda invoke --function-name <VocabularySuggestionsFunction> \
+  --payload '{"CallId": "<meeting id>", "Trigger": "on-demand"}' \
+  --cli-binary-format raw-in-base64-out result.json
+```
+
+`integ-tests/test_vocabulary_suggestions.py` does this on a synthetic meeting and accepts the suggestion into a throwaway vocabulary; it runs only with `LMA_TEST_VOCABULARY_SUGGESTIONS=1`.
 
 ## Custom Language Models
 
@@ -525,6 +583,7 @@ and saves the setting there.
 | **Amazon Transcribe › Identify speakers within a channel by default** | Deployment-wide default for per-channel speaker partitioning on WebSocket streaming sessions. Clients that send their own per-channel choice take precedence. | `false` |
 | **Amazon Transcribe › Custom vocabulary** | Name of a custom vocabulary created in Amazon Transcribe | (empty) |
 | **Amazon Transcribe › Custom language model** | Name of a custom language model created in Amazon Transcribe | (empty) |
+| **Amazon Transcribe › Suggest custom vocabulary terms after each meeting** | One model call per finished meeting proposes terms for an Admin to accept into the custom vocabulary; see [Custom vocabulary suggestions](#custom-vocabulary-suggestions) | `false` |
 
 How long audio recordings are kept in S3 (90 days by default) is still a stack
 parameter, `AudioRecordingExpirationInDays`; see

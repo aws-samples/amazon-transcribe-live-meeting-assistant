@@ -1,0 +1,15 @@
+## Forwards the Admins' custom vocabulary suggestion operations
+## (listVocabularySuggestions, acceptVocabularySuggestions and
+## rejectVocabularySuggestions) to vocabulary_suggestions: the arguments, the
+## verified identity, whose groups the Lambda checks for Admin again, and the
+## field name. The Lambda names the actor in its audit entries from the
+## identity, never from an argument.
+{
+  "version": "2018-05-29",
+  "operation": "Invoke",
+  "payload": {
+    "arguments": $util.toJson($ctx.arguments),
+    "identity": $util.toJson($ctx.identity),
+    "info": { "fieldName": $util.toJson($ctx.info.fieldName) }
+  }
+}

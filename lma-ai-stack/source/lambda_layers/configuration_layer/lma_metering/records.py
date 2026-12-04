@@ -95,6 +95,7 @@ CONTEXTS = (
     "MeetingWhiteboards",
     "SlideText",
     "ChatAttachments",
+    "VocabularySuggestions",
     "ConsentVerification",
     "Sentiment",
     "PageAutomation",
