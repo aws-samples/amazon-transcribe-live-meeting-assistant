@@ -228,11 +228,15 @@ def test_panels_and_templates_without_a_stable_id_rule_lose_nothing() -> None:
     assert rules.stable_ids_lost("requirements", "open-questions", "FR-1", "") == []
     assert rules.stable_ids_lost("decisions", "decisions", "FR-1", "") == []
     assert rules.stable_ids_lost("no-such-template", "x", "FR-1", "") == []
-    # A row label that merely contains the letters of an ID is not one.
-    assert rules.stable_ids("AFR-1 and FR-12 and FR-1", r"\b(?:FR|NFR|C|A)-\d+\b") == [
-        "FR-12",
-        "FR-1",
-    ]
+    # Only a row's first cell is its ID: a mention or a look-alike word is not one.
+    table = "| AFR-1 | x |\n| FR-12 | Plan A-2 |\n| FR-1 | supersedes C-3 |\n| FR-1 | again |"
+    assert rules.stable_ids(table, r"(?:FR|NFR|C|A)-\d+") == ["FR-12", "FR-1"]
+
+
+def test_a_rewrite_that_keeps_only_a_mention_of_an_id_loses_it() -> None:
+    after = REQUIREMENTS.replace("| C-1 | Constraint | Runs in the EU | Dana | Agreed |\n", "")
+    after += "| A-1 | Assumption | Replaces C-1 | Sam | Proposed |\n"
+    assert rules.stable_ids_lost("requirements", "requirements", REQUIREMENTS, after) == ["C-1"]
 
 
 # ── limits ───────────────────────────────────────────────────────────────────

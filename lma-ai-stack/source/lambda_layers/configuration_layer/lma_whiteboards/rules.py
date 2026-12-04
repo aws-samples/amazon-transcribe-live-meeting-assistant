@@ -263,7 +263,7 @@ TEMPLATES: Dict[str, Dict[str, Any]] = {
             _panel("open-questions", "Open questions"),
         ],
         # The IDs a rewrite by the assistant must keep (stable_ids_lost).
-        "stableIds": {"requirements": r"\b(?:FR|NFR|C|A)-\d+\b"},
+        "stableIds": {"requirements": r"(?:FR|NFR|C|A)-\d+"},
     },
     "gaps": {
         "label": "Gaps and next agenda",
@@ -284,7 +284,7 @@ TEMPLATES: Dict[str, Dict[str, Any]] = {
             _panel("gaps", "Gaps"),
             _panel("next-agenda", "Next meeting agenda"),
         ],
-        "stableIds": {"gaps": r"\bG-\d+\b"},
+        "stableIds": {"gaps": r"G-\d+"},
     },
     "stride": {
         "label": "Threat model (STRIDE)",
@@ -309,7 +309,7 @@ TEMPLATES: Dict[str, Dict[str, Any]] = {
             _panel("threats", "Threats"),
             _panel("open-questions", "Open questions"),
         ],
-        "stableIds": {"threats": r"\bT-\d+\b"},
+        "stableIds": {"threats": r"T-\d+"},
     },
     "blank": {
         "label": "Blank",
@@ -344,9 +344,16 @@ def template_listing() -> List[Dict[str, Any]]:
 
 
 def stable_ids(content: Any, pattern: str) -> List[str]:
-    """The IDs ``pattern`` finds in a panel's content, each once, in order."""
+    """The IDs in a panel's table, each once, in order.
+
+    An ID is the whole first cell of a Markdown table row that ``pattern`` matches,
+    such as the ``FR-2`` of ``| FR-2 | Functional | ... |``. A mention of an ID
+    elsewhere ("supersedes FR-1") or a word that looks like one ("Plan A-2") is
+    not one, so a row is kept only by keeping the row itself.
+    """
+    row = re.compile(rf"^[ \t]*\|[ \t]*({pattern})[ \t]*\|", re.MULTILINE)
     found: List[str] = []
-    for match in re.findall(pattern, str(content or "")):
+    for match in row.findall(str(content or "")):
         if match not in found:
             found.append(match)
     return found
