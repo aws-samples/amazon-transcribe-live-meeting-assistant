@@ -35,6 +35,7 @@ import { meterTranscribeRequest, pcmSeconds } from './metering.js';
 import { RosterTimeline } from './roster-timeline.js';
 import { PartialNameHold } from './partial-name-hold.js';
 import { SpeakerFusion } from './speaker-fusion.js';
+import { CaptionNaming } from './caption-naming.js';
 import { recordedAudio } from './recorded-audio.js';
 import { noteParticipantSeen } from './consent-roster.js';
 import { noteSpokenUtterance, singleSpeakerLine, type UtteranceLine } from './spoken-replies.js';
@@ -300,6 +301,10 @@ export class TranscriptionService {
     // ids are renumbered by every session, so a new one starts a new vote.
     private speakerFusion = new SpeakerFusion();
     private speakerFusionSession: string | undefined;
+    // The same session's evidence from the platform's captions (caption-naming.ts).
+    private captionNaming = new CaptionNaming();
+    // Whether voice separation is on for this meeting, once transcription has read it.
+    private voiceSeparation = false;
     // The name each open live row shows, held against flicker (partial-name-hold.ts).
     private partialNames = new PartialNameHold();
     private isTranscribing = false;
@@ -524,6 +529,7 @@ export class TranscriptionService {
         // segment builder to recover turns from the per-item speaker labels,
         // which this path has always requested and never read.
         kinesisStreamManager.setDiarization(switches.diarizeVirtualParticipant);
+        this.voiceSeparation = switches.diarizeVirtualParticipant === true;
         // Transcribe rows are named from the same roster timeline as the
         // engine's, by each word's span on the meeting timeline.
         kinesisStreamManager.setRosterLookup((start, end) => this.rosterNameFor(start, end));
@@ -1089,8 +1095,9 @@ export class TranscriptionService {
             this.speakerFusion = new SpeakerFusion();
             this.speakerFusionSession = segment.session;
             this.partialNames = new PartialNameHold();
+            this.captionNaming = new CaptionNaming();
         }
-        const fused = this.speakerFusion.attribute({
+        const byVoiceAndPage = this.speakerFusion.attribute({
             label: segment.speaker,
             pageName: this.rosterTimeline.speakerFor(segment.startSec, segment.endSec, lag),
             coverage: segment.isPartial
@@ -1099,6 +1106,20 @@ export class TranscriptionService {
             isPartial: segment.isPartial,
             rowId: segment.segmentId,
         });
+        // A voice the platform's captions name wins over the page's name
+        // (caption-naming.ts); a partial adds no evidence.
+        const fused = segment.isPartial
+            ? this.captionNaming.namePartial(segment.speaker, byVoiceAndPage)
+            : this.captionNaming.nameFinal(
+                  {
+                      label: segment.speaker,
+                      text: segment.text,
+                      startSec: segment.startSec,
+                      endSec: segment.endSec,
+                      rowId: segment.segmentId,
+                  },
+                  byVoiceAndPage,
+              );
         let attribution = fused;
         if (segment.isPartial) {
             attribution = this.partialNames.hold(segment.segmentId, fused);
@@ -1982,6 +2003,24 @@ export class TranscriptionService {
      */
     rosterCoverageFor(startSec: number, endSec: number): Map<string, number> {
         return this.rosterTimeline.coverage(startSec, endSec, rosterLagSeconds());
+    }
+
+    /** Whether voice separation is on for this meeting; false until transcription has started. */
+    get voiceSeparationOn(): boolean {
+        return this.isTranscribing && this.voiceSeparation;
+    }
+
+    /**
+     * The clock caption lines are stamped on (caption-runtime.ts): the one each
+     * change of active speaker is recorded on, which is the one rows are timed on.
+     */
+    captionClockSeconds(): number {
+        return this.rosterClockSeconds();
+    }
+
+    /** Every participant name the platform has shown as speaking, for spelling caption names the same way. */
+    knownParticipantNames(): string[] {
+        return this.rosterTimeline.knownNames();
     }
 
     /** Whether transcription has started, whether or not the meeting is paused from chat. */

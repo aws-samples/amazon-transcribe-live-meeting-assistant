@@ -55,6 +55,11 @@ export class RosterTimeline {
         return lo === 0 ? 'Unknown' : this.names[lo - 1];
     }
 
+    /** Every name recorded, once each, in the order first recorded. */
+    knownNames(): string[] {
+        return [...new Set(this.names)];
+    }
+
     /** True until a participant has been recorded. */
     get isEmpty(): boolean {
         return this.times.length === 0;

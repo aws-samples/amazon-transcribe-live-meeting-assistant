@@ -35,6 +35,8 @@ import { cameraToggleState, CameraToggleState } from './blank-camera.js';
 import { gotoMeetingPage, MEETING_HOST_PATTERNS } from './meeting-navigation.js';
 import { createLogger } from './logger.js';
 import { reportTeamsJoined } from './teams-join-method.js';
+import { TEAMS_CAPTIONS } from './caption-platforms.js';
+import { startCaptionEvidence } from './caption-runtime.js';
 import {
     chatWatchAction,
     AsyncLock,
@@ -2010,6 +2012,17 @@ export default class Teams {
         // the VP row; it also says when this join took over from a refused
         // ACS join (teams-join-method.ts).
         await reportTeamsJoined('browser');
+
+        // The platform's live captions, as evidence for naming voices
+        // (caption-runtime.ts): turned on now, before anything is posted, and
+        // hidden from the picture. The More menu is clicked under the chat
+        // lock, and before the chat pane is opened, so nothing else is using
+        // the page's menus. Best effort: a meeting without captions is named
+        // as before.
+        await startCaptionEvidence(page, TEAMS_CAPTIONS, {
+            ownNames: [details.lmaIdentity, details.scribeIdentity, details.scribeName, sanitizeTeamsDisplayName(details.scribeIdentity)],
+            exclusive: (work) => this.chatLock.run(work),
+        }).catch((e) => log.warn('[captions] could not start reading the captions (non-fatal):', e));
 
         await substep('In the meeting — opening chat panel…');
         log.info("Opening chat panel.");

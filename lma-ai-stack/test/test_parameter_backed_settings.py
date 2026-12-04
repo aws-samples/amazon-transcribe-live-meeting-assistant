@@ -652,6 +652,10 @@ VP_SHIPPED_FALLBACKS = {
         "chat-attachments.ts",
         "CHAT_ATTACHMENT_SUMMARIES_DEFAULT",
     ),
+    ("virtual_participant", "captionSpeakerNames"): (
+        "caption-naming.ts",
+        "CAPTION_SPEAKER_NAMES_DEFAULT",
+    ),
     ("meeting_assist", "inMeetingRequesters"): (
         "in-meeting-requesters.ts",
         "IN_MEETING_REQUESTERS_DEFAULT",

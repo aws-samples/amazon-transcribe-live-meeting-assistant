@@ -13,7 +13,14 @@ meeting platform:
    two-voice conversation into its microphone;
 3. the guest sends a chat message with a marker in it;
 4. the meeting's transcript gets speech segments, and the chat message on the
-   MEETING_CHAT channel.
+   MEETING_CHAT channel;
+5. the Virtual Participant turned Google Meet's live captions on, which it does
+   to name voices from them (docs/virtual-participant.md#naming-voices-from-the-meetings-captions),
+   as its log says. Skipped, with a note, where the deployment has
+   **Name voices from the meeting's captions** off. How many voices the captions
+   named is printed, not asserted: the scripted guest is one participant whose
+   two voices the captions name alike, and how many rows match in a short
+   conversation is not something to hold a test to.
 
 It needs a meeting that admits anonymous guests without a host present: a
 Google Meet with open access, kept on a recurring calendar event so its link
@@ -109,6 +116,29 @@ def _event_table(session: boto3.session.Session, stack_name: str) -> str:
     )
 
 
+def _vp_log_group(session: boto3.session.Session, stack_name: str) -> str:
+    """The log group the stack's Virtual Participants write to, whichever launch type it uses."""
+    cfn = session.client("cloudformation")
+    vp_stack = next(
+        r["PhysicalResourceId"]
+        for r in _stack_resources(cfn, stack_name)
+        if r["LogicalResourceId"] == "VIRTUALPARTICIPANTSTACK"
+    )
+    resources = {r["LogicalResourceId"]: r["PhysicalResourceId"] for r in _stack_resources(cfn, vp_stack)}
+    return resources.get("VPMicrovmLogGroup") or resources["VirtualParticipantTaskDefContainerLogGroup"]
+
+
+def _caption_log_lines(session: boto3.session.Session, group: str, start_ms: int) -> List[str]:
+    """The Virtual Participants' ``[captions]`` lines since ``start_ms``; they carry counts, never caption text."""
+    logs = session.client("logs")
+    lines: List[str] = []
+    for page in logs.get_paginator("filter_log_events").paginate(
+        logGroupName=group, startTime=start_ms, filterPattern='"[captions]"'
+    ):
+        lines.extend(event["message"] for event in page.get("events", []))
+    return lines
+
+
 @pytest.mark.external_meeting
 def test_vp_transcribes_speech_and_chat_from_a_google_meet(
     client: LMAClient, stack_name: str, region: Optional[str], request: pytest.FixtureRequest
@@ -123,6 +153,7 @@ def test_vp_transcribes_speech_and_chat_from_a_google_meet(
     marker = f"integ meet marker {datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}"
     vp_id: Optional[str] = None
     guest = None
+    started_ms = int(time.time() * 1000)
     try:
         # The guest first: a Virtual Participant leaves a meeting it is alone in
         # after about a minute. The guest's audio plays from the moment it is
@@ -245,6 +276,19 @@ def test_vp_transcribes_speech_and_chat_from_a_google_meet(
             if messages:
                 break
         assert messages, "the guest's chat message did not reach the transcript"
+
+        # The captions were turned on when the VP was admitted, long before now.
+        group = _vp_log_group(session, stack_name)
+        caption_lines = _caption_log_lines(session, group, started_ms)
+        if any("caption speaker names are off in the configuration" in line for line in caption_lines):
+            print("caption check skipped: Name voices from the meeting's captions is off on this deployment")
+        else:
+            assert any("google-meet captions are on" in line for line in caption_lines), (
+                "the Virtual Participant did not turn Google Meet's captions on; its [captions] lines: "
+                + (" | ".join(line.strip()[-160:] for line in caption_lines[-5:]) or "none")
+            )
+            named = [line for line in caption_lines if "is named from the captions" in line]
+            print(f"voices named from the captions: {len(named)}")
     finally:
         if guest is not None:
             try:

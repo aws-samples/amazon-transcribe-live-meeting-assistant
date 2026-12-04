@@ -713,6 +713,15 @@ lists every place LMA sends meeting content. In summary:
   redacted either; since they are captured only with the meeting chat, which is
   not added while redaction is on, none are captured in a meeting that redacts. See
   [Content Redaction (PII)](transcription-and-translation.md#content-redaction-pii).
+- **Meeting captions.** On Google Meet and Teams, a Virtual Participant with
+  **Virtual Participant › Name voices from the meeting's captions** on (the
+  default) turns the platform's live captions on for itself, hidden from its
+  recording and screenshots, and uses the speaker name on each caption line to name
+  voices. The caption text is compared with the transcript inside the Virtual
+  Participant only, is held in its memory for at most 90 seconds, and is never
+  stored, sent anywhere or logged. Captions are read only while the meeting is being
+  transcribed, so not before consent is given where the meeting asks for it. See
+  [Naming voices from the meeting's captions](virtual-participant.md#naming-voices-from-the-meetings-captions).
 
 ### Logging
 
@@ -725,7 +734,7 @@ parameter sets what the GraphQL API logs: `ERROR` (the default) and `NONE` log n
 request content, while `DEBUG` and `ALL` log each request's content, transcript
 segments included. Use either `DEBUG` setting only while diagnosing a problem. The
 audio a Virtual Participant hears while waiting for consent is not logged at any
-level.
+level, and neither is the text of the meeting's captions.
 
 ## Configuration presets and deploy-time controls
 
