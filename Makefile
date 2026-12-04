@@ -192,18 +192,41 @@ setup-node: ## Install the Node.js version pinned in .nvmrc via nvm and make it 
 		exit 1; \
 	fi
 
+# The base Python setup-python makes .venv from: pyenv's if it is new enough,
+# else the first of these on PATH that is. python3 comes first, so a Python an
+# environment chose (actions/setup-python in CI, a PATH entry) is used when it
+# is new enough; the versioned names are the fallback where python3 is older.
+# The versioned fallbacks stop at python3.13, the version CI runs, so they never
+# choose a newer interpreter than CI's (not every Lambda unit suite imports under
+# 3.14). There is no upper bound: pyenv's Python or python3 is used at any
+# version from the minimum up, as the environment chose it.
+# lib/lma_sdk and lib/lma_cli_pkg declare requires-python >=3.10; a change
+# to the minimum changes SETUP_PYTHON_MIN and the tuple in SETUP_PYTHON_CHECK.
+SETUP_PYTHON_MIN := 3.10
+SETUP_PYTHON_CANDIDATES := python3 python3.13 python3.12 python3.11 python3.10
+SETUP_PYTHON_CHECK := import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)
+
 setup-python: ## Create .venv and install Python dev/lint dependencies
 	@if [ ! -f "$(VENV_DIR)/bin/python" ]; then \
 		echo "Creating virtual environment in $(VENV_DIR)..."; \
-		PYENV_PYTHON=$$(pyenv which python 2>/dev/null); \
-		SYS_PYTHON=$$(command -v python3 2>/dev/null); \
-		BASE_PYTHON=$${PYENV_PYTHON:-$$SYS_PYTHON}; \
+		BASE_PYTHON=""; \
+		for CANDIDATE in "$$(pyenv which python 2>/dev/null)" $(SETUP_PYTHON_CANDIDATES); do \
+			[ -n "$$CANDIDATE" ] || continue; \
+			CANDIDATE=$$(command -v "$$CANDIDATE" 2>/dev/null) || continue; \
+			if "$$CANDIDATE" -c "$(SETUP_PYTHON_CHECK)" 2>/dev/null; then \
+				BASE_PYTHON=$$CANDIDATE; \
+				break; \
+			fi; \
+		done; \
 		if [ -z "$$BASE_PYTHON" ]; then \
-			echo -e "$(RED)ERROR: No python3 or pyenv python found. Install Python 3+ first.$(NC)"; \
+			echo -e "$(RED)ERROR: no Python $(SETUP_PYTHON_MIN) or later found (tried pyenv, then $(SETUP_PYTHON_CANDIDATES)). The LMA SDK and CLI need Python $(SETUP_PYTHON_MIN)+: install one, or put it first on PATH, and run make setup again.$(NC)"; \
 			exit 1; \
 		fi; \
 		echo "Using base Python: $$BASE_PYTHON ($$($$BASE_PYTHON --version))"; \
 		$$BASE_PYTHON -m venv $(VENV_DIR); \
+	elif ! "$(VENV_DIR)/bin/python" -c "$(SETUP_PYTHON_CHECK)" 2>/dev/null; then \
+		echo -e "$(RED)ERROR: $(VENV_DIR) uses $$($(VENV_DIR)/bin/python --version 2>&1), but the LMA SDK and CLI need Python $(SETUP_PYTHON_MIN)+. Remove $(VENV_DIR) (rm -rf $(VENV_DIR)) and run make setup again.$(NC)"; \
+		exit 1; \
 	else \
 		echo "Virtual environment already exists at $(VENV_DIR)"; \
 	fi

@@ -31,7 +31,7 @@ You need the following installed on your machine:
 | npm | Bundled with Node.js |
 | Docker | Running (required for SAM builds). On macOS, use Docker Desktop. |
 | zip | Any version |
-| Python 3 | With pip3 |
+| Python | >= 3.10, with pip3 (the LMA SDK and CLI need it). `make setup` builds `.venv` from pyenv's Python if it is new enough, else `python3` if it is new enough, else the newest of `python3.13` to `python3.10` on `PATH`, and stops with an error otherwise |
 | virtualenv | `pip3 install virtualenv` |
 | AWS CLI | Configured with credentials |
 | AWS SAM CLI | >= 1.118.0 |
