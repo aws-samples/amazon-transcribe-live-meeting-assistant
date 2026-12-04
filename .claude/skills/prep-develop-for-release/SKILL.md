@@ -27,8 +27,12 @@ cut, and what else has to be true before `make release`.
 
 To run every test tier against the release candidate (the integration suites, the
 upgrade from the previous release, the security tiers and the rest), use
-[release-validation](../release-validation/SKILL.md) after Step 5, on the committed
-and pushed candidate. Its security snapshot tier produces Step 6's snapshot.
+[release-validation](../release-validation/SKILL.md). The candidate is a commit, so
+when validation is part of this release, commit and push after Step 5 as Step 8
+shows but without the snapshot, and open the release pull request as a draft; that
+commit is what validation tests. Its security snapshot tier then produces Step 6's
+snapshot, which Step 8 adds as a second commit before the pull request is marked
+ready.
 
 ## Step 0 — Start from a synced, clean `develop`
 
@@ -192,6 +196,13 @@ git commit -m "chore(release): <x.y.z>"
 git push github HEAD:release/<x.y.z>
 ```
 
+When [release-validation](../release-validation/SKILL.md) ran, the first commit
+(everything above but the snapshot) was made and pushed after Step 5, and the draft
+pull request is already open: add the snapshot as its own commit
+(`git add security/test-results/<x.y.z>` and
+`git commit -m "chore(security): add the <x.y.z> security test snapshot"`), push,
+and mark the pull request ready.
+
 Ask before you commit or push unless the user's request already said to. Open the
 pull request to `develop` titled `chore(release): <x.y.z>`, as 0.4.1's (#1399) was.
 Commit messages and the pull request are public: write them at summary level, and
@@ -202,7 +213,7 @@ follow CLAUDE.md's Security Disclosure Hygiene. After it merges, push
 
 Report the version and the rule that chose it, the CHANGELOG drops and merges,
 whether the section is over GitHub's length limit, the solution profile changes,
-the security snapshot (or why there is none), and the pull request. Say whether [release-validation](../release-validation/SKILL.md) ran on the
-candidate, and where its record is. Then hand over
-to the [release](../release/SKILL.md) skill, starting with `make release DRY_RUN=1`
+the security snapshot (or why there is none), and the pull request. Say whether
+[release-validation](../release-validation/SKILL.md) ran on the candidate, and where
+its record is. Then hand over to the [release](../release/SKILL.md) skill, starting with `make release DRY_RUN=1`
 once the pull request has merged and both remotes match.

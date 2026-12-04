@@ -49,14 +49,16 @@ after it. Teardown is a step of its own at the end and is reported like a tier.
 
 1. [prep-develop-for-release](../prep-develop-for-release/SKILL.md) Steps 0 to 5 on
    `release/<x.y.z>`: version stamped, CHANGELOG cut, solution profile reviewed.
-   Commit that and push the branch (a draft release pull request is fine). That
-   commit is the **release candidate**. Because it changes `VERSION`, the pull
+   Commit those files and push the branch, opening the release pull request as a
+   draft (prep's Step 8 commit, without the snapshot). That commit is the
+   **release candidate**. Because it changes `VERSION`, the pull
    request's `Lint and unit tests` run is a full run (`VERSION` is classified as
    `shared` in `scripts/ci/changed_areas.py`), which is tier A's evidence.
 2. **This skill**, tiers A to L, against stacks built from that commit. Tier I
    writes `security/test-results/<x.y.z>/`, which is prep's Step 6.
-3. Prep Steps 7 to 9: the snapshot is committed on the release branch, the pull
-   request merges.
+3. Prep Step 8: the snapshot is committed on the release branch as a second
+   commit and the pull request is marked ready and merges; then prep Step 9. Prep
+   Step 7's checks are tier A's, so they need not run twice.
 4. [release](../release/SKILL.md): `make release`.
 5. This skill's tier M, which is the release skill's step 5 hand-over.
 
@@ -200,7 +202,7 @@ AWS_PROFILE=default .venv/bin/python scripts/ux_test_session.py setup lma-rc-<x.
    tier D is running on the stack they would use.
 8. When tier H's job ends: triage with the owner, fixes through pull requests,
    `dispositions.json`, then tier I. Without tier H, tier I follows step 5.
-9. Teardown, the record, and the report. Then prep Steps 7 to 9, `make release`, and
+9. Teardown, the record, and the report. Then prep Steps 8 and 9, `make release`, and
    tier M.
 
 ## The tiers in detail
