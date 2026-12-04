@@ -1,0 +1,81 @@
+{
+  "title": "Full record (external meetings)",
+  "description": "For a deployment that keeps the full record of each meeting with people from outside the organization: audio, meeting video including shared screens, the meeting chat, the transcript, the summary and the whiteboards. Consent comes first, as in the Team-hosted (external meetings) preset: Meeting Consent mode Opt-in with the each-participant rule, a meeting may only use this mode or a stricter one, so it cannot switch to the owner attesting for everyone, streaming clients without a consent step are refused, the Virtual Participant leaves after an objection, and evidence screenshots are kept. The consent request is posted in the meeting chat; it says what is recorded and produced, how long it is kept, and that nothing is captured until everyone present has agreed, and the video sentence is added to it whenever the meeting's video is recorded. A participant who does not consent is not transcribed. Stream Audio/Video and the Desktop Capture App cannot collect each participant's consent, so Start is refused from them; the Webex join cannot tell who is present, so a Webex meeting is never granted. Meeting audio, screen video from streaming clients and Virtual Participant meeting video are recorded, and the meeting chat is added to the transcript. Nothing is deleted when the summary is written: the transcript, the recordings and the whiteboards are kept until they expire. A request made in the meeting is turned off (Participant use: who may ask, Off), and web search and the installed MCP servers are offered to no request, the meeting page's chat included; Participant use is held to the current meeting only, with no access to the meeting context and checklist. Live guidance and the assistant's whiteboard updates are on for new meetings, for the people running a meeting only, never in the meeting chat and never to guests. New meetings are summarized with the engagement-full-record summary profile: decisions, risks and constraints, structured action items, the chat's highlights, every link and file shared in the chat, and what was shared on screen. Personal information is not redacted and Amazon Bedrock models run as chosen (Global inference geography). Consent given in advance is allowed, for at most 180 days, and is kept without the sign-in device's details. Meetings are shared with the people on their participant list (Meeting Sharing on), who see a read-only page without the owner's own material. Every other setting stays as it is. Some controls are stack parameters rather than settings, and have to be set when the stack is deployed or updated: EnableVideoRecording true (the default), without which no meeting video and no key frames are kept; MeetingRecordExpirationInDays, TranscriptionExpirationInDays and AudioRecordingExpirationInDays for how long meeting records, transcripts and recordings are kept (90 days each is recommended, and is the default); and AllowedSignUpEmailDomain left empty, so an Admin creates every user. See docs/hosting-models.md.",
+  "order": 7,
+  "sections": {
+    "meeting_consent": {
+      "mode": "merge",
+      "values": {
+        "videoNoticeText": "Video of the meeting, including shared screens and any visible camera feeds, is also recorded.",
+        "optInNoticeText": "{LMA_USER} would like to record this meeting ({meeting}) with Live Meeting Assistant: its audio, the meeting chat and a transcript of what is said. An AI summary and whiteboard notes are written from it, and the organizer's team is offered live guidance during the meeting. The recordings, transcript and summary are kept for the retention period this deployment sets, 90 days by default, unless the meeting is deleted sooner. LMA also keeps a record of this request and of each reply, with screenshots of the meeting chat and participant list. Nothing is recorded or transcribed until everyone present has agreed.",
+        "mode": "opt_in",
+        "consentRule": "each_participant",
+        "allowPerMeetingOverride": false,
+        "keepEvidenceScreenshots": true,
+        "clientsWithoutConsent": "reject",
+        "leaveOnObjection": true,
+        "advanceConsentEnabled": true,
+        "advanceConsentMaxDays": 180,
+        "keepAdvanceConsentDeviceDetails": false
+      }
+    },
+    "retention": {
+      "mode": "merge",
+      "values": {
+        "transcriptDeletionAfterSummary": "off",
+        "recordingDeletionAfterSummary": "off"
+      }
+    },
+    "recording": {
+      "mode": "merge",
+      "values": {
+        "recordAudio": true,
+        "recordScreenVideo": true,
+        "recordVpMeetingVideo": true
+      }
+    },
+    "virtual_participant": {
+      "mode": "merge",
+      "values": {
+        "captureMeetingChat": true
+      }
+    },
+    "transcription": {
+      "mode": "merge",
+      "values": {
+        "contentRedactionEnabled": false
+      }
+    },
+    "language_models": {
+      "mode": "merge",
+      "values": {
+        "inferenceGeography": "global"
+      }
+    },
+    "meeting_assist": {
+      "mode": "merge",
+      "values": {
+        "inMeetingRequestTools": "current_meeting_only",
+        "inMeetingContextAccess": "none",
+        "inMeetingRequesters": "off",
+        "webSearchEnabled": false,
+        "mcpServersEnabled": false,
+        "guidance": { "defaultEnabled": true },
+        "whiteboards": { "defaultEnabled": true },
+        "omitSensitivePersonalInformation": false
+      }
+    },
+    "meeting_processing": {
+      "mode": "merge",
+      "values": {
+        "defaultSummaryProfile": "engagement-full-record"
+      }
+    },
+    "meeting_sharing": {
+      "mode": "merge",
+      "values": {
+        "shareWithListedParticipants": true
+      }
+    }
+  }
+}

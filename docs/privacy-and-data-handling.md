@@ -727,48 +727,51 @@ A **configuration preset** sets the consent, retention and privacy settings
 together. An Admin applies one from **Configuration ▸ Configuration ▸ Actions ▸
 Apply a preset…**, or chooses one at deploy time with the `ConfigurationPreset`
 stack parameter; each preset is also available as a read-only **Managed**
-profile. All seven set the same settings, so applying one replaces whatever another
+profile. All eight set the same settings, so applying one replaces whatever another
 preset set, and leaves every other setting as it is. See
 [Configuration presets](configuration-guide.md#configuration-presets). The two
-hosting presets, Team-hosted and Customer account, are explained in
-[Hosting Models](hosting-models.md), and Minimised content in
-[Minimised content](#minimised-content).
+hosting presets, Team-hosted and Customer account, and Full record, which keeps
+Team-hosted's consent settings and the full record of each meeting, are
+explained in [Hosting Models](hosting-models.md), and Minimised content in
+[Minimised content](#minimised-content). The Full record preset also sets
+**Consent request text (opt-in)** to a request that says what is recorded and
+kept, and for how long; every other preset sets the shipped text.
 
-| Setting | Standard | Internal meetings – notify participants | Regulated – consent required, transcript not retained | Regulated – notify with opt-out, transcript not retained | Team-hosted (external meetings) | Customer account | Minimised content – summary only |
-|---|---|---|---|---|---|---|---|
-| Consent mode | Off | Notify | Opt-in | Notify | Opt-in | Opt-in | Opt-in |
-| Consent rule (opt-in) | Each participant | Each participant | Each participant | Each participant | Each participant | Each participant | Each participant |
-| Allow a different choice per meeting | On | On | Off (stricter only) | Off (stricter only) | Off (stricter only) | On | Off (stricter only) |
-| Keep evidence screenshots | On | On | On | On | On | On | On |
-| Video sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence |
-| Streaming clients without a consent step | Accept with a warning | Accept with a warning | Refuse | Refuse | Refuse | Refuse | Refuse |
-| Virtual Participant leaves after an objection | Off | Off | On | On | On | Off | On |
-| Allow consent given in advance | On | On | On | On | On | On | On |
-| Longest consent given in advance | 365 days | 365 days | 180 days | 180 days | 180 days | 365 days | 365 days |
-| Keep sign-in device details with consents given in advance | Off | Off | Off | Off | Off | Off | Off |
-| Delete the transcript after the summary | Off | Off | 15 minutes after | 15 minutes after | Off | Off | Immediately |
-| Delete the recordings after the summary | Off | Off | Immediately | Immediately | Off | Off | Immediately |
-| Record meeting audio | On | On | Off | Off | Off | Off | Off |
-| Record screen video from streaming clients | On | On | Off | Off | Off | On | Off |
-| Record Virtual Participant meeting video | On | On | Off | Off | Off | On | Off |
-| Add the meeting chat to the transcript | On | On | Off | Off | On | On | Off |
-| Redact personal information | Off | Off | On | On | Off | Off | On |
-| Model inference geography | Global | Global | Same geography | Same geography | Global | Global | Same geography |
-| Meeting assistant: web search | On | On | On | On | Off | Off | On |
-| Meeting assistant: MCP servers | On | On | On | On | Off | On | On |
-| Participant use | Current meeting only | Current meeting only | Current meeting only | Current meeting only | Current meeting only | Current meeting only | Current meeting only |
-| Participant use: meeting context and checklist | None | None | None | None | None | None | None |
-| Participant use: who may ask | Anyone | Anyone | Anyone | Anyone | Off | Anyone | Anyone |
-| Meeting assistant: leave out sensitive personal information | Off | Off | Off | Off | Off | Off | On |
-| Default summary profile for new meetings | `default` | `default` | `default` | `default` | `discovery-session` | `default` | `minimised-content` |
-| Share meetings with their listed participants | On | On | On | On | On | On | On |
+| Setting | Standard | Internal meetings – notify participants | Regulated – consent required, transcript not retained | Regulated – notify with opt-out, transcript not retained | Team-hosted (external meetings) | Customer account | Minimised content – summary only | Full record (external meetings) |
+|---|---|---|---|---|---|---|---|---|
+| Consent mode | Off | Notify | Opt-in | Notify | Opt-in | Opt-in | Opt-in | Opt-in |
+| Consent rule (opt-in) | Each participant | Each participant | Each participant | Each participant | Each participant | Each participant | Each participant | Each participant consents |
+| Allow a different choice per meeting | On | On | Off (stricter only) | Off (stricter only) | Off (stricter only) | On | Off (stricter only) | Off (a meeting may only use this mode or a stricter one) |
+| Keep evidence screenshots | On | On | On | On | On | On | On | On |
+| Video sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence |
+| Streaming clients without a consent step | Accept with a warning | Accept with a warning | Refuse | Refuse | Refuse | Refuse | Refuse | Refuse the meeting |
+| Virtual Participant leaves after an objection | Off | Off | On | On | On | Off | On | On |
+| Allow consent given in advance | On | On | On | On | On | On | On | On |
+| Longest consent given in advance | 365 days | 365 days | 180 days | 180 days | 180 days | 365 days | 365 days | 180 days |
+| Keep sign-in device details with consents given in advance | Off | Off | Off | Off | Off | Off | Off | Off |
+| Delete the transcript after the summary | Off | Off | 15 minutes after | 15 minutes after | Off | Off | Immediately | Off |
+| Delete the recordings after the summary | Off | Off | Immediately | Immediately | Off | Off | Immediately | Off |
+| Record meeting audio | On | On | Off | Off | Off | Off | Off | On |
+| Record screen video from streaming clients | On | On | Off | Off | Off | On | Off | On |
+| Record Virtual Participant meeting video | On | On | Off | Off | Off | On | Off | On |
+| Add the meeting chat to the transcript | On | On | Off | Off | On | On | Off | On |
+| Redact personal information | Off | Off | On | On | Off | Off | On | Off |
+| Model inference geography | Global | Global | Same geography | Same geography | Global | Global | Same geography | Global |
+| Meeting assistant: web search | On | On | On | On | Off | Off | On | Off |
+| Meeting assistant: MCP servers | On | On | On | On | Off | On | On | Off |
+| Participant use | Current meeting only | Current meeting only | Current meeting only | Current meeting only | Current meeting only | Current meeting only | Current meeting only | Current meeting only |
+| Participant use: meeting context and checklist | None | None | None | None | None | None | None | None |
+| Participant use: who may ask | Anyone | Anyone | Anyone | Anyone | Off | Anyone | Anyone | Off |
+| Meeting assistant: leave out sensitive personal information | Off | Off | Off | Off | Off | Off | On | Off |
+| Default summary profile for new meetings | `default` | `default` | `default` | `default` | `discovery-session` | `default` | `minimised-content` | `engagement-full-record` |
+| Share meetings with their listed participants | On | On | On | On | On | On | On | On |
 
 No preset sets **Read spoken replies** or **Capture chat attachments**, which
 is off by default. Under the consent-required preset, Stream
 Audio/Video and the Desktop Capture App cannot be used to start a meeting, the Webex
 join cannot be granted, and the Teams browser join is granted only by consent
-said aloud; the Team-hosted and Minimised content presets use the same consent
-settings, with the same consequences. Under the notify preset, every capture method that shows a consent
+said aloud; the Team-hosted, Minimised content and Full record presets use the
+same consent settings, with the same consequences. Under the notify preset, every capture method that shows a consent
 step works, and clients without one are refused.
 
 ### Controls no preset can set
@@ -784,7 +787,7 @@ regulated posture sets them when it deploys or updates the stack:
 | `TranscriptionExpirationInDays` | 90 | The longest transcript segments are kept, and how long transcript and summary files and key-frame images stay in the recordings bucket |
 | `AudioRecordingExpirationInDays` | 90 | How long audio and video recordings are kept, unless **Delete the recordings after the summary** deletes them sooner |
 | `CloudWatchLogsExpirationInDays` | 90 | How long logs are kept |
-| `EnableVideoRecording` | `true` | Set `false` if no meeting video, and so no key frames, may be kept from any source; no setting can turn it back on. With `true`, the two Regulated presets, the Team-hosted preset and the Minimised content preset turn off both video settings (**Record screen video from streaming clients** and **Record Virtual Participant meeting video**), and an Admin may turn them on again |
+| `EnableVideoRecording` | `true` | Set `false` if no meeting video, and so no key frames, may be kept from any source; no setting can turn it back on. With `true`, the two Regulated presets, the Team-hosted preset and the Minimised content preset turn off both video settings (**Record screen video from streaming clients** and **Record Virtual Participant meeting video**), and an Admin may turn them on again; the Full record preset turns both on and needs `true` |
 | `TranscriptKnowledgeBase` | `BEDROCK_KNOWLEDGE_BASE (Create)` | `DISABLED` if transcripts and summaries must not be indexed for search across meetings |
 | `EnableDataRetentionOnDelete` | `true` | Decide whether data must outlive the stack |
 

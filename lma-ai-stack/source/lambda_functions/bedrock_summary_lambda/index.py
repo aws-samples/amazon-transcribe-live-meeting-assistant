@@ -709,15 +709,41 @@ def without_links(text):
     return re.sub(r"\x00(\d+)\x00", restore, stripped)
 
 
-def chat_section(text, links_text, files_text=""):
+def lists_links_only(prompt):
+    """Whether a section's prompt is the {chat_links} placeholder and nothing else.
+
+    Such a section is written by code, with no model call: the links shared in
+    the chat, then the files shared, as chat_section lists them. A summary with
+    one lists them there alone, so the other sections written from the chat
+    keep only their prose and each link is listed once.
+    """
+    return isinstance(prompt, str) and prompt.strip() == CHAT_LINKS_PLACEHOLDER
+
+
+def links_section(links_text, files_text=""):
+    """The section whose prompt is only {chat_links} (lists_links_only), written by code.
+
+    The links shared in the chat, one line each, or NO_LINKS_SHARED, and the
+    files shared under "Files shared" when there are any.
+    """
+    text = links_text or NO_LINKS_SHARED
+    if files_text:
+        text += f"\n\n**Files shared**\n{files_text}"
+    return text
+
+
+def chat_section(text, links_text, files_text="", listed_elsewhere=False):
     """A section written from the chat, with its links and files as code found them.
 
     The model's text keeps no address, link or picture; the links shared are
     appended under "Links shared", so every address a reader sees in the section
     is one a participant typed, unchanged, and the files shared, when there are
-    any, under "Files shared".
+    any, under "Files shared". With ``listed_elsewhere`` -- the summary has a
+    section that lists them (links_section) -- only the prose is kept.
     """
     prose = without_links(text).strip()
+    if listed_elsewhere:
+        return prose
     tail = f"**Links shared**\n{links_text}" if links_text else NO_LINKS_SHARED
     if files_text:
         tail += f"\n\n**Files shared**\n{files_text}"
@@ -860,6 +886,10 @@ def generate_summary(
             print(f"Skipping summary section '{key}': nothing was typed in the meeting chat.")
             continue
         sections.append((key, prompt))
+    # A section that is only {chat_links} is written by code, below; the others
+    # are written by the model.
+    listed_by_code = any(lists_links_only(prompt) for _key, prompt in sections)
+    model_sections = [(key, prompt) for key, prompt in sections if not lists_links_only(prompt)]
 
     values = {
         "{transcript}": transcript,
@@ -881,20 +911,26 @@ def generate_summary(
     # A cache point goes in the user message, so only a model that takes one
     # there is sent one (bedrock_compat.prompt_cache_sections).
     caching = PROMPT_CACHE_MESSAGES in prompt_cache_sections(model_id)
-    requests = section_requests(sections, render, caching)
+    requests = section_requests(model_sections, render, caching)
     print(
-        f"Summary sections: {len(requests)}, of which "
-        f"{sum(isinstance(prompt, list) for prompt in requests)} carry a prompt cache point"
+        f"Summary sections: {len(requests)} written by the model, of which "
+        f"{sum(isinstance(prompt, list) for prompt in requests)} carry a prompt cache point; "
+        f"{len(sections) - len(model_sections)} listing the chat's links"
     )
+    pending = iter(requests)
     result = {}
     keys = {key for key, _template in sections}
-    for (key, template), prompt in zip(sections, requests):
+    for key, template in sections:
         from_chat = CHAT_PLACEHOLDER in template or CHAT_LINKS_PLACEHOLDER in template
         # The section's title in the summary: its key, or the shipped chat
         # section's current title unless another section already has that name.
         title = SECTION_TITLES.get(key, key)
         if title != key and title in keys:
             title = key
+        if lists_links_only(template):
+            result[title] = links_section(links_text, files_text)
+            continue
+        prompt = next(pending)
         # The prompt carries the whole transcript, so it is logged at DEBUG only.
         logger.debug("Prompt: %s", prompt)
         response = call_bedrock(prompt, call_id, model_id)
@@ -902,7 +938,9 @@ def generate_summary(
         if SLIDES_PLACEHOLDER in template or SCREEN_SHARE_PLACEHOLDER in template:
             response = restore_picture_references(response, slides_text)
         if from_chat:
-            result[title] = chat_section(response, links_text, files_text)
+            result[title] = chat_section(
+                response, links_text, files_text, listed_elsewhere=listed_by_code
+            )
         elif chat_text:
             # The transcript this section read holds the chat's "[chat]" lines.
             result[title] = without_links(response)

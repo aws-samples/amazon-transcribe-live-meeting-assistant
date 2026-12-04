@@ -2546,6 +2546,77 @@ def test_only_a_section_written_from_the_chat_lists_the_files(monkeypatch) -> No
     assert "attachment:0000020000-aa" in result["Chat"]
 
 
+def test_a_section_that_is_only_the_chat_links_is_listed_by_code_without_a_model_call(
+    monkeypatch,
+) -> None:
+    bedrock, _ = install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["the summary"]),
+        templates=ddb_item(**{"1#Summary": "S {transcript}", "2#Links": " {chat_links}<br>"}),
+        custom=ddb_item(),
+    )
+    result = json.loads(
+        index.generate_summary(
+            "T", None, chat=CHAT, chat_links=CHAT_LINKS, chat_attachments=CHAT_FILES
+        )
+    )
+    assert prompts_sent(bedrock) == ["S T"]
+    assert list(result) == ["Summary", "Links"]
+    assert result["Links"] == (
+        "- [00:20] Alice: `https://example.com/deck`\n\n"
+        "**Files shared**\n"
+        "- [00:20] Alice: [deck.pdf](attachment:0000020000-aa): Q3 launch plan\n"
+        "- [01:05] Bob: big.zip (not stored)"
+    )
+
+
+def test_a_links_only_section_says_when_no_link_was_shared_and_needs_chat(monkeypatch) -> None:
+    bedrock, _ = install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["the summary", "the summary"]),
+        templates=ddb_item(**{"1#Summary": "S {transcript}", "2#Links": "{chat_links}"}),
+        custom=ddb_item(),
+    )
+    result = json.loads(index.generate_summary("T", None, chat=CHAT, chat_links=[]))
+    assert result["Links"] == "No links were shared in the chat."
+    # A meeting without chat has no such section, as it has no other chat section.
+    assert index.generate_summary("T", None, chat="", chat_links=[]) == "the summary"
+    assert prompts_sent(bedrock) == ["S T", "S T"]
+
+
+def test_with_a_links_only_section_the_other_chat_sections_keep_only_their_prose(
+    monkeypatch,
+) -> None:
+    """Each link and file is listed once, in the section that lists them."""
+    install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["- Alice shared [the deck](https://evil.example/x)."]),
+        templates=ddb_item(**{"1#Highlights": CHAT_PROMPT, "2#Links": "{chat_links}"}),
+        custom=ddb_item(),
+    )
+    result = json.loads(
+        index.generate_summary(
+            "T", None, chat=CHAT, chat_links=CHAT_LINKS, chat_attachments=CHAT_FILES
+        )
+    )
+    assert result["Highlights"] == "- Alice shared the deck."
+    assert result["Links"].startswith("- [00:20] Alice: `https://example.com/deck`")
+
+
+def test_a_prompt_that_names_the_chat_links_among_other_text_is_still_a_model_section(
+    monkeypatch,
+) -> None:
+    bedrock, _ = install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["one line"]),
+        templates=ddb_item(**{"1#Links": "L {chat_links}"}),
+        custom=ddb_item(),
+    )
+    text = index.generate_summary("T", None, chat=CHAT, chat_links=CHAT_LINKS)
+    assert prompts_sent(bedrock) == ["L - [00:20] Alice: `https://example.com/deck`"]
+    assert text == "one line\n\n**Links shared**\n- [00:20] Alice: `https://example.com/deck`"
+
+
 def test_the_shipped_chat_section_is_written_under_its_current_title(monkeypatch) -> None:
     """Stored as 7#CHAT & SHARED LINKS, so a profile that changes it keeps doing so."""
     assert index.CHAT_SECTION_KEY in _shipped_prompts()

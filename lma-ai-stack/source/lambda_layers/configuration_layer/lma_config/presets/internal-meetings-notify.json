@@ -7,6 +7,7 @@
       "mode": "merge",
       "values": {
         "videoNoticeText": "Video of the meeting, including shared screens and any visible camera feeds, is also recorded.",
+        "optInNoticeText": "{LMA_USER} would like to record and transcribe this meeting ({meeting}) with Live Meeting Assistant. Nothing is recorded or transcribed until everyone has agreed.",
         "mode": "notify",
         "consentRule": "each_participant",
         "allowPerMeetingOverride": true,
