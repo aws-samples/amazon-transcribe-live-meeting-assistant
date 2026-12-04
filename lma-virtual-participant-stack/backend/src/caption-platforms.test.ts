@@ -66,7 +66,8 @@ class FakeElement {
 
 const VOID = new Set(['img', 'br', 'input']);
 const decode = (s: string): string =>
-    s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ');
+    // `&amp;` last, so `&amp;lt;` reads as `&lt;` rather than `<`.
+    s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
 
 /** Well-formed synthetic HTML into FakeElements, under a root `body`. */
 function parseHtml(html: string): FakeElement {
@@ -240,6 +241,9 @@ describe('Google Meet captions', () => {
 
     it('finds no caption area while captions are off', () => {
         assert.equal(inPage('<div role="main"><div class="tile">Ana Ruiz</div></div>', () => snapshot(GOOGLE_MEET_CAPTIONS)), null);
+        // A wrapper Meet may keep on the page while captions are off is not the caption area.
+        assert.equal(inPage('<div class="a4cQT"><div class="iOzk7"></div></div>', () => snapshot(GOOGLE_MEET_CAPTIONS)), null);
+        assert.ok(!GOOGLE_MEET_CAPTIONS.hideCss.includes('.a4cQT'));
     });
 
     it('gives each block the same number on every reading, and finds it on screen', () => {

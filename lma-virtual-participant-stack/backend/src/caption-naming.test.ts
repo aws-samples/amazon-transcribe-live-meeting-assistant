@@ -282,6 +282,18 @@ describe('the caption log', () => {
         assert.equal(log.size, 0);
     });
 
+    it('drops a line once it is older than it keeps, with no later caption', () => {
+        const log = new CaptionLog(90);
+        log.note('a', 'Ana', SENTENCES[0], 0);
+        log.prune(60);
+        assert.equal(log.size, 1);
+        log.prune(91);
+        assert.equal(log.size, 0);
+        log.note('b', 'Sam', SENTENCES[1], 0);
+        assert.deepEqual(log.near(200, 203, 20), [], 'a lookup well after it drops it too');
+        assert.equal(log.size, 0);
+    });
+
     it('takes no line without a speaker', () => {
         const log = new CaptionLog();
         log.note('a', '  ', SENTENCES[0], 0);

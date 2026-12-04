@@ -20,9 +20,12 @@
  * anything is posted in the chat, so they are already running when a consumer
  * starts accepting lines. They are hidden from the picture at the same time
  * (each platform's `hideCss`): the screen recording, the key frames, the consent
- * screenshots and the live view all show the meeting without them. A consumer
- * that needs a caption on screen, for a screenshot, can ask where a line is
- * (boxOf) and show the captions for the moment it takes (whileShown).
+ * screenshots and the live view all show the meeting without them.
+ *
+ * Kept for a later consumer, and not called by any production code yet:
+ * `boxOf` (where a line is on screen), `whileShown` (show the captions for the
+ * moment a screenshot takes) and `meetingCaptionReader()` (the meeting's reader),
+ * which a screenshot of a spoken consent reply would use.
  *
  * Nothing the reader holds outlives the page: the lines on screen now, keyed by
  * the element that shows each one.

@@ -88,7 +88,12 @@ export async function startCaptionEvidence(
             const accepting = transcriptionService.transcribingLive && transcriptionService.voiceSeparationOn;
             if (!accepting && wasAccepting) meetingCaptions.clear();
             wasAccepting = accepting;
-            if (accepting) refreshSpeakerNames();
+            if (accepting) {
+                refreshSpeakerNames();
+                // Lines older than the log keeps are dropped every second, not only
+                // when a new caption arrives.
+                meetingCaptions.prune(transcriptionService.captionClockSeconds());
+            }
             return accepting;
         },
         onLine: (line) => {

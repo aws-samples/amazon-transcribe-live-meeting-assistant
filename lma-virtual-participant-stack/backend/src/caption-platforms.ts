@@ -29,8 +29,10 @@
  *
  * Every selector below is an ASSUMPTION modelled on the platforms' markup as
  * published for their web clients, not yet confirmed in a live meeting by this
- * project; the live check in the PR that added this module is what confirms
- * them. Each parser has a structural fallback for when the class names change.
+ * project; the live check listed under "What has not been measured" in
+ * docs/virtual-participant.md#naming-voices-from-the-meetings-captions, and the
+ * caption check in integ-tests/test_meet_end_to_end.py, are what confirm them.
+ * Each parser has a structural fallback for when the class names change.
  */
 import type { Page } from 'playwright-core';
 import { cleanMeetParticipantName } from './google-meet-page.js';
@@ -227,7 +229,9 @@ const textLeaves = (node: CaptionNode): string[] => {
  * rest the caption.
  */
 export const MEET_CAPTION_SELECTORS = {
-    roots: ['div[role="region"][aria-label="Captions" i]', 'div[jsname="dsyhDe"]', '.a4cQT', '.iOzk7'],
+    // The labelled region only: a generic wrapper class could be on the page while
+    // captions are off, which would read as "already on" and hide something else.
+    roots: ['div[role="region"][aria-label="Captions" i]'],
     blockClasses: ['nMcdL', 'TBMuR'],
     speakerClasses: ['NWpY1d', 'zs7s8d', 'KcIKyf'],
     textClasses: ['ygicle', 'iTTPOb', 'bh44bd'],
@@ -265,7 +269,7 @@ export function parseMeetCaptions(root: CaptionNode): CaptionEntry[] {
 
 /** Hides Meet's caption area from the picture; Meet keeps writing to it. */
 export const MEET_CAPTION_HIDE_CSS =
-    'div[role="region"][aria-label="Captions" i], .a4cQT, .iOzk7 { opacity: 0 !important; pointer-events: none !important; }';
+    'div[role="region"][aria-label="Captions" i] { opacity: 0 !important; pointer-events: none !important; }';
 
 const waitForRoot = async (page: Page, roots: readonly string[], ms: number): Promise<boolean> => {
     try {

@@ -192,6 +192,7 @@ export class CaptionLog {
 
     /** The lines whose span is within `windowSeconds` of a span. */
     near(startSec: number, endSec: number, windowSeconds: number): CaptionLogLine[] {
+        this.prune(endSec);
         const found: CaptionLogLine[] = [];
         for (const line of this.lines.values()) {
             if (line.firstSec <= endSec + windowSeconds && line.lastSec >= startSec - windowSeconds) {
@@ -210,7 +211,9 @@ export class CaptionLog {
         this.lines.clear();
     }
 
-    private prune(nowSec: number): void {
+    /** Forgets the lines last seen more than `keepSeconds` before `nowSec`. */
+    prune(nowSec: number): void {
+        if (!Number.isFinite(nowSec)) return;
         for (const [key, line] of this.lines) {
             if (line.lastSec < nowSec - this.keepSeconds) this.lines.delete(key);
         }
