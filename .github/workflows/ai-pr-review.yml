@@ -400,7 +400,7 @@ jobs:
 
       - name: Assume the Bedrock review role
         if: steps.role.outputs.configured == 'true'
-        # v6.3.0
+        # v6.3.1
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5
         with:
           role-to-assume: ${{ vars.AI_REVIEW_ROLE_ARN }}
