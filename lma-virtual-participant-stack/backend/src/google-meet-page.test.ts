@@ -540,8 +540,22 @@ test('a sign-in-only screen, or a hidden guest choice, gives no guest choice', (
 });
 
 test('a shared screen is not counted as a person present', () => {
-    assert.equal(meetPeopleCountWithoutPresentations(7, ['Ana', 'Bo', 'Bob Strahan (Presentation)']), 6);
-    assert.equal(meetPeopleCountWithoutPresentations(4, ['Ana', 'Bo is presenting', 'Presenting', 'Cy']), 2);
-    assert.equal(meetPeopleCountWithoutPresentations(5, ['Ana', null, 'Bo']), 5, 'no presentation, no change');
-    assert.equal(meetPeopleCountWithoutPresentations(1, ['Ana (Presentation)']), 1, 'never below the VP itself');
+    // As a Meet page shows it now: the presentation's own tile, named by its controls.
+    const presentation = ["Unpin Bob Strahan's presentation from your main screen", "You can't remotely mute Bob Strahan's presentation", 'More options for Bob Strahan'];
+    const camera = (name: string) => [`Pin ${name} to your main screen`, `You can't remotely mute ${name}'s microphone`, `More options for ${name}`];
+    const people = [camera('Ana Silva'), camera('Bo Chen'), camera('Bob Strahan'), camera('LMA')];
+    // A share starting: Meet's count goes up by one, the people present do not.
+    assert.equal(meetPeopleCountWithoutPresentations(4, people), 4);
+    assert.equal(meetPeopleCountWithoutPresentations(5, [...people, presentation]), 4);
+    // A share stopping: the count and the tile go together, so the people present stay 4.
+    assert.equal(meetPeopleCountWithoutPresentations(4, people), 4);
+    // Older pages named the tile itself.
+    assert.equal(meetPeopleCountWithoutPresentations(3, [['Ana'], ['Bo (Presentation)'], ['Cy']]), 2);
+    assert.equal(meetPeopleCountWithoutPresentations(1, [presentation]), 1, 'never below the VP itself');
+});
+
+test("a presentation's own controls show the key-frame sampler that a screen is shared", () => {
+    assert.equal(meetPresentationShown(["Unpin Bob Strahan's presentation from your main screen"]), true);
+    assert.equal(meetPresentationShown(["You can't remotely mute this presentation"]), true);
+    assert.equal(meetPresentationShown(['Pin Bo Chen to your main screen', "You can't remotely mute Bo Chen's microphone"]), false);
 });

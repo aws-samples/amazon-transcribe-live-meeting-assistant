@@ -1072,7 +1072,7 @@ export default class GoogleMeet {
             // first that gives a count is read, so a labelled button with no
             // number in it does not hide the current page's control.
             const raw = await page.evaluate(
-                (sels: { people: readonly string[]; leaveCall: readonly string[]; countText: string }) => {
+                (sels: { people: readonly string[]; leaveCall: readonly string[]; countText: string; tile: string }) => {
                     const visible = (el: Element | null): boolean => {
                         if (!el) return false;
                         const r = (el as HTMLElement).getBoundingClientRect();
@@ -1094,17 +1094,26 @@ export default class GoogleMeet {
                             break;
                         }
                     }
-                    return { candidates, inMeeting };
+                    // Each tile's labels, read in the same pass as the count, so a
+                    // shared screen's tile (which Meet counts as a participant) is
+                    // taken off the count it was counted in.
+                    const tileLabels = Array.from(document.querySelectorAll(sels.tile))
+                        .slice(0, 49)
+                        .map((tile) => Array.from(tile.querySelectorAll('[aria-label]'))
+                            .map((el) => el.getAttribute('aria-label') || '')
+                            .slice(0, 20));
+                    return { candidates, inMeeting, tileLabels };
                 },
                 {
                     people: MEET_IN_PAGE_SELECTORS.peopleButton,
                     leaveCall: MEET_IN_PAGE_SELECTORS.leaveCall,
                     countText: MEET_PEOPLE_COUNT_TEXT,
+                    tile: MEET_IN_PAGE_SELECTORS.participantTile,
                 },
             );
             for (const candidate of raw.candidates) {
                 const count = parseMeetParticipantCount(candidate.text, candidate.label);
-                if (count !== null) return { state: 'OK', count };
+                if (count !== null) return { state: 'OK', count: meetPeopleCountWithoutPresentations(count, raw.tileLabels) };
             }
             return raw.inMeeting ? { state: 'BADGE_MISSING_IN_MEETING' } : { state: 'BADGE_MISSING' };
         } catch {
@@ -1469,14 +1478,8 @@ export default class GoogleMeet {
                 if (page.isClosed() || attendeePollInFlight) return;
                 attendeePollInFlight = true;
                 try {
-                    let reading = await this.readAttendees(page);
+                    const reading = await this.readAttendees(page);
                     if (reading.state === 'OK') {
-                        // A shared screen is counted as a participant by Meet; it is nobody present.
-                        const people = meetPeopleCountWithoutPresentations(
-                            reading.count,
-                            (await this.readTiles(page)).map((tile) => tile.name),
-                        );
-                        if (people !== reading.count) reading = { ...reading, count: people };
                         meetingConsent.noteAttendeeCount(reading.count);
                         firstAttendee.note(reading.count);
                     }
