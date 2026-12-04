@@ -167,6 +167,9 @@ not run; say in the release pull request why it did not run.
 
 ## Step 7 — Check what CI does not
 
+When [release-validation](../release-validation/SKILL.md) ran on the candidate, its
+tier A has run these checks on that commit; record its result here instead.
+
 The release pull request's CI runs the suites the change needs, and the push to
 `develop` after it merges runs all of them (CLAUDE.md, "Testing"), so do not run
 the full suites locally. Do run:
@@ -182,7 +185,8 @@ example `make docker-build-check*` for changed images).
 ## Step 8 — Commit and open the release pull request
 
 The release commit holds `VERSION`, the stamped version files, `CHANGELOG.md`,
-`solution-profile/` and `security/test-results/<x.y.z>/`, and nothing else. Check
+`solution-profile/` and `security/test-results/<x.y.z>/`, and nothing else; when
+release-validation ran, the snapshot is a second commit instead (below). Check
 with `git status --short`.
 
 ```bash
