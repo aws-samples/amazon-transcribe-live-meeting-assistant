@@ -24,7 +24,8 @@ breaks local state):
 
   * ``.srt/srt``, ``.srt/.venv``, ``.srt/srt-cli-*.tar.gz``  → SRT binary
     and scanner toolchain (re-installed by ``make srt-setup``, ~5 min)
-  * ``.srt/issues.json`` (suppression DB — committed)
+  * ``.srt/issues.json`` (local suppression DB; its decisions are tracked in
+    ``.srt/suppressions.json`` via ``make srt-save-suppressions``)
   * ``.srt/srtconfig.json``, ``.srt/settings.json``  → SRT config
   * ``.dsr/issues.json``                              → legacy DSR DB
   * ``.venv/``                                        → root project venv
@@ -116,7 +117,7 @@ REMOVE_SRT_CHILD_GLOBS: tuple[str, ...] = (
 
 # Anything matching one of these (relative to PROJECT_ROOT) is never
 # removed, even if a glob above would otherwise pick it up.  Items here
-# are either committed (issues.json) or expensive to regenerate (the SRT
+# are either local review state (issues.json) or expensive to regenerate (the SRT
 # 80 MB binary + scanner venv).
 PRESERVE_RELATIVE: set[str] = {
     ".srt/srt",
