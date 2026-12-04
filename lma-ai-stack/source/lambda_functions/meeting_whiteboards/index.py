@@ -1441,6 +1441,13 @@ def reapply(
             replacement
             and panel["PanelId"] in editable
             and replacement.get("Content") != panel.get("Content")
+            # An ID added to the panel meanwhile is kept, as plan_panels keeps one.
+            and not rules.stable_ids_lost(
+                fresh.get("Template"),
+                panel["PanelId"],
+                panel.get("Content"),
+                replacement.get("Content"),
+            )
         ):
             entry["Content"] = replacement.get("Content")
             changed = True

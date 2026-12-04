@@ -81,6 +81,26 @@ export const TEMPLATES = [
     label: 'Retrospective',
     description: 'What went well, what to improve, and the actions agreed.',
   },
+  {
+    name: 'requirements',
+    label: 'Requirements',
+    description:
+      'The requirements stated, each with a stable ID by type: functional, non-functional, constraint or assumption.',
+  },
+  {
+    name: 'gaps',
+    label: 'Gaps and next agenda',
+    description:
+      'What the meeting could not settle, each with the question that would close it and who must answer it, ' +
+      "and those questions as the next meeting's agenda.",
+  },
+  {
+    name: 'stride',
+    label: 'Threat model (STRIDE)',
+    description:
+      'The components of the system discussed and the threats to each, by STRIDE category, ' +
+      'with the controls the meeting named.',
+  },
   { name: 'blank', label: 'Blank', description: 'One Markdown panel to start from.' },
 ];
 export const DEFAULT_TEMPLATE = 'decisions';

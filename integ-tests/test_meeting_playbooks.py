@@ -16,6 +16,8 @@ afterwards:
   guidance and the whiteboard updates are on, its checks are recorded and no
   other, and its quick actions are listed; the second User (not the owner) and
   the Participant are refused, the Participant the options too;
+* applying Requirements and risks makes its requirements, gaps and threat
+  model whiteboards with their templates' panels, each the assistant's;
 * switching to Retrospective with DeleteWhiteboards removes the Sprint planning
   whiteboards nobody wrote on; removing it puts back what was on before;
 * on a meeting with the whiteboards' assistant on, applying a playbook deletes
@@ -59,6 +61,7 @@ SHIPPED_PLAYBOOKS = {
     "architecture-review": ["architecture", "decision_log", "decisions"],
     "customer-discovery": ["blank", "comparison"],
     "incident-review": ["timeline", "decisions", "blank"],
+    "requirements-and-risks": ["requirements", "gaps", "stride"],
     "retrospective": ["retrospective"],
     "sprint-planning": ["user_stories", "gantt", "risks"],
 }
@@ -95,6 +98,10 @@ OPTIONS = (
     "query O($c: ID, $t: String) { meetingPlaybookOptions(CallId: $c, Title: $t) }"
 )
 BOARDS = "query L($c: ID!) { listMeetingWhiteboards(CallId: $c) { Items { WhiteboardId Title Template } } }"
+BOARD_PANELS = (
+    "query L($c: ID!) { listMeetingWhiteboards(CallId: $c) "
+    "{ Items { Title Template Panels { Title Kind Source } } } }"
+)
 VP_FIELDS = "id status playbook"
 CREATE_VP = (
     "mutation C($input: CreateVirtualParticipantInput!) { createVirtualParticipant(input: $input) { "
@@ -593,6 +600,31 @@ def test_the_options_name_the_whiteboards_an_apply_would_not_make(world):
 
 
 # ── at a meeting's start ─────────────────────────────────────────────────────
+
+
+def test_the_requirements_and_risks_playbook_makes_its_three_id_keeping_whiteboards(world):
+    meeting = world.meeting("requirements-review")
+    world.data(
+        world.owner,
+        APPLY,
+        {"i": {"CallId": meeting.call_id, "SkillId": "requirements-and-risks"}},
+    )
+    boards = world.data(world.owner, BOARD_PANELS, {"c": meeting.call_id})[
+        "listMeetingWhiteboards"
+    ]["Items"]
+    panels = {b["Template"]: [p["Title"] for p in b["Panels"]] for b in boards}
+    assert panels == {
+        "requirements": ["Requirements", "Open questions"],
+        "gaps": ["Gaps", "Next meeting agenda"],
+        "stride": ["Components", "Threats", "Open questions"],
+    }, panels
+    assert {b["Title"] for b in boards} == {
+        "Requirements",
+        "Gaps and next agenda",
+        "Threat model",
+    }
+    # Every panel starts as the assistant's, for its updates to fill.
+    assert {p["Source"] for b in boards for p in b["Panels"]} == {"assistant"}
 
 
 def test_a_start_naming_a_playbook_gets_it_applied_once_the_meeting_exists(world):

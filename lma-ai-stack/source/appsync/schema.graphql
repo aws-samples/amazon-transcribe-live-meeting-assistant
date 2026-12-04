@@ -3750,7 +3750,8 @@ type MeetingWhiteboard @aws_cognito_user_pools @aws_iam {
 	Title: String!
 	# The template it was made from, one of lma_whiteboards.rules.TEMPLATES
 	# (decisions, process, architecture, comparison, timeline, gantt,
-	# user_stories, raci, risks, decision_log, retrospective or blank).
+	# user_stories, raci, risks, decision_log, retrospective, requirements,
+	# gaps, stride or blank).
 	Template: String
 	# What the assistant should keep on this whiteboard, at most 1000 characters.
 	Instructions: String

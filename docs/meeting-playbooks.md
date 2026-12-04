@@ -8,8 +8,8 @@ title: "Meeting Playbooks"
 # Meeting Playbooks
 
 A **meeting playbook** sets a meeting up for one kind of meeting: a sprint
-planning, an architecture review, a customer discovery call, an incident review,
-a retrospective. Applied to a meeting, it makes the [whiteboards](meeting-whiteboards.md)
+planning, an architecture review, a customer discovery call, a requirements review,
+an incident review, a retrospective. Applied to a meeting, it makes the [whiteboards](meeting-whiteboards.md)
 that kind of meeting needs, turns on the [live guidance](live-guidance.md) checks
 that matter for it and no others, adds quick actions to the meeting's assistant
 chat, and gives the meeting assistant its instructions for that meeting.
@@ -65,7 +65,7 @@ meeting chat or speaks.
 
 ## The shipped playbooks
 
-LMA ships five playbooks, seeded with the [default skills](meeting-assistant-skills.md#default-skills)
+LMA ships six playbooks, seeded with the [default skills](meeting-assistant-skills.md#default-skills)
 and by the same rules: a playbook an Admin edited is never replaced by a later
 release, one an Admin deleted is never created again, and an unedited one is
 brought up to the new release's text. Their files are in
@@ -77,6 +77,7 @@ brought up to the new release's text. Their files are in
 | **Architecture review** (`architecture-review`) | Architecture (architecture diagram), Decision log, Open questions and follow-ups (decisions and open questions) | Risks to probe, things to clarify, fact checks, the next best question, questions to ask, actions without an owner; balanced, at most 6 | Trade-offs so far, Unanswered questions, Draft decision record |
 | **Customer discovery** (`customer-discovery`) | Customer call notes (blank, kept under pain points, requirements, objections, budget and timing, next steps), Requirements and alternatives (comparison) | Lookups, the next best question, questions to ask, topics not yet covered, actions without an owner or a due date; balanced, at most 5 | Customer's needs, Questions still to ask, Next steps and owners |
 | **Incident review** (`incident-review`) | Incident timeline (timeline), Contributing factors (decisions and open questions), Follow-up actions (blank, kept as an actions table) | Actions without an owner or a due date, things to clarify, topics not yet covered, questions to ask; balanced, at most 6 | Timeline so far, Gaps in the timeline, Actions and owners |
+| **Requirements and risks** (`requirements-and-risks`) | Requirements (requirements), Gaps and next agenda (gaps), Threat model (STRIDE threat model) | Things to clarify, questions to ask, risks to probe, topics not yet covered, actions without an owner; balanced, at most 5 | Requirements so far, Next meeting agenda, Controls still unknown |
 | **Retrospective** (`retrospective`) | Retrospective (went well, to improve, actions) | Actions without an owner or a due date, topics not yet covered, time checks; quiet, at most 4 | Themes so far, Actions and owners |
 
 Fact checks and lookups run only where an administrator has turned them on
@@ -247,7 +248,7 @@ Instructions for the assistant in a launch review ...
 |---|---|---|
 | `suggestFor` | Phrases that suggest the playbook. The display name always does. | Up to 20, each up to 60 characters. |
 | `whiteboards` | The whiteboards to make. | Up to 5. |
-| `whiteboards[].template` | One of the [whiteboard templates](meeting-whiteboards.md#what-a-whiteboard-is): `decisions`, `process`, `architecture`, `comparison`, `timeline`, `gantt`, `user_stories`, `raci`, `risks`, `decision_log`, `retrospective`, `blank`. | Required. |
+| `whiteboards[].template` | One of the [whiteboard templates](meeting-whiteboards.md#what-a-whiteboard-is): `decisions`, `process`, `architecture`, `comparison`, `timeline`, `gantt`, `user_stories`, `raci`, `risks`, `decision_log`, `retrospective`, `requirements`, `gaps`, `stride`, `blank`. | Required. |
 | `whiteboards[].title` | The whiteboard's title. | Up to 120 characters; the template's name when absent. |
 | `whiteboards[].instructions` | The whiteboard's instructions for the assistant. | Up to 1,000 characters. |
 | `whiteboards[].assistantUpdates` | Whether the assistant keeps it updated. | `true` (the default) or `false`. |

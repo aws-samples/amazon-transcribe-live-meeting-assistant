@@ -242,6 +242,75 @@ TEMPLATES: Dict[str, Dict[str, Any]] = {
             _panel("actions", "Actions"),
         ],
     },
+    "requirements": {
+        "label": "Requirements",
+        "description": (
+            "The requirements stated, each with a stable ID by type: functional, "
+            "non-functional, constraint or assumption."
+        ),
+        "guidance": (
+            "Requirements: a Markdown table with the columns ID, Type, Requirement, Raised by "
+            "and Status. IDs are numbered by type: FR-1, FR-2 for functional requirements, "
+            "NFR-1 for non-functional ones (performance, availability, security, cost), C-1 "
+            "for constraints and A-1 for assumptions. An ID, once given, is kept: never "
+            "renumber, reuse or retype one. A requirement that changes keeps its ID with the "
+            "new wording; one the meeting drops stays, with the Status Withdrawn; a new one "
+            "takes the next number of its type. Status is Proposed, Agreed or Withdrawn, as "
+            "said. Open questions: what a requirement still needs settled."
+        ),
+        "panels": [
+            _panel("requirements", "Requirements"),
+            _panel("open-questions", "Open questions"),
+        ],
+        # The IDs a rewrite by the assistant must keep (stable_ids_lost).
+        "stableIds": {"requirements": r"\b(?:FR|NFR|C|A)-\d+\b"},
+    },
+    "gaps": {
+        "label": "Gaps and next agenda",
+        "description": (
+            "What the meeting could not settle, each with the question that would close it "
+            "and who must answer it, and those questions as the next meeting's agenda."
+        ),
+        "guidance": (
+            "Gaps: a Markdown table with the columns ID, Gap, Question to close it, Who must "
+            "answer and Status. IDs are G-1, G-2 in the order raised and are kept: never "
+            "renumber or reuse one. Who must answer is a person or role named in the meeting; "
+            "when nobody was named, write 'not named'. A gap answered in the meeting stays, "
+            "with the Status Closed and the answer in a few words. Next meeting agenda: a "
+            "numbered list of the open gaps' questions, grouped under who must answer them, "
+            "each with its gap ID, ready to paste in as the next meeting's agenda."
+        ),
+        "panels": [
+            _panel("gaps", "Gaps"),
+            _panel("next-agenda", "Next meeting agenda"),
+        ],
+        "stableIds": {"gaps": r"\bG-\d+\b"},
+    },
+    "stride": {
+        "label": "Threat model (STRIDE)",
+        "description": (
+            "The components of the system discussed and the threats to each, by STRIDE "
+            "category, with the controls the meeting named."
+        ),
+        "guidance": (
+            "Components: a Markdown table with the columns Component, Trust boundary and Data "
+            "it handles, one row per component, store or external party mentioned. Threats: a "
+            "Markdown table with the columns ID, Component, Category, Threat, Control and "
+            "Status. Category is one of Spoofing, Tampering, Repudiation, Information "
+            "disclosure, Denial of service and Elevation of privilege. IDs are T-1, T-2 and "
+            "are kept: never renumber or reuse one. Control is only a control the meeting "
+            "named for that threat; when none was named, write UNKNOWN, never a control of "
+            "your own. Status is Open, Mitigated or Accepted, as said, and Open otherwise. "
+            "Open questions: what the model still needs to know, such as a control marked "
+            "UNKNOWN."
+        ),
+        "panels": [
+            _panel("components", "Components"),
+            _panel("threats", "Threats"),
+            _panel("open-questions", "Open questions"),
+        ],
+        "stableIds": {"threats": r"\bT-\d+\b"},
+    },
     "blank": {
         "label": "Blank",
         "description": "One Markdown panel to start from.",
@@ -272,6 +341,32 @@ def template_listing() -> List[Dict[str, Any]]:
         }
         for name, template in TEMPLATES.items()
     ]
+
+
+def stable_ids(content: Any, pattern: str) -> List[str]:
+    """The IDs ``pattern`` finds in a panel's content, each once, in order."""
+    found: List[str] = []
+    for match in re.findall(pattern, str(content or "")):
+        if match not in found:
+            found.append(match)
+    return found
+
+
+def stable_ids_lost(template: Any, panel_id: Any, before: Any, after: Any) -> List[str]:
+    """The IDs a rewrite of a template's panel would lose; empty when it keeps them all.
+
+    A template names, under ``stableIds``, the panels whose rows carry IDs (FR-1,
+    G-2, T-3) and the pattern of those IDs. Later runs refer to an ID, and so do
+    the people reading the whiteboard, so the assistant may change a row's
+    wording or status but never drop its ID: a rewrite of its own that loses one
+    is not applied. A person's edit is not held to it.
+    """
+    patterns = (TEMPLATES.get(str(template)) or {}).get("stableIds") or {}
+    pattern = patterns.get(str(panel_id))
+    if not pattern:
+        return []
+    kept = set(stable_ids(after, pattern))
+    return [found for found in stable_ids(before, pattern) if found not in kept]
 
 
 def template_purpose(name: Any) -> str:
@@ -904,6 +999,8 @@ __all__ = [
     "partition",
     "restore",
     "sort_whiteboards",
+    "stable_ids",
+    "stable_ids_lost",
     "template_listing",
     "template_purpose",
     "version_key",

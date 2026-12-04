@@ -389,7 +389,7 @@ you have to poll cheaply, and `format: "markdown"` for one Markdown document.
 
 Make a whiteboard from a `template` (`decisions`, `process`, `architecture`,
 `comparison`, `timeline`, `gantt`, `user_stories`, `raci`, `risks`, `decision_log`,
-`retrospective` or `blank`; see
+`retrospective`, `requirements`, `gaps`, `stride` or `blank`; see
 [the templates](meeting-whiteboards.md#what-a-whiteboard-is)) or with the `panels` given, or change one. An update names the
 `baseVersion` it was made from, is refused if the whiteboard has moved on since, and
 takes the whole new list of `panels`. A panel the tool writes or changes is recorded
