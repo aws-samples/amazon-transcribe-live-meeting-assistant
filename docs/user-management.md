@@ -123,7 +123,8 @@ same confirmation rule and are never used by the account search (see
 - The **Names in meetings** column of the users table shows each user's
   display name with their short names in brackets, or, when they have no
   display name, the user pool's standard `name` attribute, which stands in for
-  it, followed by the user's phone numbers. The text filter searches it too.
+  it, followed by the user's phone numbers. The text filter searches the names,
+  not the numbers.
   Names and phone numbers not confirmed yet are listed after them, as **Not
   confirmed**.
 - **Create user** takes both, optionally; they are confirmed.
