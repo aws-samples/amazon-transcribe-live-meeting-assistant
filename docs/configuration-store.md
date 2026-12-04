@@ -378,7 +378,7 @@ so a release cannot ship a default its own save would refuse.
 | Section | What the schema holds it to |
 |---|---|
 | `summary_prompt_templates` | Keys of the form `N#Title`, with `N` in the digits 0–9 and a title that is not empty, each a text prompt; `NONE` turns a shipped section off |
-| `summary_profiles` | At most 50 profiles, each named by 1 to 63 lower-case letters, digits and `-`; each with a `label` (at most 80 characters), a `description` (at most 500), `structuredActionItems` (true or false) and `prompts` in the form of `summary_prompt_templates`. `default` is never read from it |
+| `summary_profiles` | At most 50 profiles, each named by 1 to 63 lower-case letters, digits and `-`; each with a `label` (at most 80 characters), a `description` (at most 500), `structuredActionItems` (true or false), `actionItemsInstructions` (at most 2,000 characters, added to the structured action items call) and `prompts` in the form of `summary_prompt_templates`. `default` is never read from it |
 | `chat_buttons` | Keys of the form `N#Label`, each a text prompt |
 | `nova_sonic_config` | The eleven settings the voice assistant reads, nothing else; `promptMode`, `endpointingSensitivity` and `meetingMode` from their fixed lists; model and voice ids and the translator fields non-empty and bounded in length |
 | `asr_engine` | The three switches, each `true` or `false`, nothing else |

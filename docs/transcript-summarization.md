@@ -177,8 +177,13 @@ within about five minutes of the save; **Regenerate** uses it at once.
 ### Structured Action Items
 
 A profile with **Structured action items** on makes one more model call per
-summary. That call returns the meeting's action items as data, and each item has
-the following fields:
+summary. That call has its own instructions, not the profile's section prompts.
+A profile's **Action items instructions** (`actionItemsInstructions`, at most
+2,000 characters, empty by default) are added to them, so a rule the profile's
+sections follow, such as leaving out sensitive personal information about
+individuals, holds for the list too. They cannot change the shape of the answer,
+which is checked as below. That call returns the meeting's action items as data,
+and each item has the following fields:
 
 | Field | Meaning |
 |---|---|

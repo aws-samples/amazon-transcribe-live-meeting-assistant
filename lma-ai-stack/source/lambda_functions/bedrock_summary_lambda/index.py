@@ -36,9 +36,9 @@ from lma_config import (  # configuration layer
 from lma_meeting_preparation.rules import render_checklist  # configuration layer
 from lma_metering import MeteringWriter, bedrock_service, bedrock_usage  # configuration layer
 from lma_summary_profiles import (  # configuration layer
-    ACTION_ITEMS_PROMPT,
     DEFAULT_PROFILE,
     MalformedActionItems,
+    action_items_prompt,
     normalize_profile_name,
     profile_entries,
     profile_prompts,
@@ -321,11 +321,13 @@ class ProfileChoice:
     meeting's action items as data.
     """
 
-    def __init__(self, templates, name=None, structured=False, fallback=None):
+    def __init__(self, templates, name=None, structured=False, fallback=None, entry=None):
         self.templates = templates
         self.name = name
         self.structured = structured
         self.fallback = fallback
+        # The profile's entry, for its structured action items' instructions.
+        self.entry = entry or {}
 
 
 def select_profile(requested, refresh_configuration=False):
@@ -357,7 +359,7 @@ def select_profile(requested, refresh_configuration=False):
         )
         return ProfileChoice(get_templates_from_dynamodb(None, False), fallback=name)
     print(f"Summary profile {name}: {len(templates)} section(s), fingerprint={section.fingerprint}")
-    return ProfileChoice(templates, name, entry.get("structuredActionItems") is True)
+    return ProfileChoice(templates, name, entry.get("structuredActionItems") is True, entry=entry)
 
 
 def get_transcripts(callId):
@@ -1138,17 +1140,19 @@ def get_segments(call_id):
     return segments if isinstance(segments, list) else []
 
 
-def list_action_items(call_id, transcript_json):
+def list_action_items(call_id, transcript_json, entry=None):
     """The meeting's action items as data, checked: one more model call.
 
-    Raises MalformedActionItems when the model's answer is not a JSON list.
+    ``entry`` is the summary profile's, whose ``actionItemsInstructions`` are
+    added to the call's instructions (action_items_prompt). Raises
+    MalformedActionItems when the model's answer is not a JSON list.
     """
     timed = (transcript_json.get("timedTranscript") or "").strip()
     if not timed:
         return []
     segments = get_segments(call_id)
     names = sorted({str(s.get("speaker")) for s in segments if s.get("speaker")})
-    prompt = ACTION_ITEMS_PROMPT.replace("{timed_transcript}", timed, 1)
+    prompt = action_items_prompt(entry).replace("{timed_transcript}", timed, 1)
     answer = call_bedrock(prompt, call_id, summary_model_id())
     if transcript_json.get("chat"):
         answer = without_links(answer)
@@ -1218,7 +1222,7 @@ def handler(event, context):
             # the answer says the list could not be made.
             try:
                 result["actionItems"] = stored_action_items(
-                    list_action_items(callId, transcript_json)
+                    list_action_items(callId, transcript_json, choice.entry)
                 )
                 result["actionItemsStatus"] = "generated"
             except MalformedActionItems as error:
