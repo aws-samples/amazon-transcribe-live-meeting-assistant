@@ -72,11 +72,15 @@ def test_names_count_only_for_the_account_they_were_kept_for():
         "display_name": "Robert Chen",
         "short_names": ["Bob"],
         "unconfirmed": ["Robert Chen", "Bob"],
+        "phone_numbers": [],
+        "unconfirmed_phone_numbers": [],
     }
     assert names.account_names(profile, {"sub": "sub-2", "name": "Someone"}) == {
         "display_name": "Someone",
         "short_names": [],
         "unconfirmed": ["Someone"],
+        "phone_numbers": [],
+        "unconfirmed_phone_numbers": [],
     }
     assert names.account_names(profile, None) is None
 
@@ -88,6 +92,8 @@ def test_the_user_pool_name_stands_in_for_a_missing_display_name():
         "display_name": "Robert Chen",
         "short_names": ["Bob"],
         "unconfirmed": ["Robert Chen", "Bob"],
+        "phone_numbers": [],
+        "unconfirmed_phone_numbers": [],
     }
 
 

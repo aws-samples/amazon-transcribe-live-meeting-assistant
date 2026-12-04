@@ -259,13 +259,22 @@ def _clean_names(payload):
 
 
 def _save_names(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-    email, sub, names, updated_by, confirmed=False, account_name=None, unchanged=False
+    email,
+    sub,
+    names,
+    updated_by,
+    confirmed=False,
+    account_name=None,
+    unchanged=False,
+    phone_numbers=None,
 ):
     """Keep an account's names (a _clean_names answer) under its address.
 
     ``confirmed`` when an Admin keeps them: the names, and the user pool's
     ``name`` passed as ``account_name``, then count when attendees are matched
-    to consent given in advance (lma_consent.account_names).
+    to consent given in advance (lma_consent.account_names). ``phone_numbers``
+    replaces the account's phone numbers (confirmed with the names); None
+    keeps them as they are.
     """
     module = _names_module()
     if not EVENT_SOURCING_TABLE:
@@ -283,6 +292,7 @@ def _save_names(  # pylint: disable=too-many-arguments,too-many-positional-argum
             confirmed=confirmed,
             account_name=account_name,
             unchanged=unchanged,
+            phone_numbers=phone_numbers,
         )
     except (module.InvalidNames, module.NamesChanged) as exc:
         raise ValidationError(str(exc)) from exc
@@ -292,12 +302,14 @@ def _with_names(user, profile, sub):
     """The GraphQL `User` with the names kept for it, when they were kept for this account.
 
     ``unconfirmedNames`` are the account's names no Admin has set or
+    confirmed, and ``unconfirmedPhoneNumbers`` its phone numbers no Admin has
     confirmed. The user pool's ``name`` is answered only when it is a valid
     display name.
     """
     mine = profile if profile and profile.get("Subject") == sub else {}
     user["displayName"] = mine.get("DisplayName") or None
     user["shortNames"] = list(mine.get("ShortNames") or [])
+    user["phoneNumbers"] = list(mine.get("PhoneNumbers") or [])
     try:
         module = _names_module()
     except ValidationError:
@@ -305,6 +317,7 @@ def _with_names(user, profile, sub):
     user["accountName"] = module.pool_name(user.get("accountName")) or None
     every = module.account_names(profile, {"sub": sub, "name": user["accountName"]}) or {}
     user["unconfirmedNames"] = list(every.get("unconfirmed") or [])
+    user["unconfirmedPhoneNumbers"] = list(every.get("unconfirmed_phone_numbers") or [])
     return user
 
 
@@ -541,11 +554,14 @@ def create_user(event, args):
 
 
 def set_user_account_names(event, args):
-    """An Admin sets the display name and short names of any account.
+    """An Admin sets the display name, short names and phone numbers of any account.
 
     The names are then confirmed: they count when attendees are matched to
     consent given in advance; so is the account's user pool ``name`` when no
-    display name is kept, which is when it is shown as the display name. With
+    display name is kept, which is when it is shown as the display name.
+    ``phoneNumbers`` replaces the account's phone numbers, which are confirmed
+    with the names; without it they are kept as they are, each with the
+    confirmation it had, and a ``confirmOnly`` sends them to confirm them. With
     ``confirmOnly`` (the User Management page's Confirm names), the names and
     ``accountName`` sent are the ones the Admin saw, and are confirmed only
     while they are still the ones kept; otherwise the Admin is asked to read
@@ -587,8 +603,15 @@ def set_user_account_names(event, args):
         # The user pool name is the display name shown only when there is no other.
         account_name=None if names[0] else pooled,
         unchanged=confirm_only,
+        phone_numbers=payload.get("phoneNumbers"),
     )
-    _audit(event, "user.set_names", username, {"confirmOnly": confirm_only})
+    # The audit entry says whether the numbers were set, never what they are.
+    _audit(
+        event,
+        "user.set_names",
+        username,
+        {"confirmOnly": confirm_only, "phoneNumbersSet": payload.get("phoneNumbers") is not None},
+    )
     return _with_names(_format_cognito_user(resp), profile, sub)
 
 

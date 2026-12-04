@@ -787,6 +787,8 @@ def test_list_users_maps_cognito_fields_onto_the_graphql_user_shape(cognito: Fak
                 "displayName": None,
                 "shortNames": [],
                 "unconfirmedNames": [],
+                "phoneNumbers": [],
+                "unconfirmedPhoneNumbers": [],
             }
         ]
     }

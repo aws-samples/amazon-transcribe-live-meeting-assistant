@@ -546,7 +546,7 @@ MEETING_TOOLS: List[Dict[str, Any]] = [
             "speakerLinkedAt, matchBasis, matchedNameSource and givenInAdvance). A "
             "pre_meeting event is a consent given in advance, counted for an attendee whose "
             "display name matched the participant list (matchBasis display_name; "
-            "matchedNameSource list, display_name or short_name, which of the listed "
+            "matchedNameSource list, display_name, short_name or phone_number, which of the listed "
             "person's names it was), or the objection recorded when "
             "it was withdrawn during the meeting; givenInAdvance gives its scope, times and "
             "text hash, never the address. A reply said aloud while the meeting was transcribed is "

@@ -1621,15 +1621,19 @@ consents (`PK = pmc#<address>`, `SK = account-names`):
 | `DisplayName`, `ShortNames` | The names, as described in [The match is by display name](#the-match-is-by-display-name) |
 | `ConfirmedNames` | Those of the names an Admin set or confirmed, as they are compared (trimmed, case-folded, spacing collapsed); only these count in a match |
 | `ConfirmedAccountName` | The user pool's `name` attribute as an Admin confirmed it, compared the same way; the attribute counts in a match only while it is still that value |
+| `PhoneNumbers` | The phone numbers the person joins meetings from, each its digits with the country code (E.164 without the `+`), as described in [Attendees who join by phone](#attendees-who-join-by-phone) |
+| `ConfirmedPhoneNumbers` | Those of the numbers an Admin set or confirmed; only these count in a match |
 | `ConfirmedBy`, `ConfirmedAt` | The Admin who last confirmed names, and when |
 | `UpdatedAt`, `UpdatedBy` | When they were last changed, and the username that changed them (the person or an Admin) |
 
 Each name of at least three characters also has a search entry for the
 participant list's account search (`PK = acn#<its first three characters>`),
 holding the name, the address and the display name, written and removed with
-the names. The names are not part of any meeting: a meeting's record keeps only
+the names. Phone numbers have no search entry: nobody finds an account by its
+number. The names are not part of any meeting: a meeting's record keeps only
 which kind of name matched (`MatchedNameSource`), never the name's owner's
-address.
+address, and for a phone number only the number masked but for its last three
+digits (`MatchedPhoneNumber`), never the full number.
 
 A request to be added to a meeting's participant list is kept under the meeting
 (`PK = pmr#c#<CallId>` or `pmr#vp#<id>`, `SK = <address>`) for 30 days, with a
@@ -1689,8 +1693,9 @@ Opt-in:
    for its owner and, when it names one, its label, or a `deployment`
    consent), source `pre_meeting`, with the basis of the match
    (`MatchBasis: display_name`), which of the person's names matched
-   (`MatchedNameSource`: `list`, `display_name` or `short_name`), the
-   consent's scope, when it was given and until when, and the hash and version
+   (`MatchedNameSource`: `list`, `display_name`, `short_name` or
+   `phone_number`, with `MatchedPhoneNumber`, the number masked but for its
+   last three digits, for a phone number), the consent's scope, when it was given and until when, and the hash and version
    of its text (`PreMeeting` on the event). The person's address is not copied
    to the meeting's record. In
    Opt-in under the each-participant rule, capture starts once everyone present
@@ -1755,6 +1760,7 @@ kinds of name:
 | The list entry's name | The `Name` of a `Name <email>` entry on the meeting's participant list, typed by the organizer or added with the list editor's account search | Always, in that meeting | `list` |
 | The account's display name | **Your names in meetings** on My consents, or an Admin in User Management. When the account has none, the user pool's standard `name` attribute, when set | Once an Admin has set or confirmed it | `display_name` |
 | The account's short names | Up to five other names the person shows in meetings ("Bob" for "Robert Chen"), set in the same places | Once an Admin has set or confirmed it | `short_name` |
+| The account's phone numbers | Up to three numbers the person joins meetings from by phone, set in the same places; an attendee matches when the platform shows them by a phone label that fits one (see [Attendees who join by phone](#attendees-who-join-by-phone)) | Once an Admin has set or confirmed it | `phone_number` |
 
 The account's confirmed names apply in every meeting whose participant list has
 the account's address, so a list entry with no name, `ana@example.com` alone,
@@ -1764,7 +1770,7 @@ when the attendee showed that one.
 
 The same safety rule applies across all the names that count: an attendee is
 matched to a listed person only when exactly one person on the list goes by the
-name the attendee shows (in any of the three ways), only one attendee shows it,
+name the attendee shows (in any of the four ways), only one attendee shows it,
 and no other attendee present, or already on the meeting's consent record from
 an earlier listing, shows another of that person's names. When two people on
 the list go by "Sam", nobody showing "Sam" is matched, and both are asked in
@@ -1831,6 +1837,58 @@ asked in the meeting as usual, and the next listing tries again. The meeting
 consent resolver keeps the user pool's answer for an address for up to five
 minutes, so an account deleted or disabled in that time can still count by its
 names until then; its consents stop counting when it is deleted.
+
+### Attendees who join by phone
+
+Someone who dials in to a meeting by phone is shown by the platform with a
+label made from their number rather than a name. Zoom, for one, shows a caller
+from +1 202 555 0123 as `1202****123`, with a `(Guest)` suffix in its own
+window: the country and area code and the last three digits, the rest masked.
+A spoken reply such as *"LMA, I consent"* is attributed to that label, as to
+any other display name, and the label is all the meeting's record holds about
+who replied.
+
+So that a consent given in advance still counts for them, a person adds the
+numbers they call from under **Phone numbers** in **Your names in meetings** on
+My consents, and an Admin can set them with **Edit names** in User Management.
+Up to three numbers are kept, each written with its country code and starting
+with `+` (or `00`); spaces, `-`, `.`, `(` and `)` may separate the digits.
+They are kept as their digits with the country code (E.164 without the `+`,
+for example `12025550123`), 7 to 15 digits, and a number written twice is kept
+once. A number written without a country code is refused, since it could never
+match the label the platform shows. They follow the rule the names follow: a
+number the person adds waits for an Admin to confirm it (**Confirm names**, or
+**Edit names** and **Save**), one an Admin saves is confirmed, and a number the
+person keeps unchanged stays confirmed. Only a confirmed number counts.
+
+**When a label matches a number.** An attendee's display name is read as a
+phone label when, once spaces, `+`, `-`, `(` and `)` and a trailing role in
+parentheses such as `(Guest)` are removed, it holds only digits and the mask
+character `*`, with at least six digits showing. It matches a number when the
+two have the same length and every digit the label shows is the number's digit
+at that position; a label with nothing masked is the whole number and matches
+it the same way. `1202****123` matches `12025550123`; `1202*****123` (one
+character longer) and `1202****124` do not. A label that shows fewer than six
+digits matches nobody. Only `*` is recognised as a mask: a platform that masks
+with other characters is not matched by number until LMA recognises them.
+
+**The same safety rule applies.** A phone label is one more name a listed
+person goes by: it matches only when it fits the confirmed number of exactly
+one listed person (and no other listed person goes by it as a name), only one
+attendee shows it, and no other attendee present or on the record shows
+another of that person's names. When two people on the list have numbers that
+the label's visible digits both fit, nobody is matched, and both are asked in
+the meeting as usual. A number counts only for the account that keeps it, in
+meetings whose participant list has that account's address.
+
+**What is recorded.** The consent event names the attendee by the label the
+platform showed (`1202****123 (Guest)`), with `MatchedNameSource:
+phone_number` and `MatchedPhoneNumber`, which of the person's numbers matched,
+masked but for its last three digits (`********123`). The full number is never
+copied to the meeting's consent record, its export or the meeting page, and
+the functions that keep and match the numbers do not log them. The numbers are
+kept with the person's names, under their address, and are deleted with the
+account and by an erasure of the person's consent records.
 
 ## Administering consents given in advance
 

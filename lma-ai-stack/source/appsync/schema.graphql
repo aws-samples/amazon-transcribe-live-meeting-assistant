@@ -565,10 +565,10 @@ type Mutation @aws_iam {
 	giveAdvanceConsent(input: GiveAdvanceConsentInput!): AdvanceConsent @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"])
 	withdrawAdvanceConsent(input: WithdrawAdvanceConsentInput!): AdvanceConsent @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"])
 	askToBeAddedToMeeting(input: AskToBeAddedToMeetingInput!): AskToBeAddedToMeetingOutput @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"])
-	# The caller's own display name and short names, by which a meeting's
-	# attendees are matched to them on its participant list
+	# The caller's own display name, short names and phone numbers, by which a
+	# meeting's attendees are matched to them on its participant list
 	# (advance_consent_resolver). Replaces the names kept before; with neither,
-	# they are removed. See docs/meeting-consent.md#the-match-is-by-display-name.
+	# they are removed. PhoneNumbers omitted keeps the numbers as they are. See docs/meeting-consent.md#the-match-is-by-display-name.
 	updateMyAccountNames(input: UpdateMyAccountNamesInput!): AccountNames @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"])
 	# Admins only (advance_consent_resolver): withdraw one person's consent given
 	# in advance on their behalf, with the same effect as their own withdrawal,
@@ -703,9 +703,10 @@ type Mutation @aws_iam {
 	# the last Admin. Takes effect at the user's next sign-in or token refresh.
 	setUserRole(input: SetUserRoleInput!): User @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	deleteUser(input: DeleteUserInput!): DeleteUserOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
-	# Sets any user's display name and short names in meetings (Admin only). The
-	# names are then confirmed: they count when attendees are matched to consent
-	# given in advance; so is the user pool name when no display name is kept.
+	# Sets any user's display name, short names and phone numbers in meetings
+	# (Admin only). The names are then confirmed: they count when attendees are
+	# matched to consent given in advance; so is the user pool name when no
+	# display name is kept.
 	setUserAccountNames(input: SetUserAccountNamesInput!): User @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	# Creates Participant accounts, and only Participant accounts, for people on
 	# a meeting's (or a Virtual Participant's) participant list who have no
@@ -2353,8 +2354,13 @@ type MeetingConsentPreMeeting @aws_cognito_user_pools
 	MatchBasis: String
 	# Which of the person's names the attendee's display name was: "list" (the
 	# name their list entry gives), "display_name" (their LMA account's display
-	# name) or "short_name" (one of their account's short names).
+	# name), "short_name" (one of their account's short names) or
+	# "phone_number" (the phone label the platform showed for one of their
+	# account's phone numbers).
 	MatchedNameSource: String
+	# For "phone_number": which of the person's numbers matched, masked but for
+	# its last three digits. The full number is never on the record.
+	MatchedPhoneNumber: String
 	# The name the participant list gives the person matched.
 	ListedName: String
 	# True on the objection recorded when the consent was withdrawn.
@@ -3606,6 +3612,11 @@ type User @aws_cognito_user_pools {
 	# the account, and do not count when attendees are matched to consent given
 	# in advance. Answered by listUsers, createUser and setUserAccountNames.
 	unconfirmedNames: [String]
+	# The phone numbers the person joins meetings from, each its digits with
+	# the country code (E.164 without the +), and those of them no Admin has
+	# confirmed. See docs/meeting-consent.md#attendees-who-join-by-phone.
+	phoneNumbers: [String]
+	unconfirmedPhoneNumbers: [String]
 }
 
 type UserList @aws_cognito_user_pools {
@@ -3633,9 +3644,14 @@ input SetUserAccountNamesInput {
 	# Both replace the names kept before; with neither, they are removed.
 	displayName: String
 	shortNames: [String!]
-	# Confirm names: displayName, shortNames and accountName are the names the
-	# Admin saw, and are confirmed only if they are still the ones kept (otherwise
-	# an error asks to read them again); nothing is changed.
+	# At most 3 phone numbers, each written with its country code, starting
+	# with +. Replaces the numbers kept before; omitted, they are kept as they
+	# are, each with the confirmation it had.
+	phoneNumbers: [String!]
+	# Confirm names: displayName, shortNames and accountName (and phoneNumbers,
+	# when sent) are the names the Admin saw, and are confirmed only if they are
+	# still the ones kept (otherwise an error asks to read them again); nothing
+	# is changed.
 	confirmOnly: Boolean
 	# The user pool name the Admin saw (null for none): with no displayName, the
 	# names are refused when it is no longer the account's. A client should send
@@ -4171,19 +4187,27 @@ type AdvanceConsentList @aws_cognito_user_pools {
 # matched to its participant list. AccountName is the user pool's standard name
 # attribute, the display name when DisplayName is not set. UnconfirmedNames are
 # those of them no Admin has set or confirmed, which do not count in a match.
+# PhoneNumbers are the numbers the person joins meetings from by phone, each its
+# digits with the country code (E.164 without the +); UnconfirmedPhoneNumbers
+# those of them no Admin has confirmed.
 type AccountNames @aws_cognito_user_pools {
 	DisplayName: String
 	ShortNames: [String]
 	AccountName: String
 	UnconfirmedNames: [String]
+	PhoneNumbers: [String]
+	UnconfirmedPhoneNumbers: [String]
 	UpdatedAt: AWSDateTime
 }
 
 # DisplayName at most 100 characters; ShortNames at most 5, each at most 50.
 # Trimmed; control characters, < and > are refused; repeats are kept once.
+# PhoneNumbers at most 3, each written with its country code, starting with +;
+# omitted, the numbers kept are left as they are.
 input UpdateMyAccountNamesInput {
 	DisplayName: String
 	ShortNames: [String!]
+	PhoneNumbers: [String!]
 }
 
 type AdvanceConsentInvitation @aws_cognito_user_pools {

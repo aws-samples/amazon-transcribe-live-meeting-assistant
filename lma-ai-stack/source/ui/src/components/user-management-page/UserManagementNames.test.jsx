@@ -106,8 +106,40 @@ describe('User Management: names in meetings', () => {
     fireEvent.click(within(dialog).getByText('Save', { selector: 'button *' }));
     await waitFor(() => expect(calls('mutation SetUserAccountNames')).toHaveLength(1));
     expect(calls('mutation SetUserAccountNames')[0].variables).toEqual({
-      input: { username: 'ana@example.com', displayName: 'Ana Souza', shortNames: ['Ana'], accountName: null },
+      input: {
+        username: 'ana@example.com',
+        displayName: 'Ana Souza',
+        shortNames: ['Ana'],
+        phoneNumbers: [],
+        accountName: null,
+      },
     });
+  });
+
+  it('shows and saves the phone numbers of the one user selected', async () => {
+    const withNumber = [{ ...USERS[0], phoneNumbers: ['12025550123'], unconfirmedPhoneNumbers: ['12025550123'] }];
+    graphqlMock.mockImplementation(({ query }) => {
+      if (query.includes('query ListUsers')) {
+        return Promise.resolve({ data: { listUsers: { users: withNumber, lastSignInAvailable: true } } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    render(<UserManagementPage />);
+    expect(await screen.findByText('Ana Silva (Ana); +12025550123')).toBeTruthy();
+    expect(screen.getByText('Not confirmed: Ana Silva, Ana, +12025550123')).toBeTruthy();
+    const row = screen.getByText('Ana Silva (Ana); +12025550123').closest('tr');
+    fireEvent.click(within(row).getByRole('checkbox'));
+    fireEvent.click(screen.getByText('Confirm names', { selector: 'button *' }));
+    await waitFor(() => expect(calls('mutation SetUserAccountNames')).toHaveLength(1));
+    expect(calls('mutation SetUserAccountNames')[0].variables.input.phoneNumbers).toEqual(['+12025550123']);
+    fireEvent.click(screen.getByText('Edit names', { selector: 'button *' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit names in meetings' });
+    const numbers = within(dialog).getByLabelText('Phone numbers');
+    expect(numbers.value).toBe('+12025550123');
+    fireEvent.change(numbers, { target: { value: '+1 202 555 0143' } });
+    fireEvent.click(within(dialog).getByText('Save', { selector: 'button *' }));
+    await waitFor(() => expect(calls('mutation SetUserAccountNames')).toHaveLength(2));
+    expect(calls('mutation SetUserAccountNames')[1].variables.input.phoneNumbers).toEqual(['+1 202 555 0143']);
   });
 });
 
@@ -129,6 +161,7 @@ describe('User Management: confirming names', () => {
         username: 'ana@example.com',
         displayName: 'Ana Silva',
         shortNames: ['Ana'],
+        phoneNumbers: [],
         accountName: null,
         confirmOnly: true,
       },
