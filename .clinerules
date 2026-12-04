@@ -39,6 +39,7 @@ patterns.
 | `.claude/skills/srt-security-scan/SKILL.md` | Running the SRT static security scan and triaging or suppressing its findings |
 | `.claude/skills/test-upgrade/SKILL.md` | Validating an in-place stack update from one LMA release to another |
 | `.claude/skills/agent-capability-review/SKILL.md` | Auditing what each model in LMA can read, receive and send, from the code |
+| `.claude/skills/release-validation/SKILL.md` | Running every test tier against a release candidate and writing the validation record |
 
 ### How to Use Skills
 

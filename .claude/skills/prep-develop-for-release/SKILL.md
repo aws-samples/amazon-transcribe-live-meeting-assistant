@@ -25,6 +25,11 @@ and follow it in full:
 This file says the order, how the version is chosen, how the CHANGELOG section is
 cut, and what else has to be true before `make release`.
 
+To run every test tier against the release candidate (the integration suites, the
+upgrade from the previous release, the security tiers and the rest), use
+[release-validation](../release-validation/SKILL.md) after Step 5, on the committed
+and pushed candidate. Its security snapshot tier produces Step 6's snapshot.
+
 ## Step 0 — Start from a synced, clean `develop`
 
 ```bash
@@ -197,6 +202,7 @@ follow CLAUDE.md's Security Disclosure Hygiene. After it merges, push
 
 Report the version and the rule that chose it, the CHANGELOG drops and merges,
 whether the section is over GitHub's length limit, the solution profile changes,
-the security snapshot (or why there is none), and the pull request. Then hand over
+the security snapshot (or why there is none), and the pull request. Say whether [release-validation](../release-validation/SKILL.md) ran on the
+candidate, and where its record is. Then hand over
 to the [release](../release/SKILL.md) skill, starting with `make release DRY_RUN=1`
 once the pull request has merged and both remotes match.
