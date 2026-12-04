@@ -233,6 +233,12 @@ def test_panels_and_templates_without_a_stable_id_rule_lose_nothing() -> None:
     assert rules.stable_ids(table, r"(?:FR|NFR|C|A)-\d+") == ["FR-12", "FR-1"]
 
 
+def test_an_id_in_bold_or_in_a_row_without_its_leading_pipe_is_read() -> None:
+    pattern = rules.TEMPLATES["requirements"]["stableIds"]["requirements"]
+    table = "ID | Type\n--- | ---\nFR-1 | Functional\n| **NFR-2** | Non-functional |"
+    assert rules.stable_ids(table, pattern) == ["FR-1", "NFR-2"]
+
+
 def test_a_rewrite_that_keeps_only_a_mention_of_an_id_loses_it() -> None:
     after = REQUIREMENTS.replace("| C-1 | Constraint | Runs in the EU | Dana | Agreed |\n", "")
     after += "| A-1 | Assumption | Replaces C-1 | Sam | Proposed |\n"

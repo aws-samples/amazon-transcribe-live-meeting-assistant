@@ -302,6 +302,31 @@ def test_its_quick_actions_are_listed_on_the_meeting(sprint_meeting):
     assert all(a["Prompt"] for a in applied["Playbook"]["QuickActions"])
 
 
+def test_the_requirements_and_risks_playbook_makes_its_three_id_keeping_whiteboards(world):
+    meeting = world.meeting("requirements-review")
+    world.data(
+        world.owner,
+        APPLY,
+        {"i": {"CallId": meeting.call_id, "SkillId": "requirements-and-risks"}},
+    )
+    boards = world.data(world.owner, BOARD_PANELS, {"c": meeting.call_id})[
+        "listMeetingWhiteboards"
+    ]["Items"]
+    panels = {b["Template"]: [p["Title"] for p in b["Panels"]] for b in boards}
+    assert panels == {
+        "requirements": ["Requirements", "Open questions"],
+        "gaps": ["Gaps", "Next meeting agenda"],
+        "stride": ["Components", "Threats", "Open questions"],
+    }, panels
+    assert {b["Title"] for b in boards} == {
+        "Requirements",
+        "Gaps and next agenda",
+        "Threat model",
+    }
+    # Every panel starts as the assistant's, for its updates to fill.
+    assert {p["Source"] for b in boards for p in b["Panels"]} == {"assistant"}
+
+
 def test_a_user_who_does_not_own_the_meeting_is_refused(world, sprint_meeting):
     meeting, _applied = sprint_meeting
     body = world.call(
@@ -600,31 +625,6 @@ def test_the_options_name_the_whiteboards_an_apply_would_not_make(world):
 
 
 # ── at a meeting's start ─────────────────────────────────────────────────────
-
-
-def test_the_requirements_and_risks_playbook_makes_its_three_id_keeping_whiteboards(world):
-    meeting = world.meeting("requirements-review")
-    world.data(
-        world.owner,
-        APPLY,
-        {"i": {"CallId": meeting.call_id, "SkillId": "requirements-and-risks"}},
-    )
-    boards = world.data(world.owner, BOARD_PANELS, {"c": meeting.call_id})[
-        "listMeetingWhiteboards"
-    ]["Items"]
-    panels = {b["Template"]: [p["Title"] for p in b["Panels"]] for b in boards}
-    assert panels == {
-        "requirements": ["Requirements", "Open questions"],
-        "gaps": ["Gaps", "Next meeting agenda"],
-        "stride": ["Components", "Threats", "Open questions"],
-    }, panels
-    assert {b["Title"] for b in boards} == {
-        "Requirements",
-        "Gaps and next agenda",
-        "Threat model",
-    }
-    # Every panel starts as the assistant's, for its updates to fill.
-    assert {p["Source"] for b in boards for p in b["Panels"]} == {"assistant"}
 
 
 def test_a_start_naming_a_playbook_gets_it_applied_once_the_meeting_exists(world):

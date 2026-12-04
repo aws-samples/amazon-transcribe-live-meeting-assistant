@@ -112,15 +112,17 @@ updates off, they are filled by hand like any other panel.
 
 **IDs are kept.** On the Requirements panel of a `requirements` whiteboard, the
 Gaps panel of a `gaps` whiteboard and the Threats panel of a `stride` whiteboard,
-each table row has an ID in its first cell (`FR-2`, `G-1`, `T-3`) that later runs,
+each table row has an ID in its first cell (`FR-2`, `G-1`, `T-3`, in bold or not) that later runs,
 the assistant chat and the people reading the whiteboard refer to. An automatic
 update by the assistant that would leave out a row's ID, by deleting the row or
 renumbering it (a mention of the ID in another row does not keep it), is not applied:
 the panel keeps its rows, and the run's changes to the whiteboard's other panels
 are still made. The same holds when a run's change is applied again after
-someone else changed the whiteboard. A person's edit is not held to it, and nor
-is a change asked for in the assistant chat or made over MCP, which is the asking
-person's: you can renumber or delete a row yourself, which makes the panel yours.
+someone else changed the whiteboard. A person's own edit is not held to it: you
+can renumber or delete a row yourself, which makes the panel yours. A change asked
+for in the assistant chat or made over MCP is not held to it either; it is the
+asking person's, and the panel stays the assistant's unless the request asks for
+it to be kept as written (see [Asking the assistant](#asking-the-assistant)).
 
 A whiteboard can also carry **instructions** for the assistant, up to 1,000
 characters, such as "Track the pricing options discussed and compare them",

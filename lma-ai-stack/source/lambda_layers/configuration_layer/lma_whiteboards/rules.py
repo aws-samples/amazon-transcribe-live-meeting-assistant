@@ -347,11 +347,13 @@ def stable_ids(content: Any, pattern: str) -> List[str]:
     """The IDs in a panel's table, each once, in order.
 
     An ID is the whole first cell of a Markdown table row that ``pattern`` matches,
-    such as the ``FR-2`` of ``| FR-2 | Functional | ... |``. A mention of an ID
+    such as the ``FR-2`` of ``| FR-2 | Functional | ... |`` (or of
+    ``| **FR-2** | ...``, or of a row written without its leading pipe). A mention of an ID
     elsewhere ("supersedes FR-1") or a word that looks like one ("Plan A-2") is
     not one, so a row is kept only by keeping the row itself.
     """
-    row = re.compile(rf"^[ \t]*\|[ \t]*({pattern})[ \t]*\|", re.MULTILINE)
+    # The ID may be in bold (| **FR-1** |), and a row may leave out its leading pipe.
+    row = re.compile(rf"^[ \t]*(?:\|[ \t]*)?(?:\*\*)?({pattern})(?:\*\*)?[ \t]*\|", re.MULTILINE)
     found: List[str] = []
     for match in row.findall(str(content or "")):
         if match not in found:
