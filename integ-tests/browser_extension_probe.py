@@ -13,10 +13,12 @@ What it does, in order:
 3. Loads it into Playwright's Chromium (``lma-browser-extension-stack/e2e``) and signs
    in through the extension's Login button. The button calls
    ``chrome.identity.launchWebAuthFlow``, whose window Playwright cannot drive, so the
-   same Cognito hosted sign-in page is opened in a tab, filled in, and its redirect
+   sign-in address the panel passes it, with the panel's own PKCE code challenge, is
+   opened in a tab, filled in, and its redirect
    (``https://<extension id>.chromiumapp.org/?code=...``) is handed to the panel as
    ``launchWebAuthFlow``'s answer. Everything after that is the extension's own code:
-   the code exchange at the token endpoint, the stored tokens, the signed-in panel.
+   the code exchange at the token endpoint with the panel's code verifier, the stored
+   tokens, the signed-in panel.
 4. Opens a local stand-in meeting page that plays one channel of a recorded call,
    while Chromium's fake microphone plays the other, and clicks Start Listening and
    Agree in the panel. ``--auto-accept-this-tab-capture`` answers the tab-share
@@ -51,7 +53,6 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 import boto3
@@ -249,16 +250,14 @@ def serve(directory: Path) -> tuple[str, Any]:
 
 
 def hosted_sign_in(
-    context: Any, config: dict[str, str], extension_id: str, email: str, password: str
+    context: Any, sign_in_url: str, extension_id: str, email: str, password: str
 ) -> str:
-    """Sign in on the Cognito hosted page the Login button opens; return its redirect."""
+    """Sign in on the Cognito hosted page at the address the Login button asked for; return its redirect.
+
+    ``sign_in_url`` is the address the panel passed to ``launchWebAuthFlow``, so the
+    code the redirect carries is bound to the panel's own PKCE code challenge.
+    """
     callback = f"https://{extension_id}.chromiumapp.org/"
-    query = (
-        urlencode(
-            {"response_type": "code", "client_id": config["clientId"], "redirect_uri": callback}
-        )
-        + "&scope=email+openid+profile"
-    )
     redirects: list[str] = []
     page = context.new_page()
     try:
@@ -269,7 +268,7 @@ def hosted_sign_in(
                 route.fulfill(status=200, body="signed in"),
             ),
         )
-        page.goto(f"{config['cognitoDomain']}/login?{query}")
+        page.goto(sign_in_url)
         page.locator("input[name=username]:visible").fill(email)
         page.locator("input[name=password]:visible").fill(password)
         page.locator("input[name=signInSubmitButton]:visible").click()
@@ -320,7 +319,6 @@ def stream_from_extension(
     result = Result() if result is None else result
     served = download_served_extension(stack, workdir / "served")
     staged, result.served_version = stage_for_chrome(served, workdir / "extension")
-    config = json.loads((staged / "lma_config.json").read_text())
 
     media = workdir / "meeting"
     media.mkdir(exist_ok=True)
@@ -341,10 +339,6 @@ def stream_from_extension(
                 playwright, staged, workdir / "profile", extra_args=args, headless=headless
             )
             try:
-                redirect = hosted_sign_in(
-                    context, config, result.extension_id, user["email"], user["password"]
-                )
-
                 meeting = context.new_page()
                 meeting.goto(f"{origin}/meeting.html?audio={remote.name}")
                 expect(meeting.locator("iframe#permissionsIFrame")).to_have_count(1, timeout=15_000)
@@ -364,11 +358,27 @@ def stream_from_extension(
                 panel.on("websocket", on_socket)
                 panel.goto(eb.panel_url(result.extension_id))
                 expect(panel.get_by_role("button", name="Login")).to_be_visible(timeout=15_000)
+                # The panel's sign-in request is held until the hosted sign-in, made at
+                # the address it names (with its PKCE code challenge), answers.
                 panel.evaluate(
-                    "(redirect) => { chrome.identity.launchWebAuthFlow = async () => redirect; }",
-                    redirect,
+                    """() => {
+                      window.__lmaAuthUrl = null;
+                      chrome.identity.launchWebAuthFlow = (details) => new Promise((resolve) => {
+                        window.__lmaFinishAuth = resolve;
+                        window.__lmaAuthUrl = details.url;
+                      });
+                    }"""
                 )
                 panel.get_by_role("button", name="Login").click()
+                panel.wait_for_function("() => window.__lmaAuthUrl !== null", timeout=15_000)
+                redirect = hosted_sign_in(
+                    context,
+                    panel.evaluate("window.__lmaAuthUrl"),
+                    result.extension_id,
+                    user["email"],
+                    user["password"],
+                )
+                panel.evaluate("(redirect) => window.__lmaFinishAuth(redirect)", redirect)
                 start = panel.get_by_role("button", name="Start Listening")
                 expect(start).to_be_visible(timeout=30_000)
                 result.signed_in = True

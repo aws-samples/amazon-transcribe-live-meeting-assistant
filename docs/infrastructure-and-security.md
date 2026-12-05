@@ -543,8 +543,10 @@ to match its subdomains; prefer exact hosts where other sites are served under
 the same domain). The directive then becomes `frame-ancestors 'self'`
 followed by those origins, and `X-Frame-Options` is not sent, because it cannot
 name a list of origins and a browser that understands `frame-ancestors` ignores
-it. The parameter is limited to 600 characters, which keeps the whole policy
-within CloudFront's limit on the header's length.
+it. The parameter is limited to 560 characters, which keeps the whole policy
+within CloudFront's limit on the header's length. The web UI is built with the
+same list: besides the web UI's own origin, they are the only origins its
+embeddable components exchange `postMessage` messages with.
 
 `Permissions-Policy` is the same whatever `AllowedEmbedOrigins` says. Its
 allowlist names the origins of the web UI's page and of the frames the web UI

@@ -289,6 +289,10 @@
     "chatAttachmentSummaries": {
       "type": "boolean",
       "default": true
+    },
+    "captionSpeakerNames": {
+      "type": "boolean",
+      "default": true
     }
   },
   "meeting_agenda": {

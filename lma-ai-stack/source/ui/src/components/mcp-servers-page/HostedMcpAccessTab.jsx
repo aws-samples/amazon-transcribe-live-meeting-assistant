@@ -50,6 +50,8 @@ ReadOnlyField.propTypes = {
   description: PropTypes.string,
 };
 
+export const OAUTH_NO_TOOL_CALLS_HEADER = 'Tool calls are answered on the API key endpoint only';
+
 /**
  * "Hosted MCP Access" tab — shows everything an external MCP client
  * (Claude Desktop, Amazon Quick Suite, custom agent) needs to connect
@@ -116,21 +118,20 @@ const HostedMcpAccessTab = () => {
         </SpaceBetween>
       </Container>
 
-      {/* Section 2 — OAuth (external app) flow. More advanced. */}
+      {/* Section 2 — OAuth (external app) flow. Signs in and lists tools; answers no tool call. */}
       <Container
         header={
-          <Header
-            variant="h2"
-            description={
-              'OAuth 2.0 Authorization Code flow for registered external applications. ' +
-              'Use when your MCP client supports OAuth and you want per-user authentication.'
-            }
-          >
+          <Header variant="h2" description="OAuth 2.0 Authorization Code flow for registered external applications.">
             OAuth (External Application)
           </Header>
         }
       >
         <SpaceBetween size="l">
+          <Alert type="warning" header={OAUTH_NO_TOOL_CALLS_HEADER}>
+            This endpoint signs users in and lists the MCP tools, but it does not pass LMA the caller&apos;s identity,
+            so LMA answers every tool call on it with an error. Connect MCP clients to the API key endpoint above, with
+            a personal API key.
+          </Alert>
           <ReadOnlyField
             label="MCP Server URL (OAuth)"
             description="Base MCP gateway URL for OAuth-authenticated clients."

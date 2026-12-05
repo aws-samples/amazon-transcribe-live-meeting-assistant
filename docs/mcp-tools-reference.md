@@ -39,10 +39,12 @@ client connects, and the API key scopes, are in
   Admin, the meeting's owner, or a user the meeting is shared with, and lets the
   same people make each change, except where the table says otherwise.
 - **Front doors.** The API key endpoint offers every tool on this page. The
-  OAuth (AgentCore Gateway) endpoint offers the seven original tools for now
+  OAuth (AgentCore Gateway) endpoint lists the seven original tools
   (`search_lma_meetings`, `list_meetings`, `get_meeting_summary`,
   `get_meeting_transcript`, `get_virtual_participant_status`, `schedule_meeting`
-  and `start_meeting_now`), without the meeting preparation arguments.
+  and `start_meeting_now`), without the meeting preparation arguments, and
+  answers every call to them with `403`: the gateway passes no caller identity
+  (see [MCP API Key Authentication › Connecting with a User Identity](mcp-api-key-auth.md#connecting-with-a-user-identity)).
 - **Legacy keys** keep `schedule_meeting` and `start_meeting_now` with their
   original arguments: their `labels`, `audience`, `context`, `checklist`,
   `shareWith`, `summaryProfile`, `guidance` and `participants` arguments need a

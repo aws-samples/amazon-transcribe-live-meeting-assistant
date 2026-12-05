@@ -484,6 +484,24 @@ def test_the_transcriber_admits_only_a_genuine_access_token(deployment, accounts
         REPORT.record(probe.SUITE_SURFACES, f"transcriber upgrade with {label}", "sec-other (User)", f"HTTP {expected}", f"HTTP {status}")
 
 
+def test_the_transcriber_admits_only_access_tokens_of_its_app_client(deployment, accounts, recorded) -> None:
+    """A genuine access token of the same user, issued to another app client of the pool, is refused.
+
+    The control is the same user's token from the web app client, which the
+    transcriber admits. The other client is a temporary one, deleted when the
+    check ends.
+    """
+    with probe.TemporaryAppClient(deployment) as other_client:
+        foreign = other_client.sign_in(accounts["sec-other"])
+        cases = {
+            "a genuine access token issued to another app client of the pool": (foreign["access"], 401),
+            "a genuine access token issued to the web app client (control)": (accounts["sec-other"].tokens["access"], 101),
+        }
+        for label, (access, expected) in cases.items():
+            status = probe.transcriber_upgrade_status(deployment, f"Bearer {access}")
+            REPORT.record(probe.SUITE_SURFACES, f"transcriber upgrade with {label}", "sec-other (User)", f"HTTP {expected}", f"HTTP {status}")
+
+
 def test_transcriber_requires_a_token_on_every_route_except_health_check(deployment, accounts, recorded) -> None:
     """Every route except the health check needs a genuine access token."""
     access = accounts["sec-other"].tokens["access"]
@@ -541,6 +559,33 @@ def test_the_mcp_api_key_endpoint_admits_only_a_current_key_and_follows_meeting_
                 key.revoke()
                 status, _ = probe.jsonrpc(endpoint, {"x-api-key": key.value}, "tools/list")
                 REPORT.record(probe.SUITE_SURFACES, "MCP API key endpoint with a revoked key", label, "refused", "refused" if status in (401, 403) else f"HTTP {status}")
+
+
+def test_the_mcp_oauth_gateway_does_not_take_identity_from_tool_arguments(deployment, accounts, meeting, request, recorded) -> None:
+    """A tool call through the OAuth gateway reaches no meeting, whatever its arguments name.
+
+    The Lambda target refuses every call on that path. Checked with a genuine token
+    from the gateway's own app client, with the tool's arguments alone and with
+    further arguments. Runs before the meeting is deleted by the test after it.
+    """
+    _mcp_endpoint(deployment, request)
+    gateway = deployment.outputs["MCPServerEndpoint"]
+    token = probe.external_app_access_token(deployment, accounts["sec-other"])
+    status, _ = probe.jsonrpc(gateway, {"Authorization": f"Bearer {token}"}, "tools/list")
+    REPORT.record(probe.SUITE_SURFACES, "MCP OAuth gateway tools/list with its app client's token", "sec-other (User)", "HTTP 200", f"HTTP {status}")
+    owner_claims = rbac.claims(accounts["sec-owner"].tokens["id"])
+    written = {
+        "sub": owner_claims["sub"],
+        "cognito:username": owner_claims.get("cognito:username") or accounts["sec-owner"].username,
+        "cognito:groups": ["Admin"],
+    }
+    arguments = {"meetingId": meeting.call_id, "format": "json"}
+    for label, call_arguments in (
+        ("the tool's arguments alone", arguments),
+        ("further arguments", {**arguments, "requestContext": {"authorizer": {"claims": written}}}),
+    ):
+        observed, detail = probe.gateway_transcript_outcome(gateway, token, call_arguments)
+        REPORT.record(probe.SUITE_SURFACES, f"MCP OAuth gateway get_meeting_transcript with {label}", "sec-other (User)", "refused", observed, detail)
 
 
 def test_a_meeting_is_changed_shared_and_deleted_only_as_each_rule_allows(deployment, accounts, meeting, recorded) -> None:

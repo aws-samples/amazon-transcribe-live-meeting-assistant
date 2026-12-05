@@ -375,6 +375,18 @@ Parameters:
       Cognito.
     AllowedPattern: '^(|([\w-]+\.)+[\w-]{2,6}(, *([\w-]+\.)+[\w-]{2,6})*)$'
 
+  EnableBrowserExtensionLocalSignIn:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >-
+      For browser extension development only. When true, the web UI's Cognito app
+      client also accepts http://localhost:3000/ as a sign-in callback, so that the
+      extension's side panel, run as a web page with npm start, can sign in to this
+      stack. Leave false on every other stack.
+
   CloudFrontPriceClass:
     Type: String
     Default: PriceClass_100
@@ -408,10 +420,11 @@ Parameters:
     MaxLength: 560
     Description: >-
       Comma separated list of https:// origins (no spaces, no paths) whose pages may show the web UI
-      and its embeddable components in an iframe, for example
-      https://crm.example.com,https://portal.example.org:8443. A host that starts with *. matches
-      every subdomain of the rest of the host. Leave empty to allow only the web UI's own origin to
-      frame its pages. See docs/embeddable-components.md.
+      and its embeddable components in an iframe and exchange postMessage messages with those
+      components, for example https://crm.example.com,https://portal.example.org:8443. A host that
+      starts with *. matches every subdomain of the rest of the host. Leave empty to allow only the
+      web UI's own origin to frame its pages and message its components. See
+      docs/embeddable-components.md.
     AllowedPattern: '^$|^https://(\*\.[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)(:[0-9]{1,5})?(,https://(\*\.[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)(:[0-9]{1,5})?)*$'
     ConstraintDescription: >-
       Empty, or a comma separated list (no spaces) of lowercase https://host or https://host:port
@@ -1048,6 +1061,7 @@ Metadata:
         Parameters:
           - AdminEmail
           - AllowedSignUpEmailDomain
+          - EnableBrowserExtensionLocalSignIn
       - Label:
           default: Virtual Participant Startup Optimization
         Parameters:
@@ -1191,6 +1205,8 @@ Metadata:
         default: Admin Email Address
       AllowedSignUpEmailDomain:
         default: Authorized Account Email Domain(s)
+      EnableBrowserExtensionLocalSignIn:
+        default: Allow Browser Extension Local Development Sign-in
       MeetingAssistService:
         default: Meeting Assist Service
       TavilyApiKey:
@@ -3155,6 +3171,7 @@ Resources:
           - ""
         AdminEmail: !Ref AdminEmail
         AllowedSignUpEmailDomain: !Ref AllowedSignUpEmailDomain
+        EnableBrowserExtensionLocalSignIn: !Ref EnableBrowserExtensionLocalSignIn
         LMASettingsParameterName: !Ref LMASettingsParameter
         CloudWatchLogsExpirationInDays: !Ref CloudWatchLogsExpirationInDays
         CustomerManagedEncryptionKeyArn: !GetAtt CustomerManagedEncryptionKey.Arn
@@ -3479,6 +3496,8 @@ Resources:
           - ""
         AudioFilePrefix: "lma-audio-recordings/"
         UserPoolId: !GetAtt COGNITOSTACK.Outputs.UserPoolId
+        # The app client whose access tokens the transcriber admits.
+        UserPoolClientIds: !GetAtt COGNITOSTACK.Outputs.CognitoClientId
         CallDataStreamName: !Ref CallDataStream
         CallDataStreamArn: !GetAtt CallDataStream.Arn
         CloudFrontPriceClass: !Ref CloudFrontPriceClass
@@ -4931,8 +4950,9 @@ Outputs:
   MCPServerEndpoint:
     Condition: ShouldEnableMCP
     Description: >-
-      MCP Server endpoint for external applications to connect and access LMA meeting data.
-      Use this URL with Amazon Quick Suite, Claude Desktop, or custom MCP clients.
+      MCP Server OAuth endpoint (BedrockAgentCore Gateway). It signs users in and lists the
+      seven original tools but answers no tool call; connect MCP clients to
+      MCPServerApiKeyEndpoint with a personal API key instead.
     Value: !GetAtt AISTACK.Outputs.MCPServerEndpoint
 
   MCPServerClientId:
