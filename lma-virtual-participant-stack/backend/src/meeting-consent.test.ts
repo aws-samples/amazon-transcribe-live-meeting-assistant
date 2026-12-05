@@ -2989,6 +2989,41 @@ test('opt-in: a posted notice whose record write failed is recorded again on the
     h.flow.stop();
 });
 
+test('each participant: someone who consented and is still on a tile stays present when somebody joins', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH });
+    h.flow.noteAttendeeCount(3); // the VP, Bo Chen and Cy Diaz
+    noteParticipantSeen('Bo Chen');
+    noteParticipantSeen('Cy Diaz');
+    await h.flow.syncRoster();
+    await h.flow.handleChat('Bo Chen', 'I consent');
+    await h.settle();
+    h.flow.noteAttendeeCount(4); // Dee Evans joins: the names seen before stop counting
+    await h.flow.handleChat('Cy Diaz', 'I consent');
+    await h.flow.handleChat('Dee Evans', 'I consent');
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(h.capture.on, false, 'Bo is no longer counted as present, so somebody is still awaited');
+
+    // Bo's tile is still on screen; a tile of somebody who has not consented adds nobody.
+    h.flow.noteTilePresent('Eli Fox');
+    h.flow.noteTilePresent('Bo Chen');
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.ok(!(h.api.record?.Participants ?? []).includes('Eli Fox'), 'a tile alone lists nobody new');
+    assert.ok((h.api.record?.Participants ?? []).includes('Bo Chen'));
+    assert.equal(h.capture.on, true, 'everyone present has consented');
+});
+
+test('a tile never counts for someone whose consent was not read', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH });
+    h.flow.noteAttendeeCount(2);
+    h.flow.noteTilePresent('Bo Chen');
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(h.capture.on, false);
+    assert.ok(!(h.api.record?.Participants ?? []).includes('Bo Chen'));
+});
+
 // ─── The live view ──────────────────────────────────────────────────────────
 
 const liveViewLog = (h: Harness): string[] => h.log.filter((entry) => entry === 'attach' || entry.startsWith('liveView:'));

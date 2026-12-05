@@ -1242,10 +1242,15 @@ REQUEST_GAP_SECONDS = 30
 #: nothing in them, so its first runs need only this many new segments (or
 #: New transcript segments a run needs, when that is lower) rather than the
 #: usual number: the whiteboards fill in the first minute of a short meeting
-#: instead of waiting until it ends. Each still waits Seconds between runs and
-#: counts against Runs per meeting at most. See docs/meeting-whiteboards.md.
+#: instead of waiting until it ends. Each waits at most
+#: PLAYBOOK_EARLY_RUN_INTERVAL_SECONDS after the run before it, or Seconds
+#: between runs when that is shorter, so an early run that found nothing to
+#: write (greetings, say) does not hold the next one off for the whole
+#: interval; each counts against Runs per meeting at most. See
+#: docs/meeting-whiteboards.md.
 PLAYBOOK_EARLY_RUNS = 3
 PLAYBOOK_EARLY_RUN_SEGMENTS = 5
+PLAYBOOK_EARLY_RUN_INTERVAL_SECONDS = 45
 
 
 def segments_needed(
@@ -1259,6 +1264,28 @@ def segments_needed(
     if isinstance(playbook, Mapping) and playbook.get("SkillId") and runs < PLAYBOOK_EARLY_RUNS:
         return min(settings.min_new_segments, PLAYBOOK_EARLY_RUN_SEGMENTS)
     return settings.min_new_segments
+
+
+def is_early_playbook_run(meeting: Mapping[str, Any], state: Mapping[str, Any]) -> bool:
+    """Whether this is one of the first runs of a meeting that runs a playbook."""
+    playbook = meeting.get("Playbook")
+    runs = int(live_pass.seconds(state.get("RunCount")))
+    return (
+        isinstance(playbook, Mapping)
+        and bool(playbook.get("SkillId"))
+        and runs < PLAYBOOK_EARLY_RUNS
+    )
+
+
+def interval_needed(
+    meeting: Mapping[str, Any], settings: rules.Settings, state: Mapping[str, Any], trigger: str
+) -> float:
+    """Seconds this run waits after the meeting's last run."""
+    if trigger == "request":
+        return REQUEST_GAP_SECONDS
+    if is_early_playbook_run(meeting, state):
+        return min(settings.interval_seconds, PLAYBOOK_EARLY_RUN_INTERVAL_SECONDS)
+    return settings.interval_seconds
 
 
 def rereads_whole_transcript(meeting: Mapping[str, Any], trigger: str) -> bool:
@@ -1643,12 +1670,14 @@ def run(
     if reason or meeting is None:
         return {"ran": False, "reason": reason}
     now = time.time()
+    # Only a playbook meeting's early runs wait less, so only they read the state first.
+    # The read is outside the claim, so a run finishing in between can leave the
+    # count one short; Runs per meeting at most still bounds the runs.
+    before = LIVE.read(call_id) if meeting.get("Playbook") else {}
     state = LIVE.claim(
         call_id,
         now=now,
-        interval_seconds=(
-            REQUEST_GAP_SECONDS if trigger == "request" else settings.interval_seconds
-        ),
+        interval_seconds=interval_needed(meeting, settings, before, trigger),
         max_runs=settings.max_runs_per_meeting,
         expires=expiry(meeting),
         # The run at the meeting's end waits for nothing but the lease.

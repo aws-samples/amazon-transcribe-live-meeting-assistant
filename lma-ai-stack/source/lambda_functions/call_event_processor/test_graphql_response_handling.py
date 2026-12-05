@@ -3607,7 +3607,7 @@ def test_whiteboard_runs_are_gated_on_their_own_row(
 
 def test_a_gate_row_never_outlives_the_transcript_it_counts(gate_table, monkeypatch):
     monkeypatch.setattr(cep.time, "time", lambda: 1000.0)
-    cep.shared_live_run_gate("gd#", "call-1", 90.0, 10, expires=5000)
+    assert cep.shared_live_run_gate("gd#", "call-1", 90.0, 10, expires=5000)[1] == 90.0
     assert gate_table.rows[("gd#call-1", "gate")]["ExpiresAfter"] == 5000
 
 
@@ -3628,6 +3628,93 @@ def test_the_segments_a_whiteboard_run_needs_are_fewer_for_a_playbook(monkeypatc
     assert cep.meeting_whiteboards_min_segments(True) == 5
     monkeypatch.setattr(cep, "read_setting", lambda *_a, **_k: {"minNewSegments": 3})
     assert cep.meeting_whiteboards_min_segments(True) == 3
+
+
+def test_the_whiteboard_gate_waits_less_for_a_playbook_meeting_s_first_runs_only():
+    assert cep.whiteboard_interval(180.0, False) == 180.0
+    assert cep.whiteboard_interval(180.0, True) == 45
+    assert cep.whiteboard_interval(180.0, True, 2) == 45
+    assert cep.whiteboard_interval(180.0, True, 3) == 180.0
+    assert cep.whiteboard_interval(30.0, True) == 30.0
+
+
+def test_the_gate_s_early_runs_match_the_whiteboards_function():
+    """The processor's gate and meeting_whiteboards agree on the early runs."""
+    source = (
+        Path(__file__).resolve().parent.parent / "meeting_whiteboards" / "index.py"
+    ).read_text(encoding="utf-8")
+    interval = re.search(r"^PLAYBOOK_EARLY_RUN_INTERVAL_SECONDS = (\d+)$", source, re.M)
+    runs = re.search(r"^PLAYBOOK_EARLY_RUNS = (\d+)$", source, re.M)
+    assert interval and runs
+    import pure  # noqa: PLC0415 - the AWS-free half, beside this module
+
+    assert int(interval.group(1)) == pure.WHITEBOARD_PLAYBOOK_INTERVAL_SECONDS
+    assert int(runs.group(1)) == pure.WHITEBOARD_PLAYBOOK_EARLY_RUNS
+
+
+@pytest.mark.parametrize("runs_counted, queued", [(1, True), (3, False)])
+def test_the_shared_gate_queues_a_playbook_meeting_s_run_sooner_only_for_its_first_runs(
+    schema, emitted, whiteboards_hook, follow_ups, gate_table, monkeypatch, runs_counted, queued
+):
+    now = {"t": 1000.0}
+    monkeypatch.setattr(cep.time, "time", lambda: now["t"])
+    # The last run began 50 s ago and read every segment but the ones below.
+    gate_table.rows[("wb#call-1", "gate")] = {
+        "Seen": 20.0,
+        "ReadSeen": 20.0,
+        "RunAt": 950.0,
+        "RunsCounted": float(runs_counted),
+    }
+    for end in range(1, 7):
+        process_event(
+            _with_whiteboards(schema, playbook={"SkillId": "sprint-planning"}),
+            _segment(float(end)),
+            monkeypatch,
+        )
+    assert (len(_whiteboard_runs(whiteboards_hook)) >= 1) is queued
+
+
+@pytest.mark.parametrize("runs_counted, delay", [(1, 45), (3, 180.0)])
+def test_a_playbook_meeting_s_follow_up_waits_the_interval_its_shared_gate_used(
+    schema, emitted, whiteboards_hook, gate_table, monkeypatch, runs_counted, delay
+):
+    now = {"t": 1000.0}
+    monkeypatch.setattr(cep.time, "time", lambda: now["t"])
+    queued: List[float] = []
+    monkeypatch.setattr(
+        cep, "queue_follow_up", lambda arn, call_id, seconds: queued.append(seconds)
+    )
+    # The last run began 10 s ago, within either interval, and read every
+    # segment before this one, so the segment queues a follow-up, not a run.
+    gate_table.rows[("wb#call-1", "gate")] = {
+        "Seen": 20.0,
+        "ReadSeen": 20.0,
+        "RunAt": 990.0,
+        "RunsCounted": float(runs_counted),
+    }
+    process_event(
+        _with_whiteboards(schema, playbook={"SkillId": "sprint-planning"}),
+        _segment(1.0),
+        monkeypatch,
+    )
+    assert _whiteboard_runs(whiteboards_hook) == []
+    assert queued == [delay]
+    assert gate_table.rows[("wb#call-1", "gate")]["FollowUpAt"] == 1000.0 + delay
+
+
+def test_a_playbook_meeting_queues_its_next_whiteboard_run_sooner(
+    schema, emitted, whiteboards_hook, follow_ups, monkeypatch
+):
+    now = {"t": 0.0}
+    monkeypatch.setattr(cep.time, "monotonic", lambda: now["t"])
+    for at, end in ((1000.0, 10.0), (1050.0, 20.0)):
+        now["t"] = at
+        process_event(
+            _with_whiteboards(schema, playbook={"SkillId": "sprint-planning"}),
+            _segment(end),
+            monkeypatch,
+        )
+    assert len(_whiteboard_runs(whiteboards_hook)) == 2
 
 
 @pytest.mark.parametrize("enabled", [False, None])

@@ -294,7 +294,8 @@ While the assistant's updates are on for a meeting, its runs are started from
 the transcript, the way [live guidance](live-guidance.md) runs are: each
 finished speech segment of the meeting can start one. A run happens:
 
-- at most once every **Seconds between runs** (180 by default) for each meeting;
+- at most once every **Seconds between runs** (180 by default) for each meeting
+  (except a playbook meeting's first three runs, below);
 - only when at least **New transcript segments a run needs** (15 by default)
   have been said since the last run, so a quiet meeting costs nothing; the
   first run of a meeting starts once that many have been said (counted for the
@@ -312,8 +313,10 @@ finished speech segment of the meeting can start one. A run happens:
   three runs, after only 5 new segments (or **New transcript segments a run
   needs**, when that is lower): a playbook starts the meeting with its
   whiteboards empty, and a short meeting would otherwise not have them filled
-  until it ended. These runs still wait **Seconds between runs** and count
-  against **Runs per meeting at most**, so they cost no more than any other run.
+  until it ended. These runs wait 45 seconds after the run before them, or
+  **Seconds between runs** when that is shorter, so a first run that had only
+  the greetings to read does not hold the next one off for the whole interval.
+  They count against **Runs per meeting at most**.
   A run asked for with **Update now** counts among the three;
 - once more when the meeting ends, so the whiteboards include its last minutes.
   If a run is still in progress at that moment, the run at the end is tried
@@ -451,7 +454,7 @@ the transcript is deleted.
 | Setting | Default | Meaning |
 |---|---|---|
 | On for new meetings (`defaultEnabled`) | off | Whether a new meeting starts with the assistant's updates on. Every preset sets it off except Full record (external meetings), which sets it on. |
-| Seconds between runs (`intervalSeconds`) | 180 | The least time between two runs on one meeting (60 to 3600). |
+| Seconds between runs (`intervalSeconds`) | 180 | The least time between two runs on one meeting (60 to 3600), except before a playbook meeting's first three runs, which wait at most 45 seconds. |
 | New transcript segments a run needs (`minNewSegments`) | 15 | A run with fewer new finished segments makes no model call. |
 | Runs per meeting at most (`maxRunsPerMeeting`) | 60 | Caps what the assistant's updates can cost per meeting; at 180 seconds, 60 runs cover three hours. 0 turns them off for the deployment, Update now included; whiteboards can still be made and edited by hand. |
 | Whiteboards per meeting (`maxWhiteboardsPerMeeting`) | 5 | At most 10. |

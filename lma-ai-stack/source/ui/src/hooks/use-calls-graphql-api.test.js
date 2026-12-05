@@ -7,8 +7,14 @@ import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
 
-const { fetchAllTranscriptSegments, isRequestTimeout, listedMeetings, mapTranscriptSegmentValue, mergeCallUpdate } =
-  await import('./use-calls-graphql-api');
+const {
+  fetchAllTranscriptSegments,
+  isCallUnavailable,
+  isRequestTimeout,
+  listedMeetings,
+  mapTranscriptSegmentValue,
+  mergeCallUpdate,
+} = await import('./use-calls-graphql-api');
 
 describe('listedMeetings', () => {
   const listRow = (callId) => ({
@@ -175,5 +181,25 @@ describe('mergeCallUpdate', () => {
     expect(merged.AgendaSource).toBeNull();
     expect(merged.AgendaUpdatedBy).toBe('admin@example.com');
     expect(merged.AgendaUpdatedAt).toBe('2026-11-01T11:00:00Z');
+  });
+});
+
+describe('isCallUnavailable', () => {
+  const rejected = (...errorTypes) => ({
+    data: { getCall: null },
+    errors: errorTypes.map((errorType) => ({ errorType, message: 'User u@example.com is not authorized' })),
+  });
+
+  it('takes a meeting this user cannot read for one that is not shown, not a failure', () => {
+    expect(isCallUnavailable(rejected('AuthorizationError'))).toBe(true);
+  });
+
+  it('reports every other failure', () => {
+    expect(isCallUnavailable(rejected('Lambda:Unhandled'))).toBe(false);
+    expect(isCallUnavailable(rejected('Unauthorized'))).toBe(false);
+    expect(isCallUnavailable(rejected('AuthorizationError', 'Lambda:Unhandled'))).toBe(false);
+    expect(isCallUnavailable({ errors: [] })).toBe(false);
+    expect(isCallUnavailable(new Error('Network error'))).toBe(false);
+    expect(isCallUnavailable(undefined)).toBe(false);
   });
 });

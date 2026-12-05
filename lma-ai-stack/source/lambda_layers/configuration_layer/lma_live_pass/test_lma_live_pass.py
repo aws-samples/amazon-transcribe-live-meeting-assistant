@@ -163,9 +163,15 @@ class GatedTable(FakeTable):
         self.gate_writes.append(kwargs)
         values = kwargs["ExpressionAttributeValues"]
         sets, removes = kwargs["UpdateExpression"][4:].split(" REMOVE ")
-        for assignment in sets.split(", "):
-            name, value = assignment.split(" = ")
-            self.gate[name] = values[value]
+        for assignment in re.split(r", (?=[A-Za-z]+ = )", sets):
+            name, value = assignment.split(" = ", 1)
+            counter = re.fullmatch(r"if_not_exists\((\w+), (:\w+)\) \+ (:\w+)", value)
+            if counter:
+                start = self.gate.get(counter.group(1), values[counter.group(2)])
+                total = _number(start) + _number(values[counter.group(3)])
+                self.gate[name] = {"N": str(int(total))}
+            else:
+                self.gate[name] = values[value]
         for name in removes.split(", "):
             self.gate.pop(name, None)
         return {}
@@ -190,6 +196,23 @@ def test_a_run_records_what_it_read_and_when_it_began_on_the_gate_row() -> None:
     assert table.gate_value("ReadSeen") == 12 and table.gate_value("RunAt") == 1000
     assert table.gate_value("QueuedAt") is None and table.gate_value("FollowUpAt") is None
     assert table.gate_value("Seen") == 14
+
+
+def test_each_run_that_counts_adds_one_to_the_runs_counted_on_the_gate_row() -> None:
+    table = GatedTable({"Seen": 12, "QueuedAt": 990})
+    lease = _gated(table)
+    state = lease.claim("c1", now=1000, interval_seconds=60, max_runs=60)
+    lease.release("c1", state["LeaseUntil"], ran=True, now=1000)
+    assert table.gate_value("RunsCounted") == 1
+    table.gate["QueuedAt"] = {"N": "1100"}
+    state = lease.claim("c1", now=1100, interval_seconds=60, max_runs=60)
+    lease.release("c1", state["LeaseUntil"], ran=True, now=1100)
+    assert table.gate_value("RunsCounted") == 2
+    # A run that did not count adds nothing.
+    table.gate["QueuedAt"] = {"N": "1200"}
+    state = lease.claim("c1", now=1200, interval_seconds=60, max_runs=60)
+    lease.release("c1", state["LeaseUntil"], ran=False, now=1200, unread=3)
+    assert table.gate_value("RunsCounted") == 2
 
 
 def test_a_run_that_found_too_few_keeps_the_interval_of_the_last_run_that_counted() -> None:

@@ -1916,6 +1916,20 @@ export class MeetingConsentFlow {
         if (this.roster.noteSeen(name)) this.scheduleRosterSync();
     }
 
+    /**
+     * A name the platform shows on a participant tile now. Counts only for a
+     * participant whose consent this VP has read: when somebody joins, the
+     * names seen before stop counting as present (consent-roster.ts), and a
+     * participant who already consented and is still on screen is seen again
+     * here at once, rather than only when they next type or speak. It never
+     * adds anyone else, so it cannot shorten who is still awaited.
+     */
+    noteTilePresent(name: string | null | undefined): void {
+        if (!this.active || !name) return;
+        if (this.localDecisions.get(normalizeParticipantName(name)) !== 'consent') return;
+        if (this.roster.noteSeen(name)) this.scheduleRosterSync();
+    }
+
     private scheduleRosterSync(): void {
         if (this.rosterSyncTimer || this.stopped) return;
         this.rosterSyncTimer = setTimeout(() => {

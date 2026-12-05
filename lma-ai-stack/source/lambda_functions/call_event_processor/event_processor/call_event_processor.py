@@ -112,6 +112,7 @@ from pure import (  # noqa: E402
     session_number_of,
     shared_gate_step,
     transcription_pause_state,
+    whiteboard_interval,
     whiteboard_settings,
 )
 
@@ -386,10 +387,18 @@ def _gate_attributes(values: Dict[str, float]) -> Dict[str, Dict[str, str]]:
     return {name: {"N": repr(float(value))} for name, value in values.items()}
 
 
-def shared_live_run_gate(
-    prefix: str, call_id: str, interval: float, min_segments: int, expires: Any = None
-) -> Optional[str]:
-    """Count a meeting's finished speech segment on its shared gate row; what it queues.
+def shared_live_run_gate(  # pylint: disable=too-many-arguments
+    prefix: str,
+    call_id: str,
+    interval: float,
+    min_segments: int,
+    expires: Any = None,
+    interval_for: Optional[Callable[[Optional[float]], float]] = None,
+) -> Tuple[Optional[str], float]:
+    """Count a meeting's finished speech segment on its shared gate row.
+
+    Returns what it queues and the interval it gated with, which a follow-up
+    it queues waits for, so the follow-up arrives when the run's claim allows.
 
     The row expires LIVE_PASS_GATE_TTL_SECONDS after the segment, or with the
     segment (``expires``) if that is sooner, so it never outlives the transcript.
@@ -420,9 +429,14 @@ def shared_live_run_gate(
         .get("Attributes", {})
     )
     plain = {name: value.get("N") for name, value in row.items() if isinstance(value, dict)}
+    if interval_for is not None:
+        # The interval can follow how many runs have counted, which the runs
+        # write on this row (lma_live_pass, RunsCounted).
+        counted = plain.get("RunsCounted")
+        interval = interval_for(float(counted) if counted is not None else 0.0)
     step: Optional[SharedGateStep] = shared_gate_step(plain, now, interval, min_segments)
     if step is None:
-        return None
+        return None, interval
     try:
         gate_client().update_item(
             TableName=LIVE_PASS_GATE_TABLE_NAME,
@@ -434,9 +448,9 @@ def shared_live_run_gate(
     except Exception as error:  # pylint: disable=broad-except
         code = getattr(error, "response", {}).get("Error", {}).get("Code")
         if code == "ConditionalCheckFailedException":
-            return None
+            return None, interval
         raise
-    return step.decision
+    return step.decision, interval
 
 
 def queue_live_pass(  # pylint: disable=too-many-arguments
@@ -448,6 +462,7 @@ def queue_live_pass(  # pylint: disable=too-many-arguments
     function_arn: str,
     gate_prefix: str = "",
     expires: Any = None,
+    interval_for: Optional[Callable[[Optional[float]], float]] = None,
 ) -> Optional[str]:
     """Queue what the meeting's gate decides for its finished speech segment.
 
@@ -459,7 +474,9 @@ def queue_live_pass(  # pylint: disable=too-many-arguments
     shared = bool(LIVE_PASS_GATE_TABLE_NAME and gate_prefix and call_id)
     if shared:
         try:
-            decision = shared_live_run_gate(gate_prefix, call_id, interval, min_segments, expires)
+            decision, interval = shared_live_run_gate(
+                gate_prefix, call_id, interval, min_segments, expires, interval_for
+            )
         except Exception as error:  # pylint: disable=broad-except
             LOGGER.warning(
                 "Could not count the segment on the meeting's gate row; gating here - error: [%s]",
@@ -3366,15 +3383,24 @@ async def _process_event_api_mutation(
             ):
                 _default_on, interval, available = meeting_whiteboards_settings()
                 if available:
+                    has_playbook = payload.get("HasPlaybook") is True
                     queue_live_pass(
                         normalized_message["CallId"],
                         WHITEBOARD_RUN_QUEUED,
-                        interval,
+                        # This environment's own gate, which knows no run count, so
+                        # it keeps the short wait for the whole meeting. After the
+                        # early runs the whiteboards' claim refuses what it queues
+                        # within the full interval: extra invocations, no extra run.
+                        whiteboard_interval(interval, has_playbook),
                         meeting_whiteboards_min_segments(payload.get("HasPlaybook") is True),
                         queue_whiteboard_run,
                         MEETING_WHITEBOARDS_ARN,
                         WHITEBOARD_GATE_PREFIX,
                         normalized_message.get("ExpiresAfter"),
+                        # The shared gate row does: the short wait ends with the early runs.
+                        lambda runs, base=interval, playbook=has_playbook: whiteboard_interval(
+                            base, playbook, runs
+                        ),
                     )
             if analyses.agent_assist:
                 LAMBDA_HOOK_CLIENT.invoke(
