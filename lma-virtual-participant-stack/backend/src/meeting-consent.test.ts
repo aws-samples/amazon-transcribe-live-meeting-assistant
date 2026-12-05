@@ -2158,6 +2158,28 @@ test('a consent is credited to the participant the captions name when the listen
     h.flow.stop();
 });
 
+test('a consent the captions move to a participant who already consented is not recorded again, nor for the speaker the listening named', async () => {
+    let flow: MeetingConsentFlow | null = null;
+    const h = await harness({
+        deployment: OPT_IN_EACH,
+        sleep: async (ms) => {
+            if (ms === CAPTION_CONSENT_WAIT_MS) flow?.handleCaptionReply('Sam Okafor', 'LMA, I consent.', captionShots().shoot('sam'));
+        },
+    });
+    flow = h.flow;
+    h.flow.setCaptionsOn(() => true);
+    h.flow.noteAttendeeCount(3);
+    await h.flow.handleChat('Sam Okafor', 'LMA, I consent');
+    await settleAll(h);
+    h.flow.handleSpeech('Dana Ruiz', 'LMA, I consent.');
+    await settleAll(h);
+    assert.deepEqual(
+        (h.api.record?.Events ?? []).map((e) => [e.ParticipantName, e.Source]),
+        [['Sam Okafor', 'chat']],
+    );
+    h.flow.stop();
+});
+
 test('a consent the captions credit first is never credited to the speaker the listening session names', async () => {
     const h = await harness({ deployment: OPT_IN_EACH });
     h.flow.noteAttendeeCount(3);

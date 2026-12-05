@@ -21,13 +21,14 @@ import {
     CaptionPlatform,
     GOOGLE_MEET_CAPTIONS,
     TEAMS_CAPTIONS,
+    captionLineShownInPage,
     captionMasksInPage,
     captionReplyBoxInPage,
     parseMeetCaptions,
     snapshotCaptionsInPage,
 } from './caption-platforms.js';
 import { CaptionLine, CaptionReader } from './caption-reader.js';
-import { CHAR_WIDTH, ROW_HEIGHT, inPage } from './caption-test-dom.js';
+import { CHAR_WIDTH, ROW_HEIGHT, elementsOf, inPage } from './caption-test-dom.js';
 import { CaptionReplyFlow, OPEN_CONSENT_SETTLE_MS, captionReplyListener, matchCaptionReplies } from './consent-captions.js';
 import type { ConsentDecision } from './consent-matcher.js';
 import type { CaptionShot } from './meeting-consent.js';
@@ -290,6 +291,21 @@ describe('the picture of a caption line', () => {
         });
     });
 
+    it('shows only the pictured line, keeping the rest of the caption area hidden', () => {
+        inPage(MEET_BLOCK('LMA, I consent.'), (body, extras) => {
+            const [entry] = parseMeetCaptions(snapshot(GOOGLE_MEET_CAPTIONS)!);
+            const shown = captionLineShownInPage({ id: entry.elementId, roots: GOOGLE_MEET_CAPTIONS.rootSelectors, styleId: 's', show: true });
+            assert.equal(shown, true);
+            const marked = [...elementsOf(body)].filter((el) => el.getAttribute('data-lma-caption-shot') === '1');
+            assert.equal(marked.length, 1, 'one line');
+            assert.ok(extras.added.has('s'));
+            captionLineShownInPage({ id: entry.elementId, roots: GOOGLE_MEET_CAPTIONS.rootSelectors, styleId: 's', show: false });
+            assert.equal(extras.added.has('s'), false);
+            assert.equal([...elementsOf(body)].filter((el) => el.getAttribute('data-lma-caption-shot')).length, 0);
+            assert.equal(captionLineShownInPage({ id: 9999, roots: [], styleId: 's', show: true }), false, 'a line gone is not shown');
+        });
+    });
+
     it('puts the masks on the page while the picture is taken, and takes them off after', () => {
         inPage('<div></div>', (_body, extras) => {
             captionMasksInPage({ id: 'm', masks: [{ x: 1, y: 2, width: 3, height: 4 }], hide: true });
@@ -318,6 +334,10 @@ function fakePage(initialHtml: string) {
                     snapshotCaptionsInPage({ roots: GOOGLE_MEET_CAPTIONS.rootSelectors, attributes: CAPTION_SNAPSHOT_ATTRIBUTES, maxNodes: 600, maxText: 2000 });
                     return captionReplyBoxInPage(arg);
                 });
+            }
+            if (fn === captionLineShownInPage) {
+                calls.push(arg.show ? `line:${arg.id}` : 'line:off');
+                return true;
             }
             if (fn === captionMasksInPage) {
                 calls.push(arg.hide ? `masks:${arg.masks.length}` : 'masks:off');
@@ -358,10 +378,11 @@ describe('caption replies through the reader', () => {
         const shot = await handed[0].shoot?.();
         assert.ok(shot && shot.image.length > 0);
         assert.deepEqual(
-            fake.calls.map((c) => c.replace(/:\{.*\}$/, '')),
-            ['show', 'box', 'masks:1', 'screenshot', 'masks:off', 'hide'],
-            'shown only for the picture, masked while it is taken',
+            fake.calls.map((c) => c.replace(/:\{.*\}$/, '').replace(/^line:\d+$/, 'line:on')),
+            ['box', 'masks:1', 'line:on', 'screenshot', 'line:off', 'masks:off'],
+            'only the line is shown, for the picture only, and masked while it is taken; the caption area stays hidden',
         );
+        assert.ok(!fake.calls.includes('show'), 'the hiding style is never taken off');
     });
 
     it('gives a consumer that starts accepting later only the lines that appear after its first reading', async () => {

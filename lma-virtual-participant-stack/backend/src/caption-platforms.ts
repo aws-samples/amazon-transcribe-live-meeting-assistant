@@ -263,6 +263,32 @@ export function captionReplyBoxInPage(args: CaptionReplyBoxArgs): { clip: Captio
     return { clip, masks };
 }
 
+/**
+ * Runs IN THE PAGE: shows one caption line (`show` true), and nothing else of
+ * the caption area, while the captions stay hidden by the platform's
+ * `hideCss`: the area is made opaque but invisible, and only the marked line is
+ * visible again (visibility, unlike opacity, can be given back to a
+ * descendant). `show` false takes the mark and the style away. Self-contained.
+ */
+export function captionLineShownInPage(args: { id: number; roots: readonly string[]; styleId: string; show: boolean }): boolean {
+    const mark = 'data-lma-caption-shot';
+    document.getElementById(args.styleId)?.remove();
+    for (const el of Array.from(document.querySelectorAll(`[${mark}]`))) el.removeAttribute(mark);
+    if (!args.show) return true;
+    const w = window as unknown as { __lmaCaptionEls?: Map<number, WeakRef<Element>> };
+    const el = w.__lmaCaptionEls?.get(args.id)?.deref();
+    if (!el || !el.isConnected) return false;
+    el.setAttribute(mark, '1');
+    const style = document.createElement('style');
+    style.id = args.styleId;
+    style.textContent =
+        `${args.roots.join(', ')} { opacity: 1 !important; visibility: hidden !important; } ` +
+        `[${mark}="1"], [${mark}="1"] * { visibility: visible !important; }`;
+    // After the hiding style, so its opacity gives way to this one.
+    (document.head || document.documentElement).appendChild(style);
+    return true;
+}
+
 /** Runs IN THE PAGE: black boxes over `masks` (`hide` false removes them). Self-contained. */
 export function captionMasksInPage(args: { id: string; masks: CaptionBox[]; hide: boolean }): void {
     document.getElementById(args.id)?.remove();

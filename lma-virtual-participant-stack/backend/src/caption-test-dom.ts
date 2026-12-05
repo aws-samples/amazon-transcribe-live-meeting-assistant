@@ -199,8 +199,17 @@ export function inPage<T>(html: string, fn: (body: FakeElement, extras: FakePage
             },
         },
         documentElement: {},
+        head: {
+            appendChild: (style: { id: string; textContent?: string }) => {
+                extras.added.set(style.id, { childCount: 0, boxes: [] });
+            },
+        },
         querySelector: (selector: string) => [...elementsOf(body)].find((el) => matches(el, selector)) ?? null,
-        querySelectorAll: (selector: string) => [...elementsOf(body)].filter((el) => matches(el, selector)),
+        querySelectorAll: (selector: string) => {
+            const attribute = /^\[([\w-]+)\]$/.exec(selector);
+            if (attribute) return [...elementsOf(body)].filter((el) => el.getAttribute(attribute[1]) !== null);
+            return [...elementsOf(body)].filter((el) => matches(el, selector));
+        },
         getElementById: (id: string) => (extras.added.has(id) ? { remove: () => extras.added.delete(id) } : null),
         createElement: () => {
             const children: Array<{ style: { cssText: string } }> = [];

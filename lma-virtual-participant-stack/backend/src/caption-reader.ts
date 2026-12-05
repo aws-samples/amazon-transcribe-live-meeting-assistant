@@ -26,9 +26,9 @@
  * screenshots and the live view all show the meeting without them.
  *
  * `shootLine` takes the picture of one line kept as the evidence of a spoken
- * consent reply: the captions are shown for the moment it takes (`whileShown`),
- * and the picture holds the speaker's name and the reply's words only, with the
- * rest of the line blacked out.
+ * consent reply: only that line is shown for the moment it takes, the rest of
+ * the caption area staying hidden, and the picture holds the speaker's name and the
+ * reply's words only, with the rest of the line blacked out.
  *
  * Nothing the reader holds outlives the page: the lines on screen now, keyed by
  * the element that shows each one.
@@ -41,6 +41,7 @@ import {
     CaptionPlatformName,
     CaptionTurnOn,
     captionBoxInPage,
+    captionLineShownInPage,
     captionMasksInPage,
     captionReplyBoxInPage,
     snapshotCaptionsInPage,
@@ -137,6 +138,7 @@ const TURN_ON_RETRY_MS = 60_000;
 const MISSING_READINGS_BEFORE_RETRY = 30;
 const STYLE_ID = 'lma-hide-captions';
 const MASK_ID = 'lma-caption-masks';
+const SHOT_STYLE_ID = 'lma-caption-shot';
 /** Pixels around the reply's words and the speaker's name in a line's picture. */
 const SHOT_PAD_PX = 8;
 
@@ -229,20 +231,28 @@ export class CaptionReader {
         const id = this.lineElements.get(key);
         const page = this.page;
         if (id === undefined || !page || page.isClosed()) return null;
+        const roots = this.platform.rootSelectors;
         try {
-            return await this.whileShown(async () => {
-                const box = await page
-                    .evaluate(captionReplyBoxInPage, { id, needle: words, name: speaker, pad: SHOT_PAD_PX })
-                    .catch(() => null);
-                if (!box) return null;
-                await page.evaluate(captionMasksInPage, { id: MASK_ID, masks: box.masks, hide: true }).catch(() => undefined);
-                try {
-                    const image = await page.screenshot({ type: 'jpeg', quality: 80, clip: box.clip, timeout: 5000 });
-                    return { image, capturedAt: new Date().toISOString() };
-                } finally {
-                    await page.evaluate(captionMasksInPage, { id: MASK_ID, masks: [], hide: false }).catch(() => undefined);
-                }
-            });
+            const box = await page
+                .evaluate(captionReplyBoxInPage, { id, needle: words, name: speaker, pad: SHOT_PAD_PX })
+                .catch(() => null);
+            if (!box) return null;
+            // The rest of the line blacked out, then only this line shown: the
+            // rest of the caption area stays hidden from the picture throughout.
+            await page.evaluate(captionMasksInPage, { id: MASK_ID, masks: box.masks, hide: true }).catch(() => undefined);
+            try {
+                const shown = await page
+                    .evaluate(captionLineShownInPage, { id, roots, styleId: SHOT_STYLE_ID, show: true })
+                    .catch(() => false);
+                if (!shown) return null;
+                const image = await page.screenshot({ type: 'jpeg', quality: 80, clip: box.clip, timeout: 5000 });
+                return { image, capturedAt: new Date().toISOString() };
+            } finally {
+                await page
+                    .evaluate(captionLineShownInPage, { id, roots, styleId: SHOT_STYLE_ID, show: false })
+                    .catch(() => undefined);
+                await page.evaluate(captionMasksInPage, { id: MASK_ID, masks: [], hide: false }).catch(() => undefined);
+            }
         } catch (error) {
             log.warn(`[captions] could not take the picture of a caption line: ${String(error)}`);
             return null;

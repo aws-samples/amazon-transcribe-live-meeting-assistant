@@ -604,6 +604,8 @@ interface HeardReply {
     recordedDiffered?: boolean;
     /** The name it was first heard under. */
     firstName: string;
+    /** Moved, before it was recorded, to a participant whose consent is already given. */
+    alreadyGiven?: boolean;
 }
 
 /** The signals in `heard`, in REPLY_SIGNALS order. */
@@ -1833,6 +1835,7 @@ export class MeetingConsentFlow {
     private reattribute(heard: HeardReply, name: string): void {
         const before = heard.event.ParticipantName;
         const key = normalizeParticipantName(name);
+        if (heard.decision === 'consent' && !heard.eventId && this.localDecisions.get(key) === 'consent') heard.alreadyGiven = true;
         if (this.localDecisions.get(heard.key) === heard.decision) this.localDecisions.delete(heard.key);
         heard.key = key;
         heard.event.ParticipantName = name.slice(0, 100);
@@ -1883,11 +1886,12 @@ export class MeetingConsentFlow {
         const differed = !!heard.listeningDiffered && !heard.recordedDiffered;
         if (heard.signals.size <= heard.recordedSignals && !renamed && !differed) return;
         const signals = orderedSignals(heard.signals);
+        const before = { signals: heard.recordedSignals, name: heard.recordedName, differed: heard.recordedDiffered };
         heard.recordedSignals = signals.length;
         heard.recordedName = heard.event.ParticipantName;
         if (heard.listeningDiffered) heard.recordedDiffered = true;
         const eventId = heard.eventId;
-        await this.callApi((api) =>
+        const answer = await this.callApi((api) =>
             api.recordEvent({
                 ParticipantName: heard.event.ParticipantName,
                 Decision: heard.event.Decision,
@@ -1897,6 +1901,13 @@ export class MeetingConsentFlow {
                 ...(heard.listeningDiffered ? { ListeningSpeakerDiffered: true } : {}),
             }),
         );
+        if (!answer) {
+            // Not on the record; the next reading of the reply sends it again.
+            log.warn(`[consent] could not add what heard the ${heard.decision} to its event on the record`);
+            heard.recordedSignals = before.signals;
+            heard.recordedName = before.name;
+            heard.recordedDiffered = before.differed;
+        }
     }
 
     /** A spoken reply was recorded: its event's id, and then what heard it since. */
@@ -2074,6 +2085,11 @@ export class MeetingConsentFlow {
         if (heard && spoken?.signal === 'listening' && this.captionsOn()) {
             // The captions may name who said it; until then nobody is credited.
             await this.sleep(CAPTION_CONSENT_WAIT_MS);
+        }
+        if (heard?.alreadyGiven) {
+            // The captions named somebody whose consent is already on its way to the record.
+            log.info('[consent] a consent the captions named for a participant who had consented already was not recorded again');
+            return;
         }
         const who = event.ParticipantName;
         const whoKey = heard?.key ?? key;

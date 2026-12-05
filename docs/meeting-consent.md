@@ -964,8 +964,10 @@ credited can say it again.
 picture of that caption line while it is still on screen: the speaker's name as
 the meeting app shows it and the words of the reply, with the rest of the line
 inside the picture (the speaker's earlier words in the same turn) blacked out.
-The captions are shown in the VP's own window only for the moment the picture
-takes. The image is stored with the reply's event, as an evidence image whose
+For the moment the picture takes, that one line, with its other words blacked
+out, is shown in the VP's own window; the rest of the caption area stays
+hidden. A screen recording, key frame or live view taken in that moment can
+show that line as the picture does. The image is stored with the reply's event, as an evidence image whose
 key ends `-caption-<suffix>.jpg`, and checked automatically (see [Checking an
 image of a caption line](#checking-an-image-of-a-caption-line)); a chat
 screenshot cannot show a reply said aloud, and this can. A reply heard by the
