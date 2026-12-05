@@ -3630,10 +3630,43 @@ def test_the_segments_a_whiteboard_run_needs_are_fewer_for_a_playbook(monkeypatc
     assert cep.meeting_whiteboards_min_segments(True) == 3
 
 
-def test_the_whiteboard_gate_waits_less_for_a_playbook_meeting():
+def test_the_whiteboard_gate_waits_less_for_a_playbook_meeting_s_first_runs_only():
     assert cep.whiteboard_interval(180.0, False) == 180.0
     assert cep.whiteboard_interval(180.0, True) == 45
+    assert cep.whiteboard_interval(180.0, True, 2) == 45
+    assert cep.whiteboard_interval(180.0, True, 3) == 180.0
     assert cep.whiteboard_interval(30.0, True) == 30.0
+
+
+def test_the_gate_s_early_runs_match_the_whiteboards_function():
+    """The processor's gate and meeting_whiteboards agree on the early runs."""
+    source = (Path(__file__).resolve().parent.parent / "meeting_whiteboards" / "index.py").read_text(
+        encoding="utf-8"
+    )
+    interval = re.search(r"^PLAYBOOK_EARLY_RUN_INTERVAL_SECONDS = (\d+)$", source, re.M)
+    runs = re.search(r"^PLAYBOOK_EARLY_RUNS = (\d+)$", source, re.M)
+    assert interval and runs
+    import pure  # noqa: PLC0415 - the AWS-free half, beside this module
+
+    assert int(interval.group(1)) == pure.WHITEBOARD_PLAYBOOK_INTERVAL_SECONDS
+    assert int(runs.group(1)) == pure.WHITEBOARD_PLAYBOOK_EARLY_RUNS
+
+
+@pytest.mark.parametrize("runs_counted, queued", [(1, True), (3, False)])
+def test_the_shared_gate_queues_a_playbook_meeting_s_run_sooner_only_for_its_first_runs(
+    schema, emitted, whiteboards_hook, follow_ups, gate_table, monkeypatch, runs_counted, queued
+):
+    now = {"t": 1000.0}
+    monkeypatch.setattr(cep.time, "time", lambda: now["t"])
+    # The last run began 50 s ago and read every segment but the ones below.
+    gate_table.rows[("wb#call-1", "gate")] = {"Seen": 20.0, "ReadSeen": 20.0, "RunAt": 950.0, "RunsCounted": float(runs_counted)}
+    for end in range(1, 7):
+        process_event(
+            _with_whiteboards(schema, playbook={"SkillId": "sprint-planning"}),
+            _segment(float(end)),
+            monkeypatch,
+        )
+    assert (len(_whiteboard_runs(whiteboards_hook)) >= 1) is queued
 
 
 def test_a_playbook_meeting_queues_its_next_whiteboard_run_sooner(

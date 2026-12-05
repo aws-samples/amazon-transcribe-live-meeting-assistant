@@ -387,8 +387,13 @@ def _gate_attributes(values: Dict[str, float]) -> Dict[str, Dict[str, str]]:
     return {name: {"N": repr(float(value))} for name, value in values.items()}
 
 
-def shared_live_run_gate(
-    prefix: str, call_id: str, interval: float, min_segments: int, expires: Any = None
+def shared_live_run_gate(  # pylint: disable=too-many-arguments
+    prefix: str,
+    call_id: str,
+    interval: float,
+    min_segments: int,
+    expires: Any = None,
+    interval_for: Optional[Callable[[Optional[float]], float]] = None,
 ) -> Optional[str]:
     """Count a meeting's finished speech segment on its shared gate row; what it queues.
 
@@ -421,6 +426,11 @@ def shared_live_run_gate(
         .get("Attributes", {})
     )
     plain = {name: value.get("N") for name, value in row.items() if isinstance(value, dict)}
+    if interval_for is not None:
+        # The interval can follow how many runs have counted, which the runs
+        # write on this row (lma_live_pass, RunsCounted).
+        counted = plain.get("RunsCounted")
+        interval = interval_for(float(counted) if counted is not None else 0.0)
     step: Optional[SharedGateStep] = shared_gate_step(plain, now, interval, min_segments)
     if step is None:
         return None
@@ -449,6 +459,7 @@ def queue_live_pass(  # pylint: disable=too-many-arguments
     function_arn: str,
     gate_prefix: str = "",
     expires: Any = None,
+    interval_for: Optional[Callable[[Optional[float]], float]] = None,
 ) -> Optional[str]:
     """Queue what the meeting's gate decides for its finished speech segment.
 
@@ -460,7 +471,9 @@ def queue_live_pass(  # pylint: disable=too-many-arguments
     shared = bool(LIVE_PASS_GATE_TABLE_NAME and gate_prefix and call_id)
     if shared:
         try:
-            decision = shared_live_run_gate(gate_prefix, call_id, interval, min_segments, expires)
+            decision = shared_live_run_gate(
+                gate_prefix, call_id, interval, min_segments, expires, interval_for
+            )
         except Exception as error:  # pylint: disable=broad-except
             LOGGER.warning(
                 "Could not count the segment on the meeting's gate row; gating here - error: [%s]",
@@ -3367,15 +3380,21 @@ async def _process_event_api_mutation(
             ):
                 _default_on, interval, available = meeting_whiteboards_settings()
                 if available:
+                    has_playbook = payload.get("HasPlaybook") is True
                     queue_live_pass(
                         normalized_message["CallId"],
                         WHITEBOARD_RUN_QUEUED,
-                        whiteboard_interval(interval, payload.get("HasPlaybook") is True),
+                        # This environment's own gate, which knows no run count.
+                        whiteboard_interval(interval, has_playbook),
                         meeting_whiteboards_min_segments(payload.get("HasPlaybook") is True),
                         queue_whiteboard_run,
                         MEETING_WHITEBOARDS_ARN,
                         WHITEBOARD_GATE_PREFIX,
                         normalized_message.get("ExpiresAfter"),
+                        # The shared gate row does: the short wait ends with the early runs.
+                        lambda runs, base=interval, playbook=has_playbook: whiteboard_interval(
+                            base, playbook, runs
+                        ),
                     )
             if analyses.agent_assist:
                 LAMBDA_HOOK_CLIENT.invoke(

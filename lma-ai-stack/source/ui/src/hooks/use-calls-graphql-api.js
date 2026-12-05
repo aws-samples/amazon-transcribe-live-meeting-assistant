@@ -75,16 +75,6 @@ export const isRequestTimeout = (error) =>
   (error?.errors || []).some((e) => /timeout/i.test(e?.errorType || '') || /timed out/i.test(e?.message || ''));
 
 /**
- * The meetings of a listCallsDateRange page, each with the list row's key as
- * ListPK/ListSK (the delete and share payloads name it).
- *
- * An entry with no Status has no meeting record behind it: createCall stores
- * Status on the record, never on the list row, and the resolver overlays the
- * record onto the row. Such an entry cannot be opened, so it is not listed. The
- * resolver already leaves these out; this keeps the list right against one that
- * does not.
- */
-/**
  * Whether a getCall that failed failed only because the meeting cannot be read
  * by this user. For a User, a meeting that no longer exists (deleted, say, by
  * its owner or a script a moment before) answers this way, exactly as one
@@ -99,6 +89,16 @@ export const isCallUnavailable = (reason) => {
   );
 };
 
+/**
+ * The meetings of a listCallsDateRange page, each with the list row's key as
+ * ListPK/ListSK (the delete and share payloads name it).
+ *
+ * An entry with no Status has no meeting record behind it: createCall stores
+ * Status on the record, never on the list row, and the resolver overlays the
+ * record onto the row. Such an entry cannot be opened, so it is not listed. The
+ * resolver already leaves these out; this keeps the list right against one that
+ * does not.
+ */
 export const listedMeetings = (page) =>
   (page || []).filter((c) => c?.CallId && c.Status).map((c) => ({ ...c, ListPK: c.PK, ListSK: c.SK }));
 

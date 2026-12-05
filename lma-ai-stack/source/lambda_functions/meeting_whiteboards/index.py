@@ -1675,7 +1675,7 @@ def run(
     state = LIVE.claim(
         call_id,
         now=now,
-        interval_seconds=interval_needed(meeting, settings, before or {}, trigger),
+        interval_seconds=interval_needed(meeting, settings, before, trigger),
         max_runs=settings.max_runs_per_meeting,
         expires=expiry(meeting),
         # The run at the meeting's end waits for nothing but the lease.
