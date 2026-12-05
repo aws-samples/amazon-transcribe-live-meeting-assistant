@@ -92,11 +92,10 @@ def gateway_context():
 
 
 class TestRoleRule(unittest.TestCase):
-    def test_the_admitted_roles_are_those_the_matrix_lists_for_both_endpoints(self):
+    def test_the_admitted_roles_are_those_the_matrix_lists_for_the_api_key_endpoint(self):
         capabilities = json.loads(ROLE_MATRIX.read_text())["capabilities"]
-        for surface in ("mcp-api-key-endpoint", "mcp-oauth-gateway"):
-            listed = next(c for c in capabilities if surface in c["surfaces"])
-            self.assertEqual(sorted(index.MCP_ROLES), sorted(listed["roles"]), surface)
+        listed = next(c for c in capabilities if "mcp-api-key-endpoint" in c["surfaces"])
+        self.assertEqual(sorted(index.MCP_ROLES), sorted(listed["roles"]))
 
 
 class TestApiKeyPath(unittest.TestCase):

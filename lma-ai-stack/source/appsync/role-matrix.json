@@ -252,7 +252,7 @@
       "id": "mcp-access",
       "title": "MCP API keys and the hosted MCP server (API key and OAuth endpoints)",
       "roles": ["Admin", "User"],
-      "notes": "Admin: every meeting through MCP. User: their own meetings and those shared with them.",
+      "notes": "Admin: every meeting through MCP. User: their own meetings and those shared with them. Tool calls are answered on the API key endpoint; the OAuth endpoint signs in and lists tools only.",
       "appsync": ["Mutation.generateMCPApiKey", "Mutation.revokeMCPApiKey", "Query.listMCPApiKeys"],
       "surfaces": ["mcp-api-key-endpoint", "mcp-oauth-gateway"],
       "uiRoutes": ["/configuration/mcp-servers"]

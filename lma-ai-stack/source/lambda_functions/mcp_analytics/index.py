@@ -20,7 +20,7 @@ Two front doors:
   caller identity of its own, and every tool needs one, so the call is answered
   with 403 and pointed at the API key endpoint (GATEWAY_IDENTITY_MESSAGE).
 
-Access to each meeting is decided in tools/access.py, on both paths.
+Access to each meeting is decided in tools/access.py, on the API key path.
 """
 
 import json
@@ -59,8 +59,6 @@ from tools import (
 logger = logging.getLogger()
 logger.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 
-ADMIN_GROUP = os.environ.get("ADMIN_GROUP", "Admin")
-PARTICIPANT_GROUP = "Participant"
 # The roles of the "mcp-access" capability in appsync/role-matrix.json.
 MCP_ROLES = ("Admin", "User")
 ROLE_REFUSAL_MESSAGE = "This LMA account's role does not include access to the MCP server."

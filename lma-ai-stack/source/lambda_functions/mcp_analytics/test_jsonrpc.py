@@ -515,7 +515,7 @@ class TestPathDetection(unittest.TestCase):
         self.assertNotIn("jsonrpc", json.loads(result["body"]))
 
     def test_api_gateway_path_without_authorizer_context_is_rejected(self):
-        """Both entry paths answer 403 when the request resolves to no user."""
+        """The API key path answers 403 when the request resolves to no user."""
         from tools import list_meetings
 
         list_meetings.execute = MagicMock(return_value={"meetings": []})

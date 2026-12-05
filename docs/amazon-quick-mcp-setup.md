@@ -9,7 +9,7 @@ Quick products:
 
 | Product | Type | Auth path | Best for |
 |---|---|---|---|
-| **Amazon Quick Suite** | Web app (Enterprise tier) | OAuth 3LO via Cognito | Multi-user organizations using Quick Suite for chat, dashboards, and connectors |
+| **Amazon Quick Suite** | Web app (Enterprise tier) | OAuth 3LO via Cognito signs in and lists tools only; tool calls need the API key endpoint | Multi-user organizations using Quick Suite for chat, dashboards, and connectors |
 | **Amazon Quick Desktop** | Native macOS / Windows app | API key (Bearer) | Individual users wanting scheduled agents and a personal knowledge graph |
 
 The API key path (Quick Desktop) exposes 29 LMA tools (search, transcript,
@@ -128,8 +128,9 @@ into the full transcript, recording, or VP viewer.
 
 Use this path when connecting LMA to **Amazon Quick Suite** (the web product).
 Quick Suite uses three-legged OAuth (3LO) so each user authenticates with
-their own LMA Cognito credentials before Quick Suite can call LMA tools on
-their behalf.
+their own LMA Cognito credentials. On this path Quick Suite can sign the user
+in and discover LMA's tools, but LMA answers no tool call (see the note
+below).
 
 ## Path A Prerequisites
 
@@ -601,9 +602,11 @@ Zoom it may also be the meeting's full join link.
 
 ### Custom HTTP headers not supported (Quick Suite)
 
-Quick Suite does not support arbitrary custom headers. LMA's MCP server
-uses standard OAuth bearer tokens, which are supported — no custom-header
-configuration is required.
+Quick Suite does not support arbitrary custom headers. Tool calls are answered
+on the API key endpoint only, which takes the key as `Authorization: Bearer
+<key>` as well as `x-api-key`; whether Quick Suite offers a field for a static
+key is the unverified point noted under
+[Step 1](#step-1-gather-lma-mcp-server-configuration).
 
 ---
 
@@ -634,6 +637,10 @@ curl -X POST https://<gateway-id>.bedrock-agentcore.<region>.amazonaws.com/mcp \
   -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
+
+`tools/list` answers with the seven tools. A `tools/call` through this
+endpoint returns the `403` described under
+[Path A](#path-a-quick-suite-oauth); that is the expected answer, not a fault.
 
 ---
 
