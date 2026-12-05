@@ -157,7 +157,9 @@ def verify(event: Dict[str, Any]) -> Dict[str, Any]:
         for block in ((response.get("output") or {}).get("message") or {}).get("content") or []
     )
     parsed = pure.resolve_subject_sender(
-        pure.parse_answer(text, lma_messages, own_names), event.get("SubjectReply")
+        pure.parse_answer(text, lma_messages, own_names),
+        event.get("SubjectReply"),
+        participants + [str(r.get("ParticipantName") or "") for r in record_replies],
     )
     judged = pure.verdict(
         parsed, record_replies, outside_chat, str(event.get("EventId") or "") or None

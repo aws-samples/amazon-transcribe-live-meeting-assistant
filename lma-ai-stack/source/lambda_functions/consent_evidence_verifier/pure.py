@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
 # pylint: disable=import-error
 from lma_consent import rules  # configuration layer
@@ -245,7 +245,9 @@ def _initials(name: Any) -> str:
 
 
 def resolve_subject_sender(
-    parsed: Mapping[str, Any], subject_reply: Optional[Mapping[str, Any]]
+    parsed: Mapping[str, Any],
+    subject_reply: Optional[Mapping[str, Any]],
+    others: Iterable[str] = (),
 ) -> Dict[str, Any]:
     """``parsed`` with an avatar's letters read as a name put right, for the subject reply only.
 
@@ -255,13 +257,24 @@ def resolve_subject_sender(
     its name is just one or two letters that are where that sender's name
     begins (or its initials), and its text is the subject reply's text. Any
     other reply is left as read: the verdict still never confirms a reply the
-    image does not show.
+    image does not show. Letters that could also be another participant's
+    (``others``: everyone else listed, or replying, on the record) are left as
+    read too, so the image is never credited to the wrong person.
     """
     sender = str((subject_reply or {}).get("Sender") or "").strip()
     wanted = " ".join(_words((subject_reply or {}).get("Text")))
     if not sender or not wanted:
         return dict(parsed)
     folded = " ".join(_words(sender))
+    other_names = [
+        " ".join(_words(name))
+        for name in others
+        if str(name or "").strip() and " ".join(_words(name)) != folded
+    ]
+
+    def could_be(letters: str, name: str) -> bool:
+        return name.startswith(letters) or _initials(name).startswith(letters)
+
     replies = []
     for reply in parsed.get("Replies") or []:
         name = str(reply.get("Name") or "").strip()
@@ -271,6 +284,7 @@ def resolve_subject_sender(
                 folded.startswith(name.casefold()) or _initials(sender).startswith(name.casefold())
             )
             and " ".join(_words(reply.get("Text"))) == wanted
+            and not any(could_be(name.casefold(), other) for other in other_names)
         ):
             reply = {**reply, "Name": sender, "NameFromAvatar": True}
         replies.append(reply)

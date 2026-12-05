@@ -1525,11 +1525,11 @@ def verify_meeting_consent_evidence(caller: Mapping[str, Any], data: Mapping[str
             # Consent said aloud or entered in LMA is not in the chat, so the
             # check of a chat image does not expect it there.
             "ConsentedOutsideChat": consent.consented_outside_chat(then),
-            # Each reply's who, what and how, for the comparison; never its words.
             # The event the image was taken for, when it names one.
             "EventId": entry.get("EventId"),
             # The typed reply it was taken for, as the VP read it from the chat:
-            # the check looks for it under that sender's name.
+            # the check looks for it under that sender's name. Its words are sent
+            # on purpose, as the one reply the image is checked for.
             "SubjectReply": (
                 {
                     "Sender": entry["ChatMessage"].get("Sender"),
@@ -1538,6 +1538,7 @@ def verify_meeting_consent_evidence(caller: Mapping[str, Any], data: Mapping[str
                 if isinstance(entry.get("ChatMessage"), Mapping)
                 else None
             ),
+            # Each reply's who, what and how, for the comparison; never its words.
             "RecordReplies": [
                 {
                     "EventId": e.get("EventId"),
