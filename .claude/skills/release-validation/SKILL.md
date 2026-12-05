@@ -239,7 +239,7 @@ SRT is covered by tier G, not by CI.
 | Python type check | `make lint-mypy` | exit 0, or the same errors as on `PREV` (compare, report the delta) |
 | Python security lint | `make lint-bandit` | no finding above what `PREV` reported; findings stay out of the record's public parts |
 | Requirements files CI never installs | for each `requirements.txt` under `lma-ai-stack/source/lambda_functions/`, `lma-ai-stack/source/lambda_layers/` and `lma-meetingassist-setup-stack/boto3_layer/`: `python3 -m venv <dir> && <dir>/bin/pip install -r <file>` in a scratch venv outside `/tmp` | every file resolves and installs |
-| Browser extension lockfile | `cd lma-browser-extension-stack && npm ci` | exit 0 (CI uses `npm install`, which hides a missing lockfile entry) |
+| Browser extension lockfile (advisory) | `cd lma-browser-extension-stack && npm ci` | record whether it passes. CI and the in-stack CodeBuild build use `npm install` on purpose (the comment above the browser extension steps in `.github/workflows/code-checks.yml`), so a failure here is a lockfile-drift finding to fix as [dependabot-prs](../dependabot-prs/SKILL.md) describes, not a FAIL of tier A |
 | Documentation site builds | `make docs-build` | exit 0 (`make release` deploys it; a break there is found after publishing) |
 | Solution profile, release rules on | `make solution-profile-check` | release rules ON and passing |
 | Release tooling | `python3 -m pytest -q scripts/tests/test_release.py` | pass |
@@ -360,11 +360,20 @@ the upgrade needs no build of the old release. Follow
 1. FROM: `AWS_PROFILE=default .venv/bin/lma deploy --stack-name lma-upg-<x.y.z>
    --region us-east-1 --admin-email <owner email> --wait` (no `--from-code`, no
    `--template-url`: the published template). Check its `Description` names
-   `v<PREV>`. Start this early; it needs no build.
-2. Baseline on FROM as test-upgrade section 4 says: `make integ-tests` from a
-   `PREV` checkout (`git worktree add ../lma-v<PREV> v<PREV>`), one streamed meeting,
-   and the configuration a user changes (a profile edit, a chat button, an installed
-   MCP server, a scheduled VP).
+   `v<PREV>`. Start this early; it needs no build. Once it is up, give it its own
+   throwaway test user and secret exactly as for the candidate stack (**A test user
+   for the suites**, with `lma-upg-<x.y.z>` and a secret such as
+   `lma/release-validation/<x.y.z>/upgrade-user`); the user survives the update, so
+   both runs below use it.
+2. Baseline on FROM as test-upgrade section 4 says: the integration suite from a
+   `PREV` checkout (`git worktree add ../lma-v<PREV> v<PREV>`, then `make setup-cli-dev`
+   and `.venv/bin/pip install -r integ-tests/requirements.txt -r integ-tests/requirements-video.txt`
+   in it), one streamed meeting, and the configuration a user changes (a profile edit,
+   a chat button, an installed MCP server, a scheduled VP). Run the suite as
+   `AWS_PROFILE=default AWS_DEFAULT_REGION=us-east-1 LMA_TEST_USER_SECRET_ID=<upgrade secret> make integ-tests-nightly STACK=lma-upg-<x.y.z>`,
+   so a test that skips for a missing credential fails instead of passing quietly
+   (`make integ-tests` does not pass `--no-skips`). Tests that fail on `PREV` because
+   they exercise features it lacks are listed, not counted against the upgrade.
 3. **Start the availability poll**, detached, before the update:
 
    ```bash
@@ -384,8 +393,8 @@ the upgrade needs no build of the old release. Follow
 5. Compare as test-upgrade section 7 says: `UPDATE_COMPLETE`, `Description` now
    `v<x.y.z>`, the FROM meeting still listed and readable, the configuration still
    in force, the release's upgrade notes in `docs/stack-updates-and-upgrades.md`
-   checked, and `make integ-tests STACK=lma-upg-<x.y.z>` from the second candidate
-   worktree (`../lma-rc-<x.y.z>-upg`).
+   checked, and the same `make integ-tests-nightly` command, with the same secret,
+   from the second candidate worktree (`../lma-rc-<x.y.z>-upg`).
 
 Pass: `UPDATE_COMPLETE` with nothing lost or broken. Record the parameter diff
 between the two templates, the final status, the comparison, and from the poll:
@@ -566,11 +575,13 @@ Work from the state file. Delete only what this run created; anything else, ask.
 - Continuum: confirm its own teardown left nothing (run-security-tests lists what to
   check); the agent space, which holds the findings, is kept unless
   `KEEP_AGENT_SPACE=0` was passed; ask the owner whether to keep it.
-- The test user (its printed teardown command) and every secret the run created.
+- Every test user (each one's printed teardown command) and every secret the run
+  created, for the candidate and the upgrade stacks.
 - The candidate build's artifacts: the `lma-rc-<x.y.z>/` prefix in the artifact bucket
   the publish log named.
 - The availability poll and any other background process still running.
-- The worktrees (`git worktree remove`) and their venvs; scratch venvs.
+- The worktrees (`git worktree remove`: the candidate's two and the `PREV` one) and
+  their venvs; scratch venvs.
 
 Report what was deleted, and anything left up with the reason.
 

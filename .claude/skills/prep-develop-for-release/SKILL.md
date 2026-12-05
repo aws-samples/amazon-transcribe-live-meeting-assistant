@@ -219,5 +219,6 @@ Report the version and the rule that chose it, the CHANGELOG drops and merges,
 whether the section is over GitHub's length limit, the solution profile changes,
 the security snapshot (or why there is none), and the pull request. Say whether
 [release-validation](../release-validation/SKILL.md) ran on the candidate, and where
-its record is. Then hand over to the [release](../release/SKILL.md) skill, starting with `make release DRY_RUN=1`
-once the pull request has merged and both remotes match.
+its record is. Then hand over to the [release](../release/SKILL.md) skill,
+starting with `make release DRY_RUN=1` once the pull request has merged and both
+remotes match.
