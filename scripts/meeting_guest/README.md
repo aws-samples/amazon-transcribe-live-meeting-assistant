@@ -178,8 +178,8 @@ relative paths are from the storyboard's folder. See
 5. **Report and finish.** Writes `report-<take>-<time>.json`, deletes the
    meeting if asked, and writes `DONE`. The next take then arms.
 
-A failure at any point writes `FAILED`, has the speaker guests leave, and stops
-the chain.
+A failure at any point writes `FAILED`, has the speaker guests leave, ends the
+Virtual Participant if it had joined, and stops the chain.
 
 ### The status file
 
@@ -213,7 +213,9 @@ for example while someone fixes the meeting; delete it and run again.
 JSON with the structure of what the meeting produced, never its summary text:
 the export's keys, format and schema version, whether the transcript was kept,
 the transcript's segment count, kinds and chat lines, the consent status, each
-consent evidence check's verdict and the counts by verdict, whether audio and
+consent evidence image's kind and its check's verdict (from
+`get_meeting_record`'s consent section, which needs the meeting's owner or an
+Admin) and the counts by verdict, whether audio and
 video recordings exist, each whiteboard's title, template, version and panel
 count, the numbers of decisions, risks, action items, links, key frames,
 guidance items and checklist items, and the summary's section keys. Keep

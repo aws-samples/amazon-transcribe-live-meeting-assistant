@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import sys
 import wave
@@ -253,8 +254,9 @@ class FakeGuests:
 class FakeMcp:
     """Answers the runner's tools from a small script of the meeting's life."""
 
-    def __init__(self, clock, consent_after=None, failed_vp_first=True):
+    def __init__(self, clock, consent_after=None, failed_vp_first=True, large_export=False):
         self.clock = clock
+        self.large_export = large_export
         self.calls: list[str] = []
         self.list_calls = 0
         self.failed_vp_first = failed_vp_first
@@ -304,8 +306,11 @@ class FakeMcp:
                 "status": "granted" if granted else "pending",
                 "updatedAt": "2026-01-01T00:10:00Z",
                 "events": [{"participantName": "Sam Okafor", "source": "pre_meeting"}],
-                "evidence": [{"eventId": "e1", "check": {"verdict": "confirmed"}}],
+                # As the real tool: whether evidence exists, never the list.
+                "hasEvidence": True,
             }
+        if tool == "get_meeting_export" and self.large_export:
+            return {"exportUrl": "https://bucket.example.com/export.json", "expiresAt": "x", "sizeBytes": 9}
         if tool == "get_meeting_export":
             return {
                 "format": "lma-meeting-export",
@@ -324,7 +329,24 @@ class FakeMcp:
                 ],
             }
         if tool == "get_meeting_record":
-            return {"recordings": {"audioUrl": "https://example.com/a"}}
+            assert "consent" in args.get("include", [])
+            return {
+                "recordings": {"audioUrl": "https://example.com/a"},
+                # getMeetingConsent, as get_meeting_record's consent section returns it.
+                "consent": {
+                    "Consent": {
+                        "Evidence": [
+                            {
+                                "EvidenceId": "e1",
+                                "Kind": "screenshot",
+                                "Note": "Meeting chat when Sam Okafor consented",
+                                "SignedUrl": "https://example.com/SIGNED",
+                                "Verification": {"Verdict": "confirmed"},
+                            }
+                        ]
+                    }
+                },
+            }
         return {}
 
 
@@ -421,6 +443,8 @@ def test_a_take_runs_end_to_end_and_writes_the_status_protocol(tmp_path):
     report = report_path.read_text(encoding="utf-8")
     assert "SECRET SUMMARY TEXT" not in report
     assert '"overview"' in report and '"confirmed": 1' in report
+    # The evidence entries carry the kind and the verdict, never the link or the note.
+    assert "SIGNED" not in report and "Sam Okafor consented" not in report
 
 
 def test_an_advance_consent_not_applied_falls_back_to_typed_consent(tmp_path):
@@ -450,6 +474,8 @@ def test_consent_that_never_comes_fails_the_take_and_stops_the_guests(tmp_path):
     assert _runner(tmp_path, mcp, guests, clock).run(take) == "failed"
     assert _events(tmp_path)[-1] == "FAILED one consent still pending after 240 s"
     assert len(guests.left) == 2
+    # The VP had joined, so it is ended rather than left in the meeting.
+    assert mcp.calls.count("end_virtual_participant") == 1
 
 
 def test_a_guest_meet_never_admits_fails_the_take(tmp_path):
@@ -509,3 +535,28 @@ def test_labels_must_all_match():
     assert rt.labels_match({"a": "1", "b": "2"}, {"a": "1"})
     assert not rt.labels_match({"a": "1"}, {"a": "1", "b": "2"})
     assert not rt.labels_match(None, {"a": "1"})
+
+
+def test_a_large_export_is_read_from_its_link_for_the_report(tmp_path):
+    (take,) = rt.parse_storyboard(_storyboard(tmp_path), tmp_path)
+    clock = Clock()
+    runner = _runner(tmp_path, FakeMcp(clock, large_export=True), FakeGuests(), clock)
+    (tmp_path / "work").mkdir(exist_ok=True)
+    read = []
+    runner.read_url = lambda url: (read.append(url), {"transcript": [{"kind": "speech"}] * 4})[1]
+    report = json.loads(runner.write_report(take, "m-1").read_text(encoding="utf-8"))
+    assert read == ["https://bucket.example.com/export.json"]
+    assert report["transcript"]["segments"] == 4
+
+
+def test_an_export_link_that_cannot_be_read_fails_the_report(tmp_path):
+    (take,) = rt.parse_storyboard(_storyboard(tmp_path), tmp_path)
+    clock = Clock()
+    runner = _runner(tmp_path, FakeMcp(clock, large_export=True), FakeGuests(), clock)
+
+    def broken(url):
+        raise OSError("expired")
+
+    runner.read_url = broken
+    with pytest.raises(rt.TakeFailed, match="could not be read from its link"):
+        runner.write_report(take, "m-1")

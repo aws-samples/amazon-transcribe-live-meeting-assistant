@@ -447,7 +447,9 @@ Meet with nobody watching. Each of these cost at least one wasted take.
   before the next one.
 - **Order: VP first, then the speaking guest.** With the meeting held open, launch
   the VP, wait until it is ACTIVE, then start the guest whose WAV carries the
-  conversation, with a short lead-in (100–200 s covers its own join). The reverse
+  conversation. Its lead-in counts from when it is in the call (`--start-audio
+  on-join`), so a few seconds is enough; or start its audio on command with
+  `playat` once consent is granted. The reverse
   order wastes the conversation whenever the VP is refused.
 - **Join off camera.** Do the VP launch, its retries, and the guest's join inside
   `pause`/`resume`, or launch before `start` and show the participant's

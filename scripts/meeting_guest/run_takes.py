@@ -434,15 +434,15 @@ def build_report(
     transcript = export.get("transcript") or []
     verdicts: dict[str, int] = {}
     evidence = []
-    for item in consent.get("evidence") or []:
-        verdict = (item.get("check") or {}).get("verdict") or "unchecked"
+    # get_meeting_consent says only whether evidence exists; each image and its
+    # check come from get_meeting_record's consent section (getMeetingConsent).
+    # Only the kind and the verdict are copied: never a signed link or a note.
+    record_consent = ((record.get("consent") or {}).get("Consent")) or {}
+    for item in record_consent.get("Evidence") or []:
+        verdict = (item.get("Verification") or {}).get("Verdict") or "unchecked"
         verdicts[verdict] = verdicts.get(verdict, 0) + 1
         evidence.append(
-            {
-                "eventId": item.get("eventId"),
-                "verdict": verdict,
-                "snippetSource": (item.get("message") or {}).get("snippetSource"),
-            }
+            {"evidenceId": item.get("EvidenceId"), "kind": item.get("Kind"), "verdict": verdict}
         )
     recordings = record.get("recordings") or {}
     expected = len(take.speakers) + len(take.keepalives) + take.extra_consenters
@@ -586,6 +586,14 @@ class TakeFailed(RuntimeError):
     """A take cannot go on; the message is the reason in its FAILED line."""
 
 
+def _read_json_url(url: str) -> Any:
+    """The JSON at a presigned https link (the large meeting export)."""
+    import urllib.request  # pylint: disable=import-outside-toplevel
+
+    with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310 - https only, checked by the caller
+        return json.load(response)
+
+
 class TakeRunner:
     """Runs one take at a time; every wait and call can be replaced in tests."""
 
@@ -599,8 +607,10 @@ class TakeRunner:
         policy: ConsentPolicy = ConsentPolicy(),
         now: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
+        read_url: Optional[Callable[[str], Any]] = None,
     ):
         self.mcp = mcp
+        self.read_url = read_url or _read_json_url
         self.guests = guests
         self.status = status
         self.work_dir = work_dir
@@ -799,17 +809,35 @@ class TakeRunner:
         raise TakeFailed(f"no summary 10 min after the VP ended (meeting {meeting_id})")
 
     def write_report(self, take: Take, meeting_id: str) -> Path:
+        export = self.call("get_meeting_export", {"meetingId": meeting_id})
+        if export.get("exportUrl"):
+            # A large export comes as a link to the file rather than inline.
+            export = self.fetch_export(str(export["exportUrl"]))
         report = build_report(
             take,
             meeting_id,
-            self.call("get_meeting_export", {"meetingId": meeting_id}),
+            export,
             self.call("get_meeting_consent", {"meetingId": meeting_id}),
-            self.call("get_meeting_record", {"meetingId": meeting_id, "include": ["recordings"]}),
+            self.call(
+                "get_meeting_record", {"meetingId": meeting_id, "include": ["recordings", "consent"]}
+            ),
         )
         path = self.work_dir / f"report-{take.name}-{int(self.now())}.json"
         path.write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
         self.status.write(f"report {take.name} {path}")
         return path
+
+    def fetch_export(self, url: str) -> dict:
+        """The export file a large get_meeting_export answer links to."""
+        if not url.startswith("https://"):
+            raise TakeFailed("the meeting export link is not an https link")
+        try:
+            answer = self.read_url(url)
+        except Exception as err:  # pylint: disable=broad-except
+            raise TakeFailed(f"the meeting export could not be read from its link: {err}") from err
+        if not isinstance(answer, dict):
+            raise TakeFailed("the meeting export link did not hold an export")
+        return answer
 
     def run(self, take: Take) -> str:
         """``done``, ``held`` or ``failed``; the status file says why."""
@@ -825,6 +853,8 @@ class TakeRunner:
         guests_dir.mkdir(parents=True, exist_ok=True)
         tag = f"{take.name}-{int(self.now())}"
         states = {s.slug: guests_dir / f"{tag}-{s.slug}.json" for s in take.speakers}
+        vp = ""
+        vp_ended = False
         try:
             vp, meeting_id = self.wait_for_vp(take)
             self.start_guests(take, states)
@@ -832,6 +862,7 @@ class TakeRunner:
             self.capture(take, states)
             self.sleep(take.tail_s)
             self.call("end_virtual_participant", {"virtualParticipantId": vp})
+            vp_ended = True
             self.status.write(f"VP ended {take.name}")
             self.leave_all(states)
             self.wait_for_summary(take, meeting_id)
@@ -847,6 +878,8 @@ class TakeRunner:
             return "failed"
         finally:
             self.leave_all(states)
+            if vp and not vp_ended:
+                self._end_vp_quietly(vp)
         self.status.write(f"DONE {take.name} {meeting_id}")
         return "done"
 
@@ -855,6 +888,13 @@ class TakeRunner:
         if present:
             with cf.ThreadPoolExecutor(len(present)) as pool:
                 list(pool.map(self._leave_quietly, present))
+
+    def _end_vp_quietly(self, vp: str) -> None:
+        """A take that failed after the VP joined ends it, so it does not stay in the meeting."""
+        try:
+            self.call("end_virtual_participant", {"virtualParticipantId": vp})
+        except Exception as err:  # pylint: disable=broad-except
+            print(f"could not end the Virtual Participant {vp}: {err}", file=sys.stderr)
 
     def _leave_quietly(self, state: Path) -> None:
         try:
