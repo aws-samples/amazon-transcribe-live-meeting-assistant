@@ -119,7 +119,7 @@ Nova Sonic has a native 8-minute session timeout. LMA works around this by autom
 
 ### Nova Sonic Concurrency Quota
 
-Amazon Bedrock limits how many Nova Sonic streams one AWS account can have open at the same time in a region. The quota is **On-demand InvokeModel concurrent requests for Amazon Nova 2 Sonic**, it is **20** per account per region, and it cannot be raised through Service Quotas. As of 2026-11-30, Service Quotas lists no separate quota for Amazon Nova 2.5 Sonic, LMA's default model, so check the Amazon Bedrock quotas in your region before relying on the figure for it. Every Virtual Participant's voice assistant on the same model in the account and region draws on the same quota, whichever LMA stack it belongs to, along with anything else in the account that uses that model.
+Amazon Bedrock limits how many Nova Sonic streams one AWS account can have open at the same time in a region. The quota is **On-demand InvokeModel concurrent requests for Amazon Nova 2 Sonic**, it is **20** per account per region, and it cannot be raised through Service Quotas. For Amazon Nova 2.5 Sonic, LMA's default model, the [Amazon Bedrock model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-5-sonic.html) gives the same default of **20** concurrent `InvokeModelWithBidirectionalStream` sessions per account per region, raised through your AWS account team rather than Service Quotas (which, as of 2026-12-05, lists no separate entry for it). Every Virtual Participant's voice assistant on the same model in the account and region draws on the same quota, whichever LMA stack it belongs to, along with anything else in the account that uses that model.
 
 How many streams a meeting holds:
 
