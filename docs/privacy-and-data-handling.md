@@ -820,8 +820,9 @@ wrote, so copy them first if you want them back (see
 | Default summary profile for new meetings | `default` | `default` | `default` | `default` | `discovery-session` | `default` | `minimised-content` | `engagement-full-record` | `engagement-full-record` |
 | Share meetings with their listed participants | On | On | On | On | On | On | On | On | On |
 
-No preset sets **Read spoken replies** or **Capture chat attachments**, which
-is off by default. Under the consent-required preset, Stream
+No preset sets **Read spoken replies**, which is off by default. Every preset
+sets **Capture chat attachments**: off, as its default, except Full record,
+transcript deleted, which turns it on. Under the consent-required preset, Stream
 Audio/Video and the Desktop Capture App cannot be used to start a meeting, the Webex
 join cannot be granted, and the Teams browser join is granted only by consent
 said aloud; the Team-hosted, Minimised content and Full record presets use the

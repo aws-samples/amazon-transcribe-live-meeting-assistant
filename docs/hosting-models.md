@@ -294,8 +294,11 @@ chat, the key frames and the recordings. Its consent request and its advance
 consent text say so in the `{retention}` sentences LMA writes from the
 Retention settings and the stack's retention periods (see
 [The retention placeholder](meeting-consent.md#the-retention-placeholder)), so
-they stay right if the deployment's periods are not the 90-day defaults. Every
-other setting is the Full record preset's, with the same consequences.
+they stay right if the deployment's periods are not the 90-day defaults. It
+also turns **Virtual Participant › Capture chat attachments** on, so the files
+shared in a Zoom or Teams chat are kept, which the Full record preset leaves
+off. Every other setting is the Full record preset's, with the same
+consequences.
 
 | Area | Setting | Value | Why |
 |---|---|---|---|
