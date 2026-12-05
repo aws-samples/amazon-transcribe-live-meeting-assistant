@@ -733,7 +733,8 @@ lists every place LMA sends meeting content. In summary:
 - **Meeting captions.** On Google Meet and Teams, a Virtual Participant with
   **Virtual Participant › Name voices from the meeting's captions** on (the
   default) turns the platform's live captions on for itself, hidden from its
-  recording and screenshots, and uses the speaker name on each caption line to name
+  recording and screenshots (except one consent reply's line while it is pictured;
+  see the next item), and uses the speaker name on each caption line to name
   voices. The caption text is compared with the transcript inside the Virtual
   Participant only, and is never stored, sent anywhere or logged. A caption line
   is held in the Virtual Participant's memory while it is on screen and until 90
@@ -752,7 +753,10 @@ lists every place LMA sends meeting content. In summary:
   sent anywhere or logged. From a line that holds a reply, the reply's words are
   kept on the consent record's event, and an image of that line, holding the
   speaker's name and the reply's words with the rest of the line blacked out, is
-  stored as the reply's evidence and checked by the evidence check model. Turn
+  stored as the reply's evidence and checked by the evidence check model. For
+  the moment that image takes, that one line, with its other words blacked
+  out, is shown in the Virtual Participant's window, so a recording, key frame
+  or live view taken then can show it; the rest of the captions stay hidden. Turn
   **Read spoken replies from the meeting's captions** off where caption text may
   not be read before consent. See
   [Replies read from the meeting's captions](meeting-consent.md#replies-read-from-the-meetings-captions).
