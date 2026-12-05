@@ -37,8 +37,8 @@ const log = createLogger('consent-evidence');
 // The same variable, and default, as the meeting consent resolver's, which refuses evidence outside it.
 export const CONSENT_EVIDENCE_PREFIX = process.env.CONSENT_EVIDENCE_PREFIX || 'lma-consent-evidence/';
 
-/** What one screenshot shows. */
-export type EvidenceView = 'chat' | 'participants' | 'meeting';
+/** What one screenshot shows; `caption` is one line of the meeting's live captions (caption-reader.ts shootLine). */
+export type EvidenceView = 'chat' | 'participants' | 'meeting' | 'caption';
 
 export interface EvidenceShot {
     view: EvidenceView;

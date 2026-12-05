@@ -5,13 +5,20 @@
  */
 
 /**
- * Wires a platform's caption reader (caption-reader.ts) to the voice naming in
- * caption-naming.ts, for the Google Meet and Teams browser handlers.
+ * Wires a platform's caption reader (caption-reader.ts) to its two consumers,
+ * the voice naming in caption-naming.ts and the spoken consent replies in
+ * consent-captions.ts, for the Google Meet and Teams browser handlers.
  *
  * The handler calls `startCaptionEvidence` once the VP is admitted, before it
- * posts anything in the chat. With the Virtual Participant section's
- * captionSpeakerNames setting on (CAPTION_SPEAKER_NAMES), that turns the
- * captions on, hidden from the picture, and registers the naming consumer.
+ * posts anything in the chat. When either consumer is wanted -- the Virtual
+ * Participant section's captionSpeakerNames setting (CAPTION_SPEAKER_NAMES), or
+ * a meeting consent flow that reads spoken replies from the captions (the
+ * Meeting Consent section's readCaptionReplies) -- that turns the captions on,
+ * hidden from the picture, and registers the consumers wanted.
+ *
+ * The consent consumer accepts lines while the consent flow wants them
+ * (MeetingConsentFlow.wantsCaptionReplies), before consent too, and hands on
+ * only the replies it finds in them; see consent-captions.ts.
  *
  * The naming consumer accepts lines only while the meeting is being transcribed
  * (consent given where the meeting asks for it, not paused from chat) and voice
@@ -27,6 +34,7 @@ import type { Page } from 'playwright-core';
 import type { CaptionPlatform, CaptionTurnOn } from './caption-platforms.js';
 import { CaptionReader, setMeetingCaptionReader } from './caption-reader.js';
 import { alignCaptionName, captionSpeakerNamesSetting, meetingCaptions, noteSpeakerIdentities } from './caption-naming.js';
+import { CaptionReplyFlow, captionReplyListener } from './consent-captions.js';
 import { details } from './details.js';
 import { kinesisStreamManager } from './kinesis-stream.js';
 import { createLogger } from './logger.js';
@@ -53,16 +61,37 @@ const ownNameTest = (ownNames: readonly string[]) => {
 export async function startCaptionEvidence(
     page: Page,
     platform: CaptionPlatform,
-    options: { ownNames: readonly string[]; exclusive?: <T>(work: () => Promise<T>) => Promise<T> } = {
+    options: {
+        ownNames: readonly string[];
+        exclusive?: <T>(work: () => Promise<T>) => Promise<T>;
+        /** The meeting's consent flow, which may read spoken replies from the captions. */
+        consent?: CaptionReplyFlow & { readonly usesCaptions: boolean };
+    } = {
         ownNames: [details.scribeIdentity, details.scribeName],
     },
 ): Promise<{ reader: CaptionReader; result: CaptionTurnOn } | null> {
-    if (!captionSpeakerNamesSetting()) {
-        log.info('[captions] caption speaker names are off in the configuration; captions are not turned on');
+    const naming = captionSpeakerNamesSetting();
+    const consent = options.consent?.usesCaptions ? options.consent : null;
+    if (!naming && !consent) {
+        log.info(
+            '[captions] caption speaker names are off in the configuration and consent replies are not read from captions; captions are not turned on',
+        );
         return null;
     }
     const reader = new CaptionReader(platform, { isOwnName: ownNameTest(options.ownNames), exclusive: options.exclusive });
     setMeetingCaptionReader(reader);
+    if (consent) {
+        reader.addListener(
+            captionReplyListener(consent, (key, words, speaker) => reader.shootLine(key, words, speaker), {
+                alignName: (name) => alignCaptionName(name, transcriptionService.knownParticipantNames()),
+            }),
+        );
+        log.info('[captions] spoken consent replies are read from the captions too');
+    }
+    if (!naming) {
+        log.info('[captions] caption speaker names are off in the configuration; the captions are read for consent replies only');
+        return { reader, result: await reader.start(page) };
+    }
     let wasAccepting = false;
     let lastRefresh = 0;
     let refreshing = false;
