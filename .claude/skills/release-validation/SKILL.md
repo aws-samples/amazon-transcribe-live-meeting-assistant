@@ -116,8 +116,11 @@ or **NOT RUN (not asked)**, never started.
    tested from one checkout overwrite each other's. Paths under `scratch/` below
    are in the candidate checkout, except the record and the state file, which live
    in the main checkout.
-4. **Stacks you may and may not use.** Create new ones, named for the run (for
-   example `lma-rc-042`, `lma-upg-042`). Never use `lma-integtest1`: it belongs to
+4. **Stacks you may and may not use.** Create new ones, named for the run:
+   `lma-rc-<xyz>` and `lma-upg-<xyz>`, where `<xyz>` is the version without its dots
+   (`lma-rc-042` for 0.4.2), because a CloudFormation stack name allows only letters,
+   digits and hyphens. `<x.y.z>` stays in worktree directories, the artifact prefix,
+   secret names and file names, where dots are fine. Never use `lma-integtest1`: it belongs to
    the nightly pipeline, which updates and tests it on a schedule. Never take over a
    developer's long-lived stack without the owner saying so in this conversation.
    Never point anything at a stack that looks like production.
@@ -157,7 +160,7 @@ else builds (a Continuum `FROM_CODE=1` run, another session's `lma deploy
 The candidate stack, with the parameters the suites need beyond the defaults:
 
 ```bash
-AWS_PROFILE=default .venv/bin/lma deploy --stack-name lma-rc-<x.y.z> --region us-east-1 \
+AWS_PROFILE=default .venv/bin/lma deploy --stack-name lma-rc-<xyz> --region us-east-1 \
   --template-url <candidate template URL> --admin-email <owner email> \
   -p EnableVoiceEnrollment=true -p EnableDataRetentionOnDelete=false --wait
 ```
@@ -175,11 +178,16 @@ the chat and the logs:
 
 ```bash
 umask 077
-AWS_PROFILE=default .venv/bin/python scripts/ux_test_session.py setup lma-rc-<x.y.z> --group User \
+AWS_PROFILE=default .venv/bin/python scripts/ux_test_session.py setup lma-rc-<xyz> --group User \
   --region us-east-1 > scratch/release-validation/rc-user.json
-# Store {"username": <email>, "password": <password>} from that file as a secret, e.g.
-# lma/release-validation/<x.y.z>/cognito-user, with aws secretsmanager create-secret,
-# then delete rc-user.json. Teardown: the printed teardown command, and delete the secret.
+# Write {"username": <email>, "password": <password>} from that file to a second umask-077
+# file outside the repository, then create the secret from the file, so the password
+# never appears on a command line:
+#   aws secretsmanager create-secret --region us-east-1 \
+#     --name lma/release-validation/<x.y.z>/cognito-user --secret-string file://<that file>
+# Delete both files. Teardown: the printed teardown command, then
+#   aws secretsmanager delete-secret --secret-id <name> --force-delete-without-recovery
+# so a later validation of the same version can reuse the name.
 ```
 
 ## Order of the run
@@ -203,8 +211,14 @@ AWS_PROFILE=default .venv/bin/python scripts/ux_test_session.py setup lma-rc-<x.
    tier D is running on the stack they would use.
 8. When tier H's job ends: triage with the owner, fixes through pull requests,
    `dispositions.json`, then tier I. Without tier H, tier I follows step 5.
-9. Teardown, the record, and the report. Then prep Steps 8 and 9, `make release`, and
-   tier M.
+9. Tear down the candidate and upgrade stacks, their users and secrets, the
+   events control rule, the poll and the Continuum resources (see **Teardown**).
+   Keep the candidate worktree: it holds the uncommitted snapshot.
+10. Prep Step 8 in the candidate worktree (the snapshot commit), then prep Step 9.
+    Then remove the worktrees.
+11. Write the record's rows for tiers A to L and the report.
+12. After `make release`: tier M on its own stack, delete that stack, and finish the
+    record's tier M and Teardown rows.
 
 ## The tiers in detail
 
@@ -270,7 +284,7 @@ AWS_PROFILE=default AWS_DEFAULT_REGION=us-east-1 PYTHONUNBUFFERED=1 \
   LMA_TEST_USER_SECRET_ID=lma/release-validation/<x.y.z>/cognito-user \
   LMA_TEST_LARGE_EXPORT=1 LMA_TEST_PLAYBOOK_DEFAULT=1 LMA_TEST_VP_VIDEO_LAUNCH=1 \
   LMA_INTEG_EVENTS_CONTROL=1 \
-  make integ-tests-nightly STACK=lma-rc-<x.y.z> INTEG_JUNIT=scratch/release-validation/integ-default.xml
+  make integ-tests-nightly STACK=lma-rc-<xyz> INTEG_JUNIT=scratch/release-validation/integ-default.xml
 ```
 
 `LMA_INTEG_EVENTS_CONTROL=1` makes `test_meeting_events.py` leave a standing control
@@ -295,8 +309,8 @@ on the candidate stack, after tier C: several change deployment-wide settings fo
 their run and put them back in teardown, and the deletion suites delete the
 transcripts or recordings of **every** meeting that ends on the stack while they
 run. Run them as `AWS_PROFILE=default LMA_TEST_USER_SECRET_ID=<secret> <FLAG>=1
-.venv/bin/python -m pytest integ-tests/<file> --stack-name lma-rc-<x.y.z> -s`, or with
-`make integ-tests STACK=lma-rc-<x.y.z> <FLAG>=1` for the whole suite plus that flag.
+.venv/bin/python -m pytest integ-tests/<file> --stack-name lma-rc-<xyz> -s`, or with
+`make integ-tests STACK=lma-rc-<xyz> <FLAG>=1` for the whole suite plus that flag.
 `integ-tests/README.md` describes each one (time, model calls, what it changes).
 
 | Flag | Test file(s) | Needs |
@@ -347,7 +361,7 @@ These need a real meeting, so they need the owner or a stored meeting.
 | VP in Google Meet with a scripted guest speaking and chatting | `LMA_TEST_MEET_URL=<url> ... pytest integ-tests/test_meet_end_to_end.py` | an open-access Meet link that admits guests with nobody hosting |
 | Spoken consent and objection-leave in a live meeting | `LMA_TEST_CONSENT=1 LMA_TEST_SPOKEN_CONSENT=1 LMA_TEST_MEET_URL=<url>` (`test_vp_spoken_consent.py`); `LMA_TEST_CONSENT=1 LMA_TEST_VP_LIVE_MEETING=1` (`test_vp_consent_objection_leave.py`) | as above |
 | Start now of a scheduled VP | `LMA_TEST_VP_START_MEETING='<PLATFORM> <meeting id or URL>'` (`test_vp_launch_access.py`) | any meeting, an ended one will do |
-| Real VP join, Zoom or another platform, with the whole suite | `make integ-tests-live STACK=lma-rc-<x.y.z> PLATFORM=ZOOM MEETING_ID=<id> MEETING_PASSWORD=<pw>` | **the owner hosting**: the meeting must be live |
+| Real VP join, Zoom or another platform, with the whole suite | `make integ-tests-live STACK=lma-rc-<xyz> PLATFORM=ZOOM MEETING_ID=<id> MEETING_PASSWORD=<pw>` | **the owner hosting**: the meeting must be live |
 | A meeting with people in it: Teams, Zoom, Chime, Webex as the owner chooses; voice assistant and avatar if enabled | the owner's manual pass, following `docs/dependency-upgrade-validation-runbook.md` Steps 2 and 3 for what to watch | **the owner** |
 
 Ask the owner which of these they will host and when; run the unattended ones
@@ -361,12 +375,12 @@ Before `make release`, the public template of each Region still **is** `PREV`, s
 the upgrade needs no build of the old release. Follow
 [test-upgrade](../test-upgrade/SKILL.md) with:
 
-1. FROM: `AWS_PROFILE=default .venv/bin/lma deploy --stack-name lma-upg-<x.y.z>
+1. FROM: `AWS_PROFILE=default .venv/bin/lma deploy --stack-name lma-upg-<xyz>
    --region us-east-1 --admin-email <owner email> --wait` (no `--from-code`, no
    `--template-url`: the published template). Check its `Description` names
    `v<PREV>`. Start this early; it needs no build. Once it is up, give it its own
    throwaway test user and secret exactly as for the candidate stack (**A test user
-   for the suites**, with `lma-upg-<x.y.z>` and a secret such as
+   for the suites**, with `lma-upg-<xyz>` and a secret such as
    `lma/release-validation/<x.y.z>/upgrade-user`); the user survives the update, so
    both runs below use it.
 2. Baseline on FROM as test-upgrade section 4 says: the integration suite from a
@@ -374,7 +388,7 @@ the upgrade needs no build of the old release. Follow
    and `.venv/bin/pip install -r integ-tests/requirements.txt -r integ-tests/requirements-video.txt`
    in it), one streamed meeting, and the configuration a user changes (a profile edit,
    a chat button, an installed MCP server, a scheduled VP). Run the suite as
-   `AWS_PROFILE=default AWS_DEFAULT_REGION=us-east-1 LMA_TEST_USER_SECRET_ID=<upgrade secret> make integ-tests-nightly STACK=lma-upg-<x.y.z>`,
+   `AWS_PROFILE=default AWS_DEFAULT_REGION=us-east-1 LMA_TEST_USER_SECRET_ID=<upgrade secret> make integ-tests-nightly STACK=lma-upg-<xyz>`,
    so a test that skips for a missing credential fails instead of passing quietly
    (`make integ-tests` does not pass `--no-skips`). Tests that fail on `PREV` because
    they exercise features it lacks are listed, not counted against the upgrade.
@@ -382,7 +396,7 @@ the upgrade needs no build of the old release. Follow
 
    ```bash
    URL=$(AWS_PROFILE=default aws cloudformation describe-stacks --region us-east-1 \
-     --stack-name lma-upg-<x.y.z> \
+     --stack-name lma-upg-<xyz> \
      --query "Stacks[0].Outputs[?OutputKey=='ApplicationCloudfrontEndpoint'].OutputValue" --output text)
    setsid nohup bash -c "while true; do echo \"\$(date -u +%FT%TZ) \$(curl -s -o /dev/null \
      -w '%{http_code} %{time_total}' --max-time 10 $URL)\"; sleep 15; done" \
@@ -391,7 +405,7 @@ the upgrade needs no build of the old release. Follow
 
    It records the web UI's status every 15 seconds. Stop it (and record its PID in
    the state file) once the update has finished and the comparison is done.
-4. TO: `AWS_PROFILE=default .venv/bin/lma deploy --stack-name lma-upg-<x.y.z>
+4. TO: `AWS_PROFILE=default .venv/bin/lma deploy --stack-name lma-upg-<xyz>
    --region us-east-1 --template-url <candidate template URL> --wait`, passing `-p`
    only for what the release's migration notes require.
 5. Compare as test-upgrade section 7 says: `UPDATE_COMPLETE`, `Description` now
@@ -414,7 +428,7 @@ UI app client's ID token lifetime for one sign-in, which would race a suite sign
 in at the same moment):
 
 ```bash
-AWS_PROFILE=default make security-results STACK=lma-rc-<x.y.z> REGION=us-east-1
+AWS_PROFILE=default make security-results STACK=lma-rc-<xyz> REGION=us-east-1
 ```
 
 That runs SRT, the static role checks, `make stacktest-rbac` and a passive
@@ -444,7 +458,7 @@ say so to the owner in the opening message, as
 accepted as throwaway, and skip it (NOT RUN, with the reason) if they object.
 
 ```bash
-AWS_PROFILE=default make stacktest-zap STACK=lma-rc-<x.y.z> REGION=us-east-1 ZAP_ACTIVE=1
+AWS_PROFILE=default make stacktest-zap STACK=lma-rc-<xyz> REGION=us-east-1 ZAP_ACTIVE=1
 ```
 
 Pass: SRT 0 open High or Critical (or each triaged per
@@ -484,9 +498,14 @@ request or an issue. Confirmed findings are triaged and fixed through neutral pu
 requests; `dispositions.json` is written once the fixes have merged, which is what
 tier I needs. Those fixes merge to `develop`; bring them onto `release/<x.y.z>` by
 merging `develop` into it (a pull request, as for any change to the release branch),
-which makes a new candidate commit: rebuild, and re-run the tiers the fix can affect
-(at least tier G, and C if it changed deployed code), recording the commit each tier
-ran at.
+which makes a new candidate commit. Move both candidate worktrees to it
+(`git -C ../lma-rc-<x.y.z> checkout --detach <new sha>`, the same for
+`../lma-rc-<x.y.z>-upg`), re-run `make setup-cli-dev` in each, and rebuild with
+**Build once, deploy three times** under a fresh artifact prefix (for example
+`lma-rc-<x.y.z>-2`; never the old one), then update the candidate stack to the new
+template and re-run the tiers the fix can affect (at least tier G, and C if it
+changed deployed code), recording the commit each tier ran at. Tier I's snapshot is
+then written from the new commit, so Step 8's push stays a fast-forward.
 
 ### I. Security snapshot
 
@@ -520,7 +539,7 @@ Always, on the candidate stack, the shipped bundle (`defaultBundleId` in
 packaged meeting. The stack already runs that bundle, so nothing is switched:
 
 ```bash
-AWS_PROFILE=default make asr-benchmark STACK=lma-rc-<x.y.z> DATASET=ami/IS1009c \
+AWS_PROFILE=default make asr-benchmark STACK=lma-rc-<xyz> DATASET=ami/IS1009c \
   BUNDLES=<defaultBundleId> TRANSCRIBE=1 DRY_RUN=1      # then without DRY_RUN, detached
 ```
 
@@ -539,7 +558,7 @@ with the load simulator installed as `utilities/load-simulator/README.md` says
 (`pip install -e 'utilities/load-simulator[websocket]'`):
 
 ```bash
-export LMA_STACK_NAME=lma-rc-<x.y.z> AWS_DEFAULT_REGION=us-east-1 AWS_PROFILE=default
+export LMA_STACK_NAME=lma-rc-<xyz> AWS_DEFAULT_REGION=us-east-1 AWS_PROFILE=default
 lma-load stack-info
 lma-load concurrent --driver kinesis --meetings 10 --duration 2m
 lma-load concurrent --driver websocket --meetings 10 --duration 5m \
@@ -585,10 +604,11 @@ Work from the state file. Delete only what this run created; anything else, ask.
 
 - The meeting events control rule, its target and its queue, before the candidate
   stack is deleted (`docs/scheduled-integration-tests.md`, "The suite itself"):
-  `AWS_PROFILE=default AWS_DEFAULT_REGION=us-east-1 .venv/bin/python integ-tests/meeting_events_probe.py lma-rc-<x.y.z> --remove-control`.
+  `AWS_PROFILE=default AWS_DEFAULT_REGION=us-east-1 .venv/bin/python integ-tests/meeting_events_probe.py lma-rc-<xyz> --remove-control`.
   Do the same for the upgrade stack if its runs set the flag.
 - Stacks: `AWS_PROFILE=default .venv/bin/lma delete --stack-name <stack> --region us-east-1 --yes`
-  for the candidate, upgrade and post-publish stacks. The upgrade stack was created
+  for the candidate and upgrade stacks now, and the post-publish stack once tier M is
+  done (step 12 of **Order of the run**). The upgrade stack was created
   with the default `EnableDataRetentionOnDelete=true`, so its tables, buckets, user
   pool and KMS key remain: remove them as `docs/cleanup.md` describes.
 - Continuum: confirm its own teardown left nothing (run-security-tests lists what to
@@ -600,7 +620,8 @@ Work from the state file. Delete only what this run created; anything else, ask.
   the publish log named.
 - The availability poll and any other background process still running.
 - The worktrees (`git worktree remove`: the candidate's two and the `PREV` one) and
-  their venvs; scratch venvs.
+  their venvs, scratch venvs: only after prep Step 8 has committed and pushed the
+  snapshot from the candidate worktree (step 10 of **Order of the run**).
 
 Report what was deleted, and anything left up with the reason.
 

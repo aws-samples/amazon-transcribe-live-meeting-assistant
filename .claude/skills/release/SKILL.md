@@ -98,9 +98,10 @@ credentials can expire during a long run; start with a fresh session.
    on a non-production stack deployed or updated from the published template, with
    the integration tests ([integ-tests](../integ-tests/SKILL.md)), and the security
    test snapshot if the preparation recorded none
-   ([curate-security-results](../curate-security-results/SKILL.md)). Both are
-   tier M and tier I of [release-validation](../release-validation/SKILL.md), which
-   runs every other test tier on the release candidate before this skill.
+   ([curate-security-results](../curate-security-results/SKILL.md)). The live check
+   is tier M of [release-validation](../release-validation/SKILL.md); the snapshot is
+   its tier I, which normally ran on the release candidate before this skill, with
+   every other test tier.
 
 ## When a phase stops
 
