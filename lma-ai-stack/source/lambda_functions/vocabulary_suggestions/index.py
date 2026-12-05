@@ -36,6 +36,9 @@ Where things are kept, in the meetings table:
     and never after the meeting it was last suggested from.
 ``PK = vsg#rejected``, ``SK = <language>#<pair digest>``
     A rejected pair: the digest, who rejected it and when. No meeting text.
+``PK = vsg#lock``, ``SK = <vocabulary>``
+    Held while an accept updates that vocabulary, so two accepts never write
+    it from the same file; it lapses after :data:`UPDATE_LOCK_SECONDS`.
 
 No log line names a term, a phrase or anything heard: they are meeting content.
 """
@@ -95,6 +98,11 @@ VOCABULARY_FILES_PREFIX = "vocabulary-files/"
 
 PENDING_PK = "vsg#pending"
 REJECTED_PK = "vsg#rejected"
+#: One item per vocabulary while an accept is updating it.
+LOCK_PK = "vsg#lock"
+#: How long a lock is honoured if the accept holding it never releases it:
+#: longer than this function's timeout.
+UPDATE_LOCK_SECONDS = 180
 
 #: How long a pending suggestion is kept after it was last suggested.
 PENDING_DAYS = 30
@@ -563,7 +571,7 @@ def _write_vocabulary_file(name: str, text: str) -> str:
     return f"s3://{VOCABULARY_FILES_BUCKET}/{key}"
 
 
-def accept(event: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str, Any]:  # pylint: disable=too-many-locals
+def accept(event: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str, Any]:
     """Add the named suggestions' phrases to the configured custom vocabulary in one update.
 
     The vocabulary is always the one the configuration names, read here; the
@@ -582,7 +590,53 @@ def accept(event: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str, 
         raise BadRequest(
             "the configured custom vocabulary is not an Amazon Transcribe vocabulary name"
         )
+    # One accept at a time per vocabulary: two that read the same file would
+    # each write it back without the other's rows.
+    if not take_update_lock(name):
+        raise BadRequest(f"another accept into {name} is in progress; try again in a minute")
+    try:
+        return _accept_into(event, name, ids, edits)
+    finally:
+        release_update_lock(name)
 
+
+def take_update_lock(name: str, now: Optional[float] = None) -> bool:
+    """Claim the right to update ``name``; False while another accept holds it.
+
+    A conditional write under vsg#lock, which lapses on its own after
+    UPDATE_LOCK_SECONDS so a function that died holding it does not block the
+    next accept for long.
+    """
+    now = time.time() if now is None else now
+    try:
+        dynamodb.put_item(
+            TableName=EVENT_SOURCING_TABLE,
+            Item=_typed(
+                {"PK": LOCK_PK, "SK": name, "ExpiresAfter": int(now + UPDATE_LOCK_SECONDS)}
+            ),
+            ConditionExpression="attribute_not_exists(PK) OR ExpiresAfter < :now",
+            ExpressionAttributeValues={":now": {"N": str(int(now))}},
+        )
+        return True
+    except ClientError as error:
+        if error.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            return False
+        raise
+
+
+def release_update_lock(name: str) -> None:
+    try:
+        dynamodb.delete_item(
+            TableName=EVENT_SOURCING_TABLE, Key={"PK": {"S": LOCK_PK}, "SK": {"S": name}}
+        )
+    except (ClientError, BotoCoreError):
+        LOGGER.warning("Could not release the vocabulary update lock; it lapses on its own")
+
+
+def _accept_into(  # pylint: disable=too-many-locals
+    event: Mapping[str, Any], name: str, ids: List[str], edits: Mapping[str, Any]
+) -> Dict[str, Any]:
+    """The accept itself, holding the update lock for ``name``."""
     info = describe_vocabulary(name)
     state = info.get("VocabularyState")
     if state == "PENDING":
@@ -590,6 +644,14 @@ def accept(event: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str, 
             f"the custom vocabulary {name} is being updated; try again when it is READY"
         )
     vocabulary_language = str(info.get("LanguageCode") or "")
+    # The update replaces the whole vocabulary, so its current rows must be read;
+    # a vocabulary whose file cannot be read (one that FAILED may have none) is
+    # left exactly as it is.
+    if not info.get("DownloadUri"):
+        raise BadRequest(
+            f"could not read the current rows of {name} (state {state}); nothing was changed. "
+            "Fix or recreate the vocabulary in Amazon Transcribe, then accept again"
+        )
     entries = download_vocabulary(info)
     known = vocabulary_file.known_terms(entries)
 

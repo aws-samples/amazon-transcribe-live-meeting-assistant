@@ -97,6 +97,18 @@ class FakeDynamo:
 
     def put_item(self, **kwargs):
         item = index._plain(kwargs["Item"])
+        if kwargs.get("ConditionExpression"):
+            # The update lock's condition: absent, or lapsed.
+            assert (
+                kwargs["ConditionExpression"] == "attribute_not_exists(PK) OR ExpiresAfter < :now"
+            )
+            held = self.items.get((item["PK"], item["SK"]))
+            now = float(kwargs["ExpressionAttributeValues"][":now"]["N"])
+            if held is not None and float(held["ExpiresAfter"]) >= now:
+                raise ClientError(
+                    {"Error": {"Code": "ConditionalCheckFailedException", "Message": "held"}},
+                    "PutItem",
+                )
         self.puts.append(item)
         self.add(item)
         return {}
@@ -555,6 +567,51 @@ def test_a_configured_vocabulary_name_is_checked_before_it_reaches_transcribe(wo
     world.settings[("transcription", "customVocabularyName")] = "../etc"
     with pytest.raises(index.BadRequest, match="not an Amazon Transcribe vocabulary name"):
         accept(Items=[{"SuggestionId": seeded(world)}])
+
+
+def test_a_vocabulary_whose_rows_cannot_be_read_is_left_as_it_is(world) -> None:
+    """The update replaces the whole vocabulary, so without its current rows nothing is sent."""
+    world.transcribe.vocabularies["lma-terms"].update(VocabularyState="FAILED", DownloadUri=None)
+    kube = seeded(world)
+    with pytest.raises(index.BadRequest, match="could not read the current rows of lma-terms"):
+        accept(Items=[{"SuggestionId": kube}])
+    assert world.transcribe.updates == [] and world.s3.objects == {}
+    assert len(pending(world)) == 1
+
+
+def test_a_failed_vocabulary_with_a_readable_file_is_updated_with_its_rows(world) -> None:
+    world.transcribe.vocabularies["lma-terms"]["VocabularyState"] = "FAILED"
+    accept(Items=[{"SuggestionId": seeded(world)}])
+    text = world.s3.objects[("lma-configuration-bucket", "vocabulary-files/lma-terms.txt")]
+    assert "Los-Angeles\t\tLos Angeles" in text.splitlines()
+
+
+def test_an_accept_while_another_holds_the_vocabulary_changes_nothing(world) -> None:
+    lock = {"PK": index.LOCK_PK, "SK": "lma-terms", "ExpiresAfter": int(time.time()) + 60}
+    world.dynamo.add(lock)
+    with pytest.raises(index.BadRequest, match="another accept into lma-terms is in progress"):
+        accept(Items=[{"SuggestionId": seeded(world)}])
+    assert world.transcribe.updates == []
+    # The other accept's lock is not released by the refused one.
+    assert (index.LOCK_PK, "lma-terms") in world.dynamo.items
+
+
+def test_a_lapsed_lock_does_not_block_an_accept(world) -> None:
+    lock = {"PK": index.LOCK_PK, "SK": "lma-terms", "ExpiresAfter": int(time.time()) - 5}
+    world.dynamo.add(lock)
+    assert accept(Items=[{"SuggestionId": seeded(world)}])["Success"] is True
+
+
+@pytest.mark.parametrize("refused", [False, True], ids=["updated", "refused"])
+def test_the_lock_is_released_after_an_accept(world, refused) -> None:
+    if refused:
+        world.transcribe.vocabularies["lma-terms"]["VocabularyState"] = "PENDING"
+    try:
+        accept(Items=[{"SuggestionId": seeded(world)}])
+    except index.BadRequest:
+        assert refused
+    assert (index.LOCK_PK, "lma-terms") not in world.dynamo.items
+    assert any(put["PK"] == index.LOCK_PK for put in world.dynamo.puts)
 
 
 def test_rejecting_remembers_each_pair_as_a_digest_and_forgets_the_suggestion(world) -> None:

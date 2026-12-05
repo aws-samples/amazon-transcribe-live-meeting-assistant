@@ -8,9 +8,9 @@
  * The custom vocabulary suggestions panel of the Amazon Transcribe section. What
  * is asserted: nothing is read until it is opened; the pending suggestions are
  * listed with how each was heard; the selected ones are accepted with the
- * Admin's edits into the chosen vocabulary, or rejected; each suggestion that
- * was not applied says why; and the panel says when suggestions are off and
- * when there is no vocabulary to add to.
+ * Admin's edits into the configured custom vocabulary, or rejected; each
+ * suggestion that was not applied says why; and the panel says when
+ * suggestions are off and when there is no vocabulary to add to.
  */
 import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
