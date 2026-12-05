@@ -1456,7 +1456,7 @@ export default class Teams {
         const message = route.text;
         // A consent reply, or "LMA start" while consent is withheld. A consent
         // with no sender is not recorded (meeting-consent.ts).
-        if (await meetingConsent.handleChat(sender, message)) return;
+        if (await meetingConsent.handleChat(sender, message, undefined, { id: row.id ?? null, platformTime: row.time ?? null })) return;
         // Checked ahead of pause/resume so an assistant-mode toggle lands
         // whether or not transcription is paused; the two vocabularies are
         // disjoint.

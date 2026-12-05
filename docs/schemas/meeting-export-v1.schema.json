@@ -44,6 +44,16 @@
     "keyframes": { "type": "array", "items": { "$ref": "#/$defs/keyframe" } },
     "summary": { "$ref": "#/$defs/summary" },
     "actionItems": { "type": "array", "items": { "$ref": "#/$defs/actionItem" } },
+    "decisions": {
+      "description": "The decisions the summary's DECISIONS section lists, in its order, read from the section as stored. Present only when the summary has such a section, and empty when it lists none. Added within version 1, so an older export does not have it.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/decision" }
+    },
+    "risks": {
+      "description": "The risks, dependencies, constraints and blockers the summary's RISKS AND CONSTRAINTS section lists, in its order, read from the section as stored. Present only when the summary has such a section, and empty when it lists none. Added within version 1, so an older export does not have it.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/risk" }
+    },
     "guidance": { "type": "array", "items": { "$ref": "#/$defs/guidanceItem" } },
     "whiteboards": {
       "description": "The meeting's whiteboards as they are now, in the order they were made; earlier versions are not included. Empty when the transcript was deleted under the Retention settings, as whiteboards are deleted with it. Absent from exports made by a version of LMA without whiteboards.",
@@ -379,6 +389,29 @@
         "startTime": { "$ref": "#/$defs/nullableNumber", "description": "Seconds on the meeting's timeline: the time stored with the item, else its segment's start." },
         "endTime": { "$ref": "#/$defs/nullableNumber", "description": "The end of the segment the item names; null when it names none, or the segment is not in the transcript." },
         "segmentId": { "$ref": "#/$defs/nullableString" }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "required": ["text", "decidedBy", "applies", "startTime", "endTime", "segmentId"],
+      "properties": {
+        "text": { "type": "string", "description": "The decision, as the summary states it." },
+        "decidedBy": { "$ref": "#/$defs/nullableString", "description": "Who decided, as the summary states it; null when it says not stated. Not checked against the meeting's speakers." },
+        "applies": { "$ref": "#/$defs/nullableString", "description": "When or for what period it applies, as the summary states it; null when it says not stated." },
+        "startTime": { "$ref": "#/$defs/nullableNumber", "description": "Seconds on the meeting's timeline, from the time the summary gives; null when it gives none." },
+        "endTime": { "$ref": "#/$defs/nullableNumber", "description": "The end of the transcript segment that time falls in; null when there is no time, when the time is not inside a transcript segment, or the transcript was deleted." },
+        "segmentId": { "$ref": "#/$defs/nullableString", "description": "The transcript segment that time falls in; null when there is no time, when the time is not inside a transcript segment, or the transcript was deleted." }
+      }
+    },
+    "risk": {
+      "type": "object",
+      "required": ["text", "raisedBy", "startTime", "endTime", "segmentId"],
+      "properties": {
+        "text": { "type": "string", "description": "The risk, dependency, constraint or blocker, as the summary states it." },
+        "raisedBy": { "$ref": "#/$defs/nullableString", "description": "Who raised it, as the summary states it; null when it says not stated. Not checked against the meeting's speakers." },
+        "startTime": { "$ref": "#/$defs/nullableNumber", "description": "Seconds on the meeting's timeline, from the time the summary gives; null when it gives none." },
+        "endTime": { "$ref": "#/$defs/nullableNumber", "description": "The end of the transcript segment that time falls in; null when there is no time, when the time is not inside a transcript segment, or the transcript was deleted." },
+        "segmentId": { "$ref": "#/$defs/nullableString", "description": "The transcript segment that time falls in; null when there is no time, when the time is not inside a transcript segment, or the transcript was deleted." }
       }
     },
     "guidanceItem": {

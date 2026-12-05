@@ -466,7 +466,8 @@ def test_the_export_s_consent_is_the_record_as_get_meeting_consent_gives_it(fake
     document = export_of(fakes, meeting=meeting)
     valid(document)
     stored = index.read_meeting(CALL)["Consent"]
-    # What getMeetingConsent answers with, minus its signed links, as the MCP tool reads it.
+    # What getMeetingConsent answers with, minus its signed links, as the MCP tool reads it,
+    # without the evidence entries the tool adds and the export leaves out.
     answer = meeting_consent_output(
         CALL, {"CallId": CALL, "CaptureAllowed": True, "Consent": stored}
     )
@@ -1010,6 +1011,146 @@ def test_an_empty_or_absent_include_gives_every_part(value) -> None:
 def test_section_labels_read_as_headings() -> None:
     assert export.section_label("ACTION ITEMS") == "Action items"
     assert export.section_label("Summary") == "Summary"
+
+
+# ── decisions and risks, from the summary ───────────────────────────────────
+
+FULL_RECORD_SUMMARY = json.dumps(
+    {
+        "SUMMARY": "The plan was agreed.",
+        "ACTION ITEMS": "- **Send the plan** - Owner: Priya Shah. Due: no due date. Time: [00:09]",
+        "DECISIONS": (
+            "- **Ship in March** - Decided by: Priya Shah, Sam Lee. Applies: from 1 March. "
+            "Time: [00:04]\n"
+            "  A note under the entry.\n"
+            "- **Keep SSO in scope** - Decided by: not stated. Applies: not stated. Time: [00:10]"
+        ),
+        "RISKS AND CONSTRAINTS": (
+            "- **The vendor contract ends in June** - Raised by: Sam Lee. Time: [1:00:00]"
+        ),
+        "CHAT HIGHLIGHTS": "- **Spec shared** - Sender: Priya Shah. Time: [00:12]",
+    }
+)
+
+
+def full_record_export(fakes, include=None, **extra):
+    meeting = full_meeting(CallSummaryText=s(FULL_RECORD_SUMMARY), **extra)
+    return export_of(fakes, meeting=meeting, include=include)
+
+
+def test_the_summary_s_decisions_and_risks_are_exported_as_data(fakes) -> None:
+    document = full_record_export(fakes)
+    valid(document)
+    assert document["decisions"] == [
+        {
+            "text": "Ship in March",
+            "decidedBy": "Priya Shah, Sam Lee",
+            "applies": "from 1 March",
+            "segmentId": "s2",
+            "startTime": 4.0,
+            "endTime": 6.0,
+        },
+        {
+            "text": "Keep SSO in scope",
+            "decidedBy": None,
+            "applies": None,
+            "segmentId": "s4",
+            "startTime": 10.0,
+            "endTime": 11.0,
+        },
+    ]
+    # A time past the transcript names no segment; its own time is kept.
+    assert document["risks"] == [
+        {
+            "text": "The vendor contract ends in June",
+            "raisedBy": "Sam Lee",
+            "segmentId": None,
+            "startTime": 3600.0,
+            "endTime": None,
+        }
+    ]
+    # The action items, links and key frames a full-record meeting needs are all there.
+    assert document["actionItems"] and document["links"] and document["keyframes"]
+
+
+def test_a_listed_entry_names_a_segment_only_when_its_time_falls_inside_one() -> None:
+    times = {"a": (2.0, 4.0), "b": (8.0, 9.5)}
+    sections = [
+        (
+            "DECISIONS",
+            "\n".join(
+                f"- **D{n}** - Decided by: Bo. Applies: now. Time: [00:{second:02d}]"
+                for n, second in enumerate((1, 3, 6, 9, 30))
+            ),
+        )
+    ]
+    entries = export.listed_entries(sections, times)["decisions"]
+    placed = [(e["startTime"], e["segmentId"], e["endTime"]) for e in entries]
+    # Before the first segment, in a gap and after the last, none is named.
+    assert placed == [
+        (1.0, None, None),
+        (3.0, "a", 4.0),
+        (6.0, None, None),
+        (9.0, "b", 9.5),
+        (30.0, None, None),
+    ]
+    assert all(e["endTime"] is None or e["endTime"] >= e["startTime"] for e in entries)
+
+
+def test_decisions_and_risks_are_absent_without_their_sections_and_empty_when_none(
+    fakes,
+) -> None:
+    document = export_of(fakes)
+    assert "decisions" not in document and "risks" not in document
+    none = json.dumps(
+        {
+            "DECISIONS": "No decisions were made in this meeting.",
+            "Risks and constraints": "No risks or constraints were raised.",
+        }
+    )
+    document = export_of(fakes, meeting=full_meeting(CallSummaryText=s(none)))
+    valid(document)
+    assert document["decisions"] == [] and document["risks"] == []
+
+
+def test_decisions_and_risks_come_with_the_summary_and_read_the_segments_for_it(fakes) -> None:
+    document = full_record_export(fakes, include=["summary"])
+    valid(document)
+    assert document["decisions"][0]["segmentId"] == "s2"
+    assert "decisions" not in full_record_export(fakes, include=["actionItems"])
+
+
+def test_after_the_transcript_is_deleted_decisions_keep_their_time_alone(fakes) -> None:
+    document = full_record_export(fakes, TranscriptDeletedAt=s("2026-11-04T00:00:00Z"))
+    valid(document)
+    first = document["decisions"][0]
+    assert (first["startTime"], first["endTime"], first["segmentId"]) == (4.0, None, None)
+
+
+@pytest.mark.parametrize(
+    "line, expected",
+    [
+        # Not in the asked-for shape: the text is kept, the parts are null.
+        (
+            "* Move the launch to April",
+            {"text": "Move the launch to April", "decidedBy": None, "applies": None},
+        ),
+        (
+            "- Move the launch - Decided by: Bo. Time: 12:30",
+            {"text": "Move the launch", "decidedBy": "Bo", "applies": None},
+        ),
+    ],
+)
+def test_a_decision_in_another_shape_keeps_its_text(line, expected) -> None:
+    entry = export.parse_entry("decisions", line)
+    start = entry.pop("startTime")
+    assert entry == expected
+    assert start == (750.0 if "12:30" in line else None)
+
+
+@pytest.mark.parametrize("line", ["No decisions were made in this meeting.", "  - nested", "-"])
+def test_a_line_that_is_not_a_top_level_bullet_is_no_entry(line) -> None:
+    assert export.parse_entry("decisions", line) is None
 
 
 # ── the MCP server's request ────────────────────────────────────────────────

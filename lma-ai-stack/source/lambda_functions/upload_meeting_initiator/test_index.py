@@ -149,12 +149,24 @@ def conditional_check_failed() -> ClientError:
 class FakeStore:
     """The configuration store: the Transcription section's saved values."""
 
-    def __init__(self, values: dict | None = None, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        values: dict | None = None,
+        error: Exception | None = None,
+        consent: dict | None = None,
+        consent_error: Exception | None = None,
+    ) -> None:
         self.values = dict(values or {})
         self.error = error
+        self.consent = dict(consent or {})
+        self.consent_error = consent_error
         self.reads = 0
 
     def get_section(self, name):
+        if name == "meeting_consent":
+            if self.consent_error is not None:
+                raise self.consent_error
+            return SimpleNamespace(values=dict(self.consent))
         assert name == "transcription"
         self.reads += 1
         if self.error is not None:
@@ -1091,3 +1103,51 @@ def test_the_accepted_languages_come_from_the_transcribe_service_model() -> None
     model = botocore.session.get_session().get_service_model("transcribe")
     assert index.BATCH_LANGUAGE_CODES == frozenset(model.shape_for("LanguageCode").enum)
     assert len(index.BATCH_LANGUAGE_CODES) > len(SPECIFIC_LANGUAGES)
+
+
+# ---------------------------------------------------------------------------
+# Meeting Consent: Uploaded recordings
+# ---------------------------------------------------------------------------
+
+
+def test_an_upload_is_refused_where_uploaded_recordings_are_refused(env, monkeypatch) -> None:
+    table, s3_client = env
+    monkeypatch.setattr(index, "_STORE", FakeStore(consent={"uploadedRecordings": "refuse"}))
+    with pytest.raises(index.UploadRefusedError) as raised:
+        invoke()
+    assert str(raised.value) == index.UPLOAD_REFUSED_MESSAGE
+    assert "Uploaded recordings: Refuse uploads" in str(raised.value)
+    # Nothing is started: no upload job and no upload URL.
+    assert table.calls == []
+    assert s3_client.calls == []
+
+
+@pytest.mark.parametrize(
+    "consent",
+    [
+        {},
+        {"uploadedRecordings": "allow"},
+        # Not a value of the setting: the default, allow.
+        {"uploadedRecordings": "sometimes"},
+        # Streaming clients without a consent step do not decide uploads.
+        {"clientsWithoutConsent": "reject"},
+        {"clientsWithoutConsent": "reject", "mode": "opt_in", "uploadedRecordings": "allow"},
+    ],
+)
+def test_an_upload_starts_where_uploaded_recordings_are_allowed(env, monkeypatch, consent) -> None:
+    table, _ = env
+    monkeypatch.setattr(index, "_STORE", FakeStore(consent=consent))
+    assert invoke()["callId"]
+    assert table.item["Status"] == "PENDING_UPLOAD"
+
+
+def test_unreadable_consent_settings_refuse_the_upload(env, monkeypatch) -> None:
+    table, s3_client = env
+    throttled = ClientError({"Error": {"Code": "Throttling", "Message": "slow"}}, "GetItem")
+    monkeypatch.setattr(index, "_STORE", FakeStore(consent_error=throttled))
+    with pytest.raises(
+        index.ConfigurationUnavailableError, match="Meeting Consent settings could not be read"
+    ):
+        invoke()
+    assert table.calls == []
+    assert s3_client.calls == []

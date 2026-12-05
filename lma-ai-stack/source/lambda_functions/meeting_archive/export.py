@@ -273,6 +273,141 @@ def links_part(rows: Sequence[Mapping[str, Any]], speakers: Speakers) -> List[Di
     return found
 
 
+# ── decisions and risks, as the summary lists them ──────────────────────────
+
+#: The summary sections whose list the export also gives as data, by the key
+#: they are compared under (section_key): the DECISIONS and RISKS AND
+#: CONSTRAINTS sections of the discovery-session and engagement-full-record
+#: summary profiles, and names an Admin's own template is likely to give them.
+LISTED_SECTIONS = {
+    "decisions": ("DECISIONS", "KEY DECISIONS"),
+    "risks": ("RISKS AND CONSTRAINTS", "RISKS", "RISKS AND DEPENDENCIES"),
+}
+#: The labelled parts of an entry those sections ask for, and their names in the export:
+#: "- **<text>** - Decided by: <names>. Applies: <when>. Time: [MM:SS]".
+ENTRY_FIELDS = {"decisions": ("Decided by", "Applies"), "risks": ("Raised by",)}
+FIELD_NAMES = {"Decided by": "decidedBy", "Applies": "applies", "Raised by": "raisedBy"}
+ENTRY_LABEL = re.compile(r"(?<!\w)(Decided by|Applies|Raised by|Time):\s*", re.I)
+BULLET = re.compile(r"^[-*+]\s+(\S.*)$")
+LEAD = re.compile(r"^\*\*(.+?)\*\*\s*(?:[-–—:]\s*)?(.*)$")
+CLOCK = re.compile(r"^\[?(?:(\d{1,2}):)?(\d{1,3}):(\d{2})\]?$")
+MAX_LISTED_TEXT = 1000
+#: What the sections write for a part the meeting did not state.
+NOT_STATED = {"", "not stated", "none", "n/a", "unknown"}
+
+
+def section_key(title: str) -> str:
+    """A section title as the reading order compares it (summary.js sectionOrderKey)."""
+    text = str(title or "").upper().replace("&", " AND ")
+    return " ".join(re.sub(r"[^0-9A-Z]+", " ", text).split())
+
+
+def _listed_kind(title: str) -> Optional[str]:
+    key = section_key(title)
+    for kind, names in LISTED_SECTIONS.items():
+        if key in names:
+            return kind
+    return None
+
+
+def lists_entries(sections: Sequence[Tuple[str, str]]) -> bool:
+    """Whether the summary has a section whose entries the export gives as data."""
+    return any(_listed_kind(key) for key, _markdown in sections)
+
+
+def _clock_seconds(value: Optional[str]) -> Optional[float]:
+    match = CLOCK.match((value or "").strip())
+    if not match:
+        return None
+    hours, minutes, secs = match.groups()
+    return float(int(hours or 0) * 3600 + int(minutes) * 60 + int(secs))
+
+
+def _field(value: str) -> Optional[str]:
+    text = " ".join(value.replace("**", "").split()).rstrip(" .;,")
+    return None if text.lower() in NOT_STATED else text[:MAX_LISTED_TEXT]
+
+
+def parse_entry(kind: str, line: str) -> Optional[Dict[str, Any]]:
+    """One bullet of a DECISIONS or RISKS section as data; None for a line that is not one.
+
+    The entry's text is its bold lead, else the bullet up to its first labelled
+    part. Each labelled part the section asks for is kept as written, and null
+    when it says "not stated" or is missing; its Time is given in seconds. A
+    bullet in another shape keeps its text, with null parts. Only top-level
+    bullets are entries; an indented line is part of the entry above it.
+    """
+    bullet = BULLET.match(line)
+    if not bullet:
+        return None
+    body = bullet.group(1).strip()
+    lead = LEAD.match(body)
+    labels = list(ENTRY_LABEL.finditer(body))
+    if lead:
+        text, rest_at = lead.group(1), lead.start(2)
+    else:
+        text = body[: labels[0].start()] if labels else body
+        text, rest_at = re.sub(r"\s*[-–—]\s*$", "", text.strip()), 0
+    labels = [match for match in labels if match.start() >= rest_at]
+    parts: Dict[str, str] = {}
+    for position, match in enumerate(labels):
+        end = labels[position + 1].start() if position + 1 < len(labels) else len(body)
+        name = next(n for n in (*FIELD_NAMES, "Time") if n.lower() == match.group(1).lower())
+        parts.setdefault(name, body[match.end() : end])
+    cleaned = " ".join(text.replace("**", "").split())[:MAX_LISTED_TEXT]
+    if not cleaned:
+        return None
+    entry: Dict[str, Any] = {"text": cleaned}
+    for name in ENTRY_FIELDS[kind]:
+        entry[FIELD_NAMES[name]] = _field(parts.get(name, ""))
+    entry["startTime"] = _clock_seconds(_field(parts.get("Time", "")))
+    return entry
+
+
+def _segment_at(start: Optional[float], times: SegmentTimes) -> Optional[str]:
+    """The segment a time falls in, or None when it falls in none.
+
+    A time between two segments, or before the first or after the last, names
+    no segment, so an entry's ``endTime`` is never a segment's that ended
+    before its ``startTime``.
+    """
+    if start is None:
+        return None
+    for segment_id, (begins, ends) in times.items():
+        if begins is None:
+            continue
+        if begins <= start <= (ends if ends is not None else begins):
+            return segment_id
+    return None
+
+
+def listed_entries(
+    sections: Sequence[Tuple[str, str]], times: SegmentTimes
+) -> Dict[str, List[Dict[str, Any]]]:
+    """``decisions`` and ``risks``, each from the summary section that lists them.
+
+    Read from the section as it is stored, as the model wrote it or as somebody
+    edited it: an empty list when the section lists none, and no key at all
+    when the summary has no such section. Each entry is placed on the
+    transcript by its time while the transcript is kept, as an action item is.
+    """
+    found: Dict[str, List[Dict[str, Any]]] = {}
+    for key, markdown in sections:
+        kind = _listed_kind(key)
+        if kind is None:
+            continue
+        entries = found.setdefault(kind, [])
+        for line in (markdown or "").splitlines():
+            entry = parse_entry(kind, line)
+            if entry is None:
+                continue
+            start = entry.pop("startTime")
+            entries.append(
+                with_times({**entry, "segmentId": _segment_at(start, times)}, start, times)
+            )
+    return found
+
+
 # ── the rest ────────────────────────────────────────────────────────────────
 
 
@@ -451,6 +586,8 @@ def build_export(
         summary = summary_part(meeting, sections, state or {})
         if summary is not None:
             export["summary"] = summary
+        # The summary's DECISIONS and RISKS AND CONSTRAINTS lists, as data.
+        export.update(listed_entries(sections, times))
     if "actionItems" in wanted:
         export["actionItems"] = [
             with_times(item, item.get("startTime"), times)

@@ -89,7 +89,7 @@ class FakeTable:
             item["Checklist"] = values[":checklist"]
             item["ChecklistVersion"] = values[":next"]
             return
-        if UpdateExpression == "SET #c.#e = :events, #c.#v = :next":
+        if UpdateExpression.startswith("SET #c.") and UpdateExpression.endswith("#c.#v = :next"):
             consent = item.get("Consent")
             condition = kwargs["ConditionExpression"]
             if "attribute_not_exists(#c.#v)" in condition:
@@ -98,7 +98,10 @@ class FakeTable:
                 holds = isinstance(consent, dict) and consent.get("Version") == values[":version"]
             if not holds:
                 raise _conflict("ConditionalCheckFailedException")
-            consent["Events"] = values[":events"]
+            if ":events" in values:
+                consent["Events"] = values[":events"]
+            if ":evidence" in values:
+                consent["Evidence"] = values[":evidence"]
             consent["Version"] = values[":next"]
             return
         if UpdateExpression.startswith("SET TranscriptDeletionScheduledFor"):
@@ -388,11 +391,51 @@ def test_deleting_the_transcript_removes_each_consent_platform_id_and_keeps_the_
     assert consent["Status"] == "granted"
 
 
+def test_deleting_the_transcript_removes_each_reply_message_s_element_and_id(aws):
+    record = _consent_with_links()
+    message = {
+        "Sender": "Bo",
+        "Text": "I agree",
+        "ReceivedAt": "2026-11-03T14:06:09Z",
+        "MessageId": "m-7",
+        "PlatformTime": "2:06 PM",
+        "SnippetSource": "page",
+        "SnippetSha256": "a" * 64,
+        "SnippetLength": 900,
+        "Snippet": "<div data-message-id='m-7'>Bo I agree</div>",
+    }
+    record["Evidence"] = [
+        {"EvidenceId": "e1", "Kind": "screenshot", "ChatMessage": message},
+        {"EvidenceId": "e2", "Kind": "screenshot"},
+    ]
+    _meeting(aws).update(Consent=record)
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    consent = _meeting(aws)["Consent"]
+    assert consent["Evidence"][0]["ChatMessage"] == {
+        key: value for key, value in message.items() if key not in ("Snippet", "MessageId")
+    }
+    assert consent["Evidence"][1] == {"EvidenceId": "e2", "Kind": "screenshot"}
+    assert "8:acs:0000-bo" not in json.dumps(consent)
+    assert consent["Version"] == 8
+
+
+def test_a_consent_record_with_only_message_elements_is_stripped_of_them(aws):
+    record = _consent_with_links()
+    record["Events"] = record["Events"][1:]
+    record["Evidence"] = [{"ChatMessage": {"Sender": "Bo", "Snippet": "<div/>"}}]
+    _meeting(aws).update(Consent=record)
+    assert lf.strip_consent_transcript_content(CALL_ID) == 1
+    consent = _meeting(aws)["Consent"]
+    assert consent["Evidence"] == [{"ChatMessage": {"Sender": "Bo"}}]
+    assert consent["Events"] == record["Events"]
+    assert consent["Version"] == 8
+
+
 def test_a_consent_record_without_platform_ids_is_left_alone(aws):
     record = _consent_with_links()
     record["Events"] = record["Events"][1:]
     _meeting(aws).update(Consent=record)
-    assert lf.strip_consent_platform_ids(CALL_ID) == 0
+    assert lf.strip_consent_transcript_content(CALL_ID) == 0
     assert _meeting(aws)["Consent"]["Version"] == 7
 
 
@@ -408,7 +451,7 @@ def test_a_consent_record_that_changes_meanwhile_is_read_again(aws, monkeypatch)
         return original(**kwargs)
 
     monkeypatch.setattr(aws.table, "update_item", update_item)
-    assert lf.strip_consent_platform_ids(CALL_ID) == 1
+    assert lf.strip_consent_transcript_content(CALL_ID) == 1
     assert _meeting(aws)["Consent"]["Version"] == 9
     assert "PlatformParticipantId" not in _meeting(aws)["Consent"]["Events"][0]["SpeakerLink"]
 
@@ -425,8 +468,8 @@ def test_a_consent_record_that_never_stops_changing_fails_the_run_so_it_is_retri
         return original(**kwargs)
 
     monkeypatch.setattr(aws.table, "update_item", update_item)
-    with pytest.raises(lf.ConsentPlatformIdsNotRemoved):
-        lf.strip_consent_platform_ids(CALL_ID)
+    with pytest.raises(lf.ConsentTranscriptContentNotRemoved):
+        lf.strip_consent_transcript_content(CALL_ID)
 
 
 def test_a_checklist_that_changes_meanwhile_is_read_again(aws, monkeypatch):

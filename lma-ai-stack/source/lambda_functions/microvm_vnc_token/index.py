@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 
 import boto3
 from microvm_client import MicrovmClient, MicrovmError
-from vp_access import authorize_vp_access
+from vp_access import LIVE_VIEW_HELD, authorize_vp_access, consent_holds_live_view
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -42,7 +42,10 @@ def lambda_handler(event, context):
 
     # Ownership/sharing check shared with the /vnc/* token minter, so both
     # resolvers hand out VNC credentials to exactly the same set of callers.
-    authorize_vp_access(dynamodb, os.environ["VP_TABLE_NAME"], vp_id, identity, logger)
+    vp = authorize_vp_access(dynamodb, os.environ["VP_TABLE_NAME"], vp_id, identity, logger)
+    # The live view follows the meeting's consent, as recording does.
+    if consent_holds_live_view(dynamodb, os.environ.get("MEETINGS_TABLE_NAME", ""), vp, logger):
+        raise Exception(LIVE_VIEW_HELD)
 
     registry = dynamodb.get_item(
         TableName=os.environ["VP_TASK_REGISTRY_TABLE_NAME"],

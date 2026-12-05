@@ -77,6 +77,16 @@ const MODE_STREAM = 'stream';
 const MODE_UPLOAD = 'upload';
 const MODE_SELECT = 'select'; // render the Tiles mode switcher
 
+/**
+ * Shown above the file picker. LMA cannot ask the people in a recording made
+ * outside it, so an upload relies on the consent obtained when it was recorded
+ * (Meeting Consent › Uploaded recordings: Allow); a deployment that refuses
+ * uploads answers the upload with why.
+ */
+export const UPLOAD_CONSENT_NOTICE =
+  'By uploading a recording, you confirm that everyone in it agreed to being recorded when it was made, ' +
+  'and that it may be transcribed and summarized.';
+
 // Upload-phase labels shown in the progress card.
 const UPLOAD_PHASE = {
   IDLE: 'idle',
@@ -1379,6 +1389,9 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
                 }
               >
                 <SpaceBetween direction="vertical" size="m">
+                  <Alert type="info" data-testid="upload-consent-notice">
+                    {UPLOAD_CONSENT_NOTICE}
+                  </Alert>
                   <FormField
                     label="Audio or video file"
                     description={

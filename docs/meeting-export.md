@@ -21,6 +21,7 @@ export** is that record. It is one JSON document that holds:
 - the key frames, as alt text;
 - the summary, section by section;
 - the action items, with their owners and due dates;
+- the decisions and risks the summary lists;
 - the guidance given during the meeting;
 - the whiteboards, as they are now.
 
@@ -50,7 +51,7 @@ name the parts you want.
 |---|---|
 | `transcript` | Speech in `transcript`, `participants`, and, with `keyframes`, the text read from the shared screen as `screen` entries. |
 | `chat` | Chat messages in `transcript`, `participants`, and `links`. |
-| `summary` | `summary`. |
+| `summary` | `summary`, and the `decisions` and `risks` its sections list. |
 | `checklist` | `checklist`. |
 | `consent` | `consent`. |
 | `actionItems` | `actionItems`. |
@@ -109,6 +110,8 @@ The meeting page always offers its download as a link of this kind.
   "keyframes": [{"keyframeId": "...", "startTime": 900.0, "altText": "..."}],
   "summary": {"profile": "discovery-session", "source": "generated", "sections": [{"key": "DECISIONS", "label": "Decisions", "markdown": "..."}]},
   "actionItems": [{"text": "...", "owner": null, "dueDate": null, "dueText": null, "startTime": 1832.5, "endTime": 1838.0, "segmentId": "..."}],
+  "decisions": [{"text": "...", "decidedBy": "Priya Shah", "applies": null, "startTime": 754.0, "endTime": 759.5, "segmentId": "..."}],
+  "risks": [{"text": "...", "raisedBy": null, "startTime": 2010.0, "endTime": 2014.0, "segmentId": "..."}],
   "guidance": [{"type": "ask_question", "title": "...", "body": "...", "refs": ["..."], "createdAt": "..."}]
 }
 ```
@@ -298,14 +301,43 @@ times. Guidance items refer to segments by id in `refs`.
 For a summary from a profile without structured action items, the list is
 empty.
 
+### `decisions` and `risks`
+
+`decisions` and `risks` list the entries of the summary's **DECISIONS** and
+**RISKS AND CONSTRAINTS** sections, which the shipped `discovery-session` and
+`engagement-full-record` [summary profiles](transcript-summarization.md#the-shipped-profiles)
+write (a section of either name, whatever its case, in a profile of your own
+counts too, as do **KEY DECISIONS** and **RISKS**). They are read from the
+section as it is stored, without another model call, so they say what the
+summary says:
+
+- `text` is the entry's bold lead, or the bullet up to its first labelled part.
+- `decidedBy` and `applies` (for a decision) and `raisedBy` (for a risk) are the
+  parts the section writes as `Decided by:`, `Applies:` and `Raised by:`, as
+  written; null when the section says *not stated*, or the entry has no such
+  part. Unlike an action item's owner, they are not checked against the
+  meeting's speakers.
+- `startTime` is the entry's `Time:` mark, in seconds; `segmentId` and
+  `endTime` are those of the transcript segment that time falls in, while the
+  transcript is kept. They are null when the time is not inside a transcript
+  segment (between two segments, or before the first or after the last); the
+  `startTime` is still given.
+
+Each top-level bullet of the section is one entry; an indented line under it
+is not. A bullet in another shape keeps its text, with null parts. A key is
+left out when the summary has no such section, and is an empty list when the
+section lists none (*No decisions were made in this meeting.*). Added within
+version 1, so an export made by an earlier version does not have them.
+
 ## Retention
 
 When the transcript was deleted under the Retention settings:
 
 - `transcript`, `links` and `participants` are left out;
 - `meeting.transcriptRetained` is false;
-- checklist evidence has no quotes, and neither it nor the action items have an
-  `endTime`.
+- checklist evidence has no quotes, and neither it nor the action items, the
+  decisions or the risks have an `endTime`; the decisions and risks have no
+  `segmentId` either.
 
 The guidance and the whiteboards are deleted with the transcript, so `guidance` and
 `whiteboards` are then empty. The

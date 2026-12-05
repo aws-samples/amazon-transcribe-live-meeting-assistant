@@ -14,7 +14,7 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import ConsentPanel from './ConsentPanel';
+import ConsentPanel, { ChatMessageEvidence } from './ConsentPanel';
 
 /* eslint-disable react/prop-types */
 
@@ -269,5 +269,78 @@ describe('ConsentPanel', () => {
     render(<ConsentPanel state={stateWith()} canEdit />);
     fireEvent.error(screen.getByRole('img'));
     expect(screen.getByText('Image no longer available')).toBeInTheDocument();
+  });
+});
+
+describe('ChatMessageEvidence', () => {
+  const message = {
+    Sender: 'Bo Chen',
+    Text: 'LMA, I consent',
+    MessageId: 'm-7',
+    PlatformTime: '4:17 AM',
+    ReceivedAt: '2026-12-04T04:17:11.004Z',
+    SnippetSource: 'page',
+    SnippetSha256: 'a'.repeat(64),
+    SnippetLength: 3000,
+    Snippet: '<div data-message-id="m-7"><img src=x onerror="alert(1)">Bo Chen LMA, I consent</div>',
+  };
+
+  it('shows the reply as read, with the platform time and id', () => {
+    render(<ChatMessageEvidence message={message} />);
+    expect(screen.getByText('Bo Chen')).toBeTruthy();
+    expect(screen.getByText(/shown at 4:17 AM/)).toBeTruthy();
+    expect(screen.getByText(/message id m-7/)).toBeTruthy();
+  });
+
+  it('shows the message element as text, never as markup', () => {
+    const { container } = render(<ChatMessageEvidence message={message} />);
+    fireEvent.click(screen.getByText('Message element'));
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByText(/onerror="alert\(1\)"/)).toBeTruthy();
+    expect(screen.getByText(/SHA-256 a{64}; the first \d+ shown/)).toBeTruthy();
+  });
+
+  it('says when the platform shows no time and the element was not found', () => {
+    render(<ChatMessageEvidence message={{ Sender: 'Bo', Text: 'I object', SnippetSource: 'none' }} />);
+    expect(screen.getByText(/no time shown by the platform/)).toBeTruthy();
+    expect(screen.getByText(/element was not found/)).toBeTruthy();
+  });
+
+  it('says when the element was not kept to fit the record, with its SHA-256', () => {
+    const { Snippet, ...withoutSnippet } = message;
+    render(<ChatMessageEvidence message={withoutSnippet} />);
+    expect(screen.getByText(/LMA, I consent/)).toBeTruthy();
+    expect(screen.queryByText(/element was not found/)).toBeNull();
+    expect(
+      screen.getByText(
+        `The message's element was not kept, to fit the consent record; its SHA-256 is ${'a'.repeat(
+          64,
+        )} (3000 characters).`,
+      ),
+    ).toBeTruthy();
+  });
+
+  it('says the element was removed with the transcript when the transcript was deleted', () => {
+    const { Snippet, MessageId, ...removed } = message;
+    render(<ChatMessageEvidence message={removed} transcriptDeleted />);
+    expect(
+      screen.getByText(
+        `The message's element was removed with the transcript; its SHA-256 is ${'a'.repeat(64)} (3000 characters).`,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/to fit the consent record/)).toBeNull();
+  });
+
+  it('says when the words and the rest of the message were not kept', () => {
+    const { Text, ...withoutWords } = message;
+    const { unmount } = render(<ChatMessageEvidence message={withoutWords} />);
+    expect(screen.getByText(/its words were not kept, to fit the consent record/)).toBeTruthy();
+    expect(screen.queryByText(/undefined/)).toBeNull();
+    unmount();
+    const { ReceivedAt, SnippetSource, SnippetSha256, SnippetLength } = message;
+    render(<ChatMessageEvidence message={{ ReceivedAt, SnippetSource, SnippetSha256, SnippetLength }} />);
+    expect(screen.getByText('Message as read: not kept, to fit the consent record.')).toBeTruthy();
+    expect(screen.queryByText(/no time shown by the platform/)).toBeNull();
+    expect(screen.getByText(/its SHA-256 is a{64}/)).toBeTruthy();
   });
 });

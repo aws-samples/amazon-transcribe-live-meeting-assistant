@@ -273,3 +273,40 @@ def test_a_profile_without_structured_items_makes_no_extra_call(monkeypatch) -> 
     index.handler({"CallId": CALL_ID}, None)
     assert len(bedrock.requests) == 1
     assert len(fetch.requests) == 1
+
+
+def test_a_profiles_action_items_instructions_reach_the_structured_call(monkeypatch) -> None:
+    rule = "Never include sensitive personal information about any individual."
+    profiles = {
+        **PROFILES,
+        "discovery-session": {
+            **PROFILES["discovery-session"],
+            "actionItemsInstructions": f"  {rule}  ",
+        },
+    }
+    bedrock, _ = install(
+        monkeypatch,
+        texts=["summary", "decisions", ACTION_ANSWER],
+        metadata={"SummaryProfile": "discovery-session"},
+        profiles=profiles,
+    )
+    result = index.handler({"CallId": CALL_ID}, None)
+    structured = prompts_sent(bedrock)[2]
+    assert structured.endswith(f"\n\n{rule}")
+    assert TIMED.strip() in structured
+    assert all(rule not in prompt for prompt in prompts_sent(bedrock)[:2]), (
+        "the sections are as written"
+    )
+    assert result["actionItemsStatus"] == "generated"
+
+
+def test_a_profile_without_action_items_instructions_sends_the_shipped_prompt(monkeypatch) -> None:
+    bedrock, _ = install(
+        monkeypatch,
+        texts=["summary", "decisions", ACTION_ANSWER],
+        metadata={"SummaryProfile": "discovery-session"},
+    )
+    index.handler({"CallId": CALL_ID}, None)
+    assert prompts_sent(bedrock)[2] == index.action_items_prompt(None).replace(
+        "{timed_transcript}", TIMED.strip(), 1
+    )

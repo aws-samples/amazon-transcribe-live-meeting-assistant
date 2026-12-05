@@ -205,6 +205,26 @@ describe('VNCViewer connection lifecycle', () => {
     expect(mintCount()).toBe(2);
   });
 
+  it("shows the resolver's reason when the token is refused", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Amplify rejects with the GraphQL errors, not an Error with a message.
+    graphql.mockImplementationOnce(async () => {
+      // eslint-disable-next-line no-throw-literal
+      throw {
+        errors: [{ message: "The live view opens once the meeting's consent allows recording and transcription" }],
+      };
+    });
+    render(viewer());
+    await flush(100);
+
+    expect(instances).toHaveLength(0);
+    expect(
+      screen.getByText(
+        "Failed to connect: The live view opens once the meeting's consent allows recording and transcription",
+      ),
+    ).toBeTruthy();
+  });
+
   it('does not connect when unmounted while the token is being minted', async () => {
     let resolveMint;
     graphql.mockImplementationOnce(

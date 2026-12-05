@@ -317,7 +317,7 @@ test('teams.ts passes the heading sender to the consent flow and the chat comman
     const source = teamsSource();
     const handle = source.slice(source.indexOf('private async handleIncomingMessage('), source.indexOf('private async isInMeeting('));
     assert.match(handle, /const sender = teamsChatSender\(row\);/);
-    assert.match(handle, /await meetingConsent\.handleChat\(sender, message\)/);
+    assert.match(handle, /await meetingConsent\.handleChat\(sender, message, undefined, \{ id: row\.id \?\? null, platformTime: row\.time \?\? null \}\)/);
     assert.match(handle, /startChatAnswer\(chatQuestion, sender, 'teams'/);
     assert.match(handle, /exitMessagesFor\(sender\)/);
     assert.ok(!handle.includes('handleChat(null'), 'consent replies are passed with their sender');

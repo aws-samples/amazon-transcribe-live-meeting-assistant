@@ -152,6 +152,7 @@ the summary's state records the profile it asked for.
 | Profile | Sections |
 |---|---|
 | `discovery-session` | SUMMARY (as the default); DECISIONS, each with who decided, when it applies and the time; ACTION ITEMS, each with its owner and due date, saying "no owner" or "no due date" plainly when missing, and the time; OPEN QUESTIONS, each with who should answer and when it was asked; RISKS AND CONSTRAINTS; REQUIREMENTS HEARD, each a short statement with the speaker, a word-for-word quote of up to 200 characters and the time, and only what was said; CHECKLIST COVERAGE, from the meeting's checklist, each item covered, partial or open with the times of its evidence; AGENDA COVERAGE (as the default). Lists [structured action items](#structured-action-items). |
+| `engagement-full-record` | SUMMARY (as the default); ACTION ITEMS, DECISIONS and RISKS AND CONSTRAINTS (as in `discovery-session`); CHAT HIGHLIGHTS, each important point made in the meeting chat with its sender and time; LINKS SHARED, every link shared in the chat with who shared it first and when, then the files shared, listed by code with no model call (see [A section that lists the links](#a-section-that-lists-the-links)); SCREENS SHARED, each thing shared on screen with when it went up, what it showed and who shared or presented it where what was said shows it (the meeting record does not say whose screen was shared, so otherwise it says "not stated"). Lists [structured action items](#structured-action-items). The default for new meetings under the [Full record (external meetings)](hosting-models.md#the-full-record-external-meetings-preset) preset. Its sections are listed in the [reading order](web-ui-guide.md#summary-section-order) the meeting page shows them in: SUMMARY and ACTION ITEMS first, then the others as configured. A section that names the chat or the shared screen is left out of a meeting that has none. |
 | `healthcare` | The healthcare sections: SUMMARY, DETAILS, SOAP and BIRP. |
 | `minimised-content` | SUMMARY, ACTIONS and AGENDA COVERAGE, each the default section with an added instruction to leave out health information and the other categories of sensitive personal information, and to say only that a personal matter was raised where one bears on a decision or an action item. The default for new meetings under the Minimised content preset. The model is asked to leave such information out; nothing checks that it did. See [Minimised content](privacy-and-data-handling.md#minimised-content). |
 
@@ -176,8 +177,13 @@ within about five minutes of the save; **Regenerate** uses it at once.
 ### Structured Action Items
 
 A profile with **Structured action items** on makes one more model call per
-summary. That call returns the meeting's action items as data, and each item has
-the following fields:
+summary. That call has its own instructions, not the profile's section prompts.
+A profile's **Action items instructions** (`actionItemsInstructions`, at most
+2,000 characters, empty by default) are added to them, so a rule the profile's
+sections follow, such as leaving out sensitive personal information about
+individuals, holds for the list too. They cannot change the shape of the answer,
+which is checked as below. That call returns the meeting's action items as data,
+and each item has the following fields:
 
 | Field | Meaning |
 |---|---|
@@ -251,7 +257,7 @@ Each attribute's value contains the prompt template text that instructs the mode
 - Use the `{slides}` placeholder (or `{screen_share}`, another name for it) where what was shared on screen should be inserted: each [key frame of the shared screen](meeting-video.md) with its time, a picture reference, its text and what was said while it was on screen. A section whose prompt names either is generated only for a meeting that has key frames. The shipped **SCREEN SHARE SUMMARY** section uses it; see [Screen share summary](meeting-video.md#screen-share-summary).
 - Use the `{timed_transcript}` placeholder for the transcript with the time of each line, and a line where the shared screen changed. The shipped **CHAPTERS** section uses it, and the meeting page reads that section's `- [MM:SS] Title` lines as the meeting's chapters; see [Chapters](meeting-video.md#chapters).
 - Use the `{chat}` placeholder for the messages typed in the meeting chat, which a [Virtual Participant](virtual-participant.md#meeting-chat-in-the-transcript) adds to the transcript: one `[MM:SS] <sender>: <message>` line per message, in the order sent. A section whose prompt names `{chat}` is generated only for a meeting whose transcript holds chat. The shipped **CHAT, LINKS & FILES** section uses it; see [Chat, Links and Files](#chat-links-and-files).
-- Use the `{chat_links}` placeholder for the list of links shared in the chat, in the form shown under [Chat, Links and Files](#chat-links-and-files), or *No links were shared in the chat.* It is likewise used only for a meeting with chat, and a section that names it is handled as a chat section.
+- Use the `{chat_links}` placeholder for the list of links shared in the chat, in the form shown under [Chat, Links and Files](#chat-links-and-files), or *No links were shared in the chat.* It is likewise used only for a meeting with chat, and a section that names it is handled as a chat section. A section whose prompt is `{chat_links}` and nothing else is written by code, with no model call; see [A section that lists the links](#a-section-that-lists-the-links).
 - Use `<br>` for newlines within the prompt template.
 
 In `{transcript}` and `{timed_transcript}`, each chat message also appears among the speech at the time the VP read it, as a line that begins `[chat]`: `[chat] Alice: the deck is on the team site`. Every shipped prompt that reads either of them says so: **SUMMARY**, **DETAILS**, **ACTIONS**, **AGENDA COVERAGE** and **CHAPTERS** in the default templates, and **SUMMARY**, **DETAILS**, **SOAP** and **BIRP** in the healthcare ones. A message's line breaks are written as ` / ` and its `<` and `>` as `‹` and `›`, so a message stays on its one line and cannot close the `<transcript>` or `<chat>` tags around it.
@@ -301,6 +307,18 @@ The files are not written by the model either. They are the [chat attachments](v
 Each line gives the time and sender of the chat message that carried the file, the file's name and, once it has been read, its AI title. The name and the title come from the meeting, so they are written as text (Markdown punctuation is escaped, and an address in a title becomes `(link)`). On the meeting page a stored file's name is a download button that opens the attachment exactly as its chip under the chat line does: the page reads the attachment again through `getChatAttachments`, which checks that the viewer may read the meeting (its owner, the Users and Participants it is shared with, and Admins) and returns a download link signed for an hour. The `attachment:` reference is not an address; no browser can follow it, and every download of the summary (Markdown, Word, PDF, web page, plain text, email, and the meeting archive) writes the file's name alone. A file recorded by name only, which has no content to open, is marked *(not stored)*. Up to 50 files are listed, then the number of the rest. A summary written before a file's AI title was ready lists the file without one; **Regenerate** writes the list again.
 
 A stack deployed with the healthcare prompt domain does not include the section. Every other profile gets it as it gets any section a release adds: a profile is merged over the baseline when it is read, so a Custom profile that does not hold the section has it on. A Custom profile copied from the Healthcare summary Managed profile that some 0.4.0 pre-releases wrote may hold it turned off. Turn it off or on in the **Transcript Summary** section like any other. See [Named profiles](configuration-store.md#named-profiles).
+
+#### A section that lists the links
+
+A section whose prompt is the `{chat_links}` placeholder and nothing else is
+written by code, with no model call, for a meeting with chat: the links shared
+in the chat, one line each as above (or *No links were shared in the chat.*),
+then, when there are any, the files shared under **Files shared**. When a
+summary has such a section, every other section written from the chat keeps
+only its own text, with its links taken out as before, and no longer lists the
+links and files after it, so each is listed once. The shipped
+`engagement-full-record` profile's **LINKS SHARED** section is one. A prompt
+that names `{chat_links}` among other words is a model section, as before.
 
 ### Meeting Content Is Quoted Data
 
