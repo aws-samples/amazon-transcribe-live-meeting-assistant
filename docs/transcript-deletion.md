@@ -74,7 +74,12 @@ A saved change applies to the next meeting that ends: the deletion reads each
 setting as saved each time a meeting ends or is summarized. **What the
 transcript deletion removes** is read when the meeting's transcript is deleted,
 and recorded on the meeting; the check ten minutes later, and any later run
-for the meeting, follows what was recorded. A meeting that has
+for the meeting, follows what was recorded. If it cannot be read then, the
+run deletes nothing and fails, and is tried again as any failed run is, rather
+than guess which choice applies. Whiteboards and chat attachments written
+while it was **The transcript and everything drawn from it** expire with the
+transcript segments, so a meeting during which it was changed to **Only the
+transcript itself** keeps those earlier items only for that shorter period. A meeting that has
 already ended keeps the deletion time it was given, and a meeting that ended
 while a setting was off keeps what that setting governs for its usual period.
 A deployment that is updated to a version with the recordings setting keeps its

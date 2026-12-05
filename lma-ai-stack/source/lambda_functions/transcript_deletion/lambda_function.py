@@ -619,31 +619,31 @@ def keep_chat_links(call_id: str) -> int:
     logged and does not stop the deletion: it keeps nothing, and the
     transcript is deleted all the same.
     """
-    rows = _chat_lines(call_id)
-    meeting = (
-        _table()
-        .get_item(
-            Key=meeting_key(call_id),
-            ProjectionExpression="#links",
-            ExpressionAttributeNames={"#links": KEPT_LINKS_FIELD},
-            ConsistentRead=True,
-        )
-        .get("Item")
-        or {}
-    )
-    existing = meeting.get(KEPT_LINKS_FIELD) or []
-    links = kept_links(rows, existing)
-    if not links or len(links) == len(existing):
-        return len(links)
-    stored = [
-        {
-            "Url": link["Url"],
-            "StartTime": _stored_number(link["StartTime"]),
-            **({"SharedBy": link["SharedBy"]} if link["SharedBy"] else {}),
-        }
-        for link in links
-    ]
     try:
+        rows = _chat_lines(call_id)
+        meeting = (
+            _table()
+            .get_item(
+                Key=meeting_key(call_id),
+                ProjectionExpression="#links",
+                ExpressionAttributeNames={"#links": KEPT_LINKS_FIELD},
+                ConsistentRead=True,
+            )
+            .get("Item")
+            or {}
+        )
+        existing = meeting.get(KEPT_LINKS_FIELD) or []
+        links = kept_links(rows, existing)
+        if not links or len(links) == len(existing):
+            return len(links)
+        stored = [
+            {
+                "Url": link["Url"],
+                "StartTime": _stored_number(link["StartTime"]),
+                **({"SharedBy": link["SharedBy"]} if link["SharedBy"] else {}),
+            }
+            for link in links
+        ]
         _table().update_item(
             Key=meeting_key(call_id),
             UpdateExpression="SET #links = :links",
@@ -920,6 +920,13 @@ def scope_for(call_id: str) -> str:
     A meeting whose transcript an earlier run deleted keeps that run's scope, so
     the check once more after it removes what it removed and keeps what it
     kept; one deleted before scopes were recorded was deleted with everything.
+
+    A scope that cannot be read is never guessed: the error is raised, as any
+    other failure of the run is, so the run deletes nothing and is tried again
+    (Lambda's retries of the invocation, then the dead-letter queue), and the
+    transcript segments' own expiry still applies. Guessing ``everything``
+    would delete what an Admin chose to keep, and guessing ``raw_content``
+    would keep what they chose to delete.
     """
     return recorded_scope(read_meeting(call_id)) or current_scope()
 

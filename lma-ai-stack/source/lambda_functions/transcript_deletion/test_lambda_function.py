@@ -1184,6 +1184,33 @@ def test_a_failure_to_keep_the_chat_links_still_deletes_the_transcript(aws, monk
     assert _meeting(aws)["TranscriptDeletedAt"]
 
 
+def test_a_failure_to_read_the_chat_lines_still_deletes_the_transcript(aws, monkeypatch):
+    _set_scope(monkeypatch, "raw_content")
+    _with_drawn_content(aws)
+
+    def refuse(call_id):
+        raise ClientError({"Error": {"Code": "ThrottlingException", "Message": "slow"}}, "Query")
+
+    monkeypatch.setattr(lf, "_chat_lines", refuse)
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert [k for k in aws.table.items if k[0] == f"trs#{CALL_ID}"] == []
+    assert "ChatLinks" not in _meeting(aws)
+
+
+def test_a_scope_that_cannot_be_read_deletes_nothing_and_fails_the_run(aws, monkeypatch):
+    _with_drawn_content(aws)
+
+    def refuse():
+        raise ClientError({"Error": {"Code": "ThrottlingException", "Message": "slow"}}, "GetItem")
+
+    monkeypatch.setattr(lf, "current_scope", refuse)
+    with pytest.raises(ClientError):
+        lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert [k for k in aws.table.items if k[0] == f"trs#{CALL_ID}"]
+    assert "TranscriptDeletedAt" not in _meeting(aws)
+    assert (f"wb#{CALL_ID}", "b#wb1") in aws.table.items
+
+
 def test_a_chat_without_links_keeps_no_links(aws, monkeypatch):
     _set_scope(monkeypatch, "raw_content")
     lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
