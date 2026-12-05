@@ -254,6 +254,56 @@ what changed since, not repeat it.
 
 ---
 
+## The shape of the story
+
+The audience has to care about what LMA does before it hears about the controls.
+Build every demo in this order.
+
+1. **The opening, about a minute.** Spend no more than about 90 seconds on it.
+   - Say in a sentence or two what each part of the demo covers: joining and
+     capturing the meeting, what the people running it see while it runs, what
+     is kept afterwards, and how another app uses the record.
+   - Give the value in one or two sentences: what LMA does for the people in the
+     meeting and for the team that runs the project afterwards.
+   - Name the safeguards, one sentence each: consent before anything is captured,
+     the evidence kept of each reply, retention and deletion, who can see what,
+     and the live view held until consent.
+   - Say that features and safeguards are settings. Present the configuration
+     shown as the recommended default, with its safeguards on. Say that it can
+     be adjusted, for feedback and for different jurisdictions. Never let
+     "configurable" sound like "compliance is optional".
+   - Name the meeting platforms where it works the same way, and any where a
+     control is not complete yet. For example, the Webex join cannot tell who
+     is present, so an each-participant opt-in meeting there is never granted.
+2. **The features, live.** Show LMA while the meeting is running, not only its
+   results. Record the meeting page during the meeting: the transcript and the
+   chat arriving, the consent record filling in, live guidance cards appearing,
+   checklist items turning covered and the whiteboards filling. Plan the take so
+   these happen on camera (see [Live meetings, unattended](#live-meetings-unattended)).
+3. **What is kept afterwards.** Show what remains once the meeting has ended: the
+   summary, the whiteboards, the links and attachments, the recordings and the
+   consent record. Where the configuration deletes something, such as the
+   transcript after the summary, show that it is gone and that the page says so.
+4. **How another app uses it.** Show a downstream consumer reading the meeting,
+   for example through the MCP server's `get_meeting_export`, and what it does
+   with the result.
+5. **How it was done safely.** Only now, walk through the controls: the consent
+   request and each reply's evidence, retention and deletion, roles and sharing,
+   and the downstream app's own controls.
+
+In a scripted meeting, the gaps that trigger a feature must sound natural: a
+question someone defers, a vague answer ("about two hundred, and we'll need it
+fast"), an action nobody takes on, a topic the agenda planned that never comes up.
+A gap that sounds staged undermines the whole demo. Give the meeting what those
+features measure against: a timed agenda, with minutes on every line, or a
+`planned-minutes` label, and a checklist. Close every other gap in the script,
+so that the cards that appear are the ones you planned.
+
+Every full-length demo also gets a **2–3 minute cut for executives**, made from
+the same footage. It opens with the problem in one line and shows the main
+features working. It covers safety and compliance in one or two sentences. It
+has narration lines of its own, not trims of the long ones.
+
 ## Proposing three storyboards
 
 Three *different* demos, not three lengths of the same one. Good axes to vary:
