@@ -115,9 +115,10 @@ Each entry point then admits only the roles the role matrix lists for it:
   owner's current groups from the user pool on every request. A key works only
   while its owner's role includes MCP access, and only while the owner exists;
   whether the caller is treated as an Admin also follows their current groups.
-- **Hosted MCP server, OAuth gateway.** The MCP server reads the role from the
-  `cognito:groups` claim the gateway forwards and refuses a role without MCP
-  access.
+- **Hosted MCP server, OAuth gateway.** The gateway passes the MCP server a
+  tool's arguments and no caller identity, so the MCP server answers every tool
+  call on this path with `403`, for every role, and points the client at the API
+  key endpoint.
 - **Web UI.** Navigation and pages follow the role; a page the role may not use
   shows **Access denied**. This is presentation: the entry points above are what
   refuse the request.

@@ -204,10 +204,10 @@ class TestToolSchemas(unittest.TestCase):
 
 
 class TestBothDispatchersForwardTheAgenda(unittest.TestCase):
-    """index.py routes a tool call two ways: lambda_handler for the AgentCore
-    Gateway (and plain API Gateway calls), and execute_tool_call for JSON-RPC
-    tools/call on the API-key endpoint. Both have to forward an argument that
-    tools/list advertises, or a client sends it and it is silently dropped."""
+    """index.py routes a tool call two ways on the API key endpoint: lambda_handler
+    for a body that is not JSON-RPC, and execute_tool_call for JSON-RPC tools/call.
+    Both have to forward an argument that tools/list advertises, or a client sends
+    it and it is silently dropped."""
 
     ARGUMENTS = {
         "start_meeting_now": {"meetingName": "W", "meetingPlatform": "Zoom", "meetingId": "1"},
@@ -243,10 +243,14 @@ class TestBothDispatchersForwardTheAgenda(unittest.TestCase):
             )
             self.assertEqual(sent, "Budget", tool)
 
-    def test_the_gateway_dispatcher_forwards_the_agenda(self):
-        claims = {"requestContext": {"authorizer": {"claims": {"sub": "u", "email": "u@x"}}}}
+    def test_the_plain_body_dispatcher_forwards_the_agenda(self):
+        authorizer = {"userId": "u", "username": "u@x", "isAdmin": "false", "scope": "read-write"}
         for tool, arguments in self.ARGUMENTS.items():
-            event = {**arguments, "agenda": "Budget", **claims}
+            event = {
+                "httpMethod": "POST",
+                "body": json.dumps({**arguments, "agenda": "Budget"}),
+                "requestContext": {"authorizer": authorizer},
+            }
             sent = self._forwarded(tool, lambda e=event: self.index.lambda_handler(e, None))
             self.assertEqual(sent, "Budget", tool)
 

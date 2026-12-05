@@ -268,6 +268,25 @@ def test_an_mcp_transcript_answer_is_read_for_its_segment_ids() -> None:
     assert probe.mcp_transcript_ids({"message": "Forbidden"})[0] == []
 
 
+def test_a_gateway_tool_answer_counts_as_served_only_when_it_holds_a_segment(monkeypatch) -> None:
+    """The gateway nests the Lambda target's answer in the tool's text; only a segment in it is served."""
+    probe = _probe()
+    served_body = {"content": [{"type": "text", "text": json.dumps({"segments": [{"segmentId": "s1"}]})}]}
+    served = json.dumps({"statusCode": 200, "body": json.dumps(served_body)})
+    refused = json.dumps({"statusCode": 403, "body": json.dumps({"error": {"code": 403, "message": "no"}})})
+    answers = {
+        "served": (200, {"result": {"content": [{"type": "text", "text": served}]}}),
+        "403 in the text": (200, {"result": {"content": [{"type": "text", "text": refused}]}}),
+        "error result": (200, {"result": {"isError": True, "content": [{"text": "refused"}]}}),
+        "JSON-RPC error": (200, {"error": {"code": -32602, "message": "invalid arguments"}}),
+        "HTTP 401": (401, None),
+    }
+    for label, answer in answers.items():
+        monkeypatch.setattr(probe, "jsonrpc", lambda *_args, a=answer: a)
+        observed, _ = probe.gateway_transcript_outcome("https://gateway.example", "token", {"meetingId": "m"})
+        assert observed == ("served" if label == "served" else "refused"), label
+
+
 def test_segment_and_key_frame_answers_are_read_defensively() -> None:
     probe = _probe()
     body = {"data": {"getTranscriptSegments": {"TranscriptSegments": [{"SegmentId": "a"}, None]}}}

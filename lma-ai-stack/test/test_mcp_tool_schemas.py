@@ -9,7 +9,8 @@ Gateway target, offers the seven original tools with their original arguments, a
 own copy of each in the stack template. A client learns a tool's arguments only
 from that description, so each copy has the API key endpoint's description and
 input schema, without the arguments the gateway does not take
-(``GATEWAY_WITHOUT``).
+(``GATEWAY_WITHOUT``). The handler refuses every call on the gateway path, since
+the gateway passes it no caller identity; the target still declares the tools.
 
 The gateway's schema format has Type, Description, Properties, Items and
 Required only, so ``enum`` and ``additionalProperties`` are left out of the
@@ -144,10 +145,16 @@ def test_the_gateway_offers_the_seven_original_tools_in_order() -> None:
     assert api_key[:7] == [tool["Name"] for tool in _gateway_tools()]
 
 
-def test_the_handler_serves_the_gateway_only_its_tools() -> None:
+def test_the_handler_reads_no_caller_from_a_gateway_event() -> None:
+    """The gateway path passes the tool's arguments only; the handler takes no claims from them.
+
+    The unit tests in mcp_analytics/test_jsonrpc.py call the handler; this holds the
+    source to it as well, so a later change that reads claims again has to change it.
+    """
     source = (MCP_LAMBDA / "index.py").read_text(encoding="utf-8")
-    assert "GATEWAY_TOOL_NAMES = ORIGINAL_TOOL_NAMES" in source
-    assert "if tool_name not in GATEWAY_TOOL_NAMES:" in source
+    assert '"claims"' not in source
+    assert "cognito:groups" not in source
+    assert "return error_response(403, GATEWAY_IDENTITY_MESSAGE)" in source
 
 
 @pytest.mark.parametrize("tool", _original_tools(), ids=lambda tool: tool["name"])

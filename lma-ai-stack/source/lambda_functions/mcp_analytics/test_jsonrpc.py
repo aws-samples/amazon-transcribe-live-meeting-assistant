@@ -2,6 +2,7 @@
 Unit tests for MCP Analytics Lambda JSON-RPC protocol handler.
 Tests MCP protocol messages (initialize, tools/list, tools/call, ping),
 API Gateway vs BedrockAgentCore path detection, and tool routing.
+The BedrockAgentCore Gateway path refuses every call (TestGatewayPathRefusesEveryCall).
 """
 
 import json
@@ -49,7 +50,7 @@ def api_gw_event(body_dict, user_id="testuser", username="Test User", is_admin="
 
 
 def bedrock_event(tool_params, claims=None):
-    """Create a BedrockAgentCore Gateway event."""
+    """Create a BedrockAgentCore Gateway event: the tool's arguments, with `claims` among them."""
     event = dict(tool_params)
     if claims:
         event["requestContext"] = {"authorizer": {"claims": claims}}
@@ -464,26 +465,23 @@ class TestPathDetection(unittest.TestCase):
         resp = json.loads(result["body"])
         self.assertIn("jsonrpc", resp)
 
-    def test_bedrock_path_uses_claims(self):
-        """Events without httpMethod use claims for user context."""
+    def test_gateway_call_does_not_take_identity_from_tool_arguments(self):
+        """Claims among a gateway call's arguments do not make a caller, an Admin's neither."""
         from tools import list_meetings
 
         list_meetings.execute = MagicMock(return_value={"meetings": []})
-
-        event = bedrock_event(
-            {"limit": 10},
-            claims={"sub": "user123", "cognito:username": "bob", "cognito:groups": "Users"},
-        )
-        index.lambda_handler(event, None)
-        # Should call list_meetings (inferred from 'limit' param)
-        list_meetings.execute.assert_called_once()
-        call_kwargs = list_meetings.execute.call_args
-        self.assertEqual(
-            call_kwargs[1].get("user_id") or call_kwargs[0][5]
-            if len(call_kwargs[0]) > 5
-            else call_kwargs[1].get("user_id"),
-            "user123",
-        )
+        for groups in ("Users", ["Admin"], "Admin"):
+            with self.subTest(groups=groups):
+                event = bedrock_event(
+                    {"limit": 10},
+                    claims={"sub": "user123", "cognito:username": "bob", "cognito:groups": groups},
+                )
+                result = index.lambda_handler(event, None)
+                self.assertEqual(result["statusCode"], 403)
+                self.assertEqual(
+                    json.loads(result["body"])["error"]["message"], index.GATEWAY_IDENTITY_MESSAGE
+                )
+        list_meetings.execute.assert_not_called()
 
     def test_bedrock_path_without_identity_is_rejected(self):
         """A request with no caller identity is answered with 403."""
@@ -496,22 +494,25 @@ class TestPathDetection(unittest.TestCase):
         self.assertEqual(result["statusCode"], 403)
         list_meetings.execute.assert_not_called()
 
-    def test_bedrock_path_with_empty_claims_is_rejected(self):
-        """An empty claims envelope carries no caller either."""
-        from tools import list_meetings
-
-        list_meetings.execute = MagicMock(return_value={"meetings": []})
-
-        result = index.lambda_handler(bedrock_event({"limit": 5}, claims={}), None)
-
-        self.assertEqual(result["statusCode"], 403)
-        list_meetings.execute.assert_not_called()
-
-    def test_rejection_message_points_at_the_api_key_endpoint(self):
+    def test_gateway_refusal_points_at_the_api_key_endpoint(self):
         """The caller is told how to make an identity-carrying request."""
         result = index.lambda_handler(bedrock_event({"limit": 5}), None)
 
-        self.assertIn("API key", json.loads(result["body"])["error"]["message"])
+        message = json.loads(result["body"])["error"]["message"]
+        self.assertIn("API key endpoint", message)
+        self.assertIn("docs/mcp-api-key-auth.md", message)
+
+    def test_an_event_with_a_body_but_no_http_method_is_a_gateway_call(self):
+        """Tool arguments shaped like a proxy event's body do not reach the API key path."""
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        event = {
+            "body": json.dumps(body),
+            "requestContext": {"authorizer": {"userId": "someone", "isAdmin": "true"}},
+        }
+        result = index.lambda_handler(event, None)
+
+        self.assertEqual(result["statusCode"], 403)
+        self.assertNotIn("jsonrpc", json.loads(result["body"]))
 
     def test_api_gateway_path_without_authorizer_context_is_rejected(self):
         """Both entry paths answer 403 when the request resolves to no user."""
@@ -540,32 +541,6 @@ class TestPathDetection(unittest.TestCase):
         }
 
         self.assertEqual(index.lambda_handler(event, None)["statusCode"], 403)
-
-
-class TestAdminGroupClaim(unittest.TestCase):
-    """Group membership is matched on whole group names, in both claim shapes."""
-
-    def test_admin_group_as_list(self):
-        self.assertTrue(index.is_admin_claim({"cognito:groups": ["Users", "Admin"]}))
-
-    def test_admin_group_as_comma_joined_string(self):
-        self.assertTrue(index.is_admin_claim({"cognito:groups": "Users,Admin"}))
-
-    def test_admin_group_as_single_string(self):
-        self.assertTrue(index.is_admin_claim({"cognito:groups": "Admin"}))
-
-    def test_non_admin_groups(self):
-        for groups in ([], ["Users"], "Users", "Users,Guests", None):
-            with self.subTest(groups=groups):
-                self.assertFalse(index.is_admin_claim({"cognito:groups": groups}))
-
-    def test_a_group_name_that_merely_contains_admin_is_not_the_admin_group(self):
-        for groups in ("Administrators", ["Administrators"], "NotAdmin"):
-            with self.subTest(groups=groups):
-                self.assertFalse(index.is_admin_claim({"cognito:groups": groups}))
-
-    def test_absent_claim(self):
-        self.assertFalse(index.is_admin_claim({}))
 
 
 class TestAPIGatewayUserContext(unittest.TestCase):
@@ -690,77 +665,69 @@ def gateway_context(tool):
     return context
 
 
-class TestGatewayRouting(unittest.TestCase):
-    """The gateway names the tool in the Lambda context; it serves the seven original tools."""
+class TestGatewayPathRefusesEveryCall(unittest.TestCase):
+    """The gateway passes no caller identity, so no call on its path reaches a tool."""
 
-    CLAIMS = {"sub": "user123", "cognito:username": "bob", "cognito:groups": "Users"}
+    CLAIMS = {"sub": "user123", "cognito:username": "bob", "cognito:groups": "Admin"}
+    ARGUMENTS = {
+        "search_lma_meetings": {"query": "budget", "maxResults": 5},
+        "get_meeting_transcript": {"meetingId": "m1", "format": "text"},
+        "get_meeting_summary": {"meetingId": "m1", "includeActionItems": True},
+        "list_meetings": {"limit": 5},
+        "get_virtual_participant_status": {"virtualParticipantId": "vp1"},
+        "schedule_meeting": {
+            "meetingName": "W",
+            "meetingPlatform": "ZOOM",
+            "meetingId": "1",
+            "scheduledTime": "2099-01-01T10:00:00Z",
+        },
+        "start_meeting_now": {"meetingName": "W", "meetingPlatform": "ZOOM", "meetingId": "1"},
+        "delete_meeting": {"meetingId": "m1", "confirm": True},
+    }
 
-    def test_a_tool_other_than_the_original_seven_is_not_available(self):
-        from tools import meeting_actions, preparation
+    def _handlers(self):
+        """Every tool handler, replaced by a mock that records a call."""
+        return patch.dict(index.TOOL_HANDLERS, {name: MagicMock() for name in index.TOOL_HANDLERS})
 
-        preparation.set_context = MagicMock()
-        meeting_actions.delete_meeting = MagicMock()
-        for name, arguments in (
-            ("set_meeting_context", {"meetingId": "m1", "context": "x"}),
-            ("delete_meeting", {"meetingId": "m1", "confirm": True}),
-            ("get_meeting_consent", {"meetingId": "m1"}),
-        ):
-            with self.subTest(tool=name):
-                event = bedrock_event(arguments, claims=self.CLAIMS)
-                result = index.lambda_handler(event, gateway_context(name))
-                self.assertEqual(result["statusCode"], 400)
-                message = json.loads(result["body"])["error"]["message"]
-                self.assertIn("not available on this endpoint", message)
-        preparation.set_context.assert_not_called()
-        meeting_actions.delete_meeting.assert_not_called()
+    def test_gateway_call_runs_no_tool_with_claims_in_its_arguments(self):
+        with self._handlers():
+            for name, arguments in self.ARGUMENTS.items():
+                for context in (gateway_context(name), None):
+                    with self.subTest(tool=name, named=context is not None):
+                        event = bedrock_event(arguments, claims=self.CLAIMS)
+                        result = index.lambda_handler(event, context)
+                        self.assertEqual(result["statusCode"], 403)
+                        self.assertEqual(
+                            json.loads(result["body"])["error"]["message"],
+                            index.GATEWAY_IDENTITY_MESSAGE,
+                        )
+            for handler in index.TOOL_HANDLERS.values():
+                handler.assert_not_called()
 
-    def test_the_gateway_keeps_schedule_and_start_as_they_were(self):
-        from tools import schedule_meeting, start_meeting_now
+    def test_gateway_call_runs_no_tool_with_an_authorizer_context_in_its_arguments(self):
+        """The API key authorizer's context, placed among the arguments, is not read either."""
+        authorizer = {
+            "userId": "user123",
+            "username": "bob",
+            "isAdmin": "true",
+            "scope": "read-write",
+        }
+        with self._handlers():
+            event = {"meetingId": "m1", "requestContext": {"authorizer": authorizer}}
+            result = index.lambda_handler(event, gateway_context("get_meeting_transcript"))
+            self.assertEqual(result["statusCode"], 403)
+            for handler in index.TOOL_HANDLERS.values():
+                handler.assert_not_called()
 
-        schedule_meeting.execute = MagicMock(return_value={"virtualParticipantId": "vp1"})
-        start_meeting_now.execute = MagicMock(return_value={"virtualParticipantId": "vp2"})
-        base = {"meetingName": "W", "meetingPlatform": "ZOOM", "meetingId": "1"}
-        event = bedrock_event({**base, "shareWith": ["a@example.com"]}, claims=self.CLAIMS)
-        result = index.lambda_handler(event, gateway_context("start_meeting_now"))
-        self.assertEqual(result["statusCode"], 403)
-        self.assertIn("not available on this endpoint", result["body"])
-        start_meeting_now.execute.assert_not_called()
-        result = index.lambda_handler(
-            bedrock_event(base, claims=self.CLAIMS), gateway_context("start_meeting_now")
-        )
-        self.assertEqual(result["statusCode"], 200)
-        start_meeting_now.execute.assert_called_once()
+    def test_gateway_refusal_carries_the_security_headers(self):
+        result = index.lambda_handler(bedrock_event({"limit": 1}, claims=self.CLAIMS), None)
+        for header, value in index.RESPONSE_HEADERS.items():
+            self.assertEqual(result["headers"][header], value)
 
     def test_every_tool_has_a_handler(self):
         self.assertEqual(set(index.TOOL_HANDLERS), {tool["name"] for tool in index.TOOLS})
-        self.assertEqual(index.GATEWAY_TOOL_NAMES, {tool["name"] for tool in index.MCP_TOOLS})
 
-    def test_an_original_tool_is_routed_by_its_name_whatever_its_arguments(self):
-        from tools import get_transcript
-
-        get_transcript.execute = MagicMock(return_value={"segments": []})
-        event = bedrock_event({"meetingId": "m1"}, claims=self.CLAIMS)
-        index.lambda_handler(event, gateway_context("get_meeting_transcript"))
-        self.assertEqual(get_transcript.execute.call_args[1]["meeting_id"], "m1")
-
-    def test_an_unknown_tool_name_is_refused(self):
-        event = bedrock_event({"meetingId": "m1"}, claims=self.CLAIMS)
-        result = index.lambda_handler(event, gateway_context("drop_everything"))
-        self.assertEqual(result["statusCode"], 400)
-
-    def test_a_named_call_without_an_identity_is_refused(self):
-        from tools import preparation
-
-        preparation.set_context = MagicMock()
-        event = bedrock_event({"meetingId": "m1", "context": "x"}, claims={})
-        result = index.lambda_handler(event, gateway_context("set_meeting_context"))
-        self.assertEqual(result["statusCode"], 403)
-        preparation.set_context.assert_not_called()
-
-    def test_a_call_without_a_tool_name_is_matched_by_its_arguments(self):
-        self.assertIsNone(index.gateway_tool_name(None))
-        self.assertIsNone(index.gateway_tool_name(MagicMock()))
-        self.assertEqual(index.gateway_tool_name(gateway_context("list_meetings")), "list_meetings")
+    def test_a_proxy_event_without_a_tool_name_is_matched_by_its_arguments(self):
         self.assertEqual(
             index.infer_tool({"virtualParticipantId": "v"}), "get_virtual_participant_status"
         )

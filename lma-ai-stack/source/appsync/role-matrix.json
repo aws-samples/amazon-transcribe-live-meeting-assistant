@@ -551,9 +551,9 @@
     },
     "mcp-oauth-gateway": {
       "title": "Hosted MCP server, OAuth gateway",
-      "control": "The MCP server derives the caller's role from the cognito:groups claim the gateway forwards and refuses an unlisted role.",
+      "control": "The gateway passes the MCP server a tool's arguments and no caller identity, so the MCP server refuses every tool call on this path, for every role, before any tool runs.",
       "enforcedIn": "lma-ai-stack/source/lambda_functions/mcp_analytics/index.py",
-      "tests": ["lma-ai-stack/source/lambda_functions/mcp_analytics/test_roles.py"]
+      "tests": ["lma-ai-stack/source/lambda_functions/mcp_analytics/test_roles.py", "lma-ai-stack/source/lambda_functions/mcp_analytics/test_jsonrpc.py", "integ-tests/test_security_access.py"]
     }
   },
   "probe": {

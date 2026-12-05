@@ -1053,8 +1053,9 @@ Outputs:
   MCPServerEndpoint:
     Condition: ShouldEnableMCPServer
     Description: >-
-      MCP Server endpoint for external applications to connect and access LMA meeting data.
-      Use this URL with Amazon Quick Suite, Claude Desktop, or custom MCP clients.
+      MCP Server OAuth endpoint (BedrockAgentCore Gateway). It signs users in and lists the
+      seven original tools but answers no tool call; connect MCP clients to
+      MCPServerApiKeyEndpoint with a personal API key instead.
     Value: !GetAtt MCPServerGateway.GatewayUrl
   
   MCPServerClientId:
