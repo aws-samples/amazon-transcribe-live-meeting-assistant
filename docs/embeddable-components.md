@@ -409,31 +409,33 @@ window.addEventListener('message', (event) => {
 
 **Obtaining Cognito Tokens from Your Backend:**
 
+The tokens must come from the web UI's app client, the stack output `CognitoUserPoolClientId`, which
+allows the Secure Remote Password (SRP) sign-in flow and refresh tokens only; tokens from another app
+client are refused. For example, with the [`pycognito`](https://pypi.org/project/pycognito/) package:
+
 ```python
-# Python example using boto3
-import boto3
+from pycognito import Cognito
 
-client = boto3.client('cognito-idp', region_name='us-east-1')
-
-# Authenticate a user and get tokens
-response = client.initiate_auth(
-    ClientId='YOUR_LMA_COGNITO_CLIENT_ID',
-    AuthFlow='USER_PASSWORD_AUTH',  # or USER_SRP_AUTH
-    AuthParameters={
-        'USERNAME': 'user@example.com',
-        'PASSWORD': 'user-password'  # pragma: allowlist secret
-    }
+user = Cognito(
+    'YOUR_LMA_USER_POOL_ID',
+    'YOUR_LMA_COGNITO_CLIENT_ID',  # the CognitoUserPoolClientId stack output
+    username='user@example.com',
+    user_pool_region='us-east-1',
 )
+user.authenticate(password='user-password')  # pragma: allowlist secret
 
 tokens = {
-    'idToken': response['AuthenticationResult']['IdToken'],
-    'accessToken': response['AuthenticationResult']['AccessToken'],
-    'refreshToken': response['AuthenticationResult']['RefreshToken']
+    'idToken': user.id_token,
+    'accessToken': user.access_token,
+    'refreshToken': user.refresh_token,
 }
 # Pass these tokens to your frontend, which sends them to the iframe via postMessage
 ```
 
-**Best for**: Custom applications, white-label solutions, cases where you control the auth flow.
+The user these tokens are for must be the user signed in inside the iframe.
+
+**Best for**: confirming that the embedding page holds the same user's LMA sign-in before the component
+is shown.
 
 ## postMessage API Reference
 

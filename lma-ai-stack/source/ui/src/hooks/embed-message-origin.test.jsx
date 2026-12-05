@@ -149,4 +149,22 @@ describe('usePostMessageAuth', () => {
     expect(result.current.isAuthenticated).toBe(false);
     expect(result.current.tokens).toBeNull();
   });
+
+  it('keeps the outcome of the latest token message when an earlier verification finishes last', async () => {
+    let releaseFirst;
+    const verifyTokens = vi.fn(({ accessToken }) =>
+      accessToken === 'stale'
+        ? new Promise((resolve, reject) => {
+            releaseFirst = () => reject(new Error('refused'));
+          })
+        : Promise.resolve(),
+    );
+    const { result } = render([CRM], verifyTokens);
+    act(() => window.dispatchEvent(message(CRM, { ...tokens, accessToken: 'stale' })));
+    act(() => window.dispatchEvent(message(CRM, { ...tokens, type: 'LMA_AUTH_REFRESH' })));
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
+    await act(async () => releaseFirst());
+    expect(result.current.isAuthenticated).toBe(true);
+    expect(result.current.error).toBeNull();
+  });
 });

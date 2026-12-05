@@ -35,6 +35,9 @@ const usePostMessageAuth = ({ enabled = false, allowedOrigins = [], verifyTokens
   const [error, setError] = useState(null);
   const [tokens, setTokens] = useState(null);
   const tokensRef = useRef(null);
+  // Each LMA_AUTH or LMA_AUTH_REFRESH gets the next number; only the latest
+  // message's verification may change the state, whichever finishes last.
+  const latestRef = useRef(0);
 
   const getTargetOrigin = useCallback(() => embedMessageOrigins(allowedOrigins)[0], [allowedOrigins]);
 
@@ -57,6 +60,8 @@ const usePostMessageAuth = ({ enabled = false, allowedOrigins = [], verifyTokens
 
   const handleTokens = useCallback(
     async (tokenData) => {
+      latestRef.current += 1;
+      const request = latestRef.current;
       try {
         logger.info('Received auth tokens via postMessage');
 
@@ -71,6 +76,7 @@ const usePostMessageAuth = ({ enabled = false, allowedOrigins = [], verifyTokens
           logger.warn('Refused auth tokens:', err.reason || err.message);
           throw err;
         }
+        if (request !== latestRef.current) return;
 
         // Store tokens for use by components
         const tokenObj = { idToken, accessToken, refreshToken };
@@ -83,6 +89,7 @@ const usePostMessageAuth = ({ enabled = false, allowedOrigins = [], verifyTokens
         sendToParent({ type: 'LMA_AUTH_SUCCESS' });
         logger.info('Authentication via postMessage successful');
       } catch (err) {
+        if (request !== latestRef.current) return;
         logger.error('Failed to process auth tokens:', err);
         tokensRef.current = null;
         setTokens(null);
