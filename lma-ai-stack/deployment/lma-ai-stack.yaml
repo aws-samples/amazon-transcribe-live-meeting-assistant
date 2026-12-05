@@ -4258,7 +4258,8 @@ Resources:
                   - dynamodb:PutItem
                 Resource: !GetAtt EventSourcingTable.Arn
               # Read-only, on the shared configuration table: the Transcription
-              # section, whose language an upload follows. The KMS grant below
+              # section, whose language an upload follows, and the Meeting
+              # Consent section, which can turn uploads off. The KMS grant below
               # covers decrypting it.
               - Effect: Allow
                 Action:

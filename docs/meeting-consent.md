@@ -180,7 +180,7 @@ the `ConfigurationPreset` stack parameter; see
 | Allow a different choice per meeting | Whether a meeting may be started with another mode, rule or notice | On |
 | Keep evidence screenshots | Whether evidence images stay with the meeting. Off: each image is deleted once its check is stored, and the Virtual Participant stores only images it has checked automatically, so it keeps no participant-list screenshots and none for objections recorded in LMA or said aloud (see [Evidence screenshots](#evidence-screenshots)) | On |
 | Evidence check model | The Amazon Bedrock vision model that checks evidence images; see [Checking evidence with a vision model](#checking-evidence-with-a-vision-model) | Amazon Nova Lite |
-| Streaming clients without a consent step | What the WebSocket transcriber does, in Notify or Opt-in, with a meeting from a client that shows no consent step: **Accept with a warning** (captured as before, with no consent record, and a warning logged) or **Refuse** (not recorded or transcribed, and the client is told why). When the consent settings cannot be read, such a meeting is refused whichever is chosen. See [Clients without a consent step](#clients-without-a-consent-step) | Accept with a warning |
+| Streaming clients without a consent step | What the WebSocket transcriber does, in Notify or Opt-in, with a meeting from a client that shows no consent step: **Accept with a warning** (captured as before, with no consent record, and a warning logged) or **Refuse** (not recorded or transcribed, and the client is told why). When the consent settings cannot be read, such a meeting is refused whichever is chosen. **Refuse** also refuses Upload Audio. See [Clients without a consent step](#clients-without-a-consent-step) | Accept with a warning |
 | Virtual Participant leaves after an objection | Whether a Virtual Participant leaves the meeting after any objection, rather than staying in it without recording: one typed in the chat or said aloud, one recorded in LMA (**Record an objection**, or `recordMeetingConsentEvent`), and a consent given in advance that is withdrawn during the meeting. See [Objections](#objections) | Off |
 | Read spoken replies | Whether a Virtual Participant also reads consent replies and objections said aloud and addressed to LMA, sending the meeting audio to the transcription engine while consent is awaited, or reads the chat only; see [Spoken replies](#spoken-replies) | On |
 | Allow consent given in advance | Whether a person on a meeting's participant list can consent before the meeting from its consent link, and manage it on My consents, and whether a Virtual Participant's meeting counts it for an attendee matched to the list. Off: no new one can be given and none is counted in a meeting; each person can still read and withdraw their own. See [Consent given in advance](#consent-given-in-advance) | On |
@@ -361,7 +361,7 @@ replies are read.
 | **Stream Audio/Video** | Shown to the LMA user, with a copy button, to read out or post in their meeting | Attested by the LMA user, who owns the meeting (opt-in is met by the rule **The meeting owner attests**); an objection is reported with **Participant objected** | Available. See [Stream Audio/Video and the Desktop Capture App](#stream-audiovideo-and-the-desktop-capture-app). |
 | **Desktop Capture App** (macOS and Windows) | As for Stream Audio/Video, with a copy button | As for Stream Audio/Video; evidence is a frame of the screen-video source selected in the app | Available in builds that include it. Earlier builds show no consent step and are treated as [clients without a consent step](#clients-without-a-consent-step). See [The Desktop Capture App](#the-desktop-capture-app). |
 | **Browser extension** | As for Stream Audio/Video, with a copy button and **Post in meeting chat**, which counts as posted only once the user confirms the notice appeared | As for Stream Audio/Video | Available in builds that include it. Earlier builds show no consent step and are treated as [clients without a consent step](#clients-without-a-consent-step). See [Meeting consent](browser-extension.md#meeting-consent). |
-| **Upload Audio** | None: the recording already exists | — | Not applicable. A recording should only be uploaded with the consent its participants gave when it was made. |
+| **Upload Audio** | None: the recording already exists | — | Not applicable. A recording should only be uploaded with the consent its participants gave when it was made. With **Streaming clients without a consent step** set to **Refuse**, uploads are refused; see [Clients without a consent step](#clients-without-a-consent-step). |
 
 Until a capture method runs the flow, its meetings have no consent record. A
 streaming client's are captured or refused as the setting **Streaming clients
@@ -1421,6 +1421,15 @@ Starting the meeting again once the settings can be read captures it as the
 setting says. A client
 that sent a consent step is treated as before: its step is recorded in the mode
 it was shown for, and capture waits for the record.
+
+**Upload Audio** has no consent step either: the recording was made outside LMA,
+which cannot ask the people in it. With **Refuse** chosen, `createUploadMeeting`
+refuses every upload, whatever the mode, and the Upload Audio page shows why:
+*Uploading a recording is turned off on this deployment. Its Meeting Consent settings refuse meetings from clients without a consent step (Streaming clients without a consent step: Refuse the meeting), and LMA cannot ask the people in an uploaded recording for their consent.* No upload job is created and no upload link is given. When the consent
+settings cannot be read, an upload is refused too, with a message asking to try
+again. With **Accept with a warning**, uploads work as before. The Full record,
+Team-hosted, Customer account, Minimised content and both Regulated presets
+choose **Refuse**.
 
 ## Consent given in advance
 

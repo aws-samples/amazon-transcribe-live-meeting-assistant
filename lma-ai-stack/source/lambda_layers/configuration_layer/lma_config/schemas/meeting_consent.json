@@ -120,7 +120,7 @@
       "order": 10,
       "type": "string",
       "title": "Streaming clients without a consent step",
-      "description": "What to do with a streaming client that has no consent step: accept with a warning, or refuse to record.",
+      "description": "What to do with a streaming client that has no consent step: accept with a warning, or refuse to record. Refusing also turns Upload Audio off.",
       "enum": ["accept_with_warning", "reject"],
       "enumLabels": {
         "accept_with_warning": "Accept with a warning (no consent record)",

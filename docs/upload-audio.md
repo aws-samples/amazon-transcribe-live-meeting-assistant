@@ -27,6 +27,12 @@ runs a batch job, and the resulting transcript and Bedrock-generated summary
 appear on the normal meeting detail page — indistinguishable from a
 live-streamed meeting.
 
+Where the deployment's **Meeting Consent › Streaming clients without a consent
+step** setting is **Refuse the meeting**, uploads are turned off: LMA cannot ask
+the people in a recording made outside it for their consent, so an upload is
+refused with *Uploading a recording is turned off on this deployment. Its Meeting Consent settings refuse meetings from clients without a consent step (Streaming clients without a consent step: Refuse the meeting), and LMA cannot ask the people in an uploaded recording for their consent.* See
+[Clients without a consent step](meeting-consent.md#clients-without-a-consent-step).
+
 ## When to Use Upload Audio
 
 - You recorded a meeting locally (Zoom cloud recording, Chime download,
