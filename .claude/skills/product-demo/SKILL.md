@@ -263,7 +263,7 @@ the same order but uses only the parts it needs. It still shows its feature live
 and still names the safeguards it touches, but it skips the parts it has no use
 for, such as a downstream consumer for a demo of sharing.
 
-1. **The opening, about a minute.** Spend no more than about 90 seconds on it.
+1. **The opening, about a minute.** Keep it to a minute; never let it run past 90 seconds.
    - Say in a sentence or two what each part of the demo covers: joining and
      capturing the meeting, what the people running it see while it runs, what
      is kept afterwards, and how another app uses the record.
@@ -304,7 +304,8 @@ question someone defers, a vague answer ("about two hundred, and we'll need it
 fast"), an action nobody takes on, a topic the agenda planned that never comes up.
 A gap that sounds staged undermines the whole demo. Give the meeting what those
 features measure against: a timed agenda, with minutes on every line, or a
-`planned-minutes` label, and a checklist (see [Live guidance](../../../docs/live-guidance.md)). Close every other gap in the script,
+`planned-minutes` label, and a checklist (see [Live
+guidance](../../../docs/live-guidance.md)). Close every other gap in the script,
 so that the cards that appear are the ones you planned.
 
 Every full product demo also gets a **2–3 minute cut for executives**, made from
@@ -312,9 +313,11 @@ the same footage. It opens with the problem in one line and shows the main
 features working. It covers safety and compliance in one or two sentences. It
 has narration lines of its own, not trims of the long ones. `render` makes one video
 per session and has no option to pick chapters, so make the cut from a copy of
-the session directory after the full render. In the copy's `timeline.json`, put
-a `pause` event at the mark of each chapter the cut leaves out and a `resume` at
-the next mark it keeps: `render` drops paused stretches. Write the cut's own
+the session directory after the full render. In the copy's `timeline.json`, for
+each chapter the cut leaves out, delete that chapter's `mark` event, and put a
+`pause` event at the time the mark had and a `resume` at the next mark the cut
+keeps. `render` drops the paused frames. A `mark` left inside a pause still
+becomes a frozen segment of its own, so the mark has to go too. Write the cut's own
 lines in the copy's `narration.md`, check the copy with `render --dry-run` (its
 pacing table should list only the kept chapters), and then render it. Keep its
 lines in the storyboard as a second entry, `<id>-exec`, in
