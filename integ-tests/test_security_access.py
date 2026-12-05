@@ -543,6 +543,33 @@ def test_the_mcp_api_key_endpoint_admits_only_a_current_key_and_follows_meeting_
                 REPORT.record(probe.SUITE_SURFACES, "MCP API key endpoint with a revoked key", label, "refused", "refused" if status in (401, 403) else f"HTTP {status}")
 
 
+def test_the_mcp_oauth_gateway_does_not_take_identity_from_tool_arguments(deployment, accounts, meeting, request, recorded) -> None:
+    """A tool call through the OAuth gateway reaches no meeting, whatever its arguments name.
+
+    The Lambda target refuses every call on that path. Checked with a genuine token
+    from the gateway's own app client, with the tool's arguments alone and with
+    further arguments. Runs before the meeting is deleted by the test after it.
+    """
+    _mcp_endpoint(deployment, request)
+    gateway = deployment.outputs["MCPServerEndpoint"]
+    token = probe.external_app_access_token(deployment, accounts["sec-other"])
+    status, _ = probe.jsonrpc(gateway, {"Authorization": f"Bearer {token}"}, "tools/list")
+    REPORT.record(probe.SUITE_SURFACES, "MCP OAuth gateway tools/list with its app client's token", "sec-other (User)", "HTTP 200", f"HTTP {status}")
+    owner_claims = rbac.claims(accounts["sec-owner"].tokens["id"])
+    written = {
+        "sub": owner_claims["sub"],
+        "cognito:username": owner_claims.get("cognito:username") or accounts["sec-owner"].username,
+        "cognito:groups": ["Admin"],
+    }
+    arguments = {"meetingId": meeting.call_id, "format": "json"}
+    for label, call_arguments in (
+        ("the tool's arguments alone", arguments),
+        ("further arguments", {**arguments, "requestContext": {"authorizer": {"claims": written}}}),
+    ):
+        observed, detail = probe.gateway_transcript_outcome(gateway, token, call_arguments)
+        REPORT.record(probe.SUITE_SURFACES, f"MCP OAuth gateway get_meeting_transcript with {label}", "sec-other (User)", "refused", observed, detail)
+
+
 def test_a_meeting_is_changed_shared_and_deleted_only_as_each_rule_allows(deployment, accounts, meeting, recorded) -> None:
     """Labels: owner and shared users may change them. Sharing and deleting: the owner only.
 

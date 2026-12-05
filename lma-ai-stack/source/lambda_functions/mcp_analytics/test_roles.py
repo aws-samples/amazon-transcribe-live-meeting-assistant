@@ -1,13 +1,14 @@
 # Copyright (c) 2025 Amazon.com
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
-"""Which roles the hosted MCP server answers, on both of its entry paths.
+"""Which roles the hosted MCP server answers.
 
 The API key endpoint's authorizer reads the key owner's role and passes it in
-its context; the OAuth gateway forwards the token's cognito:groups claim. Each
-path refuses a role the role matrix does not list for MCP access before any tool
-runs, and still answers an Admin or a User (including a context from an
-authorizer that names no role).
+its context; the server refuses a role the role matrix does not list for MCP
+access before any tool runs, and still answers an Admin or a User (including a
+context from an authorizer that names no role). The OAuth gateway path passes no
+caller identity, so it answers no role: a group list among a call's arguments
+is not read.
 """
 
 import importlib.util
@@ -77,10 +78,11 @@ def api_event(role=None):
 
 
 def gateway_event(groups):
+    """A gateway call whose arguments carry a claims envelope with `groups`."""
     claims = {"sub": "a1b2", "cognito:username": "someone@example.com"}
     if groups is not None:
         claims["cognito:groups"] = groups
-    return {"requestContext": {"authorizer": {"claims": claims}}}
+    return {"limit": 5, "requestContext": {"authorizer": {"claims": claims}}}
 
 
 def gateway_context():
@@ -90,16 +92,10 @@ def gateway_context():
 
 
 class TestRoleRule(unittest.TestCase):
-    def test_the_role_rule_matches_the_role_matrix(self):
-        for vector in json.loads(ROLE_MATRIX.read_text())["effectiveRole"]["vectors"]:
-            with self.subTest(groups=vector["groups"]):
-                self.assertEqual(index.effective_role(vector["groups"]), vector["role"])
-
-    def test_the_admitted_roles_are_those_the_matrix_lists_for_both_endpoints(self):
+    def test_the_admitted_roles_are_those_the_matrix_lists_for_the_api_key_endpoint(self):
         capabilities = json.loads(ROLE_MATRIX.read_text())["capabilities"]
-        for surface in ("mcp-api-key-endpoint", "mcp-oauth-gateway"):
-            listed = next(c for c in capabilities if surface in c["surfaces"])
-            self.assertEqual(sorted(index.MCP_ROLES), sorted(listed["roles"]), surface)
+        listed = next(c for c in capabilities if "mcp-api-key-endpoint" in c["surfaces"])
+        self.assertEqual(sorted(index.MCP_ROLES), sorted(listed["roles"]))
 
 
 class TestApiKeyPath(unittest.TestCase):
@@ -116,23 +112,21 @@ class TestApiKeyPath(unittest.TestCase):
 
 
 class TestGatewayPath(unittest.TestCase):
-    def test_a_participant_token_is_refused(self):
-        for groups in (["Participant"], "Participant", ["Sales", "Participant"]):
+    def test_gateway_call_is_refused_whatever_role_its_arguments_name(self):
+        groups_tried = (
+            ["Participant"],
+            ["User"],
+            ["Admin"],
+            ["Participant", "Admin"],
+            "Admin",
+            None,
+        )
+        for groups in groups_tried:
             with self.subTest(groups=groups):
                 result = index.lambda_handler(gateway_event(groups), gateway_context())
                 self.assertEqual(result["statusCode"], 403)
-                self.assertIn("role", json.loads(result["body"])["error"]["message"])
-
-    def test_an_admin_who_is_also_a_participant_is_not_refused_for_the_role(self):
-        result = index.lambda_handler(gateway_event(["Participant", "Admin"]), gateway_context())
-
-        self.assertNotIn(index.ROLE_REFUSAL_MESSAGE, result.get("body", ""))
-
-    def test_a_user_token_is_not_refused_for_the_role(self):
-        for groups in (["User"], None):
-            with self.subTest(groups=groups):
-                result = index.lambda_handler(gateway_event(groups), gateway_context())
-                self.assertNotIn(index.ROLE_REFUSAL_MESSAGE, result.get("body", ""))
+                message = json.loads(result["body"])["error"]["message"]
+                self.assertEqual(message, index.GATEWAY_IDENTITY_MESSAGE)
 
 
 if __name__ == "__main__":

@@ -784,6 +784,58 @@ class McpKey:
         self.revoke()
 
 
+# The gateway names a target's tool "<target name>___<tool name>" (lma-ai-stack.yaml).
+GATEWAY_TARGET = "LMAAnalyticsTarget"
+
+
+def external_app_access_token(deployment: rbac.Deployment, user: rbac.RoleUser) -> str:
+    """An access token for the user issued to the MCP server's external-app client.
+
+    That client has a secret and allows USER_PASSWORD_AUTH, so the token is minted
+    with the secret hash, as an MCP client that signed the user in would hold one.
+    """
+    import base64  # pylint: disable=import-outside-toplevel
+    import hashlib  # pylint: disable=import-outside-toplevel
+    import hmac  # pylint: disable=import-outside-toplevel
+
+    pool_id = deployment.outputs.get("MCPServerUserPoolId") or deployment.pool_id
+    client_id = deployment.outputs["MCPServerClientId"]
+    cognito = deployment.session.client("cognito-idp")
+    client = cognito.describe_user_pool_client(UserPoolId=pool_id, ClientId=client_id)["UserPoolClient"]
+    digest = hmac.new(client["ClientSecret"].encode(), (user.username + client_id).encode(), hashlib.sha256).digest()
+    answer = cognito.initiate_auth(
+        ClientId=client_id,
+        AuthFlow="USER_PASSWORD_AUTH",
+        AuthParameters={
+            "USERNAME": user.username,
+            "PASSWORD": user.password,
+            "SECRET_HASH": base64.b64encode(digest).decode(),
+        },
+    )
+    return answer["AuthenticationResult"]["AccessToken"]
+
+
+def gateway_transcript_outcome(gateway: str, token: str, arguments: dict) -> tuple[str, str]:
+    """("served" or "refused", detail) for get_meeting_transcript through the OAuth gateway.
+
+    The gateway returns the Lambda target's answer as the tool's text, with the
+    transcript JSON nested inside it, so the answer counts as served when that text
+    holds a transcript segment. A JSON-RPC error, an error result and the target's
+    403 answer inside the text all count as refused.
+    """
+    status, answer = jsonrpc(
+        gateway,
+        {"Authorization": f"Bearer {token}"},
+        "tools/call",
+        {"name": f"{GATEWAY_TARGET}___get_meeting_transcript", "arguments": arguments},
+    )
+    if status != 200 or not isinstance(answer, dict) or "error" in answer:
+        return "refused", f"HTTP {status} {json.dumps(answer)[:200]}"
+    content = (answer.get("result") or {}).get("content") or [{}]
+    text = (content[0] or {}).get("text") or ""
+    return ("served" if "segmentId" in text else "refused"), text[:200]
+
+
 # ── the Virtual Participant viewer path ────────────────────────────────────
 
 
