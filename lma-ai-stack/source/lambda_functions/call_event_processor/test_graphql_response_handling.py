@@ -3640,9 +3640,9 @@ def test_the_whiteboard_gate_waits_less_for_a_playbook_meeting_s_first_runs_only
 
 def test_the_gate_s_early_runs_match_the_whiteboards_function():
     """The processor's gate and meeting_whiteboards agree on the early runs."""
-    source = (Path(__file__).resolve().parent.parent / "meeting_whiteboards" / "index.py").read_text(
-        encoding="utf-8"
-    )
+    source = (
+        Path(__file__).resolve().parent.parent / "meeting_whiteboards" / "index.py"
+    ).read_text(encoding="utf-8")
     interval = re.search(r"^PLAYBOOK_EARLY_RUN_INTERVAL_SECONDS = (\d+)$", source, re.M)
     runs = re.search(r"^PLAYBOOK_EARLY_RUNS = (\d+)$", source, re.M)
     assert interval and runs
@@ -3659,7 +3659,12 @@ def test_the_shared_gate_queues_a_playbook_meeting_s_run_sooner_only_for_its_fir
     now = {"t": 1000.0}
     monkeypatch.setattr(cep.time, "time", lambda: now["t"])
     # The last run began 50 s ago and read every segment but the ones below.
-    gate_table.rows[("wb#call-1", "gate")] = {"Seen": 20.0, "ReadSeen": 20.0, "RunAt": 950.0, "RunsCounted": float(runs_counted)}
+    gate_table.rows[("wb#call-1", "gate")] = {
+        "Seen": 20.0,
+        "ReadSeen": 20.0,
+        "RunAt": 950.0,
+        "RunsCounted": float(runs_counted),
+    }
     for end in range(1, 7):
         process_event(
             _with_whiteboards(schema, playbook={"SkillId": "sprint-planning"}),
