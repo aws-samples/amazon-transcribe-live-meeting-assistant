@@ -906,7 +906,11 @@ rule, so it is never allowed to be shorter than the meeting:
   until everybody present has spoken or written in the chat, and consented.
   When the count goes up, the names seen before stop counting, because one of
   them may have left in the meantime: everybody present has to be seen again
-  (speaking is enough; their consent is already on the record). When it goes
+  (speaking is enough; their consent is already on the record). On Google
+  Meet, a participant whose consent the VP has read is also seen again from
+  their tile, which Meet shows while they are in the call, so the meeting is
+  granted a few seconds after the last consent rather than when each of them
+  next speaks or writes; a tile counts for nobody else. When it goes
   down while consent is still awaited, the same applies. While consent is
   granted it does not, because a departure cannot add anybody who has not
   consented.
