@@ -229,7 +229,7 @@ def test_the_cached_part_of_the_request_is_the_same_at_the_end():
     )
     assert end_system == live
     assert end_messages[0]["content"][0] == live_messages[0]["content"][0]
-    assert pure.FINAL_PASS_INSTRUCTIONS in end_messages[0]["content"][1]["text"]
+    assert pure.FINAL_RUN_INSTRUCTIONS in end_messages[0]["content"][1]["text"]
 
 
 @pytest.mark.parametrize(

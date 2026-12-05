@@ -2000,7 +2000,7 @@ def send_thinking_step_to_appsync(call_id: str, message_id: str, thinking_step: 
             'input': {
                 'CallId': call_id,
                 'MessageId': message_id,
-                'Token': '',  # Empty token for thinking steps
+                'Token': '',  # nosec B105 - chat answer text, empty for a thinking step
                 'IsComplete': False,
                 'Sequence': sequence,
                 'ThinkingStep': thinking_step_data,

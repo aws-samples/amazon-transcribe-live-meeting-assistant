@@ -858,7 +858,7 @@ no slack; 0.6 or less when you are inferring a risk nobody pointed to."""
 #: the calibration for a topic still being discussed (CHECKS_GUIDE) no longer
 #: holds it back, and the whole meeting, through the summary so far, is read for
 #: agenda items never reached and actions without an owner or a date.
-FINAL_PASS_INSTRUCTIONS = """<meeting_ended>
+FINAL_RUN_INSTRUCTIONS = """<meeting_ended>
 The meeting has ended: this is the last run, and the people who ran the meeting read its \
 guidance afterwards, as what to follow up. Nothing more will be said, so a gap still open \
 now stays open: an action agreed in the last lines with no owner or no date, or a question \
@@ -917,7 +917,7 @@ def build_request(  # pylint: disable=too-many-arguments
     waiting) is shown so they are not reported again.
 
     ``ended``: the final pass at the meeting's end, told so in the part that
-    changes between runs (FINAL_PASS_INSTRUCTIONS), so the cached part is the
+    changes between runs (FINAL_RUN_INSTRUCTIONS), so the cached part is the
     same as every other run's.
     """
     kinds = settings.check_kinds
@@ -953,7 +953,7 @@ def build_request(  # pylint: disable=too-many-arguments
     )
     current = (
         f"{timing}\n\n"
-        + (f"{FINAL_PASS_INSTRUCTIONS}\n\n" if ended else "")
+        + (f"{FINAL_RUN_INSTRUCTIONS}\n\n" if ended else "")
         + f"<summary_so_far>\n{summary or '(this is the first run)'}\n</summary_so_far>\n\n"
         f"<guidance_shown>\n{shown}\n</guidance_shown>\n\n"
         + (f"<checks_done>\n{checks_done or '(none yet)'}\n</checks_done>\n\n" if kinds else "")
