@@ -3607,7 +3607,7 @@ def test_whiteboard_runs_are_gated_on_their_own_row(
 
 def test_a_gate_row_never_outlives_the_transcript_it_counts(gate_table, monkeypatch):
     monkeypatch.setattr(cep.time, "time", lambda: 1000.0)
-    cep.shared_live_run_gate("gd#", "call-1", 90.0, 10, expires=5000)
+    assert cep.shared_live_run_gate("gd#", "call-1", 90.0, 10, expires=5000)[1] == 90.0
     assert gate_table.rows[("gd#call-1", "gate")]["ExpiresAfter"] == 5000
 
 
@@ -3672,6 +3672,34 @@ def test_the_shared_gate_queues_a_playbook_meeting_s_run_sooner_only_for_its_fir
             monkeypatch,
         )
     assert (len(_whiteboard_runs(whiteboards_hook)) >= 1) is queued
+
+
+@pytest.mark.parametrize("runs_counted, delay", [(1, 45), (3, 180.0)])
+def test_a_playbook_meeting_s_follow_up_waits_the_interval_its_shared_gate_used(
+    schema, emitted, whiteboards_hook, gate_table, monkeypatch, runs_counted, delay
+):
+    now = {"t": 1000.0}
+    monkeypatch.setattr(cep.time, "time", lambda: now["t"])
+    queued: List[float] = []
+    monkeypatch.setattr(
+        cep, "queue_follow_up", lambda arn, call_id, seconds: queued.append(seconds)
+    )
+    # The last run began 10 s ago, within either interval, and read every
+    # segment before this one, so the segment queues a follow-up, not a run.
+    gate_table.rows[("wb#call-1", "gate")] = {
+        "Seen": 20.0,
+        "ReadSeen": 20.0,
+        "RunAt": 990.0,
+        "RunsCounted": float(runs_counted),
+    }
+    process_event(
+        _with_whiteboards(schema, playbook={"SkillId": "sprint-planning"}),
+        _segment(1.0),
+        monkeypatch,
+    )
+    assert _whiteboard_runs(whiteboards_hook) == []
+    assert queued == [delay]
+    assert gate_table.rows[("wb#call-1", "gate")]["FollowUpAt"] == 1000.0 + delay
 
 
 def test_a_playbook_meeting_queues_its_next_whiteboard_run_sooner(

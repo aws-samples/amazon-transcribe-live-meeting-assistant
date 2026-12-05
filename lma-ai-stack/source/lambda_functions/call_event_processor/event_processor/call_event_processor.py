@@ -394,8 +394,11 @@ def shared_live_run_gate(  # pylint: disable=too-many-arguments
     min_segments: int,
     expires: Any = None,
     interval_for: Optional[Callable[[Optional[float]], float]] = None,
-) -> Optional[str]:
-    """Count a meeting's finished speech segment on its shared gate row; what it queues.
+) -> Tuple[Optional[str], float]:
+    """Count a meeting's finished speech segment on its shared gate row.
+
+    Returns what it queues and the interval it gated with, which a follow-up
+    it queues waits for, so the follow-up arrives when the run's claim allows.
 
     The row expires LIVE_PASS_GATE_TTL_SECONDS after the segment, or with the
     segment (``expires``) if that is sooner, so it never outlives the transcript.
@@ -433,7 +436,7 @@ def shared_live_run_gate(  # pylint: disable=too-many-arguments
         interval = interval_for(float(counted) if counted is not None else 0.0)
     step: Optional[SharedGateStep] = shared_gate_step(plain, now, interval, min_segments)
     if step is None:
-        return None
+        return None, interval
     try:
         gate_client().update_item(
             TableName=LIVE_PASS_GATE_TABLE_NAME,
@@ -445,9 +448,9 @@ def shared_live_run_gate(  # pylint: disable=too-many-arguments
     except Exception as error:  # pylint: disable=broad-except
         code = getattr(error, "response", {}).get("Error", {}).get("Code")
         if code == "ConditionalCheckFailedException":
-            return None
+            return None, interval
         raise
-    return step.decision
+    return step.decision, interval
 
 
 def queue_live_pass(  # pylint: disable=too-many-arguments
@@ -471,7 +474,7 @@ def queue_live_pass(  # pylint: disable=too-many-arguments
     shared = bool(LIVE_PASS_GATE_TABLE_NAME and gate_prefix and call_id)
     if shared:
         try:
-            decision = shared_live_run_gate(
+            decision, interval = shared_live_run_gate(
                 gate_prefix, call_id, interval, min_segments, expires, interval_for
             )
         except Exception as error:  # pylint: disable=broad-except
@@ -3384,7 +3387,10 @@ async def _process_event_api_mutation(
                     queue_live_pass(
                         normalized_message["CallId"],
                         WHITEBOARD_RUN_QUEUED,
-                        # This environment's own gate, which knows no run count.
+                        # This environment's own gate, which knows no run count, so
+                        # it keeps the short wait for the whole meeting. After the
+                        # early runs the whiteboards' claim refuses what it queues
+                        # within the full interval: extra invocations, no extra run.
                         whiteboard_interval(interval, has_playbook),
                         meeting_whiteboards_min_segments(payload.get("HasPlaybook") is True),
                         queue_whiteboard_run,

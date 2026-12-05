@@ -201,6 +201,8 @@ class LivePass:
         if ran:
             # RunsCounted lets the processor's gate tell a meeting's first runs
             # from the rest (a playbook meeting's whiteboards wait less for those).
+            # It is best-effort: it counts only when the gate row was read, so it
+            # can lag RunCount, which keeps the shorter wait for a run or two more.
             sets += [
                 "ReadSeen = :read",
                 "RunAt = :now",

@@ -1671,6 +1671,8 @@ def run(
         return {"ran": False, "reason": reason}
     now = time.time()
     # Only a playbook meeting's early runs wait less, so only they read the state first.
+    # The read is outside the claim, so a run finishing in between can leave the
+    # count one short; Runs per meeting at most still bounds the runs.
     before = LIVE.read(call_id) if meeting.get("Playbook") else {}
     state = LIVE.claim(
         call_id,
