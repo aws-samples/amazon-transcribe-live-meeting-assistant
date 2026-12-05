@@ -12,7 +12,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import { captureMeetingPanels, consentEvidenceKey, revealText, toolbarPanels } from './consent-evidence.js';
-import { MEET_SELECTORS } from './google-meet-page.js';
+import { MEET_PEOPLE_BUTTON_BY_NAME, MEET_SELECTORS } from './google-meet-page.js';
 
 test('evidence keys are under the folder the consent resolver accepts for the meeting', () => {
     const key = consentEvidenceKey('Weekly sync: Q3/plan-2026', Date.parse('2026-11-02T10:01:30.123Z'), 'chat', 'abc123');
@@ -128,7 +128,7 @@ test("Meet's People control, found only by its accessible name, opens the list f
     const list: FakeElement = { visible: false };
     const page = fakePage(
         {
-            'role=button[name=/^people$/i]': { visible: true, onClick: () => (list.visible = !list.visible) },
+            [MEET_PEOPLE_BUTTON_BY_NAME]: { visible: true, onClick: () => (list.visible = !list.visible) },
             '[role="list"][aria-label="Participants" i]': list,
         },
         events,
@@ -145,7 +145,7 @@ test("Meet's People control, found only by its accessible name, opens the list f
         shots.map((shot) => shot.view),
         ['chat', 'participants'],
     );
-    assert.equal(events[1], 'click role=button[name=/^people$/i]');
+    assert.equal(events[1], `click ${MEET_PEOPLE_BUTTON_BY_NAME}`);
 });
 
 test('the chat is opened and the reply scrolled into view before the chat screenshot', async () => {

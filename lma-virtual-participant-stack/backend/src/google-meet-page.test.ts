@@ -33,6 +33,7 @@ import {
     parseGoogleMeetMeeting,
     parseMeetParticipantCount,
     isMeetPeopleCountText,
+    MEET_PEOPLE_BUTTON_BY_NAME,
     MEET_PEOPLE_COUNT_TEXT,
     pickMeetActiveSpeaker,
     senderFromMeetGroupHeader,
@@ -189,18 +190,19 @@ test("the count is read from the current page's unlabelled People control", () =
 test('the People panel opener matches the unlabelled People control by its name', () => {
     // The current control names itself through aria-labelledby with a hidden
     // "People" span and renders only the count, so a rendered-text match finds
-    // nothing. The opener goes by its accessible name and by its text content.
+    // nothing. The opener goes by its accessible name.
     const sels: readonly string[] = MEET_SELECTORS.peopleButton;
-    assert.ok(sels.includes('role=button[name=/^people$/i]'), 'matched by accessible name');
-    assert.ok(sels.includes('[role="button"][aria-haspopup="dialog"]:has-text("People")'), 'matched by text content');
-    assert.equal(sels.some((sel) => sel.includes(':text-matches(')), false, 'no rendered-text match');
+    assert.ok(sels.includes(MEET_PEOPLE_BUTTON_BY_NAME), 'matched by accessible name');
+    assert.equal(sels.some((sel) => /:text-(matches|is)\(|:has-text\(/.test(sel)), false, 'no text match');
     // The labelled buttons of earlier releases are still tried first.
     assert.equal(sels[0], 'button[aria-label^="People" i]');
-    // The accessible name is "People" exactly; a control that only mentions
-    // people ("Add people") is not taken for it.
-    const name = /^people$/i;
-    assert.equal(name.test('People'), true);
-    assert.equal(name.test('Add people'), false);
+    // The pattern the selector carries: "People" exactly, so a control that
+    // only mentions people is not taken for it.
+    const pattern = /^role=button\[name=\/(.+)\/i\]$/.exec(MEET_PEOPLE_BUTTON_BY_NAME);
+    assert.ok(pattern, MEET_PEOPLE_BUTTON_BY_NAME);
+    const name = new RegExp(pattern[1], 'i');
+    for (const accepted of ['People', 'people']) assert.equal(name.test(accepted), true, accepted);
+    for (const refused of ['Add people', 'People 3', 'Show everyone']) assert.equal(name.test(refused), false, refused);
 });
 
 test('an unreadable or ambiguous count is null, never a guess', () => {

@@ -100,11 +100,18 @@ function meetUrlFor(code: string): string {
  * page, as a RegExp source (matched ignoring case, on the text with its spaces
  * collapsed). Checked live (2026-11-25): the count is on a `div` with
  * `role="button"` and no `aria-label`, in the "Call feature notifications
- * and actions" region, whose text is "People" followed by the count
- * ("People5"); no `button` element is labelled "People". The VP is included in
- * the count.
+ * and actions" region, whose text content is "People" followed by the count
+ * ("People5"); no `button` element is labelled "People". The "People" part is
+ * a `display: none` span inside the control that names it through
+ * aria-labelledby, so the control's rendered text (innerText) is the count
+ * alone; the count reader matches the text content. The VP is included in the
+ * count.
  */
 export const MEET_PEOPLE_COUNT_TEXT = '^people\\s*\\d{1,4}$';
+
+/** The People control by its accessible name, as a Playwright role selector. */
+export const MEET_PEOPLE_BUTTON_NAME = '^people$';
+export const MEET_PEOPLE_BUTTON_BY_NAME = `role=button[name=/${MEET_PEOPLE_BUTTON_NAME}/i]`;
 
 /**
  * Selectors for the pre-join screen and the meeting, each a list tried in order.
@@ -157,18 +164,16 @@ export const MEET_SELECTORS = {
     chatButton: ['button[aria-label^="Chat with everyone" i]', 'button[aria-label*="in-call messages" i]'],
     /**
      * The control that opens the People panel: a button labelled "People" (or
-     * "Show everyone") in earlier releases. On the current page it is a
-     * `div role="button"` with no aria-label, named by a hidden "People" span
-     * through aria-labelledby; its only rendered text is the count. Playwright's
-     * text pseudo-classes skip that hidden span, so it is matched by its
-     * accessible name, then by its text content beside the dialog it opens.
+     * "Show everyone") in earlier releases. On the current page it is the
+     * control MEET_PEOPLE_COUNT_TEXT describes, named "People" by the hidden
+     * span it holds. Playwright's `:text-matches` and `:text-is` compare an
+     * element's rendered text, which here is the count alone, so they do not
+     * find it (checked live, 2026-12-04); its accessible name, which
+     * aria-labelledby takes from that span whether or not it is shown, is
+     * exactly "People". A control that only mentions people ("Add people") has
+     * another name.
      */
-    peopleButton: [
-        'button[aria-label^="People" i]',
-        'button[aria-label^="Show everyone" i]',
-        'role=button[name=/^people$/i]',
-        '[role="button"][aria-haspopup="dialog"]:has-text("People")',
-    ],
+    peopleButton: ['button[aria-label^="People" i]', 'button[aria-label^="Show everyone" i]', MEET_PEOPLE_BUTTON_BY_NAME],
     /** A visible element in the People panel, for the consent screenshot. */
     peopleList: ['[role="list"][aria-label="Participants" i]', '[aria-label="Participants" i] [role="listitem"]'],
 } as const;
