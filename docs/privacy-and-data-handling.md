@@ -759,8 +759,11 @@ hosting presets, Team-hosted and Customer account, and Full record, which keeps
 Team-hosted's consent settings and the full record of each meeting, are
 explained in [Hosting Models](hosting-models.md), and Minimised content in
 [Minimised content](#minimised-content). The Full record preset also sets
-**Consent request text (opt-in)** to a request that says what is recorded and
-kept, and for how long; every other preset sets the shipped text.
+**Consent request text (opt-in)** and **Consent text (given in advance)** to
+texts that say what is recorded and kept, and for how long. Every other preset
+sets the shipped texts. Applying any preset replaces texts an Admin wrote, so
+copy them first if you want them back (see
+[Configuration presets](configuration-guide.md#configuration-presets)).
 
 | Setting | Standard | Internal meetings – notify participants | Regulated – consent required, transcript not retained | Regulated – notify with opt-out, transcript not retained | Team-hosted (external meetings) | Customer account | Minimised content – summary only | Full record (external meetings) |
 |---|---|---|---|---|---|---|---|---|
