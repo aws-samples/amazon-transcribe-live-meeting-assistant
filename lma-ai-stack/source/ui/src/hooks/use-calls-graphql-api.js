@@ -83,10 +83,7 @@ export const isRequestTimeout = (error) =>
  */
 export const isCallUnavailable = (reason) => {
   const errors = Array.isArray(reason?.errors) ? reason.errors : [];
-  return (
-    errors.length > 0 &&
-    errors.every((error) => error?.errorType === 'AuthorizationError')
-  );
+  return errors.length > 0 && errors.every((error) => error?.errorType === 'AuthorizationError');
 };
 
 /**
