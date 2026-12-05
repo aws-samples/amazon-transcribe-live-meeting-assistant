@@ -2915,6 +2915,23 @@ def test_the_guidance_probe_keeps_waiting_after_a_run_that_only_updates_the_chec
     assert live_guidance_probe.runs_are_observed(_guidance_summary(True, ["live-guidance"]))
 
 
+def test_a_nightly_test_that_stalls_has_its_stack_printed_before_the_job_times_out() -> None:
+    """faulthandler_timeout on the nightly's pytest run, well inside the shard's job timeout."""
+    import yaml  # noqa: PLC0415
+
+    root = Path(__file__).resolve().parents[1]
+    makefile = (root / "Makefile").read_text()
+    recipe = makefile.split("\ninteg-tests-nightly:", 1)[1].split("\n\n", 1)[0]
+    found = re.search(r"-o faulthandler_timeout=(\d+)", recipe)
+    assert found, recipe
+    seconds = int(found.group(1))
+    job = yaml.safe_load((root / ".gitlab-ci.yml").read_text())["nightly_integ_tests"]
+    job_minutes = int(re.fullmatch(r"(\d+)m", job["timeout"]).group(1))
+    # Longer than the slowest test (about 4.5 minutes), and short enough that a
+    # test started in the shard's first half still gets its stack printed.
+    assert 300 <= seconds <= job_minutes * 60 / 2
+
+
 def test_the_nightly_tests_install_the_headless_shell_their_browser_checks_launch() -> None:
     """launch(headless=True) runs Playwright's headless shell, which --no-shell leaves out."""
     import yaml  # noqa: PLC0415
