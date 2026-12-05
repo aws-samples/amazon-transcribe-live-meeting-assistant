@@ -112,6 +112,7 @@ from pure import (  # noqa: E402
     session_number_of,
     shared_gate_step,
     transcription_pause_state,
+    whiteboard_interval,
     whiteboard_settings,
 )
 
@@ -3369,7 +3370,7 @@ async def _process_event_api_mutation(
                     queue_live_pass(
                         normalized_message["CallId"],
                         WHITEBOARD_RUN_QUEUED,
-                        interval,
+                        whiteboard_interval(interval, payload.get("HasPlaybook") is True),
                         meeting_whiteboards_min_segments(payload.get("HasPlaybook") is True),
                         queue_whiteboard_run,
                         MEETING_WHITEBOARDS_ARN,

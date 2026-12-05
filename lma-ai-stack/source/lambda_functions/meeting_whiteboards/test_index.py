@@ -720,6 +720,38 @@ def test_segments_needed_follows_the_trigger_the_playbook_and_the_runs_so_far() 
     assert index.segments_needed({"Playbook": {"Requested": "gone"}}, settings, {}, "auto") == 15
 
 
+def test_a_playbook_meeting_s_first_runs_wait_less_after_the_run_before() -> None:
+    settings = rules.Settings.from_raw({"intervalSeconds": 180})
+    playbook = {"Playbook": {"SkillId": "discovery-session"}}
+    assert index.interval_needed({}, settings, {}, "auto") == 180
+    assert index.interval_needed(playbook, settings, {}, "auto") == 45
+    assert index.interval_needed(playbook, settings, {"RunCount": 2}, "auto") == 45
+    assert index.interval_needed(playbook, settings, {"RunCount": 3}, "auto") == 180
+    assert index.interval_needed(playbook, settings, {}, "request") == index.REQUEST_GAP_SECONDS
+    # Even at the shortest interval a deployment can set (60 s), the early runs wait less.
+    often = rules.Settings.from_raw({"intervalSeconds": 60})
+    assert index.interval_needed(playbook, often, {}, "auto") == 45
+
+
+def test_an_early_playbook_run_claims_the_meeting_with_the_shorter_interval(table, running) -> None:
+    table.rows[(f"c#{CALL}", f"c#{CALL}")]["Playbook"] = {"SkillId": "retrospective"}
+    create(Template="retrospective")
+    running["lease"].state["RunCount"] = 1
+    _segments(table, 5)
+    index.run(CALL)
+    assert (
+        running["lease"].claims[-1]["interval_seconds"] == index.PLAYBOOK_EARLY_RUN_INTERVAL_SECONDS
+    )
+
+
+def test_a_run_without_a_playbook_claims_the_meeting_with_the_usual_interval(
+    table, running
+) -> None:
+    _segments(table, 20)
+    index.run(CALL)
+    assert running["lease"].claims[-1]["interval_seconds"] == index.load_settings().interval_seconds
+
+
 def test_a_run_makes_the_default_whiteboard_and_fills_it(table, running) -> None:
     _segments(table, 20)
 

@@ -84,6 +84,21 @@ export const isRequestTimeout = (error) =>
  * resolver already leaves these out; this keeps the list right against one that
  * does not.
  */
+/**
+ * Whether a getCall that failed failed only because the meeting cannot be read
+ * by this user. For a User, a meeting that no longer exists (deleted, say, by
+ * its owner or a script a moment before) answers this way, exactly as one
+ * that is not theirs does, so it is nothing to report: the meeting is simply
+ * not shown. Any other failure is.
+ */
+export const isCallUnavailable = (reason) => {
+  const errors = Array.isArray(reason?.errors) ? reason.errors : [];
+  return (
+    errors.length > 0 &&
+    errors.every((error) => error?.errorType === 'Unauthorized' || error?.errorType === 'AuthorizationError')
+  );
+};
+
 export const listedMeetings = (page) =>
   (page || []).filter((c) => c?.CallId && c.Status).map((c) => ({ ...c, ListPK: c.PK, ListSK: c.SK }));
 
@@ -344,9 +359,13 @@ const useCallsGraphQlApi = ({ initialDateRange } = {}) => {
     const getCallPromises = callIds.map((callId) => client.graphql({ query: getCall, variables: { callId } }));
     const getCallResolutions = await Promise.allSettled(getCallPromises);
     const getCallRejected = getCallResolutions.filter((r) => r.status === 'rejected');
-    if (getCallRejected.length) {
+    const getCallFailed = getCallRejected.filter((r) => !isCallUnavailable(r.reason));
+    if (getCallRejected.length > getCallFailed.length) {
+      logger.debug('meetings that cannot be read now are not shown', getCallRejected.length - getCallFailed.length);
+    }
+    if (getCallFailed.length) {
       setErrorMessage('failed to get call details - please try again later');
-      logger.error('get call promises rejected', getCallRejected);
+      logger.error('get call promises rejected', getCallFailed);
     }
     return getCallResolutions.filter((r) => r.status === 'fulfilled').map((r) => r.value?.data?.getCall);
   };

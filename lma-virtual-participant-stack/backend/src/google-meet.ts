@@ -1539,6 +1539,9 @@ export default class GoogleMeet {
                     // taken as the whole list: a large meeting shows only some
                     // of its participants as tiles.
                     for (const tile of tiles) chatAddressing.notePeer(cleanMeetParticipantName(tile.name));
+                    // A participant who consented and is still on screen stays
+                    // counted as present when somebody else joins.
+                    for (const tile of tiles) meetingConsent.noteTilePresent(cleanMeetParticipantName(tile.name));
                     if (!tilesLogged && tiles.length > 0) {
                         tilesLogged = true;
                         log.info(`[meet] participant tiles: ${JSON.stringify(tiles.slice(0, 3))}`);

@@ -3630,6 +3630,27 @@ def test_the_segments_a_whiteboard_run_needs_are_fewer_for_a_playbook(monkeypatc
     assert cep.meeting_whiteboards_min_segments(True) == 3
 
 
+def test_the_whiteboard_gate_waits_less_for_a_playbook_meeting():
+    assert cep.whiteboard_interval(180.0, False) == 180.0
+    assert cep.whiteboard_interval(180.0, True) == 45
+    assert cep.whiteboard_interval(30.0, True) == 30.0
+
+
+def test_a_playbook_meeting_queues_its_next_whiteboard_run_sooner(
+    schema, emitted, whiteboards_hook, follow_ups, monkeypatch
+):
+    now = {"t": 0.0}
+    monkeypatch.setattr(cep.time, "monotonic", lambda: now["t"])
+    for at, end in ((1000.0, 10.0), (1050.0, 20.0)):
+        now["t"] = at
+        process_event(
+            _with_whiteboards(schema, playbook={"SkillId": "sprint-planning"}),
+            _segment(end),
+            monkeypatch,
+        )
+    assert len(_whiteboard_runs(whiteboards_hook)) == 2
+
+
 @pytest.mark.parametrize("enabled", [False, None])
 def test_with_whiteboards_off_no_run_is_queued_for_a_segment(
     schema, emitted, whiteboards_hook, monkeypatch, enabled
