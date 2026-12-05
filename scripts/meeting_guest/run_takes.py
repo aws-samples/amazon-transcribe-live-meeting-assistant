@@ -590,7 +590,8 @@ def _read_json_url(url: str) -> Any:
     """The JSON at a presigned https link (the large meeting export)."""
     import urllib.request  # pylint: disable=import-outside-toplevel
 
-    with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310 - https only, checked by the caller
+    # https only, checked by the caller (fetch_export).
+    with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310  # nosec B310
         return json.load(response)
 
 
@@ -819,7 +820,8 @@ class TakeRunner:
             export,
             self.call("get_meeting_consent", {"meetingId": meeting_id}),
             self.call(
-                "get_meeting_record", {"meetingId": meeting_id, "include": ["recordings", "consent"]}
+                "get_meeting_record",
+                {"meetingId": meeting_id, "include": ["recordings", "consent"]},
             ),
         )
         path = self.work_dir / f"report-{take.name}-{int(self.now())}.json"

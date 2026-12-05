@@ -310,7 +310,11 @@ class FakeMcp:
                 "hasEvidence": True,
             }
         if tool == "get_meeting_export" and self.large_export:
-            return {"exportUrl": "https://bucket.example.com/export.json", "expiresAt": "x", "sizeBytes": 9}
+            return {
+                "exportUrl": "https://bucket.example.com/export.json",
+                "expiresAt": "x",
+                "sizeBytes": 9,
+            }
         if tool == "get_meeting_export":
             return {
                 "format": "lma-meeting-export",
