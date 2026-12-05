@@ -88,7 +88,13 @@ Each entry point then admits only the roles the role matrix lists for it:
 - **AppSync GraphQL API.** Every query, mutation and subscription names the
   roles that may call it (`@aws_cognito_user_pools(cognito_groups: [...])`), and
   a field that names none is refused to every signed-in caller. Resolvers still
-  apply their per-meeting rules (owner, shared with, Admin) on top.
+  apply their per-meeting rules (owner, shared with, Admin) on top. For
+  **Identify speakers**, **Derive agenda**, **Regenerate** and the live
+  preview's token mutations, a caller those rules refuse gets the same answer
+  whether or not the meeting or Virtual Participant exists: the first three
+  answer `not permitted`, and the token mutations `Not authorized for this
+  Virtual Participant`. Only an Admin, who may act on any meeting, is told
+  that an id names nothing.
 - **WebSocket transcriber (Stream Audio/Video page, browser extension, Desktop Capture App).**
   The transcriber verifies the access token on every request and answers `403`
   to a role that may not stream meetings.

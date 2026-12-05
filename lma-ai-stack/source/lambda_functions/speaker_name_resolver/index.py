@@ -406,9 +406,14 @@ def _result(ok, code, message, applied=()):
 def resolve(call_id, identity=None, force=False, final=False):
     """Run one naming pass. Returns a small result object for the caller."""
     meeting = read_meeting(call_id)
-    if meeting is None:
+    if meeting is None and caller_may_edit({}, identity):
+        # Only the backend and Admins, who may act on any meeting, are told
+        # that it does not exist.
         return _result(False, REASON_NO_SUCH_MEETING, "no such meeting")
-    if not caller_may_edit(meeting, identity):
+    if meeting is None or not caller_may_edit(meeting, identity):
+        # Every other caller gets one answer whether the meeting does not exist
+        # or is not theirs to change; the log says which.
+        LOGGER.info("Refused a naming pass for %s (meeting found: %s)", call_id, bool(meeting))
         return _result(False, REASON_NOT_PERMITTED, "not permitted")
 
     # A browser's automatic pass is for a meeting in progress: the backend runs
