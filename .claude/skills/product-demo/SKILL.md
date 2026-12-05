@@ -257,7 +257,11 @@ what changed since, not repeat it.
 ## The shape of the story
 
 The audience has to care about what LMA does before it hears about the controls.
-Build every demo in this order.
+A **full product demo** (a meeting from start to finish, about 6–10 minutes) is
+built in this order. A shorter demo of the other kinds below (2–4 minutes) keeps
+the same order but uses only the parts it needs. It still shows its feature live
+and still names the safeguards it touches, but it skips the parts it has no use
+for, such as a downstream consumer for a demo of sharing.
 
 1. **The opening, about a minute.** Spend no more than about 90 seconds on it.
    - Say in a sentence or two what each part of the demo covers: joining and
@@ -286,7 +290,11 @@ Build every demo in this order.
    transcript after the summary, show that it is gone and that the page says so.
 4. **How another app uses it.** Show a downstream consumer reading the meeting,
    for example through the MCP server's `get_meeting_export`, and what it does
-   with the result.
+   with the result. Show it in a browser, like every other step: the consumer's
+   own web page if it has one, or else the meeting's **Download › Meeting export
+   (.json)** opened in a tab. The consumer is a fixture: set it up before
+   recording, with an MCP API key of the recording persona, and import the
+   meeting off camera if the import takes longer than about a minute.
 5. **How it was done safely.** Only now, walk through the controls: the consent
    request and each reply's evidence, retention and deletion, roles and sharing,
    and the downstream app's own controls.
@@ -296,13 +304,22 @@ question someone defers, a vague answer ("about two hundred, and we'll need it
 fast"), an action nobody takes on, a topic the agenda planned that never comes up.
 A gap that sounds staged undermines the whole demo. Give the meeting what those
 features measure against: a timed agenda, with minutes on every line, or a
-`planned-minutes` label, and a checklist. Close every other gap in the script,
+`planned-minutes` label, and a checklist (see [Live guidance](../../../docs/live-guidance.md)). Close every other gap in the script,
 so that the cards that appear are the ones you planned.
 
-Every full-length demo also gets a **2–3 minute cut for executives**, made from
+Every full product demo also gets a **2–3 minute cut for executives**, made from
 the same footage. It opens with the problem in one line and shows the main
 features working. It covers safety and compliance in one or two sentences. It
-has narration lines of its own, not trims of the long ones.
+has narration lines of its own, not trims of the long ones. `render` makes one video
+per session and has no option to pick chapters, so make the cut from a copy of
+the session directory after the full render. In the copy's `timeline.json`, put
+a `pause` event at the mark of each chapter the cut leaves out and a `resume` at
+the next mark it keeps: `render` drops paused stretches. Write the cut's own
+lines in the copy's `narration.md`, check the copy with `render --dry-run` (its
+pacing table should list only the kept chapters), and then render it. Keep its
+lines in the storyboard as a second entry, `<id>-exec`, in
+`scripts/demo_storyboards.yaml`. It gets its own `demo.md` and `docs-entry.md`,
+and its own line in the report.
 
 ## Proposing three storyboards
 
@@ -323,7 +340,8 @@ deliberately leaves out.
 Rules for a proposal to be honest:
 
 - Everything in it is **deployed on the stack** (step 2) and **reachable in the
-  browser** by a persona you can sign in as.
+  browser** by a persona you can sign in as. A downstream consumer is shown in the
+  browser too (see [The shape of the story](#the-shape-of-the-story)).
 - Its fixtures are made from shipped or synthetic audio, unless the user has
   already agreed otherwise (see Privacy).
 - A wait longer than about a minute is either done before recording or covered by
@@ -709,7 +727,7 @@ marker drawn live would land on the destination page. A marker away from the
 element you meant is therefore the automation missing, not a drawing error, and the
 timeline names what it hit. `status` counts clicks that hit nothing interactive;
 `render` prints the click table. In a demo, a click on the wrong element is a
-re-take, not a footnote — re-record the whole demo (it is three minutes) rather
+re-take, not a footnote — re-record the whole demo (it is a few minutes) rather
 than ship a ring drawn on the page header.
 
 ### How the video is paced
@@ -730,7 +748,9 @@ Each chapter says the *why* before the *what*. The closing line states the
 takeaway and names the doc to read. No stack names, ids, emails, selectors or the
 word "click". No findings and no hedging — a demo shows what the product does; if
 something needs a caveat, it goes in `not_shown` and the docs entry, not the voice
-track.
+track. The one exception is the opening of a full product demo. It names, as a
+plain fact in one sentence, any meeting platform where a control is not complete
+yet (see [The shape of the story](#the-shape-of-the-story)).
 
 **One idea per sentence; join clauses only when they are about the same thing.** A
 narrator who pairs two unrelated facts with "and" sounds machine-written, because
@@ -798,7 +818,10 @@ sentence or open it with "which is".
    top; whether a new demo replaces it is the user's decision, not yours.
 6. Update the storyboard's `last_recorded` with the date and the version shown in
    Deployment Info.
-7. Delete the fixtures you made (meetings, and any setting you changed), and run
+7. For a full product demo, make the executive cut from a copy of the session
+   (see [The shape of the story](#the-shape-of-the-story)), with its own `demo.md`
+   and `docs-entry.md`.
+8. Delete the fixtures you made (meetings, and any setting you changed), and run
    the `ux_test_session.py teardown` command if you created a user.
 
 ---
@@ -813,6 +836,7 @@ Video      scratch/ux-recordings/demo-<...>/demo.mp4   <m:ss>, <N> chapters — 
 Captions   demo.srt   Chapters in demo.md
 Docs entry scratch/ux-recordings/demo-<...>/docs-entry.md → docs/demo-videos.md, under "<heading>"
 Storyboard scripts/demo_storyboards.yaml → <id>
+Exec cut   scratch/ux-recordings/demo-<...>-exec/demo.mp4   <m:ss> (a full product demo only) → <id>-exec
 
 Fixtures   <what was created, and that it was cleaned up>
 Not shown  <entries left out, and why>
