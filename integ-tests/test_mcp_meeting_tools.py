@@ -108,6 +108,14 @@ def test_transcript_pages_return_each_segment_once(observed) -> None:
         assert field in observed["pages_segment_fields"], field
 
 
+def test_text_transcript_is_read_only_for_the_authorised_meeting(observed) -> None:
+    """A document under the meeting's file name whose metadata names another id is not returned."""
+    other = observed["text_document_other"]
+    assert other["error"] and "not found" in other["text"], other
+    own = observed["text_document_own"]
+    assert not own["error"] and own["transcript"] == "Bob: our words", own
+
+
 # ── meeting preparation ─────────────────────────────────────────────────────
 
 

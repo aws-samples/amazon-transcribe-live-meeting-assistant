@@ -17,8 +17,9 @@ def test_deleting_a_meetings_files_deletes_its_archive_folder(monkeypatch) -> No
     monkeypatch.setattr(
         index, "_batch_delete_prefix", lambda bucket, prefix: prefixes.append(prefix) or 0
     )
+    monkeypatch.setattr(index, "_delete_exact_keys", lambda bucket, keys: 0)
     index.delete_recordings_transcripts("m 1")
     # The meeting's folder under the archive prefix, with a trailing slash so
-    # that meeting "m 1" does not take "m 10"'s archives with it.
-    assert "lma-meeting-archives/m_1/" in prefixes
-    assert len(prefixes) == 3
+    # that meeting "m 1" does not take "m 10"'s archives with it. It is the
+    # only folder deleted here: the transcript files go by their keys.
+    assert prefixes == ["lma-meeting-archives/m_1/"]

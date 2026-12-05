@@ -31,7 +31,7 @@ You need the following installed on your machine:
 | npm | Bundled with Node.js |
 | Docker | Running (required for SAM builds). On macOS, use Docker Desktop. |
 | zip | Any version |
-| Python 3 | With pip3 |
+| Python | >= 3.10, with pip3 (the LMA SDK and CLI need it). `make setup` builds `.venv` from pyenv's Python if it is new enough, else `python3` if it is new enough, else the newest of `python3.13` to `python3.10` on `PATH`, and stops with an error otherwise |
 | virtualenv | `pip3 install virtualenv` |
 | AWS CLI | Configured with credentials |
 | AWS SAM CLI | >= 1.118.0 |
@@ -296,6 +296,13 @@ To try a change against a realistic conversation without a real meeting, the
 fictional meetings into a deployed stack, either through Kinesis (exact speaker
 names, seconds for a whole meeting) or as Amazon Polly audio streamed to the
 WebSocket transcriber (the real speech path), and deletes it afterwards.
+
+To try a change in a real Google Meet meeting with a Virtual Participant,
+[scripted meeting guests](../scripts/meeting_guest/README.md)
+(`scripts/meeting_guest/`) join the meeting as one-off ECS tasks from the stack's
+own Virtual Participant image, each speaking its own track, chatting and sharing
+a slide, and `run_takes.py` runs whole simulated meetings from a storyboard,
+consent step included, and reports what each one produced.
 
 Line coverage is measured by `make test-coverage`, which is deliberately not part
 of this pipeline — it reports numbers rather than enforcing a threshold, and runs

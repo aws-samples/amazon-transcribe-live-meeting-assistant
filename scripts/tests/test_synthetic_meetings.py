@@ -106,6 +106,15 @@ def test_the_adversarial_meeting_has_its_hard_material() -> None:
     assert len(kit.split_for_polly(longest.text)) >= 2
 
 
+def test_the_solution_review_meeting_has_the_questions_the_next_best_question_needs() -> None:
+    meeting = kit.find_meeting("solution_review")
+    said = {(t.name, t.text) for t in meeting.turns}
+    assert any(name == "Marco Silva" and "cannot speak to budget" in text for name, text in said)
+    assert any(name == "Helen Achebe" and "stay in the UK" in text for name, text in said)
+    assert "Helen Achebe is the VP of operations and holds the budget" in meeting.meeting_context
+    assert "any other questions" in meeting.turns[-3].text
+
+
 def test_bundled_scripts_name_no_real_looking_identifiers() -> None:
     for path in kit.bundled_meetings():
         text = path.read_text(encoding="utf-8")

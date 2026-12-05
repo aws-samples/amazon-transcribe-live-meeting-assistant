@@ -301,6 +301,19 @@
       "uiRoutes": ["/configuration/settings"]
     },
     {
+      "id": "vocabulary-suggestions",
+      "title": "Custom vocabulary suggestions: reviewing them, and accepting them into or rejecting them from an Amazon Transcribe custom vocabulary",
+      "roles": ["Admin"],
+      "notes": "On the Configuration page, in the Amazon Transcribe section. The resolver checks the Admin group again.",
+      "appsync": [
+        "Query.listVocabularySuggestions",
+        "Mutation.acceptVocabularySuggestions",
+        "Mutation.rejectVocabularySuggestions"
+      ],
+      "surfaces": [],
+      "uiRoutes": []
+    },
+    {
       "id": "mcp-servers-and-skills-admin",
       "title": "Installing and changing MCP servers and skills, and importing or exporting their libraries",
       "roles": ["Admin"],

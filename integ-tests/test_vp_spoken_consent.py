@@ -200,8 +200,8 @@ def test_a_spoken_consent_starts_an_opt_in_meeting(
         if outcome == "gave_up":
             pytest.skip(f"Google Meet turned the scripted guest away {GUEST_ATTEMPTS} times")
         assert outcome == "in_call", f"the scripted guest did not join the meeting ({outcome})"
-        # The audio plays from the moment the guest's microphone opened, before
-        # it was admitted, so its speech has begun by this time at the latest.
+        # The guest starts its audio before it logs IN CALL, so its speech has
+        # begun by this time at the latest.
         speech_by = time.monotonic() + GUEST_LEAD_IN_S
 
         launch = client.vp.create(

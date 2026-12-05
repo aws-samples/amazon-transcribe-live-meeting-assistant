@@ -1,0 +1,50 @@
+# A made-up two-take storyboard for run_takes.py. Every name, company and link
+# is fictional; set the stack, Region, Meet link, keepalive and tracks to your own.
+# Relative paths are from this file's folder (../../../scratch is the repo's
+# gitignored scratch folder).
+#
+#   python3 scripts/synthetic_meetings/speaker_tracks.py \
+#       scripts/meeting_guest/fixtures/conversation.txt --out-dir scratch/tracks/kickoff
+#   python3 scripts/meeting_guest/run_takes.py scripts/meeting_guest/fixtures/storyboard.yaml --check
+defaults:
+  stack: LMA
+  region: us-east-1
+  meet_url: https://meet.google.com/abc-defg-hij
+  # Guests holding the meeting open between takes (meeting_guest.py state
+  # files). They are present, so they reply to the consent request too.
+  keepalives:
+    - ../../../scratch/meeting-takes/guest-keep.json
+  # People in the meeting who reply by themselves: counted in the report, never typed for.
+  extra_consenters: 0
+  max_minutes: 40
+  playback_check: true
+
+takes:
+  - name: kickoff
+    # The labels the VP's meeting carries (set when the meeting is started).
+    labels:
+      demo-session: kickoff
+    speakers:
+      - {name: Dana Ruiz, slug: dana-ruiz, track: ../../../scratch/tracks/kickoff/dana-ruiz.wav}
+      - {name: Sam Okafor, slug: sam-okafor, track: ../../../scratch/tracks/kickoff/sam-okafor.wav}
+      - {name: Lee Park, slug: lee-park, track: ../../../scratch/tracks/kickoff/lee-park.wav}
+    # Lee consented in advance, so greets the chat (not addressed to LMA) instead of replying.
+    advance_consent:
+      lee-park: Hi all, Lee here
+    # Seconds from the moment the tracks start.
+    steps:
+      - {at: 20, guest: dana-ruiz, command: chat, text: "Pilot scope notes: https://example.com/northwind/pilot-scope"}
+      - {at: 45, guest: sam-okafor, command: present, text: "Route planning pilot: Two north region depots, About 40 routes a day, Driver app out of scope"}
+      - {at: 75, guest: sam-okafor, command: unpresent}
+    delete_meeting: false
+
+  - name: rehearsal
+    labels:
+      demo-session: rehearsal
+    speakers:
+      - {name: Dana Ruiz, slug: dana-ruiz, track: ../../../scratch/tracks/kickoff/dana-ruiz.wav}
+      - {name: Sam Okafor, slug: sam-okafor, track: ../../../scratch/tracks/kickoff/sam-okafor.wav}
+    steps:
+      - {at: 30, guest: sam-okafor, command: chat, text: "Security review checklist: https://example.com/northwind/review-checklist"}
+    # A rehearsal: the meeting is deleted once its report is written.
+    delete_meeting: true

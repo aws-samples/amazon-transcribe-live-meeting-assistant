@@ -63,6 +63,10 @@
       "type": "boolean",
       "default": false,
       "formerParameter": "ShowSpeakerLabel"
+    },
+    "vocabularySuggestions": {
+      "type": "boolean",
+      "default": false
     }
   },
   "recording": {

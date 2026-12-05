@@ -66,6 +66,11 @@ def _resolve_wav_bytes(override: str | None) -> bytes:
         ) from err
 
 
+def upload_topic(run_id: str, idx: int) -> str:
+    """The meeting topic of one synthetic upload; the backend's id for it begins with it."""
+    return f"loadtest-{run_id} upload {idx:05d}"
+
+
 # ---------------------------------------------------------------------------
 # Per-meeting coroutine
 # ---------------------------------------------------------------------------
@@ -79,11 +84,13 @@ async def _upload_one(
 ) -> dict[str, Any]:
     import aiohttp  # optional-dep
 
-    call_id = f"loadtest-{run_id}-upload-{idx:05d}"
+    # The backend makes the meeting's id from the topic and returns it as
+    # callId. Starting the topic with loadtest-<run-id> starts the id, and so
+    # the pending upload's key, with it too, which `lma-load cleanup` matches.
+    call_id = None
     filename = "synthetic.wav"
     input_obj = {
-        "callId": call_id,
-        "meetingTopic": f"LoadTest Upload {idx:05d}",
+        "meetingTopic": upload_topic(run_id, idx),
         "localSpeakerName": agent_label,
         "remoteSpeakerName": "LoadSim-Customer",
         "filename": filename,
@@ -114,6 +121,7 @@ async def _upload_one(
                     f"createUploadMeeting failed: {body['errors']}"
                 )
             out = body["data"]["createUploadMeeting"]
+            call_id = out["callId"]
             upload_url = out["uploadUrl"]
             upload_content_type = out["contentType"]
 
@@ -128,7 +136,7 @@ async def _upload_one(
                         f"S3 PUT returned {put_resp.status}: {await put_resp.text()}"
                     )
         return {
-            "callId": out["callId"],
+            "callId": call_id,
             "status": "ok",
             "elapsed_ms": round((time.monotonic() - t0) * 1000, 1),
             "bytes": len(wav_bytes),

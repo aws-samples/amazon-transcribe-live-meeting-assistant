@@ -102,6 +102,7 @@ export default defineConfig({
           label: "MCP Server Integration",
           items: [
             { label: "MCP Servers Overview", slug: "mcp-servers" },
+            { label: "Meeting Export", slug: "meeting-export" },
             {
               label: "MCP API Key Auth",
               slug: "mcp-api-key-auth",

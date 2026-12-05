@@ -139,6 +139,7 @@ def test_the_readers_that_resolve_are_the_expected_ones() -> None:
     assert resolving >= {
         "lma-ai-stack/source/lambda_functions/bedrock_summary_lambda/index.py",
         "lma-ai-stack/source/lambda_functions/agenda_deriver/index.py",
+        "lma-ai-stack/source/lambda_functions/vocabulary_suggestions/index.py",
         "lma-ai-stack/source/lambda_functions/live_guidance_analyzer/index.py",
         "lma-ai-stack/source/lambda_functions/meeting_whiteboards/index.py",
         "lma-ai-stack/source/lambda_functions/meeting_invitation_parser/index.py",

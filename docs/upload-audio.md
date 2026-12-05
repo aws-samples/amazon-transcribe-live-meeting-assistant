@@ -162,6 +162,12 @@ used, and the Configuration page's settings are neither read nor checked. The re
 `transcriptionLanguage` is the applied language: a language code, or
 `identify-language` / `identify-multiple-languages`.
 
+Every upload is given a new meeting ID by LMA: the meeting topic, the time and
+a random suffix, such as `Weekly-Sync-20250102T030405-1a2b3c4d`. The response's
+`callId` is that ID; use it to open, read or delete the meeting. A `callId` in
+the request is not used. If the upload cannot be started, the mutation answers
+*The upload could not be started. Try again.*
+
 ## What Happens After the Upload
 
 ```

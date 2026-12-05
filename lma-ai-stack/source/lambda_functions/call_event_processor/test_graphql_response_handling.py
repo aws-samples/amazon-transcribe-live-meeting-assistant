@@ -3709,6 +3709,79 @@ def test_a_meeting_that_could_not_be_read_at_its_end_still_queues_the_whiteboard
     assert _whiteboard_runs(whiteboards_hook) == [{"CallId": "call-1", "Trigger": "final"}]
 
 
+# ── custom vocabulary suggestions ───────────────────────────────────────────
+
+VOCABULARY_FUNCTION = "stack-VocabularySuggestions"
+
+
+@pytest.fixture
+def vocabulary_hook(monkeypatch) -> RecordingLambda:
+    hook = RecordingLambda()
+    monkeypatch.setattr(cep, "VOCABULARY_SUGGESTIONS_ARN", VOCABULARY_FUNCTION)
+    monkeypatch.setattr(cep, "LAMBDA_HOOK_CLIENT", hook, raising=False)
+    return hook
+
+
+def _vocabulary_passes(hook: RecordingLambda) -> List[Dict[str, Any]]:
+    return [
+        json.loads(invocation["Payload"])
+        for invocation in hook.invocations
+        if invocation["FunctionName"] == VOCABULARY_FUNCTION
+    ]
+
+
+def _end_twice(schema: Any, monkeypatch) -> None:
+    for status in ("STARTED", "ENDED"):
+        session = QueuedSession(
+            schema,
+            [
+                {"getCall": {"CallId": "call-1", "Status": status}},
+                {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}},
+            ],
+        )
+        process_event(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+
+
+def test_a_meeting_that_ends_queues_one_vocabulary_pass_while_the_setting_is_on(
+    schema, emitted, vocabulary_hook, monkeypatch
+):
+    monkeypatch.setattr(cep, "vocabulary_suggestions_on", lambda: True)
+    _end_twice(schema, monkeypatch)
+    assert _vocabulary_passes(vocabulary_hook) == [{"CallId": "call-1", "Trigger": "meeting-end"}]
+    assert all(i["InvocationType"] == "Event" for i in vocabulary_hook.invocations)
+
+
+def test_no_vocabulary_pass_is_queued_while_the_setting_is_off(
+    schema, emitted, vocabulary_hook, monkeypatch
+):
+    monkeypatch.setattr(cep, "vocabulary_suggestions_on", lambda: False)
+    _end_twice(schema, monkeypatch)
+    assert _vocabulary_passes(vocabulary_hook) == []
+
+
+@pytest.mark.parametrize("saved, expected", [({"vocabularySuggestions": True}, True), ({}, False)])
+def test_the_vocabulary_setting_is_read_from_the_transcription_section(
+    monkeypatch, saved, expected
+):
+    reads = []
+
+    def read_setting(section, setting, default=None, **_kwargs):
+        reads.append((section, setting))
+        return saved.get(setting, default)
+
+    monkeypatch.setattr(cep, "read_setting", read_setting)
+    assert cep.vocabulary_suggestions_on() is expected
+    assert reads == [("transcription", "vocabularySuggestions")]
+
+
+def test_a_vocabulary_setting_that_cannot_be_read_is_off(monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("table unreachable")
+
+    monkeypatch.setattr(cep, "read_setting", broken)
+    assert cep.vocabulary_suggestions_on() is False
+
+
 @pytest.mark.parametrize(
     "settings, event_value, expected",
     [

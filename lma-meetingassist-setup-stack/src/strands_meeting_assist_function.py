@@ -2252,7 +2252,8 @@ def create_whiteboard_tools(call_id: str, user_email: str, message_id: str = Non
         Args:
             template: One of the templates list_meeting_whiteboards names (decisions, process,
                 architecture, comparison, timeline, gantt, user_stories, raci, risks,
-                decision_log, retrospective, blank). Default decisions.
+                decision_log, retrospective, requirements, gaps, stride, blank). Default
+                decisions.
             title: A short title; the template's name when empty.
             instructions: What the assistant's automatic updates should keep on it, if the user
                 said (at most 1000 characters).

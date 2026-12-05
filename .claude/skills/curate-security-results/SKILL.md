@@ -8,8 +8,8 @@ description: "Use to capture, update or publish a release's security test result
 Use this skill when asked to **capture the security results for a release**,
 **update the security snapshot**, **publish the security test results**, or
 **curate the SRT / access test / ZAP output**. It produces
-`security/test-results/<version>/summary.md` and `summary.json`, which are
-committed to this **public** repository. Running the tests themselves is
+`security/test-results/<version>/summary.md`, `summary.json` and `continuum.md`,
+which are committed to this **public** repository. Running the tests themselves is
 `.claude/skills/run-security-tests/SKILL.md`; what each test checks is
 `docs/security-testing.md`.
 
@@ -26,7 +26,11 @@ Counts only, by construction (`scripts/security/curate_snapshot.py`):
   per target, and the scan mode;
 - the release version, the date, the stack's version, the commit each part's
   tests ran from (or `not recorded`), what was not run, and what the tests do not
-  exercise.
+  exercise;
+- in `continuum.md` (and the `continuum` record of `summary.json`), the AWS
+  Continuum penetration test: the run date, job status, task hours used and cap,
+  whether the cap ended the job, findings by risk level and validation status,
+  and how many were fixed and how many accepted; nothing per finding; or `not run`.
 
 Never an alert name, a finding's text, a check's subject or what it observed, a
 URL, a hostname, an ARN, an account id, a Region or a stack name. The curator
@@ -79,9 +83,49 @@ carries its own *measured* date, so parts from different days are visible as
 such. Pass a part's commit only when you know which commit its tests ran from;
 otherwise it reads `not recorded`.
 
+## The AWS Continuum record
+
+`make stacktest-continuum` (`.claude/skills/run-security-tests/SKILL.md`) is run by
+hand, costs money, and exports the detail of each finding to
+`scratch/continuum/<run id>/`. `make security-results` never runs it. The snapshot
+carries it only when `CONTINUUM_DIR=<export dir>` names a triaged export; without
+one, `continuum.md` says the test was not run.
+
+1. Triage every finding in the export against the role matrix and
+   `docs/user-based-access-control.md`. Fix confirmed ones with neutral commit, PR
+   and CHANGELOG text; never paste export content into any of them.
+2. Once the fixes have merged, write `dispositions.json` beside the export: a JSON
+   object mapping each finding id to `{"status": "fixed", "pr": <number>}` or
+   `{"status": "accepted", "reason": "<one line, at most 120 characters>"}`, for
+   every finding the service did not mark a false positive, including those not
+   reproduced. The file is never published or committed; only the counts of
+   fixed and accepted findings are.
+3. Run the snapshot with the export:
+
+   ```bash
+   AWS_PROFILE=default make security-results STACK=<name> REGION=<region> SNAPSHOT=1 \
+     CONTINUUM_DIR=scratch/continuum/<run id> CONTINUUM_TASK_HOURS_USED=<hours>
+   ```
+
+   (or `make security-snapshot CONTINUUM_DIR=...` from reports on disk). The
+   export does not record the task hours used; read them from the service console,
+   or the record says `not recorded`.
+
+The curator reads only the enumerated fields of each finding (risk level,
+validation status, confidence, status) and publishes counts of them. Nothing
+per finding is published: not its kind, the pull request that addressed it or
+the reason it was accepted, because pairing any of those with a release would
+describe what the release changed. Every other string in the export is added to
+the guard's forbidden strings all the same. It refuses,
+writing nothing (exit 1), when `dispositions.json` is missing or malformed, names a
+finding the export does not contain, or leaves a finding that is not a false
+positive without a disposition; `make security-results` checks this before it runs
+anything. A confirmed finding is not a failure the curator gates on: the record is
+counts only. Never commit the export or `dispositions.json`.
+
 ## Before committing the snapshot
 
-1. **Read `summary.md` and `summary.json` line by line** against CLAUDE.md's
+1. **Read `summary.md`, `summary.json` and `continuum.md` line by line** against CLAUDE.md's
    *Security Disclosure Hygiene*. The guard catches identifier shapes; it cannot
    judge prose. Look in particular at each *not run* reason (it is the one free
    text that comes from the tests) and at every count that is not zero.

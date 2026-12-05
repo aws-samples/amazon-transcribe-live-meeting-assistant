@@ -103,10 +103,30 @@ table, the conventions of a diagram):
 | Risk register (`risks`) | Risks, Notes | A table of each risk's likelihood, impact, owner, mitigation and status. |
 | Decision log (`decision_log`) | Decision log, Open questions | Each decision as a short decision record: status, context, decision, consequences and alternatives considered; a reversed decision marked Superseded. |
 | Retrospective (`retrospective`) | Went well, To improve, Actions | Points merged where they repeat; each action with its owner and date when said. |
+| Requirements (`requirements`) | Requirements, Open questions | A table of each requirement with its ID, type, wording, who raised it and its status. IDs are numbered by type: `FR-1` for a functional requirement, `NFR-1` for a non-functional one, `C-1` for a constraint and `A-1` for an assumption. An ID is never renumbered, reused or given another type: a changed requirement keeps it, and a dropped one stays, marked Withdrawn. |
+| Gaps and next agenda (`gaps`) | Gaps, Next meeting agenda | A table of what the meeting could not settle, each gap (`G-1`, `G-2`) with the question that would close it, who must answer it (`not named` when nobody was) and its status; and the open gaps' questions as a numbered agenda, grouped by who must answer them, to use as the next meeting's agenda. |
+| Threat model (STRIDE) (`stride`) | Components, Threats, Open questions | A table of the components, data stores and external parties mentioned, with their trust boundary and the data each handles; a table of threats (`T-1`, `T-2`), each with its component, its STRIDE category (one of the six the model names), the control the meeting named for it, or `UNKNOWN` when it named none, and its status. |
 | Blank (`blank`) | Notes | |
 
 A template's panels start empty and are the assistant's. With the assistant's
 updates off, they are filled by hand like any other panel.
+
+**IDs are kept.** On the Requirements panel of a `requirements` whiteboard, the
+Gaps panel of a `gaps` whiteboard and the Threats panel of a `stride` whiteboard,
+each table row has an ID in its first cell (`FR-2`, `G-1`, `T-3`, in bold or not) that later runs,
+the assistant chat and the people reading the whiteboard refer to. An automatic
+update by the assistant that would leave out a row's ID, by deleting the row or
+renumbering it (a mention of the ID in another row does not keep it), is not applied:
+the panel keeps its rows, and the run's changes to the whiteboard's other panels
+are still made. The same holds when a run's change is applied again after
+someone else changed the whiteboard. A person's own edit is not held to it: you
+can renumber or delete a row yourself, which makes the panel yours. A change asked
+for in the assistant chat is not held to it either; it is the asking person's, and
+the panel stays the assistant's unless the request asks for it to be kept as
+written (see [Asking the assistant](#asking-the-assistant)). Nor is a change made
+with the MCP whiteboard tools, which makes each panel it writes the caller's unless
+the panel is sent with `source: "assistant"` (see
+[Reading and writing them over MCP](#reading-and-writing-them-over-mcp)).
 
 A whiteboard can also carry **instructions** for the assistant, up to 1,000
 characters, such as "Track the pricing options discussed and compare them",
@@ -600,6 +620,11 @@ per-minute write counter (`r#<minute>`) and the assistant's state (`updater`).
   the meeting page (by hand or by asking its assistant chat), by the
   assistant's updates, or over MCP.
 - **No drawing canvas.** Diagrams are written as Mermaid text.
+- **A panel that keeps its IDs only grows.** A withdrawn requirement, a closed gap
+  and every threat stay on their panel, so a whiteboard used across a long series
+  of meetings can reach a Markdown panel's 8,000 characters. The assistant's
+  updates of that panel then stop, as any update over the limit is not applied;
+  trim it by hand (which makes it yours) or start a new whiteboard.
 
 ## Related
 

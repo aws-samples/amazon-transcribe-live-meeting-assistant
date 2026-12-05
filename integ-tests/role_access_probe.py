@@ -253,19 +253,29 @@ class Deployment:
 ROLE_ACCOUNTS: tuple[tuple[str, str], ...] = (("admin", "Admin"), ("user", "User"), ("participant", "Participant"))
 
 
+#: The username prefix of the live access tests' accounts, which their next run
+#: deletes once they are two hours old (security_access_probe.sweep_stale_accounts).
+USER_PREFIX = "integ-rbac-"
+
+
 def create_role_users(
-    deployment: Deployment, stamp: str, accounts: tuple[tuple[str, str], ...] = ROLE_ACCOUNTS
+    deployment: Deployment,
+    stamp: str,
+    accounts: tuple[tuple[str, str], ...] = ROLE_ACCOUNTS,
+    prefix: str = USER_PREFIX,
 ) -> list[RoleUser]:
     """A confirmed user with a permanent password for each (label, role); the caller deletes them.
 
     The label names the account in its username, so a run may make several
-    accounts of one role (test_security_access.py makes three Users).
+    accounts of one role (test_security_access.py makes three Users). A caller
+    whose accounts must outlive the live access tests' two-hour sweep passes its
+    own ``prefix``.
     """
     cognito = deployment.session.client("cognito-idp")
     made: list[RoleUser] = []
     try:
         for label, role in accounts:
-            username = f"integ-rbac-{label}-{stamp}@{deployment.email_domain}"
+            username = f"{prefix}{label}-{stamp}@{deployment.email_domain}"
             cognito.admin_create_user(
                 UserPoolId=deployment.pool_id,
                 Username=username,

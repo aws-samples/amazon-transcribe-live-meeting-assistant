@@ -13,6 +13,8 @@ Two skills drive it: `.claude/skills/prep-develop-for-release/SKILL.md` prepares
 `develop`, and `.claude/skills/release/SKILL.md` runs `make release`, which does the
 mechanical steps below in a fixed order and checks each step's preconditions before
 it changes anything. `scripts/release.py` is the authority for the exact checks.
+Between the two, `.claude/skills/release-validation/SKILL.md` runs every test tier
+against the release candidate and keeps a local validation record.
 
 ## What a release is
 

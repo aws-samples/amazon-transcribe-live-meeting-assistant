@@ -96,14 +96,21 @@ class _FrozenDatetime(datetime):
 class FakeTable:
     """Records ``put_item`` calls; can be told to fail like DynamoDB would."""
 
-    def __init__(self, error: Exception | None = None) -> None:
+    def __init__(self, error: Exception | None = None, taken: int = 0) -> None:
         self.calls: list[dict] = []
         self.error = error
+        # How many writes find their key already taken before one succeeds.
+        self.taken = taken
+        self.refused: list[str] = []
 
     # boto3 spells its keyword arguments in PascalCase.
     def put_item(self, Item, ConditionExpression=None):  # noqa: N803
         if self.error is not None:
             raise self.error
+        if self.taken:
+            self.taken -= 1
+            self.refused.append(Item["CallId"])
+            raise conditional_check_failed()
         self.calls.append({"Item": Item, "ConditionExpression": ConditionExpression})
         return {}
 
@@ -212,6 +219,16 @@ def invoke(**kwargs):
     return index.lambda_handler(make_event(**kwargs), None)
 
 
+def invoke_with_id(call_id: str, **kwargs):
+    """Run the handler with the id it makes pinned to ``call_id``, for tests of key shapes."""
+    original = index._build_call_id
+    index._build_call_id = lambda _topic: call_id
+    try:
+        return invoke(**kwargs)
+    finally:
+        index._build_call_id = original
+
+
 # ---------------------------------------------------------------------------
 # Caller identity and resolver wiring
 # ---------------------------------------------------------------------------
@@ -298,7 +315,7 @@ def test_the_announced_expiry_is_the_one_the_url_was_signed_with(env) -> None:
 def test_the_pending_key_is_prefix_then_call_id_then_filename(env) -> None:
     """Stage 2 splits this key on '/' to recover the callId; the shape is fixed."""
     table, _ = env
-    result = invoke(callId="call-abc")
+    result = invoke_with_id("call-abc")
     assert result["uploadKey"] == "lma-uploads-pending/call-abc/recording.mp3"
     assert table.item["PendingObjectKey"] == result["uploadKey"]
     assert table.item["PendingObjectBucket"] == BUCKET
@@ -313,7 +330,7 @@ def test_uploads_land_under_the_pending_prefix(env) -> None:
 
 def test_only_the_final_path_segment_of_the_supplied_filename_is_used(env) -> None:
     """A browser may send a full path; the key must stay one level under callId."""
-    result = invoke(callId="call-abc", filename="/home/user/My Meeting (1).mp3")
+    result = invoke_with_id("call-abc", filename="/home/user/My Meeting (1).mp3")
     assert result["uploadKey"] == "lma-uploads-pending/call-abc/My_Meeting_1_.mp3"
 
 
@@ -325,7 +342,7 @@ def test_only_the_final_path_segment_of_the_supplied_filename_is_used(env) -> No
 def test_the_key_always_has_exactly_three_segments_and_a_usable_name(env, filename) -> None:
     """Stage 2 requires ``<prefix><callId>/<filename>`` with both parts non-empty;
     anything else is dropped there as unparseable, so no input may reshape it."""
-    result = invoke(callId="call-abc", filename=filename)
+    result = invoke_with_id("call-abc", filename=filename)
     prefix, call_id, name = result["uploadKey"].split("/")
     assert f"{prefix}/" == index.UPLOADS_PENDING_PREFIX
     assert call_id == "call-abc"
@@ -335,7 +352,7 @@ def test_the_key_always_has_exactly_three_segments_and_a_usable_name(env, filena
 def test_a_long_filename_is_truncated_but_keeps_its_extension(env) -> None:
     """Total key length is bounded and the extension decides the player's MIME
     handling after Stage 3 promotes the file."""
-    result = invoke(callId="call-abc", filename="x" * 200 + ".mp4")
+    result = invoke_with_id("call-abc", filename="x" * 200 + ".mp4")
     name = result["uploadKey"].rsplit("/", 1)[-1]
     assert len(name) == 128
     assert name.endswith(".mp4")
@@ -364,7 +381,7 @@ def test_a_name_outside_the_character_set_still_keeps_its_extension(
     """The format decides the key's extension, which Stage 3 names the promoted
     recording after, and the MediaFormat Stage 2 hands Transcribe, so a name made
     of characters the key cannot carry must lose the name, never the format."""
-    result = invoke(callId="call-abc", filename=filename)
+    result = invoke_with_id("call-abc", filename=filename)
     assert result["uploadKey"] == f"lma-uploads-pending/call-abc/{expected}"
 
 
@@ -400,7 +417,7 @@ def test_the_extension_is_a_supported_media_format_or_absent(
     name first and the content type second; whatever else follows a dot stays
     part of the name. The same format is stored on the row for Stage 2."""
     table, _ = env
-    result = invoke(callId="call-abc", filename=filename, contentType=content_type)
+    result = invoke_with_id("call-abc", filename=filename, contentType=content_type)
     assert result["uploadKey"] == f"lma-uploads-pending/call-abc/{expected_name}"
     assert table.item.get("MediaFormat") == expected_format
     if expected_format is None:
@@ -509,11 +526,20 @@ def test_two_requests_for_the_same_topic_get_different_call_ids(env) -> None:
     assert first != second
 
 
-def test_a_caller_supplied_call_id_is_used_unchanged(env) -> None:
-    """Re-driving a known callId must address the same row and the same key."""
-    table, _ = env
-    assert invoke(callId="my.call_id-1")["callId"] == "my.call_id-1"
-    assert table.item["CallId"] == "my.call_id-1"
+@pytest.mark.parametrize("groups", [["User"], ["Admin"]], ids=["user", "admin"])
+def test_upload_ignores_call_id_from_any_caller(env, groups) -> None:
+    """The meeting's id is made here for every caller; the one in the request is not used."""
+    table, s3_client = env
+    result = index.lambda_handler(
+        make_event(identity={"username": "bob@example.com", "groups": groups}, callId="m-1"),
+        None,
+    )
+    assert result["callId"] != "m-1"
+    assert re.fullmatch(r"Weekly-Sync-20250102T030405-[0-9a-f]{8}", result["callId"])
+    assert table.item["CallId"] == result["callId"]
+    assert table.item["PK"] == f"uj#{result['callId']}"
+    assert s3_client.calls[0]["Params"]["Key"] == result["uploadKey"]
+    assert "/m-1/" not in result["uploadKey"]
 
 
 @pytest.mark.parametrize(
@@ -521,13 +547,12 @@ def test_a_caller_supplied_call_id_is_used_unchanged(env) -> None:
     ["has space", "has/slash", "x" * 129, "semi;colon", "uj#other"],
     ids=["space", "slash", "too-long", "semicolon", "hash"],
 )
-def test_a_supplied_call_id_must_match_the_permitted_character_set(env, call_id) -> None:
-    """The callId is concatenated into an S3 key, a DynamoDB partition key and a
-    Transcribe job name, each of which has its own legal alphabet."""
+def test_a_call_id_in_the_request_has_no_effect(env, call_id) -> None:
+    """Whatever the request's callId holds, the upload is made under an id of its own."""
     table, _ = env
-    with pytest.raises(index.ValidationError, match="callId must match"):
-        invoke(callId=call_id)
-    assert table.calls == []
+    result = invoke(callId=call_id)
+    assert result["callId"] != call_id
+    assert table.item["CallId"] == result["callId"]
 
 
 # ---------------------------------------------------------------------------
@@ -623,14 +648,38 @@ def test_the_parties_default_to_the_placeholder_names_the_ui_shows(env) -> None:
     assert table.item["ToNumber"] == "System"
 
 
-def test_a_duplicate_call_id_is_reported_to_the_caller_as_invalid_input(
+def test_an_id_already_in_use_is_replaced_by_a_new_one(
     monkeypatch: pytest.MonkeyPatch, env
 ) -> None:
-    """The UI can show "already used"; an unhandled error would be a 500."""
-    _, _ = env
-    monkeypatch.setattr(index, "job_table", FakeTable(error=conditional_check_failed()))
-    with pytest.raises(index.ValidationError, match="already exists for callId"):
-        invoke(callId="call-abc")
+    """The upload goes ahead under another id, and the answer names only that one."""
+    _, s3_client = env
+    table = FakeTable(taken=1)
+    monkeypatch.setattr(index, "job_table", table)
+    result = invoke()
+    [refused] = table.refused
+    assert result["callId"] != refused
+    assert table.item["CallId"] == result["callId"]
+    assert s3_client.calls[0]["Params"]["Key"] == result["uploadKey"]
+
+
+def test_upload_job_conflict_answer_is_the_same_for_any_caller(
+    monkeypatch: pytest.MonkeyPatch, env
+) -> None:
+    """When every id tried is in use, every caller gets one answer, which names no id."""
+    answers = []
+    for identity in (
+        {"username": "admin@example.com", "groups": ["Admin"]},
+        {"username": "user@example.com", "groups": ["User"]},
+    ):
+        table = FakeTable(taken=index.CALL_ID_ATTEMPTS)
+        monkeypatch.setattr(index, "job_table", table)
+        with pytest.raises(index.ValidationError) as raised:
+            index.lambda_handler(make_event(identity=identity, callId="m-1"), None)
+        answers.append(str(raised.value))
+        assert len(table.refused) == index.CALL_ID_ATTEMPTS
+        assert all(refused not in answers[-1] for refused in table.refused)
+    assert answers == [index.UPLOAD_NOT_STARTED, index.UPLOAD_NOT_STARTED]
+    assert "m-1" not in index.UPLOAD_NOT_STARTED
 
 
 def test_other_dynamodb_failures_are_not_reported_as_invalid_input(
@@ -654,9 +703,9 @@ def test_no_presigned_url_is_issued_when_the_row_cannot_be_claimed(
     """The row is the claim on the key; a URL handed out without one would let a
     file land where no stage is watching for it."""
     _, s3_client = env
-    monkeypatch.setattr(index, "job_table", FakeTable(error=conditional_check_failed()))
+    monkeypatch.setattr(index, "job_table", FakeTable(taken=index.CALL_ID_ATTEMPTS))
     with pytest.raises(index.ValidationError):
-        invoke(callId="call-abc")
+        invoke()
     assert s3_client.calls == []
 
 
@@ -708,7 +757,7 @@ def test_the_url_signs_a_put_of_exactly_one_key_with_one_content_type(env) -> No
     """The signature pins bucket, key and Content-Type, so the browser cannot
     redirect the upload elsewhere or relabel what it is sending."""
     _, s3_client = env
-    result = invoke(callId="call-abc", contentType="video/mp4", filename="a.mp4")
+    result = invoke_with_id("call-abc", contentType="video/mp4", filename="a.mp4")
     call = s3_client.calls[0]
     assert call["ClientMethod"] == "put_object"
     assert call["HttpMethod"] == "PUT"

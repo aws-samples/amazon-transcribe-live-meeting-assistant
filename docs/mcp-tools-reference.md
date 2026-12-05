@@ -243,7 +243,11 @@ been read it is `null`. Each segment has a stable `segmentId`, `startTime` and
 `endTime` (seconds on the meeting's timeline), `speaker`, `channel`, `text` and
 `type` (`speech`, `chat` for a meeting chat line, or `assistant` with
 `includeAssistant: true`). `format: "text"` and `"srt"` return the whole
-transcript file, as before.
+transcript document the summary step wrote for the meeting, once the meeting
+has been summarized with the default summary prompt (a summary regenerated
+with a prompt of its own writes no document). The document is returned only when the metadata file
+stored beside it names that meeting's ID; otherwise the answer is that the
+transcript was not found.
 
 The two speech channels are finalized separately, so each call looks back 60
 seconds behind the last segment it returned and leaves out those already
@@ -389,7 +393,7 @@ you have to poll cheaply, and `format: "markdown"` for one Markdown document.
 
 Make a whiteboard from a `template` (`decisions`, `process`, `architecture`,
 `comparison`, `timeline`, `gantt`, `user_stories`, `raci`, `risks`, `decision_log`,
-`retrospective` or `blank`; see
+`retrospective`, `requirements`, `gaps`, `stride` or `blank`; see
 [the templates](meeting-whiteboards.md#what-a-whiteboard-is)) or with the `panels` given, or change one. An update names the
 `baseVersion` it was made from, is refused if the whiteboard has moved on since, and
 takes the whole new list of `panels`. A panel the tool writes or changes is recorded

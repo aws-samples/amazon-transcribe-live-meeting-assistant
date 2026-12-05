@@ -54,7 +54,7 @@ SUITE_BACKEND = "AppSync backend-only operations"
 SUITE_MEETING = "Meeting access"
 SUITE_SURFACES = "Other entry points"
 
-USER_PREFIX = "integ-rbac-"
+USER_PREFIX = rbac.USER_PREFIX
 CLIENT_PREFIX = "integ-sectest-"
 SHORT_TOKEN_MINUTES = 5
 STALE_AFTER = timedelta(hours=2)

@@ -271,6 +271,8 @@ export async function captureMeetingPanels(
         await new Promise((resolve) => setTimeout(resolve, 800));
         const list = await shoot(page, 'participants');
         if (list) shots.push(list);
+    } else {
+        log.info('[consent] the participant list was not found on screen; no participant-list screenshot taken');
     }
     try {
         await panels.restore?.();

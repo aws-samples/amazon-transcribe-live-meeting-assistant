@@ -489,6 +489,26 @@ def test_recordings_are_left_out_with_the_reason_once_deleted_under_retention(fa
     assert details["RecordingsDeletedAt"] == "2026-11-10T00:00:00Z"
 
 
+def test_recordings_deleted_with_a_meeting_deletion_are_not_ascribed_to_retention(fakes):
+    """A meeting whose deletion stopped after its recordings went keeps its links."""
+    meeting = meeting_item(
+        RecordingsDeletedAt=s("2026-11-10T00:00:00Z"),
+        RecordingDeletionTrigger=s("meeting-deleted"),
+    )
+    meeting.pop("VideoRecordingUrl", None)
+    meeting.pop("VideoRecordingUrls", None)
+    s3, answer, _ready = build_for(fakes, OWNER, meeting=meeting, objects={})
+    archive = archive_of(s3, answer)
+    readme = archive.read("README.md").decode()
+    # The audio link's file is gone, and the meeting has no video link.
+    assert (
+        "**Audio recording, session 1**: deleted when the meeting was deleted on 2026-11" in readme
+    )
+    assert "**Video recording**: deleted when the meeting was deleted on 2026-11-10" in readme
+    assert "removed under the Retention settings" not in readme
+    assert "deleted under the Retention settings" not in readme
+
+
 def test_every_session_recording_is_included(fakes):
     earlier = f"{HOST}/lma-audio-recordings/{POSIX}-first.wav"
     meeting = meeting_item(

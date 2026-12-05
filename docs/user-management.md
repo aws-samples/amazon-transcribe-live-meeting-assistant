@@ -271,6 +271,8 @@ aws dynamodb query --table-name <EventSourcingTable> \
 | `mcp_server.import_create`, `mcp_server.import_update` | `importMCPServerLibrary`, one entry per server it creates or updates | The server's id, or a digest of it where the id holds a URL | As for an install |
 | `skill.create`, `skill.update`, `skill.delete` | `createSkill`, `updateSkill`, `deleteSkill` | The skill's id | `Name`; for an update, `PreviousUpdatedBy` |
 | `skill.import_create`, `skill.import_update` | `importSkill`, and `importSkillLibrary` for each skill it creates or updates | The skill's id | `Name` |
+| `vocabulary.accept_suggestions` | `acceptVocabularySuggestions`, logged by the `VocabularySuggestionsFunction` under `/<AI stack name>/resolvers/lambda/` | The Amazon Transcribe custom vocabulary's name | `Added`, how many phrases were added; `Named`, how many suggestions the request named; `LanguageCode`. The terms themselves are not recorded. See [Custom vocabulary suggestions](transcription-and-translation.md#custom-vocabulary-suggestions) |
+| `vocabulary.reject_suggestions` | `rejectVocabularySuggestions`, logged by the same function | `vocabulary-suggestions` | `Rejected`, how many suggestions were rejected |
 
 No entry holds credentials, passwords, a skill's text or a person's names: `Details` holds only the fields listed above, and the `AuthConfig` and `ImportedAuth` fields of an MCP server are dropped from anything recorded. An MCP server's id, name or package that holds a URL is recorded as a digest of it, as [MCP Servers](mcp-servers.md#who-made-each-change) describes.
 

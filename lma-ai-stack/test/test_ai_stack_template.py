@@ -326,6 +326,7 @@ MODEL_FALLBACKS = [
     ("summaryModelId", LAMBDA_FUNCTIONS / "meeting_invitation_parser", "FALLBACK_MODEL_ID"),
     ("summaryModelId", LAMBDA_FUNCTIONS / "speaker_name_resolver", "FALLBACK_MODEL_ID"),
     ("keyframeTextModelId", LAMBDA_FUNCTIONS / "keyframe_text_extractor", "FALLBACK_MODEL_ID"),
+    ("meetingAssistModelId", LAMBDA_FUNCTIONS / "vocabulary_suggestions", "FALLBACK_MODEL_ID"),
     (
         "meetingAssistModelId",
         MEETINGASSIST_SRC / "strands_meeting_assist_function.py",

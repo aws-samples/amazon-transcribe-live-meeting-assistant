@@ -195,10 +195,14 @@ type Call implements DynamoDbBase @aws_cognito_user_pools
 	# section deletes recordings after the summary: when they are due to be
 	# deleted, when they were (the first time), and how many recording files
 	# were removed in all. The recording links are removed with the files, and
-	# a recording stored afterwards is deleted when it arrives.
+	# a recording stored afterwards is deleted when it arrives. A meeting whose
+	# deletion stopped after its recordings were deleted carries the same
+	# fields, with RecordingDeletionTrigger "meeting-deleted"; the Retention
+	# section's deletion records there the event that started it.
 	RecordingDeletionScheduledFor: AWSDateTime
 	RecordingsDeletedAt: AWSDateTime
 	RecordingFilesDeleted: Int
+	RecordingDeletionTrigger: String
 	# How the meeting was captured and transcribed, written when it starts (and
 	# again if the engine changes, see updateCaptureContext). Absent on a meeting
 	# started before these fields existed. See
@@ -403,6 +407,9 @@ type DeleteMeetingsOutput {
 }
 
 input CreateUploadMeetingInput {
+	# Not used: every upload is given a new meeting ID, returned as
+	# CreateUploadMeetingOutput.callId. Kept so a client that still sends it is
+	# answered rather than refused.
 	callId: String
 	meetingTopic: String!
 	# The name the transcript shows for the uploading user's side. Required,
@@ -667,6 +674,12 @@ type Mutation @aws_iam {
 	updateLLMPromptTemplate(input: UpdateLLMPromptTemplateInput!): UpdateLLMPromptTemplateOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	# The price table the per-meeting cost estimate is computed with.
 	updateCallPricing(input: UpdateCallPricingInput!): UpdateCallPricingOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
+	# Custom vocabulary suggestions (docs/transcription-and-translation.md):
+	# adds the named suggestions' phrases to the configured Amazon Transcribe
+	# custom vocabulary in one update, or rejects them so the same pairs are not
+	# suggested again. For Admins, checked again in the resolver Lambda.
+	acceptVocabularySuggestions(input: AcceptVocabularySuggestionsInput!): VocabularySuggestionDecisions @aws_cognito_user_pools(cognito_groups: ["Admin"])
+	rejectVocabularySuggestions(input: RejectVocabularySuggestionsInput!): VocabularySuggestionDecisions @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	# The schema-driven configuration editor's save: every section it changed,
 	# checked against each section's schema and saved as one revision.
 	updateConfiguration(input: UpdateConfigurationInput!): UpdateConfigurationOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
@@ -847,6 +860,9 @@ type Query @aws_iam {
 	getTroubleshootingJob(JobId: ID!): TroubleshootingJob @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	# The price table behind those estimates, for the Admin who edits it.
 	getCallPricing: CallPricing @aws_cognito_user_pools(cognito_groups: ["Admin"])
+	# The pending custom vocabulary suggestions, with the vocabulary they would
+	# be added to, for Admins.
+	listVocabularySuggestions: VocabularySuggestionList @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	# What the configuration editor renders: every section's schema, the shipped
 	# baseline and a profile's changes over it. Profile defaults to "custom".
 	getConfiguration(Profile: String): ConfigurationDocument @aws_cognito_user_pools(cognito_groups: ["Admin"])
@@ -3353,6 +3369,83 @@ type UpdateCallPricingOutput @aws_cognito_user_pools {
 	Version: Int
 }
 
+# A term a meeting's transcript suggests adding to the custom vocabulary: the
+# Term as it should be written, the Phrase Amazon Transcribe would be given (and
+# DisplayAs, when the phrase does not write the term), the ways it was heard,
+# and the meetings it came from. SuggestionId is "<LanguageCode>#<key>".
+type VocabularySuggestion @aws_cognito_user_pools {
+	SuggestionId: ID!
+	LanguageCode: String!
+	Term: String!
+	Phrase: String!
+	DisplayAs: String
+	HeardAs: [String]
+	Reason: String
+	SuggestedCount: Int
+	Meetings: [String]
+	FirstSuggestedAt: AWSDateTime
+	LastSuggestedAt: AWSDateTime
+}
+
+# An Amazon Transcribe custom vocabulary in this account and Region. State is
+# Amazon Transcribe's VocabularyState: PENDING while an update is processed,
+# then READY, or FAILED with FailureReason.
+type TranscribeVocabularySummary @aws_cognito_user_pools {
+	Name: String
+	LanguageCode: String
+	State: String
+	FailureReason: String
+	LastModifiedTime: AWSDateTime
+}
+
+# listVocabularySuggestions: whether suggestions are on, the Amazon Transcribe
+# section's language and vocabulary, that vocabulary's state, and what stops an
+# accept (Problem), if anything.
+type VocabularySuggestionList @aws_cognito_user_pools {
+	Enabled: Boolean
+	LanguageCode: String
+	ConfiguredVocabulary: String
+	Vocabulary: TranscribeVocabularySummary
+	Problem: String
+	Suggestions: [VocabularySuggestion]
+}
+
+# One suggestion to accept, with the Admin's edits of its phrase and display
+# form; a value left out keeps the suggestion's own, and an empty DisplayAs
+# clears it.
+input VocabularySuggestionAcceptance {
+	SuggestionId: ID!
+	Phrase: String
+	DisplayAs: String
+}
+
+# The phrases are added to the Amazon Transcribe section's custom vocabulary,
+# which must be of the suggestions' language; no other can be named.
+input AcceptVocabularySuggestionsInput {
+	Items: [VocabularySuggestionAcceptance!]!
+}
+
+input RejectVocabularySuggestionsInput {
+	SuggestionIds: [ID!]!
+}
+
+type VocabularySuggestionOutcome @aws_cognito_user_pools {
+	SuggestionId: ID!
+	Applied: Boolean
+	Message: String
+}
+
+# What an accept or a reject did: one outcome per suggestion named, and for an
+# accept the vocabulary updated and its state afterwards (PENDING while Amazon
+# Transcribe processes the update).
+type VocabularySuggestionDecisions @aws_cognito_user_pools {
+	Success: Boolean!
+	Message: String
+	VocabularyName: String
+	VocabularyState: String
+	Outcomes: [VocabularySuggestionOutcome]
+}
+
 # Short-lived auth token for reaching a Virtual Participant's noVNC port when
 # the VP runs on Lambda MicroVMs (VPLaunchType=MICROVM).
 #
@@ -3793,7 +3886,8 @@ type MeetingWhiteboard @aws_cognito_user_pools @aws_iam {
 	Title: String!
 	# The template it was made from, one of lma_whiteboards.rules.TEMPLATES
 	# (decisions, process, architecture, comparison, timeline, gantt,
-	# user_stories, raci, risks, decision_log, retrospective or blank).
+	# user_stories, raci, risks, decision_log, retrospective, requirements,
+	# gaps, stride or blank).
 	Template: String
 	# What the assistant should keep on this whiteboard, at most 1000 characters.
 	Instructions: String

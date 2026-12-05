@@ -11,7 +11,9 @@
  * writes both times onto the meeting record (RecordingDeletionScheduledFor,
  * RecordingsDeletedAt). A pending deletion is shown only while the meeting has
  * a recording to download; a meeting with neither time shows nothing. See
- * docs/transcript-deletion.md.
+ * docs/transcript-deletion.md. A meeting whose deletion stopped after its
+ * recordings were deleted carries the same time, with the trigger
+ * MEETING_DELETED, and says so instead.
  */
 import React from 'react';
 import { Alert } from '@cloudscape-design/components';
@@ -23,10 +25,28 @@ const formatTime = (iso) => {
   return Number.isNaN(when.getTime()) ? iso : when.toLocaleString();
 };
 
-const RecordingDeletionNotice = ({ deletedAt, scheduledFor, filesDeleted = null, hasRecordings = false }) => {
+// The RecordingDeletionTrigger the meeting deletion records (meeting_controls_resolver).
+export const MEETING_DELETED = 'meeting-deleted';
+
+const RecordingDeletionNotice = ({
+  deletedAt,
+  scheduledFor,
+  filesDeleted = null,
+  hasRecordings = false,
+  trigger = null,
+}) => {
   if (deletedAt) {
     // A meeting that was never recorded has nothing to say it lost.
     if (filesDeleted === 0 && !hasRecordings) return null;
+    if (trigger === MEETING_DELETED) {
+      return (
+        <Alert type="info" header="Recordings deleted">
+          {`This meeting's audio and video recordings were deleted on ${formatTime(deletedAt)}, when the ` +
+            'meeting was deleted, so they can no longer be played or downloaded. The rest of the meeting was ' +
+            'not deleted; delete the meeting again to remove it.'}
+        </Alert>
+      );
+    }
     return (
       <Alert type="info" header="Recordings deleted">
         {`This meeting's audio and video recordings were deleted on ${formatTime(deletedAt)}, as this ` +
