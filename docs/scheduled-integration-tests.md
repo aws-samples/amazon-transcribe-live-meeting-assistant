@@ -315,20 +315,24 @@ itself included, so an exclusion created by hand for the VPC fails that test.
 
 An account set up from an earlier version of this page has such an exclusion
 for the stack's VPC. Find it and delete it; the stack's subnet exclusions keep
-capture working without it:
+capture working without it. The first two commands look up the VPC id, from
+the `VPC` resource of the stack's nested VPC stack:
 
 ```bash
-aws ec2 describe-vpc-block-public-access-options --region us-west-2
+VPC_STACK=$(aws cloudformation describe-stack-resource --region us-west-2 \
+    --stack-name lma-integtest1 --logical-resource-id VPCSTACK \
+    --query StackResourceDetail.PhysicalResourceId --output text)
+VPC_ID=$(aws cloudformation describe-stack-resource --region us-west-2 \
+    --stack-name "$VPC_STACK" --logical-resource-id VPC \
+    --query StackResourceDetail.PhysicalResourceId --output text)
 aws ec2 describe-vpc-block-public-access-exclusions --region us-west-2 \
-    --query "VpcBlockPublicAccessExclusions[?ends_with(ResourceArn, '/<the stack's VPC id>')].[ExclusionId,State,ResourceArn]" \
+    --query "VpcBlockPublicAccessExclusions[?ends_with(ResourceArn, '/$VPC_ID')].[ExclusionId,State,ResourceArn]" \
     --output table
 aws ec2 delete-vpc-block-public-access-exclusion --region us-west-2 \
-    --exclusion-id <the exclusion id from the previous command>
+    --exclusion-id <exclusion-id>
 ```
 
-The VPC id is the `VPC` resource of the stack's nested VPC stack
-(`aws cloudformation describe-stack-resource --region us-west-2 --stack-name
-<the VPCSTACK physical id> --logical-resource-id VPC`). An exclusion goes from
+Use the exclusion id the third command lists. An exclusion goes from
 `delete-in-progress` to `delete-complete` within a few minutes; the test counts
 only exclusions that are `create-complete` or `update-complete`.
 
