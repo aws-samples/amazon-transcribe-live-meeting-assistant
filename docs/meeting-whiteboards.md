@@ -294,7 +294,8 @@ While the assistant's updates are on for a meeting, its runs are started from
 the transcript, the way [live guidance](live-guidance.md) runs are: each
 finished speech segment of the meeting can start one. A run happens:
 
-- at most once every **Seconds between runs** (180 by default) for each meeting;
+- at most once every **Seconds between runs** (180 by default) for each meeting
+  (except a playbook meeting's first three runs, below);
 - only when at least **New transcript segments a run needs** (15 by default)
   have been said since the last run, so a quiet meeting costs nothing; the
   first run of a meeting starts once that many have been said (counted for the
@@ -453,7 +454,7 @@ the transcript is deleted.
 | Setting | Default | Meaning |
 |---|---|---|
 | On for new meetings (`defaultEnabled`) | off | Whether a new meeting starts with the assistant's updates on. Every preset sets it off except Full record (external meetings), which sets it on. |
-| Seconds between runs (`intervalSeconds`) | 180 | The least time between two runs on one meeting (60 to 3600). |
+| Seconds between runs (`intervalSeconds`) | 180 | The least time between two runs on one meeting (60 to 3600), except before a playbook meeting's first three runs, which wait at most 45 seconds. |
 | New transcript segments a run needs (`minNewSegments`) | 15 | A run with fewer new finished segments makes no model call. |
 | Runs per meeting at most (`maxRunsPerMeeting`) | 60 | Caps what the assistant's updates can cost per meeting; at 180 seconds, 60 runs cover three hours. 0 turns them off for the deployment, Update now included; whiteboards can still be made and edited by hand. |
 | Whiteboards per meeting (`maxWhiteboardsPerMeeting`) | 5 | At most 10. |

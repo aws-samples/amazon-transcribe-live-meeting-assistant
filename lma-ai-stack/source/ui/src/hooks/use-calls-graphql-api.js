@@ -85,7 +85,7 @@ export const isCallUnavailable = (reason) => {
   const errors = Array.isArray(reason?.errors) ? reason.errors : [];
   return (
     errors.length > 0 &&
-    errors.every((error) => error?.errorType === 'Unauthorized' || error?.errorType === 'AuthorizationError')
+    errors.every((error) => error?.errorType === 'AuthorizationError')
   );
 };
 

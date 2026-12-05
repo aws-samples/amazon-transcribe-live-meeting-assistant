@@ -389,7 +389,7 @@
           "order": 1,
           "type": "integer",
           "title": "Seconds between runs",
-          "description": "Minimum time between two runs on one meeting; longer means fewer model calls.",
+          "description": "Minimum time between two runs on one meeting; longer means fewer model calls. A meeting running a playbook waits at most 45 seconds before each of its first three runs.",
           "minimum": 60,
           "maximum": 3600
         },

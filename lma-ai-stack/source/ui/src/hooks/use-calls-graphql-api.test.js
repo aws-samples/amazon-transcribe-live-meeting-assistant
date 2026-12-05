@@ -192,11 +192,11 @@ describe('isCallUnavailable', () => {
 
   it('takes a meeting this user cannot read for one that is not shown, not a failure', () => {
     expect(isCallUnavailable(rejected('AuthorizationError'))).toBe(true);
-    expect(isCallUnavailable(rejected('Unauthorized', 'AuthorizationError'))).toBe(true);
   });
 
   it('reports every other failure', () => {
     expect(isCallUnavailable(rejected('Lambda:Unhandled'))).toBe(false);
+    expect(isCallUnavailable(rejected('Unauthorized'))).toBe(false);
     expect(isCallUnavailable(rejected('AuthorizationError', 'Lambda:Unhandled'))).toBe(false);
     expect(isCallUnavailable({ errors: [] })).toBe(false);
     expect(isCallUnavailable(new Error('Network error'))).toBe(false);
