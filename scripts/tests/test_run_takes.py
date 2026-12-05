@@ -142,7 +142,6 @@ def test_check_files_reports_missing_tracks_and_keepalives(tmp_path):
 
 def test_check_mode_validates_without_aws(tmp_path, capsys):
     path = tmp_path / "board.json"
-    import json
 
     path.write_text(json.dumps(_storyboard(tmp_path)), encoding="utf-8")
     assert rt.main([str(path), "--check"]) == 0
@@ -322,7 +321,6 @@ class FakeMcp:
                 "meeting": {"transcriptRetained": True},
                 "transcript": [{"kind": "speech"}, {"kind": "chat"}],
                 "summary": {"sections": [{"key": "overview", "text": "SECRET SUMMARY TEXT"}]},
-                "decisions": [{"text": "x"}],
                 "whiteboards": [
                     {
                         "title": "Plan",
@@ -564,3 +562,13 @@ def test_an_export_link_that_cannot_be_read_fails_the_report(tmp_path):
     runner.read_url = broken
     with pytest.raises(rt.TakeFailed, match="could not be read from its link"):
         runner.write_report(take, "m-1")
+
+
+def test_parts_an_export_does_not_carry_are_null_in_the_report(tmp_path):
+    (take,) = rt.parse_storyboard(_storyboard(tmp_path), tmp_path)
+    report = rt.build_report(take, "m-1", {"actionItems": [{"text": "a"}]}, {}, {})
+    assert report["counts"]["actionItems"] == 1
+    # A stack whose export lists no decisions or risks: unknown, not zero.
+    assert report["counts"]["decisions"] is None and report["counts"]["risks"] is None
+    listed = rt.build_report(take, "m-1", {"decisions": [{"text": "d"}], "risks": []}, {}, {})
+    assert listed["counts"]["decisions"] == 1 and listed["counts"]["risks"] == 0

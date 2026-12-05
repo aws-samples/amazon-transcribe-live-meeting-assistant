@@ -483,7 +483,9 @@ def build_report(
             for w in export.get("whiteboards") or []
         ],
         "counts": {
-            key: _count(export.get(key))
+            # decisions and risks are parts of exports from stacks that list
+            # them; an export without the part counts as null, not as none found.
+            key: _count(export.get(key)) if key in export else None
             for key in (
                 "decisions",
                 "risks",
@@ -654,7 +656,7 @@ class TakeRunner:
 
     def wait_for_vp(self, take: Take) -> tuple[str, str]:
         self.status.write(f"ARMED {take.name}")
-        armed_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+        armed_at = datetime.fromtimestamp(self.now(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
         reported: set[str] = set()
         deadline = self.now() + take.arm_timeout_min * 60
         while True:
@@ -680,6 +682,9 @@ class TakeRunner:
             if state in VP_JOINED:
                 break
             if state in VP_OVER or self.now() > deadline:
+                if state not in VP_OVER:
+                    # Still trying to join: ended, so it is not left for someone to end.
+                    self._end_vp_quietly(vp)
                 raise TakeFailed(f"VP status {state} before joining")
             self.sleep(10)
         self.status.write(f"VP joined {take.name} ({state})")

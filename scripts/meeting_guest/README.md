@@ -217,7 +217,8 @@ consent evidence image's kind and its check's verdict (from
 `get_meeting_record`'s consent section, which needs the meeting's owner or an
 Admin) and the counts by verdict, whether audio and
 video recordings exist, each whiteboard's title, template, version and panel
-count, the numbers of decisions, risks, action items, links, key frames,
+count, the numbers of decisions and risks (null where the export has no such
+part), action items, links, key frames,
 guidance items and checklist items, and the summary's section keys. Keep
 reports in the gitignored work folder; read the summary itself in the web UI.
 
