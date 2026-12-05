@@ -67,6 +67,25 @@ def _storyboards() -> list[dict]:
         return yaml.safe_load(handle)["storyboards"]
 
 
+def _kind_problems(boards: list[dict]) -> list[str]:
+    """What is wrong with the entries' kind and cut_of fields, one line each."""
+    by_id = {b["id"]: b for b in boards}
+    problems = []
+    for board in boards:
+        kind = board.get("kind")
+        if kind not in (None, "full", "exec-cut"):
+            problems.append(f"{board['id']}: kind {kind!r}")
+        elif kind == "exec-cut":
+            source = by_id.get(board.get("cut_of"))
+            if not source or source.get("kind") != "full":
+                problems.append(f"{board['id']}: cut_of must name a storyboard with kind: full")
+            elif board["id"] != f"{source['id']}-exec":
+                problems.append(f"{board['id']}: a cut of {source['id']} is {source['id']}-exec")
+        elif "cut_of" in board:
+            problems.append(f"{board['id']}: cut_of is for an exec-cut only")
+    return problems
+
+
 @pytest.mark.unit
 class TestStoryboardsFile:
     def test_parses_and_every_entry_has_what_the_skill_reads(self):
@@ -77,18 +96,27 @@ class TestStoryboardsFile:
             assert not missing, f"storyboard {board.get('id')!r} lacks {sorted(missing)}"
 
     def test_kind_is_full_or_an_exec_cut_of_a_full_demo(self):
-        boards = {b["id"]: b for b in _storyboards()}
-        for board in boards.values():
-            kind = board.get("kind")
-            assert kind in (None, "full", "exec-cut"), f"{board['id']}: kind {kind!r}"
-            if kind == "exec-cut":
-                source = boards.get(board.get("cut_of"))
-                assert source and source.get("kind") == "full", (
-                    f"{board['id']}: cut_of must name a storyboard with kind: full"
-                )
-                assert board["id"] == f"{source['id']}-exec", board["id"]
-            else:
-                assert "cut_of" not in board, f"{board['id']}: cut_of is for an exec-cut only"
+        assert _kind_problems(_storyboards()) == []
+
+    def test_the_kind_check_accepts_a_full_demo_and_its_cut(self):
+        boards = [
+            {"id": "tour", "kind": "full"},
+            {"id": "tour-exec", "kind": "exec-cut", "cut_of": "tour"},
+        ]
+        assert _kind_problems(boards) == []
+
+    @pytest.mark.parametrize(
+        "boards",
+        [
+            [{"id": "tour", "kind": "short"}],
+            [{"id": "tour"}, {"id": "tour-exec", "kind": "exec-cut", "cut_of": "tour"}],
+            [{"id": "tour", "kind": "full"}, {"id": "cut", "kind": "exec-cut", "cut_of": "tour"}],
+            [{"id": "tour-exec", "kind": "exec-cut"}],
+            [{"id": "tour", "kind": "full", "cut_of": "other"}],
+        ],
+    )
+    def test_the_kind_check_rejects_a_malformed_kind_or_cut(self, boards):
+        assert _kind_problems(boards)
 
     def test_ids_are_unique_slugs(self):
         ids = [b["id"] for b in _storyboards()]

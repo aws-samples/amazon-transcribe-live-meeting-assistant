@@ -42,7 +42,8 @@ load, and never describe a capability the stack does not have deployed.
    click should already have landed once before the recorder is running.
 6. **Record**, one `mark --say` per chapter.
 7. **Render, watch the pacing and click tables, re-take if needed.**
-8. **Hand over**: the mp4, the docs entry draft, and the saved storyboard.
+8. **Hand over**: the mp4, the docs entry draft, and the saved storyboard, and,
+   for a `kind: full` demo, its executive cut.
 
 Only steps 3 and 4 block on the user. Everything else runs to completion.
 
@@ -213,7 +214,10 @@ request, offer to re-record it (updated for the current version) as one of the
 three proposals — a demo that exists for the previous release is the one most worth
 refreshing. Each entry's `last_recorded` says
 when it was last recorded and on which version; rehearse it again before recording,
-since the product may have changed since.
+since the product may have changed since. Never offer a `kind: exec-cut` entry as
+a re-record: it has no footage of its own. Re-recording the demo its `cut_of`
+names means making the cut again from the new footage and updating the cut's
+`last_recorded` too.
 
 ### A changelog section
 
@@ -261,8 +265,8 @@ A **full product demo** is a storyboard entry with `kind: full`: a meeting from
 start to finish, about 6–10 minutes, built in this order. Set `kind: full` when
 you plan one. An entry without `kind` is a feature demo, even when it follows a
 whole meeting, as `lma-overview` does; it gets neither this full shape nor an
-executive cut until its entry says `kind: full`. A shorter demo of the other kinds below (2–4 minutes) keeps
-the same order but uses only the parts it needs. It still shows its feature live
+executive cut until its entry says `kind: full`. A feature demo (no `kind`,
+2–4 minutes) keeps the same order but uses only the parts it needs. It still shows its feature live
 and still names the safeguards it touches, but it skips the parts it has no use
 for, such as a downstream consumer for a demo of sharing.
 
