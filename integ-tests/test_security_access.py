@@ -484,6 +484,24 @@ def test_the_transcriber_admits_only_a_genuine_access_token(deployment, accounts
         REPORT.record(probe.SUITE_SURFACES, f"transcriber upgrade with {label}", "sec-other (User)", f"HTTP {expected}", f"HTTP {status}")
 
 
+def test_the_transcriber_admits_only_access_tokens_of_its_app_client(deployment, accounts, recorded) -> None:
+    """A genuine access token of the same user, issued to another app client of the pool, is refused.
+
+    The control is the same user's token from the web app client, which the
+    transcriber admits. The other client is a temporary one, deleted when the
+    check ends.
+    """
+    with probe.TemporaryAppClient(deployment) as other_client:
+        foreign = other_client.sign_in(accounts["sec-other"])
+        cases = {
+            "a genuine access token issued to another app client of the pool": (foreign["access"], 401),
+            "a genuine access token issued to the web app client (control)": (accounts["sec-other"].tokens["access"], 101),
+        }
+        for label, (access, expected) in cases.items():
+            status = probe.transcriber_upgrade_status(deployment, f"Bearer {access}")
+            REPORT.record(probe.SUITE_SURFACES, f"transcriber upgrade with {label}", "sec-other (User)", f"HTTP {expected}", f"HTTP {status}")
+
+
 def test_transcriber_requires_a_token_on_every_route_except_health_check(deployment, accounts, recorded) -> None:
     """Every route except the health check needs a genuine access token."""
     access = accounts["sec-other"].tokens["access"]
