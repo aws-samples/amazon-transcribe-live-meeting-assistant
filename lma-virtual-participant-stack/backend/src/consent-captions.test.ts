@@ -72,6 +72,11 @@ describe('a caption line read as a spoken reply', () => {
             ['objection', 'LMA, I object.', true],
             ['consent', 'LMA, I consent.', true],
         ]);
+        // Adjacent sentences, as Google Meet wrote one speaker's turn in a live meeting.
+        assert.deepEqual(read('Lma, I object. Lma, I agree.'), [
+            ['objection', 'Lma, I object.', true],
+            ['consent', 'Lma, I agree.', true],
+        ]);
         assert.deepEqual(read('LMA, I consent, but I do not consent to video.'), [['objection', 'LMA, I consent, but I do not consent to video.', true]]);
     });
 

@@ -33,6 +33,8 @@ export interface CaptionReplyFlow {
     readonly wantsCaptionReplies: boolean;
     readonly settings: { consentPhrases: string[]; objectionPhrases: string[] };
     handleCaptionReply(speaker: string, text: string, captureShot?: () => Promise<CaptionShot | null>): ConsentDecision | null;
+    /** Tells the flow how to know whether the captions are on now. */
+    setCaptionsOn?(on: () => boolean): void;
 }
 
 /** A reply found in a caption line: its decision and the words it was read from. */
@@ -56,9 +58,9 @@ const SENTENCE = /[^.!?]+[.!?]*/g;
  * of a spoken reply (classifySpokenReply). A platform such as Google Meet
  * shows a speaker's whole turn as one growing line, often longer than a reply
  * may be, so the line is read sentence by sentence: a sentence is a reply when
- * it, or it with the sentence before it (captions can write "LMA. I
- * consent."), is one, an objection before a consent, and the words kept are
- * the shorter of the two. A line with no reply in any sentence is read whole
+ * it is one on its own, or else when it is one together with the sentence
+ * before it (captions can write "LMA. I consent."), and the words kept are the
+ * sentence, or the two. A line with no reply in any sentence is read whole
  * when it is no longer than a contained reply may be.
  */
 export function matchCaptionReplies(
@@ -73,7 +75,10 @@ export function matchCaptionReplies(
     for (let i = 0; i < sentences.length; i += 1) {
         const windows = i > 0 ? [sentences[i], `${sentences[i - 1]} ${sentences[i]}`] : [sentences[i]];
         const read = windows.map((words) => ({ words, decision: classifySpokenReply(words, consentPhrases, objectionPhrases) }));
-        const found = read.find((r) => r.decision === 'objection') ?? read.find((r) => r.decision === 'consent');
+        // The sentence on its own first: the pair is only for a reply split
+        // over two sentences, and must not let the sentence before it decide
+        // ("LMA, I object. LMA, I agree." is an objection, then a consent).
+        const found = read[0].decision ? read[0] : read[1];
         if (!found || !found.decision) continue;
         // The reply of the sentence before, read again in this pair, is the same reply.
         const previous = matches[matches.length - 1];

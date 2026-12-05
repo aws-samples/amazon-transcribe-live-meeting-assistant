@@ -45,6 +45,8 @@ import {
     speakerLinkFor,
     UNKNOWN_SENDER,
     SIGNAL_MATCH_MS,
+    CAPTION_CONSENT_WAIT_MS,
+    SPEAKER_DISAGREEMENT_MS,
     advanceConsentLine,
     coveredInAdvance,
     latestDecisions,
@@ -186,7 +188,13 @@ class FakeApi implements ConsentApi {
                 const event = (record.Events ?? []).find(
                     (e) => e.EventId === input.ConfirmsEventId && e.Source === 'voice' && e.Decision === input.Decision,
                 );
-                if (event) event.Signals = ['listening', 'captions'].filter((s) => [...(event.Signals ?? []), ...(input.Signals ?? [])].includes(s));
+                if (!event) return;
+                const same = normalizeParticipantName(event.ParticipantName) === normalizeParticipantName(input.ParticipantName);
+                const merged = ['listening', 'captions'].filter((s) => [...(event.Signals ?? []), ...(input.Signals ?? [])].includes(s));
+                if (!same && !(input.ListeningSpeakerDiffered && merged.includes('captions'))) return;
+                event.Signals = merged;
+                if (input.ListeningSpeakerDiffered) (event as { ListeningSpeakerDiffered?: boolean }).ListeningSpeakerDiffered = true;
+                if (!same) event.ParticipantName = input.ParticipantName;
             });
         }
         return this.write((record) => {
@@ -2030,10 +2038,12 @@ test('an objection with no speaker and the same objection named by the captions 
     h.flow.stop();
 });
 
-test('replies of different participants, or heard again by the same signal, are not one reply heard twice', async () => {
+test('replies of different participants apart in time, or heard again by the same signal, are not one reply heard twice', async () => {
     const h = await harness({ deployment: OPT_IN_EACH });
     h.flow.noteAttendeeCount(3);
     h.flow.handleCaptionReply('Bo Chen', 'LMA, I consent.', captionShots().shoot('bo'));
+    // Further apart than one reply attributed differently can be.
+    h.advance(SPEAKER_DISAGREEMENT_MS);
     h.flow.handleSpeech('Cy Diaz', 'LMA, I consent.');
     h.flow.handleSpeech('Cy Diaz', 'LMA consent');
     await h.flow.syncRoster();
@@ -2095,6 +2105,112 @@ test('with Read spoken replies from the captions off, or spoken replies off, cap
     off.flow.stop();
     assert.equal(effectiveConsentSettings({}).readCaptionReplies, true);
     assert.equal(effectiveConsentSettings({ readCaptionReplies: 'no' }).readCaptionReplies, true);
+});
+
+// ─── When the two signals disagree on who replied ──────────────────────────
+
+const voiceEvents = (h: Harness) => (h.api.record?.Events ?? []).filter((e) => e.Source === 'voice');
+
+test('an objection stops capture at once whichever signal hears it, and is recorded for the participant the captions name', async () => {
+    const h = await harness({ deployment: { mode: 'notify' } });
+    // The listening session takes the speaker shown speaking, which lags: it names Dana.
+    assert.equal(h.flow.handleSpeech('Dana Ruiz', 'LMA, I object.'), 'objection');
+    assert.equal(h.capture.on, false, 'stopped before anything waits on the other signal');
+    await settleAll(h);
+    h.advance(2000);
+    assert.equal(h.flow.handleCaptionReply('Sam Okafor', 'LMA, I object.', captionShots().shoot('sam')), 'objection');
+    await settleAll(h);
+    assert.equal(h.capture.on, false);
+    assert.deepEqual(
+        voiceEvents(h).map((e) => [e.ParticipantName, e.Decision, e.Signals, (e as { ListeningSpeakerDiffered?: boolean }).ListeningSpeakerDiffered]),
+        [['Sam Okafor', 'objection', ['listening', 'captions'], true]],
+        'one objection, for the participant the captions name, noting the listening named somebody else',
+    );
+    assert.ok(h.chat.includes("Correction: that objection was Sam Okafor's, as the meeting's captions show, not Dana Ruiz's."));
+    const sent = h.api.events.find((e) => e.ConfirmsEventId);
+    assert.equal(sent?.ListeningSpeakerDiffered, true);
+    assert.ok(!JSON.stringify(sent).includes('Text'), 'the correction carries no words');
+    h.flow.stop();
+});
+
+test('a consent is credited to the participant the captions name when the listening session heard it first under another name', async () => {
+    let flow: MeetingConsentFlow | null = null;
+    const waits: number[] = [];
+    const h = await harness({
+        deployment: OPT_IN_EACH,
+        sleep: async (ms) => {
+            waits.push(ms);
+            // While the consent waits, the captions read the same reply under Sam's name.
+            if (ms === CAPTION_CONSENT_WAIT_MS) flow?.handleCaptionReply('Sam Okafor', 'LMA, I consent.', captionShots().shoot('sam'));
+        },
+    });
+    flow = h.flow;
+    h.flow.setCaptionsOn(() => true);
+    h.flow.noteAttendeeCount(3);
+    h.flow.handleSpeech('Dana Ruiz', 'LMA, I consent.');
+    await settleAll(h);
+    assert.ok(waits.includes(CAPTION_CONSENT_WAIT_MS));
+    assert.deepEqual(
+        voiceEvents(h).map((e) => [e.ParticipantName, e.Signals, (e as { ListeningSpeakerDiffered?: boolean }).ListeningSpeakerDiffered]),
+        [['Sam Okafor', ['listening', 'captions'], true]],
+    );
+    assert.ok(!h.api.events.some((e) => e.ParticipantName === 'Dana Ruiz'), 'Dana was never credited with it');
+    h.flow.stop();
+});
+
+test('a consent the captions credit first is never credited to the speaker the listening session names', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH });
+    h.flow.noteAttendeeCount(3);
+    h.flow.handleCaptionReply('Sam Okafor', 'LMA, I consent.', captionShots().shoot('sam'));
+    await settleAll(h);
+    h.advance(1500);
+    h.flow.handleSpeech('Dana Ruiz', 'LMA, I consent.');
+    await settleAll(h);
+    assert.deepEqual(
+        voiceEvents(h).map((e) => [e.ParticipantName, e.Signals, (e as { ListeningSpeakerDiffered?: boolean }).ListeningSpeakerDiffered]),
+        [['Sam Okafor', ['listening', 'captions'], true]],
+    );
+    assert.ok(!h.api.events.some((e) => e.ParticipantName === 'Dana Ruiz'));
+    assert.ok(!h.chat.some((m) => m.startsWith('Correction')), 'nothing was said under the wrong name');
+    h.flow.stop();
+});
+
+test('a consent heard only by the listening session is credited to the speaker it names, as without captions', async () => {
+    const waits: number[] = [];
+    const h = await harness({ deployment: OPT_IN_EACH, sleep: async (ms) => void waits.push(ms) });
+    h.flow.setCaptionsOn(() => true);
+    h.flow.noteAttendeeCount(2);
+    h.flow.handleSpeech('Dana Ruiz', 'LMA, I consent.');
+    await settleAll(h);
+    assert.ok(waits.includes(CAPTION_CONSENT_WAIT_MS), 'it waited briefly for the captions');
+    assert.deepEqual(voiceEvents(h).map((e) => [e.ParticipantName, e.Signals]), [['Dana Ruiz', ['listening']]]);
+    h.flow.stop();
+
+    const off = await harness({ deployment: OPT_IN_EACH, sleep: async (ms) => void waits.splice(0, waits.length, ms) });
+    off.flow.setCaptionsOn(() => false);
+    off.flow.noteAttendeeCount(2);
+    waits.length = 0;
+    off.flow.handleSpeech('Dana Ruiz', 'LMA, I consent.');
+    await settleAll(off);
+    assert.ok(!waits.includes(CAPTION_CONSENT_WAIT_MS), 'no wait where the captions are not read');
+    assert.deepEqual(voiceEvents(off).map((e) => e.ParticipantName), ['Dana Ruiz']);
+    off.flow.stop();
+});
+
+test('replies with different words from two participants are two replies, not one attributed differently', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH });
+    h.flow.noteAttendeeCount(3);
+    h.flow.handleSpeech('Dana Ruiz', 'LMA, I consent.');
+    h.flow.handleCaptionReply('Sam Okafor', 'LMA, I agree.', captionShots().shoot('sam'));
+    await settleAll(h);
+    assert.deepEqual(
+        voiceEvents(h).map((e) => [e.ParticipantName, e.Signals]),
+        [
+            ['Dana Ruiz', ['listening']],
+            ['Sam Okafor', ['captions']],
+        ],
+    );
+    h.flow.stop();
 });
 
 test('caption lines are wanted while consent is awaited and while capturing, but not while paused from the chat', async () => {

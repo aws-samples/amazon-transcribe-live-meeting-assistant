@@ -1237,6 +1237,7 @@ def confirm_reply_signals(
     name: str,
     decision: str,
     signals: List[str],
+    differed: bool = False,
 ) -> Dict:
     """Adds ``signals`` to a spoken reply already on the record, instead of recording it again.
 
@@ -1244,25 +1245,46 @@ def confirm_reply_signals(
     signal (its own listening and the meeting's captions, say): the reply is
     recorded once, by whichever signal heard it first, and each later signal is
     added to that event. Only an event of source ``voice`` with the same
-    participant and decision is changed; otherwise, or when it lists every
-    signal sent already, nothing is written and the record is answered as it is.
+    decision is changed, and with the same participant unless ``differed``.
+
+    ``differed`` says the listening session named a different speaker for the
+    reply than the captions did. The reply is then the participant the captions
+    name: ``name`` must be that one, and the event, when it was recorded under
+    another name, is recorded under ``name`` from now on, without the speaker
+    link of the listening's attribution, and marked ``ListeningSpeakerDiffered``.
+    It is allowed only with the captions among the event's signals. Otherwise,
+    or when nothing would change, nothing is written and the record is answered
+    as it is.
     """
 
     def change(record, _meeting, _access, _now):
         record = require_started(record)
         for event in record.get("Events") or []:
             if (
-                event.get("EventId") == event_id
-                and event.get("Source") == "voice"
-                and event.get("Decision") == decision
-                and consent.normalize_name(event.get("ParticipantName"))
-                == consent.normalize_name(name)
+                event.get("EventId") != event_id
+                or event.get("Source") != "voice"
+                or event.get("Decision") != decision
             ):
-                merged = consent.merged_signals(event.get("Signals"), signals)
-                if merged == list(event.get("Signals") or []):
-                    raise NothingToRecord()
-                event["Signals"] = merged
-                return record
+                continue
+            same = consent.normalize_name(event.get("ParticipantName")) == consent.normalize_name(
+                name
+            )
+            merged = consent.merged_signals(event.get("Signals"), signals)
+            if not same and not (differed and consent.SIGNAL_CAPTIONS in merged):
+                break
+            if (
+                merged == list(event.get("Signals") or [])
+                and same
+                and (not differed or event.get("ListeningSpeakerDiffered"))
+            ):
+                raise NothingToRecord()
+            event["Signals"] = merged
+            if differed:
+                event["ListeningSpeakerDiffered"] = True
+            if not same:
+                event["ParticipantName"] = name
+                event.pop("SpeakerLink", None)
+            return record
         LOGGER.info(
             "signals for %s name no matching spoken reply on its record; not added", call_id
         )
@@ -1288,7 +1310,8 @@ def record_meeting_consent_event(caller: Mapping[str, Any], data: Mapping[str, A
     signals = consent.reply_signals(data.get("Signals"), source) if caller["is_backend"] else []
     confirms = consent.clip(data.get("ConfirmsEventId"), MAX_EVENT_ID_LENGTH)
     if confirms and caller["is_backend"] and source == "voice":
-        return confirm_reply_signals(caller, call_id, confirms, name, decision, signals)
+        differed = data.get("ListeningSpeakerDiffered") is True
+        return confirm_reply_signals(caller, call_id, confirms, name, decision, signals, differed)
 
     def change(record, meeting, access, now):
         record = require_started(record)

@@ -86,6 +86,7 @@ export async function startCaptionEvidence(
                 alignName: (name) => alignCaptionName(name, transcriptionService.knownParticipantNames()),
             }),
         );
+        consent.setCaptionsOn?.(() => reader.state === 'on');
         log.info('[captions] spoken consent replies are read from the captions too');
     }
     if (!naming) {
