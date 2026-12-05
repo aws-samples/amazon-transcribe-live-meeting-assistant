@@ -365,18 +365,20 @@ def parse_entry(kind: str, line: str) -> Optional[Dict[str, Any]]:
 
 
 def _segment_at(start: Optional[float], times: SegmentTimes) -> Optional[str]:
-    """The segment a time falls in, else the last one that began before it."""
+    """The segment a time falls in, or None when it falls in none.
+
+    A time between two segments, or before the first or after the last, names
+    no segment, so an entry's ``endTime`` is never a segment's that ended
+    before its ``startTime``.
+    """
     if start is None:
         return None
-    best, best_start = None, float("-inf")
     for segment_id, (begins, ends) in times.items():
         if begins is None:
             continue
         if begins <= start <= (ends if ends is not None else begins):
             return segment_id
-        if best_start <= begins <= start:
-            best, best_start = segment_id, begins
-    return best
+    return None
 
 
 def listed_entries(

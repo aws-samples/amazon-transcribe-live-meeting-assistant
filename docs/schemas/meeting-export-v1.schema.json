@@ -399,8 +399,8 @@
         "decidedBy": { "$ref": "#/$defs/nullableString", "description": "Who decided, as the summary states it; null when it says not stated. Not checked against the meeting's speakers." },
         "applies": { "$ref": "#/$defs/nullableString", "description": "When or for what period it applies, as the summary states it; null when it says not stated." },
         "startTime": { "$ref": "#/$defs/nullableNumber", "description": "Seconds on the meeting's timeline, from the time the summary gives; null when it gives none." },
-        "endTime": { "$ref": "#/$defs/nullableNumber", "description": "The end of the segment at that time; null when there is no time, or the transcript was deleted." },
-        "segmentId": { "$ref": "#/$defs/nullableString", "description": "The transcript segment at that time; null when there is no time, or the transcript was deleted." }
+        "endTime": { "$ref": "#/$defs/nullableNumber", "description": "The end of the transcript segment that time falls in; null when there is no time, when the time is not inside a transcript segment, or the transcript was deleted." },
+        "segmentId": { "$ref": "#/$defs/nullableString", "description": "The transcript segment that time falls in; null when there is no time, when the time is not inside a transcript segment, or the transcript was deleted." }
       }
     },
     "risk": {
@@ -410,8 +410,8 @@
         "text": { "type": "string", "description": "The risk, dependency, constraint or blocker, as the summary states it." },
         "raisedBy": { "$ref": "#/$defs/nullableString", "description": "Who raised it, as the summary states it; null when it says not stated. Not checked against the meeting's speakers." },
         "startTime": { "$ref": "#/$defs/nullableNumber", "description": "Seconds on the meeting's timeline, from the time the summary gives; null when it gives none." },
-        "endTime": { "$ref": "#/$defs/nullableNumber", "description": "The end of the segment at that time; null when there is no time, or the transcript was deleted." },
-        "segmentId": { "$ref": "#/$defs/nullableString", "description": "The transcript segment at that time; null when there is no time, or the transcript was deleted." }
+        "endTime": { "$ref": "#/$defs/nullableNumber", "description": "The end of the transcript segment that time falls in; null when there is no time, when the time is not inside a transcript segment, or the transcript was deleted." },
+        "segmentId": { "$ref": "#/$defs/nullableString", "description": "The transcript segment that time falls in; null when there is no time, when the time is not inside a transcript segment, or the transcript was deleted." }
       }
     },
     "guidanceItem": {

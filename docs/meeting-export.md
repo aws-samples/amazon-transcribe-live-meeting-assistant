@@ -318,8 +318,10 @@ summary says:
   part. Unlike an action item's owner, they are not checked against the
   meeting's speakers.
 - `startTime` is the entry's `Time:` mark, in seconds; `segmentId` and
-  `endTime` are those of the transcript segment at that time, while the
-  transcript is kept.
+  `endTime` are those of the transcript segment that time falls in, while the
+  transcript is kept. They are null when the time is not inside a transcript
+  segment (between two segments, or before the first or after the last); the
+  `startTime` is still given.
 
 Each top-level bullet of the section is one entry; an indented line under it
 is not. A bullet in another shape keeps its text, with null parts. A key is

@@ -1059,18 +1059,42 @@ def test_the_summary_s_decisions_and_risks_are_exported_as_data(fakes) -> None:
             "endTime": 11.0,
         },
     ]
-    # A time past the transcript names the last segment that began before it.
+    # A time past the transcript names no segment; its own time is kept.
     assert document["risks"] == [
         {
             "text": "The vendor contract ends in June",
             "raisedBy": "Sam Lee",
-            "segmentId": "c2",
+            "segmentId": None,
             "startTime": 3600.0,
-            "endTime": 15.0,
+            "endTime": None,
         }
     ]
     # The action items, links and key frames a full-record meeting needs are all there.
     assert document["actionItems"] and document["links"] and document["keyframes"]
+
+
+def test_a_listed_entry_names_a_segment_only_when_its_time_falls_inside_one() -> None:
+    times = {"a": (2.0, 4.0), "b": (8.0, 9.5)}
+    sections = [
+        (
+            "DECISIONS",
+            "\n".join(
+                f"- **D{n}** - Decided by: Bo. Applies: now. Time: [00:{second:02d}]"
+                for n, second in enumerate((1, 3, 6, 9, 30))
+            ),
+        )
+    ]
+    entries = export.listed_entries(sections, times)["decisions"]
+    placed = [(e["startTime"], e["segmentId"], e["endTime"]) for e in entries]
+    # Before the first segment, in a gap and after the last, none is named.
+    assert placed == [
+        (1.0, None, None),
+        (3.0, "a", 4.0),
+        (6.0, None, None),
+        (9.0, "b", 9.5),
+        (30.0, None, None),
+    ]
+    assert all(e["endTime"] is None or e["endTime"] >= e["startTime"] for e in entries)
 
 
 def test_decisions_and_risks_are_absent_without_their_sections_and_empty_when_none(
