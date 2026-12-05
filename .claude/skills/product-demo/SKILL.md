@@ -325,7 +325,12 @@ pause ends at `stop`. An event needs `seq`, `t` and `type`: give each new one
 the next unused `seq`, the `t` (seconds, as the other events give it) of the
 time it stands at, and `type` `pause` or `resume`, as `ux_recorder.py pause`
 and `resume` record them. `render` drops the paused frames. A `mark` left inside a pause still
-becomes a frozen segment of its own, so the mark has to go too. Write the cut's own
+becomes a frozen segment of its own, so the mark has to go too. In the copy's
+`narration.md`, delete the headings and lines of the chapters left out, so
+`render` does not synthesise them. Set the copy's `timeline.json` `session.title`
+and `subtitle` to the cut's own, and fill in the copy's `demo.md` Key takeaways
+with the `-exec` entry's `takeaways`, so the title card and the end card are the
+cut's. Write the cut's own
 lines in the copy's `narration.md`, check the copy with `render --dry-run` (its
 pacing table should list only the kept chapters), and then render it. Add it to
 `scripts/demo_storyboards.yaml` as a complete storyboard entry of its own,
