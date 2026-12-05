@@ -267,6 +267,8 @@ async function harness(options: {
     onPoll?: (poll: () => void) => void;
     /** Gives the flow a live view, whose holds and allows go to the log after an `attach` entry. */
     liveView?: boolean;
+    /** The live view's first hold fails, as a VNC server that did not answer. */
+    liveViewHoldFailsOnce?: boolean;
 } = {}): Promise<Harness> {
     const deployment = effectiveConsentSettings(options.deployment ?? { mode: 'notify' });
     const api = options.api ?? new FakeApi({ mode: deployment.mode, rule: deployment.rule });
@@ -343,6 +345,10 @@ async function harness(options: {
         liveView: options.liveView
             ? {
                   hold: async () => {
+                      if (options.liveViewHoldFailsOnce && !log.includes('liveView:hold-failed')) {
+                          log.push('liveView:hold-failed');
+                          throw new Error('x11vnc did not answer');
+                      }
                       log.push('liveView:hold');
                   },
                   allow: async () => {
@@ -3027,4 +3033,14 @@ test('notify: the live view stays open while capture runs, and is held only whil
     await h.flow.handleChat('Bo Chen', 'I consent');
     await h.settle();
     assert.deepEqual(liveViewLog(h), ['attach', 'liveView:hold', 'liveView:allow']);
+});
+
+test('a live view hold the VNC server did not take is sent again at the next gate evaluation', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH, liveView: true, liveViewHoldFailsOnce: true });
+    await h.flow.pollOnce();
+    await h.settle();
+    const sent = h.log.filter((e) => e === 'attach' || e.startsWith('liveView:'));
+    // The failed hold is not taken as held: the next evaluation sends it again, and it is taken.
+    assert.deepEqual(sent, ['attach', 'liveView:hold-failed', 'liveView:hold']);
+    assert.equal(h.flow.liveViewHeld, true);
 });

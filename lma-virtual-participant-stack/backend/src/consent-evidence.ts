@@ -152,14 +152,81 @@ export async function revealText(root: PanelRoot, text: string): Promise<boolean
     }
 }
 
+/** A text element holding a reply's words, and the text of it and its ancestors, nearest first. */
+export interface ReplyCandidate {
+    key: string;
+    /** Folded text content of the element, its parent, and so on, up to six levels. */
+    texts: string[];
+}
+
+const foldText = (value: string | null | undefined): string => (value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+const WORD_CHARACTER = /[\p{L}\p{N}]/u;
+
+/** Whether `name` appears in `text` as whole words, not inside a longer word ("Bo" in "Bob"). */
+export function containsWholeName(text: string, name: string): boolean {
+    if (!name) return false;
+    for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
+        const before = at > 0 ? text[at - 1] : '';
+        const after = text[at + name.length] ?? '';
+        if (!WORD_CHARACTER.test(before) && !WORD_CHARACTER.test(after)) return true;
+    }
+    return false;
+}
+
+const occurrences = (text: string, part: string): number => {
+    let count = 0;
+    for (let at = text.indexOf(part); at >= 0 && part; at = text.indexOf(part, at + part.length)) count += 1;
+    return count;
+};
+
+/**
+ * How far out from a reply's text element its message is: the nearest
+ * ancestor that also names the sender, as whole words. The walk stops at an
+ * ancestor holding the reply's words more than once, which is the chat list
+ * rather than one message, so another participant's identical reply never
+ * stands in for this one. Without the sender, a fixed two levels out.
+ */
+export function messageLevel(texts: string[], needle: string, name: string): { level: number; named: boolean } {
+    for (let level = 0; level < texts.length && level < 6; level += 1) {
+        if (occurrences(texts[level], needle) > 1) break;
+        if (name && containsWholeName(texts[level], name)) return { level, named: true };
+    }
+    return { level: Math.min(2, Math.max(0, texts.length - 1)), named: false };
+}
+
+/**
+ * Which candidate is the reply sought: the latest one whose message names its
+ * sender, else the latest with the words. Null when there is none.
+ */
+export function chooseReply(
+    candidates: ReplyCandidate[],
+    text: string,
+    sender?: string | null,
+): { key: string; level: number; foundBy: 'sender' | 'text' } | null {
+    const needle = foldText(text);
+    const name = foldText(sender);
+    let bySender: { key: string; level: number } | null = null;
+    let byText: { key: string; level: number } | null = null;
+    for (const candidate of candidates) {
+        const found = messageLevel(candidate.texts, needle, name);
+        if (found.named) bySender = { key: candidate.key, level: found.level };
+        byText = { key: candidate.key, level: found.level };
+    }
+    if (bySender) return { ...bySender, foundBy: 'sender' };
+    if (byText) return { ...byText, foundBy: 'text' };
+    return null;
+}
+
+/** The attribute that marks a reply's candidate elements between the two page calls. */
+const CANDIDATE_ATTRIBUTE = 'data-lma-reply-candidate';
+
 /**
  * Scrolls the message element of one typed reply into view, and answers it:
  * the element carrying the platform's message id when one is given and found;
- * else the latest short element with the reply's words whose message, up to a
- * few levels out, also shows the sender's name; else the latest short element
- * with the words (as revealText). Several participants often send the same
- * words ("I consent"), so the sender decides between them. Null when nothing
- * is found. Never throws.
+ * else the message chooseReply picks among the short elements with the
+ * reply's words, by the sender's name; else the latest with the words. Null
+ * when nothing is found. Never throws.
  */
 export async function revealReply(
     root: PanelRoot,
@@ -170,48 +237,53 @@ export async function revealReply(
     const wanted = text.replace(/\s+/g, ' ').trim().slice(0, 200);
     if (!wanted) return null;
     try {
-        return await root.evaluate(
-            ({ needle, who, id, max }: { needle: string; who: string; id: string; max: number }) => {
+        // 1. The element with the message id, or the candidates, marked.
+        const first = await root.evaluate(
+            ({ needle, id, max, mark }: { needle: string; id: string; max: number; mark: string }) => {
                 const fold = (value: string | null) => (value || '').replace(/\s+/g, ' ').trim().toLowerCase();
                 const sought = fold(needle);
-                const name = fold(who);
-                // The element a message renders as: the nearest ancestor that
-                // also shows the sender, or a few levels out when none does.
-                const messageOf = (el: Element): { el: Element; named: boolean } => {
-                    let node: Element | null = el;
-                    for (let level = 0; node && level < 6; level += 1, node = node.parentElement) {
-                        if (name && fold(node.textContent).includes(name)) return { el: node, named: true };
-                    }
-                    let out: Element = el;
-                    for (let level = 0; level < 2 && out.parentElement; level += 1) out = out.parentElement;
-                    return { el: out, named: false };
-                };
-                const done = (el: Element, foundBy: 'message-id' | 'sender' | 'text') => {
-                    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-                    return { html: (el.outerHTML || '').slice(0, max), foundBy };
-                };
                 if (id) {
                     const quoted = id.replace(/["\\]/g, '\\$&');
                     for (const attr of ['data-message-id', 'data-mid', 'data-id', 'id']) {
                         const el = document.querySelector(`[${attr}="${quoted}"]`);
-                        if (el) return done(el, 'message-id');
+                        if (el) {
+                            el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                            return { found: { html: (el.outerHTML || '').slice(0, max), foundBy: 'message-id' as const } };
+                        }
                     }
                 }
+                const candidates: Array<{ key: string; texts: string[] }> = [];
                 const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-                let bySender: Element | null = null;
-                let byText: Element | null = null;
                 for (let node = walker.nextNode(); node; node = walker.nextNode()) {
                     const value = fold(node.textContent);
-                    if (!node.parentElement || !value.includes(sought) || value.length > sought.length + 80) continue;
-                    const message = messageOf(node.parentElement);
-                    if (message.named) bySender = message.el;
-                    byText = message.el;
+                    const parent = node.parentElement;
+                    if (!parent || !value.includes(sought) || value.length > sought.length + 80) continue;
+                    const key = String(candidates.length);
+                    parent.setAttribute(mark, key);
+                    const texts: string[] = [];
+                    for (let el: Element | null = parent, level = 0; el && level < 6; el = el.parentElement, level += 1) {
+                        texts.push(fold(el.textContent));
+                    }
+                    candidates.push({ key, texts });
                 }
-                if (bySender) return done(bySender, 'sender');
-                if (byText) return done(byText, 'text');
-                return null;
+                return { candidates };
             },
-            { needle: wanted, who: sender || '', id: messageId || '', max: MAX_REPLY_HTML_LENGTH },
+            { needle: wanted, id: messageId || '', max: MAX_REPLY_HTML_LENGTH, mark: CANDIDATE_ATTRIBUTE },
+        );
+        if ('found' in first && first.found) return first.found;
+        const candidates = ('candidates' in first && first.candidates) || [];
+        const choice = chooseReply(candidates, wanted, sender);
+        // 2. The chosen message scrolled to and answered, every mark removed first.
+        return await root.evaluate(
+            ({ key, level, foundBy, max, mark }: { key: string; level: number; foundBy: string; max: number; mark: string }) => {
+                let el: Element | null = key ? document.querySelector(`[${mark}="${key}"]`) : null;
+                for (const marked of Array.from(document.querySelectorAll(`[${mark}]`))) marked.removeAttribute(mark);
+                for (let up = 0; el && up < level && el.parentElement; up += 1) el = el.parentElement;
+                if (!el) return null;
+                el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                return { html: (el.outerHTML || '').slice(0, max), foundBy: foundBy as 'sender' | 'text' };
+            },
+            { key: choice?.key ?? '', level: choice?.level ?? 0, foundBy: choice?.foundBy ?? 'text', max: MAX_REPLY_HTML_LENGTH, mark: CANDIDATE_ATTRIBUTE },
         );
     } catch {
         return null;

@@ -180,8 +180,8 @@ MAX_ACTION_ITEMS_INSTRUCTIONS = 2000
 def action_items_prompt(entry: Optional[Mapping[str, Any]] = None) -> str:
     """ACTION_ITEMS_PROMPT with the profile's ``actionItemsInstructions`` added.
 
-    The instructions follow the prompt's own, before the transcript is read,
-    as a paragraph of their own; a profile without them (or with only
+    The instructions are added after the whole prompt, the transcript
+    included, as a paragraph of their own; a profile without them (or with only
     whitespace) gets ACTION_ITEMS_PROMPT unchanged. They cannot change the
     answer's shape: the list is still checked by :func:`validate_action_items`.
     """

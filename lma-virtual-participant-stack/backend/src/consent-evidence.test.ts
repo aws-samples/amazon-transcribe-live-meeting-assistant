@@ -11,7 +11,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
-import { captureMeetingPanels, consentEvidenceKey, revealText, toolbarPanels } from './consent-evidence.js';
+import { captureMeetingPanels, chooseReply, consentEvidenceKey, containsWholeName, messageLevel, revealText, toolbarPanels } from './consent-evidence.js';
 import { MEET_PEOPLE_BUTTON_BY_NAME, MEET_SELECTORS } from './google-meet-page.js';
 
 test('evidence keys are under the folder the consent resolver accepts for the meeting', () => {
@@ -151,9 +151,19 @@ test("Meet's People control, found only by its accessible name, opens the list f
 test('the chat is opened and the reply scrolled into view before the chat screenshot', async () => {
     const events: string[] = [];
     const page = fakePage({}, events) as unknown as Record<string, unknown>;
-    page.evaluate = async (_fn: unknown, arg: { needle: string; who: string; id: string }) => {
-        events.push(`reveal ${arg.needle} from ${arg.who || '?'} id ${arg.id || '-'}`);
-        return { html: '<div>LMA, I object</div>', foundBy: 'sender' };
+    // The page's two calls: the candidates (or the message by its id), then the one chosen.
+    page.evaluate = async (_fn: unknown, arg: Record<string, unknown>) => {
+        if ('needle' in arg) {
+            events.push(`reveal ${String(arg.needle)} id ${String(arg.id) || '-'}`);
+            return {
+                candidates: [
+                    { key: '0', texts: ['lma, i object', 'cy diaz lma, i object'] },
+                    { key: '1', texts: ['lma, i object', 'bo chen lma, i object'] },
+                ],
+            };
+        }
+        events.push(`pick ${String(arg.key)} level ${String(arg.level)}`);
+        return { html: '<div>LMA, I object</div>', foundBy: arg.foundBy };
     };
     const shots = await captureMeetingPanels(
         page as unknown as Page,
@@ -169,7 +179,7 @@ test('the chat is opened and the reply scrolled into view before the chat screen
         shots.map((shot) => shot.view),
         ['chat'],
     );
-    assert.deepEqual(events, ['show chat', 'reveal LMA, I object from Bo Chen id m-9', 'screenshot']);
+    assert.deepEqual(events, ['show chat', 'reveal LMA, I object id m-9', 'pick 1 level 1', 'screenshot']);
     assert.deepEqual(shots[0].reply, { html: '<div>LMA, I object</div>', foundBy: 'sender' }, 'the message element goes with the chat image');
 });
 
@@ -243,4 +253,53 @@ test("one panel only: a reply's image is the chat alone, and the grant's is the 
     assert.deepEqual(chat.map((shot) => shot.view), ['chat']);
     const listOnly = await captureMeetingPanels(page, panels, { only: 'participants' });
     assert.deepEqual(listOnly.map((shot) => shot.view), ['participants']);
+});
+
+
+// ─── Which element is the reply sought ───────────────────────────────────────
+
+/** A chat of messages, each a text element inside a message holding the sender's name, inside one list. */
+function chatCandidates(messages: Array<[string, string]>, words = 'I consent'): { key: string; texts: string[] }[] {
+    const list = messages.map(([sender, text]) => `${sender} ${text}`).join(' ').toLowerCase();
+    return messages
+        .map(([sender, text], index) => ({ index, sender, text }))
+        .filter((m) => m.text.toLowerCase().includes(words.toLowerCase()))
+        .map((m) => ({
+            key: String(m.index),
+            // The text element, its message (sender and words), the chat list, the panel.
+            texts: [m.text.toLowerCase(), `${m.sender} ${m.text}`.toLowerCase(), list, `chat ${list}`],
+        }));
+}
+
+test("two identical replies from different senders: the sought sender's own message is chosen", () => {
+    const candidates = chatCandidates([
+        ['Bo Chen', 'I consent'],
+        ['Cy Diaz', 'I consent'],
+    ]);
+    // Cy's message is later, and the chat list holds "Bo Chen" too; the walk
+    // stops at the list, which holds the words twice.
+    assert.deepEqual(chooseReply(candidates, 'I consent', 'Bo Chen'), { key: '0', level: 1, foundBy: 'sender' });
+    assert.deepEqual(chooseReply(candidates, 'I consent', 'Cy Diaz'), { key: '1', level: 1, foundBy: 'sender' });
+});
+
+test('a short name matches only as whole words', () => {
+    assert.equal(containsWholeName('bob i consent', 'bo'), false);
+    assert.equal(containsWholeName('bo i consent', 'bo'), true);
+    assert.equal(containsWholeName('maría garcía: i consent', 'maría garcía'), true);
+    assert.equal(containsWholeName('josémaría i consent', 'maría'), false);
+    const candidates = chatCandidates([
+        ['Bob', 'I consent'],
+        ['Al', 'I consent'],
+    ]);
+    assert.deepEqual(chooseReply(candidates, 'I consent', 'Bo'), { key: '1', level: 2, foundBy: 'text' });
+});
+
+test('without the sender the latest reply is chosen, two levels out', () => {
+    const candidates = chatCandidates([
+        ['Bo Chen', 'I consent'],
+        ['Cy Diaz', 'I consent'],
+    ]);
+    assert.deepEqual(chooseReply(candidates, 'I consent', null), { key: '1', level: 2, foundBy: 'text' });
+    assert.equal(chooseReply([], 'I consent', 'Bo Chen'), null);
+    assert.deepEqual(messageLevel(['i consent'], 'i consent', 'bo chen'), { level: 0, named: false });
 });

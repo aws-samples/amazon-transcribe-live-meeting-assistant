@@ -1376,10 +1376,16 @@ export class MeetingConsentFlow {
     private syncLiveView(allowed: boolean): void {
         const control = this.deps.liveView;
         if (!control || this.liveViewHeld === !allowed) return;
+        // Set at once, so the same change is not sent twice while it runs; put
+        // back when the VNC server did not take it, so the next gate
+        // evaluation (setGate, from the record poll) sends it again.
         this.liveViewHeld = !allowed;
         this.liveViewSync = this.liveViewSync
             .then(() => (allowed ? control.allow() : control.hold()))
-            .catch((error) => log.warn(`[consent] could not ${allowed ? 'allow' : 'hold'} the live view: ${String(error)}`));
+            .catch((error) => {
+                if (this.liveViewHeld === !allowed) this.liveViewHeld = allowed;
+                log.warn(`[consent] could not ${allowed ? 'allow' : 'hold'} the live view: ${String(error)}`);
+            });
     }
 
     /** Settles once the last live-view change has been sent (tests). */
