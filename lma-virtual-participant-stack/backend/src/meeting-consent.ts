@@ -73,6 +73,7 @@ import { consentHelpActive, consentHelpLineFor, setConsentHelpActive } from './c
 import { onSpokenUtterance, type UtteranceLine } from './spoken-replies.js';
 import { platformId, platformSpeakerFor } from './platform-speakers.js';
 import { createLogger } from './logger.js';
+import type { LiveViewControl } from './live-view.js';
 
 const log = createLogger('meeting-consent');
 
@@ -289,6 +290,13 @@ export interface ConsentFlowDeps {
     noticeRepostMinMs?: number;
     /** How long after a notice that could not be posted it is tried again; 30 s by default. */
     noticeRetryMs?: number;
+    /**
+     * The VP's live view (live-view.ts). Held, with every viewer disconnected,
+     * from the moment the VP is in the meeting while capture is withheld, and
+     * allowed again whenever capture is. Before the VP is in the meeting it is
+     * never held, so a join that needs help can be watched.
+     */
+    liveView?: LiveViewControl;
 }
 
 /**
@@ -497,6 +505,10 @@ export class MeetingConsentFlow {
 
     /** Whether the flow is withholding capture now. */
     held = false;
+    /** Whether the live view is held; see ConsentFlowDeps.liveView. */
+    liveViewHeld = false;
+    /** The last hold or allow sent, so the next one follows it. */
+    private liveViewSync: Promise<void> = Promise.resolve();
 
     private userPaused = false;
 
@@ -710,6 +722,8 @@ export class MeetingConsentFlow {
     attach(io: ConsentMeetingIo): void {
         if (!this.active || this.io) return;
         this.io = io;
+        // In the meeting now: while capture is withheld, nobody watches it either.
+        if (this.held) this.syncLiveView(false);
         if (!this.offChoicePending) this.syncHelp();
         this.begun = this.begin().catch((error) => log.error('[consent] the consent flow failed to start:', error));
         if (this.deps.every) {
@@ -970,6 +984,7 @@ export class MeetingConsentFlow {
         const wasHeld = this.held;
         this.plan = { mode: 'off', rule: null, requested: {} };
         this.held = false;
+        this.syncLiveView(true);
         this.syncListening();
         if (wasHeld && !this.userPaused) {
             this.deps.capture.release();
@@ -1318,6 +1333,25 @@ export class MeetingConsentFlow {
         }
     }
 
+    /**
+     * Holds or allows the live view to match capture. Each change is sent once,
+     * after the one before it, and a failure is logged: the token resolvers
+     * apply the same rule when a viewer asks to connect.
+     */
+    private syncLiveView(allowed: boolean): void {
+        const control = this.deps.liveView;
+        if (!control || this.liveViewHeld === !allowed) return;
+        this.liveViewHeld = !allowed;
+        this.liveViewSync = this.liveViewSync
+            .then(() => (allowed ? control.allow() : control.hold()))
+            .catch((error) => log.warn(`[consent] could not ${allowed ? 'allow' : 'hold'} the live view: ${String(error)}`));
+    }
+
+    /** Settles once the last live-view change has been sent (tests). */
+    liveViewSettled(): Promise<void> {
+        return this.liveViewSync;
+    }
+
     /** Withholds or allows capture as the record says. */
     private async setGate(recordAllows: boolean, record: ConsentRecord): Promise<void> {
         // A VP leaving after an objection does not start capture again, even
@@ -1326,6 +1360,7 @@ export class MeetingConsentFlow {
         // resolver grants it (lma_consent.evaluate), whatever CaptureAllowed says.
         const noticeOnRecord = record.Mode !== 'opt_in' || !!record.NoticePostedAt;
         const allowed = recordAllows && noticeOnRecord && !this.objectionAwaitingRecord && !this.leaving;
+        this.syncLiveView(allowed);
         if (!allowed) {
             if (!this.held) {
                 this.held = true;

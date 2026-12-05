@@ -264,6 +264,8 @@ async function harness(options: {
     revealed?: RevealedReply | null;
     /** Given the flow's record poll (`every`) as it is registered, for the test to run. */
     onPoll?: (poll: () => void) => void;
+    /** Gives the flow a live view, whose holds and allows go to the log after an `attach` entry. */
+    liveView?: boolean;
 } = {}): Promise<Harness> {
     const deployment = effectiveConsentSettings(options.deployment ?? { mode: 'notify' });
     const api = options.api ?? new FakeApi({ mode: deployment.mode, rule: deployment.rule });
@@ -337,6 +339,16 @@ async function harness(options: {
         startRetryMs: 0,
         noticeRepostMs: 0,
         noticeRepostMinMs: options.noticeRepostMinMs,
+        liveView: options.liveView
+            ? {
+                  hold: async () => {
+                      log.push('liveView:hold');
+                  },
+                  allow: async () => {
+                      log.push('liveView:allow');
+                  },
+              }
+            : undefined,
     };
     const flow = new MeetingConsentFlow(deps);
     await flow.prepare(
@@ -347,6 +359,7 @@ async function harness(options: {
         },
     );
     capture.on = !flow.held;
+    if (options.liveView) log.push('attach');
     flow.attach({
         sendMessages: async (messages) => {
             // A platform whose chat cannot be posted in answers false, and nothing reaches the chat.
@@ -385,6 +398,7 @@ async function harness(options: {
         await flow.evidenceSettled();
         await flow.evidenceSettled();
         await flow.videoSettled();
+        await flow.liveViewSettled();
     };
     await settle();
     return {
@@ -2906,4 +2920,50 @@ test('opt-in: a posted notice whose record write failed is recorded again on the
     await h.flow.pollOnce();
     assert.equal(api.calls.filter((c) => c === 'recordNotice').length, 1, 'not recorded twice');
     h.flow.stop();
+});
+
+// ─── The live view ──────────────────────────────────────────────────────────
+
+const liveViewLog = (h: Harness): string[] => h.log.filter((entry) => entry === 'attach' || entry.startsWith('liveView:'));
+
+test('opt-in: the live view is held from the moment the VP is in the meeting until capture is allowed', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH, liveView: true });
+    // Before the VP is in the meeting nothing is held, so a join that needs help can be watched.
+    assert.deepEqual(liveViewLog(h), ['attach', 'liveView:hold']);
+    h.flow.noteAttendeeCount(2); // the VP and Bo Chen
+    noteParticipantSeen('Bo Chen');
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.deepEqual(liveViewLog(h), ['attach', 'liveView:hold'], 'held once, while consent is awaited');
+
+    await h.flow.handleChat('Bo Chen', 'I consent');
+    await h.settle();
+    assert.equal(h.capture.on, true);
+    assert.deepEqual(liveViewLog(h), ['attach', 'liveView:hold', 'liveView:allow']);
+});
+
+test('opt-in: the live view is held again when an objection stops capture', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH, liveView: true });
+    h.flow.noteAttendeeCount(2);
+    noteParticipantSeen('Bo Chen');
+    await h.flow.syncRoster();
+    await h.flow.handleChat('Bo Chen', 'I consent');
+    await h.settle();
+    assert.equal(h.capture.on, true);
+
+    await h.flow.handleChat('Bo Chen', 'I object');
+    await h.settle();
+    assert.equal(h.capture.on, false);
+    assert.deepEqual(liveViewLog(h), ['attach', 'liveView:hold', 'liveView:allow', 'liveView:hold']);
+});
+
+test('notify: the live view stays open while capture runs, and is held only while an objection stands', async () => {
+    const h = await harness({ deployment: { mode: 'notify' }, liveView: true });
+    assert.deepEqual(liveViewLog(h), ['attach']);
+    await h.flow.handleChat('Bo Chen', 'I object');
+    await h.settle();
+    assert.deepEqual(liveViewLog(h), ['attach', 'liveView:hold']);
+    await h.flow.handleChat('Bo Chen', 'I consent');
+    await h.settle();
+    assert.deepEqual(liveViewLog(h), ['attach', 'liveView:hold', 'liveView:allow']);
 });

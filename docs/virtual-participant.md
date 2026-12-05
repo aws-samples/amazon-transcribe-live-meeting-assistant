@@ -891,9 +891,16 @@ an Opt-in meeting, the live view therefore opens once everyone present has conse
 while capture is withheld the viewer shows *The live view opens once the meeting's consent
 allows recording and transcription*. This applies to the owner, the users the VP is shared
 with and Admins alike. A VP that is still joining, or whose meeting's consent has not
-started, can be watched, so a join that needs help can still be seen. The check is made
-when a token is minted: a viewer already connected stays connected until it reconnects. See
-[Meeting Consent](meeting-consent.md#opt-in).
+started, can be watched, so a join that needs help can still be seen.
+
+The VP applies the same rule at its own VNC server. From the moment it is in the meeting,
+while capture is withheld, it disconnects every viewer and refuses new connections, with
+x11vnc's remote control (`deny`, then `disconnect:all`); once capture is allowed it admits
+viewers again (`nodeny`). So a viewer connected during the join, or one holding a token
+minted earlier, is disconnected when the meeting's consent starts, or when an objection or
+a new participant withholds capture again, and cannot reconnect until capture is allowed.
+Before the VP is in the meeting, including while it waits in a lobby, viewing is never held.
+See [Meeting Consent](meeting-consent.md#opt-in).
 
 This is one of three controls, not the whole of it. The edge function sees traffic that
 arrives through this deployment's CloudFront distribution, which is what step 3 below
