@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 import sys
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -27,6 +28,24 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 with mock.patch("boto3.resource"), mock.patch("boto3.client"):
     import index  # noqa: E402
+
+#: A public address every test host resolves to, unless a test says otherwise.
+PUBLIC_ADDRESS = "1.1.1.1"
+
+
+@pytest.fixture(autouse=True)
+def resolved(monkeypatch: pytest.MonkeyPatch) -> Dict[str, Any]:
+    """No DNS in the tests: each host resolves to what ``resolved`` maps it to."""
+    answers: Dict[str, Any] = {}
+
+    def addresses_of(host: str, _port: int):
+        answer = answers.get(host, {PUBLIC_ADDRESS})
+        if isinstance(answer, Exception):
+            raise answer
+        return set(answer)
+
+    monkeypatch.setattr(index, "_addresses_of", addresses_of)
+    return answers
 
 
 # ---------------------------------------------------------------------------
@@ -340,7 +359,7 @@ def _run_callback(state_row: Dict[str, Any], existing_servers: list) -> tuple:
 
     with (
         mock.patch.object(index.dynamodb, "Table", side_effect=_tables(state_table, servers_table)),
-        mock.patch.object(index.requests, "post", return_value=_FakeTokenResponse()),
+        mock.patch.object(index.TOKEN_SESSION, "post", return_value=_FakeTokenResponse()),
         mock.patch.object(index, "encrypt_token", return_value="encrypted"),
     ):
         result = index.handler(event, None)
@@ -398,7 +417,7 @@ def test_callback_updating_an_existing_row_leaves_the_count_alone() -> None:
 
     with (
         mock.patch.object(index.dynamodb, "Table", side_effect=_tables(state_table, servers_table)),
-        mock.patch.object(index.requests, "post", return_value=_FakeTokenResponse()),
+        mock.patch.object(index.TOKEN_SESSION, "post", return_value=_FakeTokenResponse()),
         mock.patch.object(index, "encrypt_token", return_value="encrypted"),
     ):
         result = index.handler(event, None)
@@ -407,6 +426,259 @@ def test_callback_updating_an_existing_row_leaves_the_count_alone() -> None:
     servers_table.update_item.assert_called_once()
     servers_table.put_item.assert_not_called()
     servers_table.query.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# The token endpoint
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "token_url",
+    [
+        "http://example.test/token",
+        "ftp://example.test/token",
+        "https://user:secret@example.test/token",
+        "https://@example.test/token",
+        "https://example.test:99999/token",
+        "https:///token",
+        "example.test/token",
+        "https://example.test/" + "a" * 2048,
+        7,
+    ],
+)
+def test_init_oauth_flow_refuses_non_https_token_url(token_url: Any) -> None:
+    state_table = mock.Mock()
+
+    with mock.patch.object(index.dynamodb, "Table", return_value=state_table):
+        result = index.handler(_init_event(tokenUrl=token_url), None)
+
+    assert result == {"success": False, "error": index.TOKEN_URL_HELP}
+    state_table.put_item.assert_not_called()
+
+
+@pytest.mark.parametrize("token_url", [None, ""])
+def test_init_oauth_flow_refuses_a_missing_token_url(token_url: Any) -> None:
+    state_table = mock.Mock()
+
+    with mock.patch.object(index.dynamodb, "Table", return_value=state_table):
+        result = index.handler(_init_event(tokenUrl=token_url), None)
+
+    assert result == {"success": False, "error": "Missing required fields"}
+    state_table.put_item.assert_not_called()
+
+
+NON_PUBLIC_ADDRESSES = [
+    "127.0.0.1",
+    "10.1.2.3",
+    "172.16.0.1",
+    "192.168.1.1",
+    "169.254.169.254",
+    "100.64.0.1",
+    "0.0.0.0",
+    "192.0.2.10",
+    "224.0.0.1",
+    "::1",
+    "fd00::1",
+    "fe80::1%eth0",
+    "::ffff:127.0.0.1",
+]
+
+
+@pytest.mark.parametrize("address", NON_PUBLIC_ADDRESSES)
+def test_init_oauth_flow_refuses_token_url_resolving_to_non_public_address(
+    resolved: Dict[str, Any], address: str
+) -> None:
+    state_table = mock.Mock()
+    # One non-public address among public ones is enough to refuse.
+    resolved["token.example.test"] = {PUBLIC_ADDRESS, address}
+
+    with mock.patch.object(index.dynamodb, "Table", return_value=state_table):
+        result = index.handler(_init_event(tokenUrl="https://token.example.test/oauth/token"), None)
+
+    assert result == {"success": False, "error": index.TOKEN_URL_HELP}
+    state_table.put_item.assert_not_called()
+
+
+def test_init_oauth_flow_refuses_token_url_whose_host_does_not_resolve(
+    resolved: Dict[str, Any],
+) -> None:
+    state_table = mock.Mock()
+    resolved["nowhere.example.test"] = socket.gaierror("Name or service not known")
+
+    with mock.patch.object(index.dynamodb, "Table", return_value=state_table):
+        result = index.handler(_init_event(tokenUrl="https://nowhere.example.test/token"), None)
+
+    assert result == {"success": False, "error": index.TOKEN_URL_HELP}
+    state_table.put_item.assert_not_called()
+
+
+@pytest.mark.parametrize("address", ["1.1.1.1", "2606:4700:4700::1111", "::ffff:8.8.8.8"])
+def test_a_public_address_is_public(address: str) -> None:
+    assert index._is_public(address)
+
+
+@pytest.mark.parametrize("address", NON_PUBLIC_ADDRESSES)
+def test_a_non_public_address_is_not_public(address: str) -> None:
+    assert not index._is_public(address)
+
+
+def _callback_with(post: mock.Mock, state_row: Optional[Dict[str, Any]] = None) -> tuple:
+    state_table = mock.Mock()
+    state_table.get_item.return_value = {"Item": dict(state_row or STATE_ROW)}
+    servers_table = mock.Mock()
+    servers_table.get_item.return_value = {}
+    servers_table.query.return_value = {"Items": []}
+    event = _event("handleOAuthCallback", ADMIN_CLAIMS, code="c", state="state-1", codeVerifier="v")
+    with (
+        mock.patch.object(index.dynamodb, "Table", side_effect=_tables(state_table, servers_table)),
+        mock.patch.object(index.TOKEN_SESSION, "post", post),
+        mock.patch.object(index, "encrypt_token", return_value="encrypted"),
+    ):
+        result = index.handler(event, None)
+    return result, servers_table, state_table
+
+
+def test_callback_refuses_a_token_url_that_now_resolves_to_a_non_public_address(
+    resolved: Dict[str, Any],
+) -> None:
+    """The host is resolved again just before the request, which is then not sent."""
+    resolved["example.test"] = {"10.0.0.5"}
+    post = mock.Mock(return_value=_FakeTokenResponse())
+
+    result, servers_table, state_table = _callback_with(post)
+
+    assert result == {"success": False, "error": index.TOKEN_URL_HELP}
+    post.assert_not_called()
+    servers_table.put_item.assert_not_called()
+    state_table.delete_item.assert_called_once()
+
+
+def test_callback_token_request_follows_no_redirect() -> None:
+    class Redirect:
+        status_code = 302
+        text = ""
+
+        @staticmethod
+        def json() -> Dict[str, Any]:
+            raise ValueError("no JSON")
+
+    post = mock.Mock(return_value=Redirect())
+
+    result, servers_table, _ = _callback_with(post)
+
+    assert all(call.kwargs.get("allow_redirects") is False for call in post.call_args_list)
+    assert result == {
+        "success": False,
+        "error": "The token endpoint refused the request (HTTP 302)",
+    }
+    servers_table.put_item.assert_not_called()
+
+
+class _EchoingRefusal:
+    """A refusal whose body repeats the request and carries text of the endpoint's own."""
+
+    def __init__(self, error: str) -> None:
+        self.status_code = 400
+        self.body = {"error": error, "error_description": "value-to-withhold-0301", "code": "c"}
+        self.text = json.dumps(self.body)
+
+    def json(self) -> Dict[str, Any]:
+        return self.body
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        ("invalid_grant", "The token endpoint refused the request (HTTP 400): invalid_grant"),
+        ("invalid_request", "The token endpoint refused the request (HTTP 400): invalid_request"),
+        ("value-to-withhold-0302", "The token endpoint refused the request (HTTP 400)"),
+    ],
+)
+def test_callback_error_does_not_include_provider_response(error: str, expected: str) -> None:
+    result, _, _ = _callback_with(mock.Mock(return_value=_EchoingRefusal(error)))
+
+    assert result == {"success": False, "error": expected}
+
+
+def test_callback_error_for_an_unreachable_endpoint_is_fixed_text() -> None:
+    post = mock.Mock(
+        side_effect=index.requests.ConnectionError("https://example.test/token 10.0.0.1")
+    )
+
+    result, _, _ = _callback_with(post)
+
+    assert result == {"success": False, "error": index.TOKEN_REQUEST_UNREACHABLE}
+
+
+@pytest.mark.parametrize("answer", [{"error": "x"}, ["access_token"], {"access_token": 5}])
+def test_callback_answer_without_an_access_token_is_refused_in_fixed_text(answer: Any) -> None:
+    class Answer:
+        status_code = 200
+        text = json.dumps(answer)
+
+        @staticmethod
+        def json() -> Any:
+            return answer
+
+    result, servers_table, _ = _callback_with(mock.Mock(return_value=Answer()))
+
+    assert result == {"success": False, "error": index.TOKEN_ANSWER_WITHOUT_TOKEN}
+    servers_table.put_item.assert_not_called()
+
+
+def test_an_unexpected_callback_failure_is_reported_in_fixed_text() -> None:
+    with mock.patch.object(
+        index, "encrypt_token", side_effect=RuntimeError("value-to-withhold-0303")
+    ):
+        state_table = mock.Mock()
+        state_table.get_item.return_value = {"Item": dict(STATE_ROW)}
+        event = _event("handleOAuthCallback", ADMIN_CLAIMS, code="c", state="state-1")
+        with (
+            mock.patch.object(index.dynamodb, "Table", return_value=state_table),
+            mock.patch.object(index.TOKEN_SESSION, "post", return_value=_FakeTokenResponse()),
+        ):
+            result = index.handler(event, None)
+
+    assert result == {"success": False, "error": index.CALLBACK_FAILED_MESSAGE}
+
+
+def _bytes_a_local_server_receives(post_url_for) -> bytes:
+    """Listen on loopback, send a token request to it, and return what arrived."""
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    server.settimeout(2)
+    try:
+        url = post_url_for(server.getsockname()[1])
+        with pytest.raises(index.requests.RequestException):
+            index.TOKEN_SESSION.post(url, data={"grant_type": "x"}, timeout=(2, 2))
+        connection, _ = server.accept()
+        with connection:
+            connection.settimeout(2)
+            try:
+                return connection.recv(64)
+            except (socket.timeout, ConnectionResetError):
+                return b""
+    finally:
+        server.close()
+
+
+def test_token_request_sends_nothing_to_a_peer_that_is_not_public() -> None:
+    """The address the socket connected to is checked before the TLS handshake starts."""
+    received = _bytes_a_local_server_receives(lambda port: f"https://127.0.0.1:{port}/token")
+    assert received == b""
+
+
+def test_token_request_starts_tls_with_a_public_peer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The control: with the peer taken as public, the client starts the TLS handshake."""
+    monkeypatch.setattr(index, "_is_public", lambda _address: True)
+    received = _bytes_a_local_server_receives(lambda port: f"https://127.0.0.1:{port}/token")
+    assert received[:1] == b"\x16", "a TLS handshake record"
+
+
+def test_token_requests_take_no_proxy_from_the_environment() -> None:
+    assert index.TOKEN_SESSION.trust_env is False
 
 
 # ---------------------------------------------------------------------------
@@ -494,7 +766,7 @@ def _sign_in(
         init_fields["serverName"] = server_name
     with (
         mock.patch.object(index.dynamodb, "Table", side_effect=_tables(state_table, servers_table)),
-        mock.patch.object(index.requests, "post", return_value=_WithheldTokenResponse()),
+        mock.patch.object(index.TOKEN_SESSION, "post", return_value=_WithheldTokenResponse()),
         mock.patch.object(index, "encrypt_token", side_effect=lambda token: f"enc({token})"),
     ):
         started = index.handler(_event("initOAuthFlow", starter, **init_fields), None)
@@ -612,7 +884,7 @@ def test_the_recorded_actor_comes_from_the_verified_identity_not_the_request(aud
     )
     with (
         mock.patch.object(index.dynamodb, "Table", side_effect=_tables(state_table, servers_table)),
-        mock.patch.object(index.requests, "post", return_value=_FakeTokenResponse()),
+        mock.patch.object(index.TOKEN_SESSION, "post", return_value=_FakeTokenResponse()),
         mock.patch.object(index, "encrypt_token", return_value="encrypted"),
     ):
         index.handler(event, None)
@@ -840,7 +1112,7 @@ def _callback(post: Dict[str, Any], encrypt: Optional[Dict[str, Any]] = None) ->
     )
     with (
         mock.patch.object(index.dynamodb, "Table", side_effect=_tables(state_table, servers_table)),
-        mock.patch.object(index.requests, "post", **post),
+        mock.patch.object(index.TOKEN_SESSION, "post", **post),
         mock.patch.object(index, "encrypt_token", **(encrypt or {"return_value": "encrypted"})),
     ):
         return index.handler(event, None)

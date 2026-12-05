@@ -691,6 +691,47 @@ def test_the_virtual_participant_viewer_path_requires_a_signed_token(deployment,
         REPORT.record(probe.SUITE_SURFACES, f"/vnc/* with {label}", "unauthenticated", f"HTTP {expected}", f"HTTP {status}")
 
 
+def test_an_mcp_oauth_sign_in_starts_only_with_a_public_https_token_url(deployment, accounts, recorded) -> None:
+    """initOAuthFlow, as an Admin: each refused token URL is refused before a sign-in starts; a public one starts.
+
+    A started sign-in only stores a state row (it expires in ten minutes, and is
+    deleted here); nothing is sent to the token URL until a callback.
+    """
+    admin = accounts["sec-admin"]
+    for token_url in probe.REFUSED_TOKEN_URLS:
+        status, body = probe.as_user(deployment, admin, probe.INIT_OAUTH, probe.init_oauth_input(token_url))
+        answer = (body.get("data") or {}).get("initOAuthFlow") or {}
+        refused = answer.get("success") is False and not answer.get("state") and "https://" in (answer.get("error") or "")
+        REPORT.record(
+            probe.SUITE_SURFACES,
+            "initOAuthFlow with a token URL that is not https or not on a public address",
+            "sec-admin",
+            "refused",
+            "refused" if refused else "started",
+            f"HTTP {status} {probe.error_text(body)}",
+        )
+    status, body = probe.as_user(deployment, admin, probe.INIT_OAUTH, probe.init_oauth_input(probe.PUBLIC_TOKEN_URL))
+    answer = (body.get("data") or {}).get("initOAuthFlow") or {}
+    if answer.get("state"):
+        deployment.session.resource("dynamodb").Table(deployment.ai_resources["OAuthStateTable"]).delete_item(
+            Key={"State": answer["state"]}
+        )
+    elif "servers allowed per account" in (answer.get("error") or ""):
+        REPORT.not_run(
+            probe.SUITE_SURFACES, "initOAuthFlow with a public https token URL (control)", "sec-admin", "started",
+            "the deployment is at its MCP server limit",
+        )
+        return
+    REPORT.record(
+        probe.SUITE_SURFACES,
+        "initOAuthFlow with a public https token URL (control)",
+        "sec-admin",
+        "started",
+        "started" if answer.get("state") else "refused",
+        f"HTTP {status} {probe.error_text(body)}",
+    )
+
+
 def test_the_identity_pool_and_user_pool_refuse_anonymous_and_outside_sign_ups(deployment, recorded) -> None:
     observed, detail = probe.unauthenticated_identity_refused(deployment)
     REPORT.record(probe.SUITE_SURFACES, "identity pool credentials with no login", "unauthenticated", "refused", observed, detail)

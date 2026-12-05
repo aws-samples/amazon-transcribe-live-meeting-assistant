@@ -28,22 +28,28 @@ as a digest. test_oauth_manager checks every log call in this file.
 """
 
 import base64
+import ipaddress
 import json
 import logging
 import os
 import re
+import socket
 import time
 import traceback
 import uuid
 from datetime import datetime
-from typing import Any, Dict
-from urllib.parse import urlencode
+from typing import Any, Dict, Set
+from urllib.parse import urlencode, urlsplit
 
 import boto3
 
 # The configuration layer: who made each change (see _audit).
 import lma_admin_audit  # pylint: disable=import-error
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.connection import HTTPSConnection
+from urllib3.connectionpool import HTTPSConnectionPool
+from urllib3.exceptions import NewConnectionError
 
 # Configure logging
 logger = logging.getLogger()
@@ -167,6 +173,142 @@ def validate_server_url(server_url: Any) -> str:
             f"{MAX_SERVER_ID_LENGTH} characters"
         )
     return server_url
+
+
+#: The longest token endpoint URL accepted.
+MAX_TOKEN_URL_LENGTH = 2048
+TOKEN_URL_HELP = (
+    "tokenUrl must be an https:// URL with no user name or password, whose host resolves "
+    "to public internet addresses only"
+)
+
+# What the caller is told when the token request does not give a token. Fixed
+# texts: the token endpoint's own answer is never passed on, except for the
+# error code RFC 6749 section 5.2 defines, when it is one of these.
+TOKEN_REQUEST_UNREACHABLE = "The token endpoint could not be reached"
+TOKEN_ANSWER_WITHOUT_TOKEN = "The token endpoint's answer held no access token"
+OAUTH_ERROR_CODES = frozenset(
+    {
+        "invalid_request",
+        "invalid_client",
+        "invalid_grant",
+        "unauthorized_client",
+        "unsupported_grant_type",
+        "invalid_scope",
+    }
+)
+INIT_FAILED_MESSAGE = "The OAuth sign-in could not be started"
+CALLBACK_FAILED_MESSAGE = "The OAuth sign-in could not be completed"
+
+
+def _addresses_of(host: str, port: int) -> Set[str]:
+    """Every address ``host`` resolves to now.
+
+    getaddrinfo takes no timeout of its own; the resolver's, and the function's
+    30-second Lambda timeout, bound it.
+    """
+    return {info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)}
+
+
+def _is_public(address: str) -> bool:
+    """Whether an address is a public internet unicast address."""
+    ip = ipaddress.ip_address(address.split("%", 1)[0])
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not ip.is_multicast
+
+
+def validate_token_url(token_url: Any) -> str:
+    """Return ``token_url`` unchanged if the backend may send a token request to it, else raise.
+
+    The URL is https, names no user name or password, and its host resolves,
+    now, to public internet addresses only. It is checked when a sign-in
+    starts and again just before the token request, which follows no redirect.
+    """
+    if (
+        not isinstance(token_url, str)
+        or len(token_url) > MAX_TOKEN_URL_LENGTH
+        or not HTTP_ENDPOINT_PATTERN.fullmatch(token_url)
+    ):
+        raise ValidationError(TOKEN_URL_HELP)
+    parts = urlsplit(token_url)
+    try:
+        port = parts.port or 443
+    except ValueError as exc:
+        raise ValidationError(TOKEN_URL_HELP) from exc
+    if (
+        parts.scheme.lower() != "https"
+        or not parts.hostname
+        or parts.username is not None
+        or parts.password is not None
+    ):
+        raise ValidationError(TOKEN_URL_HELP)
+    try:
+        addresses = _addresses_of(parts.hostname, port)
+    except (OSError, UnicodeError) as exc:
+        raise ValidationError(TOKEN_URL_HELP) from exc
+    if not addresses or not all(_is_public(address) for address in addresses):
+        raise ValidationError(TOKEN_URL_HELP)
+    return token_url
+
+
+def token_refusal_message(response: Any) -> str:
+    """What the caller is told of a token endpoint's refusal: its status, and a standard error code."""
+    message = f"The token endpoint refused the request (HTTP {response.status_code})"
+    try:
+        code = response.json().get("error")
+    except Exception:  # pylint: disable=broad-except
+        code = None
+    if isinstance(code, str) and code in OAUTH_ERROR_CODES:
+        message += f": {code}"
+    return message
+
+
+class PublicPeerHTTPSConnection(HTTPSConnection):
+    """An HTTPS connection that sends nothing unless the address it connected to is public.
+
+    validate_token_url checks what the host resolves to before the request;
+    this checks the address the socket is actually connected to, before the TLS
+    handshake, so a host that resolves differently between the two is refused.
+    """
+
+    def _new_conn(self):
+        sock = super()._new_conn()
+        try:
+            peer = sock.getpeername()[0]
+        except OSError:
+            peer = ""
+        if not peer or not _is_public(peer):
+            sock.close()
+            raise NewConnectionError(self, "the token endpoint is not on a public internet address")
+        return sock
+
+
+class PublicPeerHTTPSConnectionPool(HTTPSConnectionPool):
+    ConnectionCls = PublicPeerHTTPSConnection
+
+
+class PublicPeerAdapter(HTTPAdapter):
+    """Sends https requests through PublicPeerHTTPSConnection."""
+
+    def init_poolmanager(self, *args, **kwargs):
+        super().init_poolmanager(*args, **kwargs)
+        self.poolmanager.pool_classes_by_scheme = {
+            **self.poolmanager.pool_classes_by_scheme,
+            "https": PublicPeerHTTPSConnectionPool,
+        }
+
+
+def _token_session() -> requests.Session:
+    """The session token requests are sent with: https only, to public peers, with no proxy."""
+    session = requests.Session()
+    # A proxy from the environment would be the peer instead of the endpoint.
+    session.trust_env = False
+    session.mount("https://", PublicPeerAdapter())
+    return session
+
+
+TOKEN_SESSION = _token_session()
 
 
 SERVER_LIMIT_MESSAGE = (
@@ -312,6 +454,8 @@ def init_oauth_flow(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             server_id = validate_server_id(server_id)
             if server_url:
                 server_url = validate_server_url(server_url)
+            # The callback sends the token request to this URL from the backend.
+            token_url = validate_token_url(token_url)
         except ValidationError as exc:
             # The message can quote the value it rejects, so it is returned to the
             # caller and not logged.
@@ -386,7 +530,7 @@ def init_oauth_flow(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
     except Exception as e:
         logger.error("Error initializing OAuth flow (%s)\n%s", _error_class(e), _frames(e))
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": INIT_FAILED_MESSAGE}
 
 
 def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
@@ -444,13 +588,26 @@ def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]
         if code_challenge and code_verifier:
             token_data["code_verifier"] = code_verifier
 
-        # Request tokens
+        # The URL was checked when the sign-in started; its host is resolved
+        # again here, just before the request, as it may have changed since.
         try:
-            token_response = requests.post(
+            token_url = validate_token_url(token_url)
+        except ValidationError as exc:
+            logger.warning("Refused the stored token endpoint (%s)", _error_class(exc))
+            state_table.delete_item(Key={"State": state})
+            return {"success": False, "error": TOKEN_URL_HELP}
+
+        # Request tokens. TOKEN_SESSION checks the address the connection is
+        # actually made to before anything is sent (PublicPeerHTTPSConnection),
+        # so a host that resolves differently from the check above is refused.
+        # No redirect is followed: a redirect is answered as the refusal it is.
+        try:
+            token_response = TOKEN_SESSION.post(
                 token_url,
                 data=token_data,
                 headers={"Content-Type": "application/x-www-form-urlencoded"},
                 timeout=(5, 30),
+                allow_redirects=False,
             )
 
             if token_response.status_code != 200:
@@ -462,26 +619,31 @@ def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]
                 if code_verifier and "invalid_request" in error_msg.lower():
                     logger.info("PKCE not supported, retrying without code_verifier")
                     del token_data["code_verifier"]
-                    token_response = requests.post(
+                    token_response = TOKEN_SESSION.post(
                         token_url,
                         data=token_data,
                         headers={"Content-Type": "application/x-www-form-urlencoded"},
                         timeout=(5, 30),
+                        allow_redirects=False,
                     )
 
                     if token_response.status_code != 200:
-                        return {
-                            "success": False,
-                            "error": f"Token exchange failed: {token_response.text}",
-                        }
+                        return {"success": False, "error": token_refusal_message(token_response)}
                 else:
-                    return {"success": False, "error": f"Token exchange failed: {error_msg}"}
+                    return {"success": False, "error": token_refusal_message(token_response)}
 
-            tokens = token_response.json()
+            try:
+                tokens = token_response.json()
+            except ValueError:
+                tokens = None
 
         except Exception as e:
             logger.error("Token request failed (%s)", _error_class(e))
-            return {"success": False, "error": f"Token request failed: {str(e)}"}
+            return {"success": False, "error": TOKEN_REQUEST_UNREACHABLE}
+
+        if not isinstance(tokens, dict) or not isinstance(tokens.get("access_token"), str):
+            logger.error("The token endpoint's answer held no access token")
+            return {"success": False, "error": TOKEN_ANSWER_WITHOUT_TOKEN}
 
         # Encrypt tokens
         encrypted_access = encrypt_token(tokens["access_token"])
@@ -606,7 +768,7 @@ def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]
 
     except Exception as e:
         logger.error("Error handling OAuth callback (%s)\n%s", _error_class(e), _frames(e))
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": CALLBACK_FAILED_MESSAGE}
 
 
 def handler(event: Dict[str, Any], context: Any) -> Any:
