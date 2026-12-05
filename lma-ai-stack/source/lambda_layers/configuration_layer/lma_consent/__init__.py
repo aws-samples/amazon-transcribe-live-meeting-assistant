@@ -44,6 +44,7 @@ from .rules import (
     STATUS_OBJECTED,
     STATUS_PENDING,
     STATUSES,
+    TRANSCRIPT_MESSAGE_FIELDS,
     RecordFull,
     apply_evaluation,
     capture_allowed,
@@ -63,6 +64,7 @@ from .rules import (
     speaker_link,
     split_phrases,
     strictness,
+    without_message_elements,
     without_platform_ids,
 )
 
@@ -102,6 +104,7 @@ __all__ = [
     "STATUS_OBJECTED",
     "STATUS_PENDING",
     "STATUSES",
+    "TRANSCRIPT_MESSAGE_FIELDS",
     "RecordFull",
     "apply_evaluation",
     "capture_allowed",
@@ -121,5 +124,6 @@ __all__ = [
     "speaker_link",
     "split_phrases",
     "strictness",
+    "without_message_elements",
     "without_platform_ids",
 ]

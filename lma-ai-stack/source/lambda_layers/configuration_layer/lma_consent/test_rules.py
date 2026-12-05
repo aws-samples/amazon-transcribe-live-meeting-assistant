@@ -584,6 +584,35 @@ def test_removing_platform_ids_keeps_each_link_s_basis_and_time() -> None:
     assert rules.without_platform_ids(None) == ({}, False)
 
 
+def test_removing_message_elements_keeps_each_message_s_hash_and_words() -> None:
+    meeting = record("notify")
+    message = {
+        "Sender": "Bo",
+        "Text": "I agree",
+        "ReceivedAt": NOW,
+        "MessageId": "m-7",
+        "PlatformTime": "4:17 AM",
+        "SnippetSource": "page",
+        "SnippetSha256": "a" * 64,
+        "SnippetLength": 900,
+        "Snippet": "<div>Bo I agree</div>",
+    }
+    meeting["Evidence"] = [
+        {"EvidenceId": "e1", "ChatMessage": message},
+        {"EvidenceId": "e2", "Kind": "screenshot"},
+    ]
+    stripped, changed = rules.without_message_elements(meeting)
+    assert changed
+    assert stripped["Evidence"][0]["ChatMessage"] == {
+        key: value for key, value in message.items() if key not in ("Snippet", "MessageId")
+    }
+    assert stripped["Evidence"][1] == meeting["Evidence"][1]
+    # The record read is not changed in place.
+    assert meeting["Evidence"][0]["ChatMessage"]["Snippet"]
+    assert rules.without_message_elements(stripped) == (stripped, False)
+    assert rules.without_message_elements(None) == ({}, False)
+
+
 def test_a_platform_link_is_kept_when_the_record_is_shrunk() -> None:
     meeting = record("notify", NoticeText="n" * 2000)
     meeting["Events"] = []

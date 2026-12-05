@@ -1320,7 +1320,7 @@ def add_meeting_consent_evidence(caller: Mapping[str, Any], data: Mapping[str, A
     own_names = own_names_of(data.get("OwnNames"))
     message = chat_message_of(data.get("ChatMessage"))
 
-    def change(record, _meeting, _access, now):
+    def change(record, meeting, _access, now):
         record = require_started(record)
         evidence = list(record.get("Evidence") or [])
         if len(evidence) >= consent.MAX_EVIDENCE:
@@ -1341,7 +1341,16 @@ def add_meeting_consent_evidence(caller: Mapping[str, Any], data: Mapping[str, A
         if own_names:
             entry["OwnNames"] = own_names
         if message and kind == "screenshot":
-            entry["ChatMessage"] = message
+            stored = message
+            if (meeting or {}).get("TranscriptDeletedAt"):
+                # The page element and the message id go with the transcript
+                # (transcript_deletion), and the record keeps no copy of them.
+                stored = {
+                    key: value
+                    for key, value in message.items()
+                    if key not in consent.TRANSCRIPT_MESSAGE_FIELDS
+                }
+            entry["ChatMessage"] = stored
         evidence.append(entry)
         record["Evidence"] = evidence
         return record

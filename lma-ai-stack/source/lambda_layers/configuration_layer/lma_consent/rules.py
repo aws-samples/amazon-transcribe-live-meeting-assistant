@@ -335,6 +335,37 @@ def without_platform_ids(record: Optional[Mapping[str, Any]]) -> Tuple[Dict[str,
     return out, changed
 
 
+#: What a typed reply's message as read gives up with the transcript: the page
+#: element it was read from, which holds the meeting's own content, and the
+#: platform's id for the message.
+TRANSCRIPT_MESSAGE_FIELDS = ("Snippet", "MessageId")
+
+
+def without_message_elements(
+    record: Optional[Mapping[str, Any]],
+) -> Tuple[Dict[str, Any], bool]:
+    """The record with no typed reply's message holding its page element or
+    message id, and whether one did.
+
+    Used when a meeting's transcript is deleted, as :func:`without_platform_ids`
+    is. Each message keeps its sender and words as read, when it was read, the
+    time the platform showed with it, and its element's SHA-256 and length.
+    """
+    out = dict(record or {})
+    changed = False
+    evidence = []
+    for entry in out.get("Evidence") or []:
+        message = entry.get("ChatMessage") if isinstance(entry, Mapping) else None
+        if isinstance(message, Mapping) and any(f in message for f in TRANSCRIPT_MESSAGE_FIELDS):
+            kept = {k: v for k, v in message.items() if k not in TRANSCRIPT_MESSAGE_FIELDS}
+            entry = {**entry, "ChatMessage": kept}
+            changed = True
+        evidence.append(entry)
+    if changed:
+        out["Evidence"] = evidence
+    return out, changed
+
+
 def _link_key(event: Mapping[str, Any]) -> Optional[Tuple[str, str]]:
     """The speaker a reply is linked to, as its channel and speaker as stored."""
     link = event.get("SpeakerLink")

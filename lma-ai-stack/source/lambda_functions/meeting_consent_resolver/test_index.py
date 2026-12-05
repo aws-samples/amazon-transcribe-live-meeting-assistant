@@ -957,6 +957,23 @@ def test_a_reply_image_keeps_its_message_and_the_check_looks_for_that_reply(
     assert verifier.payloads[-1]["EventId"] == event_id
 
 
+def test_a_reply_image_added_once_the_transcript_is_deleted_keeps_no_element_or_id(
+    dynamo, monkeypatch
+) -> None:
+    evidence_meeting(monkeypatch, FakeLambda(VERIFIED))
+    dynamo.items[CALL_ID]["TranscriptDeletedAt"] = SER.serialize("2026-11-04T00:00:00Z")
+    call(
+        "addMeetingConsentEvidence",
+        BACKEND,
+        S3Key=f"{FOLDER}reply-bo.jpg",
+        ChatMessage=REPLY_MESSAGE,
+    )
+    message = dynamo.consent()["Evidence"][-1]["ChatMessage"]
+    assert not {"Snippet", "MessageId"} & set(message)
+    assert message["SnippetSha256"] == "a" * 64
+    assert message["Sender"] == "Bo" and message["Text"] == "LMA, I consent"
+
+
 def test_an_image_without_a_message_asks_the_check_for_no_single_reply(dynamo, monkeypatch) -> None:
     verifier = FakeLambda(VERIFIED)
     evidence_meeting(monkeypatch, verifier)
