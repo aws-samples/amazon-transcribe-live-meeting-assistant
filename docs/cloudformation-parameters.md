@@ -61,11 +61,11 @@ disagree. The description under each parameter is the one the console shows.
 
 <!-- BEGIN GENERATED PARAMETER REFERENCE: edit lma-main.yaml or scripts/cloudformation_parameters_doc.py, then run that script -->
 
-The template declares 74 parameters.
+The template declares 75 parameters.
 
 | Kind | Parameters | What changing one does |
 |---|---|---|
-| Resource | 55 | Decides which resources the stack creates or how they are built: whether a nested stack or resource exists, an IAM permission, networking, capacity, a retention rule or an alarm. Changing it is a stack update that changes resources. |
+| Resource | 56 | Decides which resources the stack creates or how they are built: whether a nested stack or resource exists, an IAM permission, networking, capacity, a retention rule or an alarm. Changing it is a stack update that changes resources. |
 | Configuration page limit | 1 | The default and the upper limit of a setting an Admin can lower, and not raise, on the web UI's Configuration page while the stack runs; see [Retention: settings the stack limits](configuration-guide.md#retention-settings-the-stack-limits). Every reader uses the smaller of the saved value and the parameter's, so a stack update that lowers the parameter applies at once. |
 | Read at run time | 5 | Passed to application code as an environment variable or a deployment setting, and only read by that code. Changing it is a stack update that changes only the configuration of whatever reads it; for a value built into the web app, that means the web app is rebuilt. Where the entry says a value is checked while the stack deploys, a value that fails the check fails the update. |
 | Credential | 11 | A secret, the ARN of a secret, or the identifier paired with one. Values are stored in AWS Secrets Manager; see [Integration Credentials](infrastructure-and-security.md#integration-credentials). |
@@ -78,6 +78,7 @@ The template declares 74 parameters.
 |---|---|---|
 | [`AdminEmail`](#adminemail) | (required) | Resource |
 | [`AllowedSignUpEmailDomain`](#allowedsignupemaildomain) | (empty) | Resource |
+| [`EnableBrowserExtensionLocalSignIn`](#enablebrowserextensionlocalsignin) | `false` | Resource |
 
 ### `AdminEmail`
 
@@ -98,6 +99,16 @@ Console label: *Authorized Account Email Domain(s)*
 - **Kind:** Resource. Decides whether the Cognito sign-up check exists, and is read by it and by user management.
 
 Email address domain (example.com) or comma separated list of email domains (example1.com, example2.com) allowed to signin and signup using the web UI. If left empty, signup via the web UI is disabled and users will have to be created using Cognito.
+
+### `EnableBrowserExtensionLocalSignIn`
+
+Console label: *Allow Browser Extension Local Development Sign-in*
+
+- **Default:** `false`
+- **Allowed values:** `true`, `false`
+- **Kind:** Resource. Decides whether the web UI's Cognito app client lists `http://localhost:3000/` as a sign-in callback, for browser extension development.
+
+For browser extension development only. When true, the web UI's Cognito app client also accepts http://localhost:3000/ as a sign-in callback, so that the extension's side panel, run as a web page with npm start, can sign in to this stack. Leave false on every other stack.
 
 ## Virtual Participant Startup Optimization
 

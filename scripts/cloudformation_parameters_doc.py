@@ -143,6 +143,10 @@ CLASSIFICATION: Dict[str, Classification] = {
         RESOURCE,
         "Decides whether the Cognito sign-up check exists, and is read by it and by user management.",
     ),
+    "EnableBrowserExtensionLocalSignIn": _c(
+        RESOURCE,
+        "Decides whether the web UI's Cognito app client lists `http://localhost:3000/` as a sign-in callback, for browser extension development.",
+    ),
     # Virtual Participant Startup Optimization
     "VPLaunchType": _c(
         RESOURCE,
