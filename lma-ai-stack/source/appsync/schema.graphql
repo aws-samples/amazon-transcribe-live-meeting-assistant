@@ -2354,6 +2354,13 @@ type MeetingConsentEvent @aws_cognito_user_pools
 	# The transcript speaker who gave the reply, when it was linked to one
 	# as it was recorded. Null otherwise. See docs/meeting-consent.md.
 	SpeakerLink: MeetingConsentSpeakerLink
+	# For source "voice": what heard the reply, "listening" (the capture
+	# client's own speech recognition) and/or "captions" (the meeting
+	# platform's live captions). Null for other sources and older replies.
+	Signals: [String]
+	# True when the capture client's listening named a different speaker for
+	# the reply than the captions, which name its participant.
+	ListeningSpeakerDiffered: Boolean
 	# For source "pre_meeting": the consent given in advance and how the
 	# attendee was matched to the participant list. Null otherwise.
 	PreMeeting: MeetingConsentPreMeeting
@@ -2642,6 +2649,17 @@ input RecordMeetingConsentEventInput {
 	# from; for a chat reply, the speaker its sender's platform id was last
 	# written with. Not stored when it does not hold.
 	SpeakerLink: MeetingConsentSpeakerLinkInput
+	# Backend roles, Source "voice": what heard the reply, "listening" and/or
+	# "captions"; others are dropped.
+	Signals: [String]
+	# Backend roles, Source "voice": adds Signals to this spoken reply already
+	# on the record (same participant and decision) instead of recording a new
+	# one. Nothing is written when it names no such reply.
+	ConfirmsEventId: ID
+	# Backend roles, with ConfirmsEventId: the listening named a different
+	# speaker than the captions; ParticipantName is the one the captions name,
+	# and the reply is recorded under it.
+	ListeningSpeakerDiffered: Boolean
 }
 
 input MeetingConsentSpeakerLinkInput {

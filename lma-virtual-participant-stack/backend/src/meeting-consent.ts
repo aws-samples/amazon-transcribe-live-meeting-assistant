@@ -65,7 +65,7 @@ import {
     strictness,
 } from './consent-matcher.js';
 import { ConsentRoster, UNIDENTIFIED_PARTICIPANT, onParticipantSeen } from './consent-roster.js';
-import type { ChatMessageEvidence, ConsentApi, ConsentEvent, ConsentRecord, RecordEventInput, ReplySource } from './consent-api.js';
+import type { ChatMessageEvidence, ConsentApi, ConsentEvent, ConsentRecord, RecordEventInput, ReplySignal, ReplySource } from './consent-api.js';
 import { ConsentApiError } from './consent-api.js';
 import { consentEvidenceKey, EvidenceFocus, EvidenceShot } from './consent-evidence.js';
 import { createHash } from 'crypto';
@@ -92,6 +92,12 @@ export interface ConsentSettings {
     leaveOnObjection: boolean;
     /** Whether replies said aloud are read too (docs/meeting-consent.md, "Spoken replies"). */
     readSpokenReplies: boolean;
+    /**
+     * With readSpokenReplies on, whether they are also read from the meeting's
+     * live captions where the VP can turn them on (docs/meeting-consent.md,
+     * "Replies read from the meeting's captions").
+     */
+    readCaptionReplies: boolean;
 }
 
 /**
@@ -122,6 +128,7 @@ export const DEFAULT_CONSENT_SETTINGS: ConsentSettings = {
     allowPerMeetingOverride: true,
     leaveOnObjection: false,
     readSpokenReplies: true,
+    readCaptionReplies: true,
 };
 
 /**
@@ -150,6 +157,8 @@ export function effectiveConsentSettings(values: Record<string, unknown> | null 
         leaveOnObjection: typeof v.leaveOnObjection === 'boolean' ? v.leaveOnObjection : DEFAULT_CONSENT_SETTINGS.leaveOnObjection,
         readSpokenReplies:
             typeof v.readSpokenReplies === 'boolean' ? v.readSpokenReplies : DEFAULT_CONSENT_SETTINGS.readSpokenReplies,
+        readCaptionReplies:
+            typeof v.readCaptionReplies === 'boolean' ? v.readCaptionReplies : DEFAULT_CONSENT_SETTINGS.readCaptionReplies,
     };
 }
 
@@ -360,8 +369,9 @@ export const CHAT_ONLY_REPLY_LINE = (consentPhrase: string, objectionPhrase: str
 export const MAX_EVIDENCE_IMAGES = 24;
 
 /**
- * Of MAX_EVIDENCE_IMAGES, the most taken for typed consents (one each), so the
- * rest are always there for the grant's participant list and for objections.
+ * Of MAX_EVIDENCE_IMAGES, the most taken for consents (one each, a typed reply's chat
+ * screenshot or a spoken one's caption line), so the rest are always there for the
+ * grant's participant list and for objections.
  */
 export const MAX_CONSENT_REPLY_EVIDENCE_IMAGES = 18;
 
@@ -521,6 +531,87 @@ export const NOTICE_RETRY_MS = 30_000;
 /** How a reply's sender is recorded when the platform did not say. */
 export const UNKNOWN_SENDER = 'Unidentified participant';
 
+/** What can hear a reply said aloud, in the order an event lists them (lma_consent.REPLY_SIGNALS). */
+export const REPLY_SIGNALS: readonly ReplySignal[] = ['listening', 'captions'];
+
+/**
+ * A reply heard by one signal and then by the other (LMA's listening and the
+ * meeting's captions) within this long, from the same participant with the same
+ * decision, is one reply: acted on when the first heard it, and recorded once,
+ * with every signal that heard it.
+ */
+export const SIGNAL_MATCH_MS = 20_000;
+
+/**
+ * A reply heard by one signal under one name and by the other under another,
+ * within this long and with the same decision and words, is one reply the two
+ * signals attribute differently. It is the participant the captions name: the
+ * captions show who spoke, while the listening session takes the speaker the
+ * platform showed speaking, which lags.
+ */
+export const SPEAKER_DISAGREEMENT_MS = 10_000;
+
+/**
+ * While the captions are read, a consent heard by the listening session first
+ * waits this long for the captions to name who said it before it is recorded,
+ * so a consent is never credited to the speaker the listening session saw when
+ * the captions name somebody else. An objection never waits.
+ */
+export const CAPTION_CONSENT_WAIT_MS = 4000;
+
+/** A reply's words without the "LMA" it is addressed with, for comparing two readings of it. */
+const replyCore = (text: string): string =>
+    normalizeReplyText(text)
+        .replace(/(^| )(?:l m a|lma)(?= |$)/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+/** Whether two readings of a reply have the same words (one holds the other). */
+const sameWords = (a: string | undefined, b: string): boolean => {
+    const x = replyCore(a ?? '');
+    const y = replyCore(b);
+    return x.length > 0 && y.length > 0 && (x.includes(y) || y.includes(x));
+};
+
+/** An image of the caption line a spoken reply was read from, taken as it was read. */
+export interface CaptionShot {
+    image: Buffer;
+    capturedAt: string;
+}
+
+/**
+ * A spoken reply the flow acted on, kept for SIGNAL_MATCH_MS: who, what, which
+ * signals heard it, and, once recorded, its event's id. Holds no text other
+ * than the event's own (the reply's words as the first signal read them).
+ */
+interface HeardReply {
+    key: string;
+    decision: ConsentDecision;
+    at: number;
+    signals: Set<ReplySignal>;
+    event: RecordEventInput;
+    eventId?: string;
+    /** How many signals the record holds for it, as far as the flow knows. */
+    recordedSignals: number;
+    /** The caption line's image, when the captions heard it. */
+    shot?: Promise<CaptionShot | null>;
+    shotQueued?: boolean;
+    /** The name the captions showed for the speaker, when they heard it. */
+    captionSpeaker?: string;
+    /** The listening session named a different speaker than the captions. */
+    listeningDiffered?: boolean;
+    /** What the record holds for it, as far as the flow knows. */
+    recordedName?: string;
+    recordedDiffered?: boolean;
+    /** The name it was first heard under. */
+    firstName: string;
+    /** Moved, before it was recorded, to a participant whose consent is already given. */
+    alreadyGiven?: boolean;
+}
+
+/** The signals in `heard`, in REPLY_SIGNALS order. */
+const orderedSignals = (heard: Set<ReplySignal>): ReplySignal[] => REPLY_SIGNALS.filter((signal) => heard.has(signal));
+
 type VideoState = 'deferred' | 'live' | 'stopped';
 
 export class MeetingConsentFlow {
@@ -622,6 +713,23 @@ export class MeetingConsentFlow {
     /** Whether the flow has asked for spoken replies to be listened for. */
     private listening = false;
 
+    /** Spoken replies acted on within SIGNAL_MATCH_MS, for the other signal to confirm. */
+    private heardReplies: HeardReply[] = [];
+
+    /** Whether the meeting's captions are on and being read (caption-runtime.ts sets it). */
+    private captionsOn: () => boolean = () => false;
+
+    /** Tells the flow how to know whether the captions are on now. */
+    setCaptionsOn(on: () => boolean): void {
+        this.captionsOn = () => {
+            try {
+                return on() && this.wantsCaptionReplies;
+            } catch {
+                return false;
+            }
+        };
+    }
+
     private evidenceUsed = 0;
     /** Typed consents given a chat screenshot of their own; at most MAX_CONSENT_REPLY_EVIDENCE_IMAGES. */
     private consentRepliesImaged = 0;
@@ -698,6 +806,35 @@ export class MeetingConsentFlow {
      */
     get readsSpokenReplies(): boolean {
         return this.settingsRead?.readSpokenReplies === true;
+    }
+
+    /** Whether spoken replies are also read from the meeting's live captions, where the VP can turn them on. */
+    get readsCaptionReplies(): boolean {
+        return this.readsSpokenReplies && this.settingsRead?.readCaptionReplies === true;
+    }
+
+    /**
+     * Whether this meeting's flow reads replies from the captions at all, so
+     * the handler turns them on (caption-runtime.ts): a consent flow runs, and
+     * reads spoken replies from the captions.
+     */
+    get usesCaptions(): boolean {
+        return this.active && !this.offChoicePending && this.readsCaptionReplies;
+    }
+
+    /**
+     * Whether caption lines are wanted now (the `accepting` of the caption
+     * reader's consent consumer, consent-captions.ts): while this meeting runs
+     * a consent flow, in the meeting, that reads replies from the captions,
+     * captured or not. A line is only matched against the reply phrases there
+     * and dropped unless it is a reply.
+     */
+    get wantsCaptionReplies(): boolean {
+        if (!this.active || this.offChoicePending || !this.readsCaptionReplies || !this.io || this.stopped) return false;
+        // As spoken replies are heard: by the listening session while consent
+        // is awaited, and by the transcription while capturing, which a pause
+        // from the chat stops.
+        return this.held || !this.userPaused;
     }
 
     private get eachParticipant(): boolean {
@@ -1593,8 +1730,15 @@ export class MeetingConsentFlow {
      * An objection stops capture before this returns, so the caller can rely
      * on nothing after it being captured.
      */
-    handleSpeech(speaker: string | null, text: string | null, line?: UtteranceLine): ConsentDecision | null {
+    handleSpeech(
+        speaker: string | null,
+        text: string | null,
+        line?: UtteranceLine,
+        signal: ReplySignal = 'listening',
+        captureShot?: () => Promise<CaptionShot | null>,
+    ): ConsentDecision | null {
         if (!this.active || this.offChoicePending || !this.readsSpokenReplies || !text || !text.trim()) return null;
+        if (signal === 'captions' && !this.readsCaptionReplies) return null;
         // The VP's own voice (its voice assistant) is never a reply.
         if (this.roster.isOwnIdentity(speaker)) return null;
         if (speaker && this.roster.isOwn(speaker)) speaker = null;
@@ -1602,10 +1746,184 @@ export class MeetingConsentFlow {
         if (speaker && this.roster.noteSeen(speaker)) this.scheduleRosterSync();
         const decision = classifySpokenReply(text, this.settings.consentPhrases, this.settings.objectionPhrases);
         if (!decision) return null;
-        this.onDecision(speaker, decision, text, 'voice', line).catch((error) =>
+        // The same reply, already acted on when the other signal heard it.
+        const heard = this.heardBefore(speaker, decision, signal);
+        if (heard) {
+            this.confirmHeard(heard, signal, captureShot, speaker);
+            return decision;
+        }
+        // The same reply under another name: the participant the captions name.
+        const other = this.heardAsSomebodyElse(speaker, decision, signal, text);
+        if (other) {
+            this.confirmHeard(other, signal, captureShot, speaker, true);
+            return decision;
+        }
+        this.onDecision(speaker, decision, text, 'voice', line, undefined, undefined, { signal, captureShot }).catch((error) =>
             log.error('[consent] a spoken reply could not be handled:', error),
         );
         return decision;
+    }
+
+    /**
+     * One caption line read as a spoken reply (consent-captions.ts): `text` is
+     * the part of the line that matched, `speaker` the name the captions show.
+     * `captureShot` takes the image of the line, and is called only when the
+     * reply is acted on or confirms one. Answers the decision read, as
+     * handleSpeech does.
+     */
+    handleCaptionReply(speaker: string, text: string, captureShot?: () => Promise<CaptionShot | null>): ConsentDecision | null {
+        if (!this.wantsCaptionReplies) return null;
+        return this.handleSpeech(speaker, text, undefined, 'captions', captureShot);
+    }
+
+    /**
+     * A reply acted on within SIGNAL_MATCH_MS that this one, heard by
+     * `signal`, is the same as: the same decision from the same participant,
+     * heard so far by the other signal only. An objection with no name and a
+     * named one are the same objection, as for the chat (isEchoedObjection).
+     */
+    private heardBefore(speaker: string | null, decision: ConsentDecision, signal: ReplySignal): HeardReply | null {
+        const now = this.clock();
+        this.heardReplies = this.heardReplies.filter((heard) => now - heard.at < SIGNAL_MATCH_MS);
+        const named = speaker && speaker.trim() ? speaker.trim() : null;
+        if (!named && decision === 'consent') return null;
+        const key = normalizeParticipantName(named ?? UNKNOWN_SENDER);
+        const unknown = normalizeParticipantName(UNKNOWN_SENDER);
+        return (
+            this.heardReplies.find(
+                (heard) =>
+                    heard.decision === decision &&
+                    !heard.signals.has(signal) &&
+                    (heard.key === key || (decision === 'objection' && (heard.key === unknown || key === unknown))),
+            ) ?? null
+        );
+    }
+
+    /**
+     * A reply acted on within SPEAKER_DISAGREEMENT_MS, heard so far by the
+     * other signal only, with the same decision and words as this one but
+     * under another named participant: the two signals attribute one reply
+     * differently.
+     */
+    private heardAsSomebodyElse(
+        speaker: string | null,
+        decision: ConsentDecision,
+        signal: ReplySignal,
+        text: string,
+    ): HeardReply | null {
+        const named = speaker && speaker.trim() ? speaker.trim() : null;
+        if (!named) return null;
+        const key = normalizeParticipantName(named);
+        const now = this.clock();
+        return (
+            this.heardReplies.find(
+                (heard) =>
+                    heard.decision === decision &&
+                    !heard.signals.has(signal) &&
+                    heard.key !== key &&
+                    now - heard.at < SPEAKER_DISAGREEMENT_MS &&
+                    sameWords(heard.event.Text, text),
+            ) ?? null
+        );
+    }
+
+    /**
+     * The participant a reply is recorded for is the one the captions name,
+     * when the listening session named somebody else: the event moves to them,
+     * and the local decision with it. Nothing waits on this; an objection has
+     * already stopped capture, and is still in force for whoever made it.
+     */
+    private reattribute(heard: HeardReply, name: string): void {
+        const before = heard.event.ParticipantName;
+        const key = normalizeParticipantName(name);
+        if (heard.decision === 'consent' && !heard.eventId && this.localDecisions.get(key) === 'consent') heard.alreadyGiven = true;
+        if (this.localDecisions.get(heard.key) === heard.decision) this.localDecisions.delete(heard.key);
+        heard.key = key;
+        heard.event.ParticipantName = name.slice(0, 100);
+        delete heard.event.SpeakerLink;
+        this.localDecisions.set(key, heard.decision);
+        const what = heard.decision === 'objection' ? 'objection' : 'consent';
+        log.always(`[consent] the ${what} heard as ${JSON.stringify(before)} is ${JSON.stringify(name)}'s, as the captions name them`);
+        // Said only where the chat has already named the first speaker.
+        if (heard.decision === 'objection' || heard.eventId) {
+            void this.say([`Correction: that ${what} was ${name}'s, as the meeting's captions show, not ${before}'s.`]);
+        }
+    }
+
+    /** The other signal heard a reply already acted on: noted on its event, with the caption line's image. */
+    private confirmHeard(
+        heard: HeardReply,
+        signal: ReplySignal,
+        captureShot?: () => Promise<CaptionShot | null>,
+        speaker?: string | null,
+        differed = false,
+    ): void {
+        heard.signals.add(signal);
+        heard.event.Signals = orderedSignals(heard.signals);
+        if (signal === 'captions' && captureShot && !heard.shot) heard.shot = captureShot();
+        if (signal === 'captions' && speaker) heard.captionSpeaker = speaker;
+        if (differed) {
+            heard.listeningDiffered = true;
+            if (signal === 'captions' && speaker) this.reattribute(heard, speaker);
+        }
+        log.info(
+            `[consent] the ${heard.decision} from ${JSON.stringify(heard.event.ParticipantName)} was heard by ${heard.event.Signals.join(' and ')}`,
+        );
+        void this.syncHeard(heard);
+    }
+
+    /**
+     * Brings the record up to date with what heard a reply, once its event is
+     * on the record: stores the caption line's image against the event, and
+     * adds the signals the event does not list yet.
+     */
+    private async syncHeard(heard: HeardReply): Promise<void> {
+        if (!heard.eventId) return;
+        if (heard.shot && !heard.shotQueued) {
+            heard.shotQueued = true;
+            this.queueCaptionEvidence(heard);
+        }
+        const renamed = heard.recordedName !== undefined && heard.recordedName !== heard.event.ParticipantName;
+        const differed = !!heard.listeningDiffered && !heard.recordedDiffered;
+        if (heard.signals.size <= heard.recordedSignals && !renamed && !differed) return;
+        const signals = orderedSignals(heard.signals);
+        const before = { signals: heard.recordedSignals, name: heard.recordedName, differed: heard.recordedDiffered };
+        heard.recordedSignals = signals.length;
+        heard.recordedName = heard.event.ParticipantName;
+        if (heard.listeningDiffered) heard.recordedDiffered = true;
+        const eventId = heard.eventId;
+        const answer = await this.callApi((api) =>
+            api.recordEvent({
+                ParticipantName: heard.event.ParticipantName,
+                Decision: heard.event.Decision,
+                Source: 'voice',
+                Signals: signals,
+                ConfirmsEventId: eventId,
+                ...(heard.listeningDiffered ? { ListeningSpeakerDiffered: true } : {}),
+            }),
+        );
+        if (!answer) {
+            // Not on the record; the next reading of the reply sends it again.
+            log.warn(`[consent] could not add what heard the ${heard.decision} to its event on the record`);
+            heard.recordedSignals = before.signals;
+            heard.recordedName = before.name;
+            heard.recordedDiffered = before.differed;
+        }
+    }
+
+    /** A spoken reply was recorded: its event's id, and then what heard it since. */
+    private noteHeardRecorded(heard: HeardReply | undefined, record: ConsentRecord | null): void {
+        if (!heard) return;
+        // Under the name it was sent with, which a caption reading may have changed since.
+        heard.eventId =
+            recordedEventId(record, heard.event) ?? recordedEventId(record, { ...heard.event, ParticipantName: heard.firstName });
+        if (!heard.eventId) return;
+        // The first signal is on the record; any other is added by syncHeard,
+        // which the resolver applies once however often it is sent.
+        heard.recordedSignals = 1;
+        heard.recordedName = (record?.Events ?? []).find((e) => e.EventId === heard.eventId)?.ParticipantName ?? heard.firstName;
+        heard.recordedDiffered = false;
+        void this.syncHeard(heard);
     }
 
     /**
@@ -1620,6 +1938,7 @@ export class MeetingConsentFlow {
         line?: UtteranceLine,
         senderId?: string,
         chat?: { receivedAt: string; meta: ChatMessageMeta },
+        spoken?: { signal: ReplySignal; captureShot?: () => Promise<CaptionShot | null> },
     ): Promise<void> {
         // Some chat observers report one message twice; the second is dropped.
         const duplicateKey = `${source}|${normalizeParticipantName(sender)}|${normalizeReplyText(text)}`;
@@ -1637,6 +1956,15 @@ export class MeetingConsentFlow {
             // participant's consent is awaited: elsewhere a bare "I agree" is
             // as likely to be conversation.
             log.info(`[consent] a consent reply with no ${source === 'voice' ? 'speaker' : 'sender'} was not recorded`);
+            if (source === 'voice' && this.captionsOn()) {
+                // The captions may name who said it; only if they do not is it said.
+                const heardAt = this.clock();
+                await this.sleep(CAPTION_CONSENT_WAIT_MS);
+                const named = this.heardReplies.some(
+                    (heard) => heard.decision === 'consent' && heard.signals.has('captions') && heard.at >= heardAt - SPEAKER_DISAGREEMENT_MS,
+                );
+                if (named) return;
+            }
             if (this.eachParticipant) await this.say([this.unattributedConsentLine(source)]);
             return;
         }
@@ -1654,6 +1982,7 @@ export class MeetingConsentFlow {
             named ? line : undefined,
             named ? senderId : undefined,
             chat,
+            spoken,
         );
     }
 
@@ -1709,6 +2038,7 @@ export class MeetingConsentFlow {
         line?: UtteranceLine,
         senderId?: string,
         chat?: { receivedAt: string; meta: ChatMessageMeta },
+        spoken?: { signal: ReplySignal; captureShot?: () => Promise<CaptionShot | null> },
     ): Promise<void> {
         const key = normalizeParticipantName(name);
         const message: ReplyMessage | undefined =
@@ -1731,19 +2061,49 @@ export class MeetingConsentFlow {
             );
         }
         if (link) event.SpeakerLink = link;
+        if (spoken) event.Signals = [spoken.signal];
+        // Kept for SIGNAL_MATCH_MS once acted on, for the other signal to
+        // confirm; a caption line's image is taken now, while it is on screen.
+        const remember = (): HeardReply | undefined => {
+            if (!spoken) return undefined;
+            const heard: HeardReply = {
+                key,
+                decision,
+                at: this.clock(),
+                signals: new Set([spoken.signal]),
+                event,
+                firstName: event.ParticipantName,
+                recordedSignals: 0,
+                shot: spoken.signal === 'captions' ? spoken.captureShot?.() : undefined,
+            };
+            this.heardReplies.push(heard);
+            return heard;
+        };
         if (decision === 'objection') {
             if (this.isEchoedObjection(key, source)) {
                 log.info(`[consent] an objection ${source === 'voice' ? 'heard' : 'in the chat'} repeats one already acted on; not acted on again`);
                 return;
             }
             this.recentObjections.push({ key, source, at: this.clock() });
-            await this.onObjection(name, key, event, message);
+            await this.onObjection(name, key, event, message, remember());
             return;
         }
         // Once per participant, whichever route it came by.
         if (this.localDecisions.get(key) === 'consent') return;
         this.localDecisions.set(key, 'consent');
-        log.always(`[consent] consent from ${JSON.stringify(name)} (${source})`);
+        const heard = remember();
+        if (heard && spoken?.signal === 'listening' && this.captionsOn()) {
+            // The captions may name who said it; until then nobody is credited.
+            await this.sleep(CAPTION_CONSENT_WAIT_MS);
+        }
+        if (heard?.alreadyGiven) {
+            // The captions named somebody whose consent is already on its way to the record.
+            log.info('[consent] a consent the captions named for a participant who had consented already was not recorded again');
+            return;
+        }
+        const who = event.ParticipantName;
+        const whoKey = heard?.key ?? key;
+        log.always(`[consent] consent from ${JSON.stringify(who)} (${source}${spoken ? `, ${event.Signals?.join(' and ')}` : ''})`);
         // Up to MAX_CONSENT_REPLY_EVIDENCE_IMAGES typed consents get a chat
         // screenshot of their own; the meeting's other images stay for the
         // grant's participant list and for objections.
@@ -1758,6 +2118,7 @@ export class MeetingConsentFlow {
             if (message) log.info(`[consent] no screenshot when ${name} consented: ${MAX_CONSENT_REPLY_EVIDENCE_IMAGES} typed consents already have one`);
         }
         const record = await this.recordEvent(event);
+        this.noteHeardRecorded(heard, record);
         if (imaged && message) {
             // Each typed consent gets its own chat screenshot, scrolled to that
             // reply, with the message as read: a single image taken when
@@ -1772,15 +2133,22 @@ export class MeetingConsentFlow {
         }
         if (record && !this.held) return;
         if (record && this.eachParticipant) {
-            const waiting = waitingFor(record).filter((who) => normalizeParticipantName(who) !== key);
-            if (waiting.length > 0) await this.say([`Thank you, ${name}. Still waiting for ${describeWaiting(waiting)}.`]);
+            const waiting = waitingFor(record).filter((name) => normalizeParticipantName(name) !== whoKey);
+            if (waiting.length > 0) await this.say([`Thank you, ${who}. Still waiting for ${describeWaiting(waiting)}.`]);
         }
     }
 
-    private async onObjection(name: string, key: string, event: RecordEventInput, message?: ReplyMessage): Promise<void> {
+    private async onObjection(
+        name: string,
+        key: string,
+        event: RecordEventInput,
+        message?: ReplyMessage,
+        heard?: HeardReply,
+    ): Promise<void> {
         this.objectionsInFlight.add(event);
         this.localDecisions.set(key, 'objection');
-        log.always(`[consent] objection from ${JSON.stringify(name)} (${event.Source ?? 'chat'}): capture stops`);
+        const signals = event.Signals?.length ? `, ${event.Signals.join(' and ')}` : '';
+        log.always(`[consent] objection from ${JSON.stringify(name)} (${event.Source ?? 'chat'}${signals}): capture stops`);
         // At once: nothing waits on the API.
         if (!this.held) {
             this.held = true;
@@ -1802,10 +2170,12 @@ export class MeetingConsentFlow {
                 (leave ? ' It will now leave the meeting.' : resume),
         ]);
         const recorded = await this.recordEvent(event, true);
+        // The caption line's image is queued first, so a leave waits for it too.
+        this.noteHeardRecorded(heard, recorded);
         const check = checkedForEvent(event);
         const evidence = this.queueEvidence(`when ${name} objected`, check, {
             message,
-            eventId: recordedEventId(recorded, event),
+            eventId: heard?.eventId ?? recordedEventId(recorded, event),
             replyText: check ? event.Text : undefined,
         });
         if (leaveNow) await this.leaveAfterObjection(name, evidence);
@@ -2017,6 +2387,63 @@ export class MeetingConsentFlow {
         const next = this.evidenceChain.then(run, run);
         this.evidenceChain = next;
         return next;
+    }
+
+    /**
+     * Stores the image of the caption line a spoken reply was read from,
+     * against the reply's event, and asks for its check (the evidence check of
+     * a caption line, docs/meeting-consent.md). The image holds the matched
+     * words and the speaker's name only; the rest of the line is blacked out
+     * (caption-reader.ts shootLine).
+     */
+    private queueCaptionEvidence(heard: HeardReply): void {
+        const run = (): Promise<void> => this.storeCaptionEvidence(heard);
+        this.evidenceChain = this.evidenceChain.then(run, run);
+    }
+
+    private async storeCaptionEvidence(heard: HeardReply): Promise<void> {
+        const shot = await (heard.shot ?? Promise.resolve(null)).catch(() => null);
+        // Not kept past here either way.
+        heard.shot = undefined;
+        const what = heard.decision === 'objection' ? 'objected' : 'consented';
+        if (!shot) {
+            log.info(`[consent] no image of the caption line when ${JSON.stringify(heard.event.ParticipantName)} ${what}: the line was not on screen`);
+            return;
+        }
+        if (!this.started || !heard.eventId) return;
+        if (this.evidenceUsed >= MAX_EVIDENCE_IMAGES) {
+            log.info(`[consent] no caption line image: this meeting already has ${MAX_EVIDENCE_IMAGES}`);
+            return;
+        }
+        // Consents share the allowance typed consents have, so images stay
+        // for the grant's participant list and for objections.
+        if (heard.decision === 'consent') {
+            if (this.consentRepliesImaged >= MAX_CONSENT_REPLY_EVIDENCE_IMAGES) {
+                log.info(`[consent] no caption line image: ${MAX_CONSENT_REPLY_EVIDENCE_IMAGES} consents already have one`);
+                return;
+            }
+            this.consentRepliesImaged += 1;
+        }
+        const key = consentEvidenceKey(this.deps.callId(), Date.parse(shot.capturedAt) || this.clock(), 'caption');
+        try {
+            await this.deps.upload(key, shot.image);
+        } catch (error) {
+            log.warn(`[consent] could not store the caption line image: ${String(error)}`);
+            return;
+        }
+        this.evidenceUsed += 1;
+        const record = await this.callApi((api) =>
+            api.addEvidence({
+                S3Key: key,
+                CapturedAt: shot.capturedAt,
+                Note: `Caption line when ${heard.captionSpeaker ?? heard.event.ParticipantName} ${what} aloud`,
+                EventId: heard.eventId,
+                ...(this.ownNames.length ? { OwnNames: this.ownNames } : {}),
+            }),
+        );
+        const evidenceId = record?.Evidence?.find((entry) => entry.S3Key === key)?.EvidenceId;
+        log.info(`[consent] evidence stored: ${key}${evidenceId ? ` (${evidenceId})` : ''}`);
+        if (evidenceId && this.api) void this.api.verifyEvidence(evidenceId);
     }
 
     /** Waits for every screenshot queued so far; for tests and for leaving. */

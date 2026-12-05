@@ -10,11 +10,14 @@
  *
  * The reader knows nothing about what a line is used for. Its consumers each
  * register a listener with an `accepting` test, and the page is read only while
- * at least one of them accepts lines. Today the one consumer is the voice
- * naming in caption-naming.ts (wired by caption-runtime.ts), which accepts lines
- * only while the meeting is being transcribed. A consumer that may see lines
- * before the meeting's consent is settled must keep only what it needs and log
- * none of the text.
+ * at least one of them accepts lines; each is given only the lines that first
+ * appeared while it was accepting. Two consumers are wired by
+ * caption-runtime.ts: the voice naming in caption-naming.ts, which accepts
+ * lines only while the meeting is being transcribed, and the spoken consent
+ * replies in consent-captions.ts, which accepts them while the meeting's
+ * consent flow reads replies from the captions, before consent too. A consumer
+ * that may see lines before the meeting's consent is settled must keep only
+ * what it needs and log none of the text.
  *
  * Captions are turned on as soon as the VP is in the meeting (start()), before
  * anything is posted in the chat, so they are already running when a consumer
@@ -22,10 +25,10 @@
  * (each platform's `hideCss`): the screen recording, the key frames, the consent
  * screenshots and the live view all show the meeting without them.
  *
- * Kept for a later consumer, and not called by any production code yet:
- * `boxOf` (where a line is on screen), `whileShown` (show the captions for the
- * moment a screenshot takes) and `meetingCaptionReader()` (the meeting's reader),
- * which a screenshot of a spoken consent reply would use.
+ * `shootLine` takes the picture of one line kept as the evidence of a spoken
+ * consent reply: only that line is shown for the moment it takes, the rest of
+ * the caption area staying hidden, and the picture holds the speaker's name and the
+ * reply's words only, with the rest of the line blacked out.
  *
  * Nothing the reader holds outlives the page: the lines on screen now, keyed by
  * the element that shows each one.
@@ -38,6 +41,9 @@ import {
     CaptionPlatformName,
     CaptionTurnOn,
     captionBoxInPage,
+    captionLineShownInPage,
+    captionMasksInPage,
+    captionReplyBoxInPage,
     snapshotCaptionsInPage,
 } from './caption-platforms.js';
 import { createLogger } from './logger.js';
@@ -58,7 +64,10 @@ export interface CaptionLine {
 }
 
 export interface CaptionListener {
-    /** Whether the consumer wants lines now. The page is read only while one does. */
+    /**
+     * Whether the consumer wants lines now. The page is read only while one
+     * does, and a consumer is given only lines first read while it does.
+     */
     accepting(): boolean;
     /** A line appeared, or its text changed. */
     onLine(line: CaptionLine): void;
@@ -128,6 +137,10 @@ const TURN_ON_RETRY_MS = 60_000;
 /** Readings in a row without a caption area before captions count as turned off. */
 const MISSING_READINGS_BEFORE_RETRY = 30;
 const STYLE_ID = 'lma-hide-captions';
+const MASK_ID = 'lma-caption-masks';
+const SHOT_STYLE_ID = 'lma-caption-shot';
+/** Pixels around the reply's words and the speaker's name in a line's picture. */
+const SHOT_PAD_PX = 8;
 
 export class CaptionReader {
     private readonly listeners = new Set<CaptionListener>();
@@ -142,6 +155,14 @@ export class CaptionReader {
     private baselined = false;
     private shownHolds = 0;
     private readonly lineElements = new Map<string, number>();
+    /** The pictures of lines being taken, one after another (shootLine). */
+    private shots: Promise<unknown> = Promise.resolve();
+    /**
+     * For each accepting consumer, the lines that were on screen when it
+     * started accepting, which it is not given until they leave the screen;
+     * null until the first reading after it started.
+     */
+    private readonly shownBefore = new Map<CaptionListener, Set<string> | null>();
     private readonly exclusive: <T>(work: () => Promise<T>) => Promise<T>;
 
     constructor(
@@ -191,6 +212,7 @@ export class CaptionReader {
         this.timer = null;
         this.tracker.reset();
         this.lineElements.clear();
+        this.shownBefore.clear();
     }
 
     /** Where a line is on screen now, for a screenshot of it; null once it has gone. */
@@ -200,7 +222,64 @@ export class CaptionReader {
         return this.page.evaluate(captionBoxInPage, id).catch(() => null);
     }
 
-    /** Shows the captions in the picture while `work` runs, then hides them again. */
+    /**
+     * A JPEG of one line as the platform shows it, with the captions shown for
+     * the moment it takes: the speaker's name and the latest occurrence of
+     * `words` in the line, every other word of the line inside the picture
+     * blacked out. Null when the line has left the screen, the words are not
+     * in it, or the picture could not be taken. Never throws.
+     */
+    shootLine(key: string, words: string, speaker: string): Promise<{ image: Buffer; capturedAt: string } | null> {
+        // One picture at a time: each sets up, takes and clears the page's
+        // masks and the line it shows, which another picture would disturb.
+        // The line's element is looked up now, while it is on screen.
+        const id = this.lineElements.get(key);
+        const run = () => this.shootElement(id, words, speaker);
+        const next = this.shots.then(run, run);
+        this.shots = next.catch(() => null);
+        return next;
+    }
+
+    private async shootElement(
+        id: number | undefined,
+        words: string,
+        speaker: string,
+    ): Promise<{ image: Buffer; capturedAt: string } | null> {
+        const page = this.page;
+        if (id === undefined || !page || page.isClosed()) return null;
+        const roots = this.platform.rootSelectors;
+        try {
+            const box = await page
+                .evaluate(captionReplyBoxInPage, { id, needle: words, name: speaker, pad: SHOT_PAD_PX })
+                .catch(() => null);
+            if (!box) return null;
+            // The rest of the line blacked out, then only this line shown: the
+            // rest of the caption area stays hidden from the picture throughout.
+            await page.evaluate(captionMasksInPage, { id: MASK_ID, masks: box.masks, hide: true }).catch(() => undefined);
+            try {
+                const shown = await page
+                    .evaluate(captionLineShownInPage, { id, roots, styleId: SHOT_STYLE_ID, show: true })
+                    .catch(() => false);
+                if (!shown) return null;
+                const image = await page.screenshot({ type: 'jpeg', quality: 80, clip: box.clip, timeout: 5000 });
+                return { image, capturedAt: new Date().toISOString() };
+            } finally {
+                await page
+                    .evaluate(captionLineShownInPage, { id, roots, styleId: SHOT_STYLE_ID, show: false })
+                    .catch(() => undefined);
+                await page.evaluate(captionMasksInPage, { id: MASK_ID, masks: [], hide: false }).catch(() => undefined);
+            }
+        } catch (error) {
+            log.warn(`[captions] could not take the picture of a caption line: ${String(error)}`);
+            return null;
+        }
+    }
+
+    /**
+     * Shows the whole caption area in the picture while `work` runs, then hides
+     * it again. Not used for consent evidence, which must show one line only
+     * (shootLine); nothing in the VP calls it.
+     */
     async whileShown<T>(work: () => Promise<T>): Promise<T> {
         this.shownHolds += 1;
         if (this.shownHolds === 1) await this.setHidden(false);
@@ -259,11 +338,15 @@ export class CaptionReader {
 
     private accepting(): CaptionListener[] {
         return [...this.listeners].filter((listener) => {
+            let wants = false;
             try {
-                return listener.accepting();
+                wants = listener.accepting();
             } catch {
-                return false;
+                wants = false;
             }
+            if (!wants) this.shownBefore.delete(listener);
+            else if (!this.shownBefore.has(listener)) this.shownBefore.set(listener, null);
+            return wants;
         });
     }
 
@@ -314,8 +397,17 @@ export class CaptionReader {
             const lines = this.tracker.update(entries, Date.now());
             this.lineElements.clear();
             for (const entry of entries) this.lineElements.set(`${this.platform.name}:${entry.elementId}`, entry.elementId);
+            // A consumer that started accepting since the last reading is not
+            // given what is on screen now; a line it skips is new again once it
+            // has left the screen.
+            const present = new Set(this.lineElements.keys());
+            for (const [listener, before] of this.shownBefore) {
+                if (before === null) this.shownBefore.set(listener, new Set(present));
+                else for (const key of before) if (!present.has(key)) before.delete(key);
+            }
             for (const line of lines) {
                 for (const listener of listeners) {
+                    if (this.shownBefore.get(listener)?.has(line.key)) continue;
                     try {
                         listener.onLine(line);
                     } catch (error) {
@@ -329,7 +421,7 @@ export class CaptionReader {
     }
 }
 
-/** The meeting's reader, once a platform has started one; for later consumers. */
+/** The meeting's reader, once a platform has started one. */
 let current: CaptionReader | null = null;
 
 export function setMeetingCaptionReader(reader: CaptionReader | null): void {

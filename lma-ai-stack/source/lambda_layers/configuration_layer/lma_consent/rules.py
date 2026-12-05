@@ -95,6 +95,16 @@ SOURCE_PRE_MEETING = "pre_meeting"
 #: name is what the platform shows, not a verified identity.
 MATCH_DISPLAY_NAME = "display_name"
 
+#: What heard a reply said aloud (``Signals`` on an event of source ``voice``):
+#: ``listening``, the capture client's own speech recognition of the meeting
+#: audio (the Virtual Participant's listening session while consent is awaited,
+#: or the meeting's transcription once it is captured); ``captions``, a line of
+#: the meeting platform's own live captions, which name their speaker. An event
+#: lists every signal that saw the reply, in this order.
+SIGNAL_LISTENING = "listening"
+SIGNAL_CAPTIONS = "captions"
+REPLY_SIGNALS: Tuple[str, ...] = (SIGNAL_LISTENING, SIGNAL_CAPTIONS)
+
 NOTICE_CHANNELS: Tuple[str, ...] = ("chat", "voice", "banner", "invite")
 ATTESTATION_METHODS: Tuple[str, ...] = ("verbal", "chat", "invite_terms")
 
@@ -144,6 +154,12 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     # replies and objections said aloud and addressed to LMA, listening on the
     # meeting's transcription engine while consent is awaited.
     "readSpokenReplies": True,
+    # Read by the Virtual Participant only, with readSpokenReplies on: whether
+    # it also reads spoken replies from the meeting platform's own live captions
+    # where it can turn them on (Google Meet, Teams in the browser), as a second
+    # signal beside its own listening, and keeps an image of the matched caption
+    # line as the reply's evidence.
+    "readCaptionReplies": True,
     # Consent given in advance (lma_consent.advance), read by the advance
     # consent resolver: whether a signed-in person may consent before a
     # meeting, the longest such a consent may count for, the text they agree
@@ -287,6 +303,24 @@ def speaker_link(
         "LinkedAt": linked_at,
         "LinkedBy": linked_by,
     }, ""
+
+
+def reply_signals(value: Any, source: Any) -> List[str]:
+    """The ``Signals`` to store on a reply: the known ones sent, each once, in order.
+
+    Only a reply said aloud (``source`` ``voice``) is heard by a signal; for any
+    other source, and for a value that is not a list, there are none.
+    """
+    if source != "voice" or not isinstance(value, (list, tuple)):
+        return []
+    given = {item for item in value if isinstance(item, str)}
+    return [signal for signal in REPLY_SIGNALS if signal in given]
+
+
+def merged_signals(*lists: Any) -> List[str]:
+    """Every known signal in any of ``lists``, each once, in REPLY_SIGNALS order."""
+    given = {item for values in lists if isinstance(values, (list, tuple)) for item in values}
+    return [signal for signal in REPLY_SIGNALS if signal in given]
 
 
 def _platform_identity_link(
