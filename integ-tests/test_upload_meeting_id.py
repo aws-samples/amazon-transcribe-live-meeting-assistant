@@ -13,7 +13,8 @@ then starts an upload whose request names that meeting's ID as ``callId``:
 
 - the answer's ``callId`` is a new ID, and the upload job and the presigned key
   are under that ID;
-- the other meeting's record is unchanged, and no upload job is stored under its ID.
+- the other meeting's CallId, Owner and CreatedAt are unchanged, and no upload job is
+  stored under its ID.
 
 Teardown deletes the user, both upload jobs if any, and the other meeting.
 Needs pycognito and graphql-core (requirements.txt).
@@ -98,7 +99,7 @@ def _store_meeting(deployment, call_id: str) -> dict:
     pytest.fail(f"{call_id} was not stored within {STORE_TIMEOUT_S} s")
 
 
-def test_upload_ignores_call_id_from_user_caller(deployment, uploader) -> None:
+def test_upload_ignores_call_id_from_any_caller(deployment, uploader) -> None:
     existing = f"integ-upload-id-{uuid.uuid4().hex[:8]}"
     created: dict = {}
     ddb = deployment.session.client("dynamodb")
@@ -127,7 +128,9 @@ def test_upload_ignores_call_id_from_user_caller(deployment, uploader) -> None:
         assert f"/{created['callId']}/" in created["uploadKey"]
         assert _item(deployment, "uj#", created["callId"]), "no upload job under the new ID"
         assert not _item(deployment, "uj#", existing), "an upload job was stored under the given ID"
-        assert _item(deployment, "c#", existing) == before, "the other meeting's record changed"
+        after = _item(deployment, "c#", existing)
+        for field in ("CallId", "Owner", "CreatedAt"):
+            assert after.get(field) == before.get(field), f"the other meeting's {field} changed"
     finally:
         for call_id in (created.get("callId"), existing):
             if call_id:

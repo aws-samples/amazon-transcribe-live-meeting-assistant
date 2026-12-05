@@ -244,7 +244,8 @@ been read it is `null`. Each segment has a stable `segmentId`, `startTime` and
 `type` (`speech`, `chat` for a meeting chat line, or `assistant` with
 `includeAssistant: true`). `format: "text"` and `"srt"` return the whole
 transcript document the summary step wrote for the meeting, once the meeting
-has been summarized. The document is returned only when the metadata file
+has been summarized with the default summary prompt (a summary regenerated
+with a prompt of its own writes no document). The document is returned only when the metadata file
 stored beside it names that meeting's ID; otherwise the answer is that the
 transcript was not found.
 

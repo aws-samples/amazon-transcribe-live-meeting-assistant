@@ -515,7 +515,7 @@ def test_two_requests_for_the_same_topic_get_different_call_ids(env) -> None:
 
 
 @pytest.mark.parametrize("groups", [["User"], ["Admin"]], ids=["user", "admin"])
-def test_upload_ignores_call_id_from_user_caller(env, groups) -> None:
+def test_upload_ignores_call_id_from_any_caller(env, groups) -> None:
     """The meeting's id is made here for every caller; the one in the request is not used."""
     table, s3_client = env
     result = index.lambda_handler(
