@@ -126,8 +126,13 @@ def retention_text(
     meeting_days: Optional[float],
     transcript_days: Optional[float],
     recording_days: Optional[float],
+    shared_files: bool = True,
 ) -> str:
     """The sentences ``{retention}`` is filled with.
+
+    ``shared_files`` is whether the meeting's chat attachments are captured
+    (Virtual Participant › Capture chat attachments); without it there are no
+    shared files to keep or delete, and the sentences do not name them.
 
     ``transcript_delay`` and ``recording_delay`` are minutes after the summary
     (0 for immediately), or None when that deletion is off. ``scope`` is what
@@ -137,7 +142,7 @@ def retention_text(
     """
     with_transcript = [TRANSCRIPT, CHAT_LINES]
     if transcript_delay is not None and scope != SCOPE_RAW_CONTENT:
-        with_transcript += [NOTES, SHARED_FILES]
+        with_transcript += [NOTES, SHARED_FILES] if shared_files else [NOTES]
     deleted: List[Tuple[int, List[str]]] = []
     if transcript_delay is not None:
         deleted.append((transcript_delay, list(with_transcript)))
@@ -159,7 +164,8 @@ def retention_text(
         SHARED_FILES: transcript_period,
     }
     groups: List[Tuple[Optional[float], List[str]]] = []
-    for item in (SUMMARY, NOTES, TRANSCRIPT, RECORDINGS, SHARED_FILES):
+    kinds = (SUMMARY, NOTES, TRANSCRIPT, RECORDINGS) + ((SHARED_FILES,) if shared_files else ())
+    for item in kinds:
         if item in gone:
             continue
         days = periods[item]
@@ -183,7 +189,9 @@ def retention_text(
 
 
 def retention_text_from(
-    values: Optional[Mapping[str, Any]], env: Optional[Mapping[str, str]] = None
+    values: Optional[Mapping[str, Any]],
+    env: Optional[Mapping[str, str]] = None,
+    shared_files: bool = True,
 ) -> str:
     """The ``{retention}`` sentences for the Retention section's resolved ``values``.
 
@@ -207,6 +215,7 @@ def retention_text_from(
             _days(env.get(TRANSCRIPT_DAYS_ENV)),
         ),
         recording_days=_days(env.get(RECORDING_DAYS_ENV)),
+        shared_files=shared_files,
     )
 
 

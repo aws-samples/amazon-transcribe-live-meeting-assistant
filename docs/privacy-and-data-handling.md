@@ -808,6 +808,7 @@ wrote, so copy them first if you want them back (see
 | Record screen video from streaming clients | On | On | Off | Off | Off | On | Off | On | On |
 | Record Virtual Participant meeting video | On | On | Off | Off | Off | On | Off | On | On |
 | Add the meeting chat to the transcript | On | On | Off | Off | On | On | Off | On | On |
+| Capture chat attachments | Off | Off | Off | Off | Off | Off | Off | Off | On |
 | Redact personal information | Off | Off | On | On | Off | Off | On | Off | Off |
 | Model inference geography | Global | Global | Same geography | Same geography | Global | Global | Same geography | Global | Global |
 | Meeting assistant: web search | On | On | On | On | Off | Off | On | Off | Off |

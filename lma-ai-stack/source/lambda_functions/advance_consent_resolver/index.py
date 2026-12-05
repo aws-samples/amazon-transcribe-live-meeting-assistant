@@ -96,6 +96,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from lma_config import (  # configuration layer
     MEETING_CONSENT,
     RETENTION,
+    VIRTUAL_PARTICIPANT,
     ConfigurationError,
     ConfigurationStore,
     ConfigurationTableNotConfigured,
@@ -234,6 +235,20 @@ def consent_settings() -> Dict[str, Any]:
     return consent.effective_settings(offered_settings(MEETING_CONSENT.name, values))
 
 
+def chat_attachments_captured() -> bool:
+    """Virtual Participant › Capture chat attachments: whether shared files are kept at all.
+
+    Not known (the section cannot be read) reads as off, so the consent texts
+    never promise files that may not be captured.
+    """
+    try:
+        store = _STORE if _STORE is not None else ConfigurationStore()
+        values = store.get_section(VIRTUAL_PARTICIPANT.name).values
+    except (ConfigurationTableNotConfigured, ClientError, BotoCoreError, ConfigurationError):
+        return False
+    return values.get("captureChatAttachments") is True
+
+
 def retention_for(template: Any) -> str:
     """The sentences the consent text's ``{retention}`` is filled with, when it has one.
 
@@ -254,7 +269,7 @@ def retention_for(template: Any) -> str:
     except (ClientError, BotoCoreError, ConfigurationError):
         LOGGER.warning("could not read the retention settings; {retention} is left empty")
         return ""
-    return retention_rules.retention_text_from(values)
+    return retention_rules.retention_text_from(values, shared_files=chat_attachments_captured())
 
 
 # ── the meeting a link names ────────────────────────────────────────────────

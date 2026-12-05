@@ -39,7 +39,8 @@
     "virtual_participant": {
       "mode": "merge",
       "values": {
-        "captureMeetingChat": false
+        "captureMeetingChat": false,
+        "captureChatAttachments": false
       }
     },
     "transcription": {

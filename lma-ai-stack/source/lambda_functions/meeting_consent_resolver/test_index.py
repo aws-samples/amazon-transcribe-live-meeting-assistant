@@ -121,14 +121,19 @@ class FakeDynamo:
 
 
 class FakeStore:
-    def __init__(self, values=None, fail=False, retention=None, retention_fails=False) -> None:
+    def __init__(
+        self, values=None, fail=False, retention=None, retention_fails=False, attachments=True
+    ) -> None:
         self.values = values or {}
         self.fail = fail
         self.retention = retention or {}
         self.retention_fails = retention_fails
+        self.attachments = attachments
 
     def get_section(self, name):
-        assert name in ("meeting_consent", "retention")
+        assert name in ("meeting_consent", "retention", "virtual_participant")
+        if name == "virtual_participant":
+            return SimpleNamespace(values={"captureChatAttachments": self.attachments})
         if name == "retention":
             if self.retention_fails:
                 raise ClientError({"Error": {"Code": "Throttling", "Message": "slow"}}, "GetItem")
@@ -1349,3 +1354,20 @@ def test_a_meeting_name_with_dots_has_no_image_outside_its_folder_deleted(
     dotted.items[DOTTED_CALL_ID]["Consent"] = SER.serialize(index._dynamo(consent))
     call("verifyMeetingConsentEvidence", BACKEND, EvidenceId=evidence_id)
     assert s3.deleted == []
+
+
+def test_the_retention_sentences_name_shared_files_only_when_chat_attachments_are_captured(
+    monkeypatch,
+):
+    retention = {
+        "transcriptDeletionAfterSummary": "after_15_minutes",
+        "transcriptDeletionScope": "raw_content",
+        "recordingDeletionAfterSummary": "off",
+        "meetingRecordExpirationInDays": 90,
+        "transcriptionExpirationInDays": 90,
+    }
+    monkeypatch.setenv("AUDIO_RECORDING_EXPIRATION_IN_DAYS", "90")
+    monkeypatch.setattr(index, "_STORE", FakeStore(retention=retention, attachments=True))
+    assert "the shared files" in index.retention_text()
+    monkeypatch.setattr(index, "_STORE", FakeStore(retention=retention, attachments=False))
+    assert "shared files" not in index.retention_text()
