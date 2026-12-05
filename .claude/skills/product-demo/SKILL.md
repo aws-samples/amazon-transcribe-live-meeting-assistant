@@ -264,6 +264,10 @@ and still names the safeguards it touches, but it skips the parts it has no use
 for, such as a downstream consumer for a demo of sharing.
 
 1. **The opening, about a minute.** Keep it to a minute; never let it run past 90 seconds.
+   Record it as the storyboard's `hook` and its first one or two chapters, over
+   the pages it names (the meeting list, the Configuration page's consent and
+   retention settings, a meeting page). Each topic below gets one or two
+   sentences of `say`, so the opening is paced to the voice like every chapter.
    - Say in a sentence or two what each part of the demo covers: joining and
      capturing the meeting, what the people running it see while it runs, what
      is kept afterwards, and how another app uses the record.
@@ -317,13 +321,18 @@ the session directory after the full render. In the copy's `timeline.json`, for
 each chapter the cut leaves out, delete that chapter's `mark` event, and put a
 `pause` event at the time the mark had and a `resume` at the next mark the cut
 keeps. When the cut leaves out the last chapter, add no `resume`: an unmatched
-pause ends at `stop`. `render` drops the paused frames. A `mark` left inside a pause still
+pause ends at `stop`. An event needs `seq`, `t` and `type`: give each new one
+the next unused `seq`, the `t` (seconds, as the other events give it) of the
+time it stands at, and `type` `pause` or `resume`, as `ux_recorder.py pause`
+and `resume` record them. `render` drops the paused frames. A `mark` left inside a pause still
 becomes a frozen segment of its own, so the mark has to go too. Write the cut's own
 lines in the copy's `narration.md`, check the copy with `render --dry-run` (its
 pacing table should list only the kept chapters), and then render it. Add it to
 `scripts/demo_storyboards.yaml` as a complete storyboard entry of its own,
-`<id>-exec`: copy every field of the full demo's entry, keep only the chapters
-the cut keeps (at least three), and give each its own `say` line. `make
+`<id>-exec`: copy the full demo's entry, keep only the chapters the cut keeps
+(at least three), and give each its own `say` line. Give the cut its own
+`duration_target` (2–3 minutes), `hook`, `closing`, `takeaways` and
+`last_recorded`. `make
 test-ux-recorder` checks every entry for all its fields. It gets its own `demo.md` and `docs-entry.md`,
 and its own line in the report.
 
