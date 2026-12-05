@@ -150,6 +150,7 @@ describe('the guidance feed, as data', () => {
     expect(kindLabel({ Type: 'fact_check' })).toBe('Fact check');
     expect(kindLabel({ Type: 'lookup' })).toBe('Lookup');
     expect(kindLabel({ Type: 'ask_question' })).toBe('Question to ask');
+    expect(kindLabel({ Type: 'next_best_question' })).toBe('Next question');
     expect(kindLabel({ Type: 'note', Source: 'mcp' })).toBe('Note');
     expect(kindLabel({ Type: 'budget_alert' })).toBe('Budget alert');
     expect(severityClass('WARNING')).toBe('warning');

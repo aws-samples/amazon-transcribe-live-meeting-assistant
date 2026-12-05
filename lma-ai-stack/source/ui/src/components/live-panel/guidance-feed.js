@@ -19,6 +19,7 @@ export const KIND_LABELS = {
   action_missing_owner: 'No owner',
   action_missing_due_date: 'No due date',
   time_check: 'Time check',
+  next_best_question: 'Next question',
   meeting_digest: 'Digest',
   fact_check: 'Fact check',
   lookup: 'Lookup',

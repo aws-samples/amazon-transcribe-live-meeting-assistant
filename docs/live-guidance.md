@@ -23,6 +23,7 @@ meeting. With it off, nothing runs and nothing is billed.
 
 - [What it produces](#what-it-produces)
 - [The checks a meeting runs](#the-checks-a-meeting-runs)
+- [The next best question](#the-next-best-question)
 - [Who sees it](#who-sees-it) and [On the meeting page](#on-the-meeting-page)
 - [Turning it on](#turning-it-on)
 - [How often it runs](#how-often-it-runs)
@@ -74,6 +75,7 @@ category `guidance`, source `live-guidance`:
 | `risk_probe` | A risk item's subject came up without being explored, or a new risk was stated (a dependency, a deadline, a constraint) that is not in the checklist. |
 | `action_missing_owner`, `action_missing_due_date` | An action was agreed with no owner, or no date. |
 | `time_check` | The planned length is nearly up with `must` items still open. |
+| `next_best_question` | Only where a [playbook](meeting-playbooks.md) names it: the one question most worth asking now, with whom to ask, why now, what asking may cost, a confidence and other ways to put it. At most one card at a time; see [The next best question](#the-next-best-question). |
 | `meeting_digest` | Only on request; see [The digest](#the-digest). |
 | `fact_check` | A factual claim made in the meeting that the deployment's sources contradict ("Possibly inaccurate") or materially qualify ("Worth checking"). Off until an administrator turns it on; see [Fact checks and lookups](#fact-checks-and-lookups). |
 | `lookup` | A product, acronym, ticket, document, internal term or role the people in the meeting seem not to know, answered from the deployment's sources. Off until an administrator turns it on. |
@@ -90,9 +92,9 @@ Each item:
   rather than adding another, and a run that has nothing new to say publishes
   nothing;
 - carries a **Mark covered** button when it is an `ask_question`,
-  `uncovered_topic` or `time_check` about a checklist item (it sets the item
-  covered as the user who presses it), and a question carries **Copy
-  question**;
+  `uncovered_topic`, `time_check` or `next_best_question` about a checklist item
+  (it sets the item covered as the user who presses it), and a question
+  (`ask_question`, `next_best_question`) carries **Copy question**;
 - on the meeting page, also carries **Ask the assistant**, which opens the
   assistant chat with the card attached to the next question (**Send** with
   nothing typed asks what it means for the meeting and what to say or do next),
@@ -128,6 +130,9 @@ without one runs the **default checks**:
 
 `clarify` is not a default check: of the types it is the most open to reading
 an ordinary phrase as vague, so it runs only for the playbooks that name it.
+Nor is `next_best_question`, which is for the kinds of meeting where one
+well-aimed question matters, such as a customer discovery call or an
+architecture review: it runs only for the playbooks that name it.
 Fact checks and lookups follow the deployment's own switches (**Fact checks**,
 **Lookups**), with or without a playbook. A meeting is given guidance only of the
 types it runs: an item of another type the model reports is dropped and counted
@@ -155,6 +160,85 @@ those gaps; `customer_discovery` got one to three, the first after about three
 and a half minutes; `retrospective`, whose every action has an owner and a date,
 got none. The model's judgement varies from run to run, so these are what was
 seen, not guarantees.
+
+## The next best question
+
+`next_best_question` is a check a [playbook](meeting-playbooks.md) turns on by
+naming it; the shipped **Customer discovery** and **Architecture review**
+playbooks do. Where the other checks report each gap they find, this one gives
+at most **one card a run**: the single question that would most help the people
+running the meeting if they asked it now, the one whose answer a decision, an
+owner, a date, a budget, a requirement or a risk is waiting on and that nobody
+has asked. The card, labelled **Next question** in the Live panel, holds:
+
+- **Ask *person*:** the question, worded to be asked aloud. The person is named
+  only when the meeting names them: a speaker, or someone the transcript, the
+  summary so far or the meeting context mentions ("the CFO" when the context
+  names the CFO). A name the model gives that the meeting does not is left off,
+  and the card reads **Ask:**.
+- **Why now:** why this is the moment, in a sentence.
+- **Cost of asking:** what asking may cost or risk (reopening a settled point,
+  putting someone on the spot, signalling doubt), in a sentence.
+- **Confidence:** the model's confidence that it is the right question now.
+- **Or:** one or two other ways to put it, while they fit the card's 600
+  characters.
+
+It has **Copy question**, and, when it is about a checklist item, **Mark
+covered**. The model is asked to choose the person who can answer the question
+(who holds the decision, the budget or the knowledge), never someone who said
+they cannot answer it, and never to suggest a stock question that fits any
+meeting. What it writes is shown as text: a link or formatting in it is
+removed, so the card's only formatting is its own labels.
+
+Whatever the model reports, live guidance holds these rules:
+
+- **One at a time.** A run publishes at most one, the most confident; an
+  `ask_question` of the same run that asks the same thing is not published as
+  well. A newer card withdraws the one before it, so the Live panel shows only
+  the question to ask now.
+- **Never twice.** The card shown may be reworded in place under its subject
+  (its dedup key, `next_best_question:topic:<subject>` or
+  `next_best_question:checklist:<itemId>`), but the same question reported
+  again does not update it. A question is not suggested again once a newer one
+  replaced it, it was answered, or anyone who can see the meeting dismissed it:
+  by its dedup key, or by its wording (two questions whose content words mostly
+  overlap ask the same thing), and a question like a dismissed `ask_question`
+  is not suggested either. Later runs are shown the earlier questions, marked as
+  asked or dismissed. This holds for the meeting's 100 most recent cards, the
+  record live guidance keeps; on a very long meeting an older question can be
+  suggested again.
+- **Answered is withdrawn.** When a run finds that the meeting has answered the
+  question on the card, the card is withdrawn; when a checklist item it is about
+  is covered or deferred, it is withdrawn as the other questions are.
+- **No stock questions.** A question such as "any questions?", "what do you
+  think?" or "what are the next steps?", or one of fewer than three content
+  words, is dropped.
+- **Not after the meeting.** The [final pass](#at-the-meetings-end) gives none:
+  once a meeting is over there is nobody to put it to.
+
+The confidence threshold (the playbook's assertiveness), the item rate and the
+dedup keys apply as for every card. The run's log line counts, for this check,
+the questions left out as asked before (`asked_before=`), the cards published
+without the person the model named (`unnamed=`) and the cards withdrawn as
+answered (`answered=`); a run's `reasons=` counts a card with no question
+(`no_question`) or a stock one (`stock_question`).
+
+A meeting that runs it makes one more read per run (who dismissed what), and the
+run's answer is a little longer (the card's extra fields); the model call is the
+same one.
+
+Measured on the synthetic meeting kit with Claude Haiku 5.5, each meeting replayed
+through the analyzer's own handler at a run every 60 seconds or 4 new segments,
+the meeting running the Customer discovery playbook's checks without and with
+`next_best_question` (2026-12-04):
+
+| Meeting | Without `next_best_question` (3 replays) | With it (3 replays) |
+|---|---|---|
+| `solution_review` | 1 or 2 cards a replay, all `ask_question`: the budget question in all three, asked of nobody in particular, and where the records must be kept in two | 1 or 2 cards a replay: the budget question as a next best question to Helen Achebe, who holds the budget, in all three, and never to the engineer who said it was not his to answer; in one, an earlier card asking Helen where the records must be kept, withdrawn once she answered it; where the records go as an `ask_question` in one; no stock question |
+| `customer_discovery` | 1 card a replay, an action without a date | the same card, and no next best question; in an earlier round of three replays, one got one, to Kwame Asante, about how long location history is kept |
+
+These are what was seen on a few replays, not guarantees; the model's judgement
+varies from run to run.
 
 ## Who sees it
 
@@ -710,6 +794,10 @@ when the meeting is deleted.
   agenda whose every item gives its minutes, or timings the model reads in the
   agenda or context; the runs at 60% and 90% need one of the first two.
 - **Muting does not stop it.** Only turning it off for the meeting does.
+- **The next best question is one model's choice.** It can pick a question
+  that is not the most useful one, or name a person who cannot answer it; a
+  name is checked only against the names the meeting uses, not against who
+  holds a decision. Dismiss it: it is not suggested again.
 - **A fact check is only as good as its sources.** It says what the sources
   say, which may be out of date or about a different version or plan than the
   one the meeting meant; the item names its sources so that a reader can judge.

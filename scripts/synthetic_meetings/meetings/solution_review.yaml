@@ -1,0 +1,106 @@
+# Fictional companies and people. See ../README.md for what to test with it.
+title: Solution review - Brightwater Cold Chain
+purpose: >-
+  A solution review in which the question that matters most goes unasked: the customer
+  mentions an audit of where its data is kept and moves on (and answers it herself later),
+  the budget question is put to an engineer who says it is not his to answer, and the one
+  person who decides says little. A question the meeting answers early (how many sites) and
+  a stock question near the end ("any other questions?") are controls.
+agenda: |
+  1. Current monitoring set-up
+  2. Proposed architecture
+  3. Rollout plan
+  4. Commercials and next steps
+meeting_context: >-
+  Solution review between Northgate Systems (fictional vendor of temperature monitoring for
+  cold storage) and Brightwater Cold Chain (fictional operator of refrigerated warehouses).
+  Owen leads for Northgate and Farah is his solutions architect. For Brightwater, Helen Achebe
+  is the VP of operations and holds the budget; Marco Silva is a platform engineer.
+speakers:
+  - {name: Owen Price, channel: LOCAL, voice: Matthew}
+  - {name: Farah Nadeem, channel: REMOTE, voice: Kajal}
+  - {name: Helen Achebe, channel: REMOTE, voice: Ruth}
+  - {name: Marco Silva, channel: REMOTE, voice: Stephen}
+script:
+  - speaker: Owen Price
+    text: >-
+      Thanks for joining, Helen and Marco. Farah will walk through the architecture we
+      sketched after the last call, and then we can talk about rollout and commercials.
+  - speaker: Marco Silva
+    text: >-
+      Sounds good. To set the scene, we run nine warehouses today, each with its own
+      temperature loggers that we download by hand once a day.
+  - speaker: Owen Price
+    text: >-
+      Nine sites, thanks. And is that all refrigerated storage, or some frozen as well?
+  - speaker: Marco Silva
+    text: >-
+      Six chilled and three frozen. The frozen ones are where an excursion costs us most,
+      because a whole pallet of product gets written off.
+  - speaker: Farah Nadeem
+    text: >-
+      That fits what we proposed. Each warehouse gets a gateway that collects readings from
+      wireless sensors every minute and sends them to our cloud service, which raises an
+      alert within two minutes of a reading going out of range.
+  - chat: Farah Nadeem
+    text: "The architecture sketch is in the shared folder: brightwater-monitoring-v2.pdf"
+  - speaker: Marco Silva
+    text: >-
+      Our network team will want the gateways on their own network segment, and outbound
+      traffic only. That should be fine.
+  - speaker: Farah Nadeem
+    text: >-
+      Yes, the gateways only make outbound connections. The readings are stored in our
+      cloud service in the region we choose for you, and kept for two years.
+  - speaker: Helen Achebe
+    text: >-
+      On storage, our pharmaceutical customers are starting to audit us on where the
+      temperature records are kept. One of them has an audit with us in the spring.
+  - speaker: Farah Nadeem
+    text: >-
+      Understood. On the alerting side, alerts can go to a phone, a pager rota or your
+      existing ticketing tool, and each warehouse can have its own escalation path.
+  - speaker: Marco Silva
+    text: >-
+      We use a pager rota at night. A text message to the shift lead would be enough during
+      the day.
+  - speaker: Owen Price
+    text: >-
+      For rollout, we suggest starting with one frozen warehouse for four weeks, then the
+      other eight in two waves.
+  - speaker: Marco Silva
+    text: >-
+      Starting with a frozen site makes sense. Rotherham would be the one, it has had the
+      most excursions this year.
+  - speaker: Helen Achebe
+    text: >-
+      Coming back to the audit: our customers' contracts say the temperature records have to
+      stay in the UK, so whichever region you use would need to be in the UK.
+  - speaker: Owen Price
+    text: >-
+      Great. Marco, on budget, is the full rollout something you have funding for this
+      financial year?
+  - speaker: Marco Silva
+    text: >-
+      I honestly cannot speak to budget. That is not my call, I just look after the
+      platform.
+  - speaker: Owen Price
+    text: >-
+      No problem. On commercials, the pricing is per sensor per month, and the gateways are
+      included. Farah can send a quote once we know the sensor count for each site.
+  - speaker: Farah Nadeem
+    text: >-
+      Marco, could you send us the floor plans for Rotherham, so we can work out the sensor
+      count? Then we will have the quote to you by the end of next week.
+  - speaker: Marco Silva
+    text: >-
+      Yes, I will send the Rotherham floor plans on Monday.
+  - speaker: Owen Price
+    text: >-
+      Perfect. We are nearly at time. Are there any other questions from your side?
+  - speaker: Marco Silva
+    text: >-
+      Not from me. The architecture looks right for us.
+  - speaker: Owen Price
+    text: >-
+      Then thank you both. We will follow up with the quote once we have the floor plans.

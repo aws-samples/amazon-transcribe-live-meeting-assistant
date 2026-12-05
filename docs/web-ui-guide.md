@@ -718,9 +718,9 @@ meeting assistant chat.
   final pass raises, such as an action agreed in the last minute with no owner,
   are shown first, under an **After the meeting** heading, and the cards raised
   while the meeting was in progress follow under **During the meeting**.
-- **A card** shows its kind (**Question to ask**, **Fact check**, **Lookup**,
-  **Time check**, and so on, or **Note** for one an AI assistant pushed), how
-  long ago it arrived, its title and its text, with an edge in the colour of
+- **A card** shows its kind (**Question to ask**, **Next question**, **Fact
+  check**, **Lookup**, **Time check**, and so on, or **Note** for one an AI
+  assistant pushed), how long ago it arrived, its title and its text, with an edge in the colour of
   its severity. A long card is cut to three lines until **Show more**. A card
   that arrives while the page is open is marked **New** for two minutes. A fact
   check is headed by what the sources say (for example *A Lambda function runs
