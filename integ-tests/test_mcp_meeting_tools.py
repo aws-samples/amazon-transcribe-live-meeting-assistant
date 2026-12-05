@@ -210,7 +210,9 @@ def test_the_consent_record_is_given_in_lma_s_own_values(observed) -> None:
     ], consent["events"]
     assert replies[0]["at"], replies
     assert consent["hasEvidence"] is False, consent
-    for removed in ("consentGivenBy", "participants", "evidence"):
+    # The evidence list is part of the answer; this meeting has no evidence images.
+    assert consent.get("evidence") == [], consent
+    for removed in ("consentGivenBy", "participants"):
         assert removed not in consent, consent
 
 

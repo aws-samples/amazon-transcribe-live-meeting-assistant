@@ -48,6 +48,8 @@ export default /* GraphQL */ `
           SpeakerLink {
             Basis
           }
+          Signals
+          ListeningSpeakerDiffered
         }
         Attestation {
           AttestedBy

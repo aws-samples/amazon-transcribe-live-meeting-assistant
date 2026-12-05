@@ -233,7 +233,7 @@ export function safeKeyName(name: string): string {
 
 /** Same rule as posixifyFilename in keyframe-sampler.ts, and the Python one meeting deletion uses. */
 export function posixifyCallId(name: string): string {
-    return name.replace(/[^a-zA-Z0-9_.]/g, '_').replace(/^_+/, '').replace(/_+$/, '');
+    return name.replace(/[^a-zA-Z0-9_.]/gu, '_').replace(/^_+/, '').replace(/_+$/, '');
 }
 
 /** The object key of a stored attachment. */

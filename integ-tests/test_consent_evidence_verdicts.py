@@ -31,6 +31,11 @@ screenshots the way those rules need:
    participant's earlier typed consent is out of view, is ``confirmed``,
    names the second participant in ``MissingParticipants``, and says that the
    image was not taken for their reply.
+7. **A caption line is checked as one.** An image of one caption line (stored
+   under a ``-caption-`` key) showing Bo Chen's spoken *"LMA, I consent."*,
+   with his earlier words blacked out, is ``confirmed`` for his spoken
+   consent; the same line under Ana Silva's name is ``not_visible`` and names
+   Bo Chen.
 
 Each case uploads one small synthetic image under a synthetic meeting's
 evidence folder, which no meeting record names, invokes the verifier function
@@ -92,6 +97,26 @@ def chat_jpeg(messages: list[tuple[str, str]]) -> bytes:
             draw.text((60, y), line, font=body, fill=(20, 20, 20))
             y += 34
         y += 26
+    out = io.BytesIO()
+    image.save(out, format="JPEG", quality=85)
+    return out.getvalue()
+
+
+def caption_jpeg(speaker: str, earlier: str, reply: str) -> bytes:
+    """One synthetic caption line as the Virtual Participant pictures it: the
+    speaker's name, then their earlier words blacked out and the reply."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    font = ImageFont.load_default(size=30)
+    image = Image.new("RGB", (900, 120), (32, 33, 36))
+    draw = ImageDraw.Draw(image)
+    draw.text((16, 10), speaker, font=font, fill=(232, 234, 237))
+    left = 16
+    if earlier:
+        width = int(draw.textlength(earlier + " ", font=font))
+        draw.rectangle((left, 60, left + width, 98), fill=(0, 0, 0))
+        left += width
+    draw.text((left, 62), reply, font=font, fill=(255, 255, 255))
     out = io.BytesIO()
     image.save(out, format="JPEG", quality=85)
     return out.getvalue()
@@ -165,16 +190,22 @@ def described(verification: dict) -> str:
     )
 
 
-def check(stack, verifier_name, meeting, model_id, name, messages, replies, **payload) -> dict:
+def check(
+    stack, verifier_name, meeting, model_id, name, messages, replies, image=None, **payload
+) -> dict:
     """Uploads the chat image and runs the deployed verifier on it; its Verification.
 
     ``replies`` are the record's replies as (name, decision, source); each gets
     the EventId ``<case name>-<n>``, n counting from 0, so that a case can name
-    the event its image was taken for with ``EventId``.
+    the event its image was taken for with ``EventId``. ``image``, when given,
+    is an image of a caption line instead, stored under a caption line's key.
     """
-    key = f"{meeting['folder']}{name}-chat.jpg"
+    if image is None:
+        key, body = f"{meeting['folder']}{name}-chat.jpg", chat_jpeg(messages)
+    else:
+        key, body = f"{meeting['folder']}{name}-caption-a1b2c3.jpg", image
     stack.session.client("s3").put_object(
-        Bucket=stack.recordings_bucket, Key=key, Body=chat_jpeg(messages), ContentType="image/jpeg"
+        Bucket=stack.recordings_bucket, Key=key, Body=body, ContentType="image/jpeg"
     )
     event = {
         "CallId": meeting["call_id"],
@@ -350,3 +381,43 @@ def test_another_typed_reply_out_of_view_is_named_without_changing_the_verdict(
     assert "Bo Chen, which the image was not taken for, is out of view" in verification["Explanation"], (
         described(verification)
     )
+
+
+def test_a_caption_line_showing_the_spoken_reply_confirms_it(
+    stack, verifier_name, meeting, model_id
+) -> None:
+    verification = check(
+        stack,
+        verifier_name,
+        meeting,
+        model_id,
+        "caption-line",
+        [],
+        [("Ana Silva", "consent", "chat"), ("Bo Chen", "consent", "voice")],
+        image=caption_jpeg("Bo Chen", "Morning all, quick note first.", "LMA, I consent."),
+        Participants=["Ana Silva", "Bo Chen"],
+        OwnNames=[VP_NAME],
+        EventId="caption-line-1",
+    )
+    assert verification["Verdict"] == "confirmed", described(verification)
+    assert verification["MissingParticipants"] == [], described(verification)
+
+
+def test_a_caption_line_of_somebody_else_does_not_confirm_the_spoken_reply(
+    stack, verifier_name, meeting, model_id
+) -> None:
+    verification = check(
+        stack,
+        verifier_name,
+        meeting,
+        model_id,
+        "caption-other",
+        [],
+        [("Bo Chen", "consent", "voice")],
+        image=caption_jpeg("Ana Silva", "", "LMA, I consent."),
+        Participants=["Ana Silva", "Bo Chen"],
+        OwnNames=[VP_NAME],
+        EventId="caption-other-0",
+    )
+    assert verification["Verdict"] == "not_visible", described(verification)
+    assert verification["MissingParticipants"] == ["Bo Chen"], described(verification)

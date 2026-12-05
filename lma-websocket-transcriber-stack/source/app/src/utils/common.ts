@@ -5,7 +5,7 @@
  */
 export const posixifyFilename = function (filename: string) {
     // Replace all invalid characters with underscores.
-    const regex = /[^a-zA-Z0-9_.]/g;
+    const regex = /[^a-zA-Z0-9_.]/gu;
     const posixFilename = filename.replace(regex, '_');
     // Remove leading and trailing underscores.
     return posixFilename.replace(/^_+/g, '').replace(/_+$/g, '');

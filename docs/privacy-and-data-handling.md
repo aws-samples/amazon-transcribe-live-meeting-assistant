@@ -346,6 +346,7 @@ are rewritten or expire (see
 | **Meeting notifications**: guidance for the people running the meeting, and other categories a feature publishes; each user's dismissals and categories muted on that meeting | The meetings table, under the meeting. A user's categories muted on every meeting are one item per user | Guidance: as the transcript. Other categories and users' views: as the meeting record | Guidance follows the transcript, including **Delete the transcript after the summary**; the others follow **Days to keep meeting records**. A user's every-meeting mutes are deleted with the user. See [Meeting Notifications](meeting-notifications.md#retention) | Deleted |
 | **Meeting whiteboards**: named panels made by hand or kept by the assistant from the transcript, every version of them, and the assistant's notes | The meetings table, under the meeting | As the transcript | Follow the transcript, including **Delete the transcript after the summary**, whoever wrote them, unless **What the transcript deletion removes** is **Only the transcript itself**, which keeps them, still editable by people. See [Meeting Whiteboards](meeting-whiteboards.md#retention) | Deleted |
 | **Usage records** behind the meeting's cost estimate | The meetings table | 90 days | `MeetingRecordExpirationInDays`; **Days to keep meeting records** | Deleted |
+| **Meeting file name**: the name the meeting's stored files are given, made from its meeting ID, with the meeting ID that holds it, so that one meeting at a time has its files under that name | The meetings table, one item per meeting (`sn#<file name>`) | As the meeting record | As the meeting record | Deleted |
 | **Custom vocabulary suggestions** (only while **Amazon Transcribe › Suggest custom vocabulary terms after each meeting** is on, off by default): each pending term with up to five short phrases of the transcript it was heard as and the ids of up to ten meetings it came from; and, for each pair an Admin rejected, a digest of the pair and when it was rejected, holding no meeting text and no person (the audit entry names who rejected it) | The meetings table, `vsg#pending` and `vsg#rejected` | A pending suggestion: until an Admin accepts or rejects it, or 30 days after it was last suggested, and never past the expiry of the meeting it was last suggested from. A rejection: no expiry | The setting; an Admin's decisions | Not deleted with the meeting, nor by **Delete the transcript after the summary**: a pending suggestion, with the phrases it was heard as, expires as described, up to 30 days after the transcript is gone. See [Custom vocabulary suggestions](transcription-and-translation.md#custom-vocabulary-suggestions) |
 | **Virtual Participant records**: meeting name, platform, meeting ID and password, schedule, agenda, participant list, per-meeting consent and video choices, status | The Virtual Participant DynamoDB table | 90 days from when the record was created, or from the time it is scheduled for if that is later. A record written before these records were given an expiry has none, and is kept until it is deleted | `MeetingRecordExpirationInDays`, the stack parameter only; deleted from the **Virtual Participants** page | Every record that names the meeting is deleted |
 | **Pending uploads**: a file uploaded for batch transcription, before it is processed | The recordings bucket, `lma-uploads-pending/` | 7 days | Fixed lifecycle rule | Not applicable |
@@ -638,6 +639,8 @@ Deleting a meeting removes, for that meeting:
 - every version of the files people attached to their meeting assistant
   conversations about it;
 - its notifications, and every user's dismissals and mutes on it;
+- the item that holds its file name in the meetings table, so that a later
+  meeting may be given that name;
 - its audio and video recordings: the files its recording links name, for every
   session of the meeting, with the raw audio stored beside a WAV and any video
   segments still in the meeting's own folder;
@@ -744,15 +747,33 @@ lists every place LMA sends meeting content. In summary:
 - **Meeting captions.** On Google Meet and Teams, a Virtual Participant with
   **Virtual Participant › Name voices from the meeting's captions** on (the
   default) turns the platform's live captions on for itself, hidden from its
-  recording and screenshots, and uses the speaker name on each caption line to name
+  recording and screenshots (except one consent reply's line while it is pictured;
+  see the next item), and uses the speaker name on each caption line to name
   voices. The caption text is compared with the transcript inside the Virtual
   Participant only, and is never stored, sent anywhere or logged. A caption line
   is held in the Virtual Participant's memory while it is on screen and until 90
   seconds after its text last changed, so a long turn whose text keeps growing is
-  held for longer than 90 seconds in all. Captions are read only while the meeting is being
+  held for longer than 90 seconds in all. Captions are read for naming only while the meeting is being
   transcribed, so not before consent is given where the meeting asks for it, and
   the lines already on screen when reading starts or resumes are skipped. See
   [Naming voices from the meeting's captions](virtual-participant.md#naming-voices-from-the-meetings-captions).
+- **Consent replies in the captions.** With **Meeting Consent › Read spoken
+  replies** and **Read spoken replies from the meeting's captions** on (the
+  defaults), a Virtual Participant on Google Meet or Teams in the browser, in a
+  meeting that runs a consent flow, also reads the captions for spoken consent
+  replies and objections, from the moment it is admitted, before consent too.
+  Before consent, other people's caption text is matched against the reply
+  phrases inside the Virtual Participant and then dropped: it is not stored,
+  sent anywhere or logged. From a line that holds a reply, the reply's words are
+  kept on the consent record's event, and an image of that line, holding the
+  speaker's name and the reply's words with the rest of the line blacked out, is
+  stored as the reply's evidence and checked by the evidence check model. For
+  the moment that image takes, that one line, with its other words blacked
+  out, is shown in the Virtual Participant's window, so a recording, key frame
+  or live view taken then can show it; the rest of the captions stay hidden. Turn
+  **Read spoken replies from the meeting's captions** off where caption text may
+  not be read before consent. See
+  [Replies read from the meeting's captions](meeting-consent.md#replies-read-from-the-meetings-captions).
 
 ### Logging
 

@@ -1742,7 +1742,7 @@ Resources:
       Handler: index.lambda_handler
       Runtime: python3.12
       CodeUri: ../source/lambda_functions/backfill_gsi_attributes
-      Description: Worker for Step Functions Distributed Map that stamps ItemType on existing cls# list rows and consents given in advance
+      Description: Worker for Step Functions Distributed Map that stamps ItemType on existing cls# list rows and consents given in advance, and records the file-name row of existing meetings
       Timeout: 900
       MemorySize: 512
       LoggingConfig:
@@ -1898,7 +1898,10 @@ Resources:
       # update makes repeat runs cheap no-ops).
       # v1.2: also stamps consents given in advance (pmc#, SK ac#) with
       # ItemType advance_consent, for the Admins' list of every consent.
-      BackfillVersion: "1.2"
+      # v1.3: also records, for each meeting record, the row that holds the
+      # file name of the meeting's stored files (sn#), as createCall does for
+      # new meetings.
+      BackfillVersion: "1.3"
 
   ##########################################################################
   # ParameterStore
@@ -7188,6 +7191,15 @@ Resources:
         #set( $listPk = "cls#${!date}#s#${!shardPad}" )
         #set( $listSk = "ts#${!now}#id#${!ctx.args.input.CallId}" )
 
+        ## The file name the meeting's stored files are named with, by the rule
+        ## the Lambda functions use (posixify_filename), and the row that holds
+        ## it for one meeting. The row is recorded for this meeting when no
+        ## meeting holds it yet, and left as it is otherwise; a START from a
+        ## streaming client has claimed it before this (the transcriber's
+        ## calleventdata/storage-name.ts).
+        #set( $storageName = $ctx.args.input.CallId.replaceAll("[^a-zA-Z0-9_.]", "_").replaceAll("^_+", "").replaceAll("_+$", "") )
+        #set( $storageNamePk = "sn#${!storageName}" )
+
         $util.qr($ctx.args.input.put("UpdatedAt", $now))
         $util.qr($ctx.args.input.put("Status", "STARTED"))
 
@@ -7234,6 +7246,35 @@ Resources:
                 ## rows ("call") and consents given in advance
                 ## ("advance_consent") carry ItemType so the GSI stays tight.
                 "ItemType": $util.dynamodb.toDynamoDBJson("call")
+              },
+            },
+            {
+              "table": "${EventSourcingTable}",
+              "operation": "UpdateItem",
+              "key" : {
+                "PK": $util.dynamodb.toDynamoDBJson($storageNamePk),
+                "SK": $util.dynamodb.toDynamoDBJson($storageNamePk),
+              },
+              "update": {
+                #if( $util.isNull($ctx.args.input.ExpiresAfter) )
+                "expression": "SET #CallId = if_not_exists(#CallId, :callId)",
+                "expressionNames": {
+                  "#CallId": "CallId",
+                },
+                "expressionValues": {
+                  ":callId": $util.dynamodb.toDynamoDBJson($ctx.args.input.CallId),
+                },
+                #else
+                "expression": "SET #CallId = if_not_exists(#CallId, :callId), #ExpiresAfter = if_not_exists(#ExpiresAfter, :expiresAfter)",
+                "expressionNames": {
+                  "#CallId": "CallId",
+                  "#ExpiresAfter": "ExpiresAfter",
+                },
+                "expressionValues": {
+                  ":callId": $util.dynamodb.toDynamoDBJson($ctx.args.input.CallId),
+                  ":expiresAfter": $util.dynamodb.toDynamoDBJson($ctx.args.input.ExpiresAfter),
+                },
+                #end
               },
             },
 
@@ -10432,21 +10473,26 @@ Resources:
         $util.qr( $expNames.put("#updatedAt", "updatedAt") )
         $util.qr( $expValues.put(":updatedAt", $util.dynamodb.toDynamoDB($UpdatedAt)) )
         
+        ## The live viewer fields (vncEndpoint, vncPort, vncReady) and the **
+        ## meeting's CallId are written by the Virtual Participant itself, which **
+        ## calls with IAM credentials and makes the CallId when it starts; a **
+        ## signed-in caller, Admin or not, may not set them. A backend role **
+        ## is detected as the owner condition below detects it. **
+        #set( $vpViewerWriter = false )
+        #if( $ctx.identity.userArn && $ctx.identity.userArn.contains(":assumed-role/") )
+            #set( $vpViewerWriter = true )
+        #end
+        #if( !$vpViewerWriter && !$util.isNullOrBlank($ctx.args.input.CallId) )
+            $util.error("A Virtual Participant's CallId is set by the Virtual Participant", "Unauthorized")
+        #end
+
         ## Add CallId if provided **
         #if( !$util.isNullOrBlank($ctx.args.input.CallId) )
             $util.qr( $expSet.put("#CallId", ":CallId") )
             $util.qr( $expNames.put("#CallId", "CallId") )
             $util.qr( $expValues.put(":CallId", $util.dynamodb.toDynamoDB($ctx.args.input.CallId)) )
         #end
-        
-        ## The live viewer fields (vncEndpoint, vncPort, vncReady) are written **
-        ## by the Virtual Participant itself, which calls with IAM credentials; **
-        ## a signed-in caller, Admin or not, may not set them. A backend role **
-        ## is detected as the owner condition below detects it. **
-        #set( $vpViewerWriter = false )
-        #if( $ctx.identity.userArn && $ctx.identity.userArn.contains(":assumed-role/") )
-            #set( $vpViewerWriter = true )
-        #end
+
         #if( !$vpViewerWriter && (!$util.isNullOrBlank($ctx.args.input.vncEndpoint) || !$util.isNull($ctx.args.input.vncPort) || !$util.isNull($ctx.args.input.vncReady)) )
             $util.error("vncEndpoint, vncPort and vncReady are set by the Virtual Participant", "Unauthorized")
         #end

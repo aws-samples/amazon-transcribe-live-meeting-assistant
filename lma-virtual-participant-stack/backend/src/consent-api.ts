@@ -24,6 +24,8 @@ export interface ConsentEvent {
     Source?: string | null;
     Text?: string | null;
     OccurredAt?: string | null;
+    /** What heard a reply said aloud. Not selected in the VP's answers (an older API has no such field). */
+    Signals?: string[] | null;
 }
 
 export interface ConsentEvidenceEntry {
@@ -75,6 +77,13 @@ export interface StartConsentInput {
 /** Where a reply was read: typed in the meeting chat, or said aloud and heard. */
 export type ReplySource = 'chat' | 'voice';
 
+/**
+ * What heard a reply said aloud: `listening`, the VP's own speech recognition
+ * (its listening session while consent is awaited, the transcription once the
+ * meeting is captured); `captions`, the meeting platform's live captions.
+ */
+export type ReplySignal = 'listening' | 'captions';
+
 export interface RecordEventInput {
     ParticipantName: string;
     Decision: 'consent' | 'objection';
@@ -94,6 +103,19 @@ export interface RecordEventInput {
      * API that has none.
      */
     SpeakerLink?: SpeakerLinkInput;
+    /** For a reply said aloud: the signals that heard it. */
+    Signals?: ReplySignal[];
+    /**
+     * Adds `Signals` to this spoken reply already on the record (same
+     * participant and decision) instead of recording another. Sent when the
+     * second signal hears a reply the first one already recorded.
+     */
+    ConfirmsEventId?: string;
+    /**
+     * With ConfirmsEventId: the listening session named a different speaker
+     * than the captions; ParticipantName is the one the captions name.
+     */
+    ListeningSpeakerDiffered?: boolean;
 }
 
 export type SpeakerLinkInput =
@@ -283,6 +305,30 @@ export function createConsentApi(callId: string, send: GraphqlSender, options: C
         },
         recordEvent: async (input) => {
             const event = { ...input, Source: input.Source ?? 'chat' };
+            if (event.ConfirmsEventId) {
+                // Only adds what heard a reply already recorded: an API that
+                // does not take it is left as it is, never sent a second reply.
+                try {
+                    return await mutate('recordMeetingConsentEvent', 'RecordMeetingConsentEventInput', event);
+                } catch (error) {
+                    if (error instanceof ConsentApiError && /ConfirmsEventId|Signals|ListeningSpeakerDiffered/.test(error.message)) {
+                        log.warn('[consent] the consent API does not take reply signals; the reply stays as recorded');
+                        return null;
+                    }
+                    throw error;
+                }
+            }
+            if (event.Signals) {
+                try {
+                    return await mutate('recordMeetingConsentEvent', 'RecordMeetingConsentEventInput', event);
+                } catch (error) {
+                    // An API from before reply signals refuses the field; the
+                    // reply matters more than what heard it.
+                    if (!(error instanceof ConsentApiError) || !/Signals/.test(error.message)) throw error;
+                    log.warn('[consent] the consent API does not take reply signals; the reply is recorded without them');
+                    delete event.Signals;
+                }
+            }
             try {
                 return await mutate('recordMeetingConsentEvent', 'RecordMeetingConsentEventInput', event);
             } catch (error) {

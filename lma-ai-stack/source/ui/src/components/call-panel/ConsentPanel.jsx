@@ -40,6 +40,7 @@ import {
   STATUS_LABELS,
   buildTimeline,
   evidenceFileName,
+  evidenceKindLabel,
   participantRows,
   statusIndicatorType,
   uncheckedEvidenceLabel,
@@ -251,7 +252,7 @@ export const ChatMessageEvidence = ({ message, transcriptDeleted = false }) => {
 
 /** A timeline line's link to a screenshot taken for its event, or what became of the image. */
 const TimelineScreenshot = ({ item }) => {
-  const what = /^Participant list\b/.test(item.Note || '') ? 'participant list' : 'screenshot';
+  const what = evidenceKindLabel(item);
   if (item.SignedUrl && !item.ImageDeletedAt) {
     return (
       <>

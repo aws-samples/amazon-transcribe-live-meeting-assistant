@@ -288,3 +288,45 @@ def test_the_default_model_is_the_settings_default(fakes) -> None:
     _s3, bedrock, _metering = fakes
     index.handler(event(ModelId=None), None)
     assert bedrock.calls[0]["modelId"] == index.FALLBACK_MODEL_ID == "amazon.nova-lite-v1:0"
+
+
+CAPTION_KEY = (
+    "lma-consent-evidence/Weekly_sync_2026_11_02/2026-11-02T10-00-05-000Z-caption-a1b2c3.jpg"
+)
+
+
+def test_an_image_of_a_caption_line_is_checked_as_one(fakes) -> None:
+    _s3, bedrock, _metering = fakes
+    bedrock.text = json.dumps(
+        {
+            "replies": [{"name": "Bo Chen", "text": "LMA, I consent.", "decision": "consent"}],
+            "anyObjection": False,
+            "confidence": 0.9,
+            "summary": "Bo Chen's caption line.",
+        }
+    )
+    result = index.handler(
+        event(
+            S3Key=CAPTION_KEY,
+            EventId="e1",
+            RecordReplies=[
+                {
+                    "EventId": "e1",
+                    "ParticipantName": "Bo Chen",
+                    "Decision": "consent",
+                    "Source": "voice",
+                }
+            ],
+        ),
+        None,
+    )
+    prompt = bedrock.calls[0]["messages"][0]["content"][1]["text"]
+    assert "live captions" in prompt and "<notice>" not in prompt
+    assert result["Verification"]["Verdict"] == "confirmed", result
+
+
+def test_a_chat_image_is_still_checked_against_the_notice(fakes) -> None:
+    _s3, bedrock, _metering = fakes
+    index.handler(event(), None)
+    prompt = bedrock.calls[0]["messages"][0]["content"][1]["text"]
+    assert "<notice>" in prompt and "live captions" not in prompt

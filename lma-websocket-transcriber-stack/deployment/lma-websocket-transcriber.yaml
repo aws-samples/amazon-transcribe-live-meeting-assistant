@@ -1478,9 +1478,10 @@ Resources:
                 - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/addMeetingConsentEvidence"
                 - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/verifyMeetingConsentEvidence"
             - !Ref AWS::NoValue
-          # Metering records for the meeting cost estimate: PutItem only, and
-          # only under the mtr# partitions of the meeting table. The table's
-          # key is covered by the kms statement above.
+          # Metering records for the meeting cost estimate (mtr#), and the row
+          # that holds a new meeting's file name, claimed at START (sn#):
+          # PutItem only, and only under those partitions of the meeting table.
+          # The table's key is covered by the kms statement above.
           - !If
             - HasEventSourcingTable
             - Action: dynamodb:PutItem
@@ -1490,6 +1491,7 @@ Resources:
                 ForAllValues:StringLike:
                   "dynamodb:LeadingKeys":
                     - "mtr#*"
+                    - "sn#*"
             - !Ref AWS::NoValue
         Version: "2012-10-17"
       PolicyName: !Sub ${AWS::StackName}-TranscriberWebsocketTaskDefTaskRoleDefaultPolicy

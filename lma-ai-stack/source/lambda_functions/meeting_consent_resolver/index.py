@@ -1279,6 +1279,74 @@ def reply_speaker_link(
     return link
 
 
+def confirm_reply_signals(
+    caller: Mapping[str, Any],
+    call_id: str,
+    event_id: str,
+    name: str,
+    decision: str,
+    signals: List[str],
+    differed: bool = False,
+) -> Dict:
+    """Adds ``signals`` to a spoken reply already on the record, instead of recording it again.
+
+    For a backend role whose capture client heard one reply by more than one
+    signal (its own listening and the meeting's captions, say): the reply is
+    recorded once, by whichever signal heard it first, and each later signal is
+    added to that event. Only an event of source ``voice`` with the same
+    decision is changed, and with the same participant unless ``differed``.
+
+    ``differed`` says the listening session named a different speaker for the
+    reply than the captions did. The reply is then the participant the captions
+    name: ``name`` must be that one, and the event, when it was recorded under
+    another name, is recorded under ``name`` from now on, without the speaker
+    link of the listening's attribution, and marked ``ListeningSpeakerDiffered``.
+    It is allowed only with the captions among the signals sent. Otherwise,
+    or when nothing would change, nothing is written and the record is answered
+    as it is.
+    """
+
+    def change(record, _meeting, _access, _now):
+        record = require_started(record)
+        for event in record.get("Events") or []:
+            if (
+                event.get("EventId") != event_id
+                or event.get("Source") != "voice"
+                or event.get("Decision") != decision
+            ):
+                continue
+            same = consent.normalize_name(event.get("ParticipantName")) == consent.normalize_name(
+                name
+            )
+            merged = consent.merged_signals(event.get("Signals"), signals)
+            # Only a reading by the captions names the participant a reply moves to.
+            if not same and not (differed and consent.SIGNAL_CAPTIONS in signals):
+                break
+            if (
+                merged == list(event.get("Signals") or [])
+                and same
+                and (not differed or event.get("ListeningSpeakerDiffered"))
+            ):
+                raise NothingToRecord()
+            event["Signals"] = merged
+            if differed:
+                event["ListeningSpeakerDiffered"] = True
+            if not same:
+                event["ParticipantName"] = name
+                event.pop("SpeakerLink", None)
+            return record
+        LOGGER.info(
+            "signals for %s name no matching spoken reply on its record; not added", call_id
+        )
+        raise NothingToRecord()
+
+    try:
+        return write_consent(caller, call_id, change)
+    except NothingToRecord:
+        meeting, _access = load(caller, call_id)
+        return update_out(meeting, call_id)
+
+
 def record_meeting_consent_event(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict:
     call_id = data["CallId"]
     name = required_text(data.get("ParticipantName"), "ParticipantName", consent.MAX_NAME_LENGTH)
@@ -1288,6 +1356,12 @@ def record_meeting_consent_event(caller: Mapping[str, Any], data: Mapping[str, A
     else:
         # A signed-in user's entry is always their own, made on the page.
         source = "ui"
+    # What heard a spoken reply: told by the capture client only.
+    signals = consent.reply_signals(data.get("Signals"), source) if caller["is_backend"] else []
+    confirms = consent.clip(data.get("ConfirmsEventId"), MAX_EVENT_ID_LENGTH)
+    if confirms and caller["is_backend"] and source == "voice":
+        differed = data.get("ListeningSpeakerDiffered") is True
+        return confirm_reply_signals(caller, call_id, confirms, name, decision, signals, differed)
 
     def change(record, meeting, access, now):
         record = require_started(record)
@@ -1307,6 +1381,8 @@ def record_meeting_consent_event(caller: Mapping[str, Any], data: Mapping[str, A
         link = reply_speaker_link(caller, data, name, source, now, meeting)
         if link is not None:
             event["SpeakerLink"] = link
+        if signals:
+            event["Signals"] = signals
         record["Events"] = consent.compact_events(list(record.get("Events") or []) + [event])
         return record
 
@@ -1498,7 +1574,8 @@ def events_when_captured(record: Mapping[str, Any], entry: Mapping[str, Any]) ->
     Events recorded more than a few seconds after the image's capture time are
     left out, so an image checked later is still compared with what the record
     held when it was taken, not with replies given since. An event with no
-    readable time is kept, and so is every event when the image has none.
+    readable time is kept, and so is every event when the image has none, and
+    the event the image was taken for (its ``EventId``).
     """
     events = [dict(e) for e in record.get("Events") or [] if isinstance(e, Mapping)]
     captured = _instant(entry.get("CapturedAt"))
@@ -1509,7 +1586,11 @@ def events_when_captured(record: Mapping[str, Any], entry: Mapping[str, Any]) ->
         at = _instant(event.get("RecordedAt"))
         if at is None:
             at = _instant(event.get("OccurredAt"))
-        if at is None or at <= captured + CAPTURE_SLACK_SECONDS:
+        # The event the image was taken for is always kept: an image of a
+        # caption line is taken the moment the line is read, which can be
+        # before its reply is on the record.
+        subject = bool(entry.get("EventId")) and event.get("EventId") == entry.get("EventId")
+        if subject or at is None or at <= captured + CAPTURE_SLACK_SECONDS:
             kept.append(event)
     return kept
 

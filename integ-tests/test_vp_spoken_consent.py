@@ -43,6 +43,12 @@ changes a deployment-wide setting while it runs) and
       LMA_TEST_SPOKEN_CONSENT=1 \\
       .venv/bin/python -m pytest integ-tests/test_vp_spoken_consent.py --stack-name <stack> -s
 
+The test prints the signals that heard the spoken consent (``listening``,
+``captions``). With ``LMA_TEST_CAPTION_CONSENT=1`` as well, it also requires the
+meeting's captions to have heard it, with an image of the caption line stored
+against the event, and prints that image's check verdict (see
+docs/meeting-consent.md#replies-read-from-the-meetings-captions).
+
 About 15 minutes; one guest task, one Virtual Participant, and a few minutes of
 the speech engine and Amazon Polly. The Meeting Consent section is put back in
 the module's teardown (``meeting_consent_probe.ConsentSettingsOverride``), and
@@ -71,6 +77,10 @@ ROOT = Path(__file__).resolve().parents[1]
 MEET_URL = os.environ.get("LMA_TEST_MEET_URL", "").strip()
 CONSENT_ENABLED = os.environ.get("LMA_TEST_CONSENT", "") not in ("", "0", "false")
 SPOKEN_ENABLED = os.environ.get("LMA_TEST_SPOKEN_CONSENT", "") not in ("", "0", "false")
+# Also require the meeting's captions to have heard the reply, with an image of
+# the caption line stored (Meeting Consent > Read spoken replies from the
+# meeting's captions, on by default).
+CAPTIONS_REQUIRED = os.environ.get("LMA_TEST_CAPTION_CONSENT", "") not in ("", "0", "false")
 
 pytestmark = [
     pytest.mark.external_meeting,
@@ -98,7 +108,10 @@ POLL_S = 5.0
 GET_CONSENT = """
 query Consent($CallId: ID!) {
   getMeetingConsent(CallId: $CallId) {
-    Consent { Mode Status Events { ParticipantName Decision Source } }
+    Consent {
+      Mode Status Events { EventId ParticipantName Decision Source Signals }
+      Evidence { EventId S3Key Verification { Verdict } }
+    }
   }
 }
 """
@@ -256,6 +269,33 @@ def test_a_spoken_consent_starts_an_opt_in_meeting(
         )
         names = {e.get("ParticipantName") for e in record["Events"] if e.get("Source") == "voice"}
         assert GUEST_NAME in names, f"the spoken consent was attributed to {names}"
+        voiced = [e for e in record["Events"] if e.get("Source") == "voice"]
+        print(f"signals that heard the spoken consent: {[e.get('Signals') for e in voiced]}")
+        if CAPTIONS_REQUIRED:
+
+            def captioned() -> dict[str, Any] | None:
+                # The caption line's image is stored a moment after the reply.
+                again = _consent(client, meeting)
+                ids = {
+                    e.get("EventId")
+                    for e in again.get("Events") or []
+                    if e.get("Source") == "voice" and "captions" in (e.get("Signals") or [])
+                }
+                images = [
+                    v
+                    for v in again.get("Evidence") or []
+                    if v.get("EventId") in ids and "-caption-" in (v.get("S3Key") or "")
+                ]
+                return again if ids and images else None
+
+            seen = _wait(captioned, 60)
+            assert seen, f"no spoken consent heard by the captions with a caption line image: {last}"
+            verdicts = [
+                (v.get("Verification") or {}).get("Verdict")
+                for v in seen.get("Evidence") or []
+                if "-caption-" in (v.get("S3Key") or "")
+            ]
+            print(f"caption line evidence checks: {verdicts}")
 
         def speech() -> bool:
             return any(

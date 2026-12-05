@@ -1448,8 +1448,8 @@ export default class GoogleMeet {
         log.info('Successfully joined Google Meet meeting');
 
         await this.dismissTips(page);
-        // The platform's live captions, as evidence for naming voices
-        // (caption-runtime.ts): turned on now, before the chat is opened and
+        // The platform's live captions, as evidence for naming voices and for
+        // spoken consent replies (caption-runtime.ts): turned on now, before the chat is opened and
         // anything is posted, and hidden from the picture. Every attempt runs in
         // the chat's send queue, so a later one never clicks while a post is
         // being typed; Meet's "c" shortcut is used on this first attempt only.
@@ -1457,6 +1457,7 @@ export default class GoogleMeet {
         await startCaptionEvidence(page, GOOGLE_MEET_CAPTIONS, {
             ownNames: this.ownIdentities(),
             exclusive: (work) => this.sendQueue(work),
+            consent: meetingConsent,
         }).catch((e) => log.warn('[captions] could not start reading the captions (non-fatal):', e));
         await substep('In the meeting — opening chat panel…');
         await this.openChatPanel(page);

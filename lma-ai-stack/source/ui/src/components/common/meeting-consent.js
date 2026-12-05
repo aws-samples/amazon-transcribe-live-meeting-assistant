@@ -43,6 +43,22 @@ export const SOURCE_LABELS = {
   pre_meeting: 'given in advance, matched to the participant list by display name',
 };
 
+/**
+ * What heard a reply said aloud (an event's Signals): LMA's own listening (its
+ * speech recognition of the meeting audio) and the meeting app's own live
+ * captions.
+ */
+export const SIGNAL_LABELS = {
+  listening: "LMA's listening",
+  captions: "the meeting's captions",
+};
+
+/** "confirmed by LMA's listening and the meeting's captions", or '' for a reply with no signals. */
+export const signalsLabel = (signals) => {
+  const known = (signals || []).filter((signal) => SIGNAL_LABELS[signal]).map((signal) => SIGNAL_LABELS[signal]);
+  return known.length ? `confirmed by ${known.join(' and ')}` : '';
+};
+
 export const ATTESTATION_METHOD_LABELS = {
   verbal: 'Everyone agreed out loud',
   chat: 'Everyone agreed in the meeting chat',
@@ -75,6 +91,19 @@ export const LEGACY_VERDICTS = ['supports_consent', 'objection_found', 'inconclu
  */
 export const isParticipantListEvidence = (item) =>
   !!item && (/-participants-[^/]*$/.test(item.S3Key || '') || /^Participant list\b/.test(item.Note || ''));
+
+/**
+ * Whether an evidence image is one line of the meeting's live captions, kept
+ * for a reply said aloud: the speaker's name and the reply's words, with the
+ * rest of the line blacked out. Told by the view in its key (`…-caption-….jpg`).
+ */
+export const isCaptionEvidence = (item) => !!item && /-caption-[^/]*$/.test(item.S3Key || '');
+
+/** What an evidence image shows, in a few words: "caption line", "participant list" or "screenshot". */
+export const evidenceKindLabel = (item) => {
+  if (isCaptionEvidence(item)) return 'caption line';
+  return /^Participant list\b/.test((item && item.Note) || '') ? 'participant list' : 'screenshot';
+};
 
 /** What an image with no check says instead of a verdict. */
 export const uncheckedEvidenceLabel = (item) =>
@@ -234,7 +263,11 @@ const describeEvent = (event) => {
   // A spoken reply's evidence is its event and the transcript line it was read from.
   const line =
     event.Source === 'voice' && event.SpeakerLink?.Basis === 'same_segment' ? ', from its transcript line' : '';
-  return `${who} ${verb}, ${where}${by}${line}${words}`;
+  // For a reply said aloud: which signals heard it.
+  let heard = event.Source === 'voice' ? signalsLabel(event.Signals) : '';
+  // The participant is the one the captions named; LMA's listening named somebody else.
+  if (heard && event.ListeningSpeakerDiffered) heard += " (LMA's listening named another speaker)";
+  return `${who} ${verb}, ${where}${heard ? `, ${heard}` : ''}${by}${line}${words}`;
 };
 
 /** The evidence entries taken for each event, keyed by EventId. */

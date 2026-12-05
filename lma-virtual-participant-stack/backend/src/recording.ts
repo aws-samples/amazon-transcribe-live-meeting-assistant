@@ -76,7 +76,7 @@ export class RecordingService {
 
   private posixifyFilename(filename: string): string {
     // Replace all invalid characters with underscores
-    let posixFilename = filename.replace(/[^a-zA-Z0-9_.]/g, '_');
+    let posixFilename = filename.replace(/[^a-zA-Z0-9_.]/gu, '_');
     // Remove leading and trailing underscores
     posixFilename = posixFilename.replace(/^_+/, '');
     posixFilename = posixFilename.replace(/_+$/, '');
