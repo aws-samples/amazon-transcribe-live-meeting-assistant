@@ -359,16 +359,24 @@ summary. Ways to make one, from simplest:
   starts a scripted guest in a Google Meet meeting from the stack's own VP image
   (no local browser can join Meet as a guest):
   `meeting_guest.py start --stack <stack> --meet-url <link> --name "Conference Room 4"`,
-  `wait`, and drive it with `chat "<text>"`, `present` (synthetic slides) and
-  `shot <file>`; `leave` stops it and deletes its files. A VP leaves a meeting it
-  is alone in after about a minute, so keep the meeting occupied (see
+  `wait`, and drive it with `chat "<text>"`, `present ["Title: item, item"]` (one
+  slide, or the demo deck), `unpresent` and `shot <file>`; `leave` stops it and
+  deletes its files. A VP leaves a meeting it is alone in after about a minute, so
+  keep the meeting occupied (see
   [Live meetings, unattended](#live-meetings-unattended)). Its audio plays
-  once, from the moment its microphone opens on the pre-join screen, after
-  `--lead-in` seconds of silence (default 60), or after whatever silence your own
-  `--audio` WAV starts with: set it to cover the time until the VP is in. The
+  once, from the moment it is in the call and unmuted, after `--lead-in` seconds
+  of silence (default 60), or after whatever silence your own `--audio` WAV
+  starts with: set it to cover the time until the VP is in. With
+  `--start-audio on-command` it waits for `playat <epoch_ms>` instead. The
   meeting needs open access; Meet turns guests and VPs away often (see below). If
   the host is presenting, the VP keeps key frames of their screen, so ask them to
   stop before recording.
+- **A meeting of several scripted people**: build one track per speaker with
+  `scripts/synthetic_meetings/speaker_tracks.py` and run the meeting from a
+  storyboard with `scripts/meeting_guest/run_takes.py`, which handles the guests'
+  joins, the consent replies, timed chat and slides, the summary and a report.
+  See [scripts/meeting_guest/README.md](../../../scripts/meeting_guest/README.md),
+  including what an each-participant Opt-in meeting needs from its attendees.
 
 Check two settings on the Configuration page first: **Retention › Delete the
 transcript after the summary** must be Off (the default) or the transcript is gone
@@ -423,7 +431,8 @@ Meet with nobody watching. Each of these cost at least one wasted take.
   `--max-minutes 230`, and restart any guest a take needs to type before its
   four hours are up; a keepalive loop that only restarts stopped tasks will not
   notice.
-- **A speaking guest's audio plays once, from the moment its microphone opens.**
+- **A speaking guest's audio plays once, from the moment it is in the call** (or
+  from its `playat` time, with `--start-audio on-command`).
   Give it 20 minutes or more of speech (repeat the conversation), so whatever
   window capture is allowed in always has speech. A meeting whose transcript is
   empty gets no summary, and everything after the summary (retention, shared
