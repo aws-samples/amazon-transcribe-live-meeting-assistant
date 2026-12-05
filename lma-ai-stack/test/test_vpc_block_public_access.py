@@ -319,6 +319,7 @@ def _run_lookup(transcriber: dict, monkeypatch: pytest.MonkeyPatch, event: dict,
         "ZipFile"
     ]
     namespace: dict = {}
+    # nosemgrep: python.lang.security.audit.exec-detected.exec-detected
     exec(compile(code, "prefix_list_lookup", "exec"), namespace)  # noqa: S102 -- template's own code
     namespace["handler"](event, None)
     return cfnresponse.sent

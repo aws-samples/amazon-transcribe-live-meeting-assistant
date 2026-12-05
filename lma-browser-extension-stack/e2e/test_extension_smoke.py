@@ -49,12 +49,14 @@ SIGNED_IN_NAME = "E2E Test User"
 def _tokens() -> dict[str, str]:
     exp = int(time.time()) + 3600
     return {
-        "access_token": eb.unsigned_jwt({"sub": "e2e", "exp": exp, "token_use": "access"}),
+        "access_token": eb.unsigned_jwt(
+            {"sub": "e2e", "exp": exp, "token_use": "access"}  # nosec B105 - a JWT claim value
+        ),
         "id_token": eb.unsigned_jwt(
             {"sub": "e2e", "exp": exp, "name": SIGNED_IN_NAME, "email": "e2e@example.invalid"}
         ),
-        "refresh_token": "e2e-refresh-token",
-        "token_type": "Bearer",
+        "refresh_token": "e2e-refresh-token",  # nosec B105 - a fixed stub value
+        "token_type": "Bearer",  # nosec B105 - the OAuth token type name
         "expires_in": 3600,
     }
 

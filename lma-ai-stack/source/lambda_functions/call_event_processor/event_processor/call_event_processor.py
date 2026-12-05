@@ -173,7 +173,7 @@ FOLLOW_UP_SLACK_SECONDS = 5
 # speech segment for each pass on, and a second when a run or a follow-up is
 # queued. Empty, each environment gates on its own (live_run_gate).
 LIVE_PASS_GATE_TABLE_NAME = getenv("LIVE_PASS_GATE_TABLE_NAME", "")
-LIVE_PASS_GATE_SK = "gate"
+LIVE_PASS_GATE_SK = "gate"  # nosec B105 - a DynamoDB sort-key value, not a credential
 GUIDANCE_GATE_PREFIX = "gd#"
 WHITEBOARD_GATE_PREFIX = "wb#"
 #: How long a gate row outlives the meeting's last finished speech segment.
