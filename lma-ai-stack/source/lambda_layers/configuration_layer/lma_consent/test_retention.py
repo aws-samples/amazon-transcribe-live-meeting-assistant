@@ -39,28 +39,28 @@ CASES = [
     (
         "transcript alone, 15 minutes, recordings kept",
         dict(transcript=15, scope="raw_content"),
-        "The transcript is deleted 15 minutes after the summary is written. The summary, the "
+        "The transcript and the chat lines in it are deleted 15 minutes after the summary is written. The summary, the "
         "notes, the recordings and the shared files are kept for 90 days, unless the meeting is "
         "deleted sooner.",
     ),
     (
         "everything, 15 minutes, recordings kept",
         dict(transcript=15),
-        "The transcript, the notes and the shared files are deleted 15 minutes after the summary "
+        "The transcript, the chat lines in it, the notes and the shared files are deleted 15 minutes after the summary "
         "is written. The summary and the recordings are kept for 90 days, unless the meeting is "
         "deleted sooner.",
     ),
     (
         "everything, immediately",
         dict(transcript=0),
-        "The transcript, the notes and the shared files are deleted as soon as the summary is "
+        "The transcript, the chat lines in it, the notes and the shared files are deleted as soon as the summary is "
         "written. The summary and the recordings are kept for 90 days, unless the meeting is "
         "deleted sooner.",
     ),
     (
         "transcript alone, immediately",
         dict(transcript=0, scope="raw_content"),
-        "The transcript is deleted as soon as the summary is written. The summary, the notes, "
+        "The transcript and the chat lines in it are deleted as soon as the summary is written. The summary, the notes, "
         "the recordings and the shared files are kept for 90 days, unless the meeting is deleted "
         "sooner.",
     ),
@@ -74,21 +74,21 @@ CASES = [
     (
         "both at the same time",
         dict(transcript=30, scope="raw_content", recordings=30),
-        "The transcript and the recordings are deleted 30 minutes after the summary is written. "
+        "The transcript, the chat lines in it and the recordings are deleted 30 minutes after the summary is written. "
         "The summary, the notes and the shared files are kept for 90 days, unless the meeting is "
         "deleted sooner.",
     ),
     (
         "both, everything, at the same time",
         dict(transcript=0, recordings=0),
-        "The transcript, the notes, the shared files and the recordings are deleted as soon as "
+        "The transcript, the chat lines in it, the notes, the shared files and the recordings are deleted as soon as "
         "the summary is written. The summary is kept for 90 days, unless the meeting is deleted "
         "sooner.",
     ),
     (
         "both at different times, the earlier first",
         dict(transcript=15, scope="raw_content", recordings=0),
-        "The recordings are deleted as soon as the summary is written. The transcript is deleted "
+        "The recordings are deleted as soon as the summary is written. The transcript and the chat lines in it are deleted "
         "15 minutes after the summary is written. The summary, the notes and the shared files "
         "are kept for 90 days, unless the meeting is deleted sooner.",
     ),
@@ -150,7 +150,7 @@ def test_the_settings_are_read_from_the_section_and_the_stack():
     }
     env = {"AUDIO_RECORDING_EXPIRATION_IN_DAYS": "90"}
     assert retention.retention_text_from(values, env) == (
-        "The transcript is deleted 15 minutes after the summary is written. The summary, the "
+        "The transcript and the chat lines in it are deleted 15 minutes after the summary is written. The summary, the "
         "notes, the recordings and the shared files are kept for 90 days, unless the meeting is "
         "deleted sooner."
     )
@@ -197,7 +197,7 @@ def test_an_unknown_choice_is_off_and_an_unknown_scope_everything():
     )
     values["transcriptDeletionAfterSummary"] = "immediately"
     assert retention.retention_text_from(values, env).startswith(
-        "The transcript, the notes, the shared files and the recordings are deleted"
+        "The transcript, the chat lines in it, the notes, the shared files and the recordings are deleted"
     )
 
 

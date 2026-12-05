@@ -61,6 +61,8 @@ NOTES = "the notes"
 TRANSCRIPT = "the transcript"
 RECORDINGS = "the recordings"
 SHARED_FILES = "the shared files"
+#: Said with the transcript when it is deleted: its chat lines go with it.
+CHAT_LINES = "the chat lines in it"
 _SINGULAR = {SUMMARY, TRANSCRIPT}
 
 #: The environment variables holding the stack's retention periods.
@@ -133,7 +135,7 @@ def retention_text(
     shared files go with the transcript. A period that is not known is "the
     period this deployment sets".
     """
-    with_transcript = [TRANSCRIPT]
+    with_transcript = [TRANSCRIPT, CHAT_LINES]
     if transcript_delay is not None and scope != SCOPE_RAW_CONTENT:
         with_transcript += [NOTES, SHARED_FILES]
     deleted: List[Tuple[int, List[str]]] = []

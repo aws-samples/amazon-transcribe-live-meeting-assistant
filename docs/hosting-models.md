@@ -331,13 +331,13 @@ recorded, the video sentence:
 
 > {LMA_USER} would like to record this meeting ({meeting}) with Live Meeting
 > Assistant: its audio, the meeting chat and a transcript of what is said. An AI
-> summary and whiteboard notes are written from it, and the organizer's team is
-> offered live guidance during the meeting. The transcript is deleted 15
-> minutes after the summary is written. The summary, the notes, the recordings
-> and the shared files are kept for 90 days, unless the meeting is deleted
-> sooner. LMA also keeps a record of this request and of each reply, with
-> screenshots of the meeting chat and participant list. Nothing is recorded or
-> transcribed until everyone present has agreed.
+> summary and whiteboard notes are written from it. The organizer's team is
+> offered live guidance during the meeting. The transcript and the chat lines in
+> it are deleted 15 minutes after the summary is written. The summary, the
+> notes, the recordings and the shared files are kept for 90 days, unless the
+> meeting is deleted sooner. LMA also keeps a record of this request and of each
+> reply, with screenshots of the meeting chat and participant list. Nothing is
+> recorded or transcribed until everyone present has agreed.
 
 and the text a person agrees to in advance:
 
@@ -345,16 +345,16 @@ and the text a person agrees to in advance:
 > assistant, to record and transcribe {scope}. It records what I say, what I
 > type in the meeting chat and, where the meeting's video is recorded, my camera
 > feed and any screen I share. An AI summary and whiteboard notes are written
-> from each meeting, and the organizer's team is offered live guidance during
-> it. The transcript is deleted 15 minutes after the summary is written. The
-> summary, the notes, the recordings and the shared files are kept for 90 days,
-> unless the meeting is deleted sooner. Each meeting is shared with the people
-> on its participant list, who can open a read-only page of it in LMA. LMA
-> keeps a record of this consent for as long as it keeps a meeting's summary,
-> after the consent ends, and a record of each meeting's consent request and
-> replies, with screenshots of the meeting chat and participant list. I can
-> withdraw this consent at any time on the My consents page, and I can still
-> object during any meeting.
+> from each meeting. The organizer's team is offered live guidance during it.
+> The transcript and the chat lines in it are deleted 15 minutes after the
+> summary is written. The summary, the notes, the recordings and the shared
+> files are kept for 90 days, unless the meeting is deleted sooner. Each meeting
+> is shared with the people on its participant list, who can open a read-only
+> page of it in LMA. LMA keeps a record of this consent for as long as it keeps
+> a meeting's summary, counted from when the consent ends. It also keeps a
+> record of each meeting's consent request and replies, with screenshots of the
+> meeting chat and participant list. I can withdraw this consent at any time on
+> the My consents page. I can still object during any meeting.
 
 Set the stack parameters as for the Full record preset. Once a meeting's
 transcript is deleted, its meeting page, [meeting export](meeting-export.md)

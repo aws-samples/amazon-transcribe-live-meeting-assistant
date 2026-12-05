@@ -241,9 +241,9 @@ For example, with the transcript deleted 15 minutes after the summary,
 **Only the transcript itself** kept, the recordings kept and every period at 90
 days:
 
-> The transcript is deleted 15 minutes after the summary is written. The
-> summary, the notes, the recordings and the shared files are kept for 90
-> days, unless the meeting is deleted sooner.
+> The transcript and the chat lines in it are deleted 15 minutes after the
+> summary is written. The summary, the notes, the recordings and the shared
+> files are kept for 90 days, unless the meeting is deleted sooner.
 
 With nothing deleted after the summary and every period at 90 days:
 
