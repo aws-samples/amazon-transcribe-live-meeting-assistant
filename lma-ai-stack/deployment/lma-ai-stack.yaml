@@ -9507,7 +9507,9 @@ Resources:
           # meetings table, expiring with the meeting records.
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
           MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
-      # lma_admin_audit, which names who made each change. Pure Python.
+      # lma_admin_audit, which names who made each change, and lma_token_endpoint,
+      # the token URL rules and the session token requests are sent with (its
+      # session module uses the requests this function bundles). Pure Python.
       Layers:
         - !Ref ConfigurationPythonLayer
       Policies:
@@ -11131,7 +11133,8 @@ Resources:
           # table, expiring with the meeting records.
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
           MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
-      # lma_admin_audit, which names who made each change. Pure Python.
+      # lma_admin_audit, which names who made each change, and lma_token_endpoint,
+      # whose token URL rules a saved OAuth configuration is held to. Pure Python.
       Layers:
         - !Ref ConfigurationPythonLayer
       Policies:

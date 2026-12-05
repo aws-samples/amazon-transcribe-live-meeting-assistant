@@ -731,7 +731,7 @@ def resolved(monkeypatch: pytest.MonkeyPatch) -> dict:
 
 
 def _oauth_auth(auth_type: str, token_url: object) -> str:
-    oauth = {"clientId": "c1", "clientSecret": "s1", "scopes": []}  # pragma: allowlist secret
+    oauth = {"clientId": "c1", "scopes": []}
     if token_url is not None:
         oauth["tokenUrl"] = token_url
     return json.dumps({"authType": auth_type, "oauth": oauth})

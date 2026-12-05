@@ -315,6 +315,8 @@ def token_url_refusal(auth_config: Any) -> Optional[str]:
     try:
         parsed = json.loads(auth_config) if isinstance(auth_config, str) else auth_config
     except ValueError:
+        # Text that is not JSON names no token URL: updateMCPServerCredentials
+        # refuses it as malformed, and the meeting assistant cannot read it either.
         return None
     if not isinstance(parsed, dict) or parsed.get("authType") not in TOKEN_URL_AUTH_TYPES:
         return None
