@@ -27,6 +27,13 @@ runs a batch job, and the resulting transcript and Bedrock-generated summary
 appear on the normal meeting detail page — indistinguishable from a
 live-streamed meeting.
 
+LMA cannot ask the people in a recording made outside it for their consent, so
+an upload relies on the consent obtained when the recording was made. The
+Upload Audio page says so above the file picker: *By uploading a recording, you confirm that everyone in it agreed to being recorded when it was made, and that it may be transcribed and summarized.* A deployment whose
+**Meeting Consent › Uploaded recordings** setting is **Refuse uploads** refuses
+every upload with *Uploading a recording is turned off on this deployment (Meeting Consent › Uploaded recordings: Refuse uploads).* See
+[Uploaded recordings](meeting-consent.md#uploaded-recordings).
+
 ## When to Use Upload Audio
 
 - You recorded a meeting locally (Zoom cloud recording, Chime download,

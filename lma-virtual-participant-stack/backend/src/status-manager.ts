@@ -631,6 +631,29 @@ export class VirtualParticipantStatusManager {
     }
   }
 
+  /**
+   * The meeting record's speaker name map (SpeakerIdentities, the names given
+   * on the meeting page), as stored; null when there is none or it cannot be
+   * read. Read by caption-runtime.ts so that a name somebody set is never
+   * overridden by the captions.
+   */
+  async getSpeakerIdentities(callId: string): Promise<string | null> {
+    if (!this.graphqlEndpoint || !callId) return null;
+    try {
+      const query = `
+        query GetCall($CallId: ID!) {
+          getCall(CallId: $CallId) { CallId SpeakerIdentities }
+        }
+      `;
+      const result = await this.signAndSendGraphQLRequest(query, { CallId: callId });
+      const raw = result?.getCall?.SpeakerIdentities;
+      return typeof raw === 'string' ? raw : null;
+    } catch (error) {
+      log.debug(`Could not read the meeting's speaker names: ${error}`);
+      return null;
+    }
+  }
+
   /** Put a participant list on the meeting record (updateCallParticipants, as a backend role). */
   async setMeetingParticipants(callId: string, participants: MeetingParticipant[]): Promise<boolean> {
     if (!this.graphqlEndpoint) return false;

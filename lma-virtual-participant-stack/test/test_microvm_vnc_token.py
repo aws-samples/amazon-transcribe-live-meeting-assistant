@@ -129,6 +129,36 @@ def test_handler_returns_a_serializable_timestamp(
     assert parsed > datetime.now(timezone.utc)
 
 
+def test_refusal_is_the_same_for_missing_and_foreign_virtual_participant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Through this resolver's own handler: one refusal, without the id, whether or not the VP exists."""
+    monkeypatch.setenv("VP_TABLE_NAME", "vp-table")
+    monkeypatch.setenv("VP_TASK_REGISTRY_TABLE_NAME", "registry-table")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    import index as token_index
+
+    rows = {"vp-foreign": {"Owner": {"S": "alice@example.com"}}}
+
+    class _FakeDynamo:
+        def get_item(self, TableName, Key):  # noqa: N803 - boto3 kwarg names
+            item = rows.get(Key["id"]["S"]) if TableName == "vp-table" else None
+            return {"Item": item} if item else {}
+
+    monkeypatch.setattr(token_index, "dynamodb", _FakeDynamo())
+
+    def refusal(vp_id: str) -> str:
+        with pytest.raises(Exception) as refused:
+            token_index.lambda_handler(
+                {"arguments": {"vpId": vp_id}, "identity": {"username": "bob@example.com"}}, None
+            )
+        return str(refused.value)
+
+    missing = refusal("vp-missing")
+    assert missing == refusal("vp-foreign") == "Not authorized for this Virtual Participant"
+    assert "vp-missing" not in missing
+
+
 def test_expires_at_is_never_the_string_none() -> None:
     """A regression guard on the exact observed bad value."""
     src = _code_only(TOKEN_DIR / "index.py")

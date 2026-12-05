@@ -374,9 +374,14 @@ def write_agenda(call_id, agenda, updated_by, only_if_unset):
 def derive(call_id, identity=None, automatic=False):
     """Run one pass. Returns a small result object for the caller."""
     meeting = read_meeting(call_id)
-    if meeting is None:
+    if meeting is None and caller_may_edit({}, identity):
+        # Only the backend and Admins, who may act on any meeting, are told
+        # that it does not exist.
         return {"ok": False, "reason": "no such meeting", "derived": False}
-    if not caller_may_edit(meeting, identity):
+    if meeting is None or not caller_may_edit(meeting, identity):
+        # Every other caller gets one answer whether the meeting does not exist
+        # or is not theirs to change; the log says which.
+        LOGGER.info("Refused an agenda pass for %s (meeting found: %s)", call_id, bool(meeting))
         return {"ok": False, "reason": "not permitted", "derived": False}
 
     if automatic:

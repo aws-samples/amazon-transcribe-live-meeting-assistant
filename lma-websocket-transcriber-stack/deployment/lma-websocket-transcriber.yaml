@@ -49,6 +49,14 @@ Parameters:
     Description: >
       Cognito User Pool ID
 
+  UserPoolClientIds:
+    Type: String
+    Description: >
+      Comma-separated ids of the user pool's app clients whose access tokens the
+      transcriber admits. The main stack passes the web app client, which the web
+      UI, the browser extension and the Desktop Capture Apps sign in through.
+    AllowedPattern: '^[A-Za-z0-9]+( *, *[A-Za-z0-9]+)*$'
+
   S3BucketName:
     Type: String
     Description: >
@@ -1507,6 +1515,8 @@ Resources:
               Value: !Ref CpuHealthThresholdPercent
             - Name: USERPOOL_ID
               Value: !Ref UserPoolId
+            - Name: USERPOOL_CLIENT_IDS
+              Value: !Ref UserPoolClientIds
             - Name: RECORDINGS_BUCKET_NAME
               Value: !Ref S3BucketName
             - Name: RECORDINGS_KEY_PREFIX

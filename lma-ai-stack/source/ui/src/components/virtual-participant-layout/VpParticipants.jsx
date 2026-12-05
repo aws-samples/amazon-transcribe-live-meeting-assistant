@@ -139,6 +139,7 @@ const VpParticipants = ({ vp, username = '', isAdmin = false, onVpListSaved = ()
       virtualParticipantId={vp.id}
       canManage={canManage}
       isOwner={isOwner}
+      isAdmin={!!isAdmin}
       meetingName={vp.meetingName || ''}
       owner={owner}
       scheduledFor={vp.scheduledFor || ''}

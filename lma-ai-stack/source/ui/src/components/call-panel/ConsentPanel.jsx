@@ -85,7 +85,7 @@ const decisionBadge = (decision) => {
 
 const METHOD_OPTIONS = Object.entries(ATTESTATION_METHOD_LABELS).map(([value, label]) => ({ value, label }));
 
-const EvidenceItem = ({ item, onVerify, canVerify }) => {
+const EvidenceItem = ({ item, onVerify, canVerify, transcriptDeleted = false }) => {
   const [checking, setChecking] = useState(false);
   const [failure, setFailure] = useState(null);
   // An image can expire before the record that lists it (the evidence
@@ -127,6 +127,7 @@ const EvidenceItem = ({ item, onVerify, canVerify }) => {
           {`${item.Kind === 'invitation' ? 'Invitation' : 'Screenshot'} captured ${formatTime(item.CapturedAt)}`}
           {item.Note ? ` — ${item.Note}` : ''}
         </Box>
+        {item.ChatMessage && <ChatMessageEvidence message={item.ChatMessage} transcriptDeleted={transcriptDeleted} />}
         {view ? (
           <SpaceBetween size="xxs">
             <SpaceBetween size="xxs" direction="horizontal" alignItems="center">
@@ -168,6 +169,83 @@ const EvidenceItem = ({ item, onVerify, canVerify }) => {
         {failure && !item.ImageDeletedAt && <StatusIndicator type="error">{failure}</StatusIndicator>}
       </SpaceBetween>
     </Box>
+  );
+};
+
+const NOT_KEPT = 'not kept, to fit the consent record';
+
+/**
+ * The typed reply a chat screenshot was taken for, as the Virtual Participant
+ * read it from the meeting chat. The page element is shown as text, never
+ * rendered. A record shrunk to fit its size gives up the element first, then
+ * the words, then the rest of the message but its element's SHA-256 and
+ * length; the sender is always stored with the message, so a message without
+ * one is one that was shrunk.
+ */
+export const ChatMessageEvidence = ({ message, transcriptDeleted = false }) => {
+  const shrunk = !message.Sender;
+  let platformTime = 'no time shown by the platform';
+  if (message.PlatformTime) platformTime = `shown at ${message.PlatformTime}`;
+  else if (shrunk) platformTime = null;
+  let element = <>The message&apos;s element was not found on the page.</>;
+  if (message.SnippetSha256) {
+    // Deleting the transcript after the summary removes each reply's element
+    // and message id with it; otherwise a missing element was given up to fit.
+    const why = transcriptDeleted ? 'removed with the transcript' : NOT_KEPT;
+    element = `The message's element was ${why}; its SHA-256 is ${message.SnippetSha256}${
+      message.SnippetLength != null ? ` (${message.SnippetLength} characters)` : ''
+    }.`;
+  }
+  const facts = [
+    platformTime,
+    message.ReceivedAt ? `read by LMA ${formatTime(message.ReceivedAt)}` : null,
+    message.MessageId ? `message id ${message.MessageId}` : null,
+  ].filter(Boolean);
+  const source = {
+    page: 'its element on the meeting page',
+    sdk: 'the message as the meeting SDK gave it',
+  }[message.SnippetSource];
+  return (
+    <SpaceBetween size="xxs">
+      {shrunk ? (
+        <Box fontSize="body-s">{`Message as read: ${NOT_KEPT}.`}</Box>
+      ) : (
+        <Box fontSize="body-s">
+          {'Message as read: '}
+          <Box variant="span" fontWeight="bold" fontSize="body-s">
+            {message.Sender}
+          </Box>
+          {message.Text ? ` — “${message.Text}”` : ` — its words were ${NOT_KEPT}`}
+        </Box>
+      )}
+      {facts.length > 0 && (
+        <Box fontSize="body-s" color="text-body-secondary">
+          {facts.join(' · ')}
+        </Box>
+      )}
+      {source && message.Snippet ? (
+        <ExpandableSection headerText="Message element" variant="footer">
+          <SpaceBetween size="xxs">
+            <Box fontSize="body-s" color="text-body-secondary">
+              {`From ${source}: ${message.SnippetLength ?? message.Snippet.length} characters, SHA-256 ${
+                message.SnippetSha256 || 'not given'
+              }${
+                (message.SnippetLength ?? 0) > message.Snippet.length
+                  ? `; the first ${message.Snippet.length} shown`
+                  : ''
+              }.`}
+            </Box>
+            <Box variant="code" fontSize="body-s">
+              <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', margin: 0 }}>{message.Snippet}</pre>
+            </Box>
+          </SpaceBetween>
+        </ExpandableSection>
+      ) : (
+        <Box fontSize="body-s" color="text-status-inactive">
+          {element}
+        </Box>
+      )}
+    </SpaceBetween>
   );
 };
 
@@ -303,8 +381,9 @@ const AttestModal = ({ onDismiss, onSubmit }) => {
  * @param {boolean} props.canEdit the viewer may change the meeting (owner, shared-with or Admin)
  * @param {boolean} props.isOwner the viewer owns the meeting
  * @param {boolean} props.isAdmin the viewer is in the Admin group
+ * @param {boolean} props.transcriptDeleted the meeting's transcript was deleted after its summary
  */
-const ConsentPanel = ({ state, canEdit = false, isOwner = false, isAdmin = false }) => {
+const ConsentPanel = ({ state, canEdit = false, isOwner = false, isAdmin = false, transcriptDeleted = false }) => {
   const [dialog, setDialog] = useState(null);
   const consent = state?.consent;
   if (!consent) {
@@ -430,6 +509,7 @@ const ConsentPanel = ({ state, canEdit = false, isOwner = false, isAdmin = false
                   item={item}
                   onVerify={state.verifyEvidence}
                   canVerify={isOwner || isAdmin}
+                  transcriptDeleted={transcriptDeleted}
                 />
               ))}
             </ColumnLayout>

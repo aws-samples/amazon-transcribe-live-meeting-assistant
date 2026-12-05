@@ -2036,7 +2036,7 @@ export default class Zoom {
             // Read with its address reduced to "LMA".
             const body = route.text;
             // A consent reply, or "LMA start" while consent is withheld.
-            if (await meetingConsent.handleChat(sender, body)) return;
+            if (await meetingConsent.handleChat(sender, body, undefined, { id: messageId ?? null, platformTime: time ?? null })) return;
             // Checked ahead of pause/resume so an assistant-mode toggle lands
             // whether or not transcription is paused; the two vocabularies are
             // disjoint. Parsed from the body rather than the raw row, so the

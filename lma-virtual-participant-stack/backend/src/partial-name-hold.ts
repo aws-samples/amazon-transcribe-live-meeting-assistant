@@ -26,12 +26,16 @@
  *    therefore never renames the row, and a row cannot go A, B, A on single
  *    readings.
  *
- * The row's final is named by SpeakerFusion directly, not through this hold:
+ * The row's final is named by SpeakerFusion and then CaptionNaming
+ * (caption-naming.ts) directly, not through this hold:
  * the final carries the engine's settled label, and is what is stored.
  */
-import type { Attribution, FusionSource } from './speaker-fusion.js';
+import type { NamingSource, RowAttribution as Attribution } from './caption-naming.js';
 
-const RANK: Record<FusionSource, number> = { page: 0, voice: 1, enrolled: 2 };
+// A name from the captions (caption-naming.ts) rests on the platform's own
+// record of who said the words, which is stronger evidence than a voice proven
+// against the speaking indicator, and weaker than a consented voice.
+const RANK: Record<NamingSource, number> = { page: 0, voice: 1, caption: 2, enrolled: 3 };
 
 /** Open rows remembered; a row is forgotten when its final arrives. */
 const OPEN_ROWS = 64;

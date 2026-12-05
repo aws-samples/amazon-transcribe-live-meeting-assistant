@@ -119,6 +119,12 @@
       "type": "boolean",
       "title": "AI titles and summaries for chat attachments",
       "description": "Have the Meeting assistant model title and summarize each stored chat attachment. Billed to the meeting."
+    },
+    "captionSpeakerNames": {
+      "order": 13,
+      "type": "boolean",
+      "title": "Name voices from the meeting's captions",
+      "description": "Read the platform's live captions, hidden from view, to name voices (Google Meet and Teams, with voice separation)."
     }
   },
   "additionalProperties": false

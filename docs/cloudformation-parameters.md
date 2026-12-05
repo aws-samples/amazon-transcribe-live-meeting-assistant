@@ -61,11 +61,11 @@ disagree. The description under each parameter is the one the console shows.
 
 <!-- BEGIN GENERATED PARAMETER REFERENCE: edit lma-main.yaml or scripts/cloudformation_parameters_doc.py, then run that script -->
 
-The template declares 74 parameters.
+The template declares 75 parameters.
 
 | Kind | Parameters | What changing one does |
 |---|---|---|
-| Resource | 55 | Decides which resources the stack creates or how they are built: whether a nested stack or resource exists, an IAM permission, networking, capacity, a retention rule or an alarm. Changing it is a stack update that changes resources. |
+| Resource | 56 | Decides which resources the stack creates or how they are built: whether a nested stack or resource exists, an IAM permission, networking, capacity, a retention rule or an alarm. Changing it is a stack update that changes resources. |
 | Configuration page limit | 1 | The default and the upper limit of a setting an Admin can lower, and not raise, on the web UI's Configuration page while the stack runs; see [Retention: settings the stack limits](configuration-guide.md#retention-settings-the-stack-limits). Every reader uses the smaller of the saved value and the parameter's, so a stack update that lowers the parameter applies at once. |
 | Read at run time | 5 | Passed to application code as an environment variable or a deployment setting, and only read by that code. Changing it is a stack update that changes only the configuration of whatever reads it; for a value built into the web app, that means the web app is rebuilt. Where the entry says a value is checked while the stack deploys, a value that fails the check fails the update. |
 | Credential | 11 | A secret, the ARN of a secret, or the identifier paired with one. Values are stored in AWS Secrets Manager; see [Integration Credentials](infrastructure-and-security.md#integration-credentials). |
@@ -78,6 +78,7 @@ The template declares 74 parameters.
 |---|---|---|
 | [`AdminEmail`](#adminemail) | (required) | Resource |
 | [`AllowedSignUpEmailDomain`](#allowedsignupemaildomain) | (empty) | Resource |
+| [`EnableBrowserExtensionLocalSignIn`](#enablebrowserextensionlocalsignin) | `false` | Resource |
 
 ### `AdminEmail`
 
@@ -98,6 +99,16 @@ Console label: *Authorized Account Email Domain(s)*
 - **Kind:** Resource. Decides whether the Cognito sign-up check exists, and is read by it and by user management.
 
 Email address domain (example.com) or comma separated list of email domains (example1.com, example2.com) allowed to signin and signup using the web UI. If left empty, signup via the web UI is disabled and users will have to be created using Cognito.
+
+### `EnableBrowserExtensionLocalSignIn`
+
+Console label: *Allow Browser Extension Local Development Sign-in*
+
+- **Default:** `false`
+- **Allowed values:** `true`, `false`
+- **Kind:** Resource. Decides whether the web UI's Cognito app client lists `http://localhost:3000/` as a sign-in callback, for browser extension development.
+
+For browser extension development only. When true, the web UI's Cognito app client also accepts http://localhost:3000/ as a sign-in callback, so that the extension's side panel, run as a web page with npm start, can sign in to this stack. Leave false on every other stack.
 
 ## Virtual Participant Startup Optimization
 
@@ -657,9 +668,9 @@ Console label: *Origins Allowed to Embed the Web UI*
 
 - **Default:** (empty)
 - **Allowed values:** Empty, or a comma separated list (no spaces) of lowercase https://host or https://host:port origins, where the host may start with *. followed by at least two labels; no paths, trailing slashes or other schemes
-- **Kind:** Resource. Sets the frame-ancestors directive and whether X-Frame-Options is sent, in the web app's CloudFront response headers policy.
+- **Kind:** Resource. Sets the frame-ancestors directive and whether X-Frame-Options is sent, in the web app's CloudFront response headers policy, and the origins the web app build's embeddable components exchange messages with.
 
-Comma separated list of https:// origins (no spaces, no paths) whose pages may show the web UI and its embeddable components in an iframe, for example https://crm.example.com,https://portal.example.org:8443. A host that starts with *. matches every subdomain of the rest of the host. Leave empty to allow only the web UI's own origin to frame its pages. See docs/embeddable-components.md.
+Comma separated list of https:// origins (no spaces, no paths) whose pages may show the web UI and its embeddable components in an iframe and exchange postMessage messages with those components, for example https://crm.example.com,https://portal.example.org:8443. A host that starts with *. matches every subdomain of the rest of the host. Leave empty to allow only the web UI's own origin to frame its pages and message its components. See docs/embeddable-components.md.
 
 ### `WebAppCustomDomainName`
 
@@ -693,10 +704,10 @@ Console label: *Web UI Custom Domain ACM Certificate ARN, in us-east-1 (optional
 Console label: *Configuration Preset*
 
 - **Default:** `standard`
-- **Allowed values:** `standard`, `internal-meetings-notify`, `regulated-consent-required`, `regulated-notify`, `team-hosted-external`, `customer-account`, `minimised-content`, `none`
+- **Allowed values:** `standard`, `internal-meetings-notify`, `regulated-consent-required`, `regulated-notify`, `team-hosted-external`, `customer-account`, `minimised-content`, `engagement-full-record`, `none`
 - **Kind:** Resource. Decides what the configuration seeder writes as the deployment's default configuration, which is re-written when it changes.
 
-The configuration preset the deployment's default configuration is built from, which sets consent, retention and privacy together: standard (the shipped defaults), internal-meetings-notify (participants are notified and may object; audio and the meeting chat are captured), regulated-consent-required (participants must consent first, the transcript is deleted 15 minutes after the summary and any recording at once, no audio or video is recorded, personal information is redacted, and Amazon Bedrock runs within this Region's geography; LogLevel and the retention-day parameters are set here, not by the preset), regulated-notify (as regulated-consent-required, except that participants are notified, capture runs from the start and stops when one objects), team-hosted-external (for a deployment in a team's own account that records meetings with external organizations: each participant must consent first, no audio or video is recorded, requests made in the meeting are off, and web search and the installed MCP servers are not used), customer-account (a starting point for a deployment in the account of the organization whose meetings it records; see docs/hosting-models.md) or minimised-content (the summary is kept, the transcript is not: consent as in regulated-consent-required, the transcript and any recording are deleted as soon as the summary is written, no audio or video is recorded, and the summary and the meeting assistant are told to leave out health information and other sensitive personal information; EnableVideoRecording false is the deployment-wide limit on video; see docs/privacy-and-data-handling.md). Each preset is also offered on the Configuration page as a read-only Managed profile. none is accepted as standard, for stacks deployed with it. CustomConfigPath is applied over this when provided.
+The configuration preset the deployment's default configuration is built from, which sets consent, retention and privacy together: standard (the shipped defaults), internal-meetings-notify (participants are notified and may object; audio and the meeting chat are captured), regulated-consent-required (participants must consent first, the transcript is deleted 15 minutes after the summary and any recording at once, no audio or video is recorded, personal information is redacted, and Amazon Bedrock runs within this Region's geography; LogLevel and the retention-day parameters are set here, not by the preset), regulated-notify (as regulated-consent-required, except that participants are notified, capture runs from the start and stops when one objects), team-hosted-external (for a deployment in a team's own account that records meetings with external organizations: each participant must consent first, no audio or video is recorded, requests made in the meeting are off, and web search and the installed MCP servers are not used), customer-account (a starting point for a deployment in the account of the organization whose meetings it records; see docs/hosting-models.md) or minimised-content (the summary is kept, the transcript is not: consent as in regulated-consent-required, the transcript and any recording are deleted as soon as the summary is written, no audio or video is recorded, and the summary and the meeting assistant are told to leave out health information and other sensitive personal information; EnableVideoRecording false is the deployment-wide limit on video; see docs/privacy-and-data-handling.md) or engagement-full-record (the full record of meetings with external participants: consent as in team-hosted-external, audio, video and the meeting chat are recorded, nothing is deleted when the summary is written, and new meetings use the engagement-full-record summary profile; keep EnableVideoRecording true and set the three retention-day parameters, 90 days recommended; see docs/hosting-models.md). Each preset is also offered on the Configuration page as a read-only Managed profile. none is accepted as standard, for stacks deployed with it. CustomConfigPath is applied over this when provided.
 
 ### `CustomConfigPath`
 

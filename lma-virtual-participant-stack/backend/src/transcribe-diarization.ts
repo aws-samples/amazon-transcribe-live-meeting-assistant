@@ -278,8 +278,11 @@ export const buildDiarizedSegments = (
          * showed over that span, not from the pieces: a piece's participant is
          * a display name, which falls back to a guess where the platform has
          * shown nobody yet, and a guess must not count as evidence.
+         *
+         * `text` is the run's transcript, for the caption evidence
+         * (caption-naming.ts), which compares it with the platform's captions.
          */
-        voiceName?: (label: string, absoluteStart: number, absoluteEnd: number) => string | undefined;
+        voiceName?: (label: string, absoluteStart: number, absoluteEnd: number, text: string) => string | undefined;
     },
 ): Record<string, DiarizedSegment> => {
     const useLabels = options.useLabels ?? true;
@@ -342,7 +345,8 @@ export const buildDiarizedSegments = (
         const pieces = splitRunByRoster(run, options.timeOffsetSeconds, options.rosterNameFor);
         const runStart = pieces[0].startTime;
         const runEnd = Math.max(...pieces.map((piece) => piece.endTime));
-        const voiced = run.label !== undefined ? options.voiceName?.(run.label, runStart, runEnd) : undefined;
+        const voiced =
+            run.label !== undefined ? options.voiceName?.(run.label, runStart, runEnd, runTranscript(run)) : undefined;
         if (voiced !== undefined) {
             const segmentId = `${options.resultId}-r${pieceIndex}`;
             segments[segmentId] = {

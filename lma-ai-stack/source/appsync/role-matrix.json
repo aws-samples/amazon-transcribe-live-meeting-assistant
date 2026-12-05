@@ -252,7 +252,7 @@
       "id": "mcp-access",
       "title": "MCP API keys and the hosted MCP server (API key and OAuth endpoints)",
       "roles": ["Admin", "User"],
-      "notes": "Admin: every meeting through MCP. User: their own meetings and those shared with them.",
+      "notes": "Admin: every meeting through MCP. User: their own meetings and those shared with them. Tool calls are answered on the API key endpoint; the OAuth endpoint signs in and lists tools only.",
       "appsync": ["Mutation.generateMCPApiKey", "Mutation.revokeMCPApiKey", "Query.listMCPApiKeys"],
       "surfaces": ["mcp-api-key-endpoint", "mcp-oauth-gateway"],
       "uiRoutes": ["/configuration/mcp-servers"]
@@ -357,7 +357,7 @@
       "id": "meeting-participant-list",
       "title": "A meeting's participant list: changing it and reading whether each person on it has an LMA account",
       "roles": ["Admin", "User"],
-      "notes": "Admin: every meeting. User: their own meetings only, not those shared with them, and at most 1,000 different addresses looked up a day. The list can be changed at any time, before, during and after the meeting; named by a Virtual Participant's id, the change is to its meeting's list once the meeting exists, and to the Virtual Participant's own list until then, on the Virtual Participant's owner. The list itself is part of the meeting record, read with it; the account answer is none or the account's role, nothing else about it.",
+      "notes": "Admin: every meeting. User: their own meetings only, not those shared with them, and at most 300 different addresses looked up a day. The list can be changed at any time, before, during and after the meeting; named by a Virtual Participant's id, the change is to its meeting's list once the meeting exists, and to the Virtual Participant's own list until then, on the Virtual Participant's owner. The list itself is part of the meeting record, read with it; the account answer is none or, to an Admin, the account's role, and to a User only that an account exists; nothing else about it.",
       "appsync": ["Mutation.updateCallParticipants", "Query.getMeetingParticipantAccounts"],
       "surfaces": [],
       "uiRoutes": []
@@ -551,9 +551,9 @@
     },
     "mcp-oauth-gateway": {
       "title": "Hosted MCP server, OAuth gateway",
-      "control": "The MCP server derives the caller's role from the cognito:groups claim the gateway forwards and refuses an unlisted role.",
+      "control": "The gateway passes the MCP server a tool's arguments and no caller identity, so the MCP server refuses every tool call on this path, for every role, before any tool runs.",
       "enforcedIn": "lma-ai-stack/source/lambda_functions/mcp_analytics/index.py",
-      "tests": ["lma-ai-stack/source/lambda_functions/mcp_analytics/test_roles.py"]
+      "tests": ["lma-ai-stack/source/lambda_functions/mcp_analytics/test_roles.py", "lma-ai-stack/source/lambda_functions/mcp_analytics/test_jsonrpc.py", "integ-tests/test_security_access.py"]
     }
   },
   "probe": {

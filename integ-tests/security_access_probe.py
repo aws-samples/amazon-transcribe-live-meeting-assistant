@@ -425,6 +425,29 @@ ADD_SEGMENT = (
     "mutation ($input: AddTranscriptSegmentInput!) { addTranscriptSegment(input: $input) { SegmentId } }"
 )
 ADD_KEYFRAME = "mutation ($input: AddVideoKeyframeInput!) { addVideoKeyframe(input: $input) { FrameId } }"
+# The meeting actions served by Lambda resolvers that answer a refusal as data.
+# Called only where they refuse before any model call.
+MEETING_ACTIONS = {
+    "resolveSpeakerNames": (
+        "mutation ($id: ID!) { resolveSpeakerNames(input: {CallId: $id}) { Success Message Reason } }"
+    ),
+    "deriveCallAgenda": "mutation ($id: ID!) { deriveCallAgenda(input: {CallId: $id}) { Success Message } }",
+    "regenerateCallSummary": (
+        "mutation ($id: ID!) { regenerateCallSummary(input: {CallId: $id}) { Success Message } }"
+    ),
+}
+VNC_TOKEN_MUTATIONS = {
+    "createVncEdgeToken": "mutation ($id: ID!) { createVncEdgeToken(vpId: $id) { expiresAt } }",
+    "createMicrovmVncToken": "mutation ($id: ID!) { createMicrovmVncToken(vpId: $id) { expiresAt } }",
+}
+
+
+def refusal_of(body: dict, field_name: str) -> str:
+    """What a caller is told: the errors' messages, or the answer's fields when it is data."""
+    errors = (body or {}).get("errors") or []
+    if errors:
+        return "; ".join(str(e.get("message")) for e in errors)
+    return json.dumps(((body or {}).get("data") or {}).get(field_name), sort_keys=True)
 
 MEETING_WAIT_SECONDS = 120
 SHARE_WAIT_SECONDS = 90
@@ -730,6 +753,30 @@ def transcriber_start_on(deployment: rbac.Deployment, user: rbac.RoleUser, call_
 
 GENERATE_KEY = "mutation ($s: String) { generateMCPApiKey(scope: $s) { keyValue keyPrefix } }"
 REVOKE_KEY = "mutation ($p: String!) { revokeMCPApiKey(keyPrefix: $p) }"
+INIT_OAUTH = "mutation ($input: InitOAuthFlowInput!) { initOAuthFlow(input: $input) { state success error } }"
+#: Token URLs an OAuth sign-in refuses before it starts: not https, or not a public address.
+REFUSED_TOKEN_URLS = (
+    "http://example.com/token",
+    "https://127.0.0.1/token",
+    "https://169.254.169.254/latest/meta-data/",
+    "https://10.0.0.1/token",
+    "https://integ@example.com/token",
+)
+#: A provider's public token endpoint (one of the web UI's presets), accepted.
+PUBLIC_TOKEN_URL = "https://oauth2.googleapis.com/token"
+
+
+def init_oauth_input(token_url: str) -> dict:
+    return {
+        "input": {
+            "serverId": "integ-sectest.oauth-probe",
+            "provider": "integ",
+            "clientId": "integ-sectest-client",
+            "authorizationUrl": "https://accounts.google.com/o/oauth2/v2/auth",
+            "tokenUrl": token_url,
+            "codeChallenge": "integ-sectest-challenge",
+        }
+    }
 
 
 def jsonrpc(url: str, headers: dict, method: str, params: dict | None = None) -> tuple[int, Any]:
@@ -782,6 +829,58 @@ class McpKey:
 
     def __exit__(self, *_exc) -> None:
         self.revoke()
+
+
+# The gateway names a target's tool "<target name>___<tool name>" (lma-ai-stack.yaml).
+GATEWAY_TARGET = "LMAAnalyticsTarget"
+
+
+def external_app_access_token(deployment: rbac.Deployment, user: rbac.RoleUser) -> str:
+    """An access token for the user issued to the MCP server's external-app client.
+
+    That client has a secret and allows USER_PASSWORD_AUTH, so the token is minted
+    with the secret hash, as an MCP client that signed the user in would hold one.
+    """
+    import base64  # pylint: disable=import-outside-toplevel
+    import hashlib  # pylint: disable=import-outside-toplevel
+    import hmac  # pylint: disable=import-outside-toplevel
+
+    pool_id = deployment.outputs.get("MCPServerUserPoolId") or deployment.pool_id
+    client_id = deployment.outputs["MCPServerClientId"]
+    cognito = deployment.session.client("cognito-idp")
+    client = cognito.describe_user_pool_client(UserPoolId=pool_id, ClientId=client_id)["UserPoolClient"]
+    digest = hmac.new(client["ClientSecret"].encode(), (user.username + client_id).encode(), hashlib.sha256).digest()
+    answer = cognito.initiate_auth(
+        ClientId=client_id,
+        AuthFlow="USER_PASSWORD_AUTH",
+        AuthParameters={
+            "USERNAME": user.username,
+            "PASSWORD": user.password,
+            "SECRET_HASH": base64.b64encode(digest).decode(),
+        },
+    )
+    return answer["AuthenticationResult"]["AccessToken"]
+
+
+def gateway_transcript_outcome(gateway: str, token: str, arguments: dict) -> tuple[str, str]:
+    """("served" or "refused", detail) for get_meeting_transcript through the OAuth gateway.
+
+    The gateway returns the Lambda target's answer as the tool's text, with the
+    transcript JSON nested inside it, so the answer counts as served when that text
+    holds a transcript segment. A JSON-RPC error, an error result and the target's
+    403 answer inside the text all count as refused.
+    """
+    status, answer = jsonrpc(
+        gateway,
+        {"Authorization": f"Bearer {token}"},
+        "tools/call",
+        {"name": f"{GATEWAY_TARGET}___get_meeting_transcript", "arguments": arguments},
+    )
+    if status != 200 or not isinstance(answer, dict) or "error" in answer:
+        return "refused", f"HTTP {status} {json.dumps(answer)[:200]}"
+    content = (answer.get("result") or {}).get("content") or [{}]
+    text = (content[0] or {}).get("text") or ""
+    return ("served" if "segmentId" in text else "refused"), text[:200]
 
 
 # ── the Virtual Participant viewer path ────────────────────────────────────

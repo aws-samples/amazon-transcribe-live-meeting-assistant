@@ -782,8 +782,10 @@ capabilities:
       profile it is summarized with, and a deployment sets a default for new
       meetings. LMA ships a discovery-session profile (decisions, action items with
       owners and due dates, open questions, risks, requirements heard with quotes,
-      checklist coverage) and a healthcare profile, and a profile can list action
-      items as structured data.
+      checklist coverage), an engagement-full-record profile (decisions, risks,
+      action items, the chat's highlights, the links and files shared in the chat,
+      and what was shared on screen), a minimised-content profile and a healthcare
+      profile, and a profile can list action items as structured data.
     evidence:
       - docs/transcript-summarization.md#summary-profiles
       - docs/transcript-summarization.md#the-shipped-profiles
@@ -993,11 +995,13 @@ capabilities:
   - id: configuration-presets
     title: Configuration presets for consent, retention, privacy and the assistant
     description: >-
-      Seven shipped presets set the consent, retention, privacy, assistant and summary
+      Eight shipped presets set the consent, retention, privacy, assistant and summary
       settings together: Standard, Internal meetings with notice, two regulated
       presets that do not retain the transcript, Team-hosted (external meetings),
-      Customer account, and Minimised content, which keeps only a summary written to
-      leave out sensitive personal information. One is chosen at deploy time or
+      Customer account, Minimised content, which keeps only a summary written to
+      leave out sensitive personal information, and Full record (external meetings),
+      which keeps the audio, video, chat, transcript, summary and whiteboards of each
+      meeting after every participant consents. One is chosen at deploy time or
       applied later, and each is available as a read-only Managed profile.
     evidence:
       - docs/privacy-and-data-handling.md#what-each-preset-sets
@@ -1013,6 +1017,7 @@ capabilities:
       - preset:team-hosted-external
       - preset:customer-account
       - preset:minimised-content
+      - preset:engagement-full-record
     related: [capability:hosting-models, extension:configuration-preset]
 
   - id: hosting-models
@@ -1023,12 +1028,19 @@ capabilities:
       meetings or knowledge, and LMA deployed in the account of the organization whose
       meetings it records. The guide covers isolating the account, what the meeting
       platforms' administrators may need to allow, and moving meetings between the
-      two with `lma meetings delete --label`.
+      two with `lma meetings delete --label`. A third preset keeps the full record of
+      each team-hosted meeting: audio, video, chat, transcript, summary and
+      whiteboards, with the team-hosted consent settings.
     evidence:
       - docs/hosting-models.md
       - docs/hosting-models.md#the-two-models
+      - docs/hosting-models.md#the-full-record-external-meetings-preset
       - docs/lma-cli.md#lma-meetings-delete--delete-meetings-by-label
-    tags: [governance, preset:team-hosted-external, preset:customer-account]
+    tags:
+      - governance
+      - preset:team-hosted-external
+      - preset:customer-account
+      - preset:engagement-full-record
     related: [question:hosting-model, capability:configuration-presets]
 
   - id: configuration-profiles

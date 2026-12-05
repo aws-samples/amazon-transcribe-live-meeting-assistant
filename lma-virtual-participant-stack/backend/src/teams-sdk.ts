@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { sdkChatMeta } from './meeting-consent.js';
 import { Page, ConsoleMessage } from 'playwright-core';
 import { CommunicationIdentityClient } from '@azure/communication-identity';
 import { details, matchesEndCommand, matchesChatCommand, exitMessagesFor, ExitInfo, MeetingInitOptions } from './details.js';
@@ -549,7 +550,7 @@ export default class TeamsSdk {
                     // Read with its address reduced to "LMA".
                     const body = route.text;
                     // A consent reply, or "LMA start" while consent is withheld.
-                    if (await meetingConsent.handleChat(sender, body, chat.senderId ?? null)) continue;
+                    if (await meetingConsent.handleChat(sender, body, chat.senderId ?? null, sdkChatMeta(chat.id, chat.time, chat))) continue;
                     if (matchesEndCommand(body)) {
                         log.info(`[teams-sdk] asked to leave by ${sender || 'a participant'} (message of ${String(body ?? '').length} characters)`);
                         await this.sendMessages(page, exitMessagesFor(sender));

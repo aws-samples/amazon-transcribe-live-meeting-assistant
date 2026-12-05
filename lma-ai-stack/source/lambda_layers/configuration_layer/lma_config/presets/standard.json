@@ -7,6 +7,7 @@
       "mode": "merge",
       "values": {
         "videoNoticeText": "Video of the meeting, including shared screens and any visible camera feeds, is also recorded.",
+        "optInNoticeText": "{LMA_USER} would like to record and transcribe this meeting ({meeting}) with Live Meeting Assistant. Nothing is recorded or transcribed until everyone has agreed.",
         "mode": "off",
         "consentRule": "each_participant",
         "allowPerMeetingOverride": true,
@@ -15,6 +16,7 @@
         "leaveOnObjection": false,
         "advanceConsentEnabled": true,
         "advanceConsentMaxDays": 365,
+        "advanceConsentText": "I agree that {organizer} may record and transcribe {scope} with Live Meeting Assistant, including what I say, what I type in the meeting chat and, where the meeting's video is recorded, my camera feed and any screen I share. I can withdraw this consent at any time on the My consents page, and I can still object during any meeting.",
         "keepAdvanceConsentDeviceDetails": false
       }
     },

@@ -630,9 +630,13 @@ def start(call_id, identity, self_arn, summary_profile=None):
     except ValueError as error:
         return {"Success": False, "Message": str(error)}
     meeting = read_meeting(call_id)
-    if meeting is None:
+    if meeting is None and caller_may_edit({}, identity):
+        # Only Admins, who may act on any meeting, are told that it does not exist.
         return {"Success": False, "Message": "no such meeting"}
-    if not caller_may_edit(meeting, identity):
+    if meeting is None or not caller_may_edit(meeting, identity):
+        # Every other caller gets one answer whether the meeting does not exist
+        # or is not theirs to change; the log says which.
+        LOGGER.info("Refused a regeneration for %s (meeting found: %s)", call_id, bool(meeting))
         return {"Success": False, "Message": "not permitted"}
     if not TRANSCRIPT_SUMMARY_FUNCTION_ARN:
         return {"Success": False, "Message": "summarisation is not configured for this deployment"}

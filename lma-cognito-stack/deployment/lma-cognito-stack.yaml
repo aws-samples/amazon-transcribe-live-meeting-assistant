@@ -166,7 +166,19 @@ Parameters:
       it, so a deleted item cannot be restored; 1 to 35 keeps it on with that recovery
       period.
 
+  EnableBrowserExtensionLocalSignIn:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >-
+      For browser extension development only. When true, the web app client also
+      lists http://localhost:3000/ as a sign-in callback, so that the extension's
+      side panel, run as a web page with npm start, can sign in to this stack.
+
 Conditions:
+  ShouldAllowBrowserExtensionLocalSignIn: !Equals [!Ref EnableBrowserExtensionLocalSignIn, "true"]
   ShouldAllowSignUpEmailDomain:
     !Not [!Equals [!Ref AllowedSignUpEmailDomain, ""]]
   HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, ""]]
@@ -365,9 +377,14 @@ Resources:
         - email
         - phone
         - profile
-      CallbackURLs:
-        - http://localhost:3000/
-        - https://bmpfinegchjaiocjnfjfcgeohdiblomp.chromiumapp.org/
+      # The browser extension's redirect address, fixed by the key in its
+      # manifest; the local address only on a stack that enables it for
+      # extension development.
+      CallbackURLs: !If
+        - ShouldAllowBrowserExtensionLocalSignIn
+        - - https://bmpfinegchjaiocjnfjfcgeohdiblomp.chromiumapp.org/
+          - http://localhost:3000/
+        - - https://bmpfinegchjaiocjnfjfcgeohdiblomp.chromiumapp.org/
       AccessTokenValidity: 1
       ClientName: !Sub "${AWS::StackName}-Client"
       EnableTokenRevocation: true

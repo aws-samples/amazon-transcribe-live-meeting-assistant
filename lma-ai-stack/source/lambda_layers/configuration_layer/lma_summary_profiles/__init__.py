@@ -12,7 +12,10 @@ the ``summary_profiles`` section. Each entry holds:
 * ``label`` and ``description`` -- what people choosing it see;
 * ``prompts`` -- "N#Title" prompts, in the form of the Transcript Summary ones;
 * ``structuredActionItems`` -- whether the summariser makes one more model call
-  for the meeting's action items as data (:func:`validate_action_items`).
+  for the meeting's action items as data (:func:`validate_action_items`);
+* ``actionItemsInstructions`` -- text added to that call's instructions
+  (:func:`action_items_prompt`), so a rule the profile's sections follow, such
+  as leaving out sensitive personal information, holds for the list too.
 
 Who uses this module: the summariser picks the prompts, the meeting
 preparation resolver checks a profile name before storing it, and the MCP
@@ -168,6 +171,24 @@ ACTION_ITEMS_PROMPT = (
     "the action was agreed, read from the [MM:SS] or [H:MM:SS] mark of that line.\n"
     "If there are no action items, answer with an empty array: []"
 )
+
+
+#: The most of a profile's ``actionItemsInstructions`` added to the call.
+MAX_ACTION_ITEMS_INSTRUCTIONS = 2000
+
+
+def action_items_prompt(entry: Optional[Mapping[str, Any]] = None) -> str:
+    """ACTION_ITEMS_PROMPT with the profile's ``actionItemsInstructions`` added.
+
+    The instructions are added after the whole prompt, the transcript
+    included, as a paragraph of their own; a profile without them (or with only
+    whitespace) gets ACTION_ITEMS_PROMPT unchanged. They cannot change the
+    answer's shape: the list is still checked by :func:`validate_action_items`.
+    """
+    extra = (entry or {}).get("actionItemsInstructions")
+    if not isinstance(extra, str) or not extra.strip():
+        return ACTION_ITEMS_PROMPT
+    return f"{ACTION_ITEMS_PROMPT}\n\n{extra.strip()[:MAX_ACTION_ITEMS_INSTRUCTIONS]}"
 
 
 def _number(value: Any) -> Optional[float]:

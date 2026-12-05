@@ -183,6 +183,11 @@ Deleted, for the meeting, by **Delete the transcript after the summary**:
   that id (a chat reply on Teams through Azure Communication Services or the
   Zoom Meeting SDK); the link keeps its basis and when it was made, and no
   longer names a speaker;
+- the page element (its HTML, `Snippet`) and the platform's message id on each
+  typed consent reply's message as read (`ChatMessage`); the message keeps its
+  sender and text, the time the platform showed, when it was read, and the
+  element's SHA-256 and length, and a message recorded after the deletion is
+  stored without them;
 - the quote in each piece of [checklist](meeting-context-and-checklist.md)
   evidence, which is transcript content. Its segment id and time are kept, and
   a quote sent after the deletion is not stored;

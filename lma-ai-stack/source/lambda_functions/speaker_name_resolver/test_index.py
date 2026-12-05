@@ -574,6 +574,31 @@ def test_a_user_who_does_not_own_the_meeting_is_refused(
     assert bedrock.prompts == []
 
 
+def _pass_as(identity):
+    return index.handler({"arguments": {"input": {"CallId": CALL_ID}}, "identity": identity}, None)
+
+
+def test_refusal_is_the_same_for_missing_and_foreign_meeting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A caller who may not change a meeting cannot tell from the answer whether it exists."""
+    stranger = {"username": "stranger@example.com", "groups": []}
+    install(monkeypatch)
+    foreign = _pass_as(stranger)
+    _, bedrock, written = install(monkeypatch, meeting={})
+    missing = _pass_as(stranger)
+    assert missing == foreign
+    assert missing["Reason"] == "NOT_PERMITTED"
+    assert missing["Message"] == "not permitted"
+    assert written == [] and bedrock.prompts == []
+
+
+def test_a_missing_meeting_is_named_to_an_admin(monkeypatch: pytest.MonkeyPatch) -> None:
+    install(monkeypatch, meeting={})
+    result = _pass_as({"username": "admin@example.com", "groups": ["Admin"]})
+    assert (result["Success"], result["Reason"]) == (False, "NO_SUCH_MEETING")
+
+
 def test_an_admin_may_run_a_pass_on_any_meeting(monkeypatch: pytest.MonkeyPatch) -> None:
     _, _, written = install(monkeypatch)
     event = {

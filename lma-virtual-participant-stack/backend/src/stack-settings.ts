@@ -104,6 +104,7 @@ export const VIRTUAL_PARTICIPANT_SETTINGS: readonly SettingTarget[] = [
     { section: 'virtual_participant', setting: 'captureMeetingChat', envVar: 'CAPTURE_MEETING_CHAT', type: 'boolean' },
     { section: 'virtual_participant', setting: 'captureChatAttachments', envVar: 'CAPTURE_CHAT_ATTACHMENTS', type: 'boolean' },
     { section: 'virtual_participant', setting: 'chatAttachmentSummaries', envVar: 'CHAT_ATTACHMENT_SUMMARIES', type: 'boolean' },
+    { section: 'virtual_participant', setting: 'captionSpeakerNames', envVar: 'CAPTION_SPEAKER_NAMES', type: 'boolean' },
     { section: 'meeting_assist', setting: 'inMeetingRequesters', envVar: 'IN_MEETING_REQUESTERS', type: 'string' },
 ];
 

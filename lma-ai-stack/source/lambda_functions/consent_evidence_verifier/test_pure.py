@@ -429,3 +429,79 @@ def test_an_objection_reported_without_a_listed_reply_is_kept() -> None:
 )
 def test_the_image_format_is_read_from_its_bytes(data, expected) -> None:
     assert pure.image_format(data) == expected
+
+
+def test_an_avatar_letter_read_as_the_name_is_the_subject_replys_sender() -> None:
+    # A meeting app shows a round avatar with the sender's initial beside each
+    # message; the model gave that letter as the sender's name.
+    parsed = pure.parse_answer(
+        '{"replies": [{"name": "A", "text": "LMA, I consent", "decision": "consent"}], '
+        '"confidence": 0.9, "noticeVisible": false}'
+    )
+    subject = {"Sender": "AWS demo cohost", "Text": "LMA, I consent"}
+    record = [
+        {"EventId": "e1", "ParticipantName": "Ana", "Decision": "consent", "Source": "chat"},
+        {
+            "EventId": "e2",
+            "ParticipantName": "AWS demo cohost",
+            "Decision": "consent",
+            "Source": "chat",
+        },
+    ]
+    assert pure.verdict(parsed, record, [], "e2")["Verdict"] == pure.VERDICT_NOT_VISIBLE
+    fixed = pure.resolve_subject_sender(parsed, subject)
+    assert fixed["Replies"][0]["Name"] == "AWS demo cohost"
+    assert pure.verdict(fixed, record, [], "e2")["Verdict"] == pure.VERDICT_CONFIRMED
+
+
+def test_only_a_letter_matching_the_subject_with_its_words_is_put_right() -> None:
+    subject = {"Sender": "Bo Chen", "Text": "I consent"}
+    for name, text in (("A", "I consent"), ("B", "I object"), ("Bob", "I consent")):
+        parsed = {"Replies": [{"Name": name, "Text": text, "Decision": "consent"}]}
+        assert pure.resolve_subject_sender(parsed, subject)["Replies"][0]["Name"] == name
+    for initials in ("B", "BC", "bo"):
+        parsed = {"Replies": [{"Name": initials, "Text": "I  consent", "Decision": "consent"}]}
+        assert pure.resolve_subject_sender(parsed, subject)["Replies"][0]["Name"] == "Bo Chen", (
+            initials
+        )
+    assert pure.resolve_subject_sender({"Replies": []}, None) == {"Replies": []}
+
+
+def test_letters_another_participant_shares_are_left_as_read() -> None:
+    subject = {"Sender": "Bo Chen", "Text": "I consent"}
+    parsed = {"Replies": [{"Name": "B", "Text": "I consent", "Decision": "consent"}]}
+    # Ben Okafor's name also begins with B: the letter could be his avatar.
+    assert (
+        pure.resolve_subject_sender(parsed, subject, ["Bo Chen", "Ben Okafor"])["Replies"][0][
+            "Name"
+        ]
+        == "B"
+    )
+    # "BC" is Bo Chen's initials only.
+    parsed = {"Replies": [{"Name": "BC", "Text": "I consent", "Decision": "consent"}]}
+    assert (
+        pure.resolve_subject_sender(parsed, subject, ["Bo Chen", "Ben Okafor"])["Replies"][0][
+            "Name"
+        ]
+        == "Bo Chen"
+    )
+    # Nobody else shares the letter.
+    parsed = {"Replies": [{"Name": "B", "Text": "I consent", "Decision": "consent"}]}
+    assert (
+        pure.resolve_subject_sender(parsed, subject, ["Bo Chen", "Ana Silva"])["Replies"][0]["Name"]
+        == "Bo Chen"
+    )
+
+
+def test_the_prompt_names_the_reply_the_image_was_taken_for() -> None:
+    prompt = pure.build_prompt(
+        "Notice",
+        "opt_in",
+        ["Bo Chen"],
+        ["I consent"],
+        ["I object"],
+        subject_reply={"Sender": "Bo Chen", "Text": "LMA, I consent"},
+    )
+    assert 'sent by "Bo Chen" with the text "LMA, I consent"' in prompt
+    assert "avatar, not their name" in prompt
+    assert "taken for one reply" not in pure.build_prompt("Notice", "opt_in", [], [], [])

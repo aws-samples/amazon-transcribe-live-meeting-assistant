@@ -37,6 +37,8 @@ import { details, matchesEndCommand, matchesChatCommand, exitMessagesFor, ExitIn
 import { recordTranscriptionPause } from './transcription-pause.js';
 import { transcriptionService } from './scribe.js';
 import { createStatusManager } from './status-manager.js';
+import { GOOGLE_MEET_CAPTIONS } from './caption-platforms.js';
+import { startCaptionEvidence } from './caption-runtime.js';
 import { voiceAssistant } from './voice-assistant.js';
 import { applyAssistantChatCommand, createDuplicateToggleFilter, parseAssistantChatCommand } from './assistant-toggles.js';
 import { allChatHelpMessages, chatHelpMessages } from './chat-help.js';
@@ -82,6 +84,7 @@ import {
     MeetChatRaw,
     MEET_CHAT_HEADER_MAX_LEVELS,
     timeFromMeetGroupHeader,
+    meetPeopleCountWithoutPresentations,
 } from './google-meet-page.js';
 import { createLogger } from './logger.js';
 import { composerHoldsWhole, createSendQueue, splitChatMessage } from './chat-send.js';
@@ -763,7 +766,7 @@ export default class GoogleMeet {
         // sender read from the message's group header, as on Zoom and Chime. A
         // header that spans two groups gives no sender, and a consent reply
         // without one is not recorded (senderFromMeetGroupHeader).
-        if (await meetingConsent.handleChat(sender, message)) return;
+        if (await meetingConsent.handleChat(sender, message, undefined, { id: reading.id ?? null, platformTime: reading.time ?? null })) return;
         const assistantToggle = parseAssistantChatCommand(message);
         const chatQuestion = assistantToggle ? null : parseChatQuestion(message);
         // Not a branch of the chain below, so the question is still recorded as
@@ -1071,7 +1074,7 @@ export default class GoogleMeet {
             // first that gives a count is read, so a labelled button with no
             // number in it does not hide the current page's control.
             const raw = await page.evaluate(
-                (sels: { people: readonly string[]; leaveCall: readonly string[]; countText: string }) => {
+                (sels: { people: readonly string[]; leaveCall: readonly string[]; countText: string; tile: string }) => {
                     const visible = (el: Element | null): boolean => {
                         if (!el) return false;
                         const r = (el as HTMLElement).getBoundingClientRect();
@@ -1093,17 +1096,26 @@ export default class GoogleMeet {
                             break;
                         }
                     }
-                    return { candidates, inMeeting };
+                    // Each tile's labels, read in the same pass as the count, so a
+                    // shared screen's tile (which Meet counts as a participant) is
+                    // taken off the count it was counted in.
+                    const tileLabels = Array.from(document.querySelectorAll(sels.tile))
+                        .slice(0, 49)
+                        .map((tile) => Array.from(tile.querySelectorAll('[aria-label]'))
+                            .map((el) => el.getAttribute('aria-label') || '')
+                            .slice(0, 20));
+                    return { candidates, inMeeting, tileLabels };
                 },
                 {
                     people: MEET_IN_PAGE_SELECTORS.peopleButton,
                     leaveCall: MEET_IN_PAGE_SELECTORS.leaveCall,
                     countText: MEET_PEOPLE_COUNT_TEXT,
+                    tile: MEET_IN_PAGE_SELECTORS.participantTile,
                 },
             );
             for (const candidate of raw.candidates) {
                 const count = parseMeetParticipantCount(candidate.text, candidate.label);
-                if (count !== null) return { state: 'OK', count };
+                if (count !== null) return { state: 'OK', count: meetPeopleCountWithoutPresentations(count, raw.tileLabels) };
             }
             return raw.inMeeting ? { state: 'BADGE_MISSING_IN_MEETING' } : { state: 'BADGE_MISSING' };
         } catch {
@@ -1436,6 +1448,16 @@ export default class GoogleMeet {
         log.info('Successfully joined Google Meet meeting');
 
         await this.dismissTips(page);
+        // The platform's live captions, as evidence for naming voices
+        // (caption-runtime.ts): turned on now, before the chat is opened and
+        // anything is posted, and hidden from the picture. Every attempt runs in
+        // the chat's send queue, so a later one never clicks while a post is
+        // being typed; Meet's "c" shortcut is used on this first attempt only.
+        // Best effort: a meeting without captions is named as before.
+        await startCaptionEvidence(page, GOOGLE_MEET_CAPTIONS, {
+            ownNames: this.ownIdentities(),
+            exclusive: (work) => this.sendQueue(work),
+        }).catch((e) => log.warn('[captions] could not start reading the captions (non-fatal):', e));
         await substep('In the meeting — opening chat panel…');
         await this.openChatPanel(page);
         await substep('In the meeting — posting introduction message…');

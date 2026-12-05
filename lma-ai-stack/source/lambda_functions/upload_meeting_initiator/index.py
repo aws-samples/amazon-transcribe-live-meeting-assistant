@@ -40,6 +40,7 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from lma_config import (  # configuration layer
     IDENTIFY_MODES,
+    MEETING_CONSENT,
     TRANSCRIPTION,
     ConfigurationError,
     ConfigurationStore,
@@ -49,6 +50,7 @@ from lma_config import (  # configuration layer
     upload_options_problem,
 )
 from lma_config.transcribe_options import language_options
+from lma_consent import rules as consent_rules  # configuration layer
 
 # ---------------------------------------------------------------------------
 # Environment
@@ -158,6 +160,18 @@ class ConfigurationUnavailableError(Exception):
     """
 
 
+class UploadRefusedError(Exception):
+    """The deployment's Meeting Consent settings refuse uploaded recordings."""
+
+
+#: The answer to an upload on a deployment whose Meeting Consent › Uploaded
+#: recordings setting is Refuse uploads.
+UPLOAD_REFUSED_MESSAGE = (
+    "Uploading a recording is turned off on this deployment (Meeting Consent › Uploaded "
+    "recordings: Refuse uploads)."
+)
+
+
 # The setting names an upload reads from the Transcription section.
 _TRANSCRIPTION_SETTINGS = (
     "languageCode",
@@ -198,6 +212,30 @@ def _transcription_settings() -> dict:
         setting: offered[setting] if offered.get(setting) is not None else shipped.get(setting)
         for setting in _TRANSCRIPTION_SETTINGS
     }
+
+
+def _uploads_refused() -> bool:
+    """Whether Meeting Consent › Uploaded recordings refuses uploads, read now.
+
+    The section's cache tier is immediate. Settings that cannot be read refuse
+    the upload rather than allow it, as the consent resolver does.
+    """
+    global _STORE  # noqa: PLW0603 -- one store per process
+    try:
+        if _STORE is None:
+            _STORE = ConfigurationStore()
+        values = _STORE.get_section(MEETING_CONSENT.name).values
+    except ConfigurationTableNotConfigured:
+        # A function deployed without the table name: the shipped defaults,
+        # which allow uploads. Every deployed copy is given the table.
+        return False
+    except (ClientError, BotoCoreError, ConfigurationError) as error:
+        logger.exception("could not read the Meeting Consent settings")
+        raise ConfigurationUnavailableError(
+            "The Meeting Consent settings could not be read; try the upload again."
+        ) from error
+    settings = consent_rules.effective_settings(offered_settings(MEETING_CONSENT.name, values))
+    return settings.get("uploadedRecordings") == "refuse"
 
 
 def _transcription_language(requested_language_code: str | None) -> dict:
@@ -522,6 +560,9 @@ def lambda_handler(event, context):  # noqa: ARG001
     except ValidationError as err:
         logger.warning("Validation error: %s", err)
         raise
+    if _uploads_refused():
+        logger.info("Upload refused for %s: Meeting Consent refuses uploaded recordings", owner)
+        raise UploadRefusedError(UPLOAD_REFUSED_MESSAGE)
 
     # A new id for each attempt: one already in use (which the random suffix
     # makes all but impossible) is never reused, and the caller is not told.

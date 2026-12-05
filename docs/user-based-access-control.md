@@ -58,13 +58,13 @@ below are tested against it, so the table and the deployed behaviour agree.
 | Virtual Participant: launch, schedule, view, share, end and rejoin | Yes | Yes | No | Admin: every Virtual Participant. User: their own and those shared with them. |
 | AWS credentials the web UI signs its own requests with: the deployment settings and transcript translation | Yes | Yes | No | No access to the recordings bucket: recordings are read through server-issued links. No access to AWS Step Functions: a Virtual Participant is launched through startVirtualParticipant, which builds the launch on the server. |
 | Translating a meeting's transcript (the Translate switch), with the web UI's identity pool credentials | Yes | Yes | Yes | Participant: on the meetings shared with them. Their identity pool role allows Amazon Translate's TranslateText and the Amazon Comprehend language detection it uses, and nothing else. Translation is billed per character to the deployment's AWS account, for every role alike. |
-| MCP API keys and the hosted MCP server (API key and OAuth endpoints) | Yes | Yes | No | Admin: every meeting through MCP. User: their own meetings and those shared with them. |
+| MCP API keys and the hosted MCP server (API key and OAuth endpoints) | Yes | Yes | No | Admin: every meeting through MCP. User: their own meetings and those shared with them. Tool calls are answered on the API key endpoint; the OAuth endpoint signs in and lists tools only. |
 | Enrolling your own voice | Yes | Yes | Yes | Each person their own voice only: enrolling it, and deleting it. |
 | Configuration: settings, profiles and their history, prompt templates, chat buttons, voice assistant, transcription engine and cost prices | Yes | No | No |  |
 | Custom vocabulary suggestions: reviewing them, and accepting them into or rejecting them from an Amazon Transcribe custom vocabulary | Yes | No | No | On the Configuration page, in the Amazon Transcribe section. The resolver checks the Admin group again. |
 | Installing and changing MCP servers and skills, and importing or exporting their libraries | Yes | No | No |  |
 | Consent given in advance: your own consents, your names in meetings, a meeting's consent page, and asking to be added to its participant list | Yes | Yes | Yes | Each person their own consents and their own names in meetings only, kept under the email address the user pool holds for them. Giving consent needs that address on the meeting's participant list, whose people see the meeting's name, organizer and labels on its consent page; someone not on it is told only that, and may ask to be added, which is shown in LMA to the people who see the meeting's participant list. |
-| A meeting's participant list: changing it and reading whether each person on it has an LMA account | Yes | Yes | No | Admin: every meeting. User: their own meetings only, not those shared with them, and at most 1,000 different addresses looked up a day. The list can be changed at any time, before, during and after the meeting; named by a Virtual Participant's id, the change is to its meeting's list once the meeting exists, and to the Virtual Participant's own list until then, on the Virtual Participant's owner. The list itself is part of the meeting record, read with it; the account answer is none or the account's role, nothing else about it. |
+| A meeting's participant list: changing it and reading whether each person on it has an LMA account | Yes | Yes | No | Admin: every meeting. User: their own meetings only, not those shared with them, and at most 300 different addresses looked up a day. The list can be changed at any time, before, during and after the meeting; named by a Virtual Participant's id, the change is to its meeting's list once the meeting exists, and to the Virtual Participant's own list until then, on the Virtual Participant's owner. The list itself is part of the meeting record, read with it; the account answer is none or, to an Admin, the account's role, and to a User only that an account exists; nothing else about it. |
 | Administering everyone's consents given in advance: listing them, withdrawing one on a person's behalf, and erasing a person's consent records | Yes | No | No | On My consents, as the All consents (admin) view. A withdrawal on a person's behalf has the effect of their own and is shown to them as an administrator's. An erasure withdraws consents in force first, removes the consent items and keeps an audit entry without their content; each meeting's own consent record is not changed. |
 | Finding an LMA account by name or address to add to a participant list | Yes | Yes | No | At least 3 characters, matched as the start of an account's display name, short name or email address; at most 10 accounts, each answered with its display name and address only, and no way to page further. A User searches at most 200 times a day. |
 | Creating Participant accounts for the people on a meeting's participant list | Yes | Yes | No | Admin: any meeting. User: their own meetings only, at most 25 accounts a day. Only addresses on the meeting's list without an account, and only ever the Participant role; other roles and role changes stay with User Management. |
@@ -88,7 +88,13 @@ Each entry point then admits only the roles the role matrix lists for it:
 - **AppSync GraphQL API.** Every query, mutation and subscription names the
   roles that may call it (`@aws_cognito_user_pools(cognito_groups: [...])`), and
   a field that names none is refused to every signed-in caller. Resolvers still
-  apply their per-meeting rules (owner, shared with, Admin) on top.
+  apply their per-meeting rules (owner, shared with, Admin) on top. For
+  **Identify speakers**, **Derive agenda**, **Regenerate** and the live
+  preview's token mutations, a caller those rules refuse gets the same answer
+  whether or not the meeting or Virtual Participant exists: the first three
+  answer `not permitted`, and the token mutations `Not authorized for this
+  Virtual Participant`. Only an Admin, who may act on any meeting, is told
+  that an id names nothing.
 - **WebSocket transcriber (Stream Audio/Video page, browser extension, Desktop Capture App).**
   The transcriber verifies the access token on every request and answers `403`
   to a role that may not stream meetings.
@@ -115,9 +121,10 @@ Each entry point then admits only the roles the role matrix lists for it:
   owner's current groups from the user pool on every request. A key works only
   while its owner's role includes MCP access, and only while the owner exists;
   whether the caller is treated as an Admin also follows their current groups.
-- **Hosted MCP server, OAuth gateway.** The MCP server reads the role from the
-  `cognito:groups` claim the gateway forwards and refuses a role without MCP
-  access.
+- **Hosted MCP server, OAuth gateway.** The gateway passes the MCP server a
+  tool's arguments and no caller identity, so the MCP server answers every tool
+  call on this path with `403`, for every role, and points the client at the API
+  key endpoint.
 - **Web UI.** Navigation and pages follow the role; a page the role may not use
   shows **Access denied**. This is presentation: the entry points above are what
   refuse the request.

@@ -13,6 +13,7 @@ title: "Virtual Participant"
 - [How Speaker Names Are Assigned](#how-speaker-names-are-assigned)
   - [Naming rows from the voice as well](#naming-rows-from-the-voice-as-well)
   - [Live rows](#live-rows)
+  - [Naming voices from the meeting's captions](#naming-voices-from-the-meetings-captions)
 - [Supported Platforms](#supported-platforms)
   - [Google Meet](#google-meet)
   - [Zoom passcodes and join links](#zoom-passcodes-and-join-links)
@@ -257,6 +258,11 @@ the platform reports it, so the change and the words are on the same clock.
 - The Virtual Participant's own name is never used for a participant row, and when
   the platform shows nobody speaking the last attendee shown carries on.
 
+On Google Meet and Teams, with voice separation on, the platform's own live
+captions are used as well: each caption line carries the name of the person who
+said it, and a voice whose rows match those lines is named after that person. See
+[Naming voices from the meeting's captions](#naming-voices-from-the-meetings-captions).
+
 The platform reports a change slightly after it happens, so each change is moved
 back by an allowance before rows are matched to it:
 
@@ -443,6 +449,107 @@ labels for partials about once a second. All of this comes from one meeting on o
 platform, with an estimate of the partials' labels rather than the labels themselves. It
 has not run in a live meeting, and what it costs the engine has not been measured (see
 [Partials name nobody](microvm-asr.md#partials-name-nobody)).
+
+### Naming voices from the meeting's captions
+
+Google Meet and Microsoft Teams can show live captions, and every caption line
+carries the name of the person who said it. The platform knows that name from whose
+audio the words came, not from the speaking indicator, so it does not lag or
+flicker the way the indicator does. With **Virtual Participant › Name voices from
+the meeting's captions** on (the default), a Virtual Participant on Google Meet, or
+on Teams through the browser, turns its own captions on and uses those names as
+evidence for naming [voice labels](#several-people-behind-one-attendee).
+
+**What it needs.** Voice separation must be on for the meeting, because the
+captions name voice labels and a meeting without separation has none; with it off
+the captions are still turned on, but never read. It works on either transcription
+engine.
+
+**How a caption line is matched to a row.** Each final row that carries a voice
+label is compared with the caption lines shown within 20 seconds of it on the
+transcription audio clock. Both texts are reduced to lower-case words without
+accents or punctuation, and a line matches the row when it contains at least 60%
+of the word pairs of the shorter of the two, and each has at least four words.
+Containment rather than overlap is used because the two are cut differently: a
+Google Meet caption block holds a whole turn, a Teams caption line one utterance,
+and an Amazon Transcribe row can hold several. Word pairs rather than single words
+keep two people who use the same common words from matching. A row matches at most
+one line; a long Google Meet block can match several rows. A row that finds no line
+when it arrives is tried again as later rows arrive, for up to 90 seconds.
+
+**When a voice is named.** Every match is one vote, for the caption's speaker, on
+the row's voice label. A voice is named from the captions once at least two of its
+rows have matched a line and at least 75% of its matches name one person. From then
+on each of its rows, and its live rows on the
+[on-demand engine](microvm-asr.md), reads `Name (spk_N)` under that name, whatever
+the speaking indicator shows. The share is checked again after every match, so a
+voice label that turns out to carry two people (the second person's lines bring the
+share below 75%) loses its caption name at once, and its rows go back to the naming
+described above rather than all being given the first person's name. Rows already
+written are never renamed, and a new engine session (a MicroVM reconnect, or a new
+Amazon Transcribe session) starts the evidence again, because its voice ids are new.
+
+**Which name wins.** A name from [voice enrollment](voice-enrollment.md) is never
+outvoted. Then come the captions, then a voice proven against the speaking
+indicator, then the speaking indicator alone. A name somebody set on the meeting
+page is never overridden: while the captions are in use the Virtual Participant
+reads the meeting's [speaker names](transcription-and-translation.md#naming-the-voices)
+every 30 seconds, and if somebody has named, locked or merged the speaker a voice is
+being written under, it keeps writing that voice's rows under the same speaker, so
+the name they gave goes on applying to the new rows. A caption name is written with
+the roster's spelling of it where the two differ only in case, accents or a marker
+such as `(Guest)` or `(External)`, so the same person does not appear under two
+spellings.
+
+**Caption text is evidence only.** It is never written into the transcript, never
+stored, and never logged at any level. A line is kept in the Virtual Participant's
+memory while it is on screen and until 90 seconds after its text last changed,
+the time it can still be matched, and lines are read only
+while the meeting is being transcribed: after consent where the meeting asks for
+it, and not while transcription is paused from the chat. Until then the captions
+are on but the page's caption area is not read, and when reading starts or resumes,
+the lines already on screen, which were said before, are skipped until they leave
+the screen; only lines that appear afterwards are used.
+
+**Captions are hidden from the picture.** They are turned on as soon as the
+Virtual Participant is admitted, before it posts anything in the chat, and hidden
+at the same moment: the caption area is made fully transparent on the Virtual
+Participant's page, so the [meeting video recording](#meeting-video-recording), the
+key frames, the consent evidence screenshots and the [VNC preview](#vnc-preview) do
+not show them. Captions on both platforms are a per-person view, so turning them on
+is not expected to be announced to the other participants; that has not been
+checked in a live meeting either. On Google Meet the space the caption area takes may still show as
+an empty band at the bottom of the picture; that has not been checked.
+
+| Platform | How the Virtual Participant turns captions on | When it cannot |
+|---|---|---|
+| Google Meet | The toolbar's **Turn on captions** button, or on the first attempt only, Meet's `c` shortcut when the button is not found (that attempt is made before the chat is opened, so the letter cannot be typed into the chat; later attempts use the button alone). Any participant, a guest included, can turn captions on for themselves. | Meet offers no captions for the meeting's language, or the button and the shortcut both fail. |
+| Teams (browser join) | **More** › **Captions** on the anonymous client, or **More** › **Language and speech** › **Turn on live captions** on the full client. | The organiser's meeting policy withholds live captions, or the menu does not offer them. |
+| Zoom, Webex | Not yet. Zoom's web client shows its caption text without the speaker's name, and Webex's caption markup has not been examined. | — |
+| Chime, Teams through Azure Communication Services, Zoom Meeting SDK | Not supported: there is no caption area on the page the Virtual Participant reads. | — |
+
+Where captions cannot be turned on, the Virtual Participant tries three times, a
+minute apart once the meeting is being transcribed, then names rows exactly as
+described above for the rest of the meeting. It also turns them on again if the
+caption area has been gone for 30 seconds. The log says what happened:
+`[captions] google-meet captions are on`, `[captions] teams captions could not be
+turned on (unavailable, attempt 1 of 3)`, and for each voice
+`[captions] voice spk_0 is named from the captions (3 of 4 matched lines agree)` or
+`... is no longer named from the captions`. Those lines carry counts, not names; at
+`DEBUG` a further line gives the names, which are participant names.
+
+To turn it off, clear **Name voices from the meeting's captions** in the
+**Virtual Participant** section of **Configuration** and save; every Virtual
+Participant that starts after the save leaves the captions off. No configuration
+preset sets it.
+
+**What has not been measured.** The thresholds (20 s, 60%, four words, two matches,
+75%) are the design's, not the result of a measurement, and neither platform's
+caption markup has been confirmed in a live meeting by this project: the page
+selectors are modelled on the platforms' published markup and tested on synthetic
+copies of it. How often the captions name a voice, how much they change the
+transcript, and whether Teams lets an anonymous participant turn them on in every
+tenant are not known yet.
 
 ## Supported Platforms
 
@@ -823,7 +930,7 @@ display name set in LMA is found in any case.
 
 ### Who has an LMA account
 
-The **Participants** section of the meeting page, and of a Virtual Participant's page, lists each person with their name and email address. The meeting's owner and Admins also see, for each person, whether they have an LMA account and with which role: **No account**, **Participant**, **User** or **Admin**. The account is matched by email address, ignoring case. The lookup is made by the server (`getMeetingParticipantAccounts`), which answers only that status and nothing else about the account. A lookup the user pool throttles is tried again a few times with a pause between; an address still throttled after that, or not reached within the 15 seconds one answer spends on lookups, shows **Could not be checked**, and the others are answered as usual. **Create accounts for participants without one** offers only the addresses shown as **No account**, so to retry one that could not be checked, open the page again (which reads the list again); if the server's own lookup is throttled when the accounts are created, it creates no account for that address and reports it as not checked. A user the meeting is shared with sees the list without the status, and cannot change it.
+The **Participants** section of the meeting page, and of a Virtual Participant's page, lists each person with their name and email address. The meeting's owner and Admins also see, for each person, whether they have an LMA account: an Admin sees **No account** or the account's role, **Participant**, **User** or **Admin**; the owner, when they are a User, sees **No account** or **Has an account**. The account is matched by email address, ignoring case. The lookup is made by the server (`getMeetingParticipantAccounts`), which answers only that status and nothing else about the account. A lookup the user pool throttles is tried again a few times with a pause between; an address still throttled after that, or not reached within the 15 seconds one answer spends on lookups, shows **Could not be checked**, and the others are answered as usual. **Create accounts for participants without one** offers only the addresses shown as **No account**, so to retry one that could not be checked, open the page again (which reads the list again); if the server's own lookup is throttled when the accounts are created, it creates no account for that address and reports it as not checked. A user the meeting is shared with sees the list without the status, and cannot change it.
 
 ### Creating accounts for the people on the list
 
@@ -864,8 +971,9 @@ on a third control at the load balancer.
 **1. A token for the connection.** Before it opens the WebSocket, the viewer calls a
 GraphQL mutation to mint a token for the specific Virtual Participant it is about to
 watch. The resolver looks the VP up in DynamoDB and mints only for the VP's owner, a
-user it has been shared with, or a member of the `Admin` group. Which mutation it
-calls depends on the launch type:
+user it has been shared with, or a member of the `Admin` group. Anyone else is refused
+with the same message whether or not the VP exists; only an Admin is told that an id
+names no VP. Which mutation it calls depends on the launch type:
 
 | Launch type | Mutation | Transport |
 |---|---|---|
@@ -883,6 +991,24 @@ per cold start from the stack's home region (Lambda@Edge takes no environment va
 supports no layers, so the secret ARN and region are substituted into its source at deploy
 time) and refuses the request if it cannot read it. Both mutations mint on demand per viewer
 session, so the viewer's existing auto-reconnect simply mints again.
+
+**The meeting's consent.** Both resolvers also read the consent record of the VP's
+meeting. Once that meeting's consent has started, in Notify or Opt-in mode, they mint a
+token only while the record allows recording and transcription (its `CaptureAllowed`). In
+an Opt-in meeting, the live view therefore opens once everyone present has consented, and
+while capture is withheld the viewer shows *The live view opens once the meeting's consent
+allows recording and transcription*. This applies to the owner, the users the VP is shared
+with and Admins alike. A VP that is still joining, or whose meeting's consent has not
+started, can be watched, so a join that needs help can still be seen.
+
+The VP applies the same rule at its own VNC server. From the moment it is in the meeting,
+while capture is withheld, it disconnects every viewer and refuses new connections, with
+x11vnc's remote control (`deny`, then `disconnect:all`); once capture is allowed it admits
+viewers again (`nodeny`). So a viewer connected during the join, or one holding a token
+minted earlier, is disconnected when the meeting's consent starts, or when an objection or
+a new participant withholds capture again, and cannot reconnect until capture is allowed.
+Before the VP is in the meeting, including while it waits in a lobby, viewing is never held.
+See [Meeting Consent](meeting-consent.md#opt-in).
 
 This is one of three controls, not the whole of it. The edge function sees traffic that
 arrives through this deployment's CloudFront distribution, which is what step 3 below

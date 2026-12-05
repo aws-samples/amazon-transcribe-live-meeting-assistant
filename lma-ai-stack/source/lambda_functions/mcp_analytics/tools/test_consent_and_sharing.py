@@ -69,7 +69,9 @@ def test_the_consent_record_is_returned_without_its_images(meeting, who):
     assert "EventId" in query.split("Evidence {", 1)[1].split("}", 1)[0]
     assert answer["hasEvidence"] is True
     assert "Evidence" not in str(answer["events"])
-    assert "evidence" not in answer
+    # Each entry's check and message, never the image or a link to it.
+    assert [entry["evidenceId"] for entry in answer["evidence"]] == ["e1", "e2"]
+    assert "SignedUrl" not in str(answer["evidence"]) and "S3Key" not in str(answer["evidence"])
 
 
 def test_the_consent_values_are_lma_s_own_and_unchanged(meeting):
@@ -141,6 +143,28 @@ def test_the_consent_values_are_lma_s_own_and_unchanged(meeting):
         ],
         "attestation": None,
         "hasEvidence": True,
+        "evidence": [
+            {
+                "evidenceId": "e1",
+                "kind": "screenshot",
+                "eventId": "ev1",
+                "capturedAt": None,
+                "note": None,
+                "imageDeleted": False,
+                "check": None,
+                "message": None,
+            },
+            {
+                "evidenceId": "e2",
+                "kind": "screenshot",
+                "eventId": None,
+                "capturedAt": None,
+                "note": None,
+                "imageDeleted": False,
+                "check": None,
+                "message": None,
+            },
+        ],
         "startedAt": None,
         "updatedAt": None,
     }
@@ -452,3 +476,60 @@ def test_share_meeting_checks_its_arguments(calls_table, controls, users, action
     with pytest.raises(ValueError, match=message):
         meeting_actions.share_meeting(caller(), "m1", users, action=action)
     assert controls.calls == []
+
+
+def test_a_reply_image_gives_its_check_and_the_message_it_was_taken_for(calls_table, appsync):
+    calls_table.put(meeting_row())
+    record = {
+        "CallId": "m1",
+        "Consent": {
+            "Mode": "opt_in",
+            "Rule": "each_participant",
+            "Status": "granted",
+            "Events": [
+                {"EventId": "ev1", "ParticipantName": "Bo", "Decision": "consent", "Source": "chat"}
+            ],
+            "Evidence": [
+                {
+                    "EvidenceId": "e1",
+                    "EventId": "ev1",
+                    "CapturedAt": "2026-12-04T04:17:18.465Z",
+                    "Note": "Meeting chat when Bo consented",
+                    "Verification": {
+                        "Verdict": "confirmed",
+                        "Explanation": "Shown.",
+                        "VerifiedAt": "2026-12-04T04:17:21Z",
+                    },
+                    "ChatMessage": {
+                        "Sender": "Bo",
+                        "Text": "LMA, I consent",
+                        "MessageId": "m-7",
+                        "PlatformTime": "4:17 AM",
+                        "ReceivedAt": "2026-12-04T04:17:11.004Z",
+                        "SnippetSource": "page",
+                        "SnippetSha256": "a" * 64,
+                        "SnippetLength": 120,
+                        "Snippet": "<div>Bo LMA, I consent</div>",
+                    },
+                }
+            ],
+        },
+    }
+    appsync.answers["getMeetingConsent"] = {"getMeetingConsent": record}
+    entry = consent.execute(caller(), "m1")["evidence"][0]
+    assert entry["check"] == {
+        "verdict": "confirmed",
+        "explanation": "Shown.",
+        "verifiedAt": "2026-12-04T04:17:21Z",
+    }
+    assert entry["message"] == {
+        "sender": "Bo",
+        "text": "LMA, I consent",
+        "messageId": "m-7",
+        "platformTime": "4:17 AM",
+        "receivedAt": "2026-12-04T04:17:11.004Z",
+        "snippetSource": "page",
+        "snippetSha256": "a" * 64,
+        "snippetLength": 120,
+        "snippet": "<div>Bo LMA, I consent</div>",
+    }

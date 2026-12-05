@@ -35,6 +35,8 @@ import { cameraToggleState, CameraToggleState } from './blank-camera.js';
 import { gotoMeetingPage, MEETING_HOST_PATTERNS } from './meeting-navigation.js';
 import { createLogger } from './logger.js';
 import { reportTeamsJoined } from './teams-join-method.js';
+import { TEAMS_CAPTIONS } from './caption-platforms.js';
+import { startCaptionEvidence } from './caption-runtime.js';
 import {
     chatWatchAction,
     AsyncLock,
@@ -1454,7 +1456,7 @@ export default class Teams {
         const message = route.text;
         // A consent reply, or "LMA start" while consent is withheld. A consent
         // with no sender is not recorded (meeting-consent.ts).
-        if (await meetingConsent.handleChat(sender, message)) return;
+        if (await meetingConsent.handleChat(sender, message, undefined, { id: row.id ?? null, platformTime: row.time ?? null })) return;
         // Checked ahead of pause/resume so an assistant-mode toggle lands
         // whether or not transcription is paused; the two vocabularies are
         // disjoint.
@@ -2010,6 +2012,19 @@ export default class Teams {
         // the VP row; it also says when this join took over from a refused
         // ACS join (teams-join-method.ts).
         await reportTeamsJoined('browser');
+
+        // The platform's live captions, as evidence for naming voices
+        // (caption-runtime.ts): turned on now, before anything is posted, and
+        // hidden from the picture. Every attempt clicks the More menu under
+        // the chat lock: the first one runs before the chat pane is opened,
+        // and the retries, a minute apart once transcribing, run after it is
+        // open, so the lock is what keeps them off the page's menus while a
+        // message is being posted. Best effort: a meeting without captions is
+        // named as before.
+        await startCaptionEvidence(page, TEAMS_CAPTIONS, {
+            ownNames: [details.lmaIdentity, details.scribeIdentity, details.scribeName, sanitizeTeamsDisplayName(details.scribeIdentity)],
+            exclusive: (work) => this.chatLock.run(work),
+        }).catch((e) => log.warn('[captions] could not start reading the captions (non-fatal):', e));
 
         await substep('In the meeting — opening chat panel…');
         log.info("Opening chat panel.");

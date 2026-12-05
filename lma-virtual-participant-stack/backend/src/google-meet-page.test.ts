@@ -27,6 +27,7 @@ import {
     isOwnMeetName,
     meetIndicatorSpeaking,
     meetPresentationShown,
+    meetPeopleCountWithoutPresentations,
     meetSoleOtherParticipant,
     meetTileSpeaking,
     normalizeMeetText,
@@ -543,4 +544,45 @@ test('a sign-in-only screen, or a hidden guest choice, gives no guest choice', (
     assert.equal(withDocument(signInOnly, () => findMeetGuestChoiceInPage({ pattern: MEET_GUEST_CHOICE_TEXT, mark: null })), null);
     const hidden = [fakeElement('Continue as guest', { visible: false })];
     assert.equal(withDocument(hidden, () => findMeetGuestChoiceInPage({ pattern: MEET_GUEST_CHOICE_TEXT, mark: null })), null);
+});
+
+test('a shared screen is not counted as a person present', () => {
+    // As a Meet page shows it now: the presentation's own tile, named by its controls.
+    const presentation = ["Unpin Bob Strahan's presentation from your main screen", "You can't remotely mute Bob Strahan's presentation", 'More options for Bob Strahan'];
+    const camera = (name: string) => [`Pin ${name} to your main screen`, `You can't remotely mute ${name}'s microphone`, `More options for ${name}`];
+    const people = [camera('Ana Silva'), camera('Bo Chen'), camera('Bob Strahan'), camera('LMA')];
+    // A share starting: Meet's count goes up by one, the people present do not.
+    assert.equal(meetPeopleCountWithoutPresentations(4, people), 4);
+    assert.equal(meetPeopleCountWithoutPresentations(5, [...people, presentation]), 4);
+    // A share stopping: the count and the tile go together, so the people present stay 4.
+    assert.equal(meetPeopleCountWithoutPresentations(4, people), 4);
+    // Older pages named the tile itself.
+    assert.equal(meetPeopleCountWithoutPresentations(3, [['Ana'], ['Bo (Presentation)'], ['Cy']]), 2);
+    assert.equal(meetPeopleCountWithoutPresentations(1, [presentation]), 1, 'never below the VP itself');
+});
+
+test('a camera tile whose participant name contains "presentation" is counted as a person present', () => {
+    const camera = (name: string) => [`Pin ${name} to your main screen`, `You can't remotely mute ${name}'s microphone`, `More options for ${name}`];
+    assert.equal(meetPeopleCountWithoutPresentations(3, [camera('Presentation Team'), camera("Sam's presentation laptop"), camera('LMA')]), 3);
+    assert.equal(meetPeopleCountWithoutPresentations(2, [camera('Sam\u2019s presentation laptop'), camera('LMA')]), 2);
+});
+
+test('one presentation showing on two tiles is taken off the count once', () => {
+    const stage = ["Unpin Bob Strahan's presentation from your main screen", "You can't remotely mute Bob Strahan's presentation"];
+    const filmstrip = ['Pin Bob Strahan\u2019s presentation to your main screen', "More options for Bob Strahan's presentation"];
+    assert.equal(meetPeopleCountWithoutPresentations(4, [['Pin Ana to your main screen'], ['Pin LMA to your main screen'], stage, filmstrip]), 3);
+    // An unnamed presentation tile alongside a named one is the same presentation.
+    assert.equal(meetPeopleCountWithoutPresentations(4, [stage, ["You can't remotely mute this presentation"]]), 3);
+    assert.equal(meetPeopleCountWithoutPresentations(3, [['You can\u2019t remotely mute this presentation']]), 2);
+});
+
+test('two presenters are each taken off the count', () => {
+    const presentation = (name: string) => [`Pin ${name}'s presentation to your main screen`, `You can't remotely mute ${name}'s presentation`];
+    assert.equal(meetPeopleCountWithoutPresentations(5, [['Pin Ana to your main screen'], presentation('Ana'), presentation('Bo Chen')]), 3);
+});
+
+test("a presentation's own controls show the key-frame sampler that a screen is shared", () => {
+    assert.equal(meetPresentationShown(["Unpin Bob Strahan's presentation from your main screen"]), true);
+    assert.equal(meetPresentationShown(["You can't remotely mute this presentation"]), true);
+    assert.equal(meetPresentationShown(['Pin Bo Chen to your main screen', "You can't remotely mute Bo Chen's microphone"]), false);
 });

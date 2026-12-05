@@ -16,7 +16,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, act, fireEvent, screen } from '@testing-library/react';
+import { render, act, fireEvent, screen, cleanup } from '@testing-library/react';
 
 const graphql = vi.hoisted(() => vi.fn());
 const instances = vi.hoisted(() => []);
@@ -137,6 +137,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Unmount while the fake timers are still installed, and drop what that
+  // schedules (the fake client's disconnect event): Testing Library's own
+  // cleanup runs after this hook, under real timers, and a real timer left
+  // behind can fire once the test environment has been torn down.
+  cleanup();
+  vi.clearAllTimers();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
@@ -203,6 +209,26 @@ describe('VNCViewer connection lifecycle', () => {
     expect(instances).toHaveLength(2);
     expect(instances[1].disconnected).toBe(false);
     expect(mintCount()).toBe(2);
+  });
+
+  it("shows the resolver's reason when the token is refused", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Amplify rejects with the GraphQL errors, not an Error with a message.
+    graphql.mockImplementationOnce(async () => {
+      // eslint-disable-next-line no-throw-literal
+      throw {
+        errors: [{ message: "The live view opens once the meeting's consent allows recording and transcription" }],
+      };
+    });
+    render(viewer());
+    await flush(100);
+
+    expect(instances).toHaveLength(0);
+    expect(
+      screen.getByText(
+        "Failed to connect: The live view opens once the meeting's consent allows recording and transcription",
+      ),
+    ).toBeTruthy();
   });
 
   it('does not connect when unmounted while the token is being minted', async () => {

@@ -112,7 +112,7 @@ checks are not counted against the [request rate limit](#request-rate-limit).
 
 ## 4. Authentication
 
-The WebSocket server requires a valid **Amazon Cognito JWT access token** for authentication. The token is verified against the LMA Cognito User Pool before the WebSocket upgrade is completed. Every request is authenticated this way except `GET /health/check`, `GET /api/v1/capabilities` (a fixed document naming the subprotocol the server answers with) and CORS preflight `OPTIONS` requests; any other method on either path is authenticated too.
+The WebSocket server requires a valid **Amazon Cognito JWT access token** for authentication. The token is verified against the LMA Cognito User Pool before the WebSocket upgrade is completed, and must have been issued to the LMA web app client (the `CognitoUserPoolClientId` stack output), which the web UI, the browser extension and the Desktop Capture Apps all sign in through. Every request is authenticated this way except `GET /health/check`, `GET /api/v1/capabilities` (a fixed document naming the subprotocol the server answers with) and CORS preflight `OPTIONS` requests; any other method on either path is authenticated too.
 
 The server verifies the connection's token again when it receives a START, and accepts the START only when the token is still valid, carries a username, and names the same user as the upgrade did. The meeting a START creates is owned by that user. A START that fails this check is answered with a `CONSENT_STATE` frame with `captureAllowed: false` and code `CALLER_NOT_VERIFIED`, and the connection is closed with code `1008`. Reconnect with a fresh access token.
 
@@ -132,7 +132,7 @@ Authenticate against the LMA Cognito User Pool using any standard Cognito authen
 - **AWS SDK** — `InitiateAuth` or `AdminInitiateAuth` API calls
 - **Amplify** — `Auth.signIn()` 
 
-The User Pool ID and App Client ID are available from the LMA CloudFormation stack outputs.
+Sign in through the LMA web app client, whose id is the `CognitoUserPoolClientId` stack output; the User Pool ID is the last part of the `CognitoUserPoolTokenIssuerUrl` output. The server refuses, with 401, an access token issued to any other app client of the user pool, including one added to the pool after deployment. A client of your own that signs in through an app client of its own should sign in through the web app client instead.
 
 ### Passing Tokens to the Server
 
@@ -237,6 +237,7 @@ If authentication fails, the server responds with **HTTP 401 Unauthorized** befo
 - Token not prefixed with `Bearer `
 - Expired or invalid JWT token
 - Token not issued by the expected Cognito User Pool
+- Token issued to another app client of the user pool than the web app client
 
 ### Request Rate Limit
 
@@ -1440,6 +1441,7 @@ These environment variables configure the server and are provided here for refer
 | `SERVERHOST` | `127.0.0.1` | Host the server binds to |
 | `AWS_REGION` | `us-east-1` | AWS region for Transcribe, S3, Kinesis |
 | `USERPOOL_ID` | — | Cognito User Pool ID for JWT verification |
+| `USERPOOL_CLIENT_IDS` | — | Comma-separated ids of the app clients whose access tokens are admitted. Set from the transcriber nested stack's `UserPoolClientIds` parameter, which the main stack sets to the web app client. When it is empty, no token is admitted, so a local run of the server needs it set as well as `USERPOOL_ID` |
 | `RECORDINGS_BUCKET_NAME` | — | S3 bucket for audio recordings |
 | `RECORDING_FILE_PREFIX` | `lma-audio-recordings/` | S3 key prefix for recordings |
 | `CONFIGURATION_TABLE_NAME` | — | The configuration table. The Amazon Transcribe options and the recording default are read from it as each meeting starts; the variables below are their fallbacks |

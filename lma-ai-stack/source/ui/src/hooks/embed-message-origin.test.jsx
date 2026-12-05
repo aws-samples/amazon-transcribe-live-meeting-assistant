@@ -6,20 +6,72 @@
 
 /**
  * The origins an embed accepts messages from, and token passing's use of them:
- * the allowedOrigins query parameter's, or the embed's own origin.
+ * the web UI's own origin and the origins of AllowedEmbedOrigins
+ * (VITE_ALLOWED_EMBED_ORIGINS), of which the allowedOrigins query parameter
+ * may only choose.
  */
-import { act, renderHook } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { embedMessageOrigins, isAcceptedEmbedMessage } from './embed-message-origin';
+import {
+  configuredEmbedOrigins,
+  embedMessageOrigins,
+  isAcceptedEmbedMessage,
+  isConfiguredEmbedOrigin,
+} from './embed-message-origin';
 import usePostMessageAuth from './use-postmessage-auth';
 
 const OWN = window.location.origin;
 const CRM = 'https://crm.example.com';
+const PORTAL = 'https://portal.example.org:8443';
 const OTHER = 'https://other.example.com';
+const CONFIGURED = `${CRM},${PORTAL},https://*.intranet.example.net`;
 
 const message = (origin, data) => new MessageEvent('message', { origin, data });
 const tokens = { type: 'LMA_AUTH', idToken: 'id', accessToken: 'access', refreshToken: 'refresh' };
+
+beforeEach(() => {
+  vi.stubEnv('VITE_ALLOWED_EMBED_ORIGINS', CONFIGURED);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe('configuredEmbedOrigins', () => {
+  it('is the AllowedEmbedOrigins list the UI was built with', () => {
+    expect(configuredEmbedOrigins()).toEqual([CRM, PORTAL, 'https://*.intranet.example.net']);
+  });
+
+  it('is empty when AllowedEmbedOrigins is', () => {
+    vi.stubEnv('VITE_ALLOWED_EMBED_ORIGINS', '');
+    expect(configuredEmbedOrigins()).toEqual([]);
+  });
+});
+
+describe('isConfiguredEmbedOrigin', () => {
+  it('matches a listed origin exactly, port included', () => {
+    expect(isConfiguredEmbedOrigin(CRM)).toBe(true);
+    expect(isConfiguredEmbedOrigin(PORTAL)).toBe(true);
+    expect(isConfiguredEmbedOrigin('https://portal.example.org')).toBe(false);
+    expect(isConfiguredEmbedOrigin('http://crm.example.com')).toBe(false);
+    expect(isConfiguredEmbedOrigin('https://crm.example.com.evil.example')).toBe(false);
+  });
+
+  it('matches a *. entry for every subdomain and not for the domain itself', () => {
+    expect(isConfiguredEmbedOrigin('https://app.intranet.example.net')).toBe(true);
+    expect(isConfiguredEmbedOrigin('https://a.b.intranet.example.net')).toBe(true);
+    expect(isConfiguredEmbedOrigin('https://intranet.example.net')).toBe(false);
+    expect(isConfiguredEmbedOrigin('https://app.intranet.example.net:8443')).toBe(false);
+    expect(isConfiguredEmbedOrigin('https://appintranet.example.net')).toBe(false);
+  });
+
+  it('matches nothing that is not an origin', () => {
+    expect(isConfiguredEmbedOrigin(`${CRM}/`)).toBe(false);
+    expect(isConfiguredEmbedOrigin('')).toBe(false);
+    expect(isConfiguredEmbedOrigin('null')).toBe(false);
+  });
+});
 
 describe('embedMessageOrigins', () => {
   it('is the embed own origin when allowedOrigins is empty', () => {
@@ -27,43 +79,92 @@ describe('embedMessageOrigins', () => {
     expect(embedMessageOrigins()).toEqual([OWN]);
   });
 
-  it('is allowedOrigins when it is given', () => {
-    expect(embedMessageOrigins([CRM, OTHER])).toEqual([CRM, OTHER]);
+  it('is the configured origins allowedOrigins names, in its order', () => {
+    expect(embedMessageOrigins([PORTAL, CRM])).toEqual([PORTAL, CRM]);
+    expect(embedMessageOrigins(['https://app.intranet.example.net'])).toEqual(['https://app.intranet.example.net']);
+  });
+
+  it('ignores_url_origins_outside_the_configured_list', () => {
+    expect(embedMessageOrigins([OTHER, CRM])).toEqual([CRM]);
+    expect(embedMessageOrigins([OTHER])).toEqual([OWN]);
+    vi.stubEnv('VITE_ALLOWED_EMBED_ORIGINS', '');
+    expect(embedMessageOrigins([CRM])).toEqual([OWN]);
   });
 });
 
 describe('isAcceptedEmbedMessage', () => {
-  it('accepts only the embed own origin when allowedOrigins is empty', () => {
+  it('accepts_messages_only_from_configured_embed_origins', () => {
+    expect(isAcceptedEmbedMessage(message(CRM, {}), [CRM])).toBe(true);
+    expect(isAcceptedEmbedMessage(message(OWN, {}), [CRM])).toBe(false);
+    expect(isAcceptedEmbedMessage(message(OTHER, {}), [OTHER])).toBe(false);
+    expect(isAcceptedEmbedMessage(message(OTHER, {}), [OTHER, CRM])).toBe(false);
+  });
+
+  it('accepts only the embed own origin when allowedOrigins is empty or names no configured origin', () => {
     expect(isAcceptedEmbedMessage(message(OWN, {}), [])).toBe(true);
     expect(isAcceptedEmbedMessage(message(CRM, {}), [])).toBe(false);
     expect(isAcceptedEmbedMessage(message('', {}), [])).toBe(false);
+    expect(isAcceptedEmbedMessage(message(OWN, {}), [OTHER])).toBe(true);
+    expect(isAcceptedEmbedMessage(message(OTHER, {}), [OTHER])).toBe(false);
   });
 
-  it('accepts only the listed origins when allowedOrigins is given', () => {
-    expect(isAcceptedEmbedMessage(message(CRM, {}), [CRM])).toBe(true);
-    expect(isAcceptedEmbedMessage(message(OWN, {}), [CRM])).toBe(false);
-    expect(isAcceptedEmbedMessage(message(OTHER, {}), [CRM])).toBe(false);
+  it('accepts only the embed own origin when AllowedEmbedOrigins is empty', () => {
+    vi.stubEnv('VITE_ALLOWED_EMBED_ORIGINS', '');
+    expect(isAcceptedEmbedMessage(message(CRM, {}), [CRM])).toBe(false);
+    expect(isAcceptedEmbedMessage(message(OWN, {}), [CRM])).toBe(true);
   });
 });
 
 describe('usePostMessageAuth', () => {
-  const render = (allowedOrigins) => renderHook(() => usePostMessageAuth({ enabled: true, allowedOrigins }));
+  const accept = async () => {};
+  const render = (allowedOrigins, verifyTokens = accept) =>
+    renderHook(() => usePostMessageAuth({ enabled: true, allowedOrigins, verifyTokens }));
 
-  it('takes tokens only from the embed own origin when allowedOrigins is empty', () => {
+  it('takes tokens only from the embed own origin when allowedOrigins is empty', async () => {
     const { result } = render([]);
     act(() => window.dispatchEvent(message(CRM, tokens)));
     expect(result.current.isAuthenticated).toBe(false);
     act(() => window.dispatchEvent(message(OWN, tokens)));
-    expect(result.current.isAuthenticated).toBe(true);
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
   });
 
-  it('takes tokens only from a listed origin when allowedOrigins is given', () => {
-    const { result } = render([CRM]);
+  it('takes tokens only from a configured origin that allowedOrigins names', async () => {
+    const { result } = render([CRM, OTHER]);
     act(() => window.dispatchEvent(message(OTHER, tokens)));
     act(() => window.dispatchEvent(message(OWN, tokens)));
     expect(result.current.isAuthenticated).toBe(false);
     act(() => window.dispatchEvent(message(CRM, tokens)));
-    expect(result.current.isAuthenticated).toBe(true);
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
     expect(result.current.tokens).toEqual({ idToken: 'id', accessToken: 'access', refreshToken: 'refresh' });
+  });
+
+  it('token_mode_refuses_tokens_that_do_not_verify', async () => {
+    const verifyTokens = vi.fn(async () => {
+      throw new Error('The tokens are not a current sign-in to LMA of the user signed in to this embed');
+    });
+    const { result } = render([CRM], verifyTokens);
+    act(() => window.dispatchEvent(message(CRM, tokens)));
+    await waitFor(() => expect(result.current.error).toMatch(/not a current sign-in/));
+    expect(verifyTokens).toHaveBeenCalledWith({ idToken: 'id', accessToken: 'access' });
+    expect(result.current.isAuthenticated).toBe(false);
+    expect(result.current.tokens).toBeNull();
+  });
+
+  it('keeps the outcome of the latest token message when an earlier verification finishes last', async () => {
+    let releaseFirst;
+    const verifyTokens = vi.fn(({ accessToken }) =>
+      accessToken === 'stale'
+        ? new Promise((resolve, reject) => {
+            releaseFirst = () => reject(new Error('refused'));
+          })
+        : Promise.resolve(),
+    );
+    const { result } = render([CRM], verifyTokens);
+    act(() => window.dispatchEvent(message(CRM, { ...tokens, accessToken: 'stale' })));
+    act(() => window.dispatchEvent(message(CRM, { ...tokens, type: 'LMA_AUTH_REFRESH' })));
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
+    await act(async () => releaseFirst());
+    expect(result.current.isAuthenticated).toBe(true);
+    expect(result.current.error).toBeNull();
   });
 });

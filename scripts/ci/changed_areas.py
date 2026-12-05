@@ -356,6 +356,9 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # The extension's tests hold its copy of the page's screen video module to the
     # original (panel-video.test.ts).
     (f"{UI}/src/components/stream-audio/screen-video.js", "browser_extension"),
+    # The AI stack's callback test holds the web app client's local callback to the
+    # extension's local redirect address (test_web_app_client_callbacks.py).
+    ("lma-browser-extension-stack/src/lib/oauth.ts", "ai_stack_inputs"),
     # The call event processor's tests hold its list of chat attachment types to
     # the VP's.
     (f"{VP}/backend/src/chat-attachments.ts", "lambdas"),

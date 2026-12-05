@@ -127,26 +127,37 @@
         "reject": "Refuse the meeting"
       }
     },
-    "leaveOnObjection": {
+    "uploadedRecordings": {
       "order": 11,
+      "type": "string",
+      "title": "Uploaded recordings",
+      "description": "Whether Upload Audio accepts a recording. A recording is made outside LMA, which cannot ask the people in it, so allowing uploads relies on the consent obtained when it was recorded; the uploader confirms that on the Upload Audio page.",
+      "enum": ["allow", "refuse"],
+      "enumLabels": {
+        "allow": "Allow: consent was obtained when it was recorded",
+        "refuse": "Refuse uploads"
+      }
+    },
+    "leaveOnObjection": {
+      "order": 12,
       "type": "boolean",
       "title": "Virtual Participant leaves after an objection",
       "description": "On: the Virtual Participant leaves after any objection, whether typed, said aloud, recorded in LMA or a withdrawn advance consent. Off: it stops recording and stays."
     },
     "readSpokenReplies": {
-      "order": 12,
+      "order": 13,
       "type": "boolean",
       "title": "Read spoken replies",
       "description": "Also hear spoken consent replies. Sends meeting audio to the transcription engine while consent is awaited."
     },
     "advanceConsentEnabled": {
-      "order": 13,
+      "order": 14,
       "type": "boolean",
       "title": "Allow consent given in advance",
       "description": "Let people consent before a meeting, by link or on the My consents page."
     },
     "advanceConsentMaxDays": {
-      "order": 14,
+      "order": 15,
       "type": "integer",
       "title": "Longest consent given in advance, in days",
       "description": "The longest an advance consent can last, in days (1 to 365).",
@@ -155,7 +166,7 @@
       "dependsOn": { "field": "advanceConsentEnabled", "value": true }
     },
     "advanceConsentText": {
-      "order": 15,
+      "order": 16,
       "type": "string",
       "title": "Consent text (given in advance)",
       "description": "What a person agrees to when consenting in advance. Placeholders: {organizer}, {meeting}, {scope}.",
@@ -166,7 +177,7 @@
       "dependsOn": { "field": "advanceConsentEnabled", "value": true }
     },
     "keepAdvanceConsentDeviceDetails": {
-      "order": 16,
+      "order": 17,
       "type": "boolean",
       "title": "Keep sign-in device details with consents given in advance",
       "description": "Also store the IP address and browser of advance consents. The IP address is personal data.",
