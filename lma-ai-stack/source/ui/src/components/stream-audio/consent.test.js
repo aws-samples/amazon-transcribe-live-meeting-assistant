@@ -45,6 +45,17 @@ describe('renderNotice', () => {
     );
     expect(renderNotice('{LMA_USER}, {meeting}, {other}', {})).toBe('The meeting organizer, this meeting, {other}');
   });
+
+  it('fills {retention} with the sentences the transcriber gave, or with nothing', () => {
+    const sentences = 'The transcript is deleted 15 minutes after the summary is written.';
+    expect(renderNotice('{LMA_USER} records. {retention} Nothing yet.', { lmaUser: 'Ana', retention: sentences })).toBe(
+      `Ana records. ${sentences} Nothing yet.`,
+    );
+    expect(renderNotice('{LMA_USER} records. {retention} Nothing yet.', { lmaUser: 'Ana' })).toBe(
+      'Ana records. Nothing yet.',
+    );
+    expect(renderNotice('{LMA_USER}: {retention}', { lmaUser: '{retention}', retention: '' })).toBe('{retention}:');
+  });
 });
 
 describe('startBlockedReason', () => {

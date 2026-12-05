@@ -456,6 +456,7 @@
       "Query.getVideoKeyframes",
       "Query.getChatAttachments",
       "Query.getMeetingConsent",
+      "Query.getMeetingConsentDefaults",
       "Query.getMeetingArchive",
       "Query.listMeetingNotifications",
       "Query.listMeetingWhiteboards",

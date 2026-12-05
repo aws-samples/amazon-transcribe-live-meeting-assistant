@@ -70,7 +70,10 @@ public static class Consent
         string VideoNoticeText = DefaultVideoNoticeText,
         // Whether the transcriber takes screen video from streaming clients; true
         // from a transcriber that does not say.
-        bool VideoAllowed = true)
+        bool VideoAllowed = true,
+        // What the notice's {retention} is filled with: the deployment's retention
+        // in sentences, or empty from a transcriber that sends none.
+        string RetentionText = "")
     {
         /// <summary>Whether a consent step is needed before Start.</summary>
         public bool Required => Available && Mode != Mode.Off;
@@ -151,7 +154,8 @@ public static class Consent
             Message: Str(o, "message") ?? "",
             VideoNoticeText: string.IsNullOrWhiteSpace(Str(o, "videoNoticeText"))
                 ? DefaultVideoNoticeText : Str(o, "videoNoticeText")!.Trim(),
-            VideoAllowed: Bool(o, "videoAllowed") ?? true);
+            VideoAllowed: Bool(o, "videoAllowed") ?? true,
+            RetentionText: Str(o, "retentionText") ?? "");
     }
 
     /// <summary>A CONSENT_STATE frame, or null for anything else.</summary>
@@ -189,12 +193,15 @@ public static class Consent
 
     /// <summary>
     /// The notice with its placeholders filled as the server fills them:
-    /// {LMA_USER}, {meeting}, {consent_phrase} and {objection_phrase}; any other
-    /// text in braces is left as written. One left-to-right pass, so a value
-    /// containing a placeholder is not filled again.
+    /// {LMA_USER}, {meeting}, {consent_phrase}, {objection_phrase} and
+    /// {retention}, the settings' RetentionText; with none, {retention} is
+    /// removed with the space before it. Any other text in braces is left as
+    /// written. One left-to-right pass, so a value containing a placeholder is
+    /// not filled again.
     /// </summary>
     public static string RenderNotice(string template, string lmaUser, string meeting,
-                                      string consentPhrase, string objectionPhrase)
+                                      string consentPhrase, string objectionPhrase,
+                                      string retention = "")
     {
         var values = new (string Key, string Value)[]
         {
@@ -202,7 +209,11 @@ public static class Consent
             ("{meeting}", string.IsNullOrEmpty(meeting) ? "this meeting" : meeting),
             ("{consent_phrase}", consentPhrase),
             ("{objection_phrase}", objectionPhrase),
+            ("{retention}", retention),
         };
+        // Removed first when empty, so a name holding the placeholder's text is kept as written.
+        if (string.IsNullOrEmpty(retention))
+            template = template.Replace(" {retention}", "").Replace("{retention}", "");
         var sb = new StringBuilder();
         int i = 0;
         while (i < template.Length)
@@ -374,6 +385,16 @@ public static class Consent
             RenderNotice("{LMA_USER}/{meeting}/{other}", "", "", "", ""), "The meeting organizer/this meeting/{other}");
         Check("notice: a value holding a placeholder is not filled again",
             RenderNotice("{LMA_USER}", "{meeting}", "X", "", ""), "{meeting}");
+        Check("notice: {retention} filled with the sentences the transcriber gave",
+            RenderNotice("{LMA_USER} records. {retention} Nothing yet.", "Ana", "", "", "", "Kept for 90 days."),
+            "Ana records. Kept for 90 days. Nothing yet.");
+        Check("notice: {retention} with no sentences is removed, never shown as written",
+            RenderNotice("{LMA_USER} records. {retention} Nothing yet.", "Ana", "", "", ""),
+            "Ana records. Nothing yet.");
+        Check("settings: retentionText read",
+            ParseSettings("{\"event\":\"CONSENT_SETTINGS\",\"available\":true,\"retentionText\":\"Kept.\"}")?.RetentionText ?? "null",
+            "Kept.");
+        Check("settings: no retentionText is empty", optIn.RetentionText, "");
 
         Check("opt-in unconfirmed is held", StartBlockedReason(optIn, new Step()) ?? "null",
             "Confirm that everyone agreed before you start.");

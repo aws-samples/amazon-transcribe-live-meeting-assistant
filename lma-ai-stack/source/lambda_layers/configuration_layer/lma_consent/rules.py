@@ -50,6 +50,9 @@ import re
 import unicodedata
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+from .retention import PLACEHOLDER as RETENTION_PLACEHOLDER
+from .retention import fill as fill_retention
+
 # Kept free of boto3 and of lma_config so a capture client's Python, a test or
 # a script can import the rules without the configuration store.
 
@@ -427,12 +430,15 @@ def render_notice(
     meeting: str = "",
     consent_phrase: str = "",
     objection_phrase: str = "",
+    retention: str = "",
 ) -> str:
     """The notice text with its placeholders filled in.
 
     ``{LMA_USER}`` is the person using LMA in the meeting, ``{meeting}`` the
-    meeting's name, and ``{consent_phrase}`` / ``{objection_phrase}`` the first
-    phrase of each list. Any other text in braces is left as written.
+    meeting's name, ``{consent_phrase}`` / ``{objection_phrase}`` the first
+    phrase of each list, and ``{retention}`` the deployment's retention in
+    sentences (lma_consent.retention); with none, ``{retention}`` and the
+    space before it are removed. Any other text in braces is left as written.
     """
     values = {
         "{LMA_USER}": lma_user or "The meeting organizer",
@@ -440,8 +446,15 @@ def render_notice(
         "{consent_phrase}": consent_phrase,
         "{objection_phrase}": objection_phrase,
     }
+    text = template or ""
+    if retention:
+        values[RETENTION_PLACEHOLDER] = retention
+    else:
+        # Before the other values are filled in, so a name that holds the
+        # placeholder's text is kept as written.
+        text = fill_retention(text, "")
     pattern = re.compile("|".join(re.escape(key) for key in values))
-    rendered = pattern.sub(lambda match: values[match.group(0)], template or "")
+    rendered = pattern.sub(lambda match: values[match.group(0)], text)
     return rendered[:MAX_NOTICE_LENGTH]
 
 

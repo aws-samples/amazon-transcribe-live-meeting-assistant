@@ -41,6 +41,15 @@ describe('the consent step', () => {
     expect(renderNotice('x'.repeat(3000), {})).toHaveLength(2000);
   });
 
+  it('fills {retention} with the sentences the transcriber gave, or with nothing', () => {
+    const sentences = 'The transcript is deleted 15 minutes after the summary is written.';
+    expect(renderNotice('{LMA_USER} records. {retention} Nothing yet.', { lmaUser: 'Ana', retention: sentences }))
+      .toBe(`Ana records. ${sentences} Nothing yet.`);
+    expect(renderNotice('{LMA_USER} records. {retention} Nothing yet.', { lmaUser: 'Ana' }))
+      .toBe('Ana records. Nothing yet.');
+    expect(renderNotice('{LMA_USER}: {retention}', { lmaUser: '{retention}' })).toBe('{retention}:');
+  });
+
   test('applies only when the transcriber answered with notify or opt-in', () => {
     expect(consentRequired(null)).toBe(false);
     expect(consentRequired({ ...OPT_IN, mode: 'off' })).toBe(false);

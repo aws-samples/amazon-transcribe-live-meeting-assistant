@@ -324,6 +324,17 @@ test('renderNotice fills the four placeholders and leaves other braces as writte
     assert.equal(renderNotice('{LMA_USER} / {meeting}', {}), 'The meeting organizer / this meeting');
 });
 
+test('renderNotice fills {retention} with the sentences the API gave, or with nothing', () => {
+    const sentences = 'The transcript is deleted 15 minutes after the summary is written.';
+    assert.equal(
+        renderNotice('{LMA_USER} records. {retention} Nothing yet.', { lmaUser: 'Ana', retention: sentences }),
+        `Ana records. ${sentences} Nothing yet.`,
+    );
+    // Without sentences the placeholder goes with the space before it, never shown as written.
+    assert.equal(renderNotice('{LMA_USER} records. {retention} Nothing yet.', { lmaUser: 'Ana' }), 'Ana records. Nothing yet.');
+    assert.equal(renderNotice('{LMA_USER}: {retention}', { lmaUser: '{retention}' }), '{retention}:');
+});
+
 test('the notice is posted as single-line messages, split at sentence ends', () => {
     assert.deepEqual(noticeChatMessages('Line one.\nLine two.'), ['Line one. Line two.']);
     const long = Array.from({ length: 30 }, (_, i) => `Sentence number ${i} is here.`).join(' ');

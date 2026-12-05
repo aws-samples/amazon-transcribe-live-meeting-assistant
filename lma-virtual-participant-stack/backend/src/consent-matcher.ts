@@ -241,19 +241,29 @@ export function normalizeParticipantName(name: string | null | undefined): strin
     return name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-/** Same rule as lma_consent.render_notice: the four placeholders, anything else as written. */
+/** The placeholder a notice names the deployment's retention with (lma_consent.retention). */
+export const RETENTION_PLACEHOLDER = '{retention}';
+
+/**
+ * Same rule as lma_consent.render_notice: the five placeholders, anything else
+ * as written. `retention` is the meeting consent API's RetentionText; with none,
+ * {retention} is removed with the space before it.
+ */
 export function renderNotice(
     template: string,
-    values: { lmaUser?: string; meeting?: string; consentPhrase?: string; objectionPhrase?: string },
+    values: { lmaUser?: string; meeting?: string; consentPhrase?: string; objectionPhrase?: string; retention?: string },
 ): string {
     const replacements: Record<string, string> = {
         '{LMA_USER}': values.lmaUser || 'The meeting organizer',
         '{meeting}': values.meeting || 'this meeting',
         '{consent_phrase}': values.consentPhrase || '',
         '{objection_phrase}': values.objectionPhrase || '',
+        '{retention}': values.retention || '',
     };
-    return (template || '')
-        .replace(/\{LMA_USER\}|\{meeting\}|\{consent_phrase\}|\{objection_phrase\}/g, (key) => replacements[key])
+    // Removed first when empty, so a name holding the placeholder's text is kept as written.
+    const text = values.retention ? template || '' : (template || '').replace(/ ?\{retention\}/g, '');
+    return text
+        .replace(/\{LMA_USER\}|\{meeting\}|\{consent_phrase\}|\{objection_phrase\}|\{retention\}/g, (key) => replacements[key])
         .slice(0, 2000);
 }
 

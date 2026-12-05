@@ -6407,6 +6407,10 @@ Resources:
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
           VIRTUAL_PARTICIPANT_TABLE: !Ref VirtualParticipantTable
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
+          # The retention periods a consent notice's {retention} names.
+          MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
+          TRANSCRIPTION_RECORD_EXPIRATION_IN_DAYS: !Ref TranscriptionExpirationInDays
+          AUDIO_RECORDING_EXPIRATION_IN_DAYS: !Ref AudioRecordingExpirationInDays
           RECORDINGS_BUCKET: !Ref S3BucketName
           CONSENT_EVIDENCE_PREFIX: "lma-consent-evidence/"
           VERIFIER_FUNCTION_NAME: !Ref ConsentEvidenceVerifierFunction
@@ -6431,7 +6435,7 @@ Resources:
     # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency"
     # checkov:skip=CKV_AWS_116: "DLQ not required for resolver function"
     # checkov:skip=CKV_AWS_117: "Function does not require VPC access"
-    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data - only table and bucket names, a prefix, a group name and a user pool id"
+    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data - only table and bucket names, a prefix, a group name, a user pool id and numbers of days"
     DependsOn:
       - MeetingConsentResolverFunctionLogGroup
       # Ordered behind the seeder, like every configuration reader.
@@ -7040,6 +7044,7 @@ Resources:
         AppSyncApiId: !GetAtt AppSyncApiEncrypted.ApiId
         AppSyncGraphQLUrl: !GetAtt AppSyncApiEncrypted.GraphQLUrl
         AsyncAgentAssistOrchestratorArn: !GetAtt AsyncAgentAssistOrchestrator.Arn
+        AudioRecordingExpirationInDays: !Ref AudioRecordingExpirationInDays
         BedrockKnowledgeBaseID: !Ref BedrockKnowledgeBaseID
         ChatAttachmentsDataSourceName: !GetAtt ChatAttachmentsLambdaDataSource.Name
         CloudWatchLogsExpirationInDays: !Ref CloudWatchLogsExpirationInDays

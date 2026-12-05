@@ -285,7 +285,7 @@ public sealed class PanelView : Border
         _consentSettings is { Required: true } s
             ? Consent.NoticeWithVideo(
                 Consent.RenderNotice(s.NoticeTemplate, EffectiveMicLabel(), _meetingName.Text,
-                    s.ConsentPhrase, s.ObjectionPhrase),
+                    s.ConsentPhrase, s.ObjectionPhrase, s.RetentionText),
                 s, AppSettings.VideoEnabled)
             : "";
 

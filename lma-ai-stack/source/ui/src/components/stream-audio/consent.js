@@ -45,17 +45,22 @@ export const captureStopped = (frame) => frame?.event === 'CONSENT_STATE' && fra
 
 /**
  * The notice with its placeholders filled as the server fills them:
- * {LMA_USER}, {meeting}, {consent_phrase} and {objection_phrase}.
+ * {LMA_USER}, {meeting}, {consent_phrase}, {objection_phrase} and {retention},
+ * the retention sentences the transcriber's CONSENT_SETTINGS frame gives
+ * (retentionText). With none, {retention} is removed with the space before it.
  */
-export const renderNotice = (template, { lmaUser, meeting, consentPhrase, objectionPhrase }) => {
+export const renderNotice = (template, { lmaUser, meeting, consentPhrase, objectionPhrase, retention }) => {
   const values = {
     '{LMA_USER}': lmaUser || 'The meeting organizer',
     '{meeting}': meeting || 'this meeting',
     '{consent_phrase}': consentPhrase || '',
     '{objection_phrase}': objectionPhrase || '',
+    '{retention}': retention || '',
   };
-  return (template || '')
-    .replace(/\{LMA_USER\}|\{meeting\}|\{consent_phrase\}|\{objection_phrase\}/g, (key) => values[key])
+  // Removed first when empty, so a name holding the placeholder's text is kept as written.
+  const text = retention ? template || '' : (template || '').replace(/ ?\{retention\}/g, '');
+  return text
+    .replace(/\{LMA_USER\}|\{meeting\}|\{consent_phrase\}|\{objection_phrase\}|\{retention\}/g, (key) => values[key])
     .slice(0, 2000);
 };
 
