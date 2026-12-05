@@ -316,12 +316,15 @@ per session and has no option to pick chapters, so make the cut from a copy of
 the session directory after the full render. In the copy's `timeline.json`, for
 each chapter the cut leaves out, delete that chapter's `mark` event, and put a
 `pause` event at the time the mark had and a `resume` at the next mark the cut
-keeps. `render` drops the paused frames. A `mark` left inside a pause still
+keeps. When the cut leaves out the last chapter, add no `resume`: an unmatched
+pause ends at `stop`. `render` drops the paused frames. A `mark` left inside a pause still
 becomes a frozen segment of its own, so the mark has to go too. Write the cut's own
 lines in the copy's `narration.md`, check the copy with `render --dry-run` (its
-pacing table should list only the kept chapters), and then render it. Keep its
-lines in the storyboard as a second entry, `<id>-exec`, in
-`scripts/demo_storyboards.yaml`. It gets its own `demo.md` and `docs-entry.md`,
+pacing table should list only the kept chapters), and then render it. Add it to
+`scripts/demo_storyboards.yaml` as a complete storyboard entry of its own,
+`<id>-exec`: copy every field of the full demo's entry, keep only the chapters
+the cut keeps (at least three), and give each its own `say` line. `make
+test-ux-recorder` checks every entry for all its fields. It gets its own `demo.md` and `docs-entry.md`,
 and its own line in the report.
 
 ## Proposing three storyboards
@@ -337,7 +340,8 @@ Three *different* demos, not three lengths of the same one. Good axes to vary:
 
 For each proposal give: a working title, who it is for, the one-sentence hook, 4–7
 chapters as one line each, the fixtures it needs and how they will be made (see
-Fixtures below), an estimated running time (2–4 minutes is the target), and what it
+Fixtures below), an estimated running time (2–4 minutes is the target, 6–10 for a full product
+demo), and what it
 deliberately leaves out.
 
 Rules for a proposal to be honest:
