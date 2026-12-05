@@ -3036,10 +3036,246 @@ Resources:
       LambdaConfig:
         LambdaFunctionArn: !GetAtt AdvanceConsentResolverFunction.Arn
 
+  # ----------------------------------------------------------------------------
+  # Custom vocabulary suggestions
+  #
+  # One model pass over each finished meeting's transcript proposes terms Amazon
+  # Transcribe probably misheard; an Admin accepts them into an Amazon
+  # Transcribe custom vocabulary or rejects them. Invoked asynchronously by the
+  # call event processor when a meeting ends, while Amazon Transcribe > Suggest
+  # custom vocabulary terms is on, and through listVocabularySuggestions,
+  # acceptVocabularySuggestions and rejectVocabularySuggestions (Admins only).
+  # See docs/transcription-and-translation.md.
+  # ----------------------------------------------------------------------------
+  VocabularySuggestionsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: index.handler
+      Role: !GetAtt VocabularySuggestionsFunctionRole.Arn
+      Runtime: python3.12
+      CodeUri: ../source/lambda_functions/vocabulary_suggestions
+      Description: Suggests custom vocabulary terms from finished meetings and applies an Admin's decisions
+      MemorySize: 512
+      # One model call over a bounded transcript, plus the paged transcript
+      # read; an accept reads and rewrites a vocabulary of at most 50 KB.
+      Timeout: 120
+      # A pass that timed out is not run again by Lambda, so a meeting is read
+      # and billed once; an operator can rerun one with the on-demand trigger.
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0
+      Environment:
+        Variables:
+          EVENT_SOURCING_TABLE: !Ref EventSourcingTable
+          CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
+          BEDROCK_REGION_OVERRIDE: !Ref AWS::Region
+          # Where the vocabulary file sent to Amazon Transcribe is written.
+          VOCABULARY_FILES_BUCKET: !Ref ConfigurationBucket
+          # Token usage per pass, for the meeting cost estimate, and the expiry
+          # of the Admins' audit entries.
+          METERING_TABLE_NAME: !Ref EventSourcingTable
+          METERING_EXPIRATION_DAYS: !Ref MeetingRecordExpirationInDays
+          MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
+      # Carries lma_config, lma_metering, lma_channels and lma_admin_audit. Pure
+      # Python, so it does not pin this function to an architecture.
+      Layers:
+        - !Ref ConfigurationPythonLayer
+      LoggingConfig:
+        LogGroup:
+          Fn::Sub: /${AIStackName}/resolvers/lambda/VocabularySuggestionsFunction
+    Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: W89
+            reason: Customer can use VPC if desired
+          - id: W92
+            reason: Customer can choose reserved concurrency based on their requirement.
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it scales based on demand"
+    # checkov:skip=CKV_AWS_116: "DLQ not required for a function whose work is re-runnable on demand"
+    # checkov:skip=CKV_AWS_117: "Function does not require VPC access as it only interacts with AWS services via APIs"
+    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data - only table and bucket names and a Region"
+    DependsOn:
+      - VocabularySuggestionsFunctionLogGroup
+
+  VocabularySuggestionsFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName:
+        Fn::Sub: /${AIStackName}/resolvers/lambda/VocabularySuggestionsFunction
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  VocabularySuggestionsFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Vocabulary suggestions function role
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal:
+              Service: !Sub "lambda.${AWS::URLSuffix}"
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: !Sub ${AIStackName}-VocabularySuggestions
+          PolicyDocument:
+            Version: 2012-10-17
+            Statement:
+              # The meeting record, its transcript segments, and the pending and
+              # rejected suggestions.
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${EventSourcingTable}"
+                Condition:
+                  ForAllValues:StringLike:
+                    "dynamodb:LeadingKeys":
+                      - "c#*"
+                      - "trs#*"
+                      - "vsg#*"
+              # The suggestions themselves, only under vsg#.
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:DeleteItem
+                Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${EventSourcingTable}"
+                Condition:
+                  ForAllValues:StringLike:
+                    "dynamodb:LeadingKeys":
+                      - "vsg#*"
+              # Metering records (mtr#) and the Admins' audit entries (admaudit#).
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${EventSourcingTable}"
+                Condition:
+                  ForAllValues:StringLike:
+                    "dynamodb:LeadingKeys":
+                      - "mtr#*"
+                      - "admaudit#*"
+              # Read-only, on the shared configuration table: the Amazon
+              # Transcribe and Amazon Bedrock Models sections.
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                Resource: !Ref ConfigurationTableArn
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/*"
+                  - !Sub "arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:custom-model/*"
+                  - !Sub "arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/*"
+              # Reading a vocabulary (GetVocabulary also gives the address of its
+              # file) and updating it from a file in the configuration bucket.
+              # The vocabulary is named by the configuration at run time, so the
+              # function, not this policy, holds an update to that one.
+              - Effect: Allow
+                Action:
+                  - transcribe:GetVocabulary
+                  - transcribe:UpdateVocabulary
+                Resource: !Sub "arn:${AWS::Partition}:transcribe:${AWS::Region}:${AWS::AccountId}:vocabulary/*"
+              # The vocabulary files. Amazon Transcribe reads the file an update
+              # names with the caller's permissions, so this role reads it too.
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${ConfigurationBucket}/vocabulary-files/*"
+              - Effect: Allow
+                Action:
+                  - kms:Decrypt
+                  - kms:Encrypt
+                  - kms:GenerateDataKey
+                  - kms:DescribeKey
+                Resource: !Ref CustomerManagedEncryptionKeyArn
+                Condition:
+                  StringEquals:
+                    "kms:ViaService":
+                      - !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
+                      - !Sub "s3.${AWS::Region}.${AWS::URLSuffix}"
+
+  AppSyncVocabularySuggestionsLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal:
+              Service: !Sub "appsync.${AWS::URLSuffix}"
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
+      Policies:
+        - PolicyName: !Sub ${AIStackName}-AppSyncInvokeVocabularySuggestions
+          PolicyDocument:
+            Version: 2012-10-17
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt VocabularySuggestionsFunction.Arn
+
+  VocabularySuggestionsLambdaDataSource:
+    Type: AWS::AppSync::DataSource
+    Properties:
+      ApiId: !Ref AppSyncApiId
+      Name: VocabularySuggestionsFunction
+      Description: Custom vocabulary suggestions, for Admins
+      Type: AWS_LAMBDA
+      ServiceRoleArn: !GetAtt AppSyncVocabularySuggestionsLambdaRole.Arn
+      LambdaConfig:
+        LambdaFunctionArn: !GetAtt VocabularySuggestionsFunction.Arn
+
   ##########################################################################
   # Resolvers declared in this stack (see the header). Each names the API
   # and a data source; the parent orders this stack after its schema.
   ##########################################################################
+
+  # The Admins' custom vocabulary suggestions (vocabulary_suggestions).
+  ListVocabularySuggestionsAppSyncResolver:
+    Type: AWS::AppSync::Resolver
+    Properties:
+      ApiId: !Ref AppSyncApiId
+      DataSourceName: !GetAtt VocabularySuggestionsLambdaDataSource.Name
+      TypeName: Query
+      FieldName: listVocabularySuggestions
+      RequestMappingTemplateS3Location: ../source/appsync/vocabularySuggestions.request.vtl
+      ResponseMappingTemplate: |
+        #if( $ctx.error )
+          $util.error($ctx.error.message, $ctx.error.type)
+        #end
+        $util.toJson($ctx.result)
+
+  AcceptVocabularySuggestionsAppSyncResolver:
+    Type: AWS::AppSync::Resolver
+    Properties:
+      ApiId: !Ref AppSyncApiId
+      DataSourceName: !GetAtt VocabularySuggestionsLambdaDataSource.Name
+      TypeName: Mutation
+      FieldName: acceptVocabularySuggestions
+      RequestMappingTemplateS3Location: ../source/appsync/vocabularySuggestions.request.vtl
+      ResponseMappingTemplate: |
+        #if( $ctx.error )
+          $util.error($ctx.error.message, $ctx.error.type)
+        #end
+        $util.toJson($ctx.result)
+
+  RejectVocabularySuggestionsAppSyncResolver:
+    Type: AWS::AppSync::Resolver
+    Properties:
+      ApiId: !Ref AppSyncApiId
+      DataSourceName: !GetAtt VocabularySuggestionsLambdaDataSource.Name
+      TypeName: Mutation
+      FieldName: rejectVocabularySuggestions
+      RequestMappingTemplateS3Location: ../source/appsync/vocabularySuggestions.request.vtl
+      ResponseMappingTemplate: |
+        #if( $ctx.error )
+          $util.error($ctx.error.message, $ctx.error.type)
+        #end
+        $util.toJson($ctx.result)
 
   # A person's own names in meetings, kept by advance_consent_resolver.
   UpdateMyAccountNamesAppSyncResolver:
@@ -3299,6 +3535,9 @@ Outputs:
     Value: !GetAtt LiveGuidanceAnalyzerFunction.Arn
   MeetingWhiteboardsFunctionArn:
     Value: !GetAtt MeetingWhiteboardsFunction.Arn
+  # Queued by the call event processor when a meeting ends.
+  VocabularySuggestionsFunctionArn:
+    Value: !GetAtt VocabularySuggestionsFunction.Arn
   # Where the call event processor makes the follow-ups, and the role they run as.
   LivePassFollowUpScheduleGroupName:
     Value: !Ref LivePassFollowUpScheduleGroup

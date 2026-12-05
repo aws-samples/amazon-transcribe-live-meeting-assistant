@@ -197,6 +197,11 @@ ADMIN_ONLY_FIELDS = [
     # The price table behind every meeting's cost estimate.
     ("Mutation", "updateCallPricing"),
     ("Query", "getCallPricing"),
+    # Custom vocabulary suggestions: an accept changes the Amazon Transcribe
+    # custom vocabulary every meeting is transcribed with.
+    ("Query", "listVocabularySuggestions"),
+    ("Mutation", "acceptVocabularySuggestions"),
+    ("Mutation", "rejectVocabularySuggestions"),
     # The configuration history: who changed the account-wide configuration and
     # what it held, and putting an earlier state of it back.
     ("Query", "listConfigurationRevisions"),

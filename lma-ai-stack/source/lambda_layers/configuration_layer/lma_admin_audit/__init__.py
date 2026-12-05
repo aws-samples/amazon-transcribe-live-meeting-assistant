@@ -11,8 +11,10 @@ one entry per account), the MCP server changes
 ``updateMCPServerCredentials``, ``importMCPServerLibrary``, and an MCP
 server's OAuth sign-in, ``handleOAuthCallback``) and the meeting
 assistant skill changes (``createSkill``, ``updateSkill``, ``deleteSkill``,
-``importSkill``, ``importSkillLibrary``) each call :func:`record` once the
-change is made. It does two things:
+``importSkill``, ``importSkillLibrary``), and the custom vocabulary
+suggestion decisions (``acceptVocabularySuggestions``,
+``rejectVocabularySuggestions``) each call :func:`record` once the change is
+made. It does two things:
 
 * It logs one line at INFO, ``admin action: {...}``, whose JSON names the
   action, the actor, the target and the time, in the function's own log group.

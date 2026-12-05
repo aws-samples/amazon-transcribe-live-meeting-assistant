@@ -74,6 +74,7 @@ from lma_config import (  # noqa: E402
     MEETING_AGENDA,
     MEETING_ASSIST,
     MEETING_PROCESSING,
+    TRANSCRIPTION,
     read_setting,
     shipped_setting_defaults,
 )
@@ -154,6 +155,10 @@ LIVE_GUIDANCE_ANALYZER_ARN = getenv("LIVE_GUIDANCE_ANALYZER_ARN", "")
 # WhiteboardsEnabled is true, and once more at each meeting's end. See
 # meeting_whiteboards and docs/meeting-whiteboards.md.
 MEETING_WHITEBOARDS_ARN = getenv("MEETING_WHITEBOARDS_ARN", "")
+# Custom vocabulary suggestions, queued once at each meeting's end while
+# Amazon Transcribe > Suggest custom vocabulary terms is on. See
+# vocabulary_suggestions and docs/transcription-and-translation.md.
+VOCABULARY_SUGGESTIONS_ARN = getenv("VOCABULARY_SUGGESTIONS_ARN", "")
 # Where each pass's follow-up is made: a one-time EventBridge Scheduler schedule
 # an interval ahead, in this group and run as this role, so what was said
 # before a pause is read then (live_run_gate). Either empty, none is made.
@@ -539,6 +544,34 @@ def queue_whiteboard_run(call_id: str, trigger: str = "auto") -> None:
     except Exception:  # pylint: disable=broad-except
         LOGGER.exception(
             "Could not queue a whiteboard run; continuing", extra=dict(call_id=call_id)
+        )
+
+
+def vocabulary_suggestions_on() -> bool:
+    """Amazon Transcribe > Suggest custom vocabulary terms after each meeting.
+
+    Read when a meeting ends, on the section's immediate tier. A read that fails
+    is off: the suggestions are an enhancement, and the function checks the
+    setting again before its model call.
+    """
+    try:
+        return bool(read_setting(TRANSCRIPTION.name, "vocabularySuggestions", default=False))
+    except Exception:  # pylint: disable=broad-except
+        LOGGER.warning("Could not read the vocabulary suggestions setting; not queueing a pass")
+        return False
+
+
+def queue_vocabulary_suggestions(call_id: str) -> None:
+    """Queue the vocabulary pass for an ended meeting, fire-and-forget, as queue_whiteboard_run."""
+    try:
+        LAMBDA_HOOK_CLIENT.invoke(
+            FunctionName=VOCABULARY_SUGGESTIONS_ARN,
+            InvocationType="Event",
+            Payload=json.dumps({"CallId": call_id, "Trigger": "meeting-end"}),
+        )
+    except Exception:  # pylint: disable=broad-except
+        LOGGER.exception(
+            "Could not queue the vocabulary suggestions; continuing", extra=dict(call_id=call_id)
         )
 
 
@@ -3055,6 +3088,12 @@ async def _process_event_api_mutation(
         # makes none when nothing is left to read or research.
         if LIVE_GUIDANCE_ANALYZER_ARN and not was_already_ended:
             queue_guidance_run(message.get("CallId"), "meeting-ended")
+
+        # Custom vocabulary suggestions: one pass over the finished meeting, for
+        # an Admin to review. Queued only while the setting is on, so a
+        # deployment with it off pays for no invoke at all.
+        if VOCABULARY_SUGGESTIONS_ARN and not was_already_ended and vocabulary_suggestions_on():
+            queue_vocabulary_suggestions(message.get("CallId"))
 
         if TRANSCRIPT_DELETION_FUNCTION_ARN and not was_already_ended:
             LAMBDA_HOOK_CLIENT.invoke(

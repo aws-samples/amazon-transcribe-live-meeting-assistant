@@ -667,6 +667,12 @@ type Mutation @aws_iam {
 	updateLLMPromptTemplate(input: UpdateLLMPromptTemplateInput!): UpdateLLMPromptTemplateOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	# The price table the per-meeting cost estimate is computed with.
 	updateCallPricing(input: UpdateCallPricingInput!): UpdateCallPricingOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
+	# Custom vocabulary suggestions (docs/transcription-and-translation.md):
+	# adds the named suggestions' phrases to the configured Amazon Transcribe
+	# custom vocabulary in one update, or rejects them so the same pairs are not
+	# suggested again. For Admins, checked again in the resolver Lambda.
+	acceptVocabularySuggestions(input: AcceptVocabularySuggestionsInput!): VocabularySuggestionDecisions @aws_cognito_user_pools(cognito_groups: ["Admin"])
+	rejectVocabularySuggestions(input: RejectVocabularySuggestionsInput!): VocabularySuggestionDecisions @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	# The schema-driven configuration editor's save: every section it changed,
 	# checked against each section's schema and saved as one revision.
 	updateConfiguration(input: UpdateConfigurationInput!): UpdateConfigurationOutput @aws_cognito_user_pools(cognito_groups: ["Admin"])
@@ -847,6 +853,9 @@ type Query @aws_iam {
 	getTroubleshootingJob(JobId: ID!): TroubleshootingJob @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	# The price table behind those estimates, for the Admin who edits it.
 	getCallPricing: CallPricing @aws_cognito_user_pools(cognito_groups: ["Admin"])
+	# The pending custom vocabulary suggestions, with the vocabulary they would
+	# be added to, for Admins.
+	listVocabularySuggestions: VocabularySuggestionList @aws_cognito_user_pools(cognito_groups: ["Admin"])
 	# What the configuration editor renders: every section's schema, the shipped
 	# baseline and a profile's changes over it. Profile defaults to "custom".
 	getConfiguration(Profile: String): ConfigurationDocument @aws_cognito_user_pools(cognito_groups: ["Admin"])
@@ -3308,6 +3317,83 @@ input UpdateCallPricingInput {
 type UpdateCallPricingOutput @aws_cognito_user_pools {
 	Success: Boolean!
 	Version: Int
+}
+
+# A term a meeting's transcript suggests adding to the custom vocabulary: the
+# Term as it should be written, the Phrase Amazon Transcribe would be given (and
+# DisplayAs, when the phrase does not write the term), the ways it was heard,
+# and the meetings it came from. SuggestionId is "<LanguageCode>#<key>".
+type VocabularySuggestion @aws_cognito_user_pools {
+	SuggestionId: ID!
+	LanguageCode: String!
+	Term: String!
+	Phrase: String!
+	DisplayAs: String
+	HeardAs: [String]
+	Reason: String
+	SuggestedCount: Int
+	Meetings: [String]
+	FirstSuggestedAt: AWSDateTime
+	LastSuggestedAt: AWSDateTime
+}
+
+# An Amazon Transcribe custom vocabulary in this account and Region. State is
+# Amazon Transcribe's VocabularyState: PENDING while an update is processed,
+# then READY, or FAILED with FailureReason.
+type TranscribeVocabularySummary @aws_cognito_user_pools {
+	Name: String
+	LanguageCode: String
+	State: String
+	FailureReason: String
+	LastModifiedTime: AWSDateTime
+}
+
+# listVocabularySuggestions: whether suggestions are on, the Amazon Transcribe
+# section's language and vocabulary, that vocabulary's state, and what stops an
+# accept (Problem), if anything.
+type VocabularySuggestionList @aws_cognito_user_pools {
+	Enabled: Boolean
+	LanguageCode: String
+	ConfiguredVocabulary: String
+	Vocabulary: TranscribeVocabularySummary
+	Problem: String
+	Suggestions: [VocabularySuggestion]
+}
+
+# One suggestion to accept, with the Admin's edits of its phrase and display
+# form; a value left out keeps the suggestion's own, and an empty DisplayAs
+# clears it.
+input VocabularySuggestionAcceptance {
+	SuggestionId: ID!
+	Phrase: String
+	DisplayAs: String
+}
+
+# The phrases are added to the Amazon Transcribe section's custom vocabulary,
+# which must be of the suggestions' language; no other can be named.
+input AcceptVocabularySuggestionsInput {
+	Items: [VocabularySuggestionAcceptance!]!
+}
+
+input RejectVocabularySuggestionsInput {
+	SuggestionIds: [ID!]!
+}
+
+type VocabularySuggestionOutcome @aws_cognito_user_pools {
+	SuggestionId: ID!
+	Applied: Boolean
+	Message: String
+}
+
+# What an accept or a reject did: one outcome per suggestion named, and for an
+# accept the vocabulary updated and its state afterwards (PENDING while Amazon
+# Transcribe processes the update).
+type VocabularySuggestionDecisions @aws_cognito_user_pools {
+	Success: Boolean!
+	Message: String
+	VocabularyName: String
+	VocabularyState: String
+	Outcomes: [VocabularySuggestionOutcome]
 }
 
 # Short-lived auth token for reaching a Virtual Participant's noVNC port when
