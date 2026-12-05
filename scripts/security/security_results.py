@@ -34,7 +34,10 @@ this run to ``security/test-results/<VERSION>/`` with curate_snapshot.py, from
 this run's reports only: a step that was not run is recorded as not run, never
 read from an earlier run's report. ``--replace`` overwrites an existing snapshot
 of the same version, and ``--allow-failures`` writes one that records failures,
-once they have been handled.
+once they have been handled. ``--continuum-dir`` (``CONTINUUM_DIR=``) adds the
+record of a triaged AWS Continuum export (``make stacktest-continuum``, run by hand
+once per release, never by this script); it is checked before anything runs, and
+the run stops at once if it is not ready to publish.
 """
 
 from __future__ import annotations
@@ -248,8 +251,35 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="write a snapshot that records failures (only once they are handled)",
     )
+    parser.add_argument(
+        "--continuum-dir",
+        default=None,
+        help="with --snapshot: a triaged AWS Continuum export to record (scratch/continuum/<run id>/)",
+    )
+    parser.add_argument(
+        "--continuum-task-hours-used",
+        type=float,
+        default=None,
+        help="the task hours the Continuum job used, from the service console",
+    )
     args = parser.parse_args(argv)
     out_dir = Path(args.out_dir)
+    continuum_dir = Path(args.continuum_dir) if args.continuum_dir else None
+    if args.continuum_task_hours_used is not None and continuum_dir is None:
+        parser.error(
+            "--continuum-task-hours-used belongs to an export; pass --continuum-dir (CONTINUUM_DIR)"
+        )
+    if continuum_dir is not None:
+        if not args.snapshot:
+            parser.error(
+                "--continuum-dir records the export in the snapshot; pass --snapshot (SNAPSHOT=1)"
+            )
+        try:
+            # Checked first: a refusal after the whole set has run would waste the run.
+            curate_snapshot.read_continuum(continuum_dir, set(), args.continuum_task_hours_used)
+        except curate_snapshot.ContinuumRefusal as err:
+            print(f"refusing to write the snapshot: {err}", file=sys.stderr)
+            return 1
     steps = plan(args.stack_name, args.region, args.python, out_dir)
     commit = curate_snapshot.head_commit()
     run(steps, out_dir)
@@ -275,16 +305,23 @@ def main(argv: list[str] | None = None) -> int:
     status = 0 if all(s.status == 0 for s in steps) else 1
     if args.snapshot:
         sources, commits, not_run = snapshot_inputs(steps, commit, out_dir)
-        snapshot, forbidden = curate_snapshot.build(
-            sources,
-            version=curate_snapshot.repo_version(),
-            date=when[:10],
-            stack_version=version,
-            commits=commits,
-            not_run=not_run,
-            suppressions=REPO_ROOT / ".srt" / "suppressions.json",
-            live_junit=fresh_live_junit(steps, out_dir),
-        )
+        try:
+            # Checked again: the export may have changed while the set ran.
+            snapshot, forbidden = curate_snapshot.build(
+                sources,
+                version=curate_snapshot.repo_version(),
+                date=when[:10],
+                stack_version=version,
+                commits=commits,
+                not_run=not_run,
+                suppressions=REPO_ROOT / ".srt" / "suppressions.json",
+                live_junit=fresh_live_junit(steps, out_dir),
+                continuum_dir=continuum_dir,
+                continuum_hours=args.continuum_task_hours_used,
+            )
+        except curate_snapshot.ContinuumRefusal as err:
+            print(f"refusing to write the snapshot: {err}", file=sys.stderr)
+            return 1
         try:
             target = curate_snapshot.write(
                 snapshot,

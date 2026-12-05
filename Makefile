@@ -104,7 +104,8 @@ CFN_TEMPLATES := \
 	lma-nova-sonic-config-stack/deployment/nova-sonic-config.yaml \
 	$(VP_DIR)/template.yaml \
 	lma-vpc-stack/template.yaml \
-	$(WEBSOCKET_DIR)/deployment/lma-websocket-transcriber.yaml
+	$(WEBSOCKET_DIR)/deployment/lma-websocket-transcriber.yaml \
+	scripts/security/continuum/continuum-proxy.yml
 
 # Discover Python Lambda function directories (those with .py files)
 LAMBDA_FUNCTION_DIRS := $(sort $(dir $(wildcard $(LAMBDA_FUNCTIONS_DIR)/*/*.py)))
@@ -854,6 +855,43 @@ endif
 		$(if $(filter 1 true yes,$(ZAP_ACTIVE)),--active) \
 		$(if $(TARGETS),--targets "$(TARGETS)")
 
+# AWS Security Agent (AWS Continuum, `aws securityagent`) penetration test of a
+# disposable stack, once per release and by hand only: see docs/security-testing.md
+# and the 'run-security-tests' skill. Deploys its own stack (the published template
+# for REGION, FROM_CODE=1 or TEMPLATE_URL=...) unless STACK names one to reuse, a
+# CloudFront proxy, test accounts and meetings, and creates the pentest. CONFIRM=1
+# then starts the FULL job, which bills per task-hour up to MAX_TASK_HOURS (at
+# least 20; about 50 USD per task-hour), exports to scratch/continuum/<RUN_ID>/ and
+# tears down. DRY_RUN=<any value> prints the plan and touches nothing; only
+# CONFIRM=1 exactly starts the job, so each flag fails safe. Exit 0 = done, 1 =
+# teardown left something, 2 = could not run or the job did not complete.
+# STACK is read on purpose instead of SECTEST_STACK, which falls back to LMA_STACK_NAME.
+stacktest-continuum: ## AWS Continuum pentest of a disposable stack (Usage: make stacktest-continuum MAX_TASK_HOURS=20 [FROM_CODE=1|TEMPLATE_URL=<url>|STACK=<name>] [REGION=us-east-1] [DRY_RUN=1] [CONFIRM=1]; ACTION=teardown RUN_ID=<id>)
+ifneq ($(ACTION),teardown)
+ifndef MAX_TASK_HOURS
+	$(error MAX_TASK_HOURS is not set (at least 20). Usage: make stacktest-continuum MAX_TASK_HOURS=20 [FROM_CODE=1|TEMPLATE_URL=<url>|STACK=<name>] [DRY_RUN=1] [CONFIRM=1])
+endif
+else
+ifndef RUN_ID
+	$(error RUN_ID is not set. Usage: make stacktest-continuum ACTION=teardown RUN_ID=<id>)
+endif
+endif
+	LMA_CLI="$(or $(LMA_CLI),$(wildcard $(CURDIR)/$(VENV_DIR)/bin/lma),lma)" $(PYTHON) scripts/security/continuum_pentest.py \
+		$(if $(ACTION),--action $(ACTION),) \
+		$(if $(REGION),--region $(REGION),) \
+		$(if $(RUN_ID),--run-id $(RUN_ID),) \
+		$(if $(STACK),--stack-name $(STACK),) \
+		$(if $(filter 1,$(FROM_CODE)),--from-code,) \
+		$(if $(TEMPLATE_URL),--template-url "$(TEMPLATE_URL)",) \
+		$(if $(ADMIN_EMAIL),--admin-email $(ADMIN_EMAIL),) \
+		$(if $(MAX_TASK_HOURS),--max-task-hours $(MAX_TASK_HOURS),) \
+		$(if $(TEST_SCOPE),--test-scope $(TEST_SCOPE),) \
+		$(if $(REPORT_DIR),--output-dir "$(REPORT_DIR)",) \
+		$(if $(filter 1,$(CONFIRM)),--confirm,) \
+		$(if $(DRY_RUN),--dry-run,) \
+		$(if $(filter 1,$(NO_TEARDOWN)),--no-teardown,) \
+		$(if $(filter 0,$(KEEP_AGENT_SPACE)),--no-keep-agent-space,)
+
 # Offline: SRT and the static role checks. With STACK: also stacktest-rbac and a
 # passive stacktest-zap. Every step runs; summary in scratch/security-results/.
 # SNAPSHOT=1 then writes this run's counts-only snapshot to
@@ -862,15 +900,21 @@ endif
 # ALLOW_FAILURES=1 writes one that records failures, once they are handled.
 SNAPSHOT_FLAGS = $(if $(filter 1 true yes,$(REPLACE)),--replace) \
 	$(if $(filter 1 true yes,$(ALLOW_FAILURES)),--allow-failures)
-security-results: ## Run the security tests as a set (Usage: make security-results [STACK=<name> REGION=<region>] [SNAPSHOT=1])
+# CONTINUUM_DIR=scratch/continuum/<run id> adds a triaged stacktest-continuum export
+# (with its dispositions.json); CONTINUUM_TASK_HOURS_USED gives the hours it used.
+# Passed whether or not SNAPSHOT is set, so that security_results.py refuses an
+# export given without SNAPSHOT=1 instead of ignoring it.
+CONTINUUM_FLAGS = $(if $(CONTINUUM_DIR),--continuum-dir "$(CONTINUUM_DIR)") \
+	$(if $(CONTINUUM_TASK_HOURS_USED),--continuum-task-hours-used $(CONTINUUM_TASK_HOURS_USED))
+security-results: ## Run the security tests as a set (Usage: make security-results [STACK=<name> REGION=<region>] [SNAPSHOT=1 [CONTINUUM_DIR=<export>]])
 	$(SECTEST_REGION_ENV) $(PYTHON) scripts/security/security_results.py \
 		$(if $(STACK),--stack-name "$(STACK)") $(if $(REGION),--region "$(REGION)") \
-		$(if $(filter 1 true yes,$(SNAPSHOT)),--snapshot $(SNAPSHOT_FLAGS))
+		$(if $(filter 1 true yes,$(SNAPSHOT)),--snapshot $(SNAPSHOT_FLAGS)) $(CONTINUUM_FLAGS)
 
 # Curate the snapshot from reports already on disk, without running the tests.
 # CURATE_ARGS passes flags through, e.g. --stack-version 0.4.1 --commit live-rbac=<sha>.
 security-snapshot: ## Write security/test-results/<VERSION>/ from existing local reports (Usage: make security-snapshot [CURATE_ARGS=...])
-	$(PYTHON) scripts/security/curate_snapshot.py $(SNAPSHOT_FLAGS) $(CURATE_ARGS)
+	$(PYTHON) scripts/security/curate_snapshot.py $(SNAPSHOT_FLAGS) $(CONTINUUM_FLAGS) $(CURATE_ARGS)
 
 ##@ Product Demo Recording
 # Narrated demo videos of the web UI: see .claude/skills/product-demo/SKILL.md. The

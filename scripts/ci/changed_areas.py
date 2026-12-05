@@ -440,6 +440,21 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # the assessment to running with SRT's scanner venv first on PATH (test_srt_run.py).
     ("scripts/srt/setup.py", "security_tests"),
     ("scripts/srt/run.py", "security_tests"),
+    # ...hold the snapshot's scope list to the testing doc's (test_curate_snapshot.py),
+    # and hold the Continuum driver to the parameters and outputs lma-main.yaml
+    # declares and to the context documents it uploads (test_continuum_pentest.py).
+    ("docs/security-testing.md", "security_tests"),
+    ("lma-main.yaml", "security_tests"),
+    ("docs/user-based-access-control.md", "security_tests"),
+    ("docs/meeting-consent.md", "security_tests"),
+    ("lma-ai-stack/source/appsync/role-matrix.json", "security_tests"),
+    ("threat-modeling/architecture/*.md", "security_tests"),
+    ("threat-modeling/threat-analysis/stride-analysis.md", "security_tests"),
+    ("threat-modeling/feature-threats/*.md", "security_tests"),
+    # ...import the synthetic meeting kit through continuum_seed.py, whose interface
+    # test_continuum_seed.py holds; and the proxy template is in the cfn-lint list.
+    ("scripts/synthetic_meetings/kit.py", "security_tests"),
+    ("scripts/security/continuum/*.yml", "templates"),
     # The AI stack's static tests hold the recorded scan decisions for its templates
     # to resources those templates declare (test_srt_decisions_match_templates.py).
     (".srt/suppressions.json", "ai_stack_tests"),
