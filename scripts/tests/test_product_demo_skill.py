@@ -76,6 +76,20 @@ class TestStoryboardsFile:
             missing = REQUIRED_FIELDS - set(board)
             assert not missing, f"storyboard {board.get('id')!r} lacks {sorted(missing)}"
 
+    def test_kind_is_full_or_an_exec_cut_of_a_full_demo(self):
+        boards = {b["id"]: b for b in _storyboards()}
+        for board in boards.values():
+            kind = board.get("kind")
+            assert kind in (None, "full", "exec-cut"), f"{board['id']}: kind {kind!r}"
+            if kind == "exec-cut":
+                source = boards.get(board.get("cut_of"))
+                assert source and source.get("kind") == "full", (
+                    f"{board['id']}: cut_of must name a storyboard with kind: full"
+                )
+                assert board["id"] == f"{source['id']}-exec", board["id"]
+            else:
+                assert "cut_of" not in board, f"{board['id']}: cut_of is for an exec-cut only"
+
     def test_ids_are_unique_slugs(self):
         ids = [b["id"] for b in _storyboards()]
         assert len(ids) == len(set(ids))

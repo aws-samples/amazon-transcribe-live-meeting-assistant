@@ -257,8 +257,11 @@ what changed since, not repeat it.
 ## The shape of the story
 
 The audience has to care about what LMA does before it hears about the controls.
-A **full product demo** (a meeting from start to finish, about 6–10 minutes) is
-built in this order. A shorter demo of the other kinds below (2–4 minutes) keeps
+A **full product demo** is a storyboard entry with `kind: full`: a meeting from
+start to finish, about 6–10 minutes, built in this order. Set `kind: full` when
+you plan one. An entry without `kind` is a feature demo, even when it follows a
+whole meeting, as `lma-overview` does; it gets neither this full shape nor an
+executive cut until its entry says `kind: full`. A shorter demo of the other kinds below (2–4 minutes) keeps
 the same order but uses only the parts it needs. It still shows its feature live
 and still names the safeguards it touches, but it skips the parts it has no use
 for, such as a downstream consumer for a demo of sharing.
@@ -334,8 +337,10 @@ cut's. Write the cut's own
 lines in the copy's `narration.md`, check the copy with `render --dry-run` (its
 pacing table should list only the kept chapters), and then render it. Add it to
 `scripts/demo_storyboards.yaml` as a complete storyboard entry of its own,
-`<id>-exec`: copy the full demo's entry, keep only the chapters the cut keeps
-(at least three), and give each its own `say` line. Give the cut its own
+`<id>-exec`: copy the full demo's entry, set `kind: exec-cut` and `cut_of: <id>`
+so a later run reads it as a cut of that demo's footage and does not plan to
+record it, keep only the chapters the cut keeps (at least three), and give each
+its own `say` line. Give the cut its own
 `duration_target` (2–3 minutes), `hook`, `closing`, `takeaways` and
 `last_recorded`. `make
 test-ux-recorder` checks every entry for all its fields. It gets its own `demo.md` and `docs-entry.md`,
@@ -839,7 +844,7 @@ sentence or open it with "which is".
    top; whether a new demo replaces it is the user's decision, not yours.
 6. Update the storyboard's `last_recorded` with the date and the version shown in
    Deployment Info.
-7. For a full product demo, make the executive cut from a copy of the session
+7. For a full product demo (`kind: full`), make the executive cut from a copy of the session
    (see [The shape of the story](#the-shape-of-the-story)), with its own `demo.md`
    and `docs-entry.md`.
 8. Delete the fixtures you made (meetings, and any setting you changed), and run
