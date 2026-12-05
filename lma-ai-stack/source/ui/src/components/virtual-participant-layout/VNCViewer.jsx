@@ -168,7 +168,9 @@ const VNCViewer = ({
     });
     if (!endpoint) {
       session.ended = true;
+      setConnected(false);
       setConnecting(false);
+      setReconnecting(false);
       setError('The live view is not available: its address is not one this deployment serves.');
       return () => {
         session.cancelled = true;

@@ -9,7 +9,8 @@ updateVirtualParticipant with IAM credentials. lma-ai-stack/test/test_vp_viewer_
 evaluates the resolver's request template; only a deployed stack shows the
 resolver AppSync runs, with the identity AppSync supplies for each kind of
 caller. No meeting is needed: the Virtual Participant is scheduled a month
-ahead, so it never launches, and its row is deleted at the end.
+ahead, so it never launches, and it is deleted at the end with
+deleteVirtualParticipants, which also removes its EventBridge schedule.
 
 ``test_user_caller_cannot_set_vnc_endpoint``
     The owner (a throwaway User) and a throwaway Admin are refused each viewer
@@ -35,6 +36,9 @@ pytest.importorskip("pycognito")
 
 CREATE = """mutation Create($input: CreateVirtualParticipantInput!) {
   createVirtualParticipant(input: $input) { id Owner }
+}"""
+DELETE = """mutation Delete($input: DeleteVirtualParticipantsInput!) {
+  deleteVirtualParticipants(input: $input) { Result }
 }"""
 UPDATE = """mutation Update($input: UpdateVirtualParticipantInput!) {
   updateVirtualParticipant(input: $input) { id joinMethod vncEndpoint vncPort vncReady }
@@ -87,10 +91,15 @@ def vp_id(deployment: probe.Deployment, users):
     try:
         yield created["id"]
     finally:
-        table = deployment.session.resource("dynamodb").Table(
-            deployment.ai_resources["VirtualParticipantTable"]
-        )
-        table.delete_item(Key={"id": created["id"]})
+        # deleteVirtualParticipants removes the row and its EventBridge schedule;
+        # the row is deleted directly only if that call did not.
+        response = probe.call(deployment, users["owner"], DELETE, {"input": {"ids": [created["id"]]}})
+        result = ((response.get("data") or {}).get("deleteVirtualParticipants") or {}).get("Result", "")
+        if "Successfully deleted 1" not in result:
+            table = deployment.session.resource("dynamodb").Table(
+                deployment.ai_resources["VirtualParticipantTable"]
+            )
+            table.delete_item(Key={"id": created["id"]})
 
 
 def _row(deployment: probe.Deployment, vp_id: str) -> dict:
