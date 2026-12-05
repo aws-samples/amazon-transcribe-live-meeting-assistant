@@ -35,7 +35,8 @@ Where things are kept, in the meetings table:
     suggested. Expires :data:`PENDING_DAYS` days after it was last suggested,
     and never after the meeting it was last suggested from.
 ``PK = vsg#rejected``, ``SK = <language>#<pair digest>``
-    A rejected pair: the digest, who rejected it and when. No meeting text.
+    A rejected pair: the digest and when. No meeting text and no person; the audit
+    entry of the reject names who.
 ``PK = vsg#lock``, ``SK = <vocabulary>``
     Held while an accept updates that vocabulary, so two accepts never write
     it from the same file; it lapses after :data:`UPDATE_LOCK_SECONDS`.
@@ -276,6 +277,17 @@ def rejected_pairs(language_code: str) -> set:
     }
 
 
+def is_rejected(language_code: str, heard: str, term: str) -> bool:
+    """Whether an Admin has rejected this pair, read now rather than from a snapshot."""
+    pair = pure.pair_key(language_code, heard, term)
+    item = dynamodb.get_item(
+        TableName=EVENT_SOURCING_TABLE,
+        Key={"PK": {"S": REJECTED_PK}, "SK": {"S": f"{language_code}#{pair}"}},
+        ConsistentRead=True,
+    ).get("Item")
+    return item is not None
+
+
 def read_pending(suggestion_id: str) -> Optional[Dict[str, Any]]:
     item = dynamodb.get_item(
         TableName=EVENT_SOURCING_TABLE,
@@ -322,25 +334,32 @@ def store_suggestions(  # pylint: disable=too-many-arguments
 ) -> Tuple[int, int]:
     """Add the kept suggestions to the pending ones; (added, merged).
 
-    A term already pending gains the new way it was heard and the meeting; a
-    new term is added while the language has fewer than MAX_PENDING.
+    A term already pending gains the new way it was heard and the meeting, and
+    counts one more meeting only if this meeting is new to it, so a pass run
+    again over the same meeting does not raise the count; a new term is added
+    while the language has fewer than MAX_PENDING. Each suggestion is read again
+    just before it is written, and dropped if its pair was rejected meanwhile,
+    so a decision an Admin made while the model call ran is not undone.
     """
     now = time.time() if now is None else now
     stamp = _iso(datetime.fromtimestamp(now, timezone.utc))
-    by_id = {str(item.get("SK")): item for item in pending}
     added = merged = 0
-    count = len(by_id)
+    count = len(pending)
     for suggestion in suggestions:
         suggestion_id = f"{language_code}#{pure.term_key(suggestion.term)}"
-        existing = by_id.get(suggestion_id)
+        if is_rejected(language_code, suggestion.heard, suggestion.term):
+            continue
+        existing = read_pending(suggestion_id)
         if existing is None and count >= MAX_PENDING:
             continue
         heard = list(existing.get("HeardAs") or []) if existing else []
         if suggestion.heard not in heard:
             heard.append(suggestion.heard)
         meetings = list(existing.get("Meetings") or []) if existing else []
-        if call_id not in meetings:
+        new_meeting = call_id not in meetings
+        if new_meeting:
             meetings.append(call_id)
+        times = int(existing.get("SuggestedCount") or 1) if existing else 0
         item = {
             "PK": PENDING_PK,
             "SK": suggestion_id,
@@ -352,13 +371,12 @@ def store_suggestions(  # pylint: disable=too-many-arguments
             "Reason": (existing.get("Reason") if existing else suggestion.reason) or None,
             "HeardAs": heard[-MAX_HEARD:],
             "Meetings": meetings[-MAX_MEETINGS:],
-            "SuggestedCount": int(existing.get("SuggestedCount") or 1) + 1 if existing else 1,
+            "SuggestedCount": times + 1 if new_meeting else max(times, 1),
             "FirstSuggestedAt": existing.get("FirstSuggestedAt") if existing else stamp,
             "LastSuggestedAt": stamp,
             "ExpiresAfter": _expiry(meeting, now),
         }
         dynamodb.put_item(TableName=EVENT_SOURCING_TABLE, Item=_typed(item))
-        by_id[suggestion_id] = item
         if existing is None:
             added += 1
             count += 1
@@ -765,9 +783,10 @@ def reject(event: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str, 
                     {
                         "PK": REJECTED_PK,
                         "SK": f"{language_code}#{pair}",
+                        # No actor: the audit entry below names who rejected,
+                        # and expires; this row is kept, so it holds no person.
                         "PairKey": pair,
                         "RejectedAt": stamp,
-                        "RejectedBy": actor,
                     }
                 ),
             )

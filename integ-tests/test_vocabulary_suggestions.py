@@ -112,6 +112,28 @@ def _refused(response: dict) -> bool:
     )
 
 
+def _pure():
+    """The function's own pure.py, for the digest a rejection is stored under."""
+    import sys  # pylint: disable=import-outside-toplevel
+    from pathlib import Path  # pylint: disable=import-outside-toplevel
+
+    root = Path(__file__).resolve().parents[1] / "lma-ai-stack" / "source"
+    for path in (root / "lambda_functions" / "vocabulary_suggestions", root / "lambda_layers" / "configuration_layer"):
+        if str(path) not in sys.path:
+            sys.path.insert(0, str(path))
+    import importlib.util  # pylint: disable=import-outside-toplevel
+
+    # Under a name of its own: several Lambda directories have a pure.py.
+    spec = importlib.util.spec_from_file_location(
+        "vocabulary_suggestions_pure", root / "lambda_functions" / "vocabulary_suggestions" / "pure.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    # Registered first: its dataclass looks its own module up while it is made.
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 def _function_name(deployment: probe.Deployment) -> str:
     from ws_stream_probe import _stack_resources  # pylint: disable=import-outside-toplevel
 
@@ -299,21 +321,28 @@ def test_a_meetings_suggestion_is_accepted_into_a_throwaway_vocabulary(deploymen
     assert kube[0]["SuggestionId"] not in [s["SuggestionId"] for s in after["Suggestions"]]
 
     # Any other suggestion this meeting made is rejected, and remembered.
-    others = [s["SuggestionId"] for s in ours if s is not kube[0]]
+    others = [s for s in ours if s is not kube[0]]
     if others:
+        # The keys the rejections are stored under, worked out as the function does,
+        # so teardown removes this run's rows and no one else's.
+        expected = {
+            f"{s['LanguageCode']}#{_pure().pair_key(s['LanguageCode'], heard, s['Term'])}"
+            for s in others
+            for heard in s.get("HeardAs") or []
+        }
+        run["rejected"] = sorted(expected)
         rejected = _data(
-            probe.call(deployment, admin, REJECT, {"input": {"SuggestionIds": others}}),
+            probe.call(
+                deployment, admin, REJECT, {"input": {"SuggestionIds": [s["SuggestionId"] for s in others]}}
+            ),
             "rejectVocabularySuggestions",
         )
         assert all(o["Applied"] for o in rejected["Outcomes"]), rejected
-        # Only this run's Admin's rejections, which teardown removes.
         remembered = [
-            item
-            for item in _partition(run["ddb"], run["table"], REJECTED_PK)
-            if item.get("RejectedBy") == admin.username
+            item for item in _partition(run["ddb"], run["table"], REJECTED_PK) if item["SK"] in expected
         ]
-        run["rejected"] = [item["SK"] for item in remembered]
-        assert remembered and all(set(item) <= {"PK", "SK", "PairKey", "RejectedAt", "RejectedBy"} for item in remembered)
+        assert {item["SK"] for item in remembered} == expected
+        assert all(set(item) == {"PK", "SK", "PairKey", "RejectedAt"} for item in remembered)
 
 
 def test_a_user_is_refused_the_suggestions(deployment, run) -> None:

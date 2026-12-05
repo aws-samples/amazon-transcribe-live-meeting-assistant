@@ -299,15 +299,54 @@ def test_a_pending_suggestion_expires_after_thirty_days_at_most(world) -> None:
     assert item["ExpiresAfter"] <= time.time() + index.PENDING_DAYS * 86400 + 5
 
 
-def test_a_term_suggested_again_is_merged_into_the_pending_one(world) -> None:
+def test_a_term_another_meeting_suggests_is_merged_into_the_pending_one(world) -> None:
+    suggestion_id = f"en-US#{pure.term_key('Kubernetes')}"
+    world.dynamo.add(
+        {
+            "PK": index.PENDING_PK,
+            "SK": suggestion_id,
+            "SuggestionId": suggestion_id,
+            "LanguageCode": "en-US",
+            "Term": "Kubernetes",
+            "Phrase": "Kubernetes",
+            "HeardAs": ["onto cube"],
+            "Meetings": ["meeting-0"],
+            "SuggestedCount": 1,
+        }
+    )
+    add_meeting(world)
+    assert run(world)["Message"] == "0 new and 1 repeated"
+    [item] = pending(world)
+    assert item["HeardAs"] == ["onto cube", "cube and eighties"]
+    assert item["Meetings"] == ["meeting-0", CALL_ID]
+    assert item["SuggestedCount"] == 2
+    assert item["Term"] == "Kubernetes"
+
+
+def test_a_meeting_read_again_is_not_counted_twice(world) -> None:
     add_meeting(world)
     run(world)
     world.bedrock.answer = {"suggestions": [{"heard": "onto cube", "term": "kubernetes"}]}
-    assert run(world)["Message"] == "0 new and 1 repeated"
+    assert run(world, trigger="on-demand")["Message"] == "0 new and 1 repeated"
     [item] = pending(world)
     assert item["HeardAs"] == ["cube and eighties", "onto cube"]
-    assert item["SuggestedCount"] == 2
-    assert item["Term"] == "Kubernetes"
+    assert item["Meetings"] == [CALL_ID]
+    assert item["SuggestedCount"] == 1
+
+
+def test_a_pair_rejected_while_the_model_call_runs_is_not_written_back(world, monkeypatch) -> None:
+    add_meeting(world)
+    answer = index.call_bedrock
+
+    def call_then_reject(prompt, call_id):
+        text = answer(prompt, call_id)
+        pair = pure.pair_key("en-US", "cube and eighties", "Kubernetes")
+        world.dynamo.add({"PK": index.REJECTED_PK, "SK": f"en-US#{pair}", "PairKey": pair})
+        return text
+
+    monkeypatch.setattr(index, "call_bedrock", call_then_reject)
+    assert run(world)["Stored"] == 0
+    assert pending(world) == []
 
 
 def test_a_term_already_in_the_configured_vocabulary_is_not_suggested(world) -> None:
@@ -621,7 +660,8 @@ def test_rejecting_remembers_each_pair_as_a_digest_and_forgets_the_suggestion(wo
     assert pending(world) == []
     [remembered] = [item for (pk, _), item in world.dynamo.items.items() if pk == index.REJECTED_PK]
     assert remembered["PairKey"] == pure.pair_key("en-US", "cube and eighties", "Kubernetes")
-    assert remembered["RejectedBy"] == "admin@example.com"
+    assert set(remembered) == {"PK", "SK", "PairKey", "RejectedAt"}
+    assert world.audited[0][0][2] == "admin@example.com"
     stored_text = json.dumps(remembered).lower()
     assert "kubernetes" not in stored_text and "cube" not in stored_text
     assert world.audited[0][0][0] == "vocabulary.reject_suggestions"

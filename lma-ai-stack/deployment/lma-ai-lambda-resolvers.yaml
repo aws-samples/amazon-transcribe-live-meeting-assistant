@@ -3059,6 +3059,10 @@ Resources:
       # One model call over a bounded transcript, plus the paged transcript
       # read; an accept reads and rewrites a vocabulary of at most 50 KB.
       Timeout: 120
+      # A pass that timed out is not run again by Lambda, so a meeting is read
+      # and billed once; an operator can rerun one with the on-demand trigger.
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0
       Environment:
         Variables:
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
