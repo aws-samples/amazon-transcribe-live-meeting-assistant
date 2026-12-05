@@ -125,9 +125,9 @@ def test_vp_transcribes_speech_and_chat_from_a_google_meet(
     guest = None
     try:
         # The guest first: a Virtual Participant leaves a meeting it is alone in
-        # after about a minute. The guest's audio plays from the moment its
-        # microphone opens on the pre-join screen, so its conversation starts
-        # after a lead-in long enough for the VP to join too.
+        # after about a minute. The guest's audio plays from the moment it is
+        # in the call, so its conversation starts after a lead-in long enough
+        # for the VP to join too.
         outcome = "not started"
         for _ in range(GUEST_ATTEMPTS):
             # A fresh task has a new address and browser fingerprint, which Meet
