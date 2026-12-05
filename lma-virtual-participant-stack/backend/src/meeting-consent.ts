@@ -369,8 +369,9 @@ export const CHAT_ONLY_REPLY_LINE = (consentPhrase: string, objectionPhrase: str
 export const MAX_EVIDENCE_IMAGES = 24;
 
 /**
- * Of MAX_EVIDENCE_IMAGES, the most taken for typed consents (one each), so the
- * rest are always there for the grant's participant list and for objections.
+ * Of MAX_EVIDENCE_IMAGES, the most taken for consents (one each, a typed reply's chat
+ * screenshot or a spoken one's caption line), so the rest are always there for the
+ * grant's participant list and for objections.
  */
 export const MAX_CONSENT_REPLY_EVIDENCE_IMAGES = 18;
 
@@ -2399,6 +2400,15 @@ export class MeetingConsentFlow {
         if (this.evidenceUsed >= MAX_EVIDENCE_IMAGES) {
             log.info(`[consent] no caption line image: this meeting already has ${MAX_EVIDENCE_IMAGES}`);
             return;
+        }
+        // Consents share the allowance typed consents have, so images stay
+        // for the grant's participant list and for objections.
+        if (heard.decision === 'consent') {
+            if (this.consentRepliesImaged >= MAX_CONSENT_REPLY_EVIDENCE_IMAGES) {
+                log.info(`[consent] no caption line image: ${MAX_CONSENT_REPLY_EVIDENCE_IMAGES} consents already have one`);
+                return;
+            }
+            this.consentRepliesImaged += 1;
         }
         const key = consentEvidenceKey(this.deps.callId(), Date.parse(shot.capturedAt) || this.clock(), 'caption');
         try {

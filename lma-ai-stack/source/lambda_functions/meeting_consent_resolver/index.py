@@ -1252,7 +1252,7 @@ def confirm_reply_signals(
     name: ``name`` must be that one, and the event, when it was recorded under
     another name, is recorded under ``name`` from now on, without the speaker
     link of the listening's attribution, and marked ``ListeningSpeakerDiffered``.
-    It is allowed only with the captions among the event's signals. Otherwise,
+    It is allowed only with the captions among the signals sent. Otherwise,
     or when nothing would change, nothing is written and the record is answered
     as it is.
     """

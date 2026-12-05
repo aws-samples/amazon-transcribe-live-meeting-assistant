@@ -2754,7 +2754,7 @@ Arguments that are checked:
   captions name, and when the reply was recorded under another name it is
   recorded under that one from now on, without its speaker link, and marked
   `ListeningSpeakerDiffered`; this is accepted only with `captions` among the
-  reply's signals. A signed-in user's `ConfirmsEventId` is ignored. An attestation
+  `Signals` sent. A signed-in user's `ConfirmsEventId` is ignored. An attestation
   a backend role relays is recorded as the meeting owner's; `AttestedBy`, when
   given, must name the owner.
 - Names are cut at 100 characters, reply and statement texts at 500, notices

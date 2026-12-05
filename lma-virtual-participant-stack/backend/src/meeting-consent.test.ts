@@ -191,7 +191,7 @@ class FakeApi implements ConsentApi {
                 if (!event) return;
                 const same = normalizeParticipantName(event.ParticipantName) === normalizeParticipantName(input.ParticipantName);
                 const merged = ['listening', 'captions'].filter((s) => [...(event.Signals ?? []), ...(input.Signals ?? [])].includes(s));
-                if (!same && !(input.ListeningSpeakerDiffered && merged.includes('captions'))) return;
+                if (!same && !(input.ListeningSpeakerDiffered && (input.Signals ?? []).includes('captions'))) return;
                 event.Signals = merged;
                 if (input.ListeningSpeakerDiffered) (event as { ListeningSpeakerDiffered?: boolean }).ListeningSpeakerDiffered = true;
                 if (!same) event.ParticipantName = input.ParticipantName;
@@ -2073,6 +2073,22 @@ test('the other signal hearing a reply after SIGNAL_MATCH_MS is a new reading, a
     const voiced = (h.api.record?.Events ?? []).filter((e) => e.Source === 'voice');
     assert.deepEqual(voiced.map((e) => e.Signals), [['listening']]);
     assert.deepEqual(shots.taken, [], 'Bo had consented already: nothing of the line is kept');
+    h.flow.stop();
+});
+
+test('caption line images of consents stay within the consents allowance, leaving room for an objection', async () => {
+    const h = await harness({ deployment: { mode: 'notify' } });
+    const shots = captionShots();
+    for (let n = 1; n <= MAX_CONSENT_REPLY_EVIDENCE_IMAGES + 2; n += 1) {
+        h.flow.handleCaptionReply(`Person ${n}`, 'LMA, I consent.', shots.shoot(`p${n}`));
+        h.advance(SIGNAL_MATCH_MS);
+    }
+    await settleAll(h);
+    const consentImages = h.api.evidenceInputs.filter((i) => /-caption-/.test(i.S3Key) && /consented/.test(i.Note ?? ''));
+    assert.equal(consentImages.length, MAX_CONSENT_REPLY_EVIDENCE_IMAGES);
+    h.flow.handleCaptionReply('Bo Chen', 'LMA, I object.', shots.shoot('bo'));
+    await settleAll(h);
+    assert.ok(h.api.evidenceInputs.some((i) => i.Note === 'Caption line when Bo Chen objected aloud'));
     h.flow.stop();
 });
 
