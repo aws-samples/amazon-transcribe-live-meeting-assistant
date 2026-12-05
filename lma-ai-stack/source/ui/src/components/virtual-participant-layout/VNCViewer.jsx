@@ -280,7 +280,9 @@ const VNCViewer = ({
         if (session.cancelled) return;
         session.ended = true;
         console.error('Failed to connect:', err);
-        setError(`Failed to connect: ${err.message}`);
+        // A refused token mint is a GraphQL error, whose reason is in errors[]
+        // (for example, the live view waiting for the meeting's consent).
+        setError(`Failed to connect: ${err?.errors?.[0]?.message || err?.message || 'unknown error'}`);
         setConnecting(false);
       }
     };

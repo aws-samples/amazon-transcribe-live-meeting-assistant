@@ -627,6 +627,11 @@ To record such a meeting, launch a Virtual Participant again once the chat is
 available, or use a capture method that records the notice itself (see
 [Stream Audio/Video and the Desktop Capture App](#stream-audiovideo-and-the-desktop-capture-app)).
 
+While capture is withheld, the VP's live view (the **VNC Preview**) does not open either,
+for the owner, a user the VP is shared with or an Admin: it opens once the meeting's consent
+allows recording and transcription. See
+[How a viewer is authorized](virtual-participant.md#how-a-viewer-is-authorized).
+
 ### Objections
 
 In every mode an objection, typed in the chat or said aloud, stops capture at
