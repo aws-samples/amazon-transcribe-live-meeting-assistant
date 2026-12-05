@@ -258,7 +258,7 @@ operation: storing one (`addChatAttachment`) and the meeting archive
 | `Consent` | The consent record's mode, rule, status, whether capture is allowed, the notice, and each reply: who replied, consent or objection, how and when |
 | Recordings | Whether the meeting has audio and video recordings (`HasAudioRecording`, `HasVideoRecording`), the capture sessions they are placed by (`Sessions`), and, from `getParticipantMeetingRecordings`, links to them signed for 15 minutes |
 | Chat attachments | From `getChatAttachments`: each stored image or file shared in the meeting chat, with its file name, kind, type, size, AI title and summary, the chat line it belongs to, a thumbnail link for an image and a download link, each signed for an hour; and the name and reason of one recorded by name only |
-| Deletions | When the transcript or the recordings were deleted under the Retention settings (`TranscriptDeletedAt`, `RecordingsDeletedAt`) |
+| Deletions | When the transcript or the recordings were deleted under the Retention settings, and what the transcript deletion removed (`TranscriptDeletedAt`, `TranscriptDeletionScope`, `RecordingsDeletedAt`) |
 
 Not shown, as the owner's own material: the meeting context and its editor,
 the checklist and its evidence, the labels, the audience, the summary profile,

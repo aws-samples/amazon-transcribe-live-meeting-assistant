@@ -31,4 +31,22 @@ describe('TranscriptDeletionNotice', () => {
     expect(screen.getByText('Transcript deleted')).toBeInTheDocument();
     expect(screen.queryByText('Transcript to be deleted')).not.toBeInTheDocument();
   });
+
+  it('says only the summary is kept after a deletion of everything, or of no recorded scope', () => {
+    [undefined, 'everything'].forEach((scope) => {
+      const { unmount } = render(<TranscriptDeletionNotice deletedAt="2026-11-02T10:30:00.000Z" scope={scope} />);
+      expect(screen.getByText(/The summary is kept\.$/)).toBeInTheDocument();
+      expect(screen.queryByText(/whiteboards/)).not.toBeInTheDocument();
+      unmount();
+    });
+  });
+
+  it('says what was kept after a deletion of the transcript alone', () => {
+    render(<TranscriptDeletionNotice deletedAt="2026-11-02T10:30:00.000Z" scope="raw_content" />);
+    expect(
+      screen.getByText(
+        /The summary, the whiteboards, the files shared in the meeting and the links shared in its chat are kept\./,
+      ),
+    ).toBeInTheDocument();
+  });
 });

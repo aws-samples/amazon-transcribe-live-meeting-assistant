@@ -16,10 +16,14 @@ it is decided before it is built: the ``getCall`` rule, as for every archive.
 
 What the export never holds: an image (key frames are given by their alt text),
 a recording, a signed link, or the consent evidence (only whether it exists).
-Once the transcript was deleted under the Retention settings, the transcript,
-the links from the chat and the participants are left out, the checklist's
-evidence has no quotes, and the whiteboards (deleted with the transcript) are an
-empty list.
+Once the transcript was deleted under the Retention settings, the transcript
+and the participants are left out and the checklist's evidence has no quotes.
+What else is left depends on what the deletion removed (``meeting.transcriptDeletionScope``):
+after ``everything`` the links from the chat are left out and the whiteboards,
+deleted with the transcript, are an empty list; after ``raw_content`` the
+whiteboards are given as they are, and the links as the deletion kept them on
+the meeting record (lma_chat_links.links_kept), each with ``sharedBy`` null,
+since no participant is listed for it to name.
 """
 
 from __future__ import annotations
@@ -30,7 +34,11 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Seque
 
 # pylint: disable=import-error
 from lma_channels import canonical_channel  # configuration layer
-from lma_chat_links import extract_links  # configuration layer
+from lma_chat_links import KEPT_LINKS_FIELD, extract_links, links_kept  # configuration layer
+from lma_config.transcript_deletion import (  # configuration layer
+    drawn_content_deleted,
+    recorded_scope,
+)
 from lma_consent.summary import (  # configuration layer
     consent_events,
     meeting_consent_output,
@@ -144,6 +152,7 @@ def meeting_part(meeting: Mapping[str, Any], name: str) -> Dict[str, Any]:
     }
     if meeting.get("TranscriptDeletedAt"):
         part["transcriptDeletedAt"] = meeting["TranscriptDeletedAt"]
+        part["transcriptDeletionScope"] = recorded_scope(meeting)
     return part
 
 
@@ -251,6 +260,18 @@ def transcript_part(
             )
     entries.sort(key=lambda e: e["startTime"])
     return entries
+
+
+def kept_links_part(meeting: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """The links a transcript deletion with the raw_content scope kept on the meeting record.
+
+    The same shape as links_part's. ``sharedBy`` is null: it names a
+    participant, and none is listed once the transcript is deleted.
+    """
+    return [
+        {"url": link["url"], "startTime": link["startTime"], "sharedBy": None}
+        for link in links_kept(meeting.get(KEPT_LINKS_FIELD))
+    ]
 
 
 def links_part(rows: Sequence[Mapping[str, Any]], speakers: Speakers) -> List[Dict[str, Any]]:
@@ -566,6 +587,9 @@ def build_export(
             {**entry, "consent": participant_consent(entry["speakerId"], events)}
             for entry in speakers.participants()
         ]
+    elif not retained and "chat" in wanted and not drawn_content_deleted(meeting):
+        # Deleted with the raw_content scope, which kept the links as data.
+        export["links"] = kept_links_part(meeting)
     if "consent" in wanted:
         # The same shape as get_meeting_consent's answer.
         export["consent"] = meeting_consent_output(
@@ -596,6 +620,9 @@ def build_export(
     if "guidance" in wanted:
         export["guidance"] = guidance_part(notifications)
     if "whiteboards" in wanted:
-        # Drawn from the transcript, so deleted with it.
-        export["whiteboards"] = whiteboards_part(whiteboards) if retained else []
+        # Drawn from the transcript, so deleted with it, unless the deletion
+        # removed the transcript alone.
+        export["whiteboards"] = (
+            [] if drawn_content_deleted(meeting) else whiteboards_part(whiteboards)
+        )
     return export

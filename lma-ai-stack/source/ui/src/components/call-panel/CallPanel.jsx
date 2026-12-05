@@ -1909,6 +1909,7 @@ const CallTranscriptContainer = ({
         <h2 className="meeting-assistant-visually-hidden">Transcript</h2>
         <TranscriptDeletionNotice
           deletedAt={item.transcriptDeletedAt}
+          scope={item.transcriptDeletionScope}
           scheduledFor={item.transcriptDeletionScheduledFor}
         />
         <RecordingDeletionNotice

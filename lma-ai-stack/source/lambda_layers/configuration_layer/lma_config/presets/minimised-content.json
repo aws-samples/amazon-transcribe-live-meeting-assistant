@@ -24,6 +24,7 @@
       "mode": "merge",
       "values": {
         "transcriptDeletionAfterSummary": "immediately",
+        "transcriptDeletionScope": "everything",
         "recordingDeletionAfterSummary": "immediately"
       }
     },

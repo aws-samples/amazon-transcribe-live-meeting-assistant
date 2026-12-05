@@ -137,6 +137,7 @@ export const mergeCallUpdate = (existing, call) => ({
   // any other update leaves them out.
   TranscriptDeletionScheduledFor: call.TranscriptDeletionScheduledFor || existing?.TranscriptDeletionScheduledFor,
   TranscriptDeletedAt: call.TranscriptDeletedAt || existing?.TranscriptDeletedAt,
+  TranscriptDeletionScope: call.TranscriptDeletionScope || existing?.TranscriptDeletionScope,
   TranscriptSegmentsDeleted: call.TranscriptSegmentsDeleted ?? existing?.TranscriptSegmentsDeleted,
   TranscriptFilesDeleted: call.TranscriptFilesDeleted ?? existing?.TranscriptFilesDeleted,
   RecordingDeletionScheduledFor: call.RecordingDeletionScheduledFor || existing?.RecordingDeletionScheduledFor,

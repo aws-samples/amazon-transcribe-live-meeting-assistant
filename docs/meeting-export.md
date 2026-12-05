@@ -141,8 +141,12 @@ optional, so a document validates with or without it.
   `default`. The profile that wrote the stored summary is `summary.profile`,
   which can differ: a regeneration can choose another profile for one run.
 - When the transcript was deleted under the
-  [Retention settings](transcript-deletion.md), `transcriptRetained` is false
-  and `transcriptDeletedAt` says when.
+  [Retention settings](transcript-deletion.md), `transcriptRetained` is false,
+  `transcriptDeletedAt` says when, and `transcriptDeletionScope` says what the
+  deletion removed: `everything`, the transcript and everything drawn from it,
+  or `raw_content`, the transcript itself. Added within version 1: an export of
+  a meeting deleted by an earlier version gives `everything`, which is what it
+  removed.
 
 ### `participants`
 
@@ -199,7 +203,9 @@ Transcript entries are in time order. `kind` is one of:
 The meeting assistant's own answers are not in the export.
 
 `links` lists each address typed in the chat once, with the time it was first
-shared and who shared it.
+shared and who shared it. After the transcript was deleted with
+`raw_content`, the links are the ones the deletion kept on the meeting record,
+and `sharedBy` is null, because no participant is listed for it to name.
 
 `keyframes` lists the key frames of shared content. Each has an `altText`: its
 title, the start of its text, or the time it was shown. Frames of the camera
@@ -333,15 +339,22 @@ version 1, so an export made by an earlier version does not have them.
 
 When the transcript was deleted under the Retention settings:
 
-- `transcript`, `links` and `participants` are left out;
-- `meeting.transcriptRetained` is false;
+- `transcript` and `participants` are left out;
+- `meeting.transcriptRetained` is false, and `meeting.transcriptDeletionScope`
+  says what the deletion removed;
 - checklist evidence has no quotes, and neither it nor the action items, the
   decisions or the risks have an `endTime`; the decisions and risks have no
   `segmentId` either.
 
-The guidance and the whiteboards are deleted with the transcript, so `guidance` and
-`whiteboards` are then empty. The
-summary and the action items are kept, as the meeting keeps them.
+The guidance is deleted with the transcript, so `guidance` is then empty. The
+rest depends on **Retention › What the transcript deletion removes**:
+
+| | `everything` | `raw_content` |
+|---|---|---|
+| `links` | Left out | The links the deletion kept, each with a null `sharedBy` |
+| `whiteboards` | Empty: deleted with the transcript | The whiteboards as they are now |
+
+The summary and the action items are kept, as the meeting keeps them.
 
 ## Related
 

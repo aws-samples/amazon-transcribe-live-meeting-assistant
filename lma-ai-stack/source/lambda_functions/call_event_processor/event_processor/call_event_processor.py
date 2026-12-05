@@ -2181,7 +2181,8 @@ async def execute_add_chat_attachment_mutation(
             message,
             owner=None,
             shared_with=None,
-            expires_after=get_transcription_ttl(),
+            # Kept by a transcript deletion with the raw_content scope.
+            expires_after=get_transcription_ttl(drawn_content=True),
         )
     except AttachmentEventError as error:
         LOGGER.error(

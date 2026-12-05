@@ -140,6 +140,7 @@ PRESET_VALUES = {
         },
         "retention": {
             "transcriptDeletionAfterSummary": "off",
+            "transcriptDeletionScope": "everything",
             "recordingDeletionAfterSummary": "off",
         },
         "recording": {"recordAudio": True, "recordScreenVideo": True, "recordVpMeetingVideo": True},
@@ -166,6 +167,7 @@ PRESET_VALUES = {
         },
         "retention": {
             "transcriptDeletionAfterSummary": "off",
+            "transcriptDeletionScope": "everything",
             "recordingDeletionAfterSummary": "off",
         },
         "recording": {"recordAudio": True, "recordScreenVideo": True, "recordVpMeetingVideo": True},
@@ -192,6 +194,7 @@ PRESET_VALUES = {
         },
         "retention": {
             "transcriptDeletionAfterSummary": "after_15_minutes",
+            "transcriptDeletionScope": "everything",
             "recordingDeletionAfterSummary": "immediately",
         },
         "recording": {
@@ -222,6 +225,7 @@ PRESET_VALUES = {
         },
         "retention": {
             "transcriptDeletionAfterSummary": "after_15_minutes",
+            "transcriptDeletionScope": "everything",
             "recordingDeletionAfterSummary": "immediately",
         },
         "recording": {
@@ -252,6 +256,7 @@ PRESET_VALUES = {
         },
         "retention": {
             "transcriptDeletionAfterSummary": "off",
+            "transcriptDeletionScope": "everything",
             "recordingDeletionAfterSummary": "off",
         },
         "recording": {
@@ -292,6 +297,7 @@ PRESET_VALUES = {
         },
         "retention": {
             "transcriptDeletionAfterSummary": "off",
+            "transcriptDeletionScope": "everything",
             "recordingDeletionAfterSummary": "off",
         },
         "recording": {
@@ -332,6 +338,7 @@ PRESET_VALUES = {
         },
         "retention": {
             "transcriptDeletionAfterSummary": "immediately",
+            "transcriptDeletionScope": "everything",
             "recordingDeletionAfterSummary": "immediately",
         },
         "recording": {
@@ -366,6 +373,7 @@ PRESET_VALUES = {
         },
         "retention": {
             "transcriptDeletionAfterSummary": "off",
+            "transcriptDeletionScope": "everything",
             "recordingDeletionAfterSummary": "off",
         },
         "recording": {"recordAudio": True, "recordScreenVideo": True, "recordVpMeetingVideo": True},

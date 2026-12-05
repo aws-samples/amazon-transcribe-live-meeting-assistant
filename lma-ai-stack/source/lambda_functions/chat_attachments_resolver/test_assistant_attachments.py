@@ -19,7 +19,7 @@ import importlib.util
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -61,8 +61,9 @@ def person(username: str) -> str:
 class FakeDynamo:
     """The meeting row only: owned by owner@, shared with friend@."""
 
-    def __init__(self, transcript_deleted: bool = False) -> None:
+    def __init__(self, transcript_deleted: bool = False, scope: Optional[str] = None) -> None:
         self.transcript_deleted = transcript_deleted
+        self.scope = scope
 
     def get_item(self, **kwargs):
         assert kwargs["Key"]["PK"]["S"] == f"c#{CALL}"
@@ -72,6 +73,8 @@ class FakeDynamo:
         }
         if self.transcript_deleted:
             item["TranscriptDeletedAt"] = {"S": "2026-11-01T11:00:00Z"}
+            if self.scope:
+                item["TranscriptDeletionScope"] = {"S": self.scope}
         return {"Item": item}
 
 
@@ -176,8 +179,9 @@ def test_the_upload_expires_a_day_after_it_is_signed():
     assert answer["ExpiresAt"] == "2026-11-02T12:00:00.000Z"
 
 
-def test_no_file_is_taken_once_the_meetings_transcript_is_deleted(monkeypatch):
-    monkeypatch.setattr(index, "DYNAMODB", FakeDynamo(transcript_deleted=True))
+@pytest.mark.parametrize("scope", [None, "everything", "raw_content"])
+def test_no_file_is_taken_once_the_meetings_transcript_is_deleted(monkeypatch, scope):
+    monkeypatch.setattr(index, "DYNAMODB", FakeDynamo(transcript_deleted=True, scope=scope))
     with pytest.raises(index.ForbiddenError, match="transcript has been deleted"):
         upload(OWNER)
 
@@ -275,12 +279,30 @@ def test_the_backend_reads_the_requesters_own_file_with_a_signed_link(monkeypatc
     assert urlparse(answer["DownloadUrl"]).path.lstrip("/") == stored()
 
 
-def test_no_file_is_answered_once_the_meetings_transcript_is_deleted(monkeypatch):
+@pytest.mark.parametrize("scope", [None, "everything"])
+def test_no_file_is_answered_once_the_meetings_transcript_is_deleted(monkeypatch, scope):
     head = FakeS3Head({stored(): (NOW, "application/pdf", 1234)})
     monkeypatch.setattr(index.S3, "head_object", head)
-    monkeypatch.setattr(index, "DYNAMODB", FakeDynamo(transcript_deleted=True))
+    monkeypatch.setattr(index, "DYNAMODB", FakeDynamo(transcript_deleted=True, scope=scope))
     assert read(BACKEND) is None
     assert head.asked == []
+
+
+def test_a_file_kept_by_a_deletion_of_the_transcript_alone_is_still_answered(monkeypatch):
+    head = FakeS3Head({stored(): (NOW, "application/pdf", 1234)})
+    monkeypatch.setattr(index.S3, "head_object", head)
+    monkeypatch.setattr(index, "DYNAMODB", FakeDynamo(transcript_deleted=True, scope="raw_content"))
+    answer = index.get_assistant_attachment(
+        {
+            "callId": CALL,
+            "conversationId": CONVERSATION,
+            "attachmentId": "abcDEF123_-xyz",
+            "requester": "owner@example.com",
+        },
+        index.caller_of({"identity": BACKEND}),
+        now=NOW,
+    )
+    assert answer["Size"] == 1234 and answer["DownloadUrl"]
 
 
 def test_another_persons_file_is_never_found(monkeypatch):

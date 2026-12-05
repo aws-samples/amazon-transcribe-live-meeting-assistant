@@ -1,4 +1,5 @@
 {
   "transcriptDeletionAfterSummary": "off",
+  "transcriptDeletionScope": "everything",
   "recordingDeletionAfterSummary": "off"
 }

@@ -38,6 +38,13 @@ except ImportError:  # pragma: no cover - a configuration layer from before the 
     deletion_delay_minutes = None
     SEGMENT_EXPIRY_LIMIT_DAYS = 2.0
 
+try:
+    # pylint: disable-next=import-error
+    from lma_config import TRANSCRIPT_SCOPE_RAW_CONTENT, deletion_scope
+except ImportError:  # pragma: no cover - a configuration layer from before the scope
+    deletion_scope = None
+    TRANSCRIPT_SCOPE_RAW_CONTENT = "raw_content"
+
 # The stack parameters' values: MeetingRecordExpirationInDays and
 # TranscriptionExpirationInDays. Each is the default of a Retention setting on
 # the Configuration page and also its upper limit, so a record is given the
@@ -110,12 +117,30 @@ def _deletes_transcripts_after_summary() -> bool:
         return False
 
 
-def get_transcription_ttl(limited_by_deletion: bool = True):
+def _deletion_keeps_drawn_content() -> bool:
+    """Whether the transcript deletion keeps what is drawn from the transcript (raw_content)."""
+    if deletion_scope is None:
+        return False
+    try:
+        return deletion_scope() == TRANSCRIPT_SCOPE_RAW_CONTENT
+    except Exception:  # pylint: disable=broad-except -- the shorter expiry is the safe one
+        logging.getLogger(__name__).warning(
+            "could not read what the transcript deletion removes; giving the record the "
+            "expiry of what it removes",
+            exc_info=True,
+        )
+        return False
+
+
+def get_transcription_ttl(limited_by_deletion: bool = True, drawn_content: bool = False):
     """The expiry of a record that follows the transcript retention.
 
     ``limited_by_deletion`` is for records that hold transcript text, which
     the transcript deletion removes; a record that only shares the retention
     period, such as a key frame, passes False and keeps the full period.
+    ``drawn_content`` is a record drawn from the transcript that the deletion
+    removes only with its ``everything`` scope, such as a chat attachment:
+    with ``raw_content`` the deletion keeps it, so it keeps the full period.
     """
     days = _retention_days(
         "transcriptionExpirationInDays",
@@ -125,7 +150,11 @@ def get_transcription_ttl(limited_by_deletion: bool = True):
     # While transcripts are deleted after the summary, the transcript deletion
     # function removes each segment; the short expiry is what removes it if
     # that deletion never ran.
-    if limited_by_deletion and _deletes_transcripts_after_summary():
+    if (
+        limited_by_deletion
+        and _deletes_transcripts_after_summary()
+        and not (drawn_content and _deletion_keeps_drawn_content())
+    ):
         days = min(days, SEGMENT_EXPIRY_LIMIT_DAYS)
     return get_ttl(days)
 

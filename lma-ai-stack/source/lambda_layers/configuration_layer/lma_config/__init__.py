@@ -135,7 +135,13 @@ from .transcribe_options import (
 from .transcript_deletion import (
     SEGMENT_EXPIRY_LIMIT_DAYS,
     SUMMARY_WAIT_MINUTES,
+    TRANSCRIPT_DELETION_SCOPES,
+    TRANSCRIPT_SCOPE_EVERYTHING,
+    TRANSCRIPT_SCOPE_RAW_CONTENT,
     deletion_delay_minutes,
+    deletion_scope,
+    drawn_content_deleted,
+    recorded_scope,
 )
 
 __all__ = [
@@ -220,6 +226,12 @@ __all__ = [
     "resolve_model_id",
     "deep_merge",
     "deletion_delay_minutes",
+    "deletion_scope",
+    "drawn_content_deleted",
+    "recorded_scope",
+    "TRANSCRIPT_DELETION_SCOPES",
+    "TRANSCRIPT_SCOPE_EVERYTHING",
+    "TRANSCRIPT_SCOPE_RAW_CONTENT",
     "recording_deletion_delay_minutes",
     "diff_bodies",
     "is_profile_key",
