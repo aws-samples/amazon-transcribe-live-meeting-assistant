@@ -1915,6 +1915,7 @@ const CallTranscriptContainer = ({
           deletedAt={item.recordingsDeletedAt}
           scheduledFor={item.recordingDeletionScheduledFor}
           filesDeleted={item.recordingFilesDeleted ?? null}
+          trigger={item.recordingDeletionTrigger}
           hasRecordings={hasRecordings(item)}
         />
         <CallInProgressTranscript

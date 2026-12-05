@@ -610,16 +610,23 @@ Deleting a meeting removes, for that meeting:
 - every version of the files people attached to their meeting assistant
   conversations about it;
 - its notifications, and every user's dismissals and mutes on it;
-- its audio recording and its video recording, with any video segments still in
-  the bucket;
-- the transcript and summary files in `lma-transcripts/` whose names begin with
-  the meeting's ID; the transcript knowledge base drops their entries at its next
-  sync;
+- its audio and video recordings: the files its recording links name, for every
+  session of the meeting, with the raw audio stored beside a WAV and any video
+  segments still in the meeting's own folder;
+- its transcript and summary files in `lma-transcripts/` and their metadata
+  files, and Amazon Transcribe's output for an uploaded meeting, each by its
+  exact name; the transcript knowledge base drops their entries at its next sync;
 - every Virtual Participant record that names the meeting, after ending a Virtual
   Participant still in it.
 
 Every file it removes from the recordings bucket is removed with all its versions
-and delete markers, so no earlier version is left behind. If a step fails, for
+and delete markers, so no earlier version is left behind. Files are removed by
+the names the meeting record and its producers give them, never by a search on
+the start of a name. A recording the meeting record does not link to (the transcriber stores
+one when a second connection reaches a session that already has its recording)
+is removed by the bucket's lifecycle rule after `AudioRecordingExpirationInDays`.
+Once its recordings are removed, the meeting record says so until it is deleted
+itself, so the meeting page no longer offers them. If a step fails, for
 example a file that Amazon S3 does not delete or a Virtual Participant record that
 cannot be removed, the meeting record is not deleted: the page reports that the
 deletion failed, the meeting stays in the list, and deleting it again repeats

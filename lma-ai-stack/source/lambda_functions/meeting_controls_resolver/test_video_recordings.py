@@ -172,8 +172,11 @@ def test_deleting_a_meeting_deletes_the_video_named_on_its_record(monkeypatch) -
     monkeypatch.setattr(index, "delete_meeting_notifications", lambda callid: 0)
     monkeypatch.setattr(index, "delete_meeting_whiteboards", lambda callid: 0)
     monkeypatch.setattr(
-        index, "delete_video_recordings", lambda callid, url, _earlier: calls.append((callid, url))
+        index,
+        "delete_video_recordings",
+        lambda callid, url, _earlier: calls.append((callid, url)) or 0,
     )
+    monkeypatch.setattr(index, "record_recordings_deleted", lambda callid, files: True)
 
     class _Field:
         def __getattr__(self, _name):

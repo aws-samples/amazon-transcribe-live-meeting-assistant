@@ -74,6 +74,7 @@ const mapCallsAttributes = (calls) => {
       RecordingDeletionScheduledFor: recordingDeletionScheduledFor,
       RecordingsDeletedAt: recordingsDeletedAt,
       RecordingFilesDeleted: recordingFilesDeleted,
+      RecordingDeletionTrigger: recordingDeletionTrigger,
       // When the meeting record expires (epoch seconds), by the deployment's
       // days to keep meeting records.
       ExpiresAfter: expiresAfter,
@@ -176,6 +177,7 @@ const mapCallsAttributes = (calls) => {
       recordingDeletionScheduledFor,
       recordingsDeletedAt,
       recordingFilesDeleted,
+      recordingDeletionTrigger,
       expiresAfter,
       remoteParticipantName,
       systemLabel,
@@ -277,6 +279,7 @@ export const adoptMeetingCopy = (current, incoming) => {
     recordingDeletionScheduledFor: keep('recordingDeletionScheduledFor'),
     recordingsDeletedAt: keep('recordingsDeletedAt'),
     recordingFilesDeleted: keep('recordingFilesDeleted'),
+    recordingDeletionTrigger: keep('recordingDeletionTrigger'),
     expiresAfter: keep('expiresAfter'),
     transcriptionPause: keep('transcriptionPause'),
     // Not selected by the list query; never cleared once written.
