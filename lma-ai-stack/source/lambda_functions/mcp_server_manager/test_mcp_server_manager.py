@@ -707,3 +707,113 @@ def test_a_request_summary_reports_presence_and_references() -> None:
         "HasAuthConfig": True,
         "Version": "1.0.0",
     }
+
+
+# ---------------------------------------------------------------------------
+# Token URLs in a saved AuthConfig (lma_token_endpoint)
+# ---------------------------------------------------------------------------
+
+TOKEN_URL = "https://login.example.test/oauth/token"
+
+
+@pytest.fixture
+def resolved(monkeypatch: pytest.MonkeyPatch) -> dict:
+    """No DNS: each host resolves to what ``resolved`` maps it to (a public address by default)."""
+    import lma_token_endpoint  # pylint: disable=import-error,import-outside-toplevel
+
+    answers: dict = {}
+    monkeypatch.setattr(
+        lma_token_endpoint,
+        "_addresses_of",
+        lambda host, _port: set(answers.get(host, {"1.1.1.1"})),
+    )
+    return answers
+
+
+def _oauth_auth(auth_type: str, token_url: object) -> str:
+    oauth = {"clientId": "c1", "scopes": []}
+    if token_url is not None:
+        oauth["tokenUrl"] = token_url
+    return json.dumps({"authType": auth_type, "oauth": oauth})
+
+
+REFUSED_STORED_TOKEN_URLS = [
+    "http://login.example.test/oauth/token",
+    "https://user:pw@login.example.test/oauth/token",  # pragma: allowlist secret
+    "https://internal.example.test/oauth/token",  # resolves to a private address below
+    "",
+]
+
+
+def _install_with(auth_config: str) -> tuple:
+    table = mock.Mock()
+    table.query.return_value = {"Items": []}
+    item = {
+        "ServerId": "remote",
+        "Name": "Remote",
+        "NpmPackage": "https://server.example.test/mcp",
+        "PackageType": "streamable-http",
+        "ServerUrl": "https://server.example.test/mcp",
+        "RequiresAuth": True,
+        "AuthConfig": auth_config,
+    }
+    return _call("installMCPServer", table, input=item), table
+
+
+def _save_credentials_with(auth_config: str) -> tuple:
+    table = mock.Mock()
+    table.get_item.return_value = {"Item": {"ServerId": "remote"}}
+    result = _call(
+        "updateMCPServerCredentials", table, input={"ServerId": "remote", "AuthConfig": auth_config}
+    )
+    return result, table
+
+
+@pytest.mark.parametrize("auth_type", ["oauth_client_credentials", "oauth2"])
+@pytest.mark.parametrize("token_url", REFUSED_STORED_TOKEN_URLS)
+def test_install_stores_no_auth_config_whose_token_url_is_not_public_https(
+    resolved, auth_type, token_url
+) -> None:
+    resolved["internal.example.test"] = {"10.0.0.5"}
+    result, table = _install_with(_oauth_auth(auth_type, token_url))
+    assert result["Success"] is False
+    assert result["Message"] == index.lma_token_endpoint.TOKEN_URL_HELP
+    table.put_item.assert_not_called()
+
+
+@pytest.mark.parametrize("auth_type", ["oauth_client_credentials", "oauth2"])
+@pytest.mark.parametrize("token_url", REFUSED_STORED_TOKEN_URLS)
+def test_saved_credentials_refuse_a_token_url_that_is_not_public_https(
+    resolved, auth_type, token_url
+) -> None:
+    resolved["internal.example.test"] = {"10.0.0.5"}
+    result, table = _save_credentials_with(_oauth_auth(auth_type, token_url))
+    assert result["Success"] is False
+    assert result["Message"] == index.lma_token_endpoint.TOKEN_URL_HELP
+    table.update_item.assert_not_called()
+
+
+def test_client_credentials_without_a_token_url_are_refused(resolved) -> None:
+    result, table = _save_credentials_with(_oauth_auth("oauth_client_credentials", None))
+    assert result["Success"] is False
+    table.update_item.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "auth_config",
+    [
+        _oauth_auth("oauth_client_credentials", TOKEN_URL),
+        _oauth_auth("oauth2", TOKEN_URL),
+        # An oauth2 AuthConfig names its token URL only once the sign-in has stored one.
+        _oauth_auth("oauth2", None),
+        json.dumps({"authType": "bearer", "token": "t"}),
+    ],
+)
+def test_an_auth_config_with_a_public_https_token_url_or_none_is_saved(
+    resolved, auth_config
+) -> None:
+    installed, install_table = _install_with(auth_config)
+    saved, save_table = _save_credentials_with(auth_config)
+    assert installed["Success"] is True and saved["Success"] is True
+    install_table.put_item.assert_called_once()
+    save_table.update_item.assert_called_once()

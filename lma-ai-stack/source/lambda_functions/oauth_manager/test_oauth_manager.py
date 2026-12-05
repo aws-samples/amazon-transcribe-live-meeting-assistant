@@ -29,6 +29,10 @@ sys.path.insert(0, str(Path(__file__).parent))
 with mock.patch("boto3.resource"), mock.patch("boto3.client"):
     import index  # noqa: E402
 
+# The token endpoint rules, from the configuration layer (conftest puts it on the path).
+import lma_token_endpoint  # noqa: E402  pylint: disable=import-error
+import requests  # noqa: E402
+
 #: A public address every test host resolves to, unless a test says otherwise.
 PUBLIC_ADDRESS = "1.1.1.1"
 
@@ -44,7 +48,7 @@ def resolved(monkeypatch: pytest.MonkeyPatch) -> Dict[str, Any]:
             raise answer
         return set(answer)
 
-    monkeypatch.setattr(index, "_addresses_of", addresses_of)
+    monkeypatch.setattr(lma_token_endpoint, "_addresses_of", addresses_of)
     return answers
 
 
@@ -515,12 +519,12 @@ def test_init_oauth_flow_refuses_token_url_whose_host_does_not_resolve(
 
 @pytest.mark.parametrize("address", ["1.1.1.1", "2606:4700:4700::1111", "::ffff:8.8.8.8"])
 def test_a_public_address_is_public(address: str) -> None:
-    assert index._is_public(address)
+    assert lma_token_endpoint._is_public(address)
 
 
 @pytest.mark.parametrize("address", NON_PUBLIC_ADDRESSES)
 def test_a_non_public_address_is_not_public(address: str) -> None:
-    assert not index._is_public(address)
+    assert not lma_token_endpoint._is_public(address)
 
 
 def _callback_with(post: mock.Mock, state_row: Optional[Dict[str, Any]] = None) -> tuple:
@@ -602,9 +606,7 @@ def test_callback_error_does_not_include_provider_response(error: str, expected:
 
 
 def test_callback_error_for_an_unreachable_endpoint_is_fixed_text() -> None:
-    post = mock.Mock(
-        side_effect=index.requests.ConnectionError("https://example.test/token 10.0.0.1")
-    )
+    post = mock.Mock(side_effect=requests.ConnectionError("https://example.test/token 10.0.0.1"))
 
     result, _, _ = _callback_with(post)
 
@@ -651,7 +653,7 @@ def _bytes_a_local_server_receives(post_url_for) -> bytes:
     server.settimeout(2)
     try:
         url = post_url_for(server.getsockname()[1])
-        with pytest.raises(index.requests.RequestException):
+        with pytest.raises(requests.RequestException):
             index.TOKEN_SESSION.post(url, data={"grant_type": "x"}, timeout=(2, 2))
         connection, _ = server.accept()
         with connection:
@@ -672,7 +674,7 @@ def test_token_request_sends_nothing_to_a_peer_that_is_not_public() -> None:
 
 def test_token_request_starts_tls_with_a_public_peer(monkeypatch: pytest.MonkeyPatch) -> None:
     """The control: with the peer taken as public, the client starts the TLS handshake."""
-    monkeypatch.setattr(index, "_is_public", lambda _address: True)
+    monkeypatch.setattr(lma_token_endpoint, "_is_public", lambda _address: True)
     received = _bytes_a_local_server_receives(lambda port: f"https://127.0.0.1:{port}/token")
     assert received[:1] == b"\x16", "a TLS handshake record"
 
@@ -1125,7 +1127,7 @@ def _callback(post: Dict[str, Any], encrypt: Optional[Dict[str, Any]] = None) ->
         ({"return_value": _RefusedTokenResponse()}, None, "Token exchange failed with HTTP 400"),
         # The endpoint cannot be reached; the error's message names it.
         (
-            {"side_effect": index.requests.ConnectionError(WITHHELD["tokenUrl"])},
+            {"side_effect": requests.ConnectionError(WITHHELD["tokenUrl"])},
             None,
             "Token request failed (ConnectionError)",
         ),

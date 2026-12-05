@@ -218,7 +218,9 @@ Parameters:
     Default: ""
     Description: >-
       (Optional) ARN of the AI stack's configuration accessor layer. Supply it
-      together with ConfigurationTableName.
+      together with ConfigurationTableName. The meeting assistant also takes
+      the MCP token URL rules from it; without it, no OAuth token request is
+      sent, so MCP servers that use OAuth are not loaded.
 
 Conditions:
   ShouldUseStrandsBedrock: !Equals [!Ref MeetingAssistService, "STRANDS_BEDROCK"]

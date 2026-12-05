@@ -779,6 +779,30 @@ def init_oauth_input(token_url: str) -> dict:
     }
 
 
+SAVE_MCP_CREDENTIALS = (
+    "mutation ($input: UpdateMCPServerCredentialsInput!) "
+    "{ updateMCPServerCredentials(input: $input) { ServerId Success Message } }"
+)
+#: A server id no deployment has installed: a save that passes the token URL
+#: check is answered "Server not found", and nothing is stored.
+ABSENT_MCP_SERVER_ID = "integ-sectest.absent-server"
+
+
+def client_credentials_input(token_url: str) -> dict:
+    """updateMCPServerCredentials input with OAuth client credentials naming ``token_url``."""
+    auth = {
+        "authType": "oauth_client_credentials",
+        "oauth": {
+            "grantType": "client_credentials",
+            "clientId": "integ-sectest-client",
+            "clientSecret": "integ-sectest-value",  # pragma: allowlist secret
+            "tokenUrl": token_url,
+            "scopes": [],
+        },
+    }
+    return {"input": {"ServerId": ABSENT_MCP_SERVER_ID, "AuthConfig": json.dumps(auth)}}
+
+
 def jsonrpc(url: str, headers: dict, method: str, params: dict | None = None) -> tuple[int, Any]:
     body = {"jsonrpc": "2.0", "id": 1, "method": method}
     if params is not None:

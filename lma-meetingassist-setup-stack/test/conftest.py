@@ -38,7 +38,8 @@ if str(SOURCE_DIR) not in sys.path:
     sys.path.insert(0, str(SOURCE_DIR))
 
 #: The AI stack's configuration layer, which the meeting assistant and the
-#: troubleshooting agent are deployed with, for the model they read.
+#: troubleshooting agent are deployed with, for the model they read and the
+#: MCP token URL rules (lma_token_endpoint, test_mcp_token_requests.py).
 CONFIGURATION_LAYER = (
     Path(__file__).resolve().parents[2]
     / "lma-ai-stack"

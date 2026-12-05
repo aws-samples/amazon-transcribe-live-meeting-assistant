@@ -32,6 +32,10 @@ import boto3
 
 # The configuration layer: who made each change (see _audit).
 import lma_admin_audit  # pylint: disable=import-error
+
+# The configuration layer: the token endpoint rules the OAuth sign-in and the
+# meeting assistant's token requests apply (see token_url_refusal).
+import lma_token_endpoint  # pylint: disable=import-error
 import mcp_library
 from botocore.exceptions import ClientError
 
@@ -295,6 +299,38 @@ def validate_package_specifier(package: Any, package_type: str) -> str:
     return package
 
 
+#: The authentication types whose AuthConfig names a token URL the meeting
+#: assistant sends token requests to.
+TOKEN_URL_AUTH_TYPES = (mcp_library.AUTH_OAUTH2, mcp_library.AUTH_OAUTH_CLIENT_CREDENTIALS)
+
+
+def token_url_refusal(auth_config: Any) -> Optional[str]:
+    """Why an AuthConfig's token URL may not be stored, or None.
+
+    An ``oauth_client_credentials`` AuthConfig must name a token URL, and an
+    ``oauth2`` one may; a token URL is held to lma_token_endpoint's rules, as
+    the OAuth sign-in and the meeting assistant's token requests hold it. Other
+    types name none.
+    """
+    try:
+        parsed = json.loads(auth_config) if isinstance(auth_config, str) else auth_config
+    except ValueError:
+        # Text that is not JSON names no token URL: updateMCPServerCredentials
+        # refuses it as malformed, and the meeting assistant cannot read it either.
+        return None
+    if not isinstance(parsed, dict) or parsed.get("authType") not in TOKEN_URL_AUTH_TYPES:
+        return None
+    oauth = parsed.get("oauth")
+    token_url = oauth.get("tokenUrl") if isinstance(oauth, dict) else None
+    if token_url is None and parsed["authType"] == mcp_library.AUTH_OAUTH2:
+        return None
+    try:
+        lma_token_endpoint.validate_token_url(token_url)
+    except lma_token_endpoint.TokenUrlError as exc:
+        return str(exc)
+    return None
+
+
 def redact_server(server: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """Return a copy of a stored server row without its credential material.
 
@@ -377,6 +413,13 @@ def install_mcp_server(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 _error_class(exc),
             )
             return {"ServerId": server_id, "Success": False, "Message": str(exc)}
+
+        # The meeting assistant sends token requests to an AuthConfig's token
+        # URL, so only one it may send them to is stored.
+        refusal = token_url_refusal(auth_config) if auth_config else None
+        if refusal:
+            logger.warning("Rejected the token URL of MCP server %s", _ref(server_id))
+            return {"ServerId": server_id, "Success": False, "Message": refusal}
 
         # Check if table is configured
         if not MCP_SERVERS_TABLE:
@@ -1047,6 +1090,10 @@ def update_mcp_server_credentials(event: Dict[str, Any], context: Any) -> Dict[s
             "Success": False,
             "Message": "AuthConfig must be an object with a known authType",
         }
+    refusal = token_url_refusal(parsed)
+    if refusal:
+        logger.warning("Rejected the token URL of MCP server %s", _ref(server_id))
+        return {"ServerId": server_id, "Success": False, "Message": refusal}
     if not MCP_SERVERS_TABLE:
         return {
             "ServerId": server_id,

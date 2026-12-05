@@ -815,6 +815,41 @@ def test_an_mcp_oauth_sign_in_starts_only_with_a_public_https_token_url(deployme
     )
 
 
+def test_mcp_client_credentials_are_saved_only_with_a_public_https_token_url(deployment, accounts, recorded) -> None:
+    """updateMCPServerCredentials, as an Admin: each refused token URL is refused before the server is looked up.
+
+    The meeting assistant sends its client-credentials token requests to the
+    saved token URL. Every request names a server no deployment has, so a save
+    that passes the check (the control) is answered "Server not found" and
+    nothing is stored.
+    """
+    admin = accounts["sec-admin"]
+    for position, token_url in enumerate(probe.REFUSED_TOKEN_URLS, start=1):
+        status, body = probe.as_user(deployment, admin, probe.SAVE_MCP_CREDENTIALS, probe.client_credentials_input(token_url))
+        answer = (body.get("data") or {}).get("updateMCPServerCredentials") or {}
+        refused = answer.get("Success") is False and "https://" in (answer.get("Message") or "")
+        REPORT.record(
+            probe.SUITE_SURFACES,
+            f"updateMCPServerCredentials with refused token URL {position} of {len(probe.REFUSED_TOKEN_URLS)}",
+            "sec-admin",
+            "refused",
+            "refused" if refused else (answer.get("Message") or "saved"),
+            f"HTTP {status} {probe.error_text(body)}",
+        )
+    status, body = probe.as_user(
+        deployment, admin, probe.SAVE_MCP_CREDENTIALS, probe.client_credentials_input(probe.PUBLIC_TOKEN_URL)
+    )
+    answer = (body.get("data") or {}).get("updateMCPServerCredentials") or {}
+    REPORT.record(
+        probe.SUITE_SURFACES,
+        "updateMCPServerCredentials with a public https token URL (control)",
+        "sec-admin",
+        "checked",
+        "checked" if answer.get("Message") == "Server not found" else (answer.get("Message") or "no answer"),
+        f"HTTP {status} {probe.error_text(body)}",
+    )
+
+
 def test_the_identity_pool_and_user_pool_refuse_anonymous_and_outside_sign_ups(deployment, recorded) -> None:
     observed, detail = probe.unauthenticated_identity_refused(deployment)
     REPORT.record(probe.SUITE_SURFACES, "identity pool credentials with no login", "unauthenticated", "refused", observed, detail)
