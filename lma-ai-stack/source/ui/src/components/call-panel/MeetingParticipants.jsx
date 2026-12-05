@@ -43,7 +43,7 @@ import {
 const client = generateClient();
 const logger = new ConsoleLogger('MeetingParticipants');
 
-/** The LMA account column's content for one address: "No account", or the account's role. */
+/** The LMA account column's content for one address: "No account", "Has an account", or (to an Admin) the role. */
 const accountCellContent = (accounts, accountsError, email) => {
   if (!accounts) return accountsError ? '-' : <StatusIndicator type="loading">Checking</StatusIndicator>;
   const account = accounts.get(email.toLowerCase());

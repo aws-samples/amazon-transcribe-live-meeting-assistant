@@ -120,6 +120,8 @@ describe('account answers', () => {
     expect(accountLabel('none')).toBe('No account');
     expect(accountLabel('Participant')).toBe('Participant');
     expect(accountLabel('Admin')).toBe('Admin');
+    // A User is told only that an account exists, not its role.
+    expect(accountLabel('account')).toBe('Has an account');
     // The server answers "unknown" for an address whose lookup kept being throttled.
     expect(accountLabel('unknown')).toBe('Could not be checked');
   });

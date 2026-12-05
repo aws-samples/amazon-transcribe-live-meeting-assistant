@@ -262,11 +262,27 @@ def create(payload, **caller):
 # ── who may ask ──────────────────────────────────────────────────────────────
 
 
-def test_the_owner_reads_each_listed_persons_account(pool, ddb):
+def _three_accounts(pool):
     pool.add("ana@example.com", groups=["Participant"])
     pool.add("legacy-name", email="bo@example.org")  # username is not the address
     pool.add("cy@example.net", groups=["Admin", "Participant"])
+
+
+def test_user_caller_gets_account_presence_without_role(pool, ddb):
+    """The owner, a User, learns which listed people have an account, and nothing of its role."""
+    _three_accounts(pool)
     answer = accounts({"CallId": CALL_ID})
+    assert answer == [
+        {"name": "Ana Lima", "email": "ana@example.com", "account": "account"},
+        {"name": "", "email": "Bo@Example.org", "account": "account"},
+        {"name": "Cy", "email": "cy@example.net", "account": "account"},
+        {"name": "Di", "email": "di@example.com", "account": "none"},
+    ]
+
+
+def test_admin_caller_gets_account_role(pool, ddb):
+    _three_accounts(pool)
+    answer = accounts({"CallId": CALL_ID}, username="admin@example.com", groups=["Admin"])
     assert answer == [
         {"name": "Ana Lima", "email": "ana@example.com", "account": "Participant"},
         {"name": "", "email": "Bo@Example.org", "account": "User"},
@@ -486,6 +502,13 @@ def test_a_user_s_lookups_count_each_address_once_a_day(pool, ddb):
     assert "ana@example.com" not in " ".join(seen), "only a hash of each address is kept"
 
 
+def test_a_user_s_default_daily_lookups_are_three_full_lists():
+    """Unless PARTICIPANT_LOOKUPS_PER_DAY is set, a User looks up 300 different addresses a day."""
+    source = (Path(__file__).parent / "index.py").read_text(encoding="utf-8")
+    assert 'os.environ.get("PARTICIPANT_LOOKUPS_PER_DAY", "300")' in source
+    assert 300 == 3 * index.MAX_PARTICIPANTS
+
+
 def test_a_user_s_lookups_of_new_addresses_are_refused_past_the_daily_limit(pool, ddb, monkeypatch):
     monkeypatch.setattr(index, "PARTICIPANT_LOOKUPS_PER_DAY", 2)
     with pytest.raises(Exception, match="2 different addresses"):
@@ -675,7 +698,7 @@ def test_a_throttled_lookup_is_tried_again(pool, ddb, monkeypatch):
     pool.add("ana@example.com", groups=["Participant"])
     _throttle(pool, monkeypatch, "ana@example.com", index.LOOKUP_ATTEMPTS - 1)
     answer = {e["email"]: e["account"] for e in accounts({"CallId": CALL_ID})}
-    assert answer["ana@example.com"] == "Participant"
+    assert answer["ana@example.com"] == "account"
 
 
 def test_an_address_still_throttled_is_answered_unknown_and_the_rest_are_answered(
@@ -687,7 +710,7 @@ def test_an_address_still_throttled_is_answered_unknown_and_the_rest_are_answere
     assert answer == {
         "ana@example.com": "unknown",
         "Bo@Example.org": "none",
-        "cy@example.net": "Participant",
+        "cy@example.net": "account",
         "di@example.com": "none",
     }
 

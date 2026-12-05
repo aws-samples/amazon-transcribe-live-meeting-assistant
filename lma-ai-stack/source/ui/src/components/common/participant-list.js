@@ -125,10 +125,14 @@ export const searchableText = (text) => collapse(text).length >= MIN_ACCOUNT_SEA
 /** Whether two lists are the same people, names and order. */
 export const sameParticipants = (a, b) => JSON.stringify(participantsInput(a)) === JSON.stringify(participantsInput(b));
 
-/** What an account answer reads as in the list. */
+/**
+ * What an account answer reads as in the list. An Admin is answered with the
+ * account's role; the meeting's owner, a User, with "account" (it has one).
+ */
 export const ACCOUNT_LABELS = {
   none: 'No account',
   unknown: 'Could not be checked',
+  account: 'Has an account',
   Participant: 'Participant',
   User: 'User',
   Admin: 'Admin',
