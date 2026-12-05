@@ -259,7 +259,9 @@ def test_a_question_and_its_answer_reach_only_the_person_who_asked(deployment, a
     }, f"the question's message was delivered as {messages}"
 
 
-# The sizes strands_chat_interface accepts (MAX_MESSAGE_CHARS and the history limits).
+# The sizes strands_chat_interface accepts: copies of its MAX_MESSAGE_CHARS, MAX_HISTORY_ENTRIES,
+# MAX_HISTORY_ENTRY_CHARS and MAX_HISTORY_CHARS (this suite cannot import the Lambda). A limit
+# raised there without these makes a request below accepted, and this test fail.
 MAX_MESSAGE_CHARS = 16000
 MAX_HISTORY_ENTRIES = 20
 MAX_HISTORY_ENTRY_CHARS = 16000

@@ -54,6 +54,24 @@ describe('the chat size limits', () => {
     expect(CHAT_LIMITS[name]).toBe(serverLimit(name));
   });
 
+  it('the chat frame refuses questions over the same length, in the same words', () => {
+    const frame = readFileSync(join(import.meta.dirname, '../../public/js/strands-chat.js'), 'utf8');
+    expect(Number(frame.match(/^const MAX_QUESTION_CHARS = (\d+);$/m)?.[1])).toBe(CHAT_LIMITS.MAX_MESSAGE_CHARS);
+    expect(questionRefusal('q'.repeat(CHAT_LIMITS.MAX_MESSAGE_CHARS + 1))).toBe(
+      `The question is longer than ${CHAT_LIMITS.MAX_MESSAGE_CHARS.toLocaleString('en-US')} characters; shorten it`,
+    );
+    expect(frame).toContain(
+      // eslint-disable-next-line no-template-curly-in-string
+      "`The question is longer than ${MAX_QUESTION_CHARS.toLocaleString('en-US')} characters; shorten it`",
+    );
+  });
+
+  it('cuts a message without leaving half of a character', () => {
+    const content = `${'a'.repeat(CHAT_LIMITS.MAX_HISTORY_ENTRY_CHARS - 1)}\u{1F600}tail`;
+    const [kept] = fittedHistory([{ role: 'assistant', content }]);
+    expect(kept.content).toBe('a'.repeat(CHAT_LIMITS.MAX_HISTORY_ENTRY_CHARS - 1));
+  });
+
   it('sends a history within the limits unchanged', () => {
     const history = entries(10, 2000);
     expect(fittedHistory(history)).toEqual(history);

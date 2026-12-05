@@ -77,8 +77,10 @@ these is refused with a message that names the limit, and no answer is started
 for it. The chat panel sends at most the last ten messages of the conversation
 (the assistant reads the last ten), cuts each to the per-message limit and drops
 the oldest until the rest fit the total, so a conversation in the panel never
-reaches these limits; a question typed into the panel that is too long is
-answered in the panel with the limit, without being sent. The longest question
+reaches these limits. A question typed into the panel that is too long is
+answered in the panel with the limit and stays in the composer to be shortened;
+it is not sent, and is not kept in the conversation, so it is not sent later as
+history either. The longest question
 the panel composes itself, a typed question with a card's or panel's quoted
 context (up to 6,000 characters), is well under the limit. A question from an
 MCP client (`ask_meeting_assistant`) has its own limit of 4,000 characters and

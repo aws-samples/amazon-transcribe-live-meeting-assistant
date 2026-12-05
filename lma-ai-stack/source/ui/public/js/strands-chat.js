@@ -1022,13 +1022,31 @@ function sendMessage() {
     const context = pendingContext;
     const question = typed || (context && context.question) || '';
     if (!question) return undefined;
+    // Refused here, before anything is cleared, so the question can be shortened.
+    if (questionTooLong(context ? withContext(question, context) : question)) return undefined;
     if (context) setAskContext(null);
     messageInput.value = '';
     return askQuestion(question, context);
 }
 
+// The longest question sendMessage's Lambda accepts (CHAT_LIMITS.MAX_MESSAGE_CHARS
+// in src/hooks/use-strands-chat-bridge.js, which use-strands-chat-bridge.limits.test.jsx
+// holds equal to this copy).
+const MAX_QUESTION_CHARS = 16000;
+const QUESTION_TOO_LONG = `The question is longer than ${MAX_QUESTION_CHARS.toLocaleString('en-US')} characters; shorten it`;
+
+// Whether a question is too long to send; if so, says so in the chat. A
+// refused question is not added to the conversation, so it is never sent
+// later as history either.
+function questionTooLong(message) {
+    if (message.length <= MAX_QUESTION_CHARS) return false;
+    addMessage(QUESTION_TOO_LONG, 'error');
+    return true;
+}
+
 async function askQuestion(question, context) {
     const message = context ? withContext(question, context) : question;
+    if (questionTooLong(message)) return;
     // The files attached to the conversation, sent with every question of it.
     const attachments = liveAttachments().map(({ attachmentId, fileName }) => ({ attachmentId, fileName }));
     const fileNames = attachments.map((file) => file.fileName);

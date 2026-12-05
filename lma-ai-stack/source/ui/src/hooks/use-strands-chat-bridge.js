@@ -139,7 +139,10 @@ export const fittedHistory = (history) => {
   for (let i = history.length - 1; i >= 0 && kept.length < CHAT_LIMITS.MAX_HISTORY_ENTRIES; i -= 1) {
     const entry = history[i];
     if (entry && typeof entry.content === 'string' && typeof entry.role === 'string') {
-      const content = entry.content.slice(0, CHAT_LIMITS.MAX_HISTORY_ENTRY_CHARS);
+      let content = entry.content.slice(0, CHAT_LIMITS.MAX_HISTORY_ENTRY_CHARS);
+      // A cut through a character outside the Basic Multilingual Plane leaves
+      // its first half (a high surrogate) at the end: drop it.
+      if (content.length < entry.content.length && /[\uD800-\uDBFF]$/.test(content)) content = content.slice(0, -1);
       if (total + content.length > CHAT_LIMITS.MAX_HISTORY_CHARS) break;
       total += content.length;
       kept.unshift(content === entry.content ? entry : { ...entry, content });
