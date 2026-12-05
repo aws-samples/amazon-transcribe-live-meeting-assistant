@@ -235,7 +235,8 @@ RETENTION_VALUES = {
     "transcriptionExpirationInDays": 90,
 }
 RETENTION_SENTENCES = (
-    "The transcript is deleted 15 minutes after the summary is written. The summary, the notes, "
+    "The transcript and the chat lines in it are deleted 15 minutes after the summary is written. "
+    "The summary, the notes, "
     "the recordings and the shared files are kept for 90 days, unless the meeting is deleted "
     "sooner."
 )

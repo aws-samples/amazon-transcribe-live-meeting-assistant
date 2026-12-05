@@ -121,19 +121,26 @@ FULL_RECORD_ADVANCE_CONSENT_TEXT = (
 
 #: The two consent texts of the full record preset with the transcript deleted:
 #: the full record preset's, with {retention} where they state the retention.
-FULL_RECORD_TRANSCRIPT_DELETED_NOTICE_TEXT = FULL_RECORD_NOTICE_TEXT.replace(
-    "The recordings, transcript and summary are kept for the retention period this deployment "
-    "sets, 90 days by default, unless the meeting is deleted sooner.",
-    "{retention}",
+FULL_RECORD_TRANSCRIPT_DELETED_NOTICE_TEXT = (
+    "{LMA_USER} would like to record this meeting ({meeting}) with Live Meeting "
+    "Assistant: its audio, the meeting chat and a transcript of what is said. An AI "
+    "summary and whiteboard notes are written from it. The organizer's team is offered "
+    "live guidance during the meeting. {retention} LMA also keeps a record of this "
+    "request and of each reply, with screenshots of the meeting chat and participant "
+    "list. Nothing is recorded or transcribed until everyone present has agreed."
 )
-FULL_RECORD_TRANSCRIPT_DELETED_ADVANCE_CONSENT_TEXT = FULL_RECORD_ADVANCE_CONSENT_TEXT.replace(
-    "The recordings, transcript and summary are kept for the retention period this deployment "
-    "sets, 90 days by default, unless the meeting is deleted sooner.",
-    "{retention}",
-).replace(
-    "LMA keeps a record of this consent for that retention period after it ends",
-    "LMA keeps a record of this consent for as long as it keeps a meeting's summary, after the "
-    "consent ends",
+FULL_RECORD_TRANSCRIPT_DELETED_ADVANCE_CONSENT_TEXT = (
+    "I agree that {organizer} may use Live Meeting Assistant, an AI meeting assistant, to "
+    "record and transcribe {scope}. It records what I say, what I type in the meeting "
+    "chat and, where the meeting's video is recorded, my camera feed and any screen I "
+    "share. An AI summary and whiteboard notes are written from each meeting. The "
+    "organizer's team is offered live guidance during it. {retention} Each meeting is "
+    "shared with the people on its participant list, who can open a read-only page of it "
+    "in LMA. LMA keeps a record of this consent for as long as it keeps a meeting's "
+    "summary, counted from when the consent ends. It also keeps a record of each "
+    "meeting's consent request and replies, with screenshots of the meeting chat and "
+    "participant list. I can withdraw this consent at any time on the My consents page. I "
+    "can still object during any meeting."
 )
 
 #: The two full record presets, which set consent texts of their own.
@@ -647,7 +654,8 @@ def _rendered_retention():
 def test_the_transcript_deleted_preset_states_its_retention_with_the_placeholder():
     sentences = _rendered_retention()
     assert sentences == (
-        "The transcript is deleted 15 minutes after the summary is written. The summary, the "
+        "The transcript and the chat lines in it are deleted 15 minutes after the summary is written. "
+        "The summary, the "
         "notes, the recordings and the shared files are kept for 90 days, unless the meeting is "
         "deleted sooner."
     )
