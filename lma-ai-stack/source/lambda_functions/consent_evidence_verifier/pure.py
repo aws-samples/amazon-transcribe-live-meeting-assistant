@@ -116,6 +116,10 @@ participant, replies is [].
 blurred, small or hidden.
 - summary: one sentence, without guessing."""
 
+#: The name a reply is recorded under when its speaker could not be named
+#: (the Virtual Participant's UNKNOWN_SENDER).
+UNIDENTIFIED_PARTICIPANT = "Unidentified participant"
+
 #: The view of an image of the meeting's live captions: the Virtual Participant
 #: stores it, for a reply said aloud that a caption line showed, under a key
 #: ending ``-caption-<suffix>.jpg`` (consent-evidence.ts consentEvidenceKey).
@@ -690,12 +694,27 @@ def caption_verdict(
     deciding = rules.latest_replies(record_replies)
     held = _held_decisions(record_replies)
     visible = _on_record(_latest_visible(parsed.get("Replies") or []), list(held))
-    contradictions = _contradictions(parsed, visible, deciding, held)
     subject = next(
         (e for e in record_replies if subject_event_id and e.get("EventId") == subject_event_id),
         None,
     )
     name = (subject or {}).get("ParticipantName")
+    # An objection recorded with no name (the listening session could not name
+    # its speaker, and the captions named them) is the objection of whoever the
+    # line shows objecting: it is held for them, and it is the reply looked for.
+    unnamed_objection = bool(subject) and (
+        subject.get("Decision") == rules.DECISION_OBJECTION
+        and rules.normalize_name(name) == rules.normalize_name(UNIDENTIFIED_PARTICIPANT)
+    )
+    if unnamed_objection:
+        for key, seen in visible.items():
+            if seen["Decision"] == rules.DECISION_OBJECTION:
+                held.setdefault(key, set()).add(rules.DECISION_OBJECTION)
+    contradictions = _contradictions(parsed, visible, deciding, held)
+    shown_objection = next(
+        (seen for seen in visible.values() if seen["Decision"] == rules.DECISION_OBJECTION),
+        None,
+    )
     missing: List[str] = []
     if contradictions:
         result = VERDICT_CONTRADICTS
@@ -712,6 +731,12 @@ def caption_verdict(
         result = VERDICT_NOT_VISIBLE
         explanation = (
             "The image names no spoken reply on the record, so there is nothing to confirm."
+        )
+    elif unnamed_objection and shown_objection:
+        result = VERDICT_CONFIRMED
+        explanation = (
+            f"The caption line shows the objection said aloud, by {_names([shown_objection['Name']])}, "
+            "recorded for an unidentified participant."
         )
     elif (visible.get(rules.normalize_name(name)) or {}).get("Decision") == subject.get("Decision"):
         result = VERDICT_CONFIRMED

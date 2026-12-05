@@ -1856,6 +1856,9 @@ test('an objection with no speaker and the same objection named by the captions 
         objections.map((e) => [e.ParticipantName, e.Signals]),
         [[UNKNOWN_SENDER, ['listening', 'captions']]],
     );
+    const caption = h.api.evidenceInputs.find((input) => /-caption-/.test(input.S3Key));
+    assert.equal(caption?.EventId, objections[0].EventId);
+    assert.equal(caption?.Note, 'Caption line when Bo Chen objected aloud', 'named as the captions show the speaker');
     h.flow.stop();
 });
 

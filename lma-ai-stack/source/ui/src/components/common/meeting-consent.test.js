@@ -233,7 +233,7 @@ describe('meeting-consent', () => {
     );
   });
 
-  it('says which signals confirmed a reply said aloud, and lists them on its timeline entry', () => {
+  it('says which signals confirmed a reply said aloud', () => {
     const spoken = (EventId, Signals, extra = {}) => ({
       EventId,
       ParticipantName: 'Bo Chen',
@@ -267,13 +267,6 @@ describe('meeting-consent', () => {
       `Bo Chen consented, said aloud, confirmed by LMA's listening and the meeting's captions, from its transcript line: "LMA, I consent."`,
       'Bo Chen consented, said aloud: "LMA, I consent."',
       'Ana Silva consented, typed in the meeting chat',
-    ]);
-    expect(lines.map((entry) => entry.signals)).toEqual([
-      ['listening'],
-      ['captions'],
-      ['listening', 'captions'],
-      [],
-      [],
     ]);
     expect(evidenceKindLabel(lines[1].evidence[0])).toBe('caption line');
     expect(signalsLabel(['nope'])).toBe('');

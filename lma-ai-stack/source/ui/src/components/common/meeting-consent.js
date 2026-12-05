@@ -322,8 +322,6 @@ export const buildTimeline = (consent) => {
       orderAt: event.RecordedAt || event.OccurredAt,
       kind: event.Source === 'attestation' ? 'attestation' : event.Decision,
       text: describeEvent(event),
-      // For a reply said aloud: what heard it (listening, captions, or both).
-      signals: event.Source === 'voice' ? (event.Signals || []).filter((signal) => SIGNAL_LABELS[signal]) : [],
       evidence: (event.EventId && taken.get(event.EventId)) || [],
     });
   });
