@@ -157,14 +157,17 @@ export const MEET_SELECTORS = {
     chatButton: ['button[aria-label^="Chat with everyone" i]', 'button[aria-label*="in-call messages" i]'],
     /**
      * The control that opens the People panel: a button labelled "People" (or
-     * "Show everyone") in earlier releases, and on the current page the
-     * unlabelled control MEET_PEOPLE_COUNT_TEXT describes, matched on the same
-     * pattern the count reader uses.
+     * "Show everyone") in earlier releases. On the current page it is a
+     * `div role="button"` with no aria-label, named by a hidden "People" span
+     * through aria-labelledby; its only rendered text is the count. Playwright's
+     * text pseudo-classes skip that hidden span, so it is matched by its
+     * accessible name, then by its text content beside the dialog it opens.
      */
     peopleButton: [
         'button[aria-label^="People" i]',
         'button[aria-label^="Show everyone" i]',
-        `[role="button"]:text-matches(${JSON.stringify(MEET_PEOPLE_COUNT_TEXT)}, "i")`,
+        'role=button[name=/^people$/i]',
+        '[role="button"][aria-haspopup="dialog"]:has-text("People")',
     ],
     /** A visible element in the People panel, for the consent screenshot. */
     peopleList: ['[role="list"][aria-label="Participants" i]', '[aria-label="Participants" i] [role="listitem"]'],

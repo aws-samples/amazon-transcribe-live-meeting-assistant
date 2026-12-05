@@ -186,16 +186,21 @@ test("the count is read from the current page's unlabelled People control", () =
     }
 });
 
-test('the People panel opener also matches the unlabelled People control', () => {
-    // Built from the reader's own pattern, so the two cannot drift apart. The
-    // argument is a CSS string, so its backslashes are doubled; unescaping it
-    // gives the pattern back.
-    const opener = MEET_SELECTORS.peopleButton.find((sel) => sel.startsWith('[role="button"]:text-matches('));
-    assert.ok(opener, 'a Playwright text match for the role="button" control');
-    const quoted = /:text-matches\(("(?:[^"\\]|\\.)*"), "i"\)$/.exec(opener ?? '');
-    assert.ok(quoted, opener);
-    assert.equal(JSON.parse(quoted[1]), MEET_PEOPLE_COUNT_TEXT);
-    assert.equal(new RegExp(JSON.parse(quoted[1]), 'i').test('People5'), true);
+test('the People panel opener matches the unlabelled People control by its name', () => {
+    // The current control names itself through aria-labelledby with a hidden
+    // "People" span and renders only the count, so a rendered-text match finds
+    // nothing. The opener goes by its accessible name and by its text content.
+    const sels: readonly string[] = MEET_SELECTORS.peopleButton;
+    assert.ok(sels.includes('role=button[name=/^people$/i]'), 'matched by accessible name');
+    assert.ok(sels.includes('[role="button"][aria-haspopup="dialog"]:has-text("People")'), 'matched by text content');
+    assert.equal(sels.some((sel) => sel.includes(':text-matches(')), false, 'no rendered-text match');
+    // The labelled buttons of earlier releases are still tried first.
+    assert.equal(sels[0], 'button[aria-label^="People" i]');
+    // The accessible name is "People" exactly; a control that only mentions
+    // people ("Add people") is not taken for it.
+    const name = /^people$/i;
+    assert.equal(name.test('People'), true);
+    assert.equal(name.test('Add people'), false);
 });
 
 test('an unreadable or ambiguous count is null, never a guess', () => {

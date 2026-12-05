@@ -12,6 +12,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import { captureMeetingPanels, consentEvidenceKey, revealText, toolbarPanels } from './consent-evidence.js';
+import { MEET_SELECTORS } from './google-meet-page.js';
 
 test('evidence keys are under the folder the consent resolver accepts for the meeting', () => {
     const key = consentEvidenceKey('Weekly sync: Q3/plan-2026', Date.parse('2026-11-02T10:01:30.123Z'), 'chat', 'abc123');
@@ -118,6 +119,33 @@ test('a list button that opens nothing visible gives no participant screenshot, 
         ['chat'],
     );
     assert.deepEqual(events, ['screenshot', 'click #open', 'click #close']);
+});
+
+test("Meet's People control, found only by its accessible name, opens the list for its screenshot", async () => {
+    // The current Meet page: no labelled People button, only the role="button"
+    // control named "People", and the list confirmed by its aria-label.
+    const events: string[] = [];
+    const list: FakeElement = { visible: false };
+    const page = fakePage(
+        {
+            'role=button[name=/^people$/i]': { visible: true, onClick: () => (list.visible = !list.visible) },
+            '[role="list"][aria-label="Participants" i]': list,
+        },
+        events,
+    );
+    const shots = await captureMeetingPanels(
+        page,
+        toolbarPanels(page, {
+            listVisible: [...MEET_SELECTORS.peopleList],
+            open: [...MEET_SELECTORS.peopleButton],
+            close: [],
+        }),
+    );
+    assert.deepEqual(
+        shots.map((shot) => shot.view),
+        ['chat', 'participants'],
+    );
+    assert.equal(events[1], 'click role=button[name=/^people$/i]');
 });
 
 test('the chat is opened and the reply scrolled into view before the chat screenshot', async () => {
