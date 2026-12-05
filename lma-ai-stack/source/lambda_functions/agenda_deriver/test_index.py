@@ -248,6 +248,24 @@ def test_a_user_without_access_is_refused_before_any_model_call(world):
     assert state["bedrock"].calls == 0
 
 
+def test_refusal_is_the_same_for_missing_and_foreign_meeting(world):
+    """A caller who may not change a meeting cannot tell from the answer whether it exists."""
+    stranger = {"username": "stranger@example.com", "groups": []}
+    world()
+    foreign = press(stranger)
+    state = world(meeting={})
+    missing = press(stranger)
+    assert missing == foreign == {"Success": False, "Message": "not permitted", "Derived": False}
+    assert state["bedrock"].calls == 0
+
+
+def test_a_missing_meeting_is_named_to_an_admin_and_the_backend(world):
+    world(meeting={})
+    admin = press({"username": "x@example.com", "groups": ["Admin"]})
+    assert admin == {"Success": False, "Message": "no such meeting", "Derived": False}
+    assert automatic()["Message"] == "no such meeting"
+
+
 def test_an_admin_and_a_shared_user_may_derive(world):
     world(meeting=meeting_row(SharedWith="a@example.com, b@example.com"))
     assert press({"username": "b@example.com", "groups": []})["Success"] is True

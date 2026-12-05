@@ -19,6 +19,11 @@ record's own ``Owner`` / ``SharedWith`` attributes.
 
 from __future__ import annotations
 
+#: The one refusal a caller who may not view a VP gets, whether or not it exists.
+NOT_AUTHORIZED_MESSAGE = "Not authorized for this Virtual Participant"
+#: What an Admin, who may view every VP, is told when the id names none.
+VP_NOT_FOUND_MESSAGE = "Virtual Participant not found"
+
 
 # BEGIN shared_with_entries -- one text in every Lambda that reads SharedWith;
 # lma-ai-stack/test/test_shared_with_access.py holds the copies to it.
@@ -85,9 +90,17 @@ def authorize_vp_access(dynamodb, table_name: str, vp_id: str, identity: dict, l
         )
         raise Exception("Unauthenticated")
 
+    # Admins may view any VP, matching the subscription filter's group check.
+    is_admin = "Admin" in caller_groups(identity)
+
     vp = dynamodb.get_item(TableName=table_name, Key={"id": {"S": vp_id}}).get("Item")
     if not vp:
-        raise Exception(f"Virtual Participant {vp_id} not found")
+        if is_admin:
+            raise Exception(VP_NOT_FOUND_MESSAGE)
+        # Any other caller gets the same answer for a VP that does not exist as
+        # for one they may not view; the log says which it was.
+        logger.warning("Caller %s asked for VP %s, which does not exist", caller, vp_id)
+        raise Exception(NOT_AUTHORIZED_MESSAGE)
 
     # Field names and semantics match the canonical subscription filter in
     # source/appsync/subscription.js: Owner (capital O) equals identity.username,
@@ -105,9 +118,6 @@ def authorize_vp_access(dynamodb, table_name: str, vp_id: str, identity: dict, l
         )
     )
 
-    # Admins may view any VP, matching the subscription filter's group check.
-    is_admin = "Admin" in caller_groups(identity)
-
     if not is_admin and caller != owner and caller not in shared:
         logger.warning(
             "Caller %s is not authorized for VP %s (owner=%s shared=%s)",
@@ -116,6 +126,6 @@ def authorize_vp_access(dynamodb, table_name: str, vp_id: str, identity: dict, l
             owner,
             sorted(shared),
         )
-        raise Exception("Not authorized for this Virtual Participant")
+        raise Exception(NOT_AUTHORIZED_MESSAGE)
 
     return vp

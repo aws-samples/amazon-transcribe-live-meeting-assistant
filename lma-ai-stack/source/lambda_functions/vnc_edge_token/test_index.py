@@ -345,6 +345,36 @@ def test_handler_refuses_a_caller_without_access(monkeypatch: pytest.MonkeyPatch
         )
 
 
+def _refusal_for(monkeypatch, item, identity) -> str:
+    _install_stubs(monkeypatch, item)
+    with pytest.raises(Exception) as refused:
+        minter.lambda_handler({"arguments": {"vpId": VP_ID}, "identity": identity}, None)
+    return str(refused.value)
+
+
+def test_refusal_is_the_same_for_missing_and_foreign_virtual_participant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A caller who may not view a VP cannot tell from the answer whether it exists.
+
+    Both token resolvers decide through the same vp_access module (the copies are
+    held identical below), so this holds for the MicroVM token too.
+    """
+    caller = {"username": "bob@example.com", "claims": {}}
+    foreign = _refusal_for(monkeypatch, {"Owner": {"S": "alice@example.com"}}, caller)
+    missing = _refusal_for(monkeypatch, None, caller)
+    assert missing == foreign == "Not authorized for this Virtual Participant"
+    assert VP_ID not in missing
+
+
+def test_a_missing_virtual_participant_is_named_to_an_admin_without_its_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admin = {"username": "admin@example.com", "groups": ["Admin"]}
+    answer = _refusal_for(monkeypatch, None, admin)
+    assert answer == "Virtual Participant not found"
+
+
 def test_handler_accepts_a_caller_the_vp_was_shared_with(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

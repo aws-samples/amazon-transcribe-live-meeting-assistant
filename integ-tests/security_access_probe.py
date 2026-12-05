@@ -425,6 +425,29 @@ ADD_SEGMENT = (
     "mutation ($input: AddTranscriptSegmentInput!) { addTranscriptSegment(input: $input) { SegmentId } }"
 )
 ADD_KEYFRAME = "mutation ($input: AddVideoKeyframeInput!) { addVideoKeyframe(input: $input) { FrameId } }"
+# The meeting actions served by Lambda resolvers that answer a refusal as data.
+# Called only where they refuse before any model call.
+MEETING_ACTIONS = {
+    "resolveSpeakerNames": (
+        "mutation ($id: ID!) { resolveSpeakerNames(input: {CallId: $id}) { Success Message Reason } }"
+    ),
+    "deriveCallAgenda": "mutation ($id: ID!) { deriveCallAgenda(input: {CallId: $id}) { Success Message } }",
+    "regenerateCallSummary": (
+        "mutation ($id: ID!) { regenerateCallSummary(input: {CallId: $id}) { Success Message } }"
+    ),
+}
+VNC_TOKEN_MUTATIONS = {
+    "createVncEdgeToken": "mutation ($id: ID!) { createVncEdgeToken(vpId: $id) { expiresAt } }",
+    "createMicrovmVncToken": "mutation ($id: ID!) { createMicrovmVncToken(vpId: $id) { expiresAt } }",
+}
+
+
+def refusal_of(body: dict, field_name: str) -> str:
+    """What a caller is told: the errors' messages, or the answer's fields when it is data."""
+    errors = (body or {}).get("errors") or []
+    if errors:
+        return "; ".join(str(e.get("message")) for e in errors)
+    return json.dumps(((body or {}).get("data") or {}).get(field_name), sort_keys=True)
 
 MEETING_WAIT_SECONDS = 120
 SHARE_WAIT_SECONDS = 90
