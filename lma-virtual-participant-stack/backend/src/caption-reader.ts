@@ -155,6 +155,8 @@ export class CaptionReader {
     private baselined = false;
     private shownHolds = 0;
     private readonly lineElements = new Map<string, number>();
+    /** The pictures of lines being taken, one after another (shootLine). */
+    private shots: Promise<unknown> = Promise.resolve();
     /**
      * For each accepting consumer, the lines that were on screen when it
      * started accepting, which it is not given until they leave the screen;
@@ -227,8 +229,22 @@ export class CaptionReader {
      * blacked out. Null when the line has left the screen, the words are not
      * in it, or the picture could not be taken. Never throws.
      */
-    async shootLine(key: string, words: string, speaker: string): Promise<{ image: Buffer; capturedAt: string } | null> {
+    shootLine(key: string, words: string, speaker: string): Promise<{ image: Buffer; capturedAt: string } | null> {
+        // One picture at a time: each sets up, takes and clears the page's
+        // masks and the line it shows, which another picture would disturb.
+        // The line's element is looked up now, while it is on screen.
         const id = this.lineElements.get(key);
+        const run = () => this.shootElement(id, words, speaker);
+        const next = this.shots.then(run, run);
+        this.shots = next.catch(() => null);
+        return next;
+    }
+
+    private async shootElement(
+        id: number | undefined,
+        words: string,
+        speaker: string,
+    ): Promise<{ image: Buffer; capturedAt: string } | null> {
         const page = this.page;
         if (id === undefined || !page || page.isClosed()) return null;
         const roots = this.platform.rootSelectors;
@@ -259,7 +275,11 @@ export class CaptionReader {
         }
     }
 
-    /** Shows the captions in the picture while `work` runs, then hides them again. */
+    /**
+     * Shows the whole caption area in the picture while `work` runs, then hides
+     * it again. Not used for consent evidence, which must show one line only
+     * (shootLine); nothing in the VP calls it.
+     */
     async whileShown<T>(work: () => Promise<T>): Promise<T> {
         this.shownHolds += 1;
         if (this.shownHolds === 1) await this.setHidden(false);

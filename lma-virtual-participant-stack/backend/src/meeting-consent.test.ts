@@ -2180,6 +2180,24 @@ test('a consent the captions move to a participant who already consented is not 
     h.flow.stop();
 });
 
+test('a consent the listening session cannot attribute is not reported lost when the captions name who said it', async () => {
+    let flow: MeetingConsentFlow | null = null;
+    const h = await harness({
+        deployment: OPT_IN_EACH,
+        sleep: async (ms) => {
+            if (ms === CAPTION_CONSENT_WAIT_MS) flow?.handleCaptionReply('Sam Okafor', 'LMA, I consent.', captionShots().shoot('sam'));
+        },
+    });
+    flow = h.flow;
+    h.flow.setCaptionsOn(() => true);
+    h.flow.noteAttendeeCount(3);
+    h.flow.handleSpeech(null, 'LMA, I consent.');
+    await settleAll(h);
+    assert.ok(!h.chat.some((m) => m.includes('could not tell who said it')));
+    assert.deepEqual(voiceEvents(h).map((e) => [e.ParticipantName, e.Signals]), [['Sam Okafor', ['captions']]]);
+    h.flow.stop();
+});
+
 test('a consent the captions credit first is never credited to the speaker the listening session names', async () => {
     const h = await harness({ deployment: OPT_IN_EACH });
     h.flow.noteAttendeeCount(3);

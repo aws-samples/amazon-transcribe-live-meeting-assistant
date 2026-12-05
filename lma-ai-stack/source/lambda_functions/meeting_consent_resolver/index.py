@@ -1270,7 +1270,8 @@ def confirm_reply_signals(
                 name
             )
             merged = consent.merged_signals(event.get("Signals"), signals)
-            if not same and not (differed and consent.SIGNAL_CAPTIONS in merged):
+            # Only a reading by the captions names the participant a reply moves to.
+            if not same and not (differed and consent.SIGNAL_CAPTIONS in signals):
                 break
             if (
                 merged == list(event.get("Signals") or [])

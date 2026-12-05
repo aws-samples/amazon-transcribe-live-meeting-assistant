@@ -1955,6 +1955,15 @@ export class MeetingConsentFlow {
             // participant's consent is awaited: elsewhere a bare "I agree" is
             // as likely to be conversation.
             log.info(`[consent] a consent reply with no ${source === 'voice' ? 'speaker' : 'sender'} was not recorded`);
+            if (source === 'voice' && this.captionsOn()) {
+                // The captions may name who said it; only if they do not is it said.
+                const heardAt = this.clock();
+                await this.sleep(CAPTION_CONSENT_WAIT_MS);
+                const named = this.heardReplies.some(
+                    (heard) => heard.decision === 'consent' && heard.signals.has('captions') && heard.at >= heardAt - SPEAKER_DISAGREEMENT_MS,
+                );
+                if (named) return;
+            }
             if (this.eachParticipant) await this.say([this.unattributedConsentLine(source)]);
             return;
         }

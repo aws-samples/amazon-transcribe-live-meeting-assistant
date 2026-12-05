@@ -1438,6 +1438,22 @@ def test_a_reply_is_renamed_only_with_the_captions_and_the_disagreement_named(dy
     assert dynamo.consent()["Events"][0]["ParticipantName"] == "Dana Ruiz"
 
 
+def test_a_reply_the_captions_recorded_is_never_moved_by_the_listening_signal(dynamo) -> None:
+    call("startMeetingConsent", BACKEND, Mode="notify")
+    (first,) = _spoken(["captions"], name="Sam Okafor")["Consent"]["Events"]
+    call(
+        "recordMeetingConsentEvent",
+        BACKEND,
+        ParticipantName="Dana Ruiz",
+        Decision="consent",
+        Source="voice",
+        Signals=["listening"],
+        ConfirmsEventId=first["EventId"],
+        ListeningSpeakerDiffered=True,
+    )
+    assert dynamo.consent()["Events"][0]["ParticipantName"] == "Sam Okafor"
+
+
 def test_a_signed_in_user_cannot_add_signals_to_a_reply(dynamo) -> None:
     call("startMeetingConsent", BACKEND, Mode="notify")
     (first,) = _spoken(["listening"])["Consent"]["Events"]

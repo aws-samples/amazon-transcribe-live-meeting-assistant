@@ -385,6 +385,22 @@ describe('caption replies through the reader', () => {
         assert.ok(!fake.calls.includes('show'), 'the hiding style is never taken off');
     });
 
+    it('takes one picture of a line at a time, so two replies read together do not disturb each other', async () => {
+        const fake = fakePage(MEET_BLOCK('Hello everyone.'));
+        const reader = new CaptionReader(stub(GOOGLE_MEET_CAPTIONS), { isOwnName: () => false });
+        reader.addListener({ accepting: () => true, onLine: () => undefined });
+        await reader.start(fake.page as any);
+        reader.stop();
+        await (reader as any).tick();
+        const [key] = [...(reader as any).lineElements.keys()];
+        fake.calls.length = 0;
+        const both = await Promise.all([reader.shootLine(key, 'Hello everyone.', 'Dana Ruiz'), reader.shootLine(key, 'Hello everyone.', 'Dana Ruiz')]);
+        assert.ok(both.every((shot) => shot !== null));
+        const steps = fake.calls.map((c) => c.replace(/:\{.*\}$/, '').replace(/^line:\d+$/, 'line:on'));
+        const one = ['box', 'masks:0', 'line:on', 'screenshot', 'line:off', 'masks:off'];
+        assert.deepEqual(steps, [...one, ...one]);
+    });
+
     it('gives a consumer that starts accepting later only the lines that appear after its first reading', async () => {
         const fake = fakePage(TEAMS_LINES(['Ana Ruiz', 'We should ship on Thursday.']));
         const reader = new CaptionReader(stub(TEAMS_CAPTIONS), { isOwnName: () => false });
