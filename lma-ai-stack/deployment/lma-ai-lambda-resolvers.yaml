@@ -2507,6 +2507,16 @@ Resources:
                 Resource:
                   - !Ref VPTaskRegistryArn
                   - !Ref VirtualParticipantTableArn
+              # Read-only, and only the meeting records (c#): the meeting's
+              # consent record, which the live view follows.
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                Resource: !Ref EventSourcingTableArn
+                Condition:
+                  ForAllValues:StringLike:
+                    "dynamodb:LeadingKeys":
+                      - "c#*"
               # Both tables are encrypted with the customer-managed key, so
               # dynamodb:GetItem alone is not enough — the read fails with a KMS
               # AccessDeniedException and the VNC viewer shows only
@@ -2555,6 +2565,7 @@ Resources:
         Variables:
           VP_TASK_REGISTRY_TABLE_NAME: !Ref VPTaskRegistry
           VP_TABLE_NAME: !Ref VirtualParticipantTable
+          MEETINGS_TABLE_NAME: !Ref EventSourcingTable
       CodeUri: ../source/lambda_functions/microvm_vnc_token
       LoggingConfig:
         LogGroup: !Ref MicrovmVncTokenFunctionLogGroup
@@ -2635,6 +2646,16 @@ Resources:
                 Action:
                   - dynamodb:GetItem
                 Resource: !Ref VirtualParticipantTableArn
+              # Read-only, and only the meeting records (c#): the meeting's
+              # consent record, which the live view follows.
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                Resource: !Ref EventSourcingTableArn
+                Condition:
+                  ForAllValues:StringLike:
+                    "dynamodb:LeadingKeys":
+                      - "c#*"
               # Both the table and the secret are encrypted with the
               # customer-managed key, so the read actions above are not
               # sufficient on their own.
@@ -2674,7 +2695,7 @@ Resources:
     # checkov:skip=CKV_AWS_115: "Reserved concurrency not required"
     # checkov:skip=CKV_AWS_116: "DLQ not required for a synchronous AppSync resolver"
     # checkov:skip=CKV_AWS_117: "VPC access not required; AWS public APIs only"
-    # checkov:skip=CKV_AWS_173: "Environment contains only a table name and a secret ARN"
+    # checkov:skip=CKV_AWS_173: "Environment contains only table names and a secret ARN"
     Properties:
       Handler: index.lambda_handler
       Runtime: python3.12
@@ -2685,6 +2706,7 @@ Resources:
         Variables:
           VP_TABLE_NAME: !Ref VirtualParticipantTable
           SIGNING_SECRET_ARN: !Ref VncEdgeTokenSigningSecret
+          MEETINGS_TABLE_NAME: !Ref EventSourcingTable
       CodeUri: ../source/lambda_functions/vnc_edge_token
       LoggingConfig:
         LogGroup: !Ref VncEdgeTokenFunctionLogGroup

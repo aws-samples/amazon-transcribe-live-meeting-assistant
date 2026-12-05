@@ -531,6 +531,7 @@ images. Every value is LMA's own, as the record stores it:
 | `events` | One entry per consent event, in the order recorded: `participantName`, `decision` (`consent` or `objection`), `source` (`chat`, `voice`, `ui`, `attestation` or `pre_meeting`), `at`, `speakerId`, `speakerLinkBasis`, `speakerLinkedAt`, `matchBasis`, `matchedNameSource`, `givenInAdvance` and `evidenceIds` (the ids of the evidence images taken for the event; the images are not returned). For a `pre_meeting` event (a consent given in advance, counted for an attendee matched to the participant list by `display_name`, or the objection recorded when it was withdrawn), `matchedNameSource` says which of the listed person's names matched (`list`, `display_name`, `short_name` or `phone_number`) and `givenInAdvance` gives its `scope`, `grantedAt`, `validUntil`, `noticeHash`, `noticeVersion` and `withdrawn`, never the address; both are null on other events `evidenceIds` is an empty list when no image was taken for the event |
 | `attestation` | The owner's attestation (`attestedBy`, `method`, `at`), or null |
 | `hasEvidence` | Whether evidence images exist; the images are not returned |
+| `evidence` | One entry per evidence image, without the image or a link to it: `evidenceId`, `kind` (`screenshot` or `invitation`), `eventId` (the consent event it was taken for, or null), `capturedAt`, `note`, `imageDeleted` (true once the image was deleted after its check), `check` (the vision model's check: `verdict` `confirmed`, `not_visible` or `contradicts`, `explanation` and `verifiedAt`; null when not checked) and `message` (for a typed reply, the message as read: `sender`, `text`, `messageId`, `platformTime`, `receivedAt`, `snippetSource`, `snippetSha256`, `snippetLength` and `snippet`, each only when stored; null otherwise) |
 | `startedAt`, `updatedAt` | When consent was started, and when the record last changed |
 
 The names are those the record stores, so no value is translated. `at` is when
@@ -557,8 +558,8 @@ A meeting whose consent was never started answers with `mode` `off`, `status`
 capture gate. The evidence images are in `get_meeting_record`'s `consent`
 section, for the meeting's owner and Admins.
 
-The meeting export's `consent` part is the same record in the same shape; see
-[the meeting export](meeting-export.md#consent).
+The meeting export's `consent` part is the same record in the same shape,
+without `evidence`; see [the meeting export](meeting-export.md#consent).
 
 ```json
 {"meetingId": "e3b9…"}
@@ -583,6 +584,14 @@ The meeting export's `consent` part is the same record in the same shape; see
   ],
   "attestation": null,
   "hasEvidence": true,
+  "evidence": [
+    {"evidenceId": "ev-1", "kind": "screenshot", "eventId": "e-1", "capturedAt": "2026-12-01T15:01:04Z",
+     "note": "Meeting chat when Dana consented", "imageDeleted": false,
+     "check": {"verdict": "confirmed", "explanation": "Dana's reply is in the chat.", "verifiedAt": "2026-12-01T15:01:20Z"},
+     "message": {"sender": "Dana", "text": "LMA, I consent", "platformTime": "3:01 PM",
+                 "receivedAt": "2026-12-01T15:01:02Z", "snippetSource": "page",
+                 "snippetSha256": "9f2c…", "snippetLength": 276, "snippet": "<div …>"}}
+  ],
   "startedAt": "2026-12-01T15:00:00Z",
   "updatedAt": "2026-12-01T15:01:40Z"
 }
@@ -593,7 +602,8 @@ The meeting export's `consent` part is the same record in the same shape; see
 One structured record of the meeting, the [meeting export](meeting-export.md)
 (`schemaVersion` 1). `include` lists the parts to add: `transcript`, `chat`,
 `summary`, `checklist`, `consent`, `actionItems`, `keyframes` and `guidance`,
-all of them by default. A large export is answered with
+all of them by default; `summary` also adds the `decisions` and `risks` its
+sections list. A large export is answered with
 `{exportUrl, expiresAt, sizeBytes}` instead: a link to it, signed for ten
 minutes.
 

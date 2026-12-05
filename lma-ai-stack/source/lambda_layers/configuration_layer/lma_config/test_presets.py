@@ -13,6 +13,7 @@ none of them can change without a test saying so.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -71,6 +72,53 @@ VIDEO_NOTICE_TEXT = (
     "Video of the meeting, including shared screens and any visible camera feeds, is also recorded."
 )
 
+#: The shipped consent request of an Opt-in meeting, which every preset but the
+#: full-record one sets, so applying one puts it back.
+OPT_IN_NOTICE_TEXT = (
+    "{LMA_USER} would like to record and transcribe this meeting ({meeting}) with Live "
+    "Meeting Assistant. Nothing is recorded or transcribed until everyone has agreed."
+)
+
+#: The full-record preset's consent request: what is recorded and produced, how
+#: long it is kept, and the evidence LMA keeps. The video sentence is added to it
+#: whenever the meeting's video is recorded, so it does not name video itself.
+FULL_RECORD_NOTICE_TEXT = (
+    "{LMA_USER} would like to record this meeting ({meeting}) with Live Meeting Assistant: its "
+    "audio, the meeting chat and a transcript of what is said. An AI summary and whiteboard notes "
+    "are written from it, and the organizer's team is offered live guidance during the meeting. "
+    "The recordings, transcript and summary are kept for the retention period this deployment "
+    "sets, 90 days by default, unless the meeting is deleted sooner. LMA also keeps a record of "
+    "this request and of each reply, with screenshots of the meeting chat and participant list. "
+    "Nothing is recorded or transcribed until everyone present has agreed."
+)
+
+#: The shipped text a person agrees to when consenting in advance, which every
+#: preset but the full-record one sets, so applying one puts it back.
+ADVANCE_CONSENT_TEXT = (
+    "I agree that {organizer} may record and transcribe {scope} with Live Meeting "
+    "Assistant, including what I say, what I type in the meeting chat and, where "
+    "the meeting's video is recorded, my camera feed and any screen I share. I can "
+    "withdraw this consent at any time on the My consents page, and I can still "
+    "object during any meeting."
+)
+
+#: The full-record preset's advance consent text: what is recorded and produced,
+#: how long it and the consent are kept, who can see it, and the evidence kept.
+FULL_RECORD_ADVANCE_CONSENT_TEXT = (
+    "I agree that {organizer} may use Live Meeting Assistant, an AI meeting assistant, to "
+    "record and transcribe {scope}. It records what I say, what I type in the meeting "
+    "chat and, where the meeting's video is recorded, my camera feed and any screen I "
+    "share. An AI summary and whiteboard notes are written from each meeting, and the "
+    "organizer's team is offered live guidance during it. The recordings, transcript and "
+    "summary are kept for the retention period this deployment sets, 90 days by default, "
+    "unless the meeting is deleted sooner. Each meeting is shared with the people on its "
+    "participant list, who can open a read-only page of it in LMA. LMA keeps a record of "
+    "this consent for that retention period after it ends, and a record of each meeting's "
+    "consent request and replies, with screenshots of the meeting chat and participant "
+    "list. I can withdraw this consent at any time on the My consents page, and I can "
+    "still object during any meeting."
+)
+
 #: Every setting each preset sets, as the Configuration Guide's table of
 #: configuration presets lists them, in the order the presets are listed. A
 #: change to a preset has to change this, and that table, too.
@@ -78,6 +126,7 @@ PRESET_VALUES = {
     "standard": {
         "meeting_consent": {
             "videoNoticeText": VIDEO_NOTICE_TEXT,
+            "optInNoticeText": OPT_IN_NOTICE_TEXT,
             "mode": "off",
             "consentRule": "each_participant",
             "allowPerMeetingOverride": True,
@@ -86,6 +135,7 @@ PRESET_VALUES = {
             "leaveOnObjection": False,
             "advanceConsentEnabled": True,
             "advanceConsentMaxDays": 365,
+            "advanceConsentText": ADVANCE_CONSENT_TEXT,
             "keepAdvanceConsentDeviceDetails": False,
         },
         "retention": {
@@ -102,6 +152,7 @@ PRESET_VALUES = {
     "internal-meetings-notify": {
         "meeting_consent": {
             "videoNoticeText": VIDEO_NOTICE_TEXT,
+            "optInNoticeText": OPT_IN_NOTICE_TEXT,
             "mode": "notify",
             "consentRule": "each_participant",
             "allowPerMeetingOverride": True,
@@ -110,6 +161,7 @@ PRESET_VALUES = {
             "leaveOnObjection": False,
             "advanceConsentEnabled": True,
             "advanceConsentMaxDays": 365,
+            "advanceConsentText": ADVANCE_CONSENT_TEXT,
             "keepAdvanceConsentDeviceDetails": False,
         },
         "retention": {
@@ -126,6 +178,7 @@ PRESET_VALUES = {
     "regulated-consent-required": {
         "meeting_consent": {
             "videoNoticeText": VIDEO_NOTICE_TEXT,
+            "optInNoticeText": OPT_IN_NOTICE_TEXT,
             "mode": "opt_in",
             "consentRule": "each_participant",
             "allowPerMeetingOverride": False,
@@ -134,6 +187,7 @@ PRESET_VALUES = {
             "leaveOnObjection": True,
             "advanceConsentEnabled": True,
             "advanceConsentMaxDays": 180,
+            "advanceConsentText": ADVANCE_CONSENT_TEXT,
             "keepAdvanceConsentDeviceDetails": False,
         },
         "retention": {
@@ -154,6 +208,7 @@ PRESET_VALUES = {
     "regulated-notify": {
         "meeting_consent": {
             "videoNoticeText": VIDEO_NOTICE_TEXT,
+            "optInNoticeText": OPT_IN_NOTICE_TEXT,
             "mode": "notify",
             "consentRule": "each_participant",
             "allowPerMeetingOverride": False,
@@ -162,6 +217,7 @@ PRESET_VALUES = {
             "leaveOnObjection": True,
             "advanceConsentEnabled": True,
             "advanceConsentMaxDays": 180,
+            "advanceConsentText": ADVANCE_CONSENT_TEXT,
             "keepAdvanceConsentDeviceDetails": False,
         },
         "retention": {
@@ -182,6 +238,7 @@ PRESET_VALUES = {
     "team-hosted-external": {
         "meeting_consent": {
             "videoNoticeText": VIDEO_NOTICE_TEXT,
+            "optInNoticeText": OPT_IN_NOTICE_TEXT,
             "mode": "opt_in",
             "consentRule": "each_participant",
             "allowPerMeetingOverride": False,
@@ -190,6 +247,7 @@ PRESET_VALUES = {
             "leaveOnObjection": True,
             "advanceConsentEnabled": True,
             "advanceConsentMaxDays": 180,
+            "advanceConsentText": ADVANCE_CONSENT_TEXT,
             "keepAdvanceConsentDeviceDetails": False,
         },
         "retention": {
@@ -220,6 +278,7 @@ PRESET_VALUES = {
     "customer-account": {
         "meeting_consent": {
             "videoNoticeText": VIDEO_NOTICE_TEXT,
+            "optInNoticeText": OPT_IN_NOTICE_TEXT,
             "mode": "opt_in",
             "consentRule": "each_participant",
             "allowPerMeetingOverride": True,
@@ -228,6 +287,7 @@ PRESET_VALUES = {
             "leaveOnObjection": False,
             "advanceConsentEnabled": True,
             "advanceConsentMaxDays": 365,
+            "advanceConsentText": ADVANCE_CONSENT_TEXT,
             "keepAdvanceConsentDeviceDetails": False,
         },
         "retention": {
@@ -258,6 +318,7 @@ PRESET_VALUES = {
     "minimised-content": {
         "meeting_consent": {
             "videoNoticeText": VIDEO_NOTICE_TEXT,
+            "optInNoticeText": OPT_IN_NOTICE_TEXT,
             "mode": "opt_in",
             "consentRule": "each_participant",
             "allowPerMeetingOverride": False,
@@ -266,6 +327,7 @@ PRESET_VALUES = {
             "leaveOnObjection": True,
             "advanceConsentEnabled": True,
             "advanceConsentMaxDays": 365,
+            "advanceConsentText": ADVANCE_CONSENT_TEXT,
             "keepAdvanceConsentDeviceDetails": False,
         },
         "retention": {
@@ -285,6 +347,42 @@ PRESET_VALUES = {
             "omitSensitivePersonalInformation": True,
         },
         "meeting_processing": {"defaultSummaryProfile": "minimised-content"},
+        **SHARING_DEFAULTS,
+    },
+    "engagement-full-record": {
+        "meeting_consent": {
+            "videoNoticeText": VIDEO_NOTICE_TEXT,
+            "optInNoticeText": FULL_RECORD_NOTICE_TEXT,
+            "mode": "opt_in",
+            "consentRule": "each_participant",
+            "allowPerMeetingOverride": False,
+            "keepEvidenceScreenshots": True,
+            "clientsWithoutConsent": "reject",
+            "leaveOnObjection": True,
+            "advanceConsentEnabled": True,
+            "advanceConsentMaxDays": 180,
+            "advanceConsentText": FULL_RECORD_ADVANCE_CONSENT_TEXT,
+            "keepAdvanceConsentDeviceDetails": False,
+        },
+        "retention": {
+            "transcriptDeletionAfterSummary": "off",
+            "recordingDeletionAfterSummary": "off",
+        },
+        "recording": {"recordAudio": True, "recordScreenVideo": True, "recordVpMeetingVideo": True},
+        "virtual_participant": {"captureMeetingChat": True},
+        "transcription": {"contentRedactionEnabled": False},
+        "language_models": {"inferenceGeography": "global"},
+        "meeting_assist": {
+            "inMeetingRequestTools": "current_meeting_only",
+            "inMeetingContextAccess": "none",
+            "inMeetingRequesters": "off",
+            "webSearchEnabled": False,
+            "mcpServersEnabled": False,
+            "guidance": {"defaultEnabled": True},
+            "whiteboards": {"defaultEnabled": True},
+            "omitSensitivePersonalInformation": False,
+        },
+        "meeting_processing": {"defaultSummaryProfile": "engagement-full-record"},
         **SHARING_DEFAULTS,
     },
 }
@@ -386,6 +484,77 @@ def test_the_team_hosted_preset_names_the_controls_set_at_deploy_time():
         "docs/hosting-models.md",
     ):
         assert control in description, control
+
+
+def test_the_full_record_preset_keeps_the_consent_protections_of_the_team_hosted_one():
+    """Only what is recorded, the consent texts and the summary profile differ."""
+    team = PRESET_VALUES["team-hosted-external"]
+    full = PRESET_VALUES["engagement-full-record"]
+    for name in ("meeting_consent", "retention", "virtual_participant", "transcription"):
+        texts = ("optInNoticeText", "advanceConsentText")
+        keep = {k: v for k, v in full[name].items() if k not in texts}
+        assert keep == {k: v for k, v in team[name].items() if k not in texts}, name
+    assert full["meeting_assist"] == {
+        **team["meeting_assist"],
+        "whiteboards": {"defaultEnabled": True},
+    }
+    assert full["recording"] == {
+        "recordAudio": True,
+        "recordScreenVideo": True,
+        "recordVpMeetingVideo": True,
+    }
+    assert full["meeting_processing"] == {"defaultSummaryProfile": "engagement-full-record"}
+
+
+def test_the_full_record_notice_says_what_is_kept_for_how_long_and_waits_for_everyone():
+    notice = preset_by_id("engagement-full-record")["Sections"]["meeting_consent"]["values"][
+        "optInNoticeText"
+    ]
+    for words in (
+        "{LMA_USER}",
+        "({meeting})",
+        "audio",
+        "the meeting chat",
+        "transcript",
+        "AI summary",
+        "live guidance",
+        "90 days by default",
+        "screenshots",
+        "Nothing is recorded or transcribed until everyone present has agreed.",
+    ):
+        assert words in notice, words
+    # Video is named by the video sentence, which is added only when video is recorded.
+    assert "video" not in notice.lower()
+    # Only the placeholders the notice supports (lma_consent.rules.render_notice).
+    assert set(re.findall(r"\{[^}]*\}", notice)) <= {
+        "{LMA_USER}",
+        "{meeting}",
+        "{consent_phrase}",
+        "{objection_phrase}",
+    }
+    assert len(notice) <= 2000
+
+
+def test_the_full_record_preset_names_the_controls_set_at_deploy_time():
+    description = preset_by_id("engagement-full-record")["Description"]
+    for control in (
+        "EnableVideoRecording true",
+        "MeetingRecordExpirationInDays",
+        "TranscriptionExpirationInDays",
+        "AudioRecordingExpirationInDays",
+        "90 days",
+        "AllowedSignUpEmailDomain",
+        "docs/hosting-models.md",
+    ):
+        assert control in description, control
+
+
+def test_every_other_preset_puts_the_shipped_consent_request_back():
+    shipped = json.loads((DEFAULTS / "MeetingConsent.json").read_text(encoding="utf-8"))
+    assert shipped["optInNoticeText"] == OPT_IN_NOTICE_TEXT
+    for preset_id, values in PRESET_VALUES.items():
+        if preset_id != "engagement-full-record":
+            assert values["meeting_consent"]["optInNoticeText"] == OPT_IN_NOTICE_TEXT, preset_id
 
 
 def test_the_customer_account_preset_keeps_the_summary_profile_and_requesters_open():
@@ -586,3 +755,24 @@ def test_a_preset_is_offered_only_where_every_setting_it_names_is():
     assert preset_offered(needs_asr, {}) is False
     for preset in library.shipped_presets():
         assert preset_offered(preset, {}) is True, preset["Id"]
+
+
+def test_the_full_record_advance_consent_text_says_what_is_kept_and_who_sees_it():
+    text = preset_by_id("engagement-full-record")["Sections"]["meeting_consent"]["values"][
+        "advanceConsentText"
+    ]
+    for words in (
+        "{organizer}",
+        "{scope}.",
+        "AI summary",
+        "live guidance",
+        "90 days by default",
+        "participant list",
+        "record of this consent",
+        "screenshots of the meeting chat and participant list",
+        "My consents",
+        "object during any meeting",
+    ):
+        assert words in text, words
+    # The consent covers more than one meeting, so it names none.
+    assert "{meeting}" not in text

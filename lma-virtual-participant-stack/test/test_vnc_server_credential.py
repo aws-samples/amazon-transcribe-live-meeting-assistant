@@ -277,3 +277,16 @@ def test_the_framebuffer_port_is_unchanged(run_startup) -> None:
     args = recorded["x11vnc"]
     assert args[args.index("-rfbport") + 1] == "5900"
     assert "localhost:5900" in ENTRYPOINT.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "environment",
+    [DEPLOYED_ECS, {"STACK_ONLY": "true", "VP_LAUNCH_TYPE": "MICROVM"}],
+    ids=["ecs", "microvm"],
+)
+def test_x11vnc_keeps_the_remote_control_the_live_view_hold_uses(run_startup, environment) -> None:
+    """live-view.ts holds and allows viewers with ``x11vnc -remote``; these flags would turn it off."""
+    recorded = run_startup(**environment)
+    assert recorded["x11vnc"], "x11vnc was started"
+    for flag in ("-noremote", "-safer"):
+        assert flag not in recorded["x11vnc"], flag

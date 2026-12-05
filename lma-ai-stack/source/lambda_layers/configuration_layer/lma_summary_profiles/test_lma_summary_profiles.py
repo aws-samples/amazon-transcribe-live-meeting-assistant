@@ -280,3 +280,22 @@ def test_the_stored_form_round_trips_to_the_output_form() -> None:
     stored = sp.stored_action_items(items)
     assert stored[0]["Text"] == "a" and stored[0]["SegmentId"] == "s1"
     assert sp.action_items_output(stored) == items
+
+
+def test_action_items_instructions_follow_the_shipped_prompt() -> None:
+    import lma_summary_profiles as profiles
+
+    assert profiles.action_items_prompt(None) == profiles.ACTION_ITEMS_PROMPT
+    assert (
+        profiles.action_items_prompt({"actionItemsInstructions": "   "})
+        == profiles.ACTION_ITEMS_PROMPT
+    )
+    assert (
+        profiles.action_items_prompt({"actionItemsInstructions": 7}) == profiles.ACTION_ITEMS_PROMPT
+    )
+    added = profiles.action_items_prompt({"actionItemsInstructions": " Leave out health details. "})
+    assert added == profiles.ACTION_ITEMS_PROMPT + "\n\nLeave out health details."
+    long = profiles.action_items_prompt({"actionItemsInstructions": "x" * 5000})
+    assert (
+        len(long) == len(profiles.ACTION_ITEMS_PROMPT) + 2 + profiles.MAX_ACTION_ITEMS_INSTRUCTIONS
+    )

@@ -8,15 +8,18 @@ title: "Hosting Models"
 # Hosting Models
 
 LMA is deployed in two ways that call for different defaults, and it ships a
-[configuration preset](configuration-guide.md#configuration-presets) for each.
-This page describes the two models, what each preset sets and why, the settings
-no preset can set, and how to move meetings from one model to the other.
+[configuration preset](configuration-guide.md#configuration-presets) for each,
+with a third for a team-hosted deployment that keeps the full record of each
+meeting. This page describes the two models, what each preset sets and why, the
+settings no preset can set, and how to move meetings from one model to the
+other.
 
 ## Table of Contents
 
 - [The two models](#the-two-models)
 - [The Team-hosted (external meetings) preset](#the-team-hosted-external-meetings-preset)
 - [The Customer account preset](#the-customer-account-preset)
+- [The Full record (external meetings) preset](#the-full-record-external-meetings-preset)
 - [Settings no preset can set](#settings-no-preset-can-set)
 - [Isolating a team-hosted account](#isolating-a-team-hosted-account)
 - [What the meeting platform's administrators may need to allow](#what-the-meeting-platforms-administrators-may-need-to-allow)
@@ -32,7 +35,10 @@ exists in those organizations' own accounts. One deployment then holds meetings
 with several unrelated external organizations. Their people join the meetings
 as guests, and must never reach the team's other meetings or the team's own
 knowledge through LMA. Use the **Team-hosted (external meetings)** preset
-(`team-hosted-external`).
+(`team-hosted-external`). Where such a team keeps the full record of each
+meeting (its audio, video, chat, transcript and summary), use the **Full record
+(external meetings)** preset (`engagement-full-record`), which keeps the same
+consent and assistant settings.
 
 **Customer account.** LMA is deployed in the account of the organization whose
 meetings it records, and that organization's policies apply. Use the **Customer
@@ -174,6 +180,108 @@ agreed before **Start**. If the customer turns **Allow a different choice per
 meeting** off, **Start** is refused from both, and their meetings need a Virtual
 Participant. See
 [Stream Audio/Video and the Desktop Capture App](meeting-consent.md#stream-audiovideo-and-the-desktop-capture-app).
+
+## The Full record (external meetings) preset
+
+For a team-hosted deployment that keeps the full record of each meeting: what
+was said, the meeting's audio and video including shared screens, the chat, the
+transcript, the summary and the whiteboards. It keeps every consent, assistant
+and sharing setting of the [Team-hosted preset](#the-team-hosted-external-meetings-preset),
+with the same consequences for Stream Audio/Video, the Desktop Capture App and
+the Webex join, and differs in what is recorded, what the consent request and
+the advance consent text say, the whiteboards and the summary profile.
+
+| Area | Setting | Value | Why |
+|---|---|---|---|
+| Consent | Meeting Consent › Consent mode; Meeting Consent › Consent rule (opt-in) | Opt-in; Each participant consents | Nothing is recorded or transcribed until every participant present has consented. |
+| | Meeting Consent › Allow a different choice per meeting | Off | A meeting cannot switch to the owner attesting for everyone. |
+| | Meeting Consent › Streaming clients without a consent step | Refuse the meeting | A client that cannot ask for consent does not capture. |
+| | Meeting Consent › Virtual Participant leaves after an objection | On | An objection ends the Virtual Participant's part in the meeting. |
+| | Meeting Consent › Keep evidence screenshots | On | The consent record keeps the evidence of each reply, as the request says. |
+| | Meeting Consent › Consent request text (opt-in) | `{LMA_USER} would like to record this meeting ({meeting}) with Live Meeting Assistant` | The request says what is recorded and produced, how long it is kept and what evidence is kept; quoted below. |
+| | Meeting Consent › Video sentence | Shipped sentence | Added to the request whenever the meeting's video is recorded, so the request names video only when it is. |
+| | Meeting Consent › Longest consent given in advance, in days | 180 | As in the Team-hosted preset. |
+| | Meeting Consent › Consent text (given in advance) | `I agree that {organizer} may use Live Meeting Assistant, an AI meeting assistant, to record and transcribe {scope}` | What a person agrees to when consenting before a meeting says what the request says, and how long the consent itself is kept and who can see the meetings; quoted below. |
+| Recordings | Meeting Recording › Record meeting audio | On | The meeting's audio is kept. |
+| | Meeting Recording › Record screen video from streaming clients | On | A streaming client's screen video is kept where its user turns it on. Under this preset's consent rule a meeting is captured by a Virtual Participant, so this matters only for a copy of the profile that allows other clients. |
+| | Meeting Recording › Record Virtual Participant meeting video | On | The meeting's video, including shared screens, and its key frames are kept, where `EnableVideoRecording` is `true`. |
+| | Virtual Participant › Add the meeting chat to the transcript | On | The chat is part of the meeting's record. |
+| Retention | Retention › Delete the transcript after the summary; Retention › Delete the recordings after the summary | Off; Off | The transcript, the recordings and the whiteboards are kept until they expire under the stack's retention parameters; see [Settings no preset can set](#settings-no-preset-can-set). |
+| Participant use | Meeting Assistant › Participant use: who may ask | Off | As in the Team-hosted preset; see [Who may ask](#who-may-ask). |
+| | Meeting Assistant › Participant use | Current meeting only | As in the Team-hosted preset. |
+| | Meeting Assistant › Participant use: meeting context and checklist | None | As in the Team-hosted preset. |
+| Knowledge | Meeting Assistant › Web search; Meeting Assistant › MCP servers | Off; Off | As in the Team-hosted preset. |
+| | Meeting Assistant › Live guidance › On for new meetings | On | The people running a meeting are offered live guidance in the meeting page's Live panel, never in the meeting chat and never to its guests. |
+| | Meeting Assistant › Whiteboards › On for new meetings | On | The assistant keeps the meeting's [whiteboards](meeting-whiteboards.md) up to date for the people running it. Each run is a model call billed to the meeting; a meeting can turn it off. |
+| Sharing | Meeting Sharing › Share meetings with their listed participants | On | As in the Team-hosted preset; see [Guests and the participant list](#guests-and-the-participant-list). |
+| Summaries | Meeting Processing › Default summary profile for new meetings | `engagement-full-record` | New meetings are summarized with action items, decisions, risks and constraints, the chat's highlights, the links and files shared in the chat, and what was shared on screen; see [The shipped profiles](transcript-summarization.md#the-shipped-profiles). |
+| Other | Amazon Transcribe › Redact personal information; Amazon Bedrock Models › Model inference geography | Off; Global | The shipped defaults. Change them in a copy of the profile if your policy needs them. |
+
+The consent request it posts in the meeting chat, before the reply line the
+Virtual Participant adds:
+
+> {LMA_USER} would like to record this meeting ({meeting}) with Live Meeting
+> Assistant: its audio, the meeting chat and a transcript of what is said. An AI
+> summary and whiteboard notes are written from it, and the organizer's team is
+> offered live guidance during the meeting. The recordings, transcript and
+> summary are kept for the retention period this deployment sets, 90 days by
+> default, unless the meeting is deleted sooner. LMA also keeps a record of this
+> request and of each reply, with screenshots of the meeting chat and
+> participant list. Nothing is recorded or transcribed until everyone present
+> has agreed.
+
+followed, when the meeting's video is recorded, by the video sentence: *Video of
+the meeting, including shared screens and any visible camera feeds, is also
+recorded.* The request names the retention period as "the retention period this
+deployment sets, 90 days by default" because the periods are stack parameters,
+which no preset can set: if the deployment sets another period, change the text
+in a copy of the profile to name it.
+
+The text a person agrees to when consenting in advance, from a meeting's consent
+link or on **My consents**, with `{scope}` filled in with what the consent covers
+(one meeting, the organizer's meetings, or every meeting on the deployment the person
+is listed for, until its last day):
+
+> I agree that {organizer} may use Live Meeting Assistant, an AI meeting
+> assistant, to record and transcribe {scope}. It records what I say, what I
+> type in the meeting chat and, where the meeting's video is recorded, my camera
+> feed and any screen I share. An AI summary and whiteboard notes are written
+> from each meeting, and the organizer's team is offered live guidance during
+> it. The recordings, transcript and summary are kept for the retention period
+> this deployment sets, 90 days by default, unless the meeting is deleted
+> sooner. Each meeting is shared with the people on its participant list, who
+> can open a read-only page of it in LMA. LMA keeps a record of this consent for
+> that retention period after it ends, and a record of each meeting's consent
+> request and replies, with screenshots of the meeting chat and participant
+> list. I can withdraw this consent at any time on the My consents page, and I
+> can still object during any meeting.
+
+It says how long the meetings are kept as the request does, and that the record of the
+consent is kept for that period after the consent ends (`MeetingRecordExpirationInDays`
+after it expires or is withdrawn; see
+[Withdrawing](meeting-consent.md#withdrawing)).
+
+The [meeting export](meeting-export.md) of a meeting summarized with the
+`engagement-full-record` profile carries its action items, the links shared in
+the chat, its key frames, and the decisions and risks listed in its summary.
+
+For this preset, set these stack parameters when the stack is deployed or
+updated:
+
+1. **Meeting video on.** Keep `EnableVideoRecording` at `true`, the default.
+   With it `false` no client records video and no key frames are kept, whatever
+   the settings say. With it `true` the transcriber runs as one task
+   (`TranscriberDesiredTaskCount` 1, no transcriber auto scaling); see
+   [CloudFormation Parameters](cloudformation-parameters.md).
+2. **Retention.** Set `MeetingRecordExpirationInDays`,
+   `TranscriptionExpirationInDays` and `AudioRecordingExpirationInDays` to the
+   period the consent request names: 90 days each is recommended, and is the
+   default. The meeting record, with its summary, follows the first; the
+   transcript, the whiteboards and the key frames the second; the audio and
+   video recordings the third. The Retention section of the Configuration page
+   can shorten the first two, never lengthen them.
+3. **No self sign-up, MFA, logging and account isolation** as for the
+   Team-hosted preset, under [Settings no preset can set](#settings-no-preset-can-set).
 
 ## Settings no preset can set
 

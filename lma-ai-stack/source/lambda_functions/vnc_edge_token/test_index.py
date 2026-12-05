@@ -459,3 +459,88 @@ def test_caller_identity_precedence_includes_identity_username() -> None:
     assert caller_identity({"claims": {"cognito:username": "c@x"}, "username": "u@x"}) == "c@x"
     assert caller_identity({"claims": {}, "username": "u@x"}) == "u@x"
     assert caller_identity({}) == ""
+
+
+# --------------------------------------------------------------------------
+# The live view follows the meeting's consent
+# --------------------------------------------------------------------------
+
+MEETINGS_TABLE = "meetings-table"
+OWNER = {"username": "bob@example.com", "claims": {}}
+
+
+class _FakeTables:
+    """The VP table and the meetings table, each read by its own name."""
+
+    def __init__(self, vp, consent=None, fail=False):
+        self.vp = vp
+        self.consent = consent
+        self.fail = fail
+        self.meeting_reads = []
+
+    def get_item(self, TableName, Key, **kwargs):  # noqa: N803 - boto3 kwarg names
+        if TableName != MEETINGS_TABLE:
+            return {"Item": self.vp}
+        if self.fail:
+            raise RuntimeError("meetings table unavailable")
+        self.meeting_reads.append((Key, kwargs))
+        if self.consent is None:
+            return {"Item": {"PK": Key["PK"]}}
+        return {"Item": {"PK": Key["PK"], "Consent": {"M": self.consent}}}
+
+
+def _consent(mode, allowed):
+    return {"Mode": {"S": mode}, "CaptureAllowed": {"BOOL": allowed}}
+
+
+def _mint_with(monkeypatch, tables):
+    monkeypatch.setenv("MEETINGS_TABLE_NAME", MEETINGS_TABLE)
+    monkeypatch.setattr(minter, "dynamodb", tables)
+    monkeypatch.setattr(minter, "get_signing_secret", lambda: SECRET)
+    return minter.lambda_handler({"arguments": {"vpId": VP_ID}, "identity": OWNER}, None)
+
+
+VP_IN_MEETING = {"id": {"S": VP_ID}, "Owner": {"S": "bob@example.com"}, "CallId": {"S": "call-1"}}
+
+
+@pytest.mark.parametrize("mode", ["opt_in", "notify"])
+def test_no_token_while_the_meetings_consent_withholds_capture(monkeypatch, mode) -> None:
+    tables = _FakeTables(VP_IN_MEETING, _consent(mode, False))
+    with pytest.raises(Exception, match="once the meeting's consent allows"):
+        _mint_with(monkeypatch, tables)
+    key, kwargs = tables.meeting_reads[0]
+    assert key == {"PK": {"S": "c#call-1"}, "SK": {"S": "c#call-1"}}
+    assert kwargs["ConsistentRead"] is True
+
+
+def test_token_once_the_meetings_consent_allows_capture(monkeypatch) -> None:
+    result = _mint_with(monkeypatch, _FakeTables(VP_IN_MEETING, _consent("opt_in", True)))
+    assert result["token"]
+
+
+@pytest.mark.parametrize(
+    "vp, consent",
+    [
+        (VP_IN_MEETING, None),  # consent not started yet: a join can still be watched
+        (VP_IN_MEETING, _consent("off", False)),
+        ({"id": {"S": VP_ID}, "Owner": {"S": "bob@example.com"}}, _consent("opt_in", False)),
+    ],
+)
+def test_token_where_no_started_consent_applies(monkeypatch, vp, consent) -> None:
+    assert _mint_with(monkeypatch, _FakeTables(vp, consent))["token"]
+
+
+def test_no_token_when_the_meeting_cannot_be_read(monkeypatch) -> None:
+    with pytest.raises(RuntimeError):
+        _mint_with(monkeypatch, _FakeTables(VP_IN_MEETING, fail=True))
+
+
+def test_the_microvm_token_follows_the_meetings_consent(monkeypatch) -> None:
+    monkeypatch.setenv("VP_TASK_REGISTRY_TABLE_NAME", "registry")
+    # Its sibling microvm_client; vp_access is the same file in both directories.
+    monkeypatch.syspath_prepend(str(MICROVM_TOKEN_DIR))
+    microvm = _load_by_path("microvm_vnc_token_index", MICROVM_TOKEN_DIR / "index.py")
+    monkeypatch.setenv("MEETINGS_TABLE_NAME", MEETINGS_TABLE)
+    monkeypatch.setattr(microvm, "dynamodb", _FakeTables(VP_IN_MEETING, _consent("opt_in", False)))
+    with pytest.raises(Exception, match="once the meeting's consent allows"):
+        microvm.lambda_handler({"arguments": {"vpId": VP_ID}, "identity": OWNER}, None)

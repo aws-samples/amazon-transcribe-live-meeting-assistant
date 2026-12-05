@@ -589,6 +589,7 @@ Parameters:
       - team-hosted-external
       - customer-account
       - minimised-content
+      - engagement-full-record
       - none
     Description: >-
       The configuration preset the deployment's default configuration is built
@@ -615,7 +616,13 @@ Parameters:
       and the summary and
       the meeting assistant are told to leave out health information and other
       sensitive personal information; EnableVideoRecording false is the
-      deployment-wide limit on video; see docs/privacy-and-data-handling.md). Each
+      deployment-wide limit on video; see docs/privacy-and-data-handling.md) or
+      engagement-full-record (the full record of meetings with external
+      participants: consent as in team-hosted-external, audio, video and the
+      meeting chat are recorded, nothing is deleted when the summary is
+      written, and new meetings use the engagement-full-record summary profile;
+      keep EnableVideoRecording true and set the three retention-day parameters,
+      90 days recommended; see docs/hosting-models.md). Each
       preset is also offered on the Configuration page as a
       read-only Managed profile. none is accepted as standard, for stacks deployed
       with it. CustomConfigPath is applied over this when provided.

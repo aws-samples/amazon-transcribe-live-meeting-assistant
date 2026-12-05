@@ -32,7 +32,7 @@ import os
 from datetime import datetime, timedelta, timezone
 
 import boto3
-from vp_access import authorize_vp_access
+from vp_access import LIVE_VIEW_HELD, authorize_vp_access, consent_holds_live_view
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -105,6 +105,8 @@ def lambda_handler(event, context):
         event.get("identity", {}) or {},
         logger,
     )
+    if consent_holds_live_view(dynamodb, os.environ.get("MEETINGS_TABLE_NAME", ""), vp, logger):
+        raise Exception(LIVE_VIEW_HELD)
 
     expires_at = datetime.now(timezone.utc) + timedelta(seconds=TOKEN_TTL_SECONDS)
     token = mint_token(get_signing_secret(), vp_id, int(expires_at.timestamp()))

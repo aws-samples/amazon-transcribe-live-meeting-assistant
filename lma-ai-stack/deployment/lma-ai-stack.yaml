@@ -397,6 +397,7 @@ Parameters:
       - team-hosted-external
       - customer-account
       - minimised-content
+      - engagement-full-record
       - none
     Description: >-
       The configuration preset the deployment's default configuration is built
@@ -4286,8 +4287,9 @@ Resources:
                   - dynamodb:PutItem
                 Resource: !GetAtt EventSourcingTable.Arn
               # Read-only, on the shared configuration table: the Transcription
-              # section, whose language an upload follows. The KMS grant below
-              # covers decrypting it.
+              # section, whose language an upload follows, and the Meeting
+              # Consent section, whose Uploaded recordings setting can refuse
+              # uploads. The KMS grant below covers decrypting it.
               - Effect: Allow
                 Action:
                   - dynamodb:GetItem

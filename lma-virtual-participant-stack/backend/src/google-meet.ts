@@ -84,6 +84,7 @@ import {
     MeetChatRaw,
     MEET_CHAT_HEADER_MAX_LEVELS,
     timeFromMeetGroupHeader,
+    meetPeopleCountWithoutPresentations,
 } from './google-meet-page.js';
 import { createLogger } from './logger.js';
 import { composerHoldsWhole, createSendQueue, splitChatMessage } from './chat-send.js';
@@ -765,7 +766,7 @@ export default class GoogleMeet {
         // sender read from the message's group header, as on Zoom and Chime. A
         // header that spans two groups gives no sender, and a consent reply
         // without one is not recorded (senderFromMeetGroupHeader).
-        if (await meetingConsent.handleChat(sender, message)) return;
+        if (await meetingConsent.handleChat(sender, message, undefined, { id: reading.id ?? null, platformTime: reading.time ?? null })) return;
         const assistantToggle = parseAssistantChatCommand(message);
         const chatQuestion = assistantToggle ? null : parseChatQuestion(message);
         // Not a branch of the chain below, so the question is still recorded as
@@ -1073,7 +1074,7 @@ export default class GoogleMeet {
             // first that gives a count is read, so a labelled button with no
             // number in it does not hide the current page's control.
             const raw = await page.evaluate(
-                (sels: { people: readonly string[]; leaveCall: readonly string[]; countText: string }) => {
+                (sels: { people: readonly string[]; leaveCall: readonly string[]; countText: string; tile: string }) => {
                     const visible = (el: Element | null): boolean => {
                         if (!el) return false;
                         const r = (el as HTMLElement).getBoundingClientRect();
@@ -1095,17 +1096,26 @@ export default class GoogleMeet {
                             break;
                         }
                     }
-                    return { candidates, inMeeting };
+                    // Each tile's labels, read in the same pass as the count, so a
+                    // shared screen's tile (which Meet counts as a participant) is
+                    // taken off the count it was counted in.
+                    const tileLabels = Array.from(document.querySelectorAll(sels.tile))
+                        .slice(0, 49)
+                        .map((tile) => Array.from(tile.querySelectorAll('[aria-label]'))
+                            .map((el) => el.getAttribute('aria-label') || '')
+                            .slice(0, 20));
+                    return { candidates, inMeeting, tileLabels };
                 },
                 {
                     people: MEET_IN_PAGE_SELECTORS.peopleButton,
                     leaveCall: MEET_IN_PAGE_SELECTORS.leaveCall,
                     countText: MEET_PEOPLE_COUNT_TEXT,
+                    tile: MEET_IN_PAGE_SELECTORS.participantTile,
                 },
             );
             for (const candidate of raw.candidates) {
                 const count = parseMeetParticipantCount(candidate.text, candidate.label);
-                if (count !== null) return { state: 'OK', count };
+                if (count !== null) return { state: 'OK', count: meetPeopleCountWithoutPresentations(count, raw.tileLabels) };
             }
             return raw.inMeeting ? { state: 'BADGE_MISSING_IN_MEETING' } : { state: 'BADGE_MISSING' };
         } catch {

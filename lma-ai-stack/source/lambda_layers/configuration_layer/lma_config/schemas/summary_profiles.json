@@ -45,7 +45,7 @@
           "description": "List action items with owner and due date as a table on the meeting page (one extra model call)."
         },
         "prompts": {
-          "order": 3,
+          "order": 4,
           "type": "object",
           "title": "Summary sections",
           "description": "The summary sections; use {transcript} or {timed_transcript} for the transcript.",
@@ -64,6 +64,19 @@
             }
           },
           "additionalProperties": false
+        },
+        "actionItemsInstructions": {
+          "order": 3,
+          "type": "string",
+          "title": "Action items instructions",
+          "description": "Added to the instructions of the structured action items call, for example a rule the profile's sections also follow. Empty adds nothing.",
+          "maxLength": 2000,
+          "format": "textarea",
+          "rows": 3,
+          "dependsOn": {
+            "field": "structuredActionItems",
+            "value": true
+          }
         }
       },
       "additionalProperties": false

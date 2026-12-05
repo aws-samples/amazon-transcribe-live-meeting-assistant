@@ -124,7 +124,11 @@ from lma_config import (  # configuration layer
     deletion_delay_minutes,
     recording_deletion_delay_minutes,
 )
-from lma_consent import without_platform_ids  # configuration layer
+from lma_consent import (  # configuration layer
+    TRANSCRIPT_MESSAGE_FIELDS,
+    without_message_elements,
+    without_platform_ids,
+)
 from lma_meeting_preparation.rules import strip_quotes  # configuration layer
 from lma_notifications import TRANSCRIPT_BOUND_CATEGORIES  # configuration layer
 
@@ -431,21 +435,25 @@ def strip_checklist_quotes(call_id: str) -> int:
     )
 
 
-class ConsentPlatformIdsNotRemoved(RuntimeError):
-    """The consent record kept changing while its platform participant ids were removed."""
+class ConsentTranscriptContentNotRemoved(RuntimeError):
+    """The consent record kept changing while the transcript's content was removed from it."""
 
 
-def strip_consent_platform_ids(call_id: str) -> int:
-    """Remove the platform participant id from every consent reply's speaker link; the number removed.
+def strip_consent_transcript_content(call_id: str) -> int:
+    """Remove what the consent record holds of the transcript; the number of entries changed.
 
-    A chat reply linked to its transcript speaker by the platform's
-    participant id (docs/meeting-consent.md) holds that id, which the
-    transcript's segments also carried; it goes with them. The link keeps its
-    basis and time, and names no speaker. The write is conditional on the
-    record's version as read (the consent resolver's guard), and bumps it, so a
-    consent write racing this one is read again rather than restoring an id;
-    and once TranscriptDeletedAt is set, which record_deletion does first, the
-    resolver stores no new one.
+    That is the platform participant id on every consent reply's speaker link,
+    and the page element (``Snippet``) and the platform's message id on every
+    typed reply's message as read (docs/meeting-consent.md). A chat reply
+    linked to its transcript speaker by the platform's participant id holds
+    that id, which the transcript's segments also carried; it goes with them.
+    The link keeps its basis and time, and names no speaker. A message keeps
+    its sender and words as read, when it was read, the time the platform
+    showed with it, and its element's SHA-256 and length. The write is
+    conditional on the record's version as read (the consent resolver's
+    guard), and bumps it, so a consent write racing this one is read again
+    rather than restoring what was removed; and once TranscriptDeletedAt is
+    set, which record_deletion does first, the resolver stores none of it anew.
     """
     for _attempt in range(QUOTE_STRIP_ATTEMPTS):
         item = (
@@ -461,8 +469,9 @@ def strip_consent_platform_ids(call_id: str) -> int:
         record = (item or {}).get("Consent")
         if not isinstance(record, dict):
             return 0
-        stripped, changed = without_platform_ids(record)
-        if not changed:
+        stripped, links_changed = without_platform_ids(record)
+        stripped, messages_changed = without_message_elements(stripped)
+        if not links_changed and not messages_changed:
             return 0
         removed = sum(
             1
@@ -470,10 +479,25 @@ def strip_consent_platform_ids(call_id: str) -> int:
             if isinstance(event, dict)
             and isinstance(event.get("SpeakerLink"), dict)
             and "PlatformParticipantId" in event["SpeakerLink"]
+        ) + sum(
+            1
+            for entry in record.get("Evidence") or []
+            if isinstance(entry, dict)
+            and isinstance(entry.get("ChatMessage"), dict)
+            and any(field in entry["ChatMessage"] for field in TRANSCRIPT_MESSAGE_FIELDS)
         )
         version = int(record.get("Version") or 0)
-        names = {"#c": "Consent", "#e": "Events", "#v": "Version"}
-        values: Dict[str, Any] = {":events": stripped["Events"], ":next": version + 1}
+        names = {"#c": "Consent", "#v": "Version"}
+        values: Dict[str, Any] = {":next": version + 1}
+        sets = []
+        if links_changed:
+            names["#e"] = "Events"
+            values[":events"] = stripped["Events"]
+            sets.append("#c.#e = :events")
+        if messages_changed:
+            names["#ev"] = "Evidence"
+            values[":evidence"] = stripped["Evidence"]
+            sets.append("#c.#ev = :evidence")
         if version:
             condition = "#c.#v = :version"
             values[":version"] = version
@@ -482,7 +506,7 @@ def strip_consent_platform_ids(call_id: str) -> int:
         try:
             _table().update_item(
                 Key=meeting_key(call_id),
-                UpdateExpression="SET #c.#e = :events, #c.#v = :next",
+                UpdateExpression="SET " + ", ".join(sets + ["#c.#v = :next"]),
                 ConditionExpression=f"attribute_exists(PK) AND {condition}",
                 ExpressionAttributeNames=names,
                 ExpressionAttributeValues=values,
@@ -491,14 +515,15 @@ def strip_consent_platform_ids(call_id: str) -> int:
             if _error_code(error) != "ConditionalCheckFailedException":
                 raise
             LOGGER.info(
-                "the consent record of %s changed while removing its platform ids; reading it again",
+                "the consent record of %s changed while removing the transcript's content; "
+                "reading it again",
                 call_id,
             )
             continue
         return removed
     # Raised, so the invocation fails and is retried, as for the checklist.
-    raise ConsentPlatformIdsNotRemoved(
-        f"the consent record of {call_id} kept changing while removing its platform ids"
+    raise ConsentTranscriptContentNotRemoved(
+        f"the consent record of {call_id} kept changing while removing the transcript's content"
     )
 
 
@@ -781,7 +806,7 @@ def delete_transcript(call_id: str, trigger: str) -> Dict[str, Any]:
     # side of this sweep is not kept.
     archives = delete_archives(call_id)
     checklist_items = strip_checklist_quotes(call_id)
-    consent_ids = strip_consent_platform_ids(call_id)
+    consent_entries = strip_consent_transcript_content(call_id)
     LOGGER.info(
         json.dumps(
             {
@@ -793,7 +818,7 @@ def delete_transcript(call_id: str, trigger: str) -> Dict[str, Any]:
                 "attachmentFilesDeleted": attachments,
                 "assistantAttachmentFilesDeleted": assistant_files,
                 "checklistItemsWithQuotesRemoved": checklist_items,
-                "consentPlatformIdsRemoved": consent_ids,
+                "consentEntriesWithTranscriptContentRemoved": consent_entries,
                 "notificationRowsDeleted": notifications,
                 "whiteboardRowsDeleted": whiteboards,
                 "archiveFilesDeleted": archives,
