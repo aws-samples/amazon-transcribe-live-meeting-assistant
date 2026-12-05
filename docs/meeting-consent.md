@@ -1176,6 +1176,13 @@ remaining images are kept for the participant list when consent is granted and
 for objections, so those still get screenshots however many people typed their
 consent first.
 
+A meeting's consent record is held to a fixed size. When it has to be shrunk
+to fit, the message element of each typed reply is given up after the
+evidence checks' explanations, then the words of each message as read, oldest
+first, then the rest of each message but its element's SHA-256 and length,
+where it was read from and when; the speaker links go last. The meeting page
+then says what was not kept.
+
 With **Keep evidence screenshots** off, the VP stores only the screenshots it
 asks to have checked: the chat screenshot (or, where the chat and the
 participant list are on screen together, the one screenshot of both) after the

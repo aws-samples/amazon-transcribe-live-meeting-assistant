@@ -172,14 +172,29 @@ const EvidenceItem = ({ item, onVerify, canVerify }) => {
   );
 };
 
+const NOT_KEPT = 'not kept, to fit the consent record';
+
 /**
  * The typed reply a chat screenshot was taken for, as the Virtual Participant
  * read it from the meeting chat. The page element is shown as text, never
- * rendered.
+ * rendered. A record shrunk to fit its size gives up the element first, then
+ * the words, then the rest of the message but its element's SHA-256 and
+ * length; the sender is always stored with the message, so a message without
+ * one is one that was shrunk.
  */
 export const ChatMessageEvidence = ({ message }) => {
+  const shrunk = !message.Sender;
+  let platformTime = 'no time shown by the platform';
+  if (message.PlatformTime) platformTime = `shown at ${message.PlatformTime}`;
+  else if (shrunk) platformTime = null;
+  let element = <>The message&apos;s element was not found on the page.</>;
+  if (message.SnippetSha256) {
+    element = `The message's element was ${NOT_KEPT}; its SHA-256 is ${message.SnippetSha256}${
+      message.SnippetLength != null ? ` (${message.SnippetLength} characters)` : ''
+    }.`;
+  }
   const facts = [
-    message.PlatformTime ? `shown at ${message.PlatformTime}` : 'no time shown by the platform',
+    platformTime,
     message.ReceivedAt ? `read by LMA ${formatTime(message.ReceivedAt)}` : null,
     message.MessageId ? `message id ${message.MessageId}` : null,
   ].filter(Boolean);
@@ -189,16 +204,22 @@ export const ChatMessageEvidence = ({ message }) => {
   }[message.SnippetSource];
   return (
     <SpaceBetween size="xxs">
-      <Box fontSize="body-s">
-        {'Message as read: '}
-        <Box variant="span" fontWeight="bold" fontSize="body-s">
-          {message.Sender}
+      {shrunk ? (
+        <Box fontSize="body-s">{`Message as read: ${NOT_KEPT}.`}</Box>
+      ) : (
+        <Box fontSize="body-s">
+          {'Message as read: '}
+          <Box variant="span" fontWeight="bold" fontSize="body-s">
+            {message.Sender}
+          </Box>
+          {message.Text ? ` — “${message.Text}”` : ` — its words were ${NOT_KEPT}`}
         </Box>
-        {` — “${message.Text}”`}
-      </Box>
-      <Box fontSize="body-s" color="text-body-secondary">
-        {facts.join(' · ')}
-      </Box>
+      )}
+      {facts.length > 0 && (
+        <Box fontSize="body-s" color="text-body-secondary">
+          {facts.join(' · ')}
+        </Box>
+      )}
       {source && message.Snippet ? (
         <ExpandableSection headerText="Message element" variant="footer">
           <SpaceBetween size="xxs">
@@ -218,7 +239,7 @@ export const ChatMessageEvidence = ({ message }) => {
         </ExpandableSection>
       ) : (
         <Box fontSize="body-s" color="text-status-inactive">
-          The message&apos;s element was not found on the page.
+          {element}
         </Box>
       )}
     </SpaceBetween>

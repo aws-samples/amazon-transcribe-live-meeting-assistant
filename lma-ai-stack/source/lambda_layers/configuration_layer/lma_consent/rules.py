@@ -611,6 +611,10 @@ _ESSENTIAL_LINK_FIELDS = (
     "LinkedAt",
 )
 
+#: What a typed reply's message as read keeps when nothing else is left to
+#: shrink: the element's SHA-256 and length, where it was read from and when.
+_ESSENTIAL_MESSAGE_FIELDS = ("ReceivedAt", "SnippetSource", "SnippetSha256", "SnippetLength")
+
 
 def fit_to_budget(record: Dict[str, Any], limit: int = MAX_RECORD_BYTES) -> Dict[str, Any]:
     """``record`` shrunk, if it has to be, to at most ``limit`` bytes.
@@ -631,9 +635,17 @@ def fit_to_budget(record: Dict[str, Any], limit: int = MAX_RECORD_BYTES) -> Dict
        start only of each check's explanation, and the speaker link of every
        reply that is neither a participant's nor a linked speaker's latest;
     8. each check's explanation and details, keeping its verdict;
-    9. the remaining speaker links, oldest first. The status never depends on
-       one; a reply without its link is no longer given as its speaker's in
-       the meeting export.
+    9. the page element each typed reply's message was read from (the
+       ``Snippet`` of an evidence entry's ``ChatMessage``), keeping its SHA-256
+       and length;
+    10. the words of each typed reply's message as read (its ``Text``), oldest
+        first, keeping its sender, the platform's id and time for it and when
+        it was read;
+    11. the rest of each typed reply's message as read, oldest first, keeping
+        its element's SHA-256 and length, where it was read from and when;
+    12. the remaining speaker links, oldest first. The status never depends on
+        one; a reply without its link is no longer given as its speaker's in
+        the meeting export.
 
     Raises:
         RecordFull: the record is still over ``limit`` after all of that.
@@ -724,8 +736,40 @@ def fit_to_budget(record: Dict[str, Any], limit: int = MAX_RECORD_BYTES) -> Dict
                 verification.pop(key, None)
     if record_size(record) <= limit:
         return record
-    # 9. The speaker links, oldest first. The status never depends on one: a
-    #    reply that loses its link is only no longer given as its speaker's.
+    # 9. Each typed reply's page element; its SHA-256 and length stay, so the
+    #    message as read can still be matched to the element it came from.
+    for entry in record.get("Evidence") or []:
+        message = entry.get("ChatMessage")
+        if isinstance(message, dict):
+            message.pop("Snippet", None)
+    size = record_size(record)
+    if size <= limit:
+        return record
+    # 10. The words of each typed reply's message, oldest first, as in step 2.
+    for entry in record.get("Evidence") or []:
+        if size <= limit:
+            break
+        message = entry.get("ChatMessage")
+        if isinstance(message, dict) and message.get("Text") is not None:
+            size -= piece(message["Text"]) + len('"Text":,')
+            message.pop("Text")
+    if record_size(record) <= limit:
+        return record
+    # 11. The rest of each typed reply's message, oldest first: what is left
+    #     still matches the message to the element it was read from.
+    size = record_size(record)
+    for entry in record.get("Evidence") or []:
+        if size <= limit:
+            break
+        message = entry.get("ChatMessage")
+        if isinstance(message, dict):
+            kept = {key: message[key] for key in _ESSENTIAL_MESSAGE_FIELDS if key in message}
+            size -= piece(message) - piece(kept)
+            entry["ChatMessage"] = kept
+    if record_size(record) <= limit:
+        return record
+    # 12. The speaker links, oldest first. The status never depends on one: a
+    #     reply that loses its link is only no longer given as its speaker's.
     size = record_size(record)
     for event in record["Events"]:
         if size <= limit:

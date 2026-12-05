@@ -323,6 +323,18 @@ def _full_record():
                 "Note": text,
                 "EventId": "0123456789abcdef",
                 "OwnNames": [long_name] * 3,
+                # The message as read, each field at the longest the resolver keeps.
+                "ChatMessage": {
+                    "Sender": long_name,
+                    "Text": text,
+                    "ReceivedAt": NOW,
+                    "MessageId": "m" * 200,
+                    "PlatformTime": "t" * 64,
+                    "SnippetSource": "page",
+                    "SnippetSha256": "a" * 64,
+                    "SnippetLength": 16000,
+                    "Snippet": "h" * 1500,
+                },
                 "Verification": {
                     "Verdict": "not_visible",
                     "Explanation": "e" * rules.MAX_EXPLANATION_LENGTH,
@@ -348,6 +360,39 @@ def test_a_record_at_every_cap_is_brought_within_the_budget() -> None:
     assert rules.record_size(record) <= rules.MAX_RECORD_BYTES
     assert rules.evaluate(record) == before
     assert len(record["Participants"]) == rules.MAX_PARTICIPANTS
+
+
+def test_a_record_at_every_cap_keeps_each_reply_message_s_hash_and_length() -> None:
+    record = _full_record()
+    rules.fit_to_budget(record)
+    for entry in record["Evidence"]:
+        message = entry["ChatMessage"]
+        assert "Snippet" not in message
+        assert message["SnippetSha256"] == "a" * 64
+        assert message["SnippetLength"] == 16000
+        assert message["Sender"] == "N" * rules.MAX_NAME_LENGTH
+        assert message["MessageId"] == "m" * 200
+        assert message["ReceivedAt"] == NOW
+
+
+def test_a_record_with_room_keeps_each_reply_message_s_snippet() -> None:
+    meeting = record("opt_in", "each_participant", NoticeText="n" * 2000, Events=[])
+    meeting["Evidence"] = [
+        {
+            "EvidenceId": f"e{n}",
+            "Note": "w" * 500,
+            "ChatMessage": {
+                "Sender": "Bo",
+                "Text": "I agree",
+                "SnippetSha256": "a" * 64,
+                "SnippetLength": 1500,
+                "Snippet": "h" * 1500,
+            },
+        }
+        for n in range(5)
+    ]
+    rules.fit_to_budget(meeting, limit=rules.record_size(meeting) - 1000)
+    assert all(e["ChatMessage"]["Snippet"] == "h" * 1500 for e in meeting["Evidence"])
 
 
 def test_shrinking_keeps_an_objection_and_its_words_when_it_can() -> None:
@@ -585,6 +630,10 @@ def test_a_record_at_every_cap_with_every_reply_linked_is_brought_within_the_bud
     assert rules.evaluate(full) == before
     kept = [e for e in full["Events"] if e.get("SpeakerLink")]
     assert kept and full["Events"][-1].get("SpeakerLink", {}).get("Basis") == "same_segment"
+    # Each typed reply's message still matches the element it was read from.
+    for entry in full["Evidence"]:
+        assert entry["ChatMessage"]["SnippetSha256"] == "a" * 64
+        assert entry["ChatMessage"]["SnippetLength"] == 16000
 
 
 def test_a_record_with_room_keeps_each_latest_reply_s_link() -> None:

@@ -305,4 +305,31 @@ describe('ChatMessageEvidence', () => {
     expect(screen.getByText(/no time shown by the platform/)).toBeTruthy();
     expect(screen.getByText(/element was not found/)).toBeTruthy();
   });
+
+  it('says when the element was not kept to fit the record, with its SHA-256', () => {
+    const { Snippet, ...withoutSnippet } = message;
+    render(<ChatMessageEvidence message={withoutSnippet} />);
+    expect(screen.getByText(/LMA, I consent/)).toBeTruthy();
+    expect(screen.queryByText(/element was not found/)).toBeNull();
+    expect(
+      screen.getByText(
+        `The message's element was not kept, to fit the consent record; its SHA-256 is ${'a'.repeat(
+          64,
+        )} (3000 characters).`,
+      ),
+    ).toBeTruthy();
+  });
+
+  it('says when the words and the rest of the message were not kept', () => {
+    const { Text, ...withoutWords } = message;
+    const { unmount } = render(<ChatMessageEvidence message={withoutWords} />);
+    expect(screen.getByText(/its words were not kept, to fit the consent record/)).toBeTruthy();
+    expect(screen.queryByText(/undefined/)).toBeNull();
+    unmount();
+    const { ReceivedAt, SnippetSource, SnippetSha256, SnippetLength } = message;
+    render(<ChatMessageEvidence message={{ ReceivedAt, SnippetSource, SnippetSha256, SnippetLength }} />);
+    expect(screen.getByText('Message as read: not kept, to fit the consent record.')).toBeTruthy();
+    expect(screen.queryByText(/no time shown by the platform/)).toBeNull();
+    expect(screen.getByText(/its SHA-256 is a{64}/)).toBeTruthy();
+  });
 });
