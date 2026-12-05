@@ -69,6 +69,21 @@ the assistant** and a whiteboard panel's **Ask the assistant about** open the
 chat with that card or panel attached to the next question as quoted context.
 See [Adding to a whiteboard](meeting-whiteboards.md#adding-to-a-whiteboard).
 
+**Size limits.** A question sent with `sendChatMessage` is held to fixed sizes,
+for every caller and role: the question is at most 16,000 characters, and the
+conversation history sent with it holds at most 20 earlier messages, each at most
+16,000 characters and at most 64,000 characters in all. A question over any of
+these is refused with a message that names the limit, and no answer is started
+for it. The chat panel sends at most the last ten messages of the conversation
+(the assistant reads the last ten), cuts each to the per-message limit and drops
+the oldest until the rest fit the total, so a conversation in the panel never
+reaches these limits; a question typed into the panel that is too long is
+answered in the panel with the limit, without being sent. The longest question
+the panel composes itself, a typed question with a card's or panel's quoted
+context (up to 6,000 characters), is well under the limit. A question from an
+MCP client (`ask_meeting_assistant`) has its own limit of 4,000 characters and
+sends no history.
+
 ### Attaching files
 
 The paperclip beside the composer in the meeting page's assistant panel attaches

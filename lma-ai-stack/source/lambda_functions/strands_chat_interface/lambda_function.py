@@ -21,6 +21,12 @@ createAssistantAttachmentUpload). Only the ids and the names they were attached
 under are passed on, checked for shape; the meeting assistant reads each file
 through getAssistantAttachment, which finds it only among the asker's own. A
 Participant attaches no files, and a question from one that names any is refused.
+
+A question and the conversation history sent with it are held to fixed sizes
+(``MAX_MESSAGE_CHARS``, ``MAX_HISTORY_ENTRIES``, ``MAX_HISTORY_ENTRY_CHARS`` and
+``MAX_HISTORY_CHARS``), checked before the meeting is read; a question over any
+of them is refused and nothing is passed on. The chat panel fits the history it
+sends to the same sizes and does not send a question that is too long.
 """
 
 import json
@@ -114,6 +120,42 @@ MAX_ATTACHMENTS = 5
 MAX_FILE_NAME_CHARS = 200
 
 
+#: The longest question, in characters. The chat panel's longest composed
+#: question (a typed question with up to 6,000 characters of quoted page
+#: context, or a chat button's prompt) is well under it.
+MAX_MESSAGE_CHARS = 16000
+#: The most earlier messages a question may carry. The chat panel sends at most
+#: 10, and the meeting assistant reads the last 10.
+MAX_HISTORY_ENTRIES = 20
+#: The longest earlier message, and the most characters all of them may hold.
+MAX_HISTORY_ENTRY_CHARS = 16000
+MAX_HISTORY_CHARS = 64000
+
+
+def checked_history(message, history):
+    """The conversation history, when the question and it are within the size limits.
+
+    ValueError, naming the limit, otherwise.
+    """
+    if not isinstance(message, str) or len(message) > MAX_MESSAGE_CHARS:
+        raise ValueError(f"The question is longer than {MAX_MESSAGE_CHARS} characters")
+    if history is None:
+        return []
+    if not isinstance(history, list) or len(history) > MAX_HISTORY_ENTRIES:
+        raise ValueError(f"The conversation history holds more than {MAX_HISTORY_ENTRIES} messages")
+    total = 0
+    for entry in history:
+        content = entry.get("content") if isinstance(entry, dict) else None
+        if not isinstance(content, str) or len(content) > MAX_HISTORY_ENTRY_CHARS:
+            raise ValueError(
+                f"An earlier message is longer than {MAX_HISTORY_ENTRY_CHARS} characters"
+            )
+        total += len(content)
+    if total > MAX_HISTORY_CHARS:
+        raise ValueError(f"The conversation history is longer than {MAX_HISTORY_CHARS} characters")
+    return history
+
+
 def assistant_attachments(input_data, role):
     """The conversation and files a question names, checked for shape; None when it names none.
 
@@ -175,6 +217,7 @@ def lambda_handler(event, context):
         if not message or not call_id:
             logger.error("Missing required parameters: CallId and Message")
             raise ValueError("CallId and Message are required")
+        conversation_history = checked_history(message, conversation_history)
 
         role = requester_role(identity)
         meeting = meeting_for(call_id, username, role)

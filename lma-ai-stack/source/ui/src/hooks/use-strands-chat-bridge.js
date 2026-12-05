@@ -115,14 +115,55 @@ export const CREATE_ASSISTANT_ATTACHMENT_UPLOAD = `
 const errorText = (error, fallback) => error?.message || error?.errors?.[0]?.message || fallback;
 
 /**
- * The sendChatMessage input for a question: the conversation's attached files,
- * by id and name, only when it has any (at most MAX_ATTACHMENTS).
+ * The sizes sendChatMessage accepts (strands_chat_interface holds the same, and
+ * refuses a question over any of them): the longest question, the most earlier
+ * messages, the longest earlier message, and the most characters all earlier
+ * messages may hold. use-strands-chat-bridge.limits.test.jsx holds the copies equal.
+ */
+export const CHAT_LIMITS = Object.freeze({
+  MAX_MESSAGE_CHARS: 16000,
+  MAX_HISTORY_ENTRIES: 20,
+  MAX_HISTORY_ENTRY_CHARS: 16000,
+  MAX_HISTORY_CHARS: 64000,
+});
+
+/**
+ * The conversation history to send, within CHAT_LIMITS: the most recent
+ * messages, each cut to the longest an earlier message may be, and as many of
+ * them as fit in the total, dropping the oldest first.
+ */
+export const fittedHistory = (history) => {
+  if (!Array.isArray(history)) return [];
+  const kept = [];
+  let total = 0;
+  for (let i = history.length - 1; i >= 0 && kept.length < CHAT_LIMITS.MAX_HISTORY_ENTRIES; i -= 1) {
+    const entry = history[i];
+    if (entry && typeof entry.content === 'string' && typeof entry.role === 'string') {
+      const content = entry.content.slice(0, CHAT_LIMITS.MAX_HISTORY_ENTRY_CHARS);
+      if (total + content.length > CHAT_LIMITS.MAX_HISTORY_CHARS) break;
+      total += content.length;
+      kept.unshift(content === entry.content ? entry : { ...entry, content });
+    }
+  }
+  return kept;
+};
+
+/** The refusal for a question longer than sendChatMessage accepts, or null. */
+export const questionRefusal = (message) =>
+  typeof message === 'string' && message.length > CHAT_LIMITS.MAX_MESSAGE_CHARS
+    ? `The question is longer than ${CHAT_LIMITS.MAX_MESSAGE_CHARS.toLocaleString('en-US')} characters; shorten it`
+    : null;
+
+/**
+ * The sendChatMessage input for a question: the conversation history fitted to
+ * CHAT_LIMITS, and the conversation's attached files, by id and name, only when
+ * it has any (at most MAX_ATTACHMENTS).
  */
 export const chatMessageInput = (data) => {
   const input = {
     CallId: data.callId,
     Message: data.message,
-    ConversationHistory: data.conversationHistory || [],
+    ConversationHistory: fittedHistory(data.conversationHistory),
   };
   const attachments = Array.isArray(data.attachments)
     ? data.attachments.filter((a) => a && typeof a.attachmentId === 'string' && a.attachmentId)
@@ -307,6 +348,11 @@ const useStrandsChatBridge = (callId, { client, onAnswerComplete, onQuestion } =
           });
         }
       } else if (data.type === 'STRANDS_CHAT_REQUEST') {
+        const refusal = questionRefusal(data.message);
+        if (refusal) {
+          reply({ type: 'STRANDS_CHAT_RESPONSE', messageId: data.messageId, success: false, error: refusal });
+          return;
+        }
         onQuestionRef.current?.();
         try {
           const result = await gql.graphql({

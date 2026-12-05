@@ -14,7 +14,10 @@ the meeting and to ``onSendChatMessage`` for the meeting. Then:
 * the shared user asks the meeting assistant a question with sendChatMessage;
   the answer's tokens, and the question's own message, reach the shared user
   and nobody else, even a subscriber who knows the message's id. This part
-  skips where the deployment has no meeting assistant.
+  skips where the deployment has no meeting assistant;
+* the shared user's questions over the size limits (a question too long, or a
+  conversation history with too many or too long messages) are refused, and
+  no answer is started for any of them.
 
 The users and the meeting are deleted afterwards, also when a test fails.
 """
@@ -254,3 +257,40 @@ def test_a_question_and_its_answer_reach_only_the_person_who_asked(deployment, a
     assert messages == {
         label: ([sent["MessageId"]] if label == asker else []) for label, _ in ACCOUNTS
     }, f"the question's message was delivered as {messages}"
+
+
+# The sizes strands_chat_interface accepts (MAX_MESSAGE_CHARS and the history limits).
+MAX_MESSAGE_CHARS = 16000
+MAX_HISTORY_ENTRIES = 20
+MAX_HISTORY_ENTRY_CHARS = 16000
+MAX_HISTORY_CHARS = 64000
+SEND = "mutation ($input: SendChatMessageInput!) { sendChatMessage(input: $input) { MessageId Status } }"
+
+
+def _history(count: int, chars: int) -> list[dict]:
+    return [{"role": "user" if i % 2 == 0 else "assistant", "content": "x" * chars} for i in range(count)]
+
+
+def test_chat_refuses_a_question_or_history_over_the_size_limits(deployment, accounts, meeting) -> None:
+    """A shared user's question over any size limit is refused, and nothing is started for it."""
+    over = {
+        "question": {"Message": "q" * (MAX_MESSAGE_CHARS + 1)},
+        "messages": {"Message": "hi", "ConversationHistory": _history(MAX_HISTORY_ENTRIES + 1, 1)},
+        "message length": {"Message": "hi", "ConversationHistory": _history(1, MAX_HISTORY_ENTRY_CHARS + 1)},
+        "history length": {
+            "Message": "hi",
+            "ConversationHistory": _history(MAX_HISTORY_CHARS // MAX_HISTORY_ENTRY_CHARS + 1, MAX_HISTORY_ENTRY_CHARS),
+        },
+    }
+    answers = {}
+    for label, extra in over.items():
+        status, body = probe.as_user(
+            deployment, accounts["chat-shared"], SEND, {"input": {"CallId": meeting.call_id, **extra}}
+        )
+        sent = ((body or {}).get("data") or {}).get("sendChatMessage") or {}
+        answers[label] = (status, bool(sent.get("MessageId")), probe.error_text(body))
+    started = {label: answer for label, answer in answers.items() if answer[1]}
+    assert not started, f"a question over a size limit was started: {started}"
+    named = ("longer than", "more than")
+    unexplained = {label: answer for label, answer in answers.items() if not any(w in answer[2] for w in named)}
+    assert not unexplained, f"a refusal did not name the limit: {unexplained}"
