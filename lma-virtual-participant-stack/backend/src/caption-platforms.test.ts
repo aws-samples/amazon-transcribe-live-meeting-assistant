@@ -257,6 +257,23 @@ describe('Google Meet captions', () => {
         });
     });
 
+    it('uses the c shortcut only on the first attempt, when no captions button is found', async () => {
+        const pressed: string[] = [];
+        const none = { first: () => none, count: async () => 0, isVisible: async () => false, click: async () => undefined };
+        const page = {
+            locator: () => none,
+            evaluate: async () => false,
+            keyboard: { press: async (key: string) => void pressed.push(key) },
+            waitForSelector: async () => {
+                throw new Error('timeout');
+            },
+        };
+        assert.equal(await GOOGLE_MEET_CAPTIONS.turnOn(page as any, 1), 'unavailable');
+        assert.deepEqual(pressed, ['c']);
+        assert.equal(await GOOGLE_MEET_CAPTIONS.turnOn(page as any, 2), 'unavailable');
+        assert.deepEqual(pressed, ['c'], 'a retry, made while the chat may be in use, presses no key');
+    });
+
     it('hides the caption region from the picture and turns captions on from the toolbar button', () => {
         assert.match(GOOGLE_MEET_CAPTIONS.hideCss, /aria-label="Captions" i\]/);
         assert.match(GOOGLE_MEET_CAPTIONS.hideCss, /opacity: 0 !important/);

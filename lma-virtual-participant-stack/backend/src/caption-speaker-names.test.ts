@@ -141,6 +141,14 @@ describe('on Amazon Transcribe', () => {
         assert.deepEqual(await emit('T2', SENTENCES[2], 20), ['Ana Ruiz (spk_0)']);
     });
 
+    it('counts a final processed twice once', async () => {
+        writer.setDiarization(true);
+        SENTENCES.forEach((text, i) => caption('Ana Ruiz', text, i * 10));
+        await emit('D0', SENTENCES[0], 0);
+        assert.deepEqual(await emit('D0', SENTENCES[0], 0), ['Bob Strahan (spk_0)'], 'the same row is not a second match');
+        assert.deepEqual(await emit('D1', SENTENCES[1], 10), ['Ana Ruiz (spk_0)']);
+    });
+
     it('names rows as before when there are no captions', async () => {
         writer.setDiarization(true);
         for (let i = 0; i < 3; i += 1) assert.deepEqual(await emit(`N${i}`, SENTENCES[i], i * 10), ['Bob Strahan (spk_0)']);

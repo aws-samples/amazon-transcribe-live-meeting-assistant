@@ -520,7 +520,7 @@ an empty band at the bottom of the picture; that has not been checked.
 
 | Platform | How the Virtual Participant turns captions on | When it cannot |
 |---|---|---|
-| Google Meet | The toolbar's **Turn on captions** button, or Meet's `c` shortcut when the button is not found (pressed before the chat is opened, so it cannot be typed into the chat). Any participant, a guest included, can turn captions on for themselves. | Meet offers no captions for the meeting's language, or the button and the shortcut both fail. |
+| Google Meet | The toolbar's **Turn on captions** button, or on the first attempt only, Meet's `c` shortcut when the button is not found (that attempt is made before the chat is opened, so the letter cannot be typed into the chat; later attempts use the button alone). Any participant, a guest included, can turn captions on for themselves. | Meet offers no captions for the meeting's language, or the button and the shortcut both fail. |
 | Teams (browser join) | **More** › **Captions** on the anonymous client, or **More** › **Language and speech** › **Turn on live captions** on the full client. | The organiser's meeting policy withholds live captions, or the menu does not offer them. |
 | Zoom, Webex | Not yet. Zoom's web client shows its caption text without the speaker's name, and Webex's caption markup has not been examined. | — |
 | Chime, Teams through Azure Communication Services, Zoom Meeting SDK | Not supported: there is no caption area on the page the Virtual Participant reads. | — |

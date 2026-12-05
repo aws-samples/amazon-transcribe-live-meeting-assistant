@@ -70,8 +70,8 @@ export interface CaptionPlatform {
     parse(root: CaptionNode): CaptionEntry[];
     /** A speaker name as the platform shows it, cleaned; null when it is not a name. */
     cleanName(raw: string): string | null;
-    /** Turns the captions on for the VP. Never throws. */
-    turnOn(page: Page): Promise<CaptionTurnOn>;
+    /** Turns the captions on for the VP. Never throws. `attempt` counts from 1. */
+    turnOn(page: Page, attempt: number): Promise<CaptionTurnOn>;
 }
 
 // ─── Reading the page ────────────────────────────────────────────────────────
@@ -293,20 +293,24 @@ const rootPresent = async (page: Page, roots: readonly string[]): Promise<boolea
 
 /**
  * Meet: any participant, a guest included, can turn captions on for themselves;
- * the host has no switch that stops it, and nobody else is told. The toolbar's
- * captions button is pressed, or failing it Meet's own shortcut, `c`, with the
- * focus taken off any text field first so the letter is not typed into one.
+ * the host has no switch that stops it, and it is not expected to be announced
+ * to anyone (not checked live). The toolbar's captions button is pressed, or
+ * failing it, on the first attempt only, Meet's own shortcut, `c`, with the focus
+ * taken off any text field first so the letter is not typed into one.
  * `unavailable` when no caption area appears, as where Meet offers no captions
  * for the meeting's language.
  */
-async function turnOnMeetCaptions(page: Page): Promise<CaptionTurnOn> {
+async function turnOnMeetCaptions(page: Page, attempt: number): Promise<CaptionTurnOn> {
     const s = MEET_CAPTION_SELECTORS;
     try {
         if (await rootPresent(page, s.roots)) return 'already-on';
         const button = page.locator(s.turnOnButton).first();
         if ((await button.count()) > 0 && (await button.isVisible().catch(() => false))) {
             await button.click({ timeout: 3000 });
-        } else if ((await page.locator(s.turnOffButton).count()) === 0) {
+        } else if (attempt === 1 && (await page.locator(s.turnOffButton).count()) === 0) {
+            // The shortcut only on the first attempt, made at admission before the
+            // chat is opened: a later one could take the focus from a chat post
+            // being typed (google-meet.ts types into the composer).
             await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
             await page.keyboard.press('c');
         }
@@ -409,7 +413,7 @@ const TEAMS_MENU_MARK = 'data-lma-captions-item';
  * missing or does nothing, and this returns `unavailable`. The menu is closed
  * again (Escape) whatever happened.
  */
-async function turnOnTeamsCaptions(page: Page): Promise<CaptionTurnOn> {
+async function turnOnTeamsCaptions(page: Page, _attempt: number): Promise<CaptionTurnOn> {
     const s = TEAMS_CAPTION_SELECTORS;
     const clickFirst = async (selectors: readonly string[]): Promise<boolean> => {
         for (const selector of selectors) {

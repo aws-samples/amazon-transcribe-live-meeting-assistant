@@ -1440,9 +1440,9 @@ export default class GoogleMeet {
         await this.dismissTips(page);
         // The platform's live captions, as evidence for naming voices
         // (caption-runtime.ts): turned on now, before the chat is opened and
-        // anything is posted (so Meet's "c" shortcut, the fallback for its
-        // captions button, cannot land in the chat box), and hidden from the
-        // picture. Best effort: a meeting without captions is named as before.
+        // anything is posted, and hidden from the picture. Meet's "c" shortcut,
+        // the fallback for its captions button, is used on this first attempt
+        // only, so it never lands in the chat box or interrupts a post. Best effort: a meeting without captions is named as before.
         await startCaptionEvidence(page, GOOGLE_MEET_CAPTIONS, {
             ownNames: this.ownIdentities(),
         }).catch((e) => log.warn('[captions] could not start reading the captions (non-fatal):', e));

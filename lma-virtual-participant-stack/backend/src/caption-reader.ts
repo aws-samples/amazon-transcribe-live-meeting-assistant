@@ -202,7 +202,7 @@ export class CaptionReader {
         this.lastAttemptAt = Date.now();
         // Hidden first, so the captions never reach the picture.
         await this.setHidden(true);
-        const result = await this.exclusive(() => this.platform.turnOn(page)).catch((): CaptionTurnOn => 'failed');
+        const result = await this.exclusive(() => this.platform.turnOn(page, this.attempts)).catch((): CaptionTurnOn => 'failed');
         if (result === 'on' || result === 'already-on') {
             this.stateNow = 'on';
             this.missing = 0;

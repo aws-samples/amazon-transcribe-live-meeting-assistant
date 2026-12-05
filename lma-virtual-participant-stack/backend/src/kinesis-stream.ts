@@ -897,7 +897,10 @@ class KinesisStreamManager {
             });
             // A voice the platform's captions name names the whole run
             // (caption-naming.ts); the run is evidence for that first.
-            const attribution = captions.nameFinal({ label, text, startSec: start, endSec: end }, fused);
+            const attribution = captions.nameFinal(
+              { label, text, startSec: start, endSec: end, rowId: `${resultId}-${label}-${start}` },
+              fused,
+            );
             return attribution.source === 'page' ? undefined : attribution.speaker;
           }
         : undefined,
