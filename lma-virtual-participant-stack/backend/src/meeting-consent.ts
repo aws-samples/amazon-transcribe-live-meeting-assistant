@@ -564,6 +564,8 @@ interface HeardReply {
     /** The caption line's image, when the captions heard it. */
     shot?: Promise<CaptionShot | null>;
     shotQueued?: boolean;
+    /** The name the captions showed for the speaker, when they heard it. */
+    captionSpeaker?: string;
 }
 
 /** The signals in `heard`, in REPLY_SIGNALS order. */
@@ -1692,7 +1694,7 @@ export class MeetingConsentFlow {
         // The same reply, already acted on when the other signal heard it.
         const heard = this.heardBefore(speaker, decision, signal);
         if (heard) {
-            this.confirmHeard(heard, signal, captureShot);
+            this.confirmHeard(heard, signal, captureShot, speaker);
             return decision;
         }
         this.onDecision(speaker, decision, text, 'voice', line, undefined, undefined, { signal, captureShot }).catch((error) =>
@@ -1737,10 +1739,16 @@ export class MeetingConsentFlow {
     }
 
     /** The other signal heard a reply already acted on: noted on its event, with the caption line's image. */
-    private confirmHeard(heard: HeardReply, signal: ReplySignal, captureShot?: () => Promise<CaptionShot | null>): void {
+    private confirmHeard(
+        heard: HeardReply,
+        signal: ReplySignal,
+        captureShot?: () => Promise<CaptionShot | null>,
+        speaker?: string | null,
+    ): void {
         heard.signals.add(signal);
         heard.event.Signals = orderedSignals(heard.signals);
         if (signal === 'captions' && captureShot && !heard.shot) heard.shot = captureShot();
+        if (signal === 'captions' && speaker) heard.captionSpeaker = speaker;
         log.info(
             `[consent] the ${heard.decision} from ${JSON.stringify(heard.event.ParticipantName)} was heard by ${heard.event.Signals.join(' and ')}`,
         );
@@ -2250,7 +2258,7 @@ export class MeetingConsentFlow {
             api.addEvidence({
                 S3Key: key,
                 CapturedAt: shot.capturedAt,
-                Note: `Caption line when ${heard.event.ParticipantName} ${what} aloud`,
+                Note: `Caption line when ${heard.captionSpeaker ?? heard.event.ParticipantName} ${what} aloud`,
                 EventId: heard.eventId,
                 ...(this.ownNames.length ? { OwnNames: this.ownNames } : {}),
             }),

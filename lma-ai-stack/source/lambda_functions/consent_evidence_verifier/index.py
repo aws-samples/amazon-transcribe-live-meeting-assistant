@@ -119,8 +119,7 @@ def verify(event: Dict[str, Any]) -> Dict[str, Any]:
     record_replies = [r for r in event.get("RecordReplies") or [] if isinstance(r, dict)]
     # An image of one line of the meeting's live captions (a reply said aloud),
     # told by the view the VP stored it under, or else of the chat.
-    view = str(event.get("View") or "") or pure.evidence_view(event.get("S3Key"))
-    caption = view == pure.VIEW_CAPTION
+    caption = pure.evidence_view(event.get("S3Key")) == pure.VIEW_CAPTION
     if caption:
         prompt = pure.build_caption_prompt(
             event.get("Mode"),

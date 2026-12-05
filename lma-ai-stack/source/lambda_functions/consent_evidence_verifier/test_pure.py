@@ -580,6 +580,24 @@ def test_a_caption_line_that_does_not_show_the_reply_is_not_visible(
     assert result["Verdict"] == pure.VERDICT_NOT_VISIBLE, result
 
 
+def test_a_caption_line_naming_an_objection_recorded_without_a_name_confirms_it() -> None:
+    unnamed = [
+        {
+            "EventId": "e1",
+            "ParticipantName": "Unidentified participant",
+            "Decision": "objection",
+            "Source": "voice",
+        }
+    ]
+    parsed = caption_answer(
+        [{"name": "Bo Chen", "text": "LMA, I object.", "decision": "objection"}],
+        any_objection=True,
+    )
+    result = pure.caption_verdict(parsed, unnamed, "e1")
+    assert result["Verdict"] == pure.VERDICT_CONFIRMED, result
+    assert "Bo Chen" in result["Explanation"]
+
+
 def test_a_caption_line_showing_an_objection_the_record_lacks_contradicts_it() -> None:
     parsed = caption_answer(
         [{"name": "Bo Chen", "text": "LMA, I object.", "decision": "objection"}],
