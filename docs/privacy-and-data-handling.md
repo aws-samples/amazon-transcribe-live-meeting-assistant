@@ -191,13 +191,30 @@ id instead. See
 [Which speaker gave a reply](meeting-consent.md#which-speaker-gave-a-reply).
 
 Evidence images are screenshots of the meeting chat and participant list taken by
-the Virtual Participant when consent is granted and on every objection, or one
-frame captured by the user in Stream Audio/Video or the Desktop Capture App. An Amazon
-Bedrock vision model can check each image (the **Evidence check model**, Amazon
-Nova Lite by default); its verdict is supporting evidence and never changes the
-meeting's consent status. With **Keep evidence screenshots** off, an image is
-deleted once its check is stored. The consent record is included in the
-summary's downloads.
+the Virtual Participant when consent is granted and on every objection, and a
+chat screenshot of its own for each consent or objection typed in the meeting
+chat; or one frame captured by the user in Stream Audio/Video or the Desktop
+Capture App. An Amazon Bedrock vision model can check each image (the
+**Evidence check model**, Amazon Nova Lite by default); its verdict is
+supporting evidence and never changes the meeting's consent status. With
+**Keep evidence screenshots** off, an image is deleted once its check is
+stored. The consent record is included in the summary's downloads.
+
+For each typed consent or objection, the consent record also keeps the message
+as the Virtual Participant read it, beside that reply's screenshot
+(`ChatMessage`; see
+[Evidence for each typed reply](meeting-consent.md#evidence-for-each-typed-reply)):
+the sender's display name and the text; the platform's id for the message and
+the time it shows with it, where the platform gives them; when it was read; and
+the message's element on the meeting page, as its HTML (the first 1,500
+characters, `Snippet`) with a SHA-256 and the length of what was read. It is
+part of the consent record and kept as the record is: with **Keep evidence
+screenshots** off, it stays on the record when the image is deleted after its
+check. When the transcript is deleted after the summary, the element's HTML and
+the message id are removed from every typed reply's message, which keeps its
+sender and text, the time the platform showed, when it was read, and the
+element's SHA-256 and length; a message recorded after that is stored without
+them. All of it is deleted with the meeting.
 
 Display names are not verified identities, and a model's reading of a screenshot
 can be wrong; see [Limitations](meeting-consent.md#limitations).
@@ -320,7 +337,7 @@ are rewritten or expire (see
 | **Key frames** of the shared screen, and the text read from them | Images in the recordings bucket, `lma-video-keyframes/<meeting>/`; items in the meetings table. Taken only when the meeting's video is recorded | 90 days | Items: as the transcript, including the page setting. Images: the lifecycle rule, from `TranscriptionExpirationInDays` only. Not removed by **Delete the transcript after the summary** or **Delete the recordings after the summary**. See [Retention, access and deletion](meeting-video.md#retention-access-and-deletion) | Deleted; the images, every version |
 | **Agenda** | On the meeting record; an agenda given when a Virtual Participant is started or scheduled is also on that Virtual Participant's record | As the record it is on | As the meeting record; see the Virtual Participant records row | Deleted, from the meeting and from its Virtual Participant records |
 | **Participant list**: the name and email address of each person expected at the meeting, as the organizer, the Virtual Participant form or an MCP client gave them. These are personal data of people who may have no LMA account | On the meeting record (`Participants`); a list given when a Virtual Participant is started or scheduled is also on that Virtual Participant's record | As the record it is on | As the meeting record; see the Virtual Participant records row. The owner or an Admin can change or clear it on the meeting page. With **Meeting Sharing › Share meetings with their listed participants** on (the default), listing someone shares the meeting with their address, read-only, from the time the meeting record exists, and the addresses it shared with are kept on the meeting record (`AutoSharedWith`) so that taking someone off the list removes that share; a listed person who signs in sees the names on the list, not the addresses (see [Sharing with the participant list](user-based-access-control.md#sharing-with-the-participant-list)). Listing someone does not create an account; an account the owner creates for them with **Create accounts for participants without one** is a user pool account, kept until it is deleted on the User Management page. See [Participant list](virtual-participant.md#participant-list) | Deleted, from the meeting and from its Virtual Participant records |
-| **Consent record** | On the meeting record (`Consent`) | As the meeting record | As the meeting record. Kept when the transcript is deleted after the summary | Deleted |
+| **Consent record** | On the meeting record (`Consent`) | As the meeting record | As the meeting record. Kept when the transcript is deleted after the summary, without the platform participant id on any reply's speaker link or the page element (`Snippet`) and message id on any typed reply's message | Deleted |
 | **Consents given in advance**: each person's own consent to a meeting, to an organizer's meetings until a date, or to every meeting on the deployment until a date: their address, account sub and username, the scope, when it was given, until when it counts, when it was withdrawn, and the exact text agreed to with its hash and version (and, for a consent given without a meeting's link, the organizer's address the person typed, never looked up); the request's IP address and user agent only with **Meeting Consent › Keep sign-in device details with consents given in advance** on (default Off). Also a request to be added to a meeting's participant list (the person's address and name), and its daily count | The meetings table, under the person's address (`pmc#`); a request under the meeting (`pmr#`) for 30 days, with a pointer to it under the person's address for as long, or on the Virtual Participant's row until that row expires (an erasure removes the row's copy only within those 30 days; the meeting notification that showed the request stays with the meeting and is deleted with it). Erasing a person's consent records keeps an audit entry (`cnsaudit#`) with counts and a salted hash of the address, not the address, until `MeetingRecordExpirationInDays` days after the erasure | Until `MeetingRecordExpirationInDays` days after the consent stops counting, at its end date (at most a year after it was given) or when it is withdrawn | The person withdraws it on **My consents**; deleting their account withdraws it; **Meeting Consent › Allow consent given in advance** (default On) decides whether new ones can be given. See [Consent given in advance](meeting-consent.md#consent-given-in-advance) | Kept: it is the person's, not the meeting's |
 | **Names in meetings and phone numbers**: the display name, up to five short names and up to three phone numbers (digits with the country code) an account goes by in meetings, which of them an Admin confirmed, and who changed them and when. The person sets them on **My consents**, or an Admin in User Management | The meetings table, under the person's address (`pmc#<address>`, `account-names`), with a search entry per name of at least three characters (`acn#`); phone numbers have no search entry | Until the person or an Admin removes them, or the account is deleted | The person clears them on **My consents**; an Admin on **User Management › Edit names**; deleting the account, or erasing the person's consent records, deletes them. See [Names in meetings](user-management.md#names-in-meetings) | Kept: they are the person's, not the meeting's. A meeting's consent record keeps only which kind of name matched and, for a phone number, the label shown and the number masked but for its last three digits |
 | **Consent evidence images** | The recordings bucket, `lma-consent-evidence/<meeting>/` | As the meeting record | Deleted, every version, when the meeting record is deleted or expires; a lifecycle rule at `MeetingRecordExpirationInDays` rounded up plus 14 days is a backstop. **Keep evidence screenshots** off deletes each image once checked. Kept when the transcript or the recordings are deleted after the summary | Deleted, every version |
@@ -740,11 +757,11 @@ kept, and for how long; every other preset sets the shipped text.
 | Setting | Standard | Internal meetings – notify participants | Regulated – consent required, transcript not retained | Regulated – notify with opt-out, transcript not retained | Team-hosted (external meetings) | Customer account | Minimised content – summary only | Full record (external meetings) |
 |---|---|---|---|---|---|---|---|---|
 | Consent mode | Off | Notify | Opt-in | Notify | Opt-in | Opt-in | Opt-in | Opt-in |
-| Consent rule (opt-in) | Each participant | Each participant | Each participant | Each participant | Each participant | Each participant | Each participant | Each participant consents |
-| Allow a different choice per meeting | On | On | Off (stricter only) | Off (stricter only) | Off (stricter only) | On | Off (stricter only) | Off (a meeting may only use this mode or a stricter one) |
+| Consent rule (opt-in) | Each participant | Each participant | Each participant | Each participant | Each participant | Each participant | Each participant | Each participant |
+| Allow a different choice per meeting | On | On | Off (stricter only) | Off (stricter only) | Off (stricter only) | On | Off (stricter only) | Off (stricter only) |
 | Keep evidence screenshots | On | On | On | On | On | On | On | On |
 | Video sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence |
-| Streaming clients without a consent step | Accept with a warning | Accept with a warning | Refuse | Refuse | Refuse | Refuse | Refuse | Refuse the meeting |
+| Streaming clients without a consent step | Accept with a warning | Accept with a warning | Refuse | Refuse | Refuse | Refuse | Refuse | Refuse |
 | Virtual Participant leaves after an objection | Off | Off | On | On | On | Off | On | On |
 | Allow consent given in advance | On | On | On | On | On | On | On | On |
 | Longest consent given in advance | 365 days | 365 days | 180 days | 180 days | 180 days | 365 days | 365 days | 180 days |

@@ -1162,6 +1162,14 @@ What each platform gives:
 | Amazon Chime | No | No: the chat shows none | Yes |
 | Teams through Azure Communication Services, Zoom Meeting SDK | Yes | Yes | The page element, else the SDK's message |
 
+The message as read is part of the consent record and kept as the record is,
+including when **Keep evidence screenshots** is off and the screenshot is
+deleted after its check. Deleting the transcript after the summary removes the
+element's HTML (`Snippet`) and the message id from every typed reply's message;
+it keeps the sender and text, the platform's time, when it was read, and the
+element's SHA-256 and length. A message recorded after the transcript was
+deleted is stored without them.
+
 The meeting page's **Consent** section shows, under each reply's screenshot,
 the message as read, the platform's time and id, when LMA read it, and the
 message element (as text, never rendered) with its SHA-256.
@@ -2104,7 +2112,7 @@ holds:
 | `Participants`, `ParticipantsSeen` | Who is present now, as last listed, and everyone ever listed (the first 500) |
 | `Events` | Every reply and attestation in the order recorded: the participant's display name, `consent` or `objection`, where it was read (`chat`, `voice`, `ui` for an entry a signed-in user made, `attestation`, or `pre_meeting` for a consent given in advance and the objection recorded when it is withdrawn, with the consent's scope, times, text hash and version, the match's basis and which of the person's names matched in `PreMeeting`), the words when sent, when it happened, when it was recorded and by whom, and, for a reply linked to the transcript speaker who gave it, that speaker: the transcript line a reply said aloud was read from, or, for a chat reply on a join whose platform gives participant ids, the sender's platform participant id and the speaker last written with it (`SpeakerLink`; see [Which speaker gave a reply](#which-speaker-gave-a-reply)) |
 | `Attestation` | Who attested, how (`verbal`, `chat` or `invite_terms`), what they said, and when |
-| `Evidence` | The images kept: each one's id, kind (`screenshot` or `invitation`), where it is stored, when it was taken, a note, the vision model's check of it (`Verification`) when one ran, and when the image was deleted after its check (`ImageDeletedAt`) when screenshots are not kept |
+| `Evidence` | The images kept: each one's id, kind (`screenshot` or `invitation`), where it is stored, when it was taken, a note, the vision model's check of it (`Verification`) when one ran, when the image was deleted after its check (`ImageDeletedAt`) when screenshots are not kept, and, on the chat screenshot of a typed reply, the message as read (`ChatMessage`; see [Evidence for each typed reply](#evidence-for-each-typed-reply)) |
 | `StatusHistory` | Each change of status or of `CaptureAllowed`, with the time and reason; the latest 100 are kept |
 | `StartedAt`, `StartedBy`, `UpdatedAt`, `Version` | When and by whom consent was started; when it last changed; a count that increases with every write |
 

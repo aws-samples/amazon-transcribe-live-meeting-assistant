@@ -378,7 +378,10 @@ select **Save changes**.
   its description (see [Configuration presets](#configuration-presets)). A
   preset is offered only where the deployment has every setting it changes.
   Once you choose one, the dialog lists the settings it changes in each
-  section.
+  section. Applying any preset replaces the opt-in consent request text and the
+  advance consent text an Admin wrote (see
+  [Configuration presets](#configuration-presets)); copy them first if you want
+  them back.
 
 The file carries the Meeting Assistant section's instructions and tool selection
 like any other setting. The tool selection names MCP servers by their server id,
