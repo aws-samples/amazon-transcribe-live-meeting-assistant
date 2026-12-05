@@ -120,8 +120,10 @@ import {
     meetingRefusal,
     recordingBaseName,
     readMeetingRecordWithRetries,
+    withStorageNameClaim,
     MEETING_READ_ATTEMPT_TIMEOUT_MS,
 } from './calleventdata/meeting-session';
+import { claimStorageName, dynamoDbConditionalPut } from './calleventdata/storage-name';
 
 const AWS_REGION = process.env['AWS_REGION'] || 'us-east-1';
 const RECORDINGS_BUCKET_NAME =
@@ -166,6 +168,10 @@ const consentApi = graphqlCaller ? new ConsentApi(graphqlCaller) : undefined;
 const meetingRecordCaller = GRAPHQL_ENDPOINT
     ? createSignedGraphqlCaller(GRAPHQL_ENDPOINT, AWS_REGION, { timeoutMs: MEETING_READ_ATTEMPT_TIMEOUT_MS })
     : undefined;
+
+// The file name a new meeting's stored files are named with is claimed for it
+// in the meeting table at START (calleventdata/storage-name.ts).
+const storageNamePut = dynamoDbConditionalPut();
 
 /** A JSON frame to the client. Clients that predate these frames ignore them. */
 const sendFrame = (ws: WebSocket, frame: Record<string, unknown>): void => {
@@ -558,7 +564,16 @@ const checkMeetingAccess = async (
             meetingRecordCaller ?? graphqlCaller,
             callMetaData.callId
         );
-        return decideMeetingAccess(record, caller, callMetaData.sessionNumber);
+        const access = decideMeetingAccess(record, caller, callMetaData.sessionNumber);
+        const put = storageNamePut;
+        return await withStorageNameClaim(
+            access,
+            put ? () => claimStorageName(callMetaData.callId, put) : undefined,
+            (error) =>
+                server.log.error(
+                    `[START]: [${clientIP}][${callMetaData.callId}] - Could not claim the meeting's file name: ${normalizeErrorForLogging(error)}`
+                )
+        );
     } catch (error) {
         server.log.error(
             `[START]: [${clientIP}][${callMetaData.callId}] - Could not read the meeting record: ${normalizeErrorForLogging(error)}`

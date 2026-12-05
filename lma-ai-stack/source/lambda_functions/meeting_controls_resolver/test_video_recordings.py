@@ -171,6 +171,7 @@ def test_deleting_a_meeting_deletes_the_video_named_on_its_record(monkeypatch) -
     monkeypatch.setattr(index, "delete_chat_attachments", lambda callid: 0)
     monkeypatch.setattr(index, "delete_meeting_notifications", lambda callid: 0)
     monkeypatch.setattr(index, "delete_meeting_whiteboards", lambda callid: 0)
+    monkeypatch.setattr(index, "release_storage_name", lambda callid: False)
     monkeypatch.setattr(
         index,
         "delete_video_recordings",

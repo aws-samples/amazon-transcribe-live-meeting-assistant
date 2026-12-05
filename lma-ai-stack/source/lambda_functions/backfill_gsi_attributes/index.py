@@ -23,11 +23,20 @@ PK prefix → ItemType mapping:
   names kept in the same partitions are not stamped)
 - c#      → skip (call detail item, not needed in GSI)
 - ts#, trs#, chat#, mcp#, …      → skip (all non-list rows)
+
+The same scan also records, for each meeting record (`c#<CallId>`), the row
+that holds the file name of the meeting's stored files (`sn#<file name>`,
+see `storage_name_row`), when no meeting holds it yet. createCall records that
+row for every meeting created since; this gives it to the meetings created
+before, so a new meeting cannot be given the file name of an existing one.
+Where two existing meetings already have the same file name, the first one
+the scan reaches is recorded; the backfill does not separate their files.
 """
 
 import json
 import logging
 import os
+import re
 import time
 
 import boto3
@@ -56,6 +65,47 @@ def item_type_of(pk, sk):
         if pk.startswith(pk_prefix) and str(sk).startswith(sk_prefix):
             return item_type
     return None
+
+
+def posixify_filename(filename: str) -> str:
+    """The file name a meeting's stored files are named with; the rule the
+    other Lambda functions use (bedrock_summary_lambda, meeting deletion)."""
+    posix_filename = re.sub(r"[^a-zA-Z0-9_.]", "_", filename)
+    posix_filename = re.sub(r"^_+", "", posix_filename)
+    return re.sub(r"_+$", "", posix_filename)
+
+
+def storage_name_row(item):
+    """The row that holds the file name of the meeting whose record ``item`` is,
+    or None when ``item`` is not a meeting record (``PK = SK = c#<CallId>``).
+    It carries the record's ExpiresAfter, as createCall's does."""
+    pk = item.get("PK", "")
+    if not isinstance(pk, str) or not pk.startswith("c#") or item.get("SK") != pk:
+        return None
+    call_id = pk[len("c#") :]
+    key = f"sn#{posixify_filename(call_id)}"
+    row = {"PK": key, "SK": key, "CallId": call_id}
+    if item.get("ExpiresAfter") is not None:
+        row["ExpiresAfter"] = item["ExpiresAfter"]
+    return row
+
+
+def record_storage_name(table, item, stats, dry_run=False):
+    """Write the file-name row of a meeting record when no meeting holds the
+    name yet; a row that exists is left as it is."""
+    row = storage_name_row(item)
+    if row is None:
+        return
+    if dry_run:
+        stats["storageNames"] += 1
+        return
+    try:
+        table.put_item(Item=row, ConditionExpression="attribute_not_exists(PK)")
+        stats["storageNames"] += 1
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            logger.error("File name row error for PK=%s: %s", item.get("PK"), e)
+            stats["errors"] += 1
 
 
 # Safety margin before Lambda timeout (60 seconds)
@@ -110,6 +160,7 @@ def lambda_handler(event, context):
         "updated": 0,
         "skipped": 0,
         "errors": 0,
+        "storageNames": 0,
         "continuation": None,
         "complete": False,
     }
@@ -117,8 +168,8 @@ def lambda_handler(event, context):
     scan_kwargs = {
         "Segment": segment,
         "TotalSegments": total_segments,
-        "ProjectionExpression": "PK, SK, #it",
-        "ExpressionAttributeNames": {"#it": "ItemType"},
+        "ProjectionExpression": "PK, SK, #it, #exp",
+        "ExpressionAttributeNames": {"#it": "ItemType", "#exp": "ExpiresAfter"},
     }
 
     if exclusive_start_key:
@@ -154,6 +205,7 @@ def lambda_handler(event, context):
         for item in items:
             stats["processed"] += 1
             pk = item.get("PK", "")
+            record_storage_name(table, item, stats, dry_run)
 
             # Already stamped?  Skip.
             if "ItemType" in item:

@@ -35,11 +35,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import uuid
 from datetime import datetime, timezone
 
 import jwt_tampering as jwt
+import meeting_cleanup
 import pytest
 import role_access_probe as rbac
 import security_access_probe as probe
@@ -611,6 +613,29 @@ def test_the_transcriber_refuses_a_start_for_a_meeting_the_caller_does_not_own(d
     for label in ("sec-other", "sec-shared"):
         observed, detail = probe.transcriber_start_on(deployment, accounts[label], meeting.call_id)
         REPORT.record(probe.SUITE_SURFACES, "transcriber START naming another user's meeting", label, "refused", observed, detail)
+
+
+def test_the_transcriber_refuses_a_new_meeting_whose_file_name_another_meeting_holds(deployment, accounts, meeting, recorded) -> None:
+    """A meeting's stored files are named from its CallId by a rule two CallIds can share
+    (docs/privacy-and-data-handling.md); a START that would create a second meeting
+    with the file name of an existing one is refused, and no meeting is created."""
+    # The file name itself, as a CallId: a different CallId with the same file name.
+    same_file_name = re.sub(r"_+$", "", re.sub(r"^_+", "", re.sub(r"[^a-zA-Z0-9_.]", "_", meeting.call_id)))
+    assert same_file_name != meeting.call_id, "the fixture's CallId has no character the file name replaces"
+    meeting_cleanup.track(same_file_name)
+    try:
+        observed, detail = probe.transcriber_start_on(deployment, accounts["sec-other"], same_file_name)
+        REPORT.record(
+            probe.SUITE_SURFACES, "transcriber START creating a meeting with another meeting's file name",
+            "sec-other", "refused", observed, detail,
+        )
+        created = probe.Meeting(deployment, accounts["sec-other"], call_id=same_file_name).row() is not None
+        REPORT.record(
+            probe.SUITE_SURFACES, "meeting record of the refused START", "sec-other",
+            "not created", "created" if created else "not created",
+        )
+    finally:
+        meeting_cleanup.delete_meeting(deployment.stack_name, same_file_name, session=deployment.session)
 
 
 def _mcp_endpoint(deployment, request) -> str:

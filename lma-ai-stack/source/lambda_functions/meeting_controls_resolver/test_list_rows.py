@@ -153,6 +153,7 @@ def test_deleting_a_meeting_deletes_the_row_its_created_at_names(monkeypatch) ->
         "delete_assistant_attachments",
         "delete_meeting_notifications",
         "delete_meeting_whiteboards",
+        "release_storage_name",
     ):
         monkeypatch.setattr(index, step, lambda callid: 0)
     created = "2026-11-29T01:30:00+02:00"
