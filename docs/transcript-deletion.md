@@ -90,9 +90,14 @@ The configuration presets set both:
 | **Team-hosted (external meetings)**, **Customer account** | Off | Off |
 | **Minimised content – summary only** | Immediately | Immediately |
 | **Full record (external meetings)** | Off | Off |
+| **Full record, transcript deleted (external meetings)** | 15 minutes after the summary | Off |
 
 Every preset sets **What the transcript deletion removes** to **The transcript
-and everything drawn from it**.
+and everything drawn from it**, except **Full record, transcript deleted
+(external meetings)**, which sets **Only the transcript itself: keep
+whiteboards, attachments and links**. Its consent request and its advance
+consent text state the retention with the `{retention}` placeholder
+([The retention placeholder](meeting-consent.md#the-retention-placeholder)).
 
 The two Regulated presets and the Minimised content preset also turn **Record
 meeting audio**, **Record screen video from streaming clients** and **Record

@@ -119,6 +119,26 @@ FULL_RECORD_ADVANCE_CONSENT_TEXT = (
     "still object during any meeting."
 )
 
+#: The two consent texts of the full record preset with the transcript deleted:
+#: the full record preset's, with {retention} where they state the retention.
+FULL_RECORD_TRANSCRIPT_DELETED_NOTICE_TEXT = FULL_RECORD_NOTICE_TEXT.replace(
+    "The recordings, transcript and summary are kept for the retention period this deployment "
+    "sets, 90 days by default, unless the meeting is deleted sooner.",
+    "{retention}",
+)
+FULL_RECORD_TRANSCRIPT_DELETED_ADVANCE_CONSENT_TEXT = FULL_RECORD_ADVANCE_CONSENT_TEXT.replace(
+    "The recordings, transcript and summary are kept for the retention period this deployment "
+    "sets, 90 days by default, unless the meeting is deleted sooner.",
+    "{retention}",
+).replace(
+    "LMA keeps a record of this consent for that retention period after it ends",
+    "LMA keeps a record of this consent for as long as it keeps a meeting's summary, after the "
+    "consent ends",
+)
+
+#: The two full record presets, which set consent texts of their own.
+FULL_RECORD_PRESETS = ("engagement-full-record", "engagement-full-record-transcript-deleted")
+
 #: Every setting each preset sets, as the Configuration Guide's table of
 #: configuration presets lists them, in the order the presets are listed. A
 #: change to a preset has to change this, and that table, too.
@@ -393,6 +413,43 @@ PRESET_VALUES = {
         "meeting_processing": {"defaultSummaryProfile": "engagement-full-record"},
         **SHARING_DEFAULTS,
     },
+    "engagement-full-record-transcript-deleted": {
+        "meeting_consent": {
+            "videoNoticeText": VIDEO_NOTICE_TEXT,
+            "optInNoticeText": FULL_RECORD_TRANSCRIPT_DELETED_NOTICE_TEXT,
+            "mode": "opt_in",
+            "consentRule": "each_participant",
+            "allowPerMeetingOverride": False,
+            "keepEvidenceScreenshots": True,
+            "clientsWithoutConsent": "reject",
+            "leaveOnObjection": True,
+            "advanceConsentEnabled": True,
+            "advanceConsentMaxDays": 180,
+            "advanceConsentText": FULL_RECORD_TRANSCRIPT_DELETED_ADVANCE_CONSENT_TEXT,
+            "keepAdvanceConsentDeviceDetails": False,
+        },
+        "retention": {
+            "transcriptDeletionAfterSummary": "after_15_minutes",
+            "transcriptDeletionScope": "raw_content",
+            "recordingDeletionAfterSummary": "off",
+        },
+        "recording": {"recordAudio": True, "recordScreenVideo": True, "recordVpMeetingVideo": True},
+        "virtual_participant": {"captureMeetingChat": True},
+        "transcription": {"contentRedactionEnabled": False},
+        "language_models": {"inferenceGeography": "global"},
+        "meeting_assist": {
+            "inMeetingRequestTools": "current_meeting_only",
+            "inMeetingContextAccess": "none",
+            "inMeetingRequesters": "off",
+            "webSearchEnabled": False,
+            "mcpServersEnabled": False,
+            "guidance": {"defaultEnabled": True},
+            "whiteboards": {"defaultEnabled": True},
+            "omitSensitivePersonalInformation": False,
+        },
+        "meeting_processing": {"defaultSummaryProfile": "engagement-full-record"},
+        **SHARING_DEFAULTS,
+    },
 }
 
 
@@ -539,12 +596,14 @@ def test_the_full_record_notice_says_what_is_kept_for_how_long_and_waits_for_eve
         "{meeting}",
         "{consent_phrase}",
         "{objection_phrase}",
+        "{retention}",
     }
     assert len(notice) <= 2000
 
 
-def test_the_full_record_preset_names_the_controls_set_at_deploy_time():
-    description = preset_by_id("engagement-full-record")["Description"]
+@pytest.mark.parametrize("preset_id", FULL_RECORD_PRESETS)
+def test_the_full_record_preset_names_the_controls_set_at_deploy_time(preset_id):
+    description = preset_by_id(preset_id)["Description"]
     for control in (
         "EnableVideoRecording true",
         "MeetingRecordExpirationInDays",
@@ -557,11 +616,70 @@ def test_the_full_record_preset_names_the_controls_set_at_deploy_time():
         assert control in description, control
 
 
+def test_the_full_record_preset_with_the_transcript_deleted_differs_only_in_its_retention():
+    """The same consent, capture, assistant and sharing; the transcript alone is deleted."""
+    full = PRESET_VALUES["engagement-full-record"]
+    deleted = PRESET_VALUES["engagement-full-record-transcript-deleted"]
+    texts = ("optInNoticeText", "advanceConsentText")
+    assert {k: v for k, v in deleted.items() if k not in ("meeting_consent", "retention")} == {
+        k: v for k, v in full.items() if k not in ("meeting_consent", "retention")
+    }
+    assert {k: v for k, v in deleted["meeting_consent"].items() if k not in texts} == {
+        k: v for k, v in full["meeting_consent"].items() if k not in texts
+    }
+    assert deleted["retention"] == {
+        "transcriptDeletionAfterSummary": "after_15_minutes",
+        "transcriptDeletionScope": "raw_content",
+        "recordingDeletionAfterSummary": "off",
+    }
+    # The full record preset itself keeps the transcript.
+    assert full["retention"]["transcriptDeletionAfterSummary"] == "off"
+
+
+def _rendered_retention():
+    from lma_consent import retention
+
+    values = dict(PRESET_VALUES["engagement-full-record-transcript-deleted"]["retention"])
+    values.update(meetingRecordExpirationInDays=90, transcriptionExpirationInDays=90)
+    return retention.retention_text_from(values, {"AUDIO_RECORDING_EXPIRATION_IN_DAYS": "90"})
+
+
+def test_the_transcript_deleted_preset_states_its_retention_with_the_placeholder():
+    sentences = _rendered_retention()
+    assert sentences == (
+        "The transcript is deleted 15 minutes after the summary is written. The summary, the "
+        "notes, the recordings and the shared files are kept for 90 days, unless the meeting is "
+        "deleted sooner."
+    )
+    from lma_consent import advance, rules
+
+    consent = preset_by_id("engagement-full-record-transcript-deleted")["Sections"][
+        "meeting_consent"
+    ]["values"]
+    notice = rules.render_notice(
+        consent["optInNoticeText"], lma_user="Ana Silva", meeting="Weekly", retention=sentences
+    )
+    assert f"during the meeting. {sentences} LMA also keeps" in notice
+    assert "{" not in notice and len(notice) <= rules.MAX_NOTICE_LENGTH
+    agreed = advance.render_text(
+        consent["advanceConsentText"],
+        organizer="ana@example.com",
+        meeting_name="Weekly",
+        scope='the meeting "Weekly"',
+        retention=sentences,
+    )
+    assert f"during it. {sentences} Each meeting is shared" in agreed
+    assert "{" not in agreed
+    for text in (consent["optInNoticeText"], consent["advanceConsentText"]):
+        assert "90 days by default" not in text
+        assert text.count("{retention}") == 1
+
+
 def test_every_other_preset_puts_the_shipped_consent_request_back():
     shipped = json.loads((DEFAULTS / "MeetingConsent.json").read_text(encoding="utf-8"))
     assert shipped["optInNoticeText"] == OPT_IN_NOTICE_TEXT
     for preset_id, values in PRESET_VALUES.items():
-        if preset_id != "engagement-full-record":
+        if preset_id not in FULL_RECORD_PRESETS:
             assert values["meeting_consent"]["optInNoticeText"] == OPT_IN_NOTICE_TEXT, preset_id
 
 

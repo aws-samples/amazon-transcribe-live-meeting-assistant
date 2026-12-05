@@ -1823,6 +1823,7 @@ PRESETS = (
     "customer-account",
     "minimised-content",
     "engagement-full-record",
+    "engagement-full-record-transcript-deleted",
 )
 
 #: A preset needing the on-demand ASR engine, for the paths no shipped preset takes.

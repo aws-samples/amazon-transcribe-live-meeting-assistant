@@ -25,7 +25,9 @@ off by default**: they run only for a meeting someone turns them on for, or for
 every new meeting once an Admin sets **Meeting Assistant › Whiteboards › On for
 new meetings**, and each run is a model call billed to the meeting. Every
 configuration preset leaves On for new meetings off except **Full record
-(external meetings)** (`engagement-full-record`), which turns it on.
+(external meetings)** (`engagement-full-record`) and **Full record, transcript
+deleted (external meetings)** (`engagement-full-record-transcript-deleted`),
+which turn it on.
 
 ## Contents
 
