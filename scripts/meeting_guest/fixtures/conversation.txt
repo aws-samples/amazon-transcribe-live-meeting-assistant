@@ -1,0 +1,19 @@
+# A short, made-up kickoff between Northwind Freight and its delivery partner,
+# for scripts/synthetic_meetings/speaker_tracks.py. Every name and company here
+# is fictional.
+voice Dana Ruiz = Joanna
+voice Sam Okafor = Matthew
+voice Lee Park = Kajal
+
+Dana Ruiz  | Good morning everyone, I'm Dana Ruiz, I run operations at Northwind Freight. Thanks for joining. | 0
+Sam Okafor | Morning Dana, I'm Sam Okafor, I lead the delivery team on our side. | 1.0
+Lee Park   | Hi both, Lee Park here, I look after security and compliance for Northwind. | 1.0
+Dana Ruiz  | Today we want to agree the scope of the route planning pilot, and who owns each next step. | 1.2
+Sam Okafor | For the pilot we would start with the two depots in the north region, and about forty routes a day. | 1.0
+Lee Park   | Before any data leaves our network I need a short security review. Can we have that done by the end of next week? | 1.5
+Sam Okafor | Yes. I'll send the architecture summary by Friday so you have time to read it. | 1.0
+Dana Ruiz  | Good. One open question is whether the driver app is in scope, or only the planning screen. | 1.2
+Sam Okafor | I'd keep the driver app out of the pilot and decide on it after the first month of results. | 1.0
+Dana Ruiz  | Agreed, the driver app is out of scope for now. Lee, anything else from you? | 1.0
+Lee Park   | Only that we keep the pilot data for ninety days, then delete it. | 1.0
+Dana Ruiz  | Great, thanks everyone. Sam sends the summary by Friday, and Lee reviews it next week. | 1.2

@@ -8,8 +8,9 @@ See docs/hosting-models.md for the behaviour asserted.
 Default run (no meeting needed, about two minutes, self-cleaning):
 
 ``test_each_hosting_preset_is_a_managed_profile_with_its_values``
-    The seeder wrote ``team-hosted-external`` and ``customer-account`` as Managed
-    profiles, each holding every value its preset sets. Read-only.
+    The seeder wrote ``team-hosted-external``, ``customer-account`` and
+    ``engagement-full-record`` as Managed profiles, each holding every value its
+    preset sets. Read-only.
 ``test_a_dry_run_lists_a_users_own_labelled_meetings_and_deletes_nothing`` and the
 tests after it
     Synthetic meetings are created through the call data stream, as a client's
@@ -65,7 +66,7 @@ def stack(client) -> Stack:
 # ── the Managed profiles ───────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("preset_id", ["team-hosted-external", "customer-account"])
+@pytest.mark.parametrize("preset_id", ["team-hosted-external", "customer-account", "engagement-full-record"])
 def test_each_hosting_preset_is_a_managed_profile_with_its_values(stack: Stack, preset_id: str) -> None:
     cfg = _lma_config()
     from lma_config.presets import preset_by_id  # pylint: disable=import-outside-toplevel

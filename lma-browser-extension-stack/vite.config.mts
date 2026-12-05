@@ -23,9 +23,13 @@ import react from '@vitejs/plugin-react';
 //   own scripts. Vite emits the panel as an external module script and inlines
 //   no script into index.html, and `modulePreload.polyfill` is off so it does
 //   not add one.
+// - `npm start` serves the panel as a web page at http://localhost:3000/, the
+//   sign-in redirect address in src/lib/oauth.ts, which a stack's web app
+//   client accepts only when deployed with EnableBrowserExtensionLocalSignIn=true.
 export default defineConfig({
   base: './',
   plugins: [react()],
+  server: { port: 3000, strictPort: true },
   build: {
     outDir: 'build',
     emptyOutDir: true,

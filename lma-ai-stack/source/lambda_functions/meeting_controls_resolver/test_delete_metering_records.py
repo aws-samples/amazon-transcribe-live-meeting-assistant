@@ -124,8 +124,9 @@ def test_deleting_a_meeting_deletes_its_notifications(monkeypatch) -> None:
     ):
         monkeypatch.setattr(index, step, lambda callid: 0)
     monkeypatch.setattr(index, "get_call_details", lambda *a: {"getCall": {}})
-    monkeypatch.setattr(index, "delete_audio_recording", lambda callid, url, _earlier: None)
-    monkeypatch.setattr(index, "delete_video_recordings", lambda callid, url, _earlier: None)
+    monkeypatch.setattr(index, "delete_audio_recording", lambda callid, url, _earlier: 0)
+    monkeypatch.setattr(index, "delete_video_recordings", lambda callid, url, _earlier: 0)
+    monkeypatch.setattr(index, "record_recordings_deleted", lambda callid, files: True)
     monkeypatch.setattr(index, "delete_meeting_notifications", deleted.append)
     monkeypatch.setattr(index, "delete_meeting_whiteboards", lambda callid: 0)
     monkeypatch.setattr(index, "dsl_gql", lambda *a: None)
@@ -185,8 +186,9 @@ def test_deleting_a_meeting_deletes_its_whiteboards(monkeypatch) -> None:
     ):
         monkeypatch.setattr(index, step, lambda callid: 0)
     monkeypatch.setattr(index, "get_call_details", lambda *a: {"getCall": {}})
-    monkeypatch.setattr(index, "delete_audio_recording", lambda callid, url, _earlier: None)
-    monkeypatch.setattr(index, "delete_video_recordings", lambda callid, url, _earlier: None)
+    monkeypatch.setattr(index, "delete_audio_recording", lambda callid, url, _earlier: 0)
+    monkeypatch.setattr(index, "delete_video_recordings", lambda callid, url, _earlier: 0)
+    monkeypatch.setattr(index, "record_recordings_deleted", lambda callid, files: True)
     monkeypatch.setattr(
         index, "delete_meeting_whiteboards", lambda callid: deleted.append(("sweep", callid))
     )

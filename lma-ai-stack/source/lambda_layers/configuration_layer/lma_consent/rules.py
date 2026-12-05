@@ -58,6 +58,8 @@ MODE_NOTIFY = "notify"
 MODE_OPT_IN = "opt_in"
 #: From least to most strict.
 MODES: Tuple[str, ...] = (MODE_OFF, MODE_NOTIFY, MODE_OPT_IN)
+#: The values of Uploaded recordings.
+UPLOADED_RECORDINGS: Tuple[str, ...] = ("allow", "refuse")
 
 RULE_EACH_PARTICIPANT = "each_participant"
 RULE_OWNER_ATTESTS = "owner_attests"
@@ -131,6 +133,10 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     # consent step while the mode is notify or opt_in: "accept_with_warning" or
     # "reject". Read by the transcriber only.
     "clientsWithoutConsent": "accept_with_warning",
+    # Read by the upload initiator only: whether Upload Audio accepts a recording,
+    # which was made outside LMA ("allow", relying on the consent obtained when it
+    # was recorded) or is refused ("refuse").
+    "uploadedRecordings": "allow",
     # Read by the Virtual Participant only: whether it leaves the meeting after
     # a participant objects, rather than staying in it without capturing.
     "leaveOnObjection": False,
@@ -329,6 +335,37 @@ def without_platform_ids(record: Optional[Mapping[str, Any]]) -> Tuple[Dict[str,
     return out, changed
 
 
+#: What a typed reply's message as read gives up with the transcript: the page
+#: element it was read from, which holds the meeting's own content, and the
+#: platform's id for the message.
+TRANSCRIPT_MESSAGE_FIELDS = ("Snippet", "MessageId")
+
+
+def without_message_elements(
+    record: Optional[Mapping[str, Any]],
+) -> Tuple[Dict[str, Any], bool]:
+    """The record with no typed reply's message holding its page element or
+    message id, and whether one did.
+
+    Used when a meeting's transcript is deleted, as :func:`without_platform_ids`
+    is. Each message keeps its sender and words as read, when it was read, the
+    time the platform showed with it, and its element's SHA-256 and length.
+    """
+    out = dict(record or {})
+    changed = False
+    evidence = []
+    for entry in out.get("Evidence") or []:
+        message = entry.get("ChatMessage") if isinstance(entry, Mapping) else None
+        if isinstance(message, Mapping) and any(f in message for f in TRANSCRIPT_MESSAGE_FIELDS):
+            kept = {k: v for k, v in message.items() if k not in TRANSCRIPT_MESSAGE_FIELDS}
+            entry = {**entry, "ChatMessage": kept}
+            changed = True
+        evidence.append(entry)
+    if changed:
+        out["Evidence"] = evidence
+    return out, changed
+
+
 def _link_key(event: Mapping[str, Any]) -> Optional[Tuple[str, str]]:
     """The speaker a reply is linked to, as its channel and speaker as stored."""
     link = event.get("SpeakerLink")
@@ -424,6 +461,8 @@ def effective_settings(values: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
         merged["mode"] = DEFAULT_SETTINGS["mode"]
     if merged["consentRule"] not in RULES:
         merged["consentRule"] = DEFAULT_SETTINGS["consentRule"]
+    if merged["uploadedRecordings"] not in UPLOADED_RECORDINGS:
+        merged["uploadedRecordings"] = DEFAULT_SETTINGS["uploadedRecordings"]
     merged["consentPhrases"] = split_phrases(merged["consentPhrases"])
     merged["objectionPhrases"] = split_phrases(merged["objectionPhrases"])
     return merged
@@ -603,6 +642,10 @@ _ESSENTIAL_LINK_FIELDS = (
     "LinkedAt",
 )
 
+#: What a typed reply's message as read keeps when nothing else is left to
+#: shrink: the element's SHA-256 and length, where it was read from and when.
+_ESSENTIAL_MESSAGE_FIELDS = ("ReceivedAt", "SnippetSource", "SnippetSha256", "SnippetLength")
+
 
 def fit_to_budget(record: Dict[str, Any], limit: int = MAX_RECORD_BYTES) -> Dict[str, Any]:
     """``record`` shrunk, if it has to be, to at most ``limit`` bytes.
@@ -623,9 +666,17 @@ def fit_to_budget(record: Dict[str, Any], limit: int = MAX_RECORD_BYTES) -> Dict
        start only of each check's explanation, and the speaker link of every
        reply that is neither a participant's nor a linked speaker's latest;
     8. each check's explanation and details, keeping its verdict;
-    9. the remaining speaker links, oldest first. The status never depends on
-       one; a reply without its link is no longer given as its speaker's in
-       the meeting export.
+    9. the page element each typed reply's message was read from (the
+       ``Snippet`` of an evidence entry's ``ChatMessage``), keeping its SHA-256
+       and length;
+    10. the words of each typed reply's message as read (its ``Text``), oldest
+        first, keeping its sender, the platform's id and time for it and when
+        it was read;
+    11. the rest of each typed reply's message as read, oldest first, keeping
+        its element's SHA-256 and length, where it was read from and when;
+    12. the remaining speaker links, oldest first. The status never depends on
+        one; a reply without its link is no longer given as its speaker's in
+        the meeting export.
 
     Raises:
         RecordFull: the record is still over ``limit`` after all of that.
@@ -716,8 +767,40 @@ def fit_to_budget(record: Dict[str, Any], limit: int = MAX_RECORD_BYTES) -> Dict
                 verification.pop(key, None)
     if record_size(record) <= limit:
         return record
-    # 9. The speaker links, oldest first. The status never depends on one: a
-    #    reply that loses its link is only no longer given as its speaker's.
+    # 9. Each typed reply's page element; its SHA-256 and length stay, so the
+    #    message as read can still be matched to the element it came from.
+    for entry in record.get("Evidence") or []:
+        message = entry.get("ChatMessage")
+        if isinstance(message, dict):
+            message.pop("Snippet", None)
+    size = record_size(record)
+    if size <= limit:
+        return record
+    # 10. The words of each typed reply's message, oldest first, as in step 2.
+    for entry in record.get("Evidence") or []:
+        if size <= limit:
+            break
+        message = entry.get("ChatMessage")
+        if isinstance(message, dict) and message.get("Text") is not None:
+            size -= piece(message["Text"]) + len('"Text":,')
+            message.pop("Text")
+    if record_size(record) <= limit:
+        return record
+    # 11. The rest of each typed reply's message, oldest first: what is left
+    #     still matches the message to the element it was read from.
+    size = record_size(record)
+    for entry in record.get("Evidence") or []:
+        if size <= limit:
+            break
+        message = entry.get("ChatMessage")
+        if isinstance(message, dict):
+            kept = {key: message[key] for key in _ESSENTIAL_MESSAGE_FIELDS if key in message}
+            size -= piece(message) - piece(kept)
+            entry["ChatMessage"] = kept
+    if record_size(record) <= limit:
+        return record
+    # 12. The speaker links, oldest first. The status never depends on one: a
+    #     reply that loses its link is only no longer given as its speaker's.
     size = record_size(record)
     for event in record["Events"]:
         if size <= limit:

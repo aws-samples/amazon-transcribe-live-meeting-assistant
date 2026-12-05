@@ -58,7 +58,7 @@ below are tested against it, so the table and the deployed behaviour agree.
 | Virtual Participant: launch, schedule, view, share, end and rejoin | Yes | Yes | No | Admin: every Virtual Participant. User: their own and those shared with them. |
 | AWS credentials the web UI signs its own requests with: the deployment settings and transcript translation | Yes | Yes | No | No access to the recordings bucket: recordings are read through server-issued links. No access to AWS Step Functions: a Virtual Participant is launched through startVirtualParticipant, which builds the launch on the server. |
 | Translating a meeting's transcript (the Translate switch), with the web UI's identity pool credentials | Yes | Yes | Yes | Participant: on the meetings shared with them. Their identity pool role allows Amazon Translate's TranslateText and the Amazon Comprehend language detection it uses, and nothing else. Translation is billed per character to the deployment's AWS account, for every role alike. |
-| MCP API keys and the hosted MCP server (API key and OAuth endpoints) | Yes | Yes | No | Admin: every meeting through MCP. User: their own meetings and those shared with them. |
+| MCP API keys and the hosted MCP server (API key and OAuth endpoints) | Yes | Yes | No | Admin: every meeting through MCP. User: their own meetings and those shared with them. Tool calls are answered on the API key endpoint; the OAuth endpoint signs in and lists tools only. |
 | Enrolling your own voice | Yes | Yes | Yes | Each person their own voice only: enrolling it, and deleting it. |
 | Configuration: settings, profiles and their history, prompt templates, chat buttons, voice assistant, transcription engine and cost prices | Yes | No | No |  |
 | Custom vocabulary suggestions: reviewing them, and accepting them into or rejecting them from an Amazon Transcribe custom vocabulary | Yes | No | No | On the Configuration page, in the Amazon Transcribe section. The resolver checks the Admin group again. |
@@ -88,7 +88,13 @@ Each entry point then admits only the roles the role matrix lists for it:
 - **AppSync GraphQL API.** Every query, mutation and subscription names the
   roles that may call it (`@aws_cognito_user_pools(cognito_groups: [...])`), and
   a field that names none is refused to every signed-in caller. Resolvers still
-  apply their per-meeting rules (owner, shared with, Admin) on top.
+  apply their per-meeting rules (owner, shared with, Admin) on top. For
+  **Identify speakers**, **Derive agenda**, **Regenerate** and the live
+  preview's token mutations, a caller those rules refuse gets the same answer
+  whether or not the meeting or Virtual Participant exists: the first three
+  answer `not permitted`, and the token mutations `Not authorized for this
+  Virtual Participant`. Only an Admin, who may act on any meeting, is told
+  that an id names nothing.
 - **WebSocket transcriber (Stream Audio/Video page, browser extension, Desktop Capture App).**
   The transcriber verifies the access token on every request and answers `403`
   to a role that may not stream meetings.
@@ -115,9 +121,10 @@ Each entry point then admits only the roles the role matrix lists for it:
   owner's current groups from the user pool on every request. A key works only
   while its owner's role includes MCP access, and only while the owner exists;
   whether the caller is treated as an Admin also follows their current groups.
-- **Hosted MCP server, OAuth gateway.** The MCP server reads the role from the
-  `cognito:groups` claim the gateway forwards and refuses a role without MCP
-  access.
+- **Hosted MCP server, OAuth gateway.** The gateway passes the MCP server a
+  tool's arguments and no caller identity, so the MCP server answers every tool
+  call on this path with `403`, for every role, and points the client at the API
+  key endpoint.
 - **Web UI.** Navigation and pages follow the role; a page the role may not use
   shows **Access denied**. This is presentation: the entry points above are what
   refuse the request.

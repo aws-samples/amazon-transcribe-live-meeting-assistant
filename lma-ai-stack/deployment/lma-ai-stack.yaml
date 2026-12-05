@@ -223,10 +223,11 @@ Parameters:
     MaxLength: 560
     Description: >-
       Comma separated list of https:// origins (no spaces, no paths) whose pages may show the web UI
-      and its embeddable components in an iframe, for example
-      https://crm.example.com,https://portal.example.org:8443. A host that starts with *. matches
-      every subdomain of the rest of the host. Leave empty to allow only the web UI's own origin to
-      frame its pages. See docs/embeddable-components.md.
+      and its embeddable components in an iframe and exchange postMessage messages with those
+      components, for example https://crm.example.com,https://portal.example.org:8443. A host that
+      starts with *. matches every subdomain of the rest of the host. Leave empty to allow only the
+      web UI's own origin to frame its pages and message its components. See
+      docs/embeddable-components.md.
     AllowedPattern: '^$|^https://(\*\.[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)(:[0-9]{1,5})?(,https://(\*\.[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)(:[0-9]{1,5})?)*$'
     ConstraintDescription: >-
       Empty, or a comma separated list (no spaces) of lowercase https://host or https://host:port
@@ -396,6 +397,7 @@ Parameters:
       - team-hosted-external
       - customer-account
       - minimised-content
+      - engagement-full-record
       - none
     Description: >-
       The configuration preset the deployment's default configuration is built
@@ -951,6 +953,8 @@ Outputs:
         VITE_APPSYNC_GRAPHQL_URL=${AppSyncApiEncrypted.GraphQLUrl}
         VITE_AWS_REGION=${AWS::Region}
         VITE_SETTINGS_PARAMETER=${LMASettingsParameterName}
+        VITE_CLOUDFRONT_DOMAIN=https://${WebAppDomain}/
+        VITE_ALLOWED_EMBED_ORIGINS=${AllowedEmbedOrigins}
         VITE_ENABLE_MCP_SERVER=${EnableMCPServer}
         VITE_MCP_SERVER_ENDPOINT=${McpServerEndpointValue}
         VITE_MCP_SERVER_API_KEY_ENDPOINT=${McpServerApiKeyEndpointValue}
@@ -1050,8 +1054,9 @@ Outputs:
   MCPServerEndpoint:
     Condition: ShouldEnableMCPServer
     Description: >-
-      MCP Server endpoint for external applications to connect and access LMA meeting data.
-      Use this URL with Amazon Quick Suite, Claude Desktop, or custom MCP clients.
+      MCP Server OAuth endpoint (BedrockAgentCore Gateway). It signs users in and lists the
+      seven original tools but answers no tool call; connect MCP clients to
+      MCPServerApiKeyEndpoint with a personal API key instead.
     Value: !GetAtt MCPServerGateway.GatewayUrl
   
   MCPServerClientId:
@@ -2117,6 +2122,12 @@ Resources:
               - ShouldEnableLambdaAgentAssist
               - "LAMBDA"
               - "DISABLED"
+          # The origins the embeddable components accept postMessage messages
+          # from and send their events to (with the web UI's own origin), the
+          # same list the response headers policy names in frame-ancestors.
+          # CodeBuildRun names the parameter too, so changing it rebuilds the UI.
+          - Name: VITE_ALLOWED_EMBED_ORIGINS
+            Value: !Ref AllowedEmbedOrigins
           - Name: VITE_CLOUDFRONT_DOMAIN
             Value: !Sub
               - "https://${WebAppDomain}/"
@@ -2473,6 +2484,9 @@ Resources:
       BuildProjectName: !Ref LMAUICodeBuildProject
       IsSentimentAnalysisEnabled: !Ref IsSentimentAnalysisEnabled
       LMASettingsParameterName: !Ref LMASettingsParameterName
+      # Built into the web UI as VITE_ALLOWED_EMBED_ORIGINS, so a change to it
+      # alone must run the build again.
+      AllowedEmbedOrigins: !Ref AllowedEmbedOrigins
       # Makefile calculates and substitute code hash in the filename here during package build
       # to force codebuild to rerun when source code changes, and to correctly roll back to
       # previous version if build fails.
@@ -2837,6 +2851,14 @@ Resources:
                 Resource:
                   - !Sub "arn:aws:s3:::${S3BucketName}"
                   - !Sub "arn:aws:s3:::${S3BucketName}/*"
+              # The metadata file beside each document names the meeting it
+              # belongs to; it is read before a document is replaced
+              # (write_to_s3 in bedrock_summary_lambda).
+              - Effect: Allow
+                Action:
+                  - "s3:GetObject"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/${TranscriptFilePrefix}*.metadata.json"
 
   AsyncAgentAssistOrchestrator:
     Type: AWS::Serverless::Function
@@ -4265,8 +4287,9 @@ Resources:
                   - dynamodb:PutItem
                 Resource: !GetAtt EventSourcingTable.Arn
               # Read-only, on the shared configuration table: the Transcription
-              # section, whose language an upload follows. The KMS grant below
-              # covers decrypting it.
+              # section, whose language an upload follows, and the Meeting
+              # Consent section, whose Uploaded recordings setting can refuse
+              # uploads. The KMS grant below covers decrypting it.
               - Effect: Allow
                 Action:
                   - dynamodb:GetItem
@@ -10408,6 +10431,18 @@ Resources:
             $util.qr( $expValues.put(":CallId", $util.dynamodb.toDynamoDB($ctx.args.input.CallId)) )
         #end
         
+        ## The live viewer fields (vncEndpoint, vncPort, vncReady) are written **
+        ## by the Virtual Participant itself, which calls with IAM credentials; **
+        ## a signed-in caller, Admin or not, may not set them. A backend role **
+        ## is detected as the owner condition below detects it. **
+        #set( $vpViewerWriter = false )
+        #if( $ctx.identity.userArn && $ctx.identity.userArn.contains(":assumed-role/") )
+            #set( $vpViewerWriter = true )
+        #end
+        #if( !$vpViewerWriter && (!$util.isNullOrBlank($ctx.args.input.vncEndpoint) || !$util.isNull($ctx.args.input.vncPort) || !$util.isNull($ctx.args.input.vncReady)) )
+            $util.error("vncEndpoint, vncPort and vncReady are set by the Virtual Participant", "Unauthorized")
+        #end
+
         ## Add VNC fields if provided **
         #if( !$util.isNullOrBlank($ctx.args.input.vncEndpoint) )
             $util.qr( $expSet.put("#vncEndpoint", ":vncEndpoint") )

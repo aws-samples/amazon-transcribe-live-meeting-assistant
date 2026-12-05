@@ -86,6 +86,7 @@ describe('EmbedStreamAudio', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
@@ -101,6 +102,7 @@ describe('EmbedStreamAudio', () => {
   };
 
   it('starts only for a control message from an allowed origin', async () => {
+    vi.stubEnv('VITE_ALLOWED_EMBED_ORIGINS', 'https://crm.example.com');
     render(
       <EmbedStreamAudio
         params={{ meetingTopic: 'Weekly', allowedOrigins: ['https://crm.example.com'] }}
@@ -120,6 +122,24 @@ describe('EmbedStreamAudio', () => {
       ),
     );
     await screen.findByRole('button', { name: 'Stop Streaming' });
+  });
+
+  it('ignores a control message from an origin the deployment does not list', async () => {
+    vi.stubEnv('VITE_ALLOWED_EMBED_ORIGINS', 'https://portal.example.org');
+    render(
+      <EmbedStreamAudio
+        params={{ meetingTopic: 'Weekly', allowedOrigins: ['https://crm.example.com'] }}
+        sendToParent={sendToParent}
+      />,
+    );
+    const first = openSocket();
+    act(() =>
+      window.dispatchEvent(
+        new MessageEvent('message', { origin: 'https://crm.example.com', data: { type: 'LMA_START_MEETING' } }),
+      ),
+    );
+    expect(screen.queryByRole('button', { name: 'Stop Streaming' })).toBeNull();
+    expect(first.sent).toEqual([]);
   });
 
   it('tells the parent the meeting ended for a lost connection', async () => {

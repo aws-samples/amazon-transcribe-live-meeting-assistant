@@ -27,6 +27,7 @@ import { videoRecorder } from './video-recorder.js';
 import { kinesisStreamManager } from './kinesis-stream.js';
 import { createStatusManager } from './status-manager.js';
 import { createLogger } from './logger.js';
+import { x11vncLiveView } from './live-view.js';
 
 const log = createLogger('meeting-consent');
 
@@ -112,6 +113,8 @@ export const meetingConsent = new MeetingConsentFlow({
         );
     },
     callId: () => kinesisStreamManager.currentCallId,
+    // The VNC server entrypoint.sh starts; local test leaves it open for a desktop client.
+    liveView: process.env.LOCAL_TEST === 'true' ? undefined : x11vncLiveView(),
     // As index.ts decides whether to start the screen recording.
     videoRecorded: () => details.enableVideoRecording && !!details.recordingsBucketName,
     lmaUser: details.lmaUser,

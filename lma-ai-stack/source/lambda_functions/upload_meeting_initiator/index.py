@@ -11,7 +11,8 @@ When a signed-in user requests to upload a pre-recorded meeting file, this Lambd
 2. Decides the transcription language: the request's ``languageCode`` when set,
    else the Configuration page's Amazon Transcribe settings, refused here when an
    upload cannot use them.
-3. Generates a deterministic ``callId`` from the supplied meeting topic + timestamp.
+3. Generates the meeting's ``callId`` from the meeting topic, the time and a random
+   suffix. The id is always made here; a ``callId`` in the request is not used.
 4. Generates a presigned S3 ``PutObject`` URL scoped to the pending-uploads prefix
    (``lma-uploads-pending/<callId>/<filename>``) on the existing recordings bucket.
 5. Persists an ``UploadJob`` row in the EventSourcing DynamoDB table so downstream
@@ -39,6 +40,7 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from lma_config import (  # configuration layer
     IDENTIFY_MODES,
+    MEETING_CONSENT,
     TRANSCRIPTION,
     ConfigurationError,
     ConfigurationStore,
@@ -48,6 +50,7 @@ from lma_config import (  # configuration layer
     upload_options_problem,
 )
 from lma_config.transcribe_options import language_options
+from lma_consent import rules as consent_rules  # configuration layer
 
 # ---------------------------------------------------------------------------
 # Environment
@@ -63,6 +66,11 @@ AWS_REGION = os.environ.get("AWS_REGION", "us-east-1")
 MAX_FILE_BYTES = int(os.environ.get("MAX_FILE_BYTES", str(5 * 1024 * 1024 * 1024)))  # 5 GiB
 MIN_SPEAKERS = 2
 MAX_SPEAKERS = 30
+
+# How many new meeting ids to try before giving up, and the answer then: the
+# same for every caller, naming no id.
+CALL_ID_ATTEMPTS = 3
+UPLOAD_NOT_STARTED = "The upload could not be started. Try again."
 
 ALLOWED_CONTENT_TYPE_PREFIXES = ("audio/", "video/")
 
@@ -152,6 +160,18 @@ class ConfigurationUnavailableError(Exception):
     """
 
 
+class UploadRefusedError(Exception):
+    """The deployment's Meeting Consent settings refuse uploaded recordings."""
+
+
+#: The answer to an upload on a deployment whose Meeting Consent › Uploaded
+#: recordings setting is Refuse uploads.
+UPLOAD_REFUSED_MESSAGE = (
+    "Uploading a recording is turned off on this deployment (Meeting Consent › Uploaded "
+    "recordings: Refuse uploads)."
+)
+
+
 # The setting names an upload reads from the Transcription section.
 _TRANSCRIPTION_SETTINGS = (
     "languageCode",
@@ -192,6 +212,30 @@ def _transcription_settings() -> dict:
         setting: offered[setting] if offered.get(setting) is not None else shipped.get(setting)
         for setting in _TRANSCRIPTION_SETTINGS
     }
+
+
+def _uploads_refused() -> bool:
+    """Whether Meeting Consent › Uploaded recordings refuses uploads, read now.
+
+    The section's cache tier is immediate. Settings that cannot be read refuse
+    the upload rather than allow it, as the consent resolver does.
+    """
+    global _STORE  # noqa: PLW0603 -- one store per process
+    try:
+        if _STORE is None:
+            _STORE = ConfigurationStore()
+        values = _STORE.get_section(MEETING_CONSENT.name).values
+    except ConfigurationTableNotConfigured:
+        # A function deployed without the table name: the shipped defaults,
+        # which allow uploads. Every deployed copy is given the table.
+        return False
+    except (ClientError, BotoCoreError, ConfigurationError) as error:
+        logger.exception("could not read the Meeting Consent settings")
+        raise ConfigurationUnavailableError(
+            "The Meeting Consent settings could not be read; try the upload again."
+        ) from error
+    settings = consent_rules.effective_settings(offered_settings(MEETING_CONSENT.name, values))
+    return settings.get("uploadedRecordings") == "refuse"
 
 
 def _transcription_language(requested_language_code: str | None) -> dict:
@@ -362,11 +406,10 @@ def _parse_and_validate_input(arguments: dict) -> dict:
             "transcribe a recording in (for example en-US)"
         )
 
-    caller_supplied_call_id = (raw.get("callId") or "").strip() or None
-    if caller_supplied_call_id and not re.match(
-        r"^[a-zA-Z0-9._-]{1,128}$", caller_supplied_call_id
-    ):
-        raise ValidationError("callId must match [a-zA-Z0-9._-]{1,128}")
+    if (raw.get("callId") or "").strip():
+        # The meeting's id is always chosen here (_build_call_id) and returned
+        # as callId; a value in the request is not used.
+        logger.info("The request's callId is not used; the upload gets an id of its own")
 
     return {
         "meetingTopic": meeting_topic,
@@ -381,13 +424,15 @@ def _parse_and_validate_input(arguments: dict) -> dict:
         "maxSpeakers": max_speakers,
         "meetingDateTime": meeting_date_time,
         "languageCode": language_code,
-        "callerSuppliedCallId": caller_supplied_call_id,
     }
 
 
-def _build_call_id(meeting_topic: str, caller_supplied: str | None) -> str:
-    if caller_supplied:
-        return caller_supplied
+def _build_call_id(meeting_topic: str) -> str:
+    """A new meeting id: the topic's slug, the UTC time and a random suffix.
+
+    Always made here, never taken from the request, so an upload's id names
+    only the meeting this request creates.
+    """
     slug = _slugify(meeting_topic)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
     short = uuid.uuid4().hex[:8]
@@ -423,12 +468,13 @@ def _write_upload_job(
     normalized: dict,
     object_key: str,
     language: dict,
-) -> None:
+) -> bool:
     """Persist the upload-job metadata so downstream Lambdas can look it up.
 
     Uses the existing EventSourcing DynamoDB table with a dedicated PK/SK
     namespace (``uj#<callId>``) so it never collides with meeting records
-    (``c#...``) or meeting-list shards (``cls#...``).
+    (``c#...``) or meeting-list shards (``cls#...``). Returns False, writing
+    nothing, when a row for ``call_id`` already exists.
     """
     now = datetime.now(timezone.utc)
     expires_at = int((now + timedelta(days=UPLOAD_JOB_TTL_DAYS)).timestamp())
@@ -477,9 +523,10 @@ def _write_upload_job(
         )
     except ClientError as err:
         if err.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
-            raise ValidationError(f"An upload job already exists for callId {call_id}") from err
+            return False
         logger.error("Failed to write UploadJob row: %s", err)
         raise
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -513,11 +560,20 @@ def lambda_handler(event, context):  # noqa: ARG001
     except ValidationError as err:
         logger.warning("Validation error: %s", err)
         raise
+    if _uploads_refused():
+        logger.info("Upload refused for %s: Meeting Consent refuses uploaded recordings", owner)
+        raise UploadRefusedError(UPLOAD_REFUSED_MESSAGE)
 
-    call_id = _build_call_id(normalized["meetingTopic"], normalized["callerSuppliedCallId"])
-    object_key = _build_object_key(call_id, normalized["filename"])
-
-    _write_upload_job(call_id, owner, groups, normalized, object_key, language)
+    # A new id for each attempt: one already in use (which the random suffix
+    # makes all but impossible) is never reused, and the caller is not told.
+    for _attempt in range(CALL_ID_ATTEMPTS):
+        call_id = _build_call_id(normalized["meetingTopic"])
+        object_key = _build_object_key(call_id, normalized["filename"])
+        if _write_upload_job(call_id, owner, groups, normalized, object_key, language):
+            break
+        logger.warning("Upload job id %s is already in use; making another", call_id)
+    else:
+        raise ValidationError(UPLOAD_NOT_STARTED)
     upload_url = _generate_presigned_put_url(object_key, normalized["contentType"])
 
     result = {

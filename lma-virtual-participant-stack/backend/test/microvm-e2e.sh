@@ -135,6 +135,64 @@ for p in 5900 5901; do
   fi
 done
 
+# The live view follows the meeting's consent at the VNC server itself
+# (live-view.ts): while capture is withheld the VP sends x11vnc "deny" then
+# "disconnect:all", and "nodeny" once capture is allowed. Send the same remote
+# commands to the x11vnc this image started, as the user the VP runs as, and
+# check that a connected viewer is dropped, a new one is refused, and one is
+# admitted again afterwards. A viewer here completes the RFB 3.8 handshake with
+# no authentication (the MicroVM stack's x11vnc runs with -nopw), as noVNC does,
+# so x11vnc counts it as a client; it prints CONNECTED, then CLOSED when the
+# server drops it, or REFUSED when the handshake does not complete.
+cat > /tmp/lma-rfb-viewer.js <<'JS'
+const net = require('net');
+const hold = Number(process.argv[2] || 0);
+const sock = net.connect(5900, '127.0.0.1');
+let buf = Buffer.alloc(0); let stage = 0; let done = false;
+const finish = (word) => { if (!done) { done = true; console.log(word); } };
+const timer = setTimeout(() => { finish(stage >= 4 ? 'HELD' : 'REFUSED'); sock.destroy(); }, (hold || 5) * 1000);
+sock.on('data', (d) => {
+  buf = Buffer.concat([buf, d]);
+  if (stage === 0 && buf.length >= 12) { buf = buf.subarray(12); sock.write('RFB 003.008\n'); stage = 1; }
+  if (stage === 1 && buf.length >= 1) {
+    const n = buf[0];
+    if (n === 0 || buf.length < 1 + n) { if (n === 0) { finish('REFUSED'); sock.destroy(); } return; }
+    const types = buf.subarray(1, 1 + n); buf = buf.subarray(1 + n);
+    if (!types.includes(1)) { finish('REFUSED'); sock.destroy(); return; }
+    sock.write(Buffer.from([1])); stage = 2;
+  }
+  if (stage === 2 && buf.length >= 4) {
+    if (buf.readUInt32BE(0) !== 0) { finish('REFUSED'); sock.destroy(); return; }
+    buf = buf.subarray(4); sock.write(Buffer.from([1])); stage = 3;
+  }
+  if (stage === 3 && buf.length >= 24) {
+    stage = 4; console.log('CONNECTED');
+    if (!hold) { clearTimeout(timer); done = true; sock.destroy(); }
+  }
+});
+sock.on('close', () => { clearTimeout(timer); if (stage >= 4) finish('CLOSED'); else finish('REFUSED'); });
+sock.on('error', () => {});
+JS
+docker cp /tmp/lma-rfb-viewer.js "$CONTAINER":/tmp/lma-rfb-viewer.js >/dev/null 2>&1
+remote() { docker exec "$CONTAINER" bash -lc "x11vnc -display :99 -sync -remote $1 >/dev/null 2>&1"; }
+viewer() { docker exec "$CONTAINER" bash -lc "node /tmp/lma-rfb-viewer.js ${1:-0}" 2>/dev/null | tail -1; }
+info "Live view hold at the VNC server (x11vnc -remote)"
+[ "$(viewer)" = "CONNECTED" ] && ok "a viewer is admitted before any hold" || bad "no viewer admitted before any hold"
+# A viewer that stays connected for up to 20 s, recording how it ended.
+docker exec -d "$CONTAINER" bash -lc "node /tmp/lma-rfb-viewer.js 20 > /tmp/lma-held-viewer.out 2>&1"
+sleep 3
+if remote deny && remote disconnect:all; then ok "x11vnc took deny and disconnect:all"; else bad "x11vnc refused deny/disconnect:all"; fi
+ended=""
+for _ in 1 2 3 4 5 6; do
+  ended="$(docker exec "$CONTAINER" bash -lc "tail -1 /tmp/lma-held-viewer.out" 2>/dev/null)"
+  [ "$ended" = "CLOSED" ] && break
+  sleep 1
+done
+[ "$ended" = "CLOSED" ] && ok "the connected viewer was disconnected by the hold" || bad "the connected viewer was not disconnected ($ended)"
+[ "$(viewer)" = "REFUSED" ] && ok "a new viewer is refused while the view is held" || bad "a new viewer was admitted while the view is held"
+if remote nodeny; then ok "x11vnc took nodeny"; else bad "x11vnc refused nodeny"; fi
+[ "$(viewer)" = "CONNECTED" ] && ok "a viewer is admitted again once allowed" || bad "no viewer admitted after nodeny"
+
 # The 3-sink barge-in topology is what makes agent audio not feed back into
 # transcription; if it is missing from the snapshot, meetings break subtly.
 if docker exec "$CONTAINER" bash -lc \

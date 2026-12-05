@@ -250,7 +250,12 @@ def test_the_baseline_ships_the_discovery_session_and_healthcare_profiles(seeder
     """Both profiles reach every deployment, whatever its Domain."""
     for domain in ("default", "healthcare"):
         profiles = seeder.shipped_default_body(domain)["summary_profiles"]
-        assert set(profiles) == {"discovery-session", "healthcare", "minimised-content"}
+        assert set(profiles) == {
+            "discovery-session",
+            "engagement-full-record",
+            "healthcare",
+            "minimised-content",
+        }
         discovery = profiles["discovery-session"]
         assert discovery["structuredActionItems"] is True
         assert list(discovery["prompts"]) == [
@@ -275,6 +280,34 @@ def test_the_discovery_session_summary_and_agenda_sections_are_the_default_ones(
     prompts = seeder.shipped_summary_profiles()["discovery-session"]["prompts"]
     assert prompts["1#SUMMARY"] == shipped["SUMMARY"]
     assert prompts["8#AGENDA COVERAGE"] == shipped["AGENDA COVERAGE"]
+
+
+def test_the_full_record_profile_lists_its_sections_in_reading_order(seeder) -> None:
+    """SUMMARY and ACTION ITEMS lead, as every summary is read; the chat's links are code's."""
+    profile = seeder.shipped_summary_profiles()["engagement-full-record"]
+    discovery = seeder.shipped_summary_profiles()["discovery-session"]["prompts"]
+    assert profile["structuredActionItems"] is True
+    assert list(profile["prompts"]) == [
+        "1#SUMMARY",
+        "2#ACTION ITEMS",
+        "3#DECISIONS",
+        "4#RISKS AND CONSTRAINTS",
+        "5#CHAT HIGHLIGHTS",
+        "6#LINKS SHARED",
+        "7#SCREENS SHARED",
+    ]
+    prompts = profile["prompts"]
+    # The sections it shares with the discovery-session profile are word for word its.
+    assert prompts["1#SUMMARY"] == discovery["1#SUMMARY"]
+    assert prompts["2#ACTION ITEMS"] == discovery["3#ACTION ITEMS"]
+    assert prompts["3#DECISIONS"] == discovery["2#DECISIONS"]
+    assert prompts["4#RISKS AND CONSTRAINTS"] == discovery["5#RISKS AND CONSTRAINTS"]
+    assert "{chat}" in prompts["5#CHAT HIGHLIGHTS"]
+    assert "Sender:" in prompts["5#CHAT HIGHLIGHTS"]
+    # Listed by code, with no model call (bedrock_summary_lambda.lists_links_only).
+    assert prompts["6#LINKS SHARED"] == "{chat_links}"
+    assert "{slides}" in prompts["7#SCREENS SHARED"]
+    assert '"not stated"' in prompts["7#SCREENS SHARED"]
 
 
 def test_the_shipped_summary_profiles_pass_their_schema(seeder) -> None:
@@ -1788,6 +1821,7 @@ PRESETS = (
     "team-hosted-external",
     "customer-account",
     "minimised-content",
+    "engagement-full-record",
 )
 
 #: A preset needing the on-demand ASR engine, for the paths no shipped preset takes.
@@ -1924,6 +1958,19 @@ def test_the_team_hosted_preset_builds_the_baseline(seeder) -> None:
     assert baseline["meeting_assist"]["webSearchEnabled"] is False
     assert baseline["meeting_processing"]["defaultSummaryProfile"] == "discovery-session"
     assert outcome["ConfigurationPreset"] == "team-hosted-external"
+
+
+def test_the_full_record_preset_builds_the_baseline(seeder) -> None:
+    store, dynamo = build_store()
+    outcome = seeder.seed(store, domain="default", configuration_preset="engagement-full-record")
+    baseline = dynamo.body("Config#default")
+    assert baseline["meeting_consent"]["mode"] == "opt_in"
+    assert baseline["meeting_consent"]["optInNoticeText"].startswith("{LMA_USER} would like to")
+    assert baseline["recording"]["recordVpMeetingVideo"] is True
+    assert baseline["retention"]["transcriptDeletionAfterSummary"] == "off"
+    assert baseline["meeting_processing"]["defaultSummaryProfile"] == "engagement-full-record"
+    assert "engagement-full-record" in baseline["summary_profiles"]
+    assert outcome["ConfigurationPreset"] == "engagement-full-record"
 
 
 def test_the_stack_parameters_offer_every_shipped_preset(seeder) -> None:

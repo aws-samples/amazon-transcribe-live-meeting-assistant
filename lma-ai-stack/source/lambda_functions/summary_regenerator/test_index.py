@@ -412,11 +412,25 @@ def test_the_second_leg_has_no_identity_and_is_allowed(
     assert written[-1]["text"] == NEW_SUMMARY
 
 
-def test_a_meeting_that_does_not_exist_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_refusal_is_the_same_for_missing_and_foreign_meeting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A caller who may not change a meeting cannot tell from the answer whether it exists."""
+    stranger = {"username": "stranger@example.com", "groups": []}
+    install(monkeypatch)
+    foreign = index.handler(start_event(stranger), FakeContext())
     _, _, starter, written = install(monkeypatch, meeting={})
-    result = index.handler(start_event({"username": OWNER}), FakeContext())
-    assert result["Success"] is False
-    assert result["Message"] == "no such meeting"
+    missing = index.handler(start_event(stranger), FakeContext())
+    assert missing == foreign == {"Success": False, "Message": "not permitted"}
+    assert starter.calls == []
+    assert written == []
+
+
+def test_a_missing_meeting_is_named_to_an_admin(monkeypatch: pytest.MonkeyPatch) -> None:
+    _, _, starter, written = install(monkeypatch, meeting={})
+    admin = {"username": "admin@example.com", "groups": ["Admin"]}
+    result = index.handler(start_event(admin), FakeContext())
+    assert result == {"Success": False, "Message": "no such meeting"}
     assert starter.calls == []
     assert written == []
 

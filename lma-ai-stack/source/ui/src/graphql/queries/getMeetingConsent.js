@@ -65,6 +65,17 @@ export default /* GraphQL */ `
           Note
           SignedUrl
           ImageDeletedAt
+          ChatMessage {
+            Sender
+            Text
+            MessageId
+            PlatformTime
+            ReceivedAt
+            SnippetSource
+            SnippetSha256
+            SnippetLength
+            Snippet
+          }
           EventId
           Verification {
             Verdict

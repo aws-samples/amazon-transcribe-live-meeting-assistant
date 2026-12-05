@@ -181,6 +181,7 @@ the `ConfigurationPreset` stack parameter; see
 | Keep evidence screenshots | Whether evidence images stay with the meeting. Off: each image is deleted once its check is stored, and the Virtual Participant stores only images it has checked automatically, so it keeps no participant-list screenshots and none for objections recorded in LMA or said aloud (see [Evidence screenshots](#evidence-screenshots)) | On |
 | Evidence check model | The Amazon Bedrock vision model that checks evidence images; see [Checking evidence with a vision model](#checking-evidence-with-a-vision-model) | Amazon Nova Lite |
 | Streaming clients without a consent step | What the WebSocket transcriber does, in Notify or Opt-in, with a meeting from a client that shows no consent step: **Accept with a warning** (captured as before, with no consent record, and a warning logged) or **Refuse** (not recorded or transcribed, and the client is told why). When the consent settings cannot be read, such a meeting is refused whichever is chosen. See [Clients without a consent step](#clients-without-a-consent-step) | Accept with a warning |
+| Uploaded recordings | Whether **Upload Audio** accepts a recording, whatever the mode: **Allow** (the recording was made outside LMA, so an upload relies on the consent obtained when it was recorded, which the uploader confirms) or **Refuse uploads**. See [Uploaded recordings](#uploaded-recordings) | Allow |
 | Virtual Participant leaves after an objection | Whether a Virtual Participant leaves the meeting after any objection, rather than staying in it without recording: one typed in the chat or said aloud, one recorded in LMA (**Record an objection**, or `recordMeetingConsentEvent`), and a consent given in advance that is withdrawn during the meeting. See [Objections](#objections) | Off |
 | Read spoken replies | Whether a Virtual Participant also reads consent replies and objections said aloud and addressed to LMA, sending the meeting audio to the transcription engine while consent is awaited, or reads the chat only; see [Spoken replies](#spoken-replies) | On |
 | Allow consent given in advance | Whether a person on a meeting's participant list can consent before the meeting from its consent link, and manage it on My consents, and whether a Virtual Participant's meeting counts it for an attendee matched to the list. Off: no new one can be given and none is counted in a meeting; each person can still read and withdraw their own. See [Consent given in advance](#consent-given-in-advance) | On |
@@ -361,7 +362,7 @@ replies are read.
 | **Stream Audio/Video** | Shown to the LMA user, with a copy button, to read out or post in their meeting | Attested by the LMA user, who owns the meeting (opt-in is met by the rule **The meeting owner attests**); an objection is reported with **Participant objected** | Available. See [Stream Audio/Video and the Desktop Capture App](#stream-audiovideo-and-the-desktop-capture-app). |
 | **Desktop Capture App** (macOS and Windows) | As for Stream Audio/Video, with a copy button | As for Stream Audio/Video; evidence is a frame of the screen-video source selected in the app | Available in builds that include it. Earlier builds show no consent step and are treated as [clients without a consent step](#clients-without-a-consent-step). See [The Desktop Capture App](#the-desktop-capture-app). |
 | **Browser extension** | As for Stream Audio/Video, with a copy button and **Post in meeting chat**, which counts as posted only once the user confirms the notice appeared | As for Stream Audio/Video | Available in builds that include it. Earlier builds show no consent step and are treated as [clients without a consent step](#clients-without-a-consent-step). See [Meeting consent](browser-extension.md#meeting-consent). |
-| **Upload Audio** | None: the recording already exists | — | Not applicable. A recording should only be uploaded with the consent its participants gave when it was made. |
+| **Upload Audio** | None: the recording already exists | — | Not applicable. A recording should only be uploaded with the consent its participants gave when it was made, which the uploader confirms; a deployment can refuse uploads. See [Uploaded recordings](#uploaded-recordings). |
 
 Until a capture method runs the flow, its meetings have no consent record. A
 streaming client's are captured or refused as the setting **Streaming clients
@@ -626,6 +627,12 @@ posted.
 To record such a meeting, launch a Virtual Participant again once the chat is
 available, or use a capture method that records the notice itself (see
 [Stream Audio/Video and the Desktop Capture App](#stream-audiovideo-and-the-desktop-capture-app)).
+
+While capture is withheld, the VP's live view (the **VNC Preview**) does not open either,
+for the owner, a user the VP is shared with or an Admin, and a viewer connected while the VP
+was joining is disconnected: it opens once the meeting's consent allows recording and
+transcription. See
+[How a viewer is authorized](virtual-participant.md#how-a-viewer-is-authorized).
 
 ### Objections
 
@@ -1059,6 +1066,14 @@ recorded as posted), and on every objection, the VP takes a screenshot of the
 meeting page with the chat open, then, where the platform allows it, opens the
 participant list, takes a second one, and puts the chat back.
 
+Each consent typed in the chat also gets a chat screenshot of its own, taken as
+soon as the reply is read, and kept with the message it was read from (see
+[Evidence for each typed reply](#evidence-for-each-typed-reply)). When the
+consent that grants the meeting was typed in the chat, the screenshots taken at
+the grant are then of the participant list only, noted *"Participant list when
+consent was granted"*: the replies already have their own chat images, and one
+image of a busy chat cannot show replies that have scrolled out of view.
+
 Before the chat's screenshot the VP makes sure the chat is open: on Google
 Meet and the Zoom browser join it opens the chat panel if it is closed, and on
 the Teams browser join it brings the chat back the one way it ever does (the
@@ -1067,8 +1082,11 @@ when the chat is already open, because the toolbar buttons are toggles. On
 Webex the chat is not reopened, because its toggle does not say whether the
 chat is open; on Amazon Chime and the SDK joins the chat is always shown.
 When the screenshots are for a reply typed in the chat, the VP then scrolls
-the latest message containing the reply's words into view, so that the reply
-the image is checked for is on screen. This is best effort: a chat that renders
+that reply's message into view, so that the reply the image is checked for is
+on screen: the element carrying the platform's id for the message where the
+chat's elements carry it, else the latest message with the reply's words whose
+element also shows the sender's name (several participants often send the same
+words), else the latest message with the words. This is best effort: a chat that renders
 only the messages in view (the Teams chat pane can) may not have the reply to
 scroll to, and the screenshot is then taken as the chat stands.
 
@@ -1113,6 +1131,69 @@ and its link to the transcript line it was read from (see
 evidence screenshots** on, those images are kept and listed like the others,
 and the owner or an Admin can still check them with **Check with model**; the
 check then does not look for the spoken reply in the image.
+
+### Evidence for each typed reply
+
+Each consent or objection typed in the meeting chat is kept with:
+
+- **its own chat screenshot**, taken when the VP reads the reply, with that
+  reply scrolled into view, stored against the reply's event (`EventId`);
+- **the message as read** (`ChatMessage` on that evidence entry): the sender's
+  display name and the text as the VP read them; the platform's id for the
+  message and the time the platform shows with it, where it gives them; when
+  the VP read it (`ReceivedAt`); and the message's element on the meeting page
+  (its HTML, as found when the reply was scrolled into view), stored as a
+  SHA-256 of what was read (at most 16,000 characters) and its first 1,500
+  characters (`Snippet`). An SDK join keeps the meeting SDK's message where its
+  element is not found: its id, time, sender's display name and text, and
+  nothing else the SDK's event carries. A reply whose element is not found
+  keeps no snippet (`SnippetSource` `none`). An SDK join's time is the
+  message's own time as an ISO 8601 timestamp.
+- **its own check**: the vision-model check of that screenshot is told the
+  reply it was taken for (its sender and text), and looks for it under the name
+  written with it. A meeting app shows a round avatar with the sender's first
+  letter or two beside each message; a reply the model lists under those
+  letters, with the subject reply's text, is taken as the subject reply's.
+
+What each platform gives:
+
+| Platform | Message id | Time shown with the message | Message element |
+|---|---|---|---|
+| Google Meet | Yes (`data-message-id`) | Yes, the group header's time | Yes |
+| Zoom (browser join) | Yes | Yes | Yes |
+| Microsoft Teams (browser join) | Yes | Yes | Yes |
+| Webex | Yes | No: the chat shows none | Yes |
+| Amazon Chime | No | No: the chat shows none | Yes |
+| Teams through Azure Communication Services, Zoom Meeting SDK | Yes | Yes | The page element, else the SDK's message |
+
+The message as read is part of the consent record and kept as the record is,
+including when **Keep evidence screenshots** is off and the screenshot is
+deleted after its check. Deleting the transcript after the summary removes the
+element's HTML (`Snippet`) and the message id from every typed reply's message;
+it keeps the sender and text, the platform's time, when it was read, and the
+element's SHA-256 and length. A message recorded after the transcript was
+deleted is stored without them.
+
+The meeting page's **Consent** section shows, under each reply's screenshot,
+the message as read, the platform's time and id, when LMA read it, and the
+message element (as text, never rendered) with its SHA-256.
+`get_meeting_consent` gives the same in its `evidence` list, without the
+images. The meeting export does not include evidence.
+
+A VP keeps at most 24 images per meeting (see below), and at most 18 of them
+are screenshots of typed consents. In a meeting with more typed consents than
+that, the later ones are still recorded as replies and still count towards
+consent, but get no screenshot (and so no message as read) of their own. The
+remaining images are kept for the participant list when consent is granted and
+for objections, so those still get screenshots however many people typed their
+consent first.
+
+A meeting's consent record is held to a fixed size. When it has to be shrunk
+to fit, the message element of each typed reply is given up after the
+evidence checks' explanations, then the words of each message as read, oldest
+first, then the rest of each message but its element's SHA-256 and length,
+where it was read from and when; the speaker links go last. The meeting page
+then says what was not kept.
 
 With **Keep evidence screenshots** off, the VP stores only the screenshots it
 asks to have checked: the chat screenshot (or, where the chat and the
@@ -1370,6 +1451,24 @@ Starting the meeting again once the settings can be read captures it as the
 setting says. A client
 that sent a consent step is treated as before: its step is recorded in the mode
 it was shown for, and capture waits for the record.
+
+### Uploaded recordings
+
+**Upload Audio** has no consent step: the recording was made outside LMA, which
+cannot ask the people in it. An uploaded recording is therefore not held to the
+meeting's consent mode, and the setting **Uploaded recordings** decides whether
+it is accepted at all:
+
+- **Allow** (the shipped default, and what every preset leaves it at): the
+  upload relies on the consent obtained when the recording was made. The Upload
+  Audio page says so above the file picker: *By uploading a recording, you confirm that everyone in it agreed to being recorded when it was made, and that it may be transcribed and summarized.*
+- **Refuse uploads:** `createUploadMeeting` refuses every upload, whatever the
+  mode, and the Upload Audio page shows why: *Uploading a recording is turned off on this deployment (Meeting Consent › Uploaded recordings: Refuse uploads).* No upload job is created
+  and no upload link is given.
+
+When the consent settings cannot be read, an upload is refused, with a message
+asking to try again. **Streaming clients without a consent step** does not
+apply to uploads.
 
 ## Consent given in advance
 
@@ -2017,7 +2116,7 @@ holds:
 | `Participants`, `ParticipantsSeen` | Who is present now, as last listed, and everyone ever listed (the first 500) |
 | `Events` | Every reply and attestation in the order recorded: the participant's display name, `consent` or `objection`, where it was read (`chat`, `voice`, `ui` for an entry a signed-in user made, `attestation`, or `pre_meeting` for a consent given in advance and the objection recorded when it is withdrawn, with the consent's scope, times, text hash and version, the match's basis and which of the person's names matched in `PreMeeting`), the words when sent, when it happened, when it was recorded and by whom, and, for a reply linked to the transcript speaker who gave it, that speaker: the transcript line a reply said aloud was read from, or, for a chat reply on a join whose platform gives participant ids, the sender's platform participant id and the speaker last written with it (`SpeakerLink`; see [Which speaker gave a reply](#which-speaker-gave-a-reply)) |
 | `Attestation` | Who attested, how (`verbal`, `chat` or `invite_terms`), what they said, and when |
-| `Evidence` | The images kept: each one's id, kind (`screenshot` or `invitation`), where it is stored, when it was taken, a note, the vision model's check of it (`Verification`) when one ran, and when the image was deleted after its check (`ImageDeletedAt`) when screenshots are not kept |
+| `Evidence` | The images kept: each one's id, kind (`screenshot` or `invitation`), where it is stored, when it was taken, a note, the vision model's check of it (`Verification`) when one ran, when the image was deleted after its check (`ImageDeletedAt`) when screenshots are not kept, and, on the chat screenshot of a typed reply, the message as read (`ChatMessage`; see [Evidence for each typed reply](#evidence-for-each-typed-reply)) |
 | `StatusHistory` | Each change of status or of `CaptureAllowed`, with the time and reason; the latest 100 are kept |
 | `StartedAt`, `StartedBy`, `UpdatedAt`, `Version` | When and by whom consent was started; when it last changed; a count that increases with every write |
 

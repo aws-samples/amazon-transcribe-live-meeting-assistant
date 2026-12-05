@@ -16,7 +16,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import type { AddEvidenceInput, ConsentApi, ConsentRecord, RecordEventInput, StartConsentInput } from './consent-api.js';
-import type { EvidenceFocus } from './consent-evidence.js';
+import type { EvidenceFocus, EvidenceShot, RevealedReply } from './consent-evidence.js';
 import { ConsentApiError } from './consent-api.js';
 import {
     CHAT_OFF_DETAIL,
@@ -25,6 +25,7 @@ import {
     NOTICE_PENDING_DETAIL,
     ConsentFlowDeps,
     DEFAULT_CONSENT_SETTINGS,
+    MAX_CONSENT_REPLY_EVIDENCE_IMAGES,
     MAX_EVIDENCE_IMAGES,
     MAX_NOTICE_ATTEMPTS,
     MeetingConsentFlow,
@@ -46,7 +47,11 @@ import {
     advanceConsentLine,
     coveredInAdvance,
     latestDecisions,
+    chatMessageEvidence,
+    sdkChatMeta,
+    MAX_MESSAGE_SNIPPET_LENGTH,
 } from './meeting-consent.js';
+import { createHash } from 'node:crypto';
 import { notePlatformSpeaker, resetPlatformSpeakers } from './platform-speakers.js';
 import { normalizeParticipantName, renderNotice } from './consent-matcher.js';
 import { noteParticipantSeen, UNIDENTIFIED_PARTICIPANT } from './consent-roster.js';
@@ -256,8 +261,14 @@ async function harness(options: {
     sleep?: (ms: number) => Promise<void>;
     /** Asked before each screenshot is taken; the screenshot waits for what it answers. */
     screenshotsWait?: () => Promise<void> | void;
+    /** What the reply's screenshot found of its message element. */
+    revealed?: RevealedReply | null;
     /** Given the flow's record poll (`every`) as it is registered, for the test to run. */
     onPoll?: (poll: () => void) => void;
+    /** Gives the flow a live view, whose holds and allows go to the log after an `attach` entry. */
+    liveView?: boolean;
+    /** The live view's first hold fails, as a VNC server that did not answer. */
+    liveViewHoldFailsOnce?: boolean;
 } = {}): Promise<Harness> {
     const deployment = effectiveConsentSettings(options.deployment ?? { mode: 'notify' });
     const api = options.api ?? new FakeApi({ mode: deployment.mode, rule: deployment.rule });
@@ -331,6 +342,20 @@ async function harness(options: {
         startRetryMs: 0,
         noticeRepostMs: 0,
         noticeRepostMinMs: options.noticeRepostMinMs,
+        liveView: options.liveView
+            ? {
+                  hold: async () => {
+                      if (options.liveViewHoldFailsOnce && !log.includes('liveView:hold-failed')) {
+                          log.push('liveView:hold-failed');
+                          throw new Error('x11vnc did not answer');
+                      }
+                      log.push('liveView:hold');
+                  },
+                  allow: async () => {
+                      log.push('liveView:allow');
+                  },
+              }
+            : undefined,
     };
     const flow = new MeetingConsentFlow(deps);
     await flow.prepare(
@@ -341,6 +366,7 @@ async function harness(options: {
         },
     );
     capture.on = !flow.held;
+    if (options.liveView) log.push('attach');
     flow.attach({
         sendMessages: async (messages) => {
             // A platform whose chat cannot be posted in answers false, and nothing reaches the chat.
@@ -354,10 +380,17 @@ async function harness(options: {
                 : async (focus?: EvidenceFocus) => {
                       api.focuses.push(focus ?? {});
                       await options.screenshotsWait?.();
-                      return [
-                          { view: 'chat', image: Buffer.from('chat'), capturedAt: '2026-11-02T10:01:00.000Z' },
+                      // As captureMeetingPanels: one panel when the focus asks for one.
+                      const shots: EvidenceShot[] = [
+                          {
+                              view: 'chat',
+                              image: Buffer.from('chat'),
+                              capturedAt: '2026-11-02T10:01:00.000Z',
+                              ...(focus?.replyText ? { reply: options.revealed ?? null } : {}),
+                          },
                           { view: 'participants', image: Buffer.from('list'), capturedAt: '2026-11-02T10:01:01.000Z' },
                       ];
+                      return shots.filter((shot) => !focus?.only || shot.view === focus.only);
                   },
         readRoster: options.readRoster,
         sendersHidden: options.sendersHidden,
@@ -372,6 +405,7 @@ async function harness(options: {
         await flow.evidenceSettled();
         await flow.evidenceSettled();
         await flow.videoSettled();
+        await flow.liveViewSettled();
     };
     await settle();
     return {
@@ -629,8 +663,9 @@ test('notify: the objector consenting later resumes capture', async () => {
         'Participant list after the notice was posted',
         'Meeting chat when Bo Chen objected',
         'Participant list when Bo Chen objected',
+        // Who was present when consent was granted, then the typed consent's own chat screenshot.
+        'Participant list when consent was granted',
         'Meeting chat when Bo Chen consented',
-        'Participant list when Bo Chen consented',
     ]);
 });
 
@@ -792,7 +827,7 @@ test('evidence of a typed objection is stored against it, with the VP names, and
     );
     // The harness's own identities, the same name once.
     assert.deepEqual(inputs[0].OwnNames, ['LMA (Ana Silva)', 'LMA']);
-    assert.deepEqual(h.api.focuses[h.api.focuses.length - 1], { replyText: 'LMA, I object' });
+    assert.deepEqual(h.api.focuses[h.api.focuses.length - 1], { replyText: 'LMA, I object', replySender: 'Bo Chen', replyMessageId: null });
     // The notice's evidence was for no single event.
     assert.equal(h.api.evidenceInputs[0].EventId, undefined);
 });
@@ -822,10 +857,117 @@ test('evidence when a typed consent grants the meeting is checked, with the repl
     await h.settle();
     assert.equal(h.capture.on, true);
     const consent = h.api.record?.Events?.find((e) => e.Decision === 'consent');
-    assert.equal(h.api.evidenceInputs[h.api.evidenceInputs.length - 1].EventId, consent?.EventId);
-    assert.deepEqual(h.api.focuses[h.api.focuses.length - 1], { replyText: 'LMA, I consent' });
-    assert.equal(h.api.verified.length, verified + 1, 'the chat screenshot');
+    const reply = h.api.evidenceInputs.find((input) => input.Note === 'Meeting chat when Bo Chen consented');
+    assert.equal(reply?.EventId, consent?.EventId);
+    assert.deepEqual(h.api.focuses.find((focus) => focus.replyText), {
+        replyText: 'LMA, I consent',
+        replySender: 'Bo Chen',
+        replyMessageId: null,
+        only: 'chat',
+    });
+    assert.equal(h.api.verified.length, verified + 1, 'the reply\'s chat screenshot');
+    assert.ok(h.api.notes.includes('Participant list when consent was granted'));
     h.flow.stop();
+});
+
+test('each typed consent gets its own chat screenshot, scrolled to that sender, with the message as read', async () => {
+    const h = await harness({
+        deployment: OPT_IN_EACH,
+        revealed: { html: '<div data-message-id="m-2">Cy Diaz LMA, I consent</div>', foundBy: 'message-id' },
+    });
+    h.flow.noteAttendeeCount(3);
+    noteParticipantSeen('Bo Chen');
+    noteParticipantSeen('Cy Diaz');
+    await h.flow.syncRoster();
+    await h.flow.handleChat('Bo Chen', 'LMA, I consent', undefined, { id: 'm-1', platformTime: '4:17 AM' });
+    await h.flow.handleChat('Cy Diaz', 'LMA, I consent', undefined, { id: 'm-2', platformTime: '4:17 AM' });
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(h.capture.on, true);
+    const replies = h.api.evidenceInputs.filter((input) => input.ChatMessage);
+    assert.deepEqual(
+        replies.map((input) => input.Note),
+        ['Meeting chat when Bo Chen consented', 'Meeting chat when Cy Diaz consented'],
+    );
+    const events = h.api.record?.Events ?? [];
+    assert.deepEqual(
+        replies.map((input) => input.EventId),
+        ['Bo Chen', 'Cy Diaz'].map((name) => events.find((e) => e.ParticipantName === name)?.EventId),
+        'each image is stored against its own reply',
+    );
+    assert.deepEqual(
+        h.api.focuses.filter((focus) => focus.replyText).map((focus) => [focus.replySender, focus.replyMessageId, focus.only]),
+        [
+            ['Bo Chen', 'm-1', 'chat'],
+            ['Cy Diaz', 'm-2', 'chat'],
+        ],
+    );
+    const message = replies[1].ChatMessage!;
+    assert.equal(message.Sender, 'Cy Diaz');
+    assert.equal(message.Text, 'LMA, I consent');
+    assert.equal(message.MessageId, 'm-2');
+    assert.equal(message.PlatformTime, '4:17 AM');
+    assert.match(message.ReceivedAt, /^\d{4}-\d{2}-\d{2}T/);
+    assert.equal(message.SnippetSource, 'page');
+    assert.equal(message.Snippet, '<div data-message-id="m-2">Cy Diaz LMA, I consent</div>');
+    assert.match(message.SnippetSha256 ?? '', /^[0-9a-f]{64}$/);
+    assert.equal(h.api.verified.length >= 2, true, 'each reply image is checked');
+    assert.ok(h.api.notes.includes('Participant list when consent was granted'));
+    h.flow.stop();
+});
+
+test('message evidence keeps the page element, else the SDK message, as a hash and a bounded snippet', () => {
+    const base = { sender: 'Bo Chen', text: 'I consent', receivedAt: '2026-11-02T10:00:00.000Z' };
+    const long = `<div>${'x'.repeat(MAX_MESSAGE_SNIPPET_LENGTH * 2)}</div>`;
+    const page = chatMessageEvidence({ ...base, meta: { id: 'm1' } }, long);
+    assert.equal(page.SnippetSource, 'page');
+    assert.equal(page.Snippet?.length, MAX_MESSAGE_SNIPPET_LENGTH);
+    assert.equal(page.SnippetLength, long.length);
+    assert.equal(page.SnippetSha256, createHash('sha256').update(long, 'utf8').digest('hex'), 'the hash is of all that was read');
+    const sdk = chatMessageEvidence({ ...base, meta: sdkChatMeta(7, 1764842231000, { id: 7, text: 'I consent' }) }, null);
+    assert.equal(sdk.SnippetSource, 'sdk');
+    assert.equal(sdk.MessageId, '7');
+    assert.equal(sdk.PlatformTime, '2025-12-04T09:57:11.000Z', 'an epoch time is kept as ISO 8601');
+    assert.equal(sdk.Snippet, '{"id":7,"text":"I consent"}');
+    const none = chatMessageEvidence({ ...base, meta: {} }, null);
+    assert.equal(none.SnippetSource, 'none');
+    assert.equal(none.Snippet, undefined);
+    assert.equal(none.MessageId, undefined);
+    assert.equal(none.PlatformTime, undefined, 'a platform that shows no time (Chime, Webex) gives none');
+});
+
+test('an SDK message snippet keeps only the message id, time, sender name and text', () => {
+    const teams = sdkChatMeta('m-9', '2026-11-02T10:00:00.000Z', {
+        senderName: 'Bo Chen',
+        senderId: '8:acs:1234-abcd',
+        text: 'LMA, I consent',
+        id: 'm-9',
+        time: '2026-11-02T10:00:00.000Z',
+        links: ['https://example.com'],
+    });
+    assert.deepEqual(JSON.parse(teams.raw ?? '{}'), {
+        id: 'm-9',
+        time: '2026-11-02T10:00:00.000Z',
+        senderName: 'Bo Chen',
+        text: 'LMA, I consent',
+    });
+    assert.equal(teams.platformTime, '2026-11-02T10:00:00.000Z', 'an ISO 8601 time is kept as given');
+    const zoom = sdkChatMeta(42, 1764842231, {
+        senderName: 'Cy Diaz',
+        senderId: '16778240',
+        text: 'LMA, I consent',
+        id: 42,
+        time: 1764842231,
+        receiverId: 0,
+        receiverName: 'Everyone',
+    });
+    const snippet = zoom.raw ?? '';
+    assert.ok(!snippet.includes('senderId') && !snippet.includes('16778240'), snippet);
+    assert.ok(!snippet.includes('receiverId'), snippet);
+    assert.deepEqual(Object.keys(JSON.parse(snippet)).sort(), ['id', 'senderName', 'text', 'time']);
+    assert.equal(zoom.platformTime, '2025-12-04T09:57:11.000Z', 'an epoch time in seconds is kept as ISO 8601');
+    assert.equal(sdkChatMeta(null, null, null).raw, null);
+    assert.equal(sdkChatMeta(null, 'just now', {}).platformTime, 'just now');
 });
 
 test('only a reply typed in the chat, or no single reply, gets the chat-screenshot check', () => {
@@ -956,7 +1098,7 @@ test('each participant: capture starts only when everyone present has consented'
     assert.deepEqual(h.capture.video, ['start'], 'the screen recording starts with consent');
     assert.ok(h.chat.includes('Everyone present has consented.'));
     assert.ok(h.chat.includes('Live Meeting Assistant started.'));
-    assert.equal(h.uploads.length, 2, 'evidence when consent was granted');
+    assert.equal(h.uploads.length, 3, 'a chat screenshot for each typed consent, and the participant list when consent was granted');
     assert.equal(h.details[h.details.length - 1], '(cleared)');
 });
 
@@ -1223,7 +1365,7 @@ test('owner attests: capture waits for the attestation made on the meeting page'
     await h.settle();
     assert.equal(h.capture.on, true);
     assert.ok(h.chat.includes('Ana Silva confirmed in LMA that everyone has agreed.'));
-    assert.equal(h.uploads.length, 2);
+    assert.equal(h.uploads.length, 3, "Bo Chen's reply, then the chat and the participant list at the attestation");
 });
 
 test('owner attests: an objection still stops capture after the attestation', async () => {
@@ -1537,6 +1679,32 @@ test('evidence stops at the per-meeting budget', async () => {
     }
     await h.settle();
     assert.equal(h.uploads.length, MAX_EVIDENCE_IMAGES);
+});
+
+test('many typed consents leave images for the grant\'s participant list and for an objection', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH });
+    const names = Array.from({ length: 22 }, (_, i) => `Person ${i + 1}`);
+    h.flow.noteAttendeeCount(names.length + 1);
+    for (const name of names) noteParticipantSeen(name);
+    await h.flow.syncRoster();
+    for (const [i, name] of names.entries()) {
+        await h.flow.handleChat(name, 'LMA, I consent', undefined, { id: `m-${i}` });
+    }
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(h.capture.on, true, 'every typed consent counts, with or without a screenshot');
+    const replyImages = h.api.evidenceInputs.filter((input) => input.ChatMessage).map((input) => input.Note);
+    assert.equal(replyImages.length, MAX_CONSENT_REPLY_EVIDENCE_IMAGES);
+    assert.deepEqual(replyImages.slice(-1), [`Meeting chat when Person ${MAX_CONSENT_REPLY_EVIDENCE_IMAGES} consented`]);
+    // The reply that granted the meeting has no image of its own, so the
+    // grant's screenshots are of the chat at that reply and of who was present.
+    const last = names[names.length - 1];
+    assert.ok(h.api.notes.includes(`Meeting chat when ${last} consented`), h.api.notes.join('\n'));
+    assert.ok(h.api.notes.includes(`Participant list when ${last} consented`), h.api.notes.join('\n'));
+    await h.flow.handleChat('Person 1', 'LMA, I object');
+    await h.settle();
+    assert.ok(h.api.notes.includes('Meeting chat when Person 1 objected'), h.api.notes.join('\n'));
+    assert.ok(h.uploads.length <= MAX_EVIDENCE_IMAGES);
 });
 
 // ─── A chat that may be turned off soon after admission ─────────────────────
@@ -2854,4 +3022,60 @@ test('a tile never counts for someone whose consent was not read', async () => {
     await h.settle();
     assert.equal(h.capture.on, false);
     assert.ok(!(h.api.record?.Participants ?? []).includes('Bo Chen'));
+});
+
+// ─── The live view ──────────────────────────────────────────────────────────
+
+const liveViewLog = (h: Harness): string[] => h.log.filter((entry) => entry === 'attach' || entry.startsWith('liveView:'));
+
+test('opt-in: the live view is held from the moment the VP is in the meeting until capture is allowed', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH, liveView: true });
+    // Before the VP is in the meeting nothing is held, so a join that needs help can be watched.
+    assert.deepEqual(liveViewLog(h), ['attach', 'liveView:hold']);
+    h.flow.noteAttendeeCount(2); // the VP and Bo Chen
+    noteParticipantSeen('Bo Chen');
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.deepEqual(liveViewLog(h), ['attach', 'liveView:hold'], 'held once, while consent is awaited');
+
+    await h.flow.handleChat('Bo Chen', 'I consent');
+    await h.settle();
+    assert.equal(h.capture.on, true);
+    assert.deepEqual(liveViewLog(h), ['attach', 'liveView:hold', 'liveView:allow']);
+});
+
+test('opt-in: the live view is held again when an objection stops capture', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH, liveView: true });
+    h.flow.noteAttendeeCount(2);
+    noteParticipantSeen('Bo Chen');
+    await h.flow.syncRoster();
+    await h.flow.handleChat('Bo Chen', 'I consent');
+    await h.settle();
+    assert.equal(h.capture.on, true);
+
+    await h.flow.handleChat('Bo Chen', 'I object');
+    await h.settle();
+    assert.equal(h.capture.on, false);
+    assert.deepEqual(liveViewLog(h), ['attach', 'liveView:hold', 'liveView:allow', 'liveView:hold']);
+});
+
+test('notify: the live view stays open while capture runs, and is held only while an objection stands', async () => {
+    const h = await harness({ deployment: { mode: 'notify' }, liveView: true });
+    assert.deepEqual(liveViewLog(h), ['attach']);
+    await h.flow.handleChat('Bo Chen', 'I object');
+    await h.settle();
+    assert.deepEqual(liveViewLog(h), ['attach', 'liveView:hold']);
+    await h.flow.handleChat('Bo Chen', 'I consent');
+    await h.settle();
+    assert.deepEqual(liveViewLog(h), ['attach', 'liveView:hold', 'liveView:allow']);
+});
+
+test('a live view hold the VNC server did not take is sent again at the next gate evaluation', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH, liveView: true, liveViewHoldFailsOnce: true });
+    await h.flow.pollOnce();
+    await h.settle();
+    const sent = h.log.filter((e) => e === 'attach' || e.startsWith('liveView:'));
+    // The failed hold is not taken as held: the next evaluation sends it again, and it is taken.
+    assert.deepEqual(sent, ['attach', 'liveView:hold-failed', 'liveView:hold']);
+    assert.equal(h.flow.liveViewHeld, true);
 });

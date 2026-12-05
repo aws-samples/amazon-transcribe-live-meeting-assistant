@@ -297,6 +297,13 @@ fictional meetings into a deployed stack, either through Kinesis (exact speaker
 names, seconds for a whole meeting) or as Amazon Polly audio streamed to the
 WebSocket transcriber (the real speech path), and deletes it afterwards.
 
+To try a change in a real Google Meet meeting with a Virtual Participant,
+[scripted meeting guests](../scripts/meeting_guest/README.md)
+(`scripts/meeting_guest/`) join the meeting as one-off ECS tasks from the stack's
+own Virtual Participant image, each speaking its own track, chatting and sharing
+a slide, and `run_takes.py` runs whole simulated meetings from a storyboard,
+consent step included, and reports what each one produced.
+
 Line coverage is measured by `make test-coverage`, which is deliberately not part
 of this pipeline — it reports numbers rather than enforcing a threshold, and runs
 every suite. See [Test Coverage](test-coverage.md).

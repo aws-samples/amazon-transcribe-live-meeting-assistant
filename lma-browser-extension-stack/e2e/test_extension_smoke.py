@@ -7,8 +7,8 @@ What the Jest tests in ``src/`` cannot show: that the production build loads as 
 Manifest V3 extension (manifest, service worker, side panel), that the extension id
 is the one the Cognito app client accepts as its sign-in callback, that the panel
 renders its sign-in screen and, once signed in, its meeting details, that the Login
-button starts Cognito's hosted sign-in with that callback and exchanges the code it
-returns, and that the recorder is injected into pages.
+button starts Cognito's hosted sign-in with that callback and an S256 PKCE code
+challenge and exchanges the code it returns with the matching verifier, and that the recorder is injected into pages.
 
 Every request to the network is answered here: the stand-in Cognito token endpoint
 is fulfilled with unsigned tokens, the fixture page is served from 127.0.0.1, and
@@ -22,7 +22,9 @@ The live counterpart, against a deployed stack, is
 
 from __future__ import annotations
 
+import base64
 import functools
+import hashlib
 import http.server
 import json
 import re
@@ -49,12 +51,14 @@ SIGNED_IN_NAME = "E2E Test User"
 def _tokens() -> dict[str, str]:
     exp = int(time.time()) + 3600
     return {
-        "access_token": eb.unsigned_jwt({"sub": "e2e", "exp": exp, "token_use": "access"}),
+        "access_token": eb.unsigned_jwt(
+            {"sub": "e2e", "exp": exp, "token_use": "access"}  # nosec B105 - a JWT claim value
+        ),
         "id_token": eb.unsigned_jwt(
             {"sub": "e2e", "exp": exp, "name": SIGNED_IN_NAME, "email": "e2e@example.invalid"}
         ),
-        "refresh_token": "e2e-refresh-token",
-        "token_type": "Bearer",
+        "refresh_token": "e2e-refresh-token",  # nosec B105 - a fixed stub value
+        "token_type": "Bearer",  # nosec B105 - the OAuth token type name
         "expires_in": 3600,
     }
 
@@ -234,15 +238,21 @@ def test_login_starts_cognito_sign_in_and_exchanges_the_code(browser, network, s
         assert query["client_id"] == [OFFLINE["clientId"]]
         assert query["redirect_uri"] == [callback]
         assert query["scope"] == ["email openid profile"]
+        assert query["code_challenge_method"] == ["S256"]
 
-        assert network.token_requests == [
-            {
-                "grant_type": ["authorization_code"],
-                "code": ["e2e-authorization-code"],
-                "client_id": [OFFLINE["clientId"]],
-                "redirect_uri": [callback],
-            }
-        ]
+        assert len(network.token_requests) == 1, network.token_requests
+        (sent,) = network.token_requests
+        verifier = sent.pop("code_verifier", [""])[0]
+        assert sent == {
+            "grant_type": ["authorization_code"],
+            "code": ["e2e-authorization-code"],
+            "client_id": [OFFLINE["clientId"]],
+            "redirect_uri": [callback],
+        }
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(
+            b"="
+        )
+        assert query["code_challenge"] == [challenge.decode()]
         stored = eb.service_worker(browser["context"]).evaluate(
             "chrome.storage.local.get('authTokens')"
         )

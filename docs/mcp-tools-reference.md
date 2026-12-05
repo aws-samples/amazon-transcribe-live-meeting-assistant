@@ -39,10 +39,12 @@ client connects, and the API key scopes, are in
   Admin, the meeting's owner, or a user the meeting is shared with, and lets the
   same people make each change, except where the table says otherwise.
 - **Front doors.** The API key endpoint offers every tool on this page. The
-  OAuth (AgentCore Gateway) endpoint offers the seven original tools for now
+  OAuth (AgentCore Gateway) endpoint lists the seven original tools
   (`search_lma_meetings`, `list_meetings`, `get_meeting_summary`,
   `get_meeting_transcript`, `get_virtual_participant_status`, `schedule_meeting`
-  and `start_meeting_now`), without the meeting preparation arguments.
+  and `start_meeting_now`), without the meeting preparation arguments, and
+  answers every call to them with `403`: the gateway passes no caller identity
+  (see [MCP API Key Authentication › Connecting with a User Identity](mcp-api-key-auth.md#connecting-with-a-user-identity)).
 - **Legacy keys** keep `schedule_meeting` and `start_meeting_now` with their
   original arguments: their `labels`, `audience`, `context`, `checklist`,
   `shareWith`, `summaryProfile`, `guidance` and `participants` arguments need a
@@ -243,7 +245,11 @@ been read it is `null`. Each segment has a stable `segmentId`, `startTime` and
 `endTime` (seconds on the meeting's timeline), `speaker`, `channel`, `text` and
 `type` (`speech`, `chat` for a meeting chat line, or `assistant` with
 `includeAssistant: true`). `format: "text"` and `"srt"` return the whole
-transcript file, as before.
+transcript document the summary step wrote for the meeting, once the meeting
+has been summarized with the default summary prompt (a summary regenerated
+with a prompt of its own writes no document). The document is returned only when the metadata file
+stored beside it names that meeting's ID; otherwise the answer is that the
+transcript was not found.
 
 The two speech channels are finalized separately, so each call looks back 60
 seconds behind the last segment it returned and leaves out those already
@@ -525,6 +531,7 @@ images. Every value is LMA's own, as the record stores it:
 | `events` | One entry per consent event, in the order recorded: `participantName`, `decision` (`consent` or `objection`), `source` (`chat`, `voice`, `ui`, `attestation` or `pre_meeting`), `at`, `speakerId`, `speakerLinkBasis`, `speakerLinkedAt`, `matchBasis`, `matchedNameSource`, `givenInAdvance` and `evidenceIds` (the ids of the evidence images taken for the event; the images are not returned). For a `pre_meeting` event (a consent given in advance, counted for an attendee matched to the participant list by `display_name`, or the objection recorded when it was withdrawn), `matchedNameSource` says which of the listed person's names matched (`list`, `display_name`, `short_name` or `phone_number`) and `givenInAdvance` gives its `scope`, `grantedAt`, `validUntil`, `noticeHash`, `noticeVersion` and `withdrawn`, never the address; both are null on other events `evidenceIds` is an empty list when no image was taken for the event |
 | `attestation` | The owner's attestation (`attestedBy`, `method`, `at`), or null |
 | `hasEvidence` | Whether evidence images exist; the images are not returned |
+| `evidence` | One entry per evidence image, without the image or a link to it: `evidenceId`, `kind` (`screenshot` or `invitation`), `eventId` (the consent event it was taken for, or null), `capturedAt`, `note`, `imageDeleted` (true once the image was deleted after its check), `check` (the vision model's check: `verdict` `confirmed`, `not_visible` or `contradicts`, `explanation` and `verifiedAt`; null when not checked) and `message` (for a typed reply, the message as read: `sender`, `text`, `messageId`, `platformTime`, `receivedAt`, `snippetSource`, `snippetSha256`, `snippetLength` and `snippet`, each only when stored; null otherwise) |
 | `startedAt`, `updatedAt` | When consent was started, and when the record last changed |
 
 The names are those the record stores, so no value is translated. `at` is when
@@ -551,8 +558,8 @@ A meeting whose consent was never started answers with `mode` `off`, `status`
 capture gate. The evidence images are in `get_meeting_record`'s `consent`
 section, for the meeting's owner and Admins.
 
-The meeting export's `consent` part is the same record in the same shape; see
-[the meeting export](meeting-export.md#consent).
+The meeting export's `consent` part is the same record in the same shape,
+without `evidence`; see [the meeting export](meeting-export.md#consent).
 
 ```json
 {"meetingId": "e3b9…"}
@@ -577,6 +584,14 @@ The meeting export's `consent` part is the same record in the same shape; see
   ],
   "attestation": null,
   "hasEvidence": true,
+  "evidence": [
+    {"evidenceId": "ev-1", "kind": "screenshot", "eventId": "e-1", "capturedAt": "2026-12-01T15:01:04Z",
+     "note": "Meeting chat when Dana consented", "imageDeleted": false,
+     "check": {"verdict": "confirmed", "explanation": "Dana's reply is in the chat.", "verifiedAt": "2026-12-01T15:01:20Z"},
+     "message": {"sender": "Dana", "text": "LMA, I consent", "platformTime": "3:01 PM",
+                 "receivedAt": "2026-12-01T15:01:02Z", "snippetSource": "page",
+                 "snippetSha256": "9f2c…", "snippetLength": 276, "snippet": "<div …>"}}
+  ],
   "startedAt": "2026-12-01T15:00:00Z",
   "updatedAt": "2026-12-01T15:01:40Z"
 }
@@ -587,7 +602,8 @@ The meeting export's `consent` part is the same record in the same shape; see
 One structured record of the meeting, the [meeting export](meeting-export.md)
 (`schemaVersion` 1). `include` lists the parts to add: `transcript`, `chat`,
 `summary`, `checklist`, `consent`, `actionItems`, `keyframes` and `guidance`,
-all of them by default. A large export is answered with
+all of them by default; `summary` also adds the `decisions` and `risks` its
+sections list. A large export is answered with
 `{exportUrl, expiresAt, sizeBytes}` instead: a link to it, signed for ten
 minutes.
 

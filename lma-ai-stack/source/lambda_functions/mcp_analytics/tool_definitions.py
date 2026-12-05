@@ -561,8 +561,13 @@ MEETING_TOOLS: List[Dict[str, Any]] = [
             "participant id (speakerLinkBasis platform_identity; the id is not returned). "
             "speakerId is then that speaker's id in get_meeting_export's participants "
             "while the transcript confirms the link; otherwise speakerId is null. A name is "
-            "never matched to a speaker. hasEvidence says whether evidence exists; the "
-            "evidence images are not returned."
+            "never matched to a speaker. hasEvidence says whether evidence exists, and evidence "
+            "lists each evidence entry without its image: the event it was taken for (eventId), "
+            "when, the vision check's verdict and explanation (check), and, for the chat "
+            "screenshot taken for one typed reply, the message it was taken for as read from "
+            "the meeting chat (message: sender, text, messageId and platformTime where the "
+            "platform gives them, receivedAt, and the message's page element as snippetSha256 "
+            "with a bounded snippet). The evidence images are not returned."
         ),
         "inputSchema": {
             "type": "object",

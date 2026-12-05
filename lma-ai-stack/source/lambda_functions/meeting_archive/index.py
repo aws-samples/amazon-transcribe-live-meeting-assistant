@@ -93,6 +93,8 @@ VIDEO_PREFIX = os.environ.get("VIDEO_PREFIX", "lma-video-recordings/")
 KEYFRAMES_PREFIX = os.environ.get("KEYFRAMES_PREFIX", "lma-video-keyframes/")
 ATTACHMENTS_PREFIX = os.environ.get("ATTACHMENTS_PREFIX", "lma-chat-attachments/")
 CONSENT_EVIDENCE_PREFIX = os.environ.get("CONSENT_EVIDENCE_PREFIX", "lma-consent-evidence/")
+# The RecordingDeletionTrigger a meeting's deletion records (meeting_controls_resolver).
+RECORDINGS_DELETED_WITH_MEETING = "meeting-deleted"
 LINK_SECONDS = int(os.environ.get("LINK_SECONDS", "3600"))
 #: The most an archive's files may come to (5 GiB by default).
 MAX_ARCHIVE_BYTES = int(os.environ.get("MAX_ARCHIVE_BYTES", str(5 * 1024**3)))
@@ -931,6 +933,16 @@ def plan_archive(
         plan.leave_out("Transcript", "the meeting has no transcript")
 
     sessions = []
+    deleted_at = meeting.get("RecordingsDeletedAt")
+    # A meeting whose deletion stopped after its recordings were deleted
+    # (meeting_controls_resolver record_recordings_deleted) keeps its links.
+    if deleted_at and meeting.get("RecordingDeletionTrigger") == RECORDINGS_DELETED_WITH_MEETING:
+        not_stored = deleted = f"deleted when the meeting was deleted on {deleted_at}"
+    else:
+        not_stored = (
+            "the file is no longer stored (removed under the Retention settings, or never written)"
+        )
+        deleted = f"deleted under the Retention settings on {deleted_at}"
     for kind, single, many, prefix in (
         ("audio", "RecordingUrl", "RecordingUrls", AUDIO_PREFIX),
         ("video", "VideoRecordingUrl", "VideoRecordingUrls", VIDEO_PREFIX),
@@ -941,20 +953,14 @@ def plan_archive(
             size = object_size(key) if key else None
             label = f"{kind.capitalize()} recording, session {number}"
             if key is None or size is None:
-                plan.leave_out(
-                    label,
-                    "the file is no longer stored (removed under the Retention settings, or never written)",
-                )
+                plan.leave_out(label, not_stored)
                 continue
             path = plan.add_object(
                 f"recordings/{kind}-session-{number}{extension_of(key)}", key, size, label
             )
             sessions.append({"Kind": kind, "Session": number, "File": path})
-        if not urls and meeting.get("RecordingsDeletedAt"):
-            plan.leave_out(
-                f"{kind.capitalize()} recording",
-                f"deleted under the Retention settings on {meeting['RecordingsDeletedAt']}",
-            )
+        if not urls and deleted_at:
+            plan.leave_out(f"{kind.capitalize()} recording", deleted)
         elif not urls:
             plan.leave_out(f"{kind.capitalize()} recording", "the meeting has none")
 
@@ -1082,16 +1088,19 @@ def meeting_export(
     """
     wanted = include if include is not None else list(export.DEFAULT_INCLUDE)
     retained = not meeting.get("TranscriptDeletedAt")
+    sections = summary_sections(meeting.get("CallSummaryText"))
     if segments is None:
         segments = (
             query_items(f"trs#{call_id}")
             # The checklist evidence and the action items take their end
-            # times from the segments they name, and a consent event linked
-            # to a speaker its speakerId.
+            # times from the segments they name, a consent event linked
+            # to a speaker its speakerId, and a decision or risk the summary
+            # lists its segment.
             if retained
             and (
                 {"transcript", "chat", "checklist", "actionItems"} & set(wanted)
                 or ("consent" in wanted and has_speaker_links(meeting.get("Consent")))
+                or ("summary" in wanted and export.lists_entries(sections))
             )
             else []
         )
@@ -1112,7 +1121,7 @@ def meeting_export(
         notifications=notifications,
         whiteboards=whiteboards,
         include=wanted,
-        sections=summary_sections(meeting.get("CallSummaryText")),
+        sections=sections,
         state=state if isinstance(state, dict) else {},
         name=str(meeting.get("MeetingTopic") or meeting_title(call_id)),
         lma_version=LMA_VERSION,

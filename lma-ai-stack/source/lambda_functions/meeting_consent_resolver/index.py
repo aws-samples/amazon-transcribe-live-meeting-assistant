@@ -119,6 +119,13 @@ MAX_KEY_LENGTH = 256
 MAX_EVENT_ID_LENGTH = 64
 #: The names the capture client that took an image is shown under, kept on it.
 MAX_OWN_NAMES = 3
+# A typed reply's message evidence (ChatMessage), as the Virtual Participant sends it.
+MESSAGE_SNIPPET_SOURCES = ("page", "sdk", "none")
+MAX_MESSAGE_ID_LENGTH = 200
+MAX_PLATFORM_TIME_LENGTH = 64
+MAX_SNIPPET_LENGTH = 1500
+MAX_HASHED_LENGTH = 16000
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 #: How far after an image's capture time a reply still counts as on the record
 #: when it was taken: the client's clock and the backend's differ a little.
 CAPTURE_SLACK_SECONDS = 5
@@ -1311,8 +1318,9 @@ def add_meeting_consent_evidence(caller: Mapping[str, Any], data: Mapping[str, A
     kind = one_of(data.get("Kind"), EVIDENCE_KINDS, "Kind", default="screenshot")
     event_id = consent.clip(data.get("EventId"), MAX_EVENT_ID_LENGTH)
     own_names = own_names_of(data.get("OwnNames"))
+    message = chat_message_of(data.get("ChatMessage"))
 
-    def change(record, _meeting, _access, now):
+    def change(record, meeting, _access, now):
         record = require_started(record)
         evidence = list(record.get("Evidence") or [])
         if len(evidence) >= consent.MAX_EVIDENCE:
@@ -1332,11 +1340,82 @@ def add_meeting_consent_evidence(caller: Mapping[str, Any], data: Mapping[str, A
             LOGGER.info("evidence for %s names no event on its record; not linked", call_id)
         if own_names:
             entry["OwnNames"] = own_names
+        if message and kind == "screenshot":
+            stored = message
+            if (meeting or {}).get("TranscriptDeletedAt"):
+                # The page element and the message id go with the transcript
+                # (transcript_deletion), and the record keeps no copy of them.
+                stored = {
+                    key: value
+                    for key, value in message.items()
+                    if key not in consent.TRANSCRIPT_MESSAGE_FIELDS
+                }
+            entry["ChatMessage"] = stored
         evidence.append(entry)
         record["Evidence"] = evidence
         return record
 
     return write_consent(caller, call_id, change)
+
+
+def chat_message_of(value: Any) -> Optional[Dict[str, Any]]:
+    """A typed reply's message evidence, each field bounded, or None when there is none.
+
+    The Virtual Participant sends it with the chat screenshot it took for the
+    reply: the message as read (sender, text, the platform's id and time for
+    it, when it was read) and the page element it was found in as a SHA-256 and
+    a bounded snippet. A malformed field is refused, as any other input is.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        raise BadRequestError("ChatMessage must be an object")
+    out: Dict[str, Any] = {
+        "Sender": required_text(value.get("Sender"), "ChatMessage.Sender", consent.MAX_NAME_LENGTH),
+        "Text": required_text(value.get("Text"), "ChatMessage.Text", consent.MAX_TEXT_LENGTH),
+    }
+    received = value.get("ReceivedAt")
+    if _instant(received) is None:
+        raise BadRequestError("ChatMessage.ReceivedAt must be an ISO 8601 time")
+    out["ReceivedAt"] = received
+    for field, limit in (
+        ("MessageId", MAX_MESSAGE_ID_LENGTH),
+        ("PlatformTime", MAX_PLATFORM_TIME_LENGTH),
+    ):
+        text = consent.clip(value.get(field), limit)
+        if isinstance(text, str) and text.strip():
+            out[field] = text.strip()
+    out["SnippetSource"] = one_of(
+        value.get("SnippetSource"),
+        MESSAGE_SNIPPET_SOURCES,
+        "ChatMessage.SnippetSource",
+        default="none",
+    )
+    digest = value.get("SnippetSha256")
+    if digest is not None:
+        if not isinstance(digest, str) or not _SHA256.match(digest):
+            raise BadRequestError("ChatMessage.SnippetSha256 must be 64 lowercase hex characters")
+        out["SnippetSha256"] = digest
+    length = value.get("SnippetLength")
+    if length is not None:
+        if (
+            not isinstance(length, int)
+            or isinstance(length, bool)
+            or not 0 <= length <= MAX_HASHED_LENGTH
+        ):
+            raise BadRequestError(
+                f"ChatMessage.SnippetLength must be a whole number from 0 to {MAX_HASHED_LENGTH}"
+            )
+        out["SnippetLength"] = length
+    snippet = value.get("Snippet")
+    if snippet is not None:
+        if not isinstance(snippet, str):
+            raise BadRequestError("ChatMessage.Snippet must be text")
+        out["Snippet"] = snippet[:MAX_SNIPPET_LENGTH]
+    if out["SnippetSource"] == "none":
+        for field in ("SnippetSha256", "SnippetLength", "Snippet"):
+            out.pop(field, None)
+    return out
 
 
 def own_names_of(value: Any) -> List[str]:
@@ -1446,9 +1525,20 @@ def verify_meeting_consent_evidence(caller: Mapping[str, Any], data: Mapping[str
             # Consent said aloud or entered in LMA is not in the chat, so the
             # check of a chat image does not expect it there.
             "ConsentedOutsideChat": consent.consented_outside_chat(then),
-            # Each reply's who, what and how, for the comparison; never its words.
             # The event the image was taken for, when it names one.
             "EventId": entry.get("EventId"),
+            # The typed reply it was taken for, as the VP read it from the chat:
+            # the check looks for it under that sender's name. Its words are sent
+            # on purpose, as the one reply the image is checked for.
+            "SubjectReply": (
+                {
+                    "Sender": entry["ChatMessage"].get("Sender"),
+                    "Text": entry["ChatMessage"].get("Text"),
+                }
+                if isinstance(entry.get("ChatMessage"), Mapping)
+                else None
+            ),
+            # Each reply's who, what and how, for the comparison; never its words.
             "RecordReplies": [
                 {
                     "EventId": e.get("EventId"),

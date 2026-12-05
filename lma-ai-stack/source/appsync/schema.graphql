@@ -195,10 +195,14 @@ type Call implements DynamoDbBase @aws_cognito_user_pools
 	# section deletes recordings after the summary: when they are due to be
 	# deleted, when they were (the first time), and how many recording files
 	# were removed in all. The recording links are removed with the files, and
-	# a recording stored afterwards is deleted when it arrives.
+	# a recording stored afterwards is deleted when it arrives. A meeting whose
+	# deletion stopped after its recordings were deleted carries the same
+	# fields, with RecordingDeletionTrigger "meeting-deleted"; the Retention
+	# section's deletion records there the event that started it.
 	RecordingDeletionScheduledFor: AWSDateTime
 	RecordingsDeletedAt: AWSDateTime
 	RecordingFilesDeleted: Int
+	RecordingDeletionTrigger: String
 	# How the meeting was captured and transcribed, written when it starts (and
 	# again if the engine changes, see updateCaptureContext). Absent on a meeting
 	# started before these fields existed. See
@@ -403,6 +407,9 @@ type DeleteMeetingsOutput {
 }
 
 input CreateUploadMeetingInput {
+	# Not used: every upload is given a new meeting ID, returned as
+	# CreateUploadMeetingOutput.callId. Kept so a client that still sends it is
+	# answered rather than refused.
 	callId: String
 	meetingTopic: String!
 	# The name the transcript shows for the uploading user's side. Required,
@@ -1160,6 +1167,8 @@ input UpdateVirtualParticipantInput {
 	# whatever status its own lifecycle last wrote.
 	status: String
 	CallId: ID
+	# The live viewer fields. The resolver accepts them only from a caller with
+	# IAM credentials (the Virtual Participant), never from a signed-in user.
 	vncEndpoint: String
 	vncPort: Int
 	vncReady: Boolean
@@ -2423,6 +2432,35 @@ type MeetingConsentEvidence @aws_cognito_user_pools
 	# When the image was deleted after its check, in a deployment that does not
 	# keep evidence screenshots. The entry and its check are kept.
 	ImageDeletedAt: AWSDateTime
+	# For the chat screenshot of one typed reply: the message it was taken for,
+	# as the Virtual Participant read it. Null on other images.
+	ChatMessage: MeetingConsentChatMessage
+}
+
+# One typed consent reply or objection as the Virtual Participant read it from
+# the meeting chat, kept beside the chat screenshot taken for it.
+type MeetingConsentChatMessage @aws_cognito_user_pools
+@aws_iam {
+	# The sender's display name and the message's text, as read.
+	Sender: String
+	Text: String
+	# The platform's id of the message, where it gives one.
+	MessageId: String
+	# The time the platform shows with the message, as it shows it ("4:17 AM"),
+	# or for a meeting SDK's message its own time as an ISO 8601 timestamp;
+	# null where the platform shows none (Amazon Chime, Webex).
+	PlatformTime: String
+	# When the Virtual Participant read the message.
+	ReceivedAt: AWSDateTime
+	# "page" (the message's element on the meeting page), "sdk" (a meeting SDK's
+	# message: its id, time, sender's display name and text) or "none" (not found).
+	SnippetSource: String
+	# SHA-256 (hex) of the element's HTML or the SDK's message, as read (at most
+	# 16,000 characters of it), and how many characters that was.
+	SnippetSha256: String
+	SnippetLength: Int
+	# The first 1,500 characters of it.
+	Snippet: String
 }
 
 # A vision model's reading of one evidence image, compared with the replies
@@ -2644,6 +2682,20 @@ input AddMeetingConsentEvidenceInput {
 	# in the meeting (at most 3). A message under one of them is LMA's own, and
 	# the evidence check never reads it as a reply.
 	OwnNames: [String]
+	# For the chat screenshot of one typed reply: the message it was taken for.
+	ChatMessage: MeetingConsentChatMessageInput
+}
+
+input MeetingConsentChatMessageInput {
+	Sender: String!
+	Text: String!
+	MessageId: String
+	PlatformTime: String
+	ReceivedAt: AWSDateTime!
+	SnippetSource: String
+	SnippetSha256: String
+	SnippetLength: Int
+	Snippet: String
 }
 
 # The owner, an Admin or a backend role. Where evidence screenshots are not
@@ -2697,6 +2749,8 @@ type ResolveSpeakerNamesOutput @aws_cognito_user_pools
 	# Why the pass ended as it did, for a caller to act on: NAMED, NO_EVIDENCE,
 	# ALREADY_NAMED, COOLDOWN, NO_GROWTH, MEETING_ENDED, NOT_PERMITTED,
 	# NO_SUCH_MEETING or FAILED. Absent from a resolver older than this field.
+	# NO_SUCH_MEETING is given to an Admin only; any other caller gets
+	# NOT_PERMITTED for a meeting that does not exist.
 	Reason: String
 }
 

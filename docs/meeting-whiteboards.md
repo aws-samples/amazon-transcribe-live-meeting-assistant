@@ -24,7 +24,8 @@ and costs nothing beyond a few DynamoDB writes. **The assistant's updates are
 off by default**: they run only for a meeting someone turns them on for, or for
 every new meeting once an Admin sets **Meeting Assistant › Whiteboards › On for
 new meetings**, and each run is a model call billed to the meeting. Every
-configuration preset leaves On for new meetings off.
+configuration preset leaves On for new meetings off except **Full record
+(external meetings)** (`engagement-full-record`), which turns it on.
 
 ## Contents
 
@@ -451,7 +452,7 @@ the transcript is deleted.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| On for new meetings (`defaultEnabled`) | off | Whether a new meeting starts with the assistant's updates on. Every preset sets it off. |
+| On for new meetings (`defaultEnabled`) | off | Whether a new meeting starts with the assistant's updates on. Every preset sets it off except Full record (external meetings), which sets it on. |
 | Seconds between runs (`intervalSeconds`) | 180 | The least time between two runs on one meeting (60 to 3600). |
 | New transcript segments a run needs (`minNewSegments`) | 15 | A run with fewer new finished segments makes no model call. |
 | Runs per meeting at most (`maxRunsPerMeeting`) | 60 | Caps what the assistant's updates can cost per meeting; at 180 seconds, 60 runs cover three hours. 0 turns them off for the deployment, Update now included; whiteboards can still be made and edited by hand. |

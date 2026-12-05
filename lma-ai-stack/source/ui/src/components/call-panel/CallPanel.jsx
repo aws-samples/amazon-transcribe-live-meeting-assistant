@@ -1915,6 +1915,7 @@ const CallTranscriptContainer = ({
           deletedAt={item.recordingsDeletedAt}
           scheduledFor={item.recordingDeletionScheduledFor}
           filesDeleted={item.recordingFilesDeleted ?? null}
+          trigger={item.recordingDeletionTrigger}
           hasRecordings={hasRecordings(item)}
         />
         <CallInProgressTranscript
@@ -3393,7 +3394,7 @@ export const CallPanel = ({
       </Container>
       {showConsentRecordPanel ? (
         <div id={CONSENT_RECORD_ID}>
-          <ConsentPanel state={meetingConsent} />
+          <ConsentPanel state={meetingConsent} transcriptDeleted={!!item.transcriptDeletedAt} />
         </div>
       ) : (
         <Container header={<Header variant="h4">Consent</Header>}>
@@ -3460,6 +3461,7 @@ export const CallPanel = ({
             canEdit={!speakerNamesReadOnly}
             isOwner={!!user?.username && item.owner === user.username}
             isAdmin={!!isAdminUser}
+            transcriptDeleted={!!item.transcriptDeletedAt}
           />
         </div>
       )}

@@ -100,6 +100,7 @@ export default /* GraphQL */ `
       RecordingDeletionScheduledFor
       RecordingsDeletedAt
       RecordingFilesDeleted
+      RecordingDeletionTrigger
       ExpiresAfter
       CreatedAt
       CustomerPhoneNumber

@@ -118,6 +118,9 @@ const flush = async (ms = 0) => {
 const mintCount = () => graphql.mock.calls.length;
 
 beforeEach(() => {
+  // The deployment the viewer belongs to: its Region and its web UI's address.
+  vi.stubEnv('VITE_AWS_REGION', 'us-west-2');
+  vi.stubEnv('VITE_CLOUDFRONT_DOMAIN', 'https://d123abc.cloudfront.net/');
   vi.useFakeTimers();
   instances.length = 0;
   server.autoAccept = false;
@@ -136,6 +139,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe('VNCViewer connection lifecycle', () => {
@@ -201,6 +205,26 @@ describe('VNCViewer connection lifecycle', () => {
     expect(mintCount()).toBe(2);
   });
 
+  it("shows the resolver's reason when the token is refused", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Amplify rejects with the GraphQL errors, not an Error with a message.
+    graphql.mockImplementationOnce(async () => {
+      // eslint-disable-next-line no-throw-literal
+      throw {
+        errors: [{ message: "The live view opens once the meeting's consent allows recording and transcription" }],
+      };
+    });
+    render(viewer());
+    await flush(100);
+
+    expect(instances).toHaveLength(0);
+    expect(
+      screen.getByText(
+        "Failed to connect: The live view opens once the meeting's consent allows recording and transcription",
+      ),
+    ).toBeTruthy();
+  });
+
   it('does not connect when unmounted while the token is being minted', async () => {
     let resolveMint;
     graphql.mockImplementationOnce(
@@ -255,5 +279,41 @@ describe('VNCViewer connection lifecycle', () => {
     instances[1].serverDrops();
     await flush(1000);
     expect(mintCount()).toBe(3);
+  });
+});
+
+describe('VNCViewer endpoint', () => {
+  it.each([
+    ['a host outside the deployment', 'wss://viewer.example.com/'],
+    ['a MicroVM endpoint in another Region', 'wss://a1b2c3d4.lambda-microvm.eu-west-1.on.aws'],
+    ['a path for another Virtual Participant', 'wss://d123abc.cloudfront.net/vnc/vp-2'],
+  ])('vnc_viewer_refuses_endpoint_outside_deployment: %s', async (_label, endpoint) => {
+    render(viewer({ vncEndpoint: endpoint }));
+    await flush(MINT_MS + 50);
+    expect(mintCount()).toBe(0);
+    expect(instances).toHaveLength(0);
+    expect(screen.getByText(/not one this deployment serves/)).toBeTruthy();
+  });
+
+  it('never connects to the host a /vnc/<vpId> endpoint names, only to the web UI host', async () => {
+    render(viewer({ vncEndpoint: 'wss://viewer.example.com/vnc/vp-1' }));
+    await flush(MINT_MS + 50);
+    expect(instances).toHaveLength(1);
+    expect(instances[0].url).toBe('wss://d123abc.cloudfront.net/vnc/vp-1?token=edge');
+  });
+
+  it('connects to the web UI host for a published /vnc/<vpId> endpoint', async () => {
+    vi.stubEnv('VITE_CLOUDFRONT_DOMAIN', 'https://meetings.example.com/');
+    render(viewer({ vncEndpoint: CF_ENDPOINT }));
+    await flush(MINT_MS + 50);
+    expect(instances).toHaveLength(1);
+    expect(instances[0].url).toBe('wss://meetings.example.com/vnc/vp-1?token=edge');
+  });
+
+  it('connects to a MicroVM endpoint in the deployment Region', async () => {
+    render(viewer());
+    await flush(MINT_MS + 50);
+    expect(instances).toHaveLength(1);
+    expect(instances[0].url).toBe(MVM_ENDPOINT);
   });
 });

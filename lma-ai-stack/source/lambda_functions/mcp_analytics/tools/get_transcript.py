@@ -14,7 +14,8 @@ from, so it can be read while the meeting runs (tools/transcript_pages.py).
 import json
 import logging
 import os
-from typing import Any, Dict
+import re
+from typing import Any, Dict, Optional
 
 import boto3
 
@@ -68,51 +69,10 @@ def execute(  # pylint: disable=too-many-arguments,redefined-builtin
     if not can_access_meeting(meeting_id, user_id, is_admin):
         raise PermissionError(f"Access denied to meeting {meeting_id}")
 
-    # Fetch transcript from S3
-    # LMA transcript files use underscores instead of spaces in filenames
-    s3 = boto3.client("s3")
-    bucket = os.environ.get("RECORDINGS_BUCKET")
-    prefix = os.environ.get("TRANSCRIPT_PREFIX", "lma-transcripts/")
-
-    # Convert meeting ID: spaces and hyphens to underscores (LMA filename format)
-    filename_safe_id = (
-        meeting_id.replace(" ", "_").replace("-", "_").replace("/", "_").replace(":", "_")
-    )
-
-    # Try multiple possible transcript file patterns
-    possible_keys = [
-        f"{prefix}{filename_safe_id}-TRANSCRIPT.txt",
-        f"{prefix}{meeting_id}-TRANSCRIPT.txt",
-        f"{prefix}{meeting_id}/transcript.json",
-        f"{prefix}{filename_safe_id}/transcript.json",
-    ]
-
-    transcript_data = None
-
-    for key in possible_keys:
-        try:
-            logger.info(f"Trying transcript key: {key}")
-            response = s3.get_object(Bucket=bucket, Key=key)
-
-            # Handle both JSON and text formats
-            content = response["Body"].read()
-            if key.endswith(".json"):
-                transcript_data = json.loads(content)
-            else:
-                # Text format - parse into segments
-                transcript_data = {"text": content.decode("utf-8")}
-
-            logger.info(f"Found transcript at: {key}")
-            break
-
-        except s3.exceptions.NoSuchKey:
-            continue
-        except Exception as e:
-            logger.warning(f"Error reading {key}: {e}")
-            continue
-
-    if not transcript_data:
+    document = read_transcript_document(meeting_id)
+    if document is None:
         raise ValueError(f"Transcript not found for meeting {meeting_id}")
+    transcript_data = {"text": document}
 
     # Format based on requested format
     if format == "text":
@@ -132,6 +92,49 @@ def execute(  # pylint: disable=too-many-arguments,redefined-builtin
 
     result["meetingUrl"] = get_meeting_url(meeting_id)
     return result
+
+
+def posixify_filename(filename: str) -> str:
+    """The file name the summary step gives a meeting's documents (bedrock_summary_lambda)."""
+    posix_filename = re.sub(r"[^a-zA-Z0-9_.]", "_", filename)
+    posix_filename = re.sub(r"^_+", "", posix_filename)
+    return re.sub(r"_+$", "", posix_filename)
+
+
+def _document_call_id(s3: Any, bucket: str, key: str) -> Optional[str]:
+    """The CallId the summary step recorded in a document's ``.metadata.json``, or None."""
+    try:
+        body = s3.get_object(Bucket=bucket, Key=f"{key}.metadata.json")["Body"].read()
+        attributes = json.loads(body).get("metadataAttributes") or {}
+    except Exception as e:  # noqa: BLE001 - absent, unreadable or not JSON
+        logger.info("No readable metadata for %s: %s", key, e)
+        return None
+    call_id = attributes.get("CallId")
+    return call_id if isinstance(call_id, str) else None
+
+
+def read_transcript_document(meeting_id: str) -> Optional[str]:
+    """The text of the meeting's transcript document, or None when it has none.
+
+    The summary step stores the document as ``<prefix><name>-TRANSCRIPT.txt``,
+    where ``name`` is the meeting id turned into a file name, and records the
+    meeting's id as it is in the ``.metadata.json`` beside it. Two meeting ids
+    can make the same file name, so the document is returned only when its
+    metadata names exactly ``meeting_id``, the meeting the caller was allowed
+    to read.
+    """
+    s3 = boto3.client("s3")
+    bucket = os.environ.get("RECORDINGS_BUCKET")
+    prefix = os.environ.get("TRANSCRIPT_PREFIX", "lma-transcripts/")
+    key = f"{prefix}{posixify_filename(meeting_id)}-TRANSCRIPT.txt"
+    if _document_call_id(s3, bucket, key) != meeting_id:
+        logger.info("No transcript document recorded for this meeting at %s", key)
+        return None
+    try:
+        return s3.get_object(Bucket=bucket, Key=key)["Body"].read().decode("utf-8")
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Error reading %s: %s", key, e)
+        return None
 
 
 def can_access_meeting(meeting_id: str, user_id: str, is_admin: bool) -> bool:

@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -107,6 +108,7 @@ class Deployment:
         lam = self.session.client("lambda")
         mcp_env = lam.get_function_configuration(FunctionName=ai["MCPServerAnalyticsFunction"])
         self.bucket = mcp_env["Environment"]["Variables"]["RECORDINGS_BUCKET"]
+        self.transcript_prefix = mcp_env["Environment"]["Variables"].get("TRANSCRIPT_PREFIX", "lma-transcripts/")
         controls_env = lam.get_function_configuration(FunctionName=ai["MeetingControlsResolverFunction"])
         self.recordings_prefix = controls_env["Environment"]["Variables"].get(
             "S3_RECORDINGS_PREFIX", "lma-audio-recordings/"
@@ -316,6 +318,7 @@ class Probe:
         key, prefix = self.generate_key("read-write")
         try:
             self._transcript_pages(key)
+            self._transcript_document(key)
             self._guidance(key)
             self._preparation(key)
             self._record(key)
@@ -342,6 +345,36 @@ class Probe:
         self.observed["pages_status"] = first["meetingStatus"]
         self.observed["pages_live_token"] = bool(fourth["nextToken"])
         self.observed["pages_segment_fields"] = sorted(first["segments"][0]) if first["segments"] else []
+
+    def _transcript_document(self, key: str) -> None:
+        """``format: text`` reads the document only when its metadata names this meeting.
+
+        The document is stored under the meeting's file name (the summary step's
+        rule turns "-" into "_"), first with metadata naming a meeting id that
+        makes the same file name, then with metadata naming this meeting.
+        """
+        name = re.sub(r"_+$", "", re.sub(r"^_+", "", re.sub(r"[^a-zA-Z0-9_.]", "_", self.call_id)))
+        document = f"{self.d.transcript_prefix}{name}-TRANSCRIPT.txt"
+        keys = (document, f"{document}.metadata.json")
+        request = {"meetingId": self.call_id, "format": "text"}
+        try:
+            for owner, text in ((name, "Eve: another meeting's words"), (self.call_id, "Bob: our words")):
+                self.d.s3.put_object(Bucket=self.d.bucket, Key=document, Body=text.encode("utf-8"))
+                metadata = {"metadataAttributes": {"CallId": owner, "Owner": self.username}}
+                self.d.s3.put_object(Bucket=self.d.bucket, Key=keys[1], Body=json.dumps(metadata).encode("utf-8"))
+                error, answer = self.call(key, "get_meeting_transcript", request)
+                label = "other" if owner != self.call_id else "own"
+                self.observed[f"text_document_{label}"] = {
+                    "error": bool(error),
+                    "transcript": None if error else (answer or {}).get("transcript"),
+                    "text": str(answer)[:300],
+                }
+        finally:
+            for stored in keys:
+                versions = self.d.s3.list_object_versions(Bucket=self.d.bucket, Prefix=stored)
+                for entry in versions.get("Versions", []) + versions.get("DeleteMarkers", []):
+                    if entry["Key"] == stored:
+                        self.d.s3.delete_object(Bucket=self.d.bucket, Key=stored, VersionId=entry["VersionId"])
 
     def _preparation(self, key: str) -> None:
         """The agenda, context, checklist, labels and audience of the meeting, and finding it."""

@@ -100,11 +100,18 @@ function meetUrlFor(code: string): string {
  * page, as a RegExp source (matched ignoring case, on the text with its spaces
  * collapsed). Checked live (2026-11-25): the count is on a `div` with
  * `role="button"` and no `aria-label`, in the "Call feature notifications
- * and actions" region, whose text is "People" followed by the count
- * ("People5"); no `button` element is labelled "People". The VP is included in
- * the count.
+ * and actions" region, whose text content is "People" followed by the count
+ * ("People5"); no `button` element is labelled "People". The "People" part is
+ * a `display: none` span inside the control that names it through
+ * aria-labelledby, so the control's rendered text (innerText) is the count
+ * alone; the count reader matches the text content. The VP is included in the
+ * count.
  */
 export const MEET_PEOPLE_COUNT_TEXT = '^people\\s*\\d{1,4}$';
+
+/** The People control by its accessible name, as a Playwright role selector. */
+export const MEET_PEOPLE_BUTTON_NAME = '^people$';
+export const MEET_PEOPLE_BUTTON_BY_NAME = `role=button[name=/${MEET_PEOPLE_BUTTON_NAME}/i]`;
 
 /**
  * Selectors for the pre-join screen and the meeting, each a list tried in order.
@@ -157,15 +164,16 @@ export const MEET_SELECTORS = {
     chatButton: ['button[aria-label^="Chat with everyone" i]', 'button[aria-label*="in-call messages" i]'],
     /**
      * The control that opens the People panel: a button labelled "People" (or
-     * "Show everyone") in earlier releases, and on the current page the
-     * unlabelled control MEET_PEOPLE_COUNT_TEXT describes, matched on the same
-     * pattern the count reader uses.
+     * "Show everyone") in earlier releases. On the current page it is the
+     * control MEET_PEOPLE_COUNT_TEXT describes, named "People" by the hidden
+     * span it holds. Playwright's `:text-matches` and `:text-is` compare an
+     * element's rendered text, which here is the count alone, so they do not
+     * find it (checked live, 2026-12-04); its accessible name, which
+     * aria-labelledby takes from that span whether or not it is shown, is
+     * exactly "People". A control that only mentions people ("Add people") has
+     * another name.
      */
-    peopleButton: [
-        'button[aria-label^="People" i]',
-        'button[aria-label^="Show everyone" i]',
-        `[role="button"]:text-matches(${JSON.stringify(MEET_PEOPLE_COUNT_TEXT)}, "i")`,
-    ],
+    peopleButton: ['button[aria-label^="People" i]', 'button[aria-label^="Show everyone" i]', MEET_PEOPLE_BUTTON_BY_NAME],
     /** A visible element in the People panel, for the consent screenshot. */
     peopleList: ['[role="list"][aria-label="Participants" i]', '[aria-label="Participants" i] [role="listitem"]'],
 } as const;
@@ -489,7 +497,74 @@ export function cleanMeetParticipantName(raw: string | null | undefined): string
  * inside it while someone presents, and on no tile otherwise. The key frame
  * sampler logs "[Keyframes] Screen share on screen" when they are first seen.
  */
-const MEET_PRESENTATION_LABEL = /\(\s*presentation\s*\)|\bis presenting\b|^\s*presenting\b/i;
+const MEET_PRESENTATION_LABEL = /\(\s*presentation\s*\)|\bis presenting\b|^\s*presenting\b|['\u2019]s presentation\b|\bthis presentation\b/i;
+
+/**
+ * The full wording of the controls Meet puts on a presentation's own tile, as
+ * read live: "Unpin Alice's presentation from your main screen", "Pin Alice's
+ * presentation to your main screen", "You can't remotely mute Alice's
+ * presentation" (or "... this presentation"), "More options for Alice's
+ * presentation", and on older pages "Alice (Presentation)" or "Pin Alice
+ * (Presentation) to your main screen". Each is anchored at both ends, so a
+ * camera tile whose participant's own name contains the word "presentation"
+ * ("Pin Sam's presentation laptop to your main screen") is not taken for one.
+ * The first group is the presenter's name; a pattern without one is the
+ * unnamed "this presentation".
+ */
+const MEET_PRESENTATION_TILE_CONTROLS: readonly RegExp[] = [
+    /^(?:un)?pin (.+?)['\u2019]s presentation (?:to|from) your main screen$/i,
+    /^you can['\u2019]t remotely mute (.+?)['\u2019]s presentation$/i,
+    /^you can['\u2019]t remotely mute this presentation$/i,
+    /^more options for (.+?)['\u2019]s presentation$/i,
+    /^(?:(?:un)?pin )?(.+?) ?\(presentation\)(?: (?:to|from) your main screen)?$/i,
+];
+
+/**
+ * The presenter a tile's labels show it to be a presentation of: their name
+ * (lower-cased), '' for an unnamed "this presentation", or null when no label
+ * is one of a presentation tile's controls.
+ */
+function meetPresentationTilePresenter(labels: readonly (string | null | undefined)[]): string | null {
+    let unnamed = false;
+    for (const raw of labels) {
+        const label = (raw || '').replace(/\s+/g, ' ').trim();
+        if (!label) continue;
+        for (const pattern of MEET_PRESENTATION_TILE_CONTROLS) {
+            const match = pattern.exec(label);
+            if (!match) continue;
+            const name = (match[1] || '').trim().toLowerCase();
+            if (name) return name;
+            unnamed = true;
+        }
+    }
+    return unnamed ? '' : null;
+}
+
+/**
+ * The number of people in a Meet call from its People count and its tiles'
+ * labels (the tile's name and the `aria-label`s inside it, one list per tile).
+ * Meet counts a shared screen as one more participant, with a tile of its own
+ * named by its controls (MEET_PRESENTATION_TILE_CONTROLS). A presentation is
+ * nobody who can consent, so each presenter's presentation is taken off the
+ * count once, even when it shows on two tiles (the main stage and the
+ * filmstrip): a share starting or stopping then leaves the count, and so who
+ * is present, as it was. An unnamed "this presentation" is taken off only when
+ * no tile names its presenter. Never below 1 (the VP).
+ */
+export function meetPeopleCountWithoutPresentations(
+    count: number,
+    tileLabels: readonly (readonly (string | null | undefined)[])[],
+): number {
+    const presenters = new Set<string>();
+    let unnamed = false;
+    for (const labels of tileLabels) {
+        const presenter = meetPresentationTilePresenter(labels);
+        if (presenter) presenters.add(presenter);
+        else if (presenter === '') unnamed = true;
+    }
+    const presentations = presenters.size || (unnamed ? 1 : 0);
+    return Math.max(1, count - presentations);
+}
 
 /**
  * Whether the labels read from the meeting's visible tiles (their names and

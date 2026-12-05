@@ -88,6 +88,13 @@ describe('StreamAudio upload language', () => {
     vi.restoreAllMocks();
   });
 
+  it('tells the uploader that they confirm the consent obtained when it was recorded', async () => {
+    render(<StreamAudio mode="upload" />);
+    expect((await screen.findByTestId('upload-consent-notice')).textContent).toContain(
+      'you confirm that everyone in it agreed to being recorded when it was made',
+    );
+  });
+
   it('sends no language, so the upload follows the Configuration page', async () => {
     appsync.graphql = vi.fn().mockResolvedValue(created({ transcriptionLanguage: 'en-US' }));
     await upload();
