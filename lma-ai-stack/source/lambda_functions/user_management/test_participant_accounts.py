@@ -504,9 +504,9 @@ def test_a_user_s_lookups_count_each_address_once_a_day(pool, ddb):
 
 def test_a_user_s_default_daily_lookups_are_three_full_lists():
     """Unless PARTICIPANT_LOOKUPS_PER_DAY is set, a User looks up 300 different addresses a day."""
-    source = (Path(__file__).parent / "index.py").read_text(encoding="utf-8")
-    assert 'os.environ.get("PARTICIPANT_LOOKUPS_PER_DAY", "300")' in source
-    assert 300 == 3 * index.MAX_PARTICIPANTS
+    if "PARTICIPANT_LOOKUPS_PER_DAY" in os.environ:
+        pytest.skip("PARTICIPANT_LOOKUPS_PER_DAY is set in this environment")
+    assert index.PARTICIPANT_LOOKUPS_PER_DAY == 300 == 3 * index.MAX_PARTICIPANTS
 
 
 def test_a_user_s_lookups_of_new_addresses_are_refused_past_the_daily_limit(pool, ddb, monkeypatch):
