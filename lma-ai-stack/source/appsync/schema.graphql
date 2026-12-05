@@ -2706,6 +2706,8 @@ type ResolveSpeakerNamesOutput @aws_cognito_user_pools
 	# Why the pass ended as it did, for a caller to act on: NAMED, NO_EVIDENCE,
 	# ALREADY_NAMED, COOLDOWN, NO_GROWTH, MEETING_ENDED, NOT_PERMITTED,
 	# NO_SUCH_MEETING or FAILED. Absent from a resolver older than this field.
+	# NO_SUCH_MEETING is given to an Admin only; any other caller gets
+	# NOT_PERMITTED for a meeting that does not exist.
 	Reason: String
 }
 

@@ -23,6 +23,7 @@ module adds what a role check alone does not establish:
   function URL and no REST API method without an authorizer.
 
 Throwaway users (an Admin, three Users and a Participant), one throwaway
+Virtual Participant row (never launched), one throwaway
 meeting and a temporary app client are created for the run and deleted
 afterwards, also when a test fails. The web UI app client's ID token lifetime is
 shortened to five minutes for one sign-in and restored at once. Every check is recorded in
@@ -35,6 +36,7 @@ from __future__ import annotations
 import json
 import os
 import time
+import uuid
 from datetime import datetime, timezone
 
 import jwt_tampering as jwt
@@ -379,6 +381,72 @@ def test_meeting_scoped_operations_refuse_a_user_who_cannot_see_the_meeting(depl
                 "refused" if refused else "answered",
                 f"HTTP {status} {probe.error_text(body)}",
             )
+
+
+def test_refusal_is_the_same_for_a_missing_and_a_foreign_meeting(deployment, accounts, meeting, recorded) -> None:
+    """The meeting actions answer a User who may not change a meeting the same whether or not it exists.
+
+    Each action refuses before any model call, so the probe costs nothing. An
+    Admin, who may act on any meeting, is told that an id names no meeting.
+    """
+    missing = f"integ-sectest-missing-{uuid.uuid4().hex[:12]}"
+    for field_name, document in probe.MEETING_ACTIONS.items():
+        answers = {}
+        for which, call_id in (("foreign", meeting.call_id), ("missing", missing)):
+            status, body = probe.as_user(deployment, accounts["sec-other"], document, {"id": call_id})
+            answers[which] = (status, probe.refusal_of(body, field_name))
+        REPORT.record(
+            probe.SUITE_MEETING,
+            f"{field_name}: a missing and another user's meeting",
+            "sec-other",
+            "same refusal",
+            "same refusal" if answers["foreign"] == answers["missing"] and "not permitted" in answers["missing"][1] else "different answers",
+            f"foreign {answers['foreign'][1][:120]}; missing {answers['missing'][1][:120]}",
+        )
+        _status, body = probe.as_user(deployment, accounts["sec-admin"], document, {"id": missing})
+        told = probe.refusal_of(body, field_name)
+        REPORT.record(
+            probe.SUITE_MEETING,
+            f"{field_name}: a missing meeting (control)",
+            "sec-admin",
+            "no such meeting",
+            "no such meeting" if "no such meeting" in told else "other answer",
+            told[:120],
+        )
+
+
+def test_refusal_is_the_same_for_a_missing_and_a_foreign_virtual_participant(deployment, accounts, recorded) -> None:
+    """The live preview's token mutations answer a User who may not view a VP the same whether or not it exists."""
+    table = deployment.session.resource("dynamodb").Table(deployment.ai_resources["VirtualParticipantTable"])
+    foreign = f"integ-sectest-vp-{uuid.uuid4().hex[:12]}"
+    missing = f"integ-sectest-vp-{uuid.uuid4().hex[:12]}"
+    table.put_item(
+        Item={
+            "id": foreign,
+            "Owner": accounts["sec-owner"].username,
+            "meetingName": "integ security test (never launched)",
+            "status": "SCHEDULED",
+        }
+    )
+    try:
+        for field_name, document in probe.VNC_TOKEN_MUTATIONS.items():
+            answers = {}
+            for which, vp_id in (("foreign", foreign), ("missing", missing)):
+                status, body = probe.as_user(deployment, accounts["sec-other"], document, {"id": vp_id})
+                answers[which] = (status, probe.refusal_of(body, field_name))
+            refused = bool(body.get("errors")) and "Not authorized" in answers["missing"][1]
+            same = refused and answers["foreign"] == answers["missing"] and missing not in answers["missing"][1]
+            detail = f"foreign {answers['foreign'][1][:120]}; missing {answers['missing'][1][:120]}"
+            REPORT.record(
+                probe.SUITE_SURFACES,
+                f"{field_name}: a missing and another user's Virtual Participant",
+                "sec-other",
+                "same refusal",
+                "same refusal" if same else "different answers",
+                detail.replace(missing, "<id>").replace(foreign, "<id>"),
+            )
+    finally:
+        table.delete_item(Key={"id": foreign})
 
 
 def test_web_ui_credentials_have_no_direct_recording_access(deployment, accounts, meeting, recorded) -> None:

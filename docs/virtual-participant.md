@@ -971,8 +971,9 @@ on a third control at the load balancer.
 **1. A token for the connection.** Before it opens the WebSocket, the viewer calls a
 GraphQL mutation to mint a token for the specific Virtual Participant it is about to
 watch. The resolver looks the VP up in DynamoDB and mints only for the VP's owner, a
-user it has been shared with, or a member of the `Admin` group. Which mutation it
-calls depends on the launch type:
+user it has been shared with, or a member of the `Admin` group. Anyone else is refused
+with the same message whether or not the VP exists; only an Admin is told that an id
+names no VP. Which mutation it calls depends on the launch type:
 
 | Launch type | Mutation | Transport |
 |---|---|---|
