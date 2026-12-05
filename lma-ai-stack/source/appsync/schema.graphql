@@ -407,6 +407,9 @@ type DeleteMeetingsOutput {
 }
 
 input CreateUploadMeetingInput {
+	# Not used: every upload is given a new meeting ID, returned as
+	# CreateUploadMeetingOutput.callId. Kept so a client that still sends it is
+	# answered rather than refused.
 	callId: String
 	meetingTopic: String!
 	# The name the transcript shows for the uploading user's side. Required,

@@ -1033,6 +1033,11 @@ def write_to_s3(callId, metadata, transcript, summary, keyframes=None):
     Both files are kept for TranscriptionExpirationInDays by the recordings
     bucket's lifecycle rule on S3_PREFIX. The summary file is written only when
     the stack deploys the transcript knowledge base (TRANSCRIPT_KB_ID).
+
+    Each file is named from the CallId by posixify_filename, which two meeting
+    ids can share, so each is written only for the meeting its metadata file
+    names (claim_document). A file whose name another meeting holds is left as
+    it is; the summary is still stored on the meeting record.
     """
     s3 = boto3.client("s3")
     filename = posixify_filename(f"{callId}")
@@ -1040,29 +1045,59 @@ def write_to_s3(callId, metadata, transcript, summary, keyframes=None):
     transcript_file_key = f"{S3_PREFIX}{filename}-TRANSCRIPT.txt"
     kbMetadata = getKBMetadata(metadata)
     print(f"KB Metadata: {kbMetadata}")
-    if TRANSCRIPT_KB_ID:
-        summary = format_summary(summary, metadata)
-        logger.debug("KB Summary: %s", summary)
-        s3.put_object(Bucket=S3_BUCKET_NAME, Key=summary_file_key, Body=summary)
-        print(f"Wrote summary to S3: s3://{S3_BUCKET_NAME}/{summary_file_key}")
-        s3.put_object(
-            Bucket=S3_BUCKET_NAME, Key=f"{summary_file_key}.metadata.json", Body=kbMetadata
-        )
-        print(
-            f"Wrote summary metadata to S3: s3://{S3_BUCKET_NAME}/{summary_file_key}.metadata.json"
-        )
+    if not claim_document(s3, transcript_file_key, callId, kbMetadata):
+        return
     s3.put_object(
         Bucket=S3_BUCKET_NAME,
         Key=transcript_file_key,
         Body=(transcript or "") + shared_screen_section(keyframes),
     )
     print(f"Wrote transcript to S3: s3://{S3_BUCKET_NAME}/{transcript_file_key}")
-    s3.put_object(
-        Bucket=S3_BUCKET_NAME, Key=f"{transcript_file_key}.metadata.json", Body=kbMetadata
-    )
-    print(
-        f"Wrote transcript metadata to S3: s3://{S3_BUCKET_NAME}/{transcript_file_key}.metadata.json"
-    )
+    if TRANSCRIPT_KB_ID and claim_document(s3, summary_file_key, callId, kbMetadata):
+        summary = format_summary(summary, metadata)
+        logger.debug("KB Summary: %s", summary)
+        s3.put_object(Bucket=S3_BUCKET_NAME, Key=summary_file_key, Body=summary)
+        print(f"Wrote summary to S3: s3://{S3_BUCKET_NAME}/{summary_file_key}")
+
+
+def _error_code(error):
+    return (getattr(error, "response", None) or {}).get("Error", {}).get("Code")
+
+
+def document_call_id(s3, key):
+    """The CallId a stored document's ``.metadata.json`` names, or None if it names none."""
+    try:
+        body = s3.get_object(Bucket=S3_BUCKET_NAME, Key=f"{key}.metadata.json")["Body"].read()
+        attributes = json.loads(body).get("metadataAttributes") or {}
+    except (ClientError, ValueError, AttributeError) as error:
+        logger.warning("Could not read the metadata of %s: %s", key, _error_code(error) or error)
+        return None
+    call_id = attributes.get("CallId")
+    return call_id if isinstance(call_id, str) else None
+
+
+def claim_document(s3, key, call_id, kb_metadata):
+    """Write the metadata file of the document at ``key`` for ``call_id``; whether it may be written.
+
+    The metadata file is created only if there is none (``IfNoneMatch``). If
+    there is one, it is replaced, and the document may be written, only when it
+    names this very meeting; a metadata file that names another meeting, or that
+    cannot be read, keeps that document and its metadata as they are.
+    """
+    metadata_key = f"{key}.metadata.json"
+    try:
+        s3.put_object(Bucket=S3_BUCKET_NAME, Key=metadata_key, Body=kb_metadata, IfNoneMatch="*")
+    except ClientError as error:
+        if _error_code(error) not in ("PreconditionFailed", "ConditionalRequestConflict"):
+            raise
+        if document_call_id(s3, key) != call_id:
+            logger.warning(
+                "%s holds the document of another meeting; it is not written for %s", key, call_id
+            )
+            return False
+        s3.put_object(Bucket=S3_BUCKET_NAME, Key=metadata_key, Body=kb_metadata)
+    print(f"Wrote metadata to S3: s3://{S3_BUCKET_NAME}/{metadata_key}")
+    return True
 
 
 def has_content(transcript_json):

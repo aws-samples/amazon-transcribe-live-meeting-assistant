@@ -2837,6 +2837,14 @@ Resources:
                 Resource:
                   - !Sub "arn:aws:s3:::${S3BucketName}"
                   - !Sub "arn:aws:s3:::${S3BucketName}/*"
+              # The metadata file beside each document names the meeting it
+              # belongs to; it is read before a document is replaced
+              # (write_to_s3 in bedrock_summary_lambda).
+              - Effect: Allow
+                Action:
+                  - "s3:GetObject"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/${TranscriptFilePrefix}*.metadata.json"
 
   AsyncAgentAssistOrchestrator:
     Type: AWS::Serverless::Function
