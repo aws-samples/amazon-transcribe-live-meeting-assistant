@@ -159,8 +159,9 @@ def test_deleting_a_meeting_deletes_the_row_its_created_at_names(monkeypatch) ->
     monkeypatch.setattr(
         index, "get_call_details", lambda *a: {"getCall": {"CreatedAt": created, "Owner": OWNER}}
     )
-    monkeypatch.setattr(index, "delete_audio_recording", lambda callid, url, _earlier: None)
-    monkeypatch.setattr(index, "delete_video_recordings", lambda callid, url, _earlier: None)
+    monkeypatch.setattr(index, "delete_audio_recording", lambda callid, url, _earlier: 0)
+    monkeypatch.setattr(index, "delete_video_recordings", lambda callid, url, _earlier: 0)
+    monkeypatch.setattr(index, "record_recordings_deleted", lambda callid, files: True)
     monkeypatch.setattr(index, "dsl_gql", lambda *a: None)
     monkeypatch.setattr(index, "DSLMutation", lambda *a: None)
     order = []
