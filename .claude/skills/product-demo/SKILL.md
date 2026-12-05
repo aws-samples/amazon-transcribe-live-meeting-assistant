@@ -42,7 +42,8 @@ load, and never describe a capability the stack does not have deployed.
    click should already have landed once before the recorder is running.
 6. **Record**, one `mark --say` per chapter.
 7. **Render, watch the pacing and click tables, re-take if needed.**
-8. **Hand over**: the mp4, the docs entry draft, and the saved storyboard.
+8. **Hand over**: the mp4, the docs entry draft, and the saved storyboard, and,
+   for a `kind: full` demo, its executive cut.
 
 Only steps 3 and 4 block on the user. Everything else runs to completion.
 
@@ -213,7 +214,10 @@ request, offer to re-record it (updated for the current version) as one of the
 three proposals — a demo that exists for the previous release is the one most worth
 refreshing. Each entry's `last_recorded` says
 when it was last recorded and on which version; rehearse it again before recording,
-since the product may have changed since.
+since the product may have changed since. Never offer a `kind: exec-cut` entry as
+a re-record: it has no footage of its own. Re-recording the demo its `cut_of`
+names means making the cut again from the new footage and updating the cut's
+`last_recorded` too.
 
 ### A changelog section
 
@@ -254,6 +258,98 @@ what changed since, not repeat it.
 
 ---
 
+## The shape of the story
+
+The audience has to care about what LMA does before it hears about the controls.
+A **full product demo** is a storyboard entry with `kind: full`: a meeting from
+start to finish, about 6–10 minutes, built in this order. Set `kind: full` when
+you plan one. An entry without `kind` is a feature demo, even when it follows a
+whole meeting, as `lma-overview` does; it gets neither this full shape nor an
+executive cut until its entry says `kind: full`. A feature demo (no `kind`,
+2–4 minutes) keeps the same order but uses only the parts it needs. It still shows its feature live
+and still names the safeguards it touches, but it skips the parts it has no use
+for, such as a downstream consumer for a demo of sharing.
+
+1. **The opening, about a minute.** Keep it to a minute; never let it run past 90 seconds.
+   Record it as the storyboard's `hook` and its first one or two chapters, over
+   the pages it names (the meeting list, the Configuration page's consent and
+   retention settings, a meeting page). Each topic below gets one or two
+   sentences of `say`, so the opening is paced to the voice like every chapter.
+   - Say in a sentence or two what each part of the demo covers: joining and
+     capturing the meeting, what the people running it see while it runs, what
+     is kept afterwards, and how another app uses the record.
+   - Give the value in one or two sentences: what LMA does for the people in the
+     meeting and for the team that runs the project afterwards.
+   - Name the safeguards, one sentence each: consent before anything is captured,
+     the evidence kept of each reply, retention and deletion, who can see what,
+     and the live view held until consent.
+   - Say that features and safeguards are settings. Present the configuration
+     shown as the recommended default, with its safeguards on. Say that it can
+     be adjusted, for feedback and for different jurisdictions. Never let
+     "configurable" sound like "compliance is optional".
+   - Name the meeting platforms where it works the same way, and any where a
+     control is not complete yet. For example, the Webex join cannot tell who
+     is present, so an each-participant opt-in meeting there is never granted.
+2. **The features, live.** Show LMA while the meeting is running, not only its
+   results. Record the meeting page during the meeting: the transcript and the
+   chat arriving, the consent record filling in, live guidance cards appearing,
+   checklist items turning covered and the whiteboards filling. Plan the take so
+   these happen on camera (see [Live meetings, unattended](#live-meetings-unattended)).
+3. **What is kept afterwards.** Show what remains once the meeting has ended: the
+   summary, the whiteboards, the links and attachments, the recordings and the
+   consent record. Where the configuration deletes something, such as the
+   transcript after the summary, show that it is gone and that the page says so.
+4. **How another app uses it.** Show a downstream consumer reading the meeting,
+   for example through the MCP server's `get_meeting_export`, and what it does
+   with the result. Show it in a browser, like every other step: the consumer's
+   own web page if it has one, or else the meeting's **Download › Meeting export
+   (.json)** opened in a tab. The consumer is a fixture: set it up before
+   recording, with an MCP API key of the recording persona, and import the
+   meeting off camera if the import takes longer than about a minute.
+5. **How it was done safely.** Only now, walk through the controls: the consent
+   request and each reply's evidence, retention and deletion, roles and sharing,
+   and the downstream app's own controls.
+
+In a scripted meeting, the gaps that trigger a feature must sound natural: a
+question someone defers, a vague answer ("about two hundred, and we'll need it
+fast"), an action nobody takes on, a topic the agenda planned that never comes up.
+A gap that sounds staged undermines the whole demo. Give the meeting what those
+features measure against: a timed agenda, with minutes on every line, or a
+`planned-minutes` label, and a checklist (see [Live
+guidance](../../../docs/live-guidance.md)). Close every other gap in the script,
+so that the cards that appear are the ones you planned.
+
+Every full product demo also gets a **2–3 minute cut for executives**, made from
+the same footage. It opens with the problem in one line and shows the main
+features working. It covers safety and compliance in one or two sentences. It
+has narration lines of its own, not trims of the long ones. `render` makes one video
+per session and has no option to pick chapters, so make the cut from a copy of
+the session directory after the full render. In the copy's `timeline.json`, for
+each chapter the cut leaves out, delete that chapter's `mark` event, and put a
+`pause` event at the time the mark had and a `resume` at the next mark the cut
+keeps. When the cut leaves out the last chapter, add no `resume`: an unmatched
+pause ends at `stop`. An event needs `seq`, `t` and `type`: give each new one
+the next unused `seq`, the `t` (seconds, as the other events give it) of the
+time it stands at, and `type` `pause` or `resume`, as `ux_recorder.py pause`
+and `resume` record them. `render` drops the paused frames. A `mark` left inside a pause still
+becomes a frozen segment of its own, so the mark has to go too. In the copy's
+`narration.md`, delete the headings and lines of the chapters left out, so
+`render` does not synthesise them. Set the copy's `timeline.json` `session.title`
+and `subtitle` to the cut's own, and fill in the copy's `demo.md` Key takeaways
+with the `-exec` entry's `takeaways`, so the title card and the end card are the
+cut's. Write the cut's own
+lines in the copy's `narration.md`, check the copy with `render --dry-run` (its
+pacing table should list only the kept chapters), and then render it. Add it to
+`scripts/demo_storyboards.yaml` as a complete storyboard entry of its own,
+`<id>-exec`: copy the full demo's entry, set `kind: exec-cut` and `cut_of: <id>`
+so a later run reads it as a cut of that demo's footage and does not plan to
+record it, keep only the chapters the cut keeps (at least three), and give each
+its own `say` line. Give the cut its own
+`duration_target` (2–3 minutes), `hook`, `closing`, `takeaways` and
+`last_recorded`. `make
+test-ux-recorder` checks every entry for all its fields. It gets its own `demo.md` and `docs-entry.md`,
+and its own line in the report.
+
 ## Proposing three storyboards
 
 Three *different* demos, not three lengths of the same one. Good axes to vary:
@@ -267,13 +363,15 @@ Three *different* demos, not three lengths of the same one. Good axes to vary:
 
 For each proposal give: a working title, who it is for, the one-sentence hook, 4–7
 chapters as one line each, the fixtures it needs and how they will be made (see
-Fixtures below), an estimated running time (2–4 minutes is the target), and what it
+Fixtures below), an estimated running time (2–4 minutes is the target, 6–10 for a full product
+demo), and what it
 deliberately leaves out.
 
 Rules for a proposal to be honest:
 
 - Everything in it is **deployed on the stack** (step 2) and **reachable in the
-  browser** by a persona you can sign in as.
+  browser** by a persona you can sign in as. A downstream consumer is shown in the
+  browser too (see [The shape of the story](#the-shape-of-the-story)).
 - Its fixtures are made from shipped or synthetic audio, unless the user has
   already agreed otherwise (see Privacy).
 - A wait longer than about a minute is either done before recording or covered by
@@ -659,7 +757,7 @@ marker drawn live would land on the destination page. A marker away from the
 element you meant is therefore the automation missing, not a drawing error, and the
 timeline names what it hit. `status` counts clicks that hit nothing interactive;
 `render` prints the click table. In a demo, a click on the wrong element is a
-re-take, not a footnote — re-record the whole demo (it is three minutes) rather
+re-take, not a footnote — re-record the whole demo (it is a few minutes) rather
 than ship a ring drawn on the page header.
 
 ### How the video is paced
@@ -680,7 +778,9 @@ Each chapter says the *why* before the *what*. The closing line states the
 takeaway and names the doc to read. No stack names, ids, emails, selectors or the
 word "click". No findings and no hedging — a demo shows what the product does; if
 something needs a caveat, it goes in `not_shown` and the docs entry, not the voice
-track.
+track. The one exception is the opening of a full product demo. It names, as a
+plain fact in one sentence, any meeting platform where a control is not complete
+yet (see [The shape of the story](#the-shape-of-the-story)).
 
 **One idea per sentence; join clauses only when they are about the same thing.** A
 narrator who pairs two unrelated facts with "and" sounds machine-written, because
@@ -748,7 +848,10 @@ sentence or open it with "which is".
    top; whether a new demo replaces it is the user's decision, not yours.
 6. Update the storyboard's `last_recorded` with the date and the version shown in
    Deployment Info.
-7. Delete the fixtures you made (meetings, and any setting you changed), and run
+7. For a full product demo (`kind: full`), make the executive cut from a copy of the session
+   (see [The shape of the story](#the-shape-of-the-story)), with its own `demo.md`
+   and `docs-entry.md`.
+8. Delete the fixtures you made (meetings, and any setting you changed), and run
    the `ux_test_session.py teardown` command if you created a user.
 
 ---
@@ -763,6 +866,7 @@ Video      scratch/ux-recordings/demo-<...>/demo.mp4   <m:ss>, <N> chapters — 
 Captions   demo.srt   Chapters in demo.md
 Docs entry scratch/ux-recordings/demo-<...>/docs-entry.md → docs/demo-videos.md, under "<heading>"
 Storyboard scripts/demo_storyboards.yaml → <id>
+Exec cut   scratch/ux-recordings/demo-<...>-exec/demo.mp4   <m:ss> (a full product demo only) → <id>-exec
 
 Fixtures   <what was created, and that it was cleaned up>
 Not shown  <entries left out, and why>

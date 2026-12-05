@@ -43,6 +43,10 @@
 #   docs           The docs page (and anchor) the docs entry links to.
 #   category       The docs/demo-videos.md heading the entry belongs under.
 #   last_recorded  {date, version} of the most recent recording, or null.
+#   kind           Optional. `full` for a full product demo (the five-part shape
+#                  and an executive cut), `exec-cut` for an executive cut made
+#                  from a full demo's footage. Absent for a feature demo.
+#   cut_of         With `kind: exec-cut` only: the id of the full demo it is cut from.
 
 storyboards:
   - id: lma-overview
