@@ -3434,6 +3434,7 @@ export const CallPanel = ({
         callId={item.callId}
         canManage={!!isAdminUser || (!!user?.username && item.owner === user.username)}
         isOwner={!!user?.username && item.owner === user.username}
+        isAdmin={!!isAdminUser}
         owner={item.owner}
         requests={listRequests}
         onSave={

@@ -16,7 +16,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, act, fireEvent, screen } from '@testing-library/react';
+import { render, act, fireEvent, screen, cleanup } from '@testing-library/react';
 
 const graphql = vi.hoisted(() => vi.fn());
 const instances = vi.hoisted(() => []);
@@ -137,6 +137,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Unmount while the fake timers are still installed, and drop what that
+  // schedules (the fake client's disconnect event): Testing Library's own
+  // cleanup runs after this hook, under real timers, and a real timer left
+  // behind can fire once the test environment has been torn down.
+  cleanup();
+  vi.clearAllTimers();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
