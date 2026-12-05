@@ -191,6 +191,38 @@ export function buildZoomSdkPageHtml(version: string): string {
         return Number.isFinite(n) ? n : -1;
       };
 
+      // The SDK's attendee list ([{userId, userName, isHold, ...}], the
+      // current user first), for the consent flow's participant list; null
+      // when the SDK gives none within 3 s. Read only, never shown to anyone.
+      // The field names follow the SDK's typings and have not been checked
+      // against a live meeting.
+      w.__lmaAttendees = function () {
+        return new Promise(function (resolve) {
+          var done = false;
+          function finish(v) { if (done) return; done = true; clearTimeout(timer); resolve(v); }
+          var timer = setTimeout(function () { finish(null); }, 3000);
+          var ZoomMtg = w.ZoomMtg;
+          if (!ZoomMtg || typeof ZoomMtg.getAttendeeslist !== 'function') { finish(null); return; }
+          try {
+            ZoomMtg.getAttendeeslist({
+              success: function (res) {
+                var list = res && res.result && res.result.attendeesList;
+                if (!Array.isArray(list)) { finish(null); return; }
+                finish(list.slice(0, 500).map(function (a) {
+                  return {
+                    userId: (a && a.userId !== undefined && a.userId !== null) ? String(a.userId) : null,
+                    userName: (a && typeof a.userName === 'string') ? a.userName : ((a && typeof a.displayName === 'string') ? a.displayName : ''),
+                    isHold: !!(a && a.isHold === true),
+                  };
+                }));
+              },
+              error: function () { finish(null); },
+            });
+          } catch (e) { finish(null); }
+        });
+      };
+      w.__lmaSelfId = function () { return w.__lmaSelfUserId || null; };
+
       w.__lmaStartPopupDismiss = function () {
         if (w.__lmaPopupDismissStarted) return;
         w.__lmaPopupDismissStarted = true;

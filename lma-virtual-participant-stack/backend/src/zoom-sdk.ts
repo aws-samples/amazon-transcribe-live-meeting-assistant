@@ -18,6 +18,7 @@ import { POSITIONAL_CLICK_TIMEOUT_MS } from './prejoin-actions.js';
 import { applyZoomPersonalLink } from './zoom-join-link.js';
 import { createLogger } from './logger.js';
 import { FirstAttendeeWait } from './first-attendee-wait.js';
+import { zoomSdkAttendeeNames } from './zoom-participants-pane.js';
 
 const log = createLogger('zoom-sdk');
 
@@ -400,8 +401,27 @@ export default class ZoomSdk {
         await this.sendMessages(page, details.introMessages);
         // The meeting consent flow, when the meeting runs one (meeting-consent.ts).
         // The page is LMA's own embed of the Meeting SDK, so one screenshot of it.
+        let sdkAttendeesMissingLogged = false;
         attachMeetingConsent(page, {
             send: (messages) => this.sendMessages(page, messages),
+            // The SDK's own attendee list, names and all; null (the count and
+            // the names seen) when it gives none (zoom-participants-pane.ts).
+            readRoster: async () => {
+                if (this.ended || page.isClosed()) return null;
+                const read = await page
+                    .evaluate(async () => {
+                        const w = window as any;
+                        if (typeof w.__lmaAttendees !== 'function') return null;
+                        return { list: await w.__lmaAttendees(), self: w.__lmaSelfId?.() ?? null };
+                    })
+                    .catch(() => null);
+                const names = read ? zoomSdkAttendeeNames(read.list, read.self, [details.scribeIdentity, details.lmaIdentity, details.scribeName]) : null;
+                if (names === null && !sdkAttendeesMissingLogged) {
+                    sdkAttendeesMissingLogged = true;
+                    log.info('[zoom-sdk] the Meeting SDK gave no attendee list; the participant list falls back to the attendee count and the names seen.');
+                }
+                return names;
+            },
             leave: (objector) => {
                 details.start = false;
                 this.requestEnd({ reason: 'consent-objection', trigger: 'consent-objection', requestedBy: objector });
