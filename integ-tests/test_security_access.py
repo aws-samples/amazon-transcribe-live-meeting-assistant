@@ -395,12 +395,13 @@ def test_refusal_is_the_same_for_a_missing_and_a_foreign_meeting(deployment, acc
         for which, call_id in (("foreign", meeting.call_id), ("missing", missing)):
             status, body = probe.as_user(deployment, accounts["sec-other"], document, {"id": call_id})
             answers[which] = (status, probe.refusal_of(body, field_name))
+        same = answers["foreign"] == answers["missing"] and "not permitted" in answers["missing"][1]
         REPORT.record(
             probe.SUITE_MEETING,
             f"{field_name}: a missing and another user's meeting",
             "sec-other",
             "same refusal",
-            "same refusal" if answers["foreign"] == answers["missing"] and "not permitted" in answers["missing"][1] else "different answers",
+            "same refusal" if same else "different answers",
             f"foreign {answers['foreign'][1][:120]}; missing {answers['missing'][1][:120]}",
         )
         _status, body = probe.as_user(deployment, accounts["sec-admin"], document, {"id": missing})
@@ -416,7 +417,10 @@ def test_refusal_is_the_same_for_a_missing_and_a_foreign_meeting(deployment, acc
 
 
 def test_refusal_is_the_same_for_a_missing_and_a_foreign_virtual_participant(deployment, accounts, recorded) -> None:
-    """The live preview's token mutations answer a User who may not view a VP the same whether or not it exists."""
+    """The live preview's token mutations answer a User who may not view a VP the same whether or not it exists.
+
+    An Admin, who may view every VP, is told that an id names none, without the id.
+    """
     table = deployment.session.resource("dynamodb").Table(deployment.ai_resources["VirtualParticipantTable"])
     foreign = f"integ-sectest-vp-{uuid.uuid4().hex[:12]}"
     missing = f"integ-sectest-vp-{uuid.uuid4().hex[:12]}"
@@ -444,6 +448,17 @@ def test_refusal_is_the_same_for_a_missing_and_a_foreign_virtual_participant(dep
                 "same refusal",
                 "same refusal" if same else "different answers",
                 detail.replace(missing, "<id>").replace(foreign, "<id>"),
+            )
+            _status, body = probe.as_user(deployment, accounts["sec-admin"], document, {"id": missing})
+            told = probe.refusal_of(body, field_name)
+            named = told == "Virtual Participant not found"
+            REPORT.record(
+                probe.SUITE_SURFACES,
+                f"{field_name}: a missing Virtual Participant (control)",
+                "sec-admin",
+                "not found, no id",
+                "not found, no id" if named else "other answer",
+                told[:120].replace(missing, "<id>"),
             )
     finally:
         table.delete_item(Key={"id": foreign})
