@@ -392,7 +392,11 @@ the upgrade needs no build of the old release. Follow
    (the three opt-ins the nightly sets: those tests skip without them, and
    `--no-skips` turns a skip into a failure),
    so a test that skips for a missing credential fails instead of passing quietly
-   (`make integ-tests` does not pass `--no-skips`). Tests that fail on `PREV` because
+   (`make integ-tests` does not pass `--no-skips`). If `PREV`'s Makefile has no
+   `integ-tests-nightly` target, run `.venv/bin/python -m pytest integ-tests/
+   --stack-name lma-upg-<xyz> -m "not live" --no-skips` with the same environment, or
+   without `--no-skips` if its `conftest.py` predates the option, and count skips
+   separately. Tests that fail on `PREV` because
    they exercise features it lacks are listed, not counted against the upgrade.
 3. **Start the availability poll**, detached, before the update:
 
@@ -503,7 +507,11 @@ through a pull request to the release branch that cherry-picks only the fix comm
 (merging `develop` would bring in everything merged since the cut, which the owner
 would have to accept as part of the release). Move each fix's CHANGELOG entry from
 `## [Unreleased]` into the `## [<x.y.z>]` section and leave `[Unreleased]` empty, as
-`make release` requires. That makes a new candidate commit. Move both candidate worktrees to it
+`make release` requires. When the release pull request later merges into `develop`,
+those entries are still under `develop`'s `[Unreleased]` from the fix pull requests:
+remove them there in the merge resolution, so each appears once, in `[<x.y.z>]`
+(`make release DRY_RUN=1` refuses a non-empty `[Unreleased]`, which catches a miss).
+That makes a new candidate commit. Move both candidate worktrees to it
 (`git -C ../lma-rc-<x.y.z> checkout --detach <new sha>`, the same for
 `../lma-rc-<x.y.z>-upg`), re-run `make setup-cli-dev` in each, and rebuild with
 **Build once, deploy three times** under a fresh artifact prefix (for example
@@ -563,15 +571,17 @@ benchmark.
 
 There is no make target or pass threshold for load. From the candidate checkout,
 with the load simulator installed as `utilities/load-simulator/README.md` says
-(`pip install -e 'utilities/load-simulator[websocket]'`):
+(into the candidate checkout's venv:
+`.venv/bin/pip install -e 'utilities/load-simulator[websocket]'`, and run it as
+`.venv/bin/lma-load`):
 
 ```bash
 export LMA_STACK_NAME=lma-rc-<xyz> AWS_DEFAULT_REGION=us-east-1 AWS_PROFILE=default
-lma-load stack-info
-lma-load concurrent --driver kinesis --meetings 10 --duration 2m
-lma-load concurrent --driver websocket --meetings 10 --duration 5m \
+.venv/bin/lma-load stack-info
+.venv/bin/lma-load concurrent --driver kinesis --meetings 10 --duration 2m
+.venv/bin/lma-load concurrent --driver websocket --meetings 10 --duration 5m \
   --email-prefix <prefix> --email-domain <domain>
-lma-load cleanup --target-run-id <run id it printed>
+.venv/bin/lma-load cleanup --target-run-id <run id it printed>
 ```
 
 The websocket driver needs both `--email-prefix` and `--email-domain`: its synthetic

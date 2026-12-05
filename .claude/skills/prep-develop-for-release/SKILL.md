@@ -187,7 +187,8 @@ example `make docker-build-check*` for changed images).
 
 The release commit holds `VERSION`, the stamped version files, `CHANGELOG.md`,
 `solution-profile/` and `security/test-results/<x.y.z>/`, and nothing else; when
-release-validation ran, the snapshot is a second commit instead (below). Check
+release-validation ran, the snapshot is a second commit instead (below), and the pull
+request also carries any fix it cherry-picked onto the release branch. Check
 with `git status --short`.
 
 ```bash
