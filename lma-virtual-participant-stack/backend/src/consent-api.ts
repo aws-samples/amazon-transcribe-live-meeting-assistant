@@ -289,7 +289,8 @@ export function createConsentApi(callId: string, send: GraphqlSender, options: C
                 // An API from before message evidence refuses the field; the
                 // screenshot matters more than the message beside it.
                 if (!input.ChatMessage || !(error instanceof ConsentApiError) || !/ChatMessage/.test(error.message)) throw error;
-                log.warn('[consent] the consent API does not take message evidence; the screenshot is stored without it');
+                // Also an API that refused the message's own fields: the reason is logged as given.
+                log.warn(`[consent] the consent API refused the message evidence (${error.message.slice(0, 200)}); the screenshot is stored without it`);
                 const { ChatMessage: _unused, ...withoutMessage } = input;
                 return mutate('addMeetingConsentEvidence', 'AddMeetingConsentEvidenceInput', { ...withoutMessage, Kind: 'screenshot' });
             }
