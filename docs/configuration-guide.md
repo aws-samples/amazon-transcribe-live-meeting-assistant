@@ -432,6 +432,7 @@ The presets, by id:
 | Meeting Consent › Virtual Participant leaves after an objection | Off | Off | On | On | On | Off | On | On |
 | Meeting Consent › Allow consent given in advance | On | On | On | On | On | On | On | On |
 | Meeting Consent › Longest consent given in advance, in days | 365 | 365 | 180 | 180 | 180 | 365 | 365 | 180 |
+| Meeting Consent › Consent text (given in advance) | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | `I agree that {organizer} may record and transcribe {scope} with Live Meeting Assistant` |
 | Meeting Consent › Keep sign-in device details with consents given in advance | Off | Off | Off | Off | Off | Off | Off | Off |
 | Retention › Delete the transcript after the summary | Off | Off | 15 minutes after the summary | 15 minutes after the summary | Off | Off | Immediately | Off |
 | Retention › Delete the recordings after the summary | Off | Off | Immediately | Immediately | Off | Off | Immediately | Off |
@@ -523,8 +524,12 @@ under every preset. Full record turns them on for new meetings, with live guidan
 preset but Full record, whose request also says what is recorded and produced, how
 long it is kept and what evidence is kept; it is quoted in
 [Hosting Models](hosting-models.md#the-full-record-external-meetings-preset).
-Applying any preset therefore replaces an opt-in request an Admin wrote; copy it
-first if you want it back.
+**Meeting Consent › Consent text (given in advance)** is likewise the shipped text
+under every preset but Full record, whose text also says what is produced, how long
+the meetings and the consent are kept, who can see the meetings and what evidence is
+kept, as its request does; it is quoted on the same page.
+Applying any preset therefore replaces an opt-in request or an advance consent text
+an Admin wrote; copy it first if you want it back.
 
 Standard holds the shipped defaults, so applying it in the editor puts these
 settings back after another preset changed them. The AI stack's tests

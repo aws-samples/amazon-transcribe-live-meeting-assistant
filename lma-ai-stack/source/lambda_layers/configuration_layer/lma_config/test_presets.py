@@ -92,6 +92,33 @@ FULL_RECORD_NOTICE_TEXT = (
     "Nothing is recorded or transcribed until everyone present has agreed."
 )
 
+#: The shipped text a person agrees to when consenting in advance, which every
+#: preset but the full-record one sets, so applying one puts it back.
+ADVANCE_CONSENT_TEXT = (
+    "I agree that {organizer} may record and transcribe {scope} with Live Meeting "
+    "Assistant, including what I say, what I type in the meeting chat and, where "
+    "the meeting's video is recorded, my camera feed and any screen I share. I can "
+    "withdraw this consent at any time on the My consents page, and I can still "
+    "object during any meeting."
+)
+
+#: The full-record preset's advance consent text: what is recorded and produced,
+#: how long it and the consent are kept, who can see it, and the evidence kept.
+FULL_RECORD_ADVANCE_CONSENT_TEXT = (
+    "I agree that {organizer} may record and transcribe {scope} with Live Meeting "
+    "Assistant: what I say, what I type in the meeting chat and, where the meeting's "
+    "video is recorded, my camera feed and any screen I share. An AI summary and "
+    "whiteboard notes are written from each meeting, and the organizer's team is offered "
+    "live guidance during it. The recordings, transcript and summary are kept for the "
+    "retention period this deployment sets, 90 days by default, unless the meeting is "
+    "deleted sooner. Each meeting is shared with the people on its participant list, who "
+    "can open a read-only page of it in LMA. LMA keeps a record of this consent for that "
+    "retention period after it ends, and a record of each meeting's consent request and "
+    "replies, with screenshots of the meeting chat and participant list. I can withdraw "
+    "this consent at any time on the My consents page, and I can still object during any "
+    "meeting."
+)
+
 #: Every setting each preset sets, as the Configuration Guide's table of
 #: configuration presets lists them, in the order the presets are listed. A
 #: change to a preset has to change this, and that table, too.
@@ -108,6 +135,7 @@ PRESET_VALUES = {
             "leaveOnObjection": False,
             "advanceConsentEnabled": True,
             "advanceConsentMaxDays": 365,
+            "advanceConsentText": ADVANCE_CONSENT_TEXT,
             "keepAdvanceConsentDeviceDetails": False,
         },
         "retention": {
@@ -133,6 +161,7 @@ PRESET_VALUES = {
             "leaveOnObjection": False,
             "advanceConsentEnabled": True,
             "advanceConsentMaxDays": 365,
+            "advanceConsentText": ADVANCE_CONSENT_TEXT,
             "keepAdvanceConsentDeviceDetails": False,
         },
         "retention": {
@@ -158,6 +187,7 @@ PRESET_VALUES = {
             "leaveOnObjection": True,
             "advanceConsentEnabled": True,
             "advanceConsentMaxDays": 180,
+            "advanceConsentText": ADVANCE_CONSENT_TEXT,
             "keepAdvanceConsentDeviceDetails": False,
         },
         "retention": {
@@ -187,6 +217,7 @@ PRESET_VALUES = {
             "leaveOnObjection": True,
             "advanceConsentEnabled": True,
             "advanceConsentMaxDays": 180,
+            "advanceConsentText": ADVANCE_CONSENT_TEXT,
             "keepAdvanceConsentDeviceDetails": False,
         },
         "retention": {
@@ -216,6 +247,7 @@ PRESET_VALUES = {
             "leaveOnObjection": True,
             "advanceConsentEnabled": True,
             "advanceConsentMaxDays": 180,
+            "advanceConsentText": ADVANCE_CONSENT_TEXT,
             "keepAdvanceConsentDeviceDetails": False,
         },
         "retention": {
@@ -255,6 +287,7 @@ PRESET_VALUES = {
             "leaveOnObjection": False,
             "advanceConsentEnabled": True,
             "advanceConsentMaxDays": 365,
+            "advanceConsentText": ADVANCE_CONSENT_TEXT,
             "keepAdvanceConsentDeviceDetails": False,
         },
         "retention": {
@@ -294,6 +327,7 @@ PRESET_VALUES = {
             "leaveOnObjection": True,
             "advanceConsentEnabled": True,
             "advanceConsentMaxDays": 365,
+            "advanceConsentText": ADVANCE_CONSENT_TEXT,
             "keepAdvanceConsentDeviceDetails": False,
         },
         "retention": {
@@ -327,6 +361,7 @@ PRESET_VALUES = {
             "leaveOnObjection": True,
             "advanceConsentEnabled": True,
             "advanceConsentMaxDays": 180,
+            "advanceConsentText": FULL_RECORD_ADVANCE_CONSENT_TEXT,
             "keepAdvanceConsentDeviceDetails": False,
         },
         "retention": {
@@ -452,12 +487,13 @@ def test_the_team_hosted_preset_names_the_controls_set_at_deploy_time():
 
 
 def test_the_full_record_preset_keeps_the_consent_protections_of_the_team_hosted_one():
-    """Only what is recorded, the notice and the summary profile differ."""
+    """Only what is recorded, the consent texts and the summary profile differ."""
     team = PRESET_VALUES["team-hosted-external"]
     full = PRESET_VALUES["engagement-full-record"]
     for name in ("meeting_consent", "retention", "virtual_participant", "transcription"):
-        keep = {k: v for k, v in full[name].items() if k != "optInNoticeText"}
-        assert keep == {k: v for k, v in team[name].items() if k != "optInNoticeText"}, name
+        texts = ("optInNoticeText", "advanceConsentText")
+        keep = {k: v for k, v in full[name].items() if k not in texts}
+        assert keep == {k: v for k, v in team[name].items() if k not in texts}, name
     assert full["meeting_assist"] == {
         **team["meeting_assist"],
         "whiteboards": {"defaultEnabled": True},
@@ -719,3 +755,24 @@ def test_a_preset_is_offered_only_where_every_setting_it_names_is():
     assert preset_offered(needs_asr, {}) is False
     for preset in library.shipped_presets():
         assert preset_offered(preset, {}) is True, preset["Id"]
+
+
+def test_the_full_record_advance_consent_text_says_what_is_kept_and_who_sees_it():
+    text = preset_by_id("engagement-full-record")["Sections"]["meeting_consent"]["values"][
+        "advanceConsentText"
+    ]
+    for words in (
+        "{organizer}",
+        "{scope}",
+        "AI summary",
+        "live guidance",
+        "90 days by default",
+        "participant list",
+        "record of this consent",
+        "screenshots of the meeting chat and participant list",
+        "My consents",
+        "object during any meeting",
+    ):
+        assert words in text, words
+    # The consent covers more than one meeting, so it names none.
+    assert "{meeting}" not in text
