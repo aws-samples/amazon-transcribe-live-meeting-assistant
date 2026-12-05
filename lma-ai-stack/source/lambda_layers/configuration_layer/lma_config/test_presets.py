@@ -171,7 +171,7 @@ PRESET_VALUES = {
             "recordingDeletionAfterSummary": "off",
         },
         "recording": {"recordAudio": True, "recordScreenVideo": True, "recordVpMeetingVideo": True},
-        "virtual_participant": {"captureMeetingChat": True},
+        "virtual_participant": {"captureMeetingChat": True, "captureChatAttachments": False},
         "transcription": {"contentRedactionEnabled": False},
         "language_models": {"inferenceGeography": "global"},
         **ASSISTANT_DEFAULTS,
@@ -198,7 +198,7 @@ PRESET_VALUES = {
             "recordingDeletionAfterSummary": "off",
         },
         "recording": {"recordAudio": True, "recordScreenVideo": True, "recordVpMeetingVideo": True},
-        "virtual_participant": {"captureMeetingChat": True},
+        "virtual_participant": {"captureMeetingChat": True, "captureChatAttachments": False},
         "transcription": {"contentRedactionEnabled": False},
         "language_models": {"inferenceGeography": "global"},
         **ASSISTANT_DEFAULTS,
@@ -229,7 +229,7 @@ PRESET_VALUES = {
             "recordScreenVideo": False,
             "recordVpMeetingVideo": False,
         },
-        "virtual_participant": {"captureMeetingChat": False},
+        "virtual_participant": {"captureMeetingChat": False, "captureChatAttachments": False},
         "transcription": {"contentRedactionEnabled": True},
         "language_models": {"inferenceGeography": "geography"},
         **ASSISTANT_DEFAULTS,
@@ -260,7 +260,7 @@ PRESET_VALUES = {
             "recordScreenVideo": False,
             "recordVpMeetingVideo": False,
         },
-        "virtual_participant": {"captureMeetingChat": False},
+        "virtual_participant": {"captureMeetingChat": False, "captureChatAttachments": False},
         "transcription": {"contentRedactionEnabled": True},
         "language_models": {"inferenceGeography": "geography"},
         **ASSISTANT_DEFAULTS,
@@ -291,7 +291,7 @@ PRESET_VALUES = {
             "recordScreenVideo": False,
             "recordVpMeetingVideo": False,
         },
-        "virtual_participant": {"captureMeetingChat": True},
+        "virtual_participant": {"captureMeetingChat": True, "captureChatAttachments": False},
         "transcription": {"contentRedactionEnabled": False},
         "language_models": {"inferenceGeography": "global"},
         "meeting_assist": {
@@ -332,7 +332,7 @@ PRESET_VALUES = {
             "recordScreenVideo": True,
             "recordVpMeetingVideo": True,
         },
-        "virtual_participant": {"captureMeetingChat": True},
+        "virtual_participant": {"captureMeetingChat": True, "captureChatAttachments": False},
         "transcription": {"contentRedactionEnabled": False},
         "language_models": {"inferenceGeography": "global"},
         "meeting_assist": {
@@ -373,7 +373,7 @@ PRESET_VALUES = {
             "recordScreenVideo": False,
             "recordVpMeetingVideo": False,
         },
-        "virtual_participant": {"captureMeetingChat": False},
+        "virtual_participant": {"captureMeetingChat": False, "captureChatAttachments": False},
         "transcription": {"contentRedactionEnabled": True},
         "language_models": {"inferenceGeography": "geography"},
         "meeting_assist": {
@@ -404,7 +404,7 @@ PRESET_VALUES = {
             "recordingDeletionAfterSummary": "off",
         },
         "recording": {"recordAudio": True, "recordScreenVideo": True, "recordVpMeetingVideo": True},
-        "virtual_participant": {"captureMeetingChat": True},
+        "virtual_participant": {"captureMeetingChat": True, "captureChatAttachments": False},
         "transcription": {"contentRedactionEnabled": False},
         "language_models": {"inferenceGeography": "global"},
         "meeting_assist": {
@@ -441,7 +441,7 @@ PRESET_VALUES = {
             "recordingDeletionAfterSummary": "off",
         },
         "recording": {"recordAudio": True, "recordScreenVideo": True, "recordVpMeetingVideo": True},
-        "virtual_participant": {"captureMeetingChat": True},
+        "virtual_participant": {"captureMeetingChat": True, "captureChatAttachments": True},
         "transcription": {"contentRedactionEnabled": False},
         "language_models": {"inferenceGeography": "global"},
         "meeting_assist": {
@@ -624,12 +624,18 @@ def test_the_full_record_preset_names_the_controls_set_at_deploy_time(preset_id)
 
 
 def test_the_full_record_preset_with_the_transcript_deleted_differs_only_in_its_retention():
-    """The same consent, capture, assistant and sharing; the transcript alone is deleted."""
+    """The same consent, assistant and sharing; the transcript alone is deleted, and the
+    files shared in the chat are captured, as the retention sentence it states says."""
     full = PRESET_VALUES["engagement-full-record"]
     deleted = PRESET_VALUES["engagement-full-record-transcript-deleted"]
     texts = ("optInNoticeText", "advanceConsentText")
-    assert {k: v for k, v in deleted.items() if k not in ("meeting_consent", "retention")} == {
-        k: v for k, v in full.items() if k not in ("meeting_consent", "retention")
+    differing = ("meeting_consent", "retention", "virtual_participant")
+    assert {k: v for k, v in deleted.items() if k not in differing} == {
+        k: v for k, v in full.items() if k not in differing
+    }
+    assert deleted["virtual_participant"] == {
+        **full["virtual_participant"],
+        "captureChatAttachments": True,
     }
     assert {k: v for k, v in deleted["meeting_consent"].items() if k not in texts} == {
         k: v for k, v in full["meeting_consent"].items() if k not in texts

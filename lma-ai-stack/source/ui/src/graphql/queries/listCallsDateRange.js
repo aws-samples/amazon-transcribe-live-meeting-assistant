@@ -45,6 +45,18 @@ export default /* GraphQL */ `
         UpdatedAt
         RecordingUrl
         VideoRecordingUrl
+        # The deletion notices above the transcript read these. The meetings
+        # list's split panel and a meeting opened from the list render from this
+        # row, so without them the notices show nothing until getCall returns.
+        TranscriptDeletionScheduledFor
+        TranscriptDeletedAt
+        TranscriptDeletionScope
+        TranscriptSegmentsDeleted
+        TranscriptFilesDeleted
+        RecordingDeletionScheduledFor
+        RecordingsDeletedAt
+        RecordingFilesDeleted
+        RecordingDeletionTrigger
         TotalConversationDurationMillis
         Sentiment {
           OverallSentiment {

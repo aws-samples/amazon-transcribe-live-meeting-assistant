@@ -450,6 +450,7 @@ The presets, by id:
 | Meeting Recording › Record screen video from streaming clients | On | On | Off | Off | Off | On | Off | On | On |
 | Meeting Recording › Record Virtual Participant meeting video | On | On | Off | Off | Off | On | Off | On | On |
 | Virtual Participant › Add the meeting chat to the transcript | On | On | Off | Off | On | On | Off | On | On |
+| Virtual Participant › Capture chat attachments | Off | Off | Off | Off | Off | Off | Off | Off | On |
 | Amazon Transcribe › Redact personal information | Off | Off | On | On | Off | Off | On | Off | Off |
 | Amazon Bedrock Models › Model inference geography | Global | Global | Same geography as this deployment | Same geography as this deployment | Global | Global | Same geography as this deployment | Global | Global |
 | Meeting Assistant › Web search | On | On | On | On | Off | Off | On | Off | Off |

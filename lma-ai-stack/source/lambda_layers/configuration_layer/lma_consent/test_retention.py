@@ -259,3 +259,30 @@ def test_the_fill_rule_removes_one_space_before_an_empty_placeholder():
     assert retention.fill("a {retention} b", "") == "a b"
     assert retention.fill("a{retention}b", "") == "ab"
     assert retention.fill("a {retention} b", "X.") == "a X. b"
+
+
+def test_shared_files_are_named_only_when_chat_attachments_are_captured():
+    common = dict(meeting_days=90, transcript_days=90, recording_days=90)
+    for delay, scope in (
+        (None, retention.SCOPE_EVERYTHING),
+        (15, retention.SCOPE_RAW_CONTENT),
+        (0, retention.SCOPE_EVERYTHING),
+    ):
+        without = retention.retention_text(
+            transcript_delay=delay, scope=scope, recording_delay=None, shared_files=False, **common
+        )
+        assert "shared files" not in without, (delay, scope)
+        with_files = retention.retention_text(
+            transcript_delay=delay, scope=scope, recording_delay=None, shared_files=True, **common
+        )
+        assert "the shared files" in with_files, (delay, scope)
+    assert retention.retention_text(
+        transcript_delay=15,
+        scope=retention.SCOPE_RAW_CONTENT,
+        recording_delay=None,
+        shared_files=False,
+        **common,
+    ) == (
+        "The transcript and the chat lines in it are deleted 15 minutes after the summary is written. "
+        "The summary, the notes and the recordings are kept for 90 days, unless the meeting is deleted sooner."
+    )

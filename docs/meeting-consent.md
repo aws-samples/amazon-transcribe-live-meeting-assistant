@@ -225,7 +225,8 @@ settings and the stack's retention periods, so a notice or a consent text does
 not have to repeat them, and stays right when they change. It names what a
 meeting keeps as a participant knows it: the summary, the notes (the
 whiteboards), the transcript, the recordings and the shared files (the chat
-attachments). It says first what is deleted after the summary, and when, then
+attachments). It names the shared files only when **Virtual Participant ›
+Capture chat attachments** is on, since otherwise a meeting keeps none. It says first what is deleted after the summary, and when, then
 what is kept, and for how long:
 
 - **Delete the transcript after the summary** and **Delete the recordings
@@ -238,14 +239,15 @@ what is kept, and for how long:
 - `AudioRecordingExpirationInDays` gives the recordings' period.
 
 For example, with the transcript deleted 15 minutes after the summary,
-**Only the transcript itself** kept, the recordings kept and every period at 90
-days:
+**Only the transcript itself** kept, the recordings kept, chat attachments
+captured and every period at 90 days:
 
 > The transcript and the chat lines in it are deleted 15 minutes after the
 > summary is written. The summary, the notes, the recordings and the shared
 > files are kept for 90 days, unless the meeting is deleted sooner.
 
-With nothing deleted after the summary and every period at 90 days:
+With nothing deleted after the summary, chat attachments captured and every
+period at 90 days:
 
 > The summary, the notes, the transcript, the recordings and the shared files
 > are kept for 90 days, unless the meeting is deleted sooner.

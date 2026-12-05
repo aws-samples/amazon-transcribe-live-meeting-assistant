@@ -457,10 +457,13 @@ RETENTION_SENTENCES = (
 
 
 class _RetentionStore:
-    def __init__(self, fails=False):
+    def __init__(self, fails=False, attachments=True):
         self.fails = fails
+        self.attachments = attachments
 
     def get_section(self, name):
+        if name == "virtual_participant":
+            return SimpleNamespace(values={"captureChatAttachments": self.attachments})
         assert name == "retention"
         if self.fails:
             raise index.ClientError({"Error": {"Code": "Throttling", "Message": "x"}}, "GetItem")
