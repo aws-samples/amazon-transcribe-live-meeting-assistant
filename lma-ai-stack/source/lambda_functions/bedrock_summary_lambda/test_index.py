@@ -169,13 +169,27 @@ class FakeConfigurationTable:
 
 
 class FakeS3Client:
-    """Records the objects the knowledge-base export would have written."""
+    """Records the objects the knowledge-base export would have written.
+
+    ``IfNoneMatch="*"`` is refused with PreconditionFailed when the key exists,
+    as S3 refuses it.
+    """
 
     def __init__(self):
         self.objects = {}
 
-    def put_object(self, Bucket, Key, Body):  # noqa: N803 - boto3 kwarg names
+    def put_object(self, Bucket, Key, Body, IfNoneMatch=None):  # noqa: N803 - boto3 kwarg names
+        if IfNoneMatch == "*" and Key in self.objects:
+            raise ClientError(
+                {"Error": {"Code": "PreconditionFailed", "Message": "At least one failed"}},
+                "PutObject",
+            )
         self.objects[Key] = {"Bucket": Bucket, "Body": Body}
+
+    def get_object(self, Bucket, Key):  # noqa: N803 - boto3 kwarg names
+        if Key not in self.objects:
+            raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "absent"}}, "GetObject")
+        return {"Body": io.BytesIO(self.objects[Key]["Body"].encode("utf-8"))}
 
 
 def ddb_item(**pairs):
@@ -1457,6 +1471,74 @@ def test_without_a_transcript_knowledge_base_only_the_transcript_file_is_written
         f"{index.S3_PREFIX}{SAFE_CALL_ID}-TRANSCRIPT.txt",
         f"{index.S3_PREFIX}{SAFE_CALL_ID}-TRANSCRIPT.txt.metadata.json",
     ]
+
+
+# A second meeting whose id makes the same file name as CALL_ID's.
+SAME_NAME_CALL_ID = CALL_ID.replace("-", "_")
+
+
+def _stored_documents(s3):
+    return {key: value["Body"] for key, value in s3.objects.items()}
+
+
+def test_summary_writer_keeps_documents_of_another_meeting(monkeypatch):
+    _, s3 = install(monkeypatch)
+    monkeypatch.setattr(index, "TRANSCRIPT_KB_ID", "KB12345678")
+    index.write_to_s3(CALL_ID, METADATA, TRANSCRIPT, '{"SUMMARY": "x"}')
+    before = _stored_documents(s3)
+    other = {**METADATA, "CallId": SAME_NAME_CALL_ID, "Owner": "someone@example.com"}
+    index.write_to_s3(SAME_NAME_CALL_ID, other, "Eve: other words", '{"SUMMARY": "y"}')
+    assert _stored_documents(s3) == before
+    metadata = json.loads(before[f"{index.S3_PREFIX}{SAFE_CALL_ID}-TRANSCRIPT.txt.metadata.json"])
+    assert metadata["metadataAttributes"]["CallId"] == CALL_ID
+
+
+def test_summary_writer_replaces_its_own_documents(monkeypatch):
+    _, s3 = install(monkeypatch)
+    monkeypatch.setattr(index, "TRANSCRIPT_KB_ID", "KB12345678")
+    index.write_to_s3(CALL_ID, METADATA, TRANSCRIPT, '{"SUMMARY": "x"}')
+    index.write_to_s3(CALL_ID, METADATA, "Bob: a new transcript", '{"SUMMARY": "z"}')
+    stored = _stored_documents(s3)
+    assert stored[f"{index.S3_PREFIX}{SAFE_CALL_ID}-TRANSCRIPT.txt"] == "Bob: a new transcript"
+    assert '"z"' in stored[f"{index.S3_PREFIX}{SAFE_CALL_ID}-SUMMARY.txt"]
+
+
+def test_summary_writer_keeps_a_document_whose_metadata_cannot_be_read(monkeypatch):
+    _, s3 = install(monkeypatch)
+    key = f"{index.S3_PREFIX}{SAFE_CALL_ID}-TRANSCRIPT.txt"
+    s3.objects[key] = {"Bucket": "b", "Body": "kept"}
+    s3.objects[f"{key}.metadata.json"] = {"Bucket": "b", "Body": "not json"}
+    index.write_to_s3(CALL_ID, METADATA, TRANSCRIPT, '{"SUMMARY": "x"}')
+    assert s3.objects[key]["Body"] == "kept"
+    assert s3.objects[f"{key}.metadata.json"]["Body"] == "not json"
+
+
+def test_a_documents_metadata_is_created_only_where_there_is_none(monkeypatch):
+    calls = []
+    _, s3 = install(monkeypatch)
+    monkeypatch.setattr(index, "TRANSCRIPT_KB_ID", "")
+    original = s3.put_object
+
+    def put_object(**kwargs):
+        calls.append((kwargs["Key"], kwargs.get("IfNoneMatch")))
+        return original(**kwargs)
+
+    s3.put_object = put_object
+    index.write_to_s3(CALL_ID, METADATA, TRANSCRIPT, '{"SUMMARY": "x"}')
+    key = f"{index.S3_PREFIX}{SAFE_CALL_ID}-TRANSCRIPT.txt"
+    # The metadata names the meeting before its document is written.
+    assert calls == [(f"{key}.metadata.json", "*"), (key, None)]
+
+
+def test_an_s3_error_other_than_an_existing_metadata_file_is_raised(monkeypatch):
+    _, s3 = install(monkeypatch)
+
+    def put_object(**_kwargs):
+        raise ClientError({"Error": {"Code": "AccessDenied", "Message": "no"}}, "PutObject")
+
+    s3.put_object = put_object
+    with pytest.raises(ClientError):
+        index.write_to_s3(CALL_ID, METADATA, TRANSCRIPT, '{"SUMMARY": "x"}')
 
 
 # --------------------------------------------------------------------------
