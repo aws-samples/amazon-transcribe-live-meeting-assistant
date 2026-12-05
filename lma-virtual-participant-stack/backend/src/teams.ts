@@ -2013,8 +2013,8 @@ export default class Teams {
         // ACS join (teams-join-method.ts).
         await reportTeamsJoined('browser');
 
-        // The platform's live captions, as evidence for naming voices
-        // (caption-runtime.ts): turned on now, before anything is posted, and
+        // The platform's live captions, as evidence for naming voices and for
+        // spoken consent replies (caption-runtime.ts): turned on now, before anything is posted, and
         // hidden from the picture. Every attempt clicks the More menu under
         // the chat lock: the first one runs before the chat pane is opened,
         // and the retries, a minute apart once transcribing, run after it is
@@ -2024,6 +2024,7 @@ export default class Teams {
         await startCaptionEvidence(page, TEAMS_CAPTIONS, {
             ownNames: [details.lmaIdentity, details.scribeIdentity, details.scribeName, sanitizeTeamsDisplayName(details.scribeIdentity)],
             exclusive: (work) => this.chatLock.run(work),
+            consent: meetingConsent,
         }).catch((e) => log.warn('[captions] could not start reading the captions (non-fatal):', e));
 
         await substep('In the meeting — opening chat panel…');

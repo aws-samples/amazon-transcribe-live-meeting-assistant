@@ -51,6 +51,12 @@ it).
     speaker's ``speakerId`` and ``granted``, and nothing for the others; a
     rename keeps it; after the transcript deletion function runs the link is
     kept and names no speaker.
+``test_a_spoken_reply_heard_by_two_signals_is_one_event_listing_both``
+    A fourth meeting, as the backend role (skipped otherwise): a spoken
+    objection recorded with ``Signals: ["captions"]``, then the same reply
+    from the listening signal with ``ConfirmsEventId``, leaves one event
+    listing both signals; a reading under another name writes nothing; a
+    caption line image is stored against the event.
 ``test_a_meeting_the_user_cannot_see_is_refused``
     A meeting owned by somebody else (skipped when the test user is an Admin).
 """
@@ -757,6 +763,62 @@ def test_a_spoken_consent_is_given_as_its_speaker_s_through_the_live_pipeline(en
     ], after["events"]
     kept = graphql(READ_CONSENT, {"CallId": meeting.call_id})["getMeetingConsent"]["Consent"]["Events"]
     assert kept[0]["SpeakerLink"]["SegmentId"] == "vp-REMOTE-r1-g0-s1", kept
+
+
+READ_SIGNALS = """
+query Read($CallId: ID!) { getMeetingConsent(CallId: $CallId) { Consent {
+  Events { EventId ParticipantName Decision Source Signals }
+  Evidence { EvidenceId EventId S3Key }
+} } }
+"""
+ADD_EVIDENCE = """
+mutation Add($input: AddMeetingConsentEvidenceInput!) { addMeetingConsentEvidence(input: $input) { CallId } }
+"""
+
+
+def test_a_spoken_reply_heard_by_two_signals_is_one_event_listing_both(env, client) -> None:
+    """A reply said aloud as a Virtual Participant records it when its listening and the captions both hear it.
+
+    Through AppSync's live schema and the consent resolver, as the backend role:
+    the first signal's reply is recorded with its ``Signals``, the second
+    signal's reading adds to that event (``ConfirmsEventId``) rather than
+    recording another, a reading that names no matching reply writes nothing,
+    and an image of the caption line is stored against the event.
+    """
+    arn = client.session.client("sts").get_caller_identity().get("Arn", "")
+    if ":assumed-role/" not in arn:
+        pytest.skip("needs an assumed role, which AppSync treats as the backend a Virtual Participant signs as")
+    meeting = env.meeting("reply signals")
+    meeting.start()
+    graphql = client.appsync.graphql
+    graphql(START_CONSENT, {"input": {"CallId": meeting.call_id, "Mode": "notify"}})
+    reply = {
+        "CallId": meeting.call_id,
+        "ParticipantName": "Integ Voice",
+        "Decision": "objection",
+        "Source": "voice",
+        "Text": "LMA, I object.",
+    }
+    graphql(RECORD_REPLY, {"input": {**reply, "Signals": ["captions"]}})
+    events = graphql(READ_SIGNALS, {"CallId": meeting.call_id})["getMeetingConsent"]["Consent"]["Events"]
+    assert [(e["Source"], e["Signals"]) for e in events] == [("voice", ["captions"])], events
+    first = events[0]["EventId"]
+
+    confirm = {**reply, "Signals": ["listening"], "ConfirmsEventId": first}
+    graphql(RECORD_REPLY, {"input": confirm})
+    # Somebody else's reading names no reply of theirs: nothing is written.
+    graphql(RECORD_REPLY, {"input": {**confirm, "ParticipantName": "Integ Other"}})
+    from meeting_consent_probe import evidence_folder
+
+    key = f"{evidence_folder(meeting.call_id)}2026-11-02T10-00-05-000Z-caption-a1b2c3.jpg"
+    graphql(
+        ADD_EVIDENCE,
+        {"input": {"CallId": meeting.call_id, "S3Key": key, "Kind": "screenshot", "EventId": first}},
+    )
+
+    consent = graphql(READ_SIGNALS, {"CallId": meeting.call_id})["getMeetingConsent"]["Consent"]
+    assert [(e["EventId"], e["Signals"]) for e in consent["Events"]] == [(first, ["listening", "captions"])], consent
+    assert [(e["EventId"], e["S3Key"]) for e in consent["Evidence"]] == [(first, key)], consent
 
 
 CHAT_VOICE = "Integ Chat (spk_0)"

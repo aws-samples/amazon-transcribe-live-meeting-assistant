@@ -1276,3 +1276,142 @@ def test_a_meeting_name_with_dots_has_no_image_outside_its_folder_deleted(
     dotted.items[DOTTED_CALL_ID]["Consent"] = SER.serialize(index._dynamo(consent))
     call("verifyMeetingConsentEvidence", BACKEND, EvidenceId=evidence_id)
     assert s3.deleted == []
+
+
+# ── what heard a spoken reply ─────────────────────────────────────────────
+
+
+def test_a_spoken_reply_is_stored_with_the_signals_that_heard_it(dynamo) -> None:
+    call("startMeetingConsent", BACKEND, Mode="notify")
+    result = call(
+        "recordMeetingConsentEvent",
+        BACKEND,
+        ParticipantName="Bo Chen",
+        Decision="objection",
+        Source="voice",
+        Signals=["captions", "something else", "captions"],
+    )
+    (event,) = result["Consent"]["Events"]
+    assert event["Signals"] == ["captions"]
+
+
+@pytest.mark.parametrize(
+    "identity, source",
+    [
+        # A signed-in user's entry is the page's, heard by nothing.
+        (user(OWNER), "voice"),
+        # A chat reply is not heard.
+        (BACKEND, "chat"),
+    ],
+)
+def test_signals_are_kept_only_for_a_spoken_reply_from_the_backend(
+    dynamo, identity, source
+) -> None:
+    call("startMeetingConsent", BACKEND, Mode="notify")
+    result = call(
+        "recordMeetingConsentEvent",
+        identity,
+        ParticipantName="Bo Chen",
+        Decision="objection",
+        Source=source,
+        Signals=["listening"],
+    )
+    assert "Signals" not in result["Consent"]["Events"][-1]
+
+
+def _spoken(signals, name="Bo Chen", decision="consent"):
+    return call(
+        "recordMeetingConsentEvent",
+        BACKEND,
+        ParticipantName=name,
+        Decision=decision,
+        Source="voice",
+        Signals=signals,
+    )
+
+
+def test_a_second_signal_is_added_to_the_reply_it_confirms_instead_of_recording_another(
+    dynamo,
+) -> None:
+    call("startMeetingConsent", BACKEND, Mode="opt_in", Rule="each_participant")
+    (first,) = _spoken(["captions"])["Consent"]["Events"]
+    result = call(
+        "recordMeetingConsentEvent",
+        BACKEND,
+        ParticipantName="bo  chen",
+        Decision="consent",
+        Source="voice",
+        Signals=["listening"],
+        ConfirmsEventId=first["EventId"],
+    )
+    (event,) = result["Consent"]["Events"]
+    assert event["EventId"] == first["EventId"]
+    assert event["Signals"] == ["listening", "captions"]
+    assert event["RecordedAt"] == first["RecordedAt"]
+
+
+@pytest.mark.parametrize(
+    "name, decision",
+    [("Ana Silva", "consent"), ("Bo Chen", "objection")],
+)
+def test_signals_for_a_reply_that_does_not_match_write_nothing(dynamo, name, decision) -> None:
+    call("startMeetingConsent", BACKEND, Mode="notify")
+    (first,) = _spoken(["listening"])["Consent"]["Events"]
+    writes = dynamo.updates
+    result = call(
+        "recordMeetingConsentEvent",
+        BACKEND,
+        ParticipantName=name,
+        Decision=decision,
+        Source="voice",
+        Signals=["captions"],
+        ConfirmsEventId=first["EventId"],
+    )
+    assert dynamo.updates == writes
+    (event,) = result["Consent"]["Events"]
+    assert event["Signals"] == ["listening"]
+
+
+def test_signals_already_on_the_reply_write_nothing(dynamo) -> None:
+    call("startMeetingConsent", BACKEND, Mode="notify")
+    (first,) = _spoken(["listening", "captions"])["Consent"]["Events"]
+    writes = dynamo.updates
+    call(
+        "recordMeetingConsentEvent",
+        BACKEND,
+        ParticipantName="Bo Chen",
+        Decision="consent",
+        Source="voice",
+        Signals=["captions"],
+        ConfirmsEventId=first["EventId"],
+    )
+    assert dynamo.updates == writes
+
+
+def test_a_signed_in_user_cannot_add_signals_to_a_reply(dynamo) -> None:
+    call("startMeetingConsent", BACKEND, Mode="notify")
+    (first,) = _spoken(["listening"])["Consent"]["Events"]
+    result = call(
+        "recordMeetingConsentEvent",
+        user(OWNER),
+        ParticipantName="Bo Chen",
+        Decision="objection",
+        Signals=["captions"],
+        ConfirmsEventId=first["EventId"],
+    )
+    events = result["Consent"]["Events"]
+    assert [e.get("Signals") for e in events] == [["listening"], None]
+    assert events[-1]["Source"] == "ui"
+
+
+def test_the_event_an_image_was_taken_for_is_compared_however_late_it_was_recorded() -> None:
+    record = {
+        "Events": [
+            {"EventId": "e1", "RecordedAt": "2026-11-02T10:00:09.000Z"},
+            {"EventId": "e2", "RecordedAt": "2026-11-02T10:00:09.000Z"},
+        ]
+    }
+    found = index.events_when_captured(
+        record, {"CapturedAt": "2026-11-02T10:00:00.000Z", "EventId": "e1"}
+    )
+    assert [e["EventId"] for e in found] == ["e1"]

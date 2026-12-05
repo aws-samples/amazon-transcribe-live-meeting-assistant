@@ -8,9 +8,12 @@ import { describe, expect, it } from 'vitest';
 import {
   buildTimeline,
   consentAsText,
+  evidenceKindLabel,
+  isCaptionEvidence,
   isPlaceholderSeat,
   latestDecisions,
   participantRows,
+  signalsLabel,
   statusIndicatorType,
   unidentifiedLabel,
   unidentifiedPresentCount,
@@ -227,6 +230,62 @@ describe('meeting-consent', () => {
     expect(text).toContain(
       'Image check: Supports consent (older check). ' +
         'Consented aloud or in LMA, so not expected in this image: Bo Chen. Details: model m, confidence 0.8',
+    );
+  });
+
+  it('says which signals confirmed a reply said aloud, and lists them on its timeline entry', () => {
+    const spoken = (EventId, Signals, extra = {}) => ({
+      EventId,
+      ParticipantName: 'Bo Chen',
+      Decision: 'consent',
+      Source: 'voice',
+      Text: 'LMA, I consent.',
+      Signals,
+      ...extra,
+    });
+    const consent = {
+      Events: [
+        spoken('a', ['listening']),
+        spoken('b', ['captions']),
+        spoken('c', ['listening', 'captions'], { SpeakerLink: { Basis: 'same_segment' } }),
+        spoken('d', null),
+        { EventId: 'e', ParticipantName: 'Ana Silva', Decision: 'consent', Source: 'chat', Signals: ['captions'] },
+      ],
+      Evidence: [
+        {
+          EvidenceId: 'v1',
+          EventId: 'b',
+          S3Key: 'lma-consent-evidence/m1/2026-11-02T10-01-00-000Z-caption-aaa111.jpg',
+          Note: 'Caption line when Bo Chen consented aloud',
+        },
+      ],
+    };
+    const lines = buildTimeline(consent);
+    expect(lines.map((entry) => entry.text)).toEqual([
+      `Bo Chen consented, said aloud, confirmed by LMA's listening: "LMA, I consent."`,
+      `Bo Chen consented, said aloud, confirmed by the meeting's captions: "LMA, I consent."`,
+      `Bo Chen consented, said aloud, confirmed by LMA's listening and the meeting's captions, from its transcript line: "LMA, I consent."`,
+      'Bo Chen consented, said aloud: "LMA, I consent."',
+      'Ana Silva consented, typed in the meeting chat',
+    ]);
+    expect(lines.map((entry) => entry.signals)).toEqual([
+      ['listening'],
+      ['captions'],
+      ['listening', 'captions'],
+      [],
+      [],
+    ]);
+    expect(evidenceKindLabel(lines[1].evidence[0])).toBe('caption line');
+    expect(signalsLabel(['nope'])).toBe('');
+  });
+
+  it('tells a caption line image from a chat screenshot and a participant list by its key', () => {
+    const key = (view) => `lma-consent-evidence/m1/2026-11-02T10-01-00-000Z-${view}-aaa111.jpg`;
+    expect(isCaptionEvidence({ S3Key: key('caption') })).toBe(true);
+    expect(isCaptionEvidence({ S3Key: key('chat') })).toBe(false);
+    expect(evidenceKindLabel({ S3Key: key('chat') })).toBe('screenshot');
+    expect(evidenceKindLabel({ S3Key: key('participants'), Note: 'Participant list when Bo Chen consented' })).toBe(
+      'participant list',
     );
   });
 

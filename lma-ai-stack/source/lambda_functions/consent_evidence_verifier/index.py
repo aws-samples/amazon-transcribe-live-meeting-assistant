@@ -117,17 +117,30 @@ def verify(event: Dict[str, Any]) -> Dict[str, Any]:
     own_names = pure.own_names_of(event.get("OwnNames") or [])
     # The replies the record held when the image was taken, which it is compared with.
     record_replies = [r for r in event.get("RecordReplies") or [] if isinstance(r, dict)]
-    prompt = pure.build_prompt(
-        event.get("NoticeText"),
-        event.get("Mode"),
-        participants,
-        event.get("ConsentPhrases") or [],
-        event.get("ObjectionPhrases") or [],
-        lma_messages,
-        outside_chat,
-        own_names,
-        event.get("SubjectReply"),
-    )
+    # An image of one line of the meeting's live captions (a reply said aloud),
+    # told by the view the VP stored it under, or else of the chat.
+    view = str(event.get("View") or "") or pure.evidence_view(event.get("S3Key"))
+    caption = view == pure.VIEW_CAPTION
+    if caption:
+        prompt = pure.build_caption_prompt(
+            event.get("Mode"),
+            participants,
+            event.get("ConsentPhrases") or [],
+            event.get("ObjectionPhrases") or [],
+            own_names,
+        )
+    else:
+        prompt = pure.build_prompt(
+            event.get("NoticeText"),
+            event.get("Mode"),
+            participants,
+            event.get("ConsentPhrases") or [],
+            event.get("ObjectionPhrases") or [],
+            lma_messages,
+            outside_chat,
+            own_names,
+            event.get("SubjectReply"),
+        )
     response = BEDROCK.converse(
         modelId=model_id,
         messages=[
@@ -156,18 +169,22 @@ def verify(event: Dict[str, Any]) -> Dict[str, Any]:
         block.get("text", "")
         for block in ((response.get("output") or {}).get("message") or {}).get("content") or []
     )
-    parsed = pure.resolve_subject_sender(
-        pure.parse_answer(text, lma_messages, own_names),
-        event.get("SubjectReply"),
-        participants + [str(r.get("ParticipantName") or "") for r in record_replies],
-    )
-    judged = pure.verdict(
-        parsed, record_replies, outside_chat, str(event.get("EventId") or "") or None
-    )
+    parsed = pure.parse_answer(text, lma_messages, own_names)
+    subject = str(event.get("EventId") or "") or None
+    if caption:
+        judged = pure.caption_verdict(parsed, record_replies, subject)
+    else:
+        parsed = pure.resolve_subject_sender(
+            parsed,
+            event.get("SubjectReply"),
+            participants + [str(r.get("ParticipantName") or "") for r in record_replies],
+        )
+        judged = pure.verdict(parsed, record_replies, outside_chat, subject)
     # Sizes and the verdict, never the content: names and replies are meeting data.
     LOGGER.info(
-        "verified consent evidence of %s with %s: readable=%s verdict=%s replies=%d",
+        "verified consent evidence of %s (%s) with %s: readable=%s verdict=%s replies=%d",
         call_id,
+        "caption" if caption else "chat",
         model_id,
         parsed["Readable"],
         judged["Verdict"],

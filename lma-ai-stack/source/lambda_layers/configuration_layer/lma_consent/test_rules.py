@@ -792,3 +792,26 @@ def test_an_objection_decides_an_opt_in_meeting_whether_or_not_the_notice_was_po
     meeting = record("opt_in", "each_participant", Participants=["Ana"])
     meeting["Events"].append(reply("Ana", "objection"))
     assert rules.evaluate(meeting)[:2] == ("objected", False)
+
+
+@pytest.mark.parametrize(
+    "value, source, expected",
+    [
+        (["captions", "listening"], "voice", ["listening", "captions"]),
+        (["captions", "captions", 7, "other"], "voice", ["captions"]),
+        (["listening"], "chat", []),
+        ("listening", "voice", []),
+        (None, "voice", []),
+    ],
+)
+def test_a_spoken_reply_keeps_only_the_known_signals_once_in_order(value, source, expected) -> None:
+    assert rules.reply_signals(value, source) == expected
+
+
+def test_signals_are_merged_in_order() -> None:
+    assert rules.merged_signals(["captions"], ["listening", "nope"]) == ["listening", "captions"]
+    assert rules.merged_signals(None, []) == []
+
+
+def test_reading_replies_from_captions_is_on_by_default() -> None:
+    assert rules.DEFAULT_SETTINGS["readCaptionReplies"] is True

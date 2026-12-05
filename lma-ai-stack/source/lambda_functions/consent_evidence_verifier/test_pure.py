@@ -505,3 +505,86 @@ def test_the_prompt_names_the_reply_the_image_was_taken_for() -> None:
     assert 'sent by "Bo Chen" with the text "LMA, I consent"' in prompt
     assert "avatar, not their name" in prompt
     assert "taken for one reply" not in pure.build_prompt("Notice", "opt_in", [], [], [])
+
+
+# ── an image of one caption line ──────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "key, view",
+    [
+        ("lma-consent-evidence/m/2026-11-02T10-00-05-000Z-caption-a1b2c3.jpg", "caption"),
+        ("lma-consent-evidence/m/2026-11-02T10-00-05-000Z-chat-a1b2c3.jpg", "chat"),
+        ("lma-consent-evidence/m/2026-11-02T10-00-05-000Z-participants-a1b2c3.jpg", "participants"),
+        ("lma-consent-evidence/m/caption.jpg", None),
+        (None, None),
+    ],
+)
+def test_the_view_is_read_from_the_key(key, view) -> None:
+    assert pure.evidence_view(key) == view
+
+
+def test_the_caption_prompt_names_the_phrases_and_never_asks_for_the_notice() -> None:
+    prompt = pure.build_caption_prompt(
+        "opt_in", ["Bo Chen"], ["I consent"], ["I object"], own_names=["Notetaker"]
+    )
+    assert "live captions" in prompt and '"I consent"' in prompt and '"I object"' in prompt
+    assert '"Notetaker"' in prompt and "blacked out" in prompt
+    assert "noticeVisible" not in prompt
+
+
+SPOKEN = [
+    {"EventId": "e1", "ParticipantName": "Bo Chen", "Decision": "consent", "Source": "voice"},
+]
+
+
+def caption_answer(replies, confidence=0.9, any_objection=False):
+    return pure.parse_answer(
+        json.dumps(
+            {
+                "replies": replies,
+                "anyObjection": any_objection,
+                "confidence": confidence,
+                "summary": "One caption line.",
+            }
+        )
+    )
+
+
+def test_a_caption_line_showing_the_spoken_reply_confirms_it() -> None:
+    parsed = caption_answer(
+        [{"name": "Bo Chen (Guest)", "text": "LMA, I consent.", "decision": "consent"}]
+    )
+    result = pure.caption_verdict(parsed, SPOKEN, "e1")
+    assert result["Verdict"] == pure.VERDICT_CONFIRMED, result
+    assert result["MissingParticipants"] == [] and "Bo Chen" in result["Explanation"]
+
+
+@pytest.mark.parametrize(
+    "replies, confidence, subject",
+    [
+        # Nothing readable.
+        ([], 0.9, "e1"),
+        # Somebody else's line.
+        ([{"name": "Ana Silva", "text": "LMA, I consent.", "decision": "consent"}], 0.9, "e1"),
+        # Not sure enough.
+        ([{"name": "Bo Chen", "text": "LMA, I consent.", "decision": "consent"}], 0.3, "e1"),
+        # Taken for no reply on the record.
+        ([{"name": "Bo Chen", "text": "LMA, I consent.", "decision": "consent"}], 0.9, None),
+    ],
+)
+def test_a_caption_line_that_does_not_show_the_reply_is_not_visible(
+    replies, confidence, subject
+) -> None:
+    result = pure.caption_verdict(caption_answer(replies, confidence), SPOKEN, subject)
+    assert result["Verdict"] == pure.VERDICT_NOT_VISIBLE, result
+
+
+def test_a_caption_line_showing_an_objection_the_record_lacks_contradicts_it() -> None:
+    parsed = caption_answer(
+        [{"name": "Bo Chen", "text": "LMA, I object.", "decision": "objection"}],
+        confidence=0.2,
+        any_objection=True,
+    )
+    result = pure.caption_verdict(parsed, SPOKEN, "e1")
+    assert result["Verdict"] == pure.VERDICT_CONTRADICTS, result

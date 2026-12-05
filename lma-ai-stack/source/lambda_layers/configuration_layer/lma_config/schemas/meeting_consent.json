@@ -150,14 +150,21 @@
       "title": "Read spoken replies",
       "description": "Also hear spoken consent replies. Sends meeting audio to the transcription engine while consent is awaited."
     },
-    "advanceConsentEnabled": {
+    "readCaptionReplies": {
       "order": 14,
+      "type": "boolean",
+      "title": "Read spoken replies from the meeting's captions",
+      "description": "Google Meet and Teams in the browser: the Virtual Participant turns the meeting's live captions on for itself, hidden, and also reads spoken replies there, keeping an image of the matched caption line as evidence. Other caption text is not kept.",
+      "dependsOn": { "field": "readSpokenReplies", "value": true }
+    },
+    "advanceConsentEnabled": {
+      "order": 15,
       "type": "boolean",
       "title": "Allow consent given in advance",
       "description": "Let people consent before a meeting, by link or on the My consents page."
     },
     "advanceConsentMaxDays": {
-      "order": 15,
+      "order": 16,
       "type": "integer",
       "title": "Longest consent given in advance, in days",
       "description": "The longest an advance consent can last, in days (1 to 365).",
@@ -166,7 +173,7 @@
       "dependsOn": { "field": "advanceConsentEnabled", "value": true }
     },
     "advanceConsentText": {
-      "order": 16,
+      "order": 17,
       "type": "string",
       "title": "Consent text (given in advance)",
       "description": "What a person agrees to when consenting in advance. Placeholders: {organizer}, {meeting}, {scope}.",
@@ -177,7 +184,7 @@
       "dependsOn": { "field": "advanceConsentEnabled", "value": true }
     },
     "keepAdvanceConsentDeviceDetails": {
-      "order": 17,
+      "order": 18,
       "type": "boolean",
       "title": "Keep sign-in device details with consents given in advance",
       "description": "Also store the IP address and browser of advance consents. The IP address is personal data.",
