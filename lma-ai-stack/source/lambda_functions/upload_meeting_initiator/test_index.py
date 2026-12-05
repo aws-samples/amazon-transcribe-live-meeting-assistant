@@ -1057,28 +1057,35 @@ def test_the_accepted_languages_come_from_the_transcribe_service_model() -> None
 
 
 # ---------------------------------------------------------------------------
-# Meeting Consent: clients without a consent step
+# Meeting Consent: Uploaded recordings
 # ---------------------------------------------------------------------------
 
 
-def test_an_upload_is_refused_where_clients_without_consent_are_refused(env, monkeypatch) -> None:
+def test_an_upload_is_refused_where_uploaded_recordings_are_refused(env, monkeypatch) -> None:
     table, s3_client = env
-    monkeypatch.setattr(index, "_STORE", FakeStore(consent={"clientsWithoutConsent": "reject"}))
+    monkeypatch.setattr(index, "_STORE", FakeStore(consent={"uploadedRecordings": "refuse"}))
     with pytest.raises(index.UploadRefusedError) as raised:
         invoke()
-    message = str(raised.value)
-    assert message == index.UPLOAD_REFUSED_MESSAGE
-    assert "Uploading a recording is turned off on this deployment" in message
-    assert "Streaming clients without a consent step: Refuse the meeting" in message
+    assert str(raised.value) == index.UPLOAD_REFUSED_MESSAGE
+    assert "Uploaded recordings: Refuse uploads" in str(raised.value)
     # Nothing is started: no upload job and no upload URL.
     assert table.calls == []
     assert s3_client.calls == []
 
 
-@pytest.mark.parametrize("consent", [{}, {"clientsWithoutConsent": "accept_with_warning"}])
-def test_an_upload_starts_where_clients_without_consent_are_accepted(
-    env, monkeypatch, consent
-) -> None:
+@pytest.mark.parametrize(
+    "consent",
+    [
+        {},
+        {"uploadedRecordings": "allow"},
+        # Not a value of the setting: the default, allow.
+        {"uploadedRecordings": "sometimes"},
+        # Streaming clients without a consent step do not decide uploads.
+        {"clientsWithoutConsent": "reject"},
+        {"clientsWithoutConsent": "reject", "mode": "opt_in", "uploadedRecordings": "allow"},
+    ],
+)
+def test_an_upload_starts_where_uploaded_recordings_are_allowed(env, monkeypatch, consent) -> None:
     table, _ = env
     monkeypatch.setattr(index, "_STORE", FakeStore(consent=consent))
     assert invoke()["callId"]

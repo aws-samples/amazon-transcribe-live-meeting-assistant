@@ -155,16 +155,14 @@ class ConfigurationUnavailableError(Exception):
 
 
 class UploadRefusedError(Exception):
-    """The deployment's Meeting Consent settings refuse recordings that come without a consent step."""
+    """The deployment's Meeting Consent settings refuse uploaded recordings."""
 
 
-#: The answer to an upload on a deployment whose Meeting Consent settings
-#: refuse clients without a consent step. An uploaded recording is made
-#: outside LMA, so LMA cannot ask its participants for consent.
+#: The answer to an upload on a deployment whose Meeting Consent › Uploaded
+#: recordings setting is Refuse uploads.
 UPLOAD_REFUSED_MESSAGE = (
-    "Uploading a recording is turned off on this deployment. Its Meeting Consent settings refuse "
-    "meetings from clients without a consent step (Streaming clients without a consent step: "
-    "Refuse the meeting), and LMA cannot ask the people in an uploaded recording for their consent."
+    "Uploading a recording is turned off on this deployment (Meeting Consent › Uploaded "
+    "recordings: Refuse uploads)."
 )
 
 
@@ -211,7 +209,7 @@ def _transcription_settings() -> dict:
 
 
 def _uploads_refused() -> bool:
-    """Whether the Meeting Consent settings refuse clients without a consent step, read now.
+    """Whether Meeting Consent › Uploaded recordings refuses uploads, read now.
 
     The section's cache tier is immediate. Settings that cannot be read refuse
     the upload rather than allow it, as the consent resolver does.
@@ -223,7 +221,7 @@ def _uploads_refused() -> bool:
         values = _STORE.get_section(MEETING_CONSENT.name).values
     except ConfigurationTableNotConfigured:
         # A function deployed without the table name: the shipped defaults,
-        # which accept such clients. Every deployed copy is given the table.
+        # which allow uploads. Every deployed copy is given the table.
         return False
     except (ClientError, BotoCoreError, ConfigurationError) as error:
         logger.exception("could not read the Meeting Consent settings")
@@ -231,7 +229,7 @@ def _uploads_refused() -> bool:
             "The Meeting Consent settings could not be read; try the upload again."
         ) from error
     settings = consent_rules.effective_settings(offered_settings(MEETING_CONSENT.name, values))
-    return settings.get("clientsWithoutConsent") == "reject"
+    return settings.get("uploadedRecordings") == "refuse"
 
 
 def _transcription_language(requested_language_code: str | None) -> dict:
@@ -554,9 +552,7 @@ def lambda_handler(event, context):  # noqa: ARG001
         logger.warning("Validation error: %s", err)
         raise
     if _uploads_refused():
-        logger.info(
-            "Upload refused for %s: Meeting Consent refuses clients without a consent step", owner
-        )
+        logger.info("Upload refused for %s: Meeting Consent refuses uploaded recordings", owner)
         raise UploadRefusedError(UPLOAD_REFUSED_MESSAGE)
 
     call_id = _build_call_id(normalized["meetingTopic"], normalized["callerSuppliedCallId"])

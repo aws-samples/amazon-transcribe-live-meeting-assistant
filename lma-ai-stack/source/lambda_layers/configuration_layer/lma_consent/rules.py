@@ -58,6 +58,8 @@ MODE_NOTIFY = "notify"
 MODE_OPT_IN = "opt_in"
 #: From least to most strict.
 MODES: Tuple[str, ...] = (MODE_OFF, MODE_NOTIFY, MODE_OPT_IN)
+#: The values of Uploaded recordings.
+UPLOADED_RECORDINGS: Tuple[str, ...] = ("allow", "refuse")
 
 RULE_EACH_PARTICIPANT = "each_participant"
 RULE_OWNER_ATTESTS = "owner_attests"
@@ -131,6 +133,10 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     # consent step while the mode is notify or opt_in: "accept_with_warning" or
     # "reject". Read by the transcriber only.
     "clientsWithoutConsent": "accept_with_warning",
+    # Read by the upload initiator only: whether Upload Audio accepts a recording,
+    # which was made outside LMA ("allow", relying on the consent obtained when it
+    # was recorded) or is refused ("refuse").
+    "uploadedRecordings": "allow",
     # Read by the Virtual Participant only: whether it leaves the meeting after
     # a participant objects, rather than staying in it without capturing.
     "leaveOnObjection": False,
@@ -424,6 +430,8 @@ def effective_settings(values: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
         merged["mode"] = DEFAULT_SETTINGS["mode"]
     if merged["consentRule"] not in RULES:
         merged["consentRule"] = DEFAULT_SETTINGS["consentRule"]
+    if merged["uploadedRecordings"] not in UPLOADED_RECORDINGS:
+        merged["uploadedRecordings"] = DEFAULT_SETTINGS["uploadedRecordings"]
     merged["consentPhrases"] = split_phrases(merged["consentPhrases"])
     merged["objectionPhrases"] = split_phrases(merged["objectionPhrases"])
     return merged
