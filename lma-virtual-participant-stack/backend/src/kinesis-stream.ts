@@ -3,6 +3,7 @@ import { defaultProvider } from '@aws-sdk/credential-provider-node';
 import { details } from './details.js';
 import { buildDiarizedSegments, type TranscribeItem } from './transcribe-diarization.js';
 import { SpeakerFusion } from './speaker-fusion.js';
+import { CaptionNaming } from './caption-naming.js';
 import { agendaStartFields, type VpAgenda } from './meeting-agenda.js';
 import {
   meetingPlatformName,
@@ -306,6 +307,8 @@ class KinesisStreamManager {
   // new offset starts a new vote.
   private voiceLabels = new SpeakerFusion();
   private voiceLabelsOffset: number | null = null;
+  // The same session's evidence from the platform's captions (caption-naming.ts).
+  private captionNames = new CaptionNaming();
 
   constructor() {
     // In local test mode, explicitly use default provider which checks credentials file first
@@ -740,6 +743,7 @@ class KinesisStreamManager {
     // Set once per meeting, so a new meeting starts with no label owners.
     this.voiceLabels = new SpeakerFusion();
     this.voiceLabelsOffset = null;
+    this.captionNames = new CaptionNaming();
   }
 
   /**
@@ -861,8 +865,10 @@ class KinesisStreamManager {
     if (this.voiceLabelsOffset !== timeOffsetSeconds) {
       this.voiceLabels = new SpeakerFusion();
       this.voiceLabelsOffset = timeOffsetSeconds;
+      this.captionNames = new CaptionNaming();
     }
     const labels = this.voiceLabels;
+    const captions = this.captionNames;
     const segments = buildDiarizedSegments(items, {
       resultId,
       timeOffsetSeconds,
@@ -883,12 +889,18 @@ class KinesisStreamManager {
       // participants, so a Transcribe label often never reaches the share
       // that lets it name a row, and its rows are then named by the platform.
       voiceName: this.diarize
-        ? (label, start, end) => {
-            const attribution = labels.attribute({
+        ? (label, start, end, text) => {
+            const fused = labels.attribute({
               label,
               pageName: this.rosterLookup?.(start, end) ?? speakerName,
               coverage: this.rosterCoverage?.(start, end) ?? [],
             });
+            // A voice the platform's captions name names the whole run
+            // (caption-naming.ts); the run is evidence for that first.
+            const attribution = captions.nameFinal(
+              { label, text, startSec: start, endSec: end, rowId: `${resultId}-${label}-${start}` },
+              fused,
+            );
             return attribution.source === 'page' ? undefined : attribution.speaker;
           }
         : undefined,

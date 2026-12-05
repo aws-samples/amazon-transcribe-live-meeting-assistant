@@ -37,6 +37,8 @@ import { details, matchesEndCommand, matchesChatCommand, exitMessagesFor, ExitIn
 import { recordTranscriptionPause } from './transcription-pause.js';
 import { transcriptionService } from './scribe.js';
 import { createStatusManager } from './status-manager.js';
+import { GOOGLE_MEET_CAPTIONS } from './caption-platforms.js';
+import { startCaptionEvidence } from './caption-runtime.js';
 import { voiceAssistant } from './voice-assistant.js';
 import { applyAssistantChatCommand, createDuplicateToggleFilter, parseAssistantChatCommand } from './assistant-toggles.js';
 import { allChatHelpMessages, chatHelpMessages } from './chat-help.js';
@@ -1436,6 +1438,16 @@ export default class GoogleMeet {
         log.info('Successfully joined Google Meet meeting');
 
         await this.dismissTips(page);
+        // The platform's live captions, as evidence for naming voices
+        // (caption-runtime.ts): turned on now, before the chat is opened and
+        // anything is posted, and hidden from the picture. Every attempt runs in
+        // the chat's send queue, so a later one never clicks while a post is
+        // being typed; Meet's "c" shortcut is used on this first attempt only.
+        // Best effort: a meeting without captions is named as before.
+        await startCaptionEvidence(page, GOOGLE_MEET_CAPTIONS, {
+            ownNames: this.ownIdentities(),
+            exclusive: (work) => this.sendQueue(work),
+        }).catch((e) => log.warn('[captions] could not start reading the captions (non-fatal):', e));
         await substep('In the meeting — opening chat panel…');
         await this.openChatPanel(page);
         await substep('In the meeting — posting introduction message…');
