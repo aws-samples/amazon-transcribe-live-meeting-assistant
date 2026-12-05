@@ -145,6 +145,17 @@ read the snapshot and commit `security/test-results/<x.y.z>/`. When no stack is
 available, say so in the release pull request rather than leaving it unexplained;
 `make release` notes a missing snapshot but does not stop on it.
 
+The AWS Continuum penetration test is the release's manual, billed tier
+(`make stacktest-continuum`; see [run-security-tests](../run-security-tests/SKILL.md)).
+Ask the user whether it runs for this release; never start its job (`CONFIRM=1`)
+without their approval of the cost in this conversation. It deploys its own
+disposable stack from the release commit (`FROM_CODE=1`) in `us-east-1`, and a job
+runs for many hours, so start it early in the cycle. Once its findings are triaged
+and their fixes merged, add `CONTINUUM_DIR=scratch/continuum/<run id>` (and
+`CONTINUUM_TASK_HOURS_USED=<hours>`) to the snapshot command above, as
+curate-security-results describes. Without it, `continuum.md` records the test as
+not run; say in the release pull request why it did not run.
+
 ## Step 7 — Check what CI does not
 
 The release pull request's CI runs the suites the change needs, and the push to
