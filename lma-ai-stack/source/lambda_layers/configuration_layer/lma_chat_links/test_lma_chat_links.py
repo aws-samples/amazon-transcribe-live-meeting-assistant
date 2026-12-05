@@ -126,9 +126,23 @@ def test_the_kept_links_stop_at_their_limit() -> None:
     url = "https://example.com/" + "a" * 1000
     rows = [_line(f"{url}{n}", n) for n in range(100)]
     kept = links.kept_links(rows)
-    assert sum(len(k["Url"]) for k in kept) <= links.MAX_KEPT_LINK_CHARS
+    assert (
+        sum(links.kept_link_size(k["Url"], k["SharedBy"]) for k in kept)
+        <= links.MAX_KEPT_LINK_CHARS
+    )
     assert 0 < len(kept) < 100
     assert [k["StartTime"] for k in kept] == [float(n) for n in range(len(kept))]
+
+
+def test_the_kept_links_limit_counts_each_entry_s_sender_and_fields() -> None:
+    """Many short links from a long name stay within the limit as stored."""
+    name = "N" * 500
+    rows = [_line(f"https://e.co/{n}", n, name) for n in range(5000)]
+    kept = links.kept_links(rows)
+    assert all(len(k["SharedBy"]) == links.MAX_SHARED_BY_CHARS for k in kept)
+    stored = sum(len(k["Url"]) + len(k["SharedBy"]) + links.KEPT_LINK_OVERHEAD for k in kept)
+    assert stored <= links.MAX_KEPT_LINK_CHARS
+    assert 0 < len(kept) < 5000
 
 
 def test_the_kept_links_are_read_back_as_readers_give_them() -> None:

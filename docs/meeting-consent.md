@@ -226,8 +226,11 @@ not have to repeat them, and stays right when they change. It names what a
 meeting keeps as a participant knows it: the summary, the notes (the
 whiteboards), the transcript, the recordings and the shared files (the chat
 attachments). It names the shared files only when **Virtual Participant ›
-Capture chat attachments** is on, since otherwise a meeting keeps none. It says first what is deleted after the summary, and when, then
-what is kept, and for how long:
+Capture chat attachments** is on, since otherwise a meeting keeps none. When
+only the transcript itself is deleted, it also names the links shared in the
+chat, which the deletion keeps on the meeting record for the meeting record's
+period. It says first what is deleted after the summary, and when, then what
+is kept, and for how long:
 
 - **Delete the transcript after the summary** and **Delete the recordings
   after the summary** give the deletions. With **What the transcript deletion
@@ -243,8 +246,9 @@ For example, with the transcript deleted 15 minutes after the summary,
 captured and every period at 90 days:
 
 > The transcript and the chat lines in it are deleted 15 minutes after the
-> summary is written. The summary, the notes, the recordings and the shared
-> files are kept for 90 days, unless the meeting is deleted sooner.
+> summary is written. The summary, the notes, the recordings, the shared files
+> and the links shared in the chat are kept for 90 days, unless the meeting is
+> deleted sooner.
 
 With nothing deleted after the summary, chat attachments captured and every
 period at 90 days:

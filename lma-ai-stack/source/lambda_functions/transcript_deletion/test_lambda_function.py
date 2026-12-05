@@ -1161,6 +1161,29 @@ def test_the_raw_content_scope_keeps_the_chat_links_as_data_before_the_lines_go(
     ]
 
 
+def test_a_failure_to_keep_the_chat_links_still_deletes_the_transcript(aws, monkeypatch):
+    _set_scope(monkeypatch, "raw_content")
+    _with_drawn_content(aws)
+    table = lf._table()
+
+    class RefusesLinks:
+        def __getattr__(self, name):
+            return getattr(table, name)
+
+        def update_item(self, **kwargs):
+            if kwargs.get("UpdateExpression") == "SET #links = :links":
+                raise ClientError(
+                    {"Error": {"Code": "ValidationException", "Message": "too large"}}, "UpdateItem"
+                )
+            return table.update_item(**kwargs)
+
+    monkeypatch.setattr(lf, "_table", RefusesLinks)
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert [k for k in aws.table.items if k[0] == f"trs#{CALL_ID}"] == []
+    assert "ChatLinks" not in _meeting(aws)
+    assert _meeting(aws)["TranscriptDeletedAt"]
+
+
 def test_a_chat_without_links_keeps_no_links(aws, monkeypatch):
     _set_scope(monkeypatch, "raw_content")
     lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)

@@ -661,9 +661,7 @@ def test_the_transcript_deleted_preset_states_its_retention_with_the_placeholder
     sentences = _rendered_retention()
     assert sentences == (
         "The transcript and the chat lines in it are deleted 15 minutes after the summary is written. "
-        "The summary, the "
-        "notes, the recordings and the shared files are kept for 90 days, unless the meeting is "
-        "deleted sooner."
+        "The summary, the notes, the recordings, the shared files and the links shared in the chat are kept for 90 days, unless the meeting is deleted sooner."
     )
     from lma_consent import advance, rules
 

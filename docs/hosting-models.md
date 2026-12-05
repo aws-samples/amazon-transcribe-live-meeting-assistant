@@ -338,8 +338,8 @@ recorded, the video sentence:
 > summary and whiteboard notes are written from it. The organizer's team is
 > offered live guidance during the meeting. The transcript and the chat lines in
 > it are deleted 15 minutes after the summary is written. The summary, the
-> notes, the recordings and the shared files are kept for 90 days, unless the
-> meeting is deleted sooner. LMA also keeps a record of this request and of each
+> notes, the recordings, the shared files and the links shared in the chat are
+> kept for 90 days, unless the meeting is deleted sooner. LMA also keeps a record of this request and of each
 > reply, with screenshots of the meeting chat and participant list. Nothing is
 > recorded or transcribed until everyone present has agreed.
 
@@ -351,8 +351,9 @@ and the text a person agrees to in advance:
 > feed and any screen I share. An AI summary and whiteboard notes are written
 > from each meeting. The organizer's team is offered live guidance during it.
 > The transcript and the chat lines in it are deleted 15 minutes after the
-> summary is written. The summary, the notes, the recordings and the shared
-> files are kept for 90 days, unless the meeting is deleted sooner. Each meeting
+> summary is written. The summary, the notes, the recordings, the shared files
+> and the links shared in the chat are kept for 90 days, unless the meeting is
+> deleted sooner. Each meeting
 > is shared with the people on its participant list, who can open a read-only
 > page of it in LMA. LMA keeps a record of this consent for as long as it keeps
 > a meeting's summary, counted from when the consent ends. It also keeps a

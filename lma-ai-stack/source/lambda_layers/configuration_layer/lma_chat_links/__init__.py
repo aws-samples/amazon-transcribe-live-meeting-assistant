@@ -192,9 +192,19 @@ def strip_links(text: object) -> str:
 #: The meeting record's attribute that holds them: a list of
 #: ``{"Url", "StartTime", "SharedBy"}``, each address once, in time order.
 KEPT_LINKS_FIELD = "ChatLinks"
-#: The most characters of addresses kept, so the list always fits on the
-#: meeting record. Links after the limit are not kept.
+#: The most characters the kept list holds, so it always fits on the meeting
+#: record: each entry counts its address, its sender and KEPT_LINK_OVERHEAD for
+#: its field names and time. Links after the limit are not kept.
 MAX_KEPT_LINK_CHARS = 64_000
+#: What each kept entry adds to its address and sender, as stored.
+KEPT_LINK_OVERHEAD = 48
+#: The most characters of a sender's name a kept link holds.
+MAX_SHARED_BY_CHARS = 200
+
+
+def kept_link_size(url: str, shared_by: Optional[str]) -> int:
+    """The characters one kept link counts against MAX_KEPT_LINK_CHARS."""
+    return len(url) + len(shared_by or "") + KEPT_LINK_OVERHEAD
 
 
 def _number(value: object) -> float:
@@ -212,7 +222,8 @@ def kept_links(
     ``rows`` are the chat lines, each with ``Transcript``, ``StartTime`` and
     ``Speaker`` (the sender as shown), in time order; ``existing`` is a list
     kept before, whose links come first and are not repeated. Each address is
-    kept once, where it was first shared, until MAX_KEPT_LINK_CHARS.
+    kept once, where it was first shared, until MAX_KEPT_LINK_CHARS (each entry
+    counted by kept_link_size), with at most MAX_SHARED_BY_CHARS of its sender.
     """
     found: List[Dict[str, Any]] = []
     seen = set()
@@ -222,10 +233,12 @@ def kept_links(
         nonlocal used
         if url in seen:
             return True
-        if used + len(url) > MAX_KEPT_LINK_CHARS:
+        shared_by = shared_by[:MAX_SHARED_BY_CHARS] if shared_by else shared_by
+        size = kept_link_size(url, shared_by)
+        if used + size > MAX_KEPT_LINK_CHARS:
             return False
         seen.add(url)
-        used += len(url)
+        used += size
         found.append({"Url": url, "StartTime": start, "SharedBy": shared_by})
         return True
 

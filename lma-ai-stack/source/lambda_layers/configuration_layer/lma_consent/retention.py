@@ -28,8 +28,10 @@ no ``RetentionText`` fills ``{retention}`` with nothing.
 The sentences say one thing each, without semicolons, in plain words: what is
 deleted and when, then what is kept and for how long. What is kept is named
 as a participant knows it: the summary, the notes (the whiteboards), the
-transcript, the recordings and the shared files (the chat attachments). The
-summary is kept with the meeting record. The notes, the transcript and the
+transcript, the recordings and the shared files (the chat attachments), and,
+once only the transcript itself is deleted, the links shared in the chat, which
+are then kept on the meeting record. The summary and those links are kept with
+the meeting record. The notes, the transcript and the
 shared files are kept for the transcript's period, at most the meeting
 record's. The recordings are kept for the recordings' period.
 
@@ -61,6 +63,9 @@ NOTES = "the notes"
 TRANSCRIPT = "the transcript"
 RECORDINGS = "the recordings"
 SHARED_FILES = "the shared files"
+#: Kept on the meeting record when only the transcript itself is deleted: the
+#: addresses shared in the chat, with who shared them (ChatLinks).
+CHAT_LINKS = "the links shared in the chat"
 #: Said with the transcript when it is deleted: its chat lines go with it.
 CHAT_LINES = "the chat lines in it"
 _SINGULAR = {SUMMARY, TRANSCRIPT}
@@ -132,7 +137,9 @@ def retention_text(
 
     ``shared_files`` is whether the meeting's chat attachments are captured
     (Virtual Participant › Capture chat attachments); without it there are no
-    shared files to keep or delete, and the sentences do not name them.
+    shared files to keep or delete, and the sentences do not name them. With
+    the ``raw_content`` scope the links shared in the chat are named as kept,
+    for the meeting record's period, since the deletion keeps them as data.
 
     ``transcript_delay`` and ``recording_delay`` are minutes after the summary
     (0 for immediately), or None when that deletion is off. ``scope`` is what
@@ -162,9 +169,13 @@ def retention_text(
         TRANSCRIPT: transcript_period,
         RECORDINGS: recording_days,
         SHARED_FILES: transcript_period,
+        CHAT_LINKS: meeting_days,
     }
     groups: List[Tuple[Optional[float], List[str]]] = []
     kinds = (SUMMARY, NOTES, TRANSCRIPT, RECORDINGS) + ((SHARED_FILES,) if shared_files else ())
+    if transcript_delay is not None and scope == SCOPE_RAW_CONTENT:
+        # The deletion keeps the chat's links as data before the chat lines go.
+        kinds += (CHAT_LINKS,)
     for item in kinds:
         if item in gone:
             continue

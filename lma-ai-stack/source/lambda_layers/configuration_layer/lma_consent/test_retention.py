@@ -39,9 +39,9 @@ CASES = [
     (
         "transcript alone, 15 minutes, recordings kept",
         dict(transcript=15, scope="raw_content"),
-        "The transcript and the chat lines in it are deleted 15 minutes after the summary is written. The summary, the "
-        "notes, the recordings and the shared files are kept for 90 days, unless the meeting is "
-        "deleted sooner.",
+        "The transcript and the chat lines in it are deleted 15 minutes after the summary is written. "
+        "The summary, the notes, the recordings, the shared files and the links shared in the chat "
+        "are kept for 90 days, unless the meeting is deleted sooner.",
     ),
     (
         "everything, 15 minutes, recordings kept",
@@ -60,9 +60,9 @@ CASES = [
     (
         "transcript alone, immediately",
         dict(transcript=0, scope="raw_content"),
-        "The transcript and the chat lines in it are deleted as soon as the summary is written. The summary, the notes, "
-        "the recordings and the shared files are kept for 90 days, unless the meeting is deleted "
-        "sooner.",
+        "The transcript and the chat lines in it are deleted as soon as the summary is written. "
+        "The summary, the notes, the recordings, the shared files and the links shared in the chat "
+        "are kept for 90 days, unless the meeting is deleted sooner.",
     ),
     (
         "recordings alone, immediately",
@@ -75,8 +75,8 @@ CASES = [
         "both at the same time",
         dict(transcript=30, scope="raw_content", recordings=30),
         "The transcript, the chat lines in it and the recordings are deleted 30 minutes after the summary is written. "
-        "The summary, the notes and the shared files are kept for 90 days, unless the meeting is "
-        "deleted sooner.",
+        "The summary, the notes, the shared files and the links shared in the chat are kept for "
+        "90 days, unless the meeting is deleted sooner.",
     ),
     (
         "both, everything, at the same time",
@@ -89,8 +89,8 @@ CASES = [
         "both at different times, the earlier first",
         dict(transcript=15, scope="raw_content", recordings=0),
         "The recordings are deleted as soon as the summary is written. The transcript and the chat lines in it are deleted "
-        "15 minutes after the summary is written. The summary, the notes and the shared files "
-        "are kept for 90 days, unless the meeting is deleted sooner.",
+        "15 minutes after the summary is written. The summary, the notes, the shared files and the "
+        "links shared in the chat are kept for 90 days, unless the meeting is deleted sooner.",
     ),
     (
         "the scope says nothing while the transcript is kept",
@@ -150,9 +150,8 @@ def test_the_settings_are_read_from_the_section_and_the_stack():
     }
     env = {"AUDIO_RECORDING_EXPIRATION_IN_DAYS": "90"}
     assert retention.retention_text_from(values, env) == (
-        "The transcript and the chat lines in it are deleted 15 minutes after the summary is written. The summary, the "
-        "notes, the recordings and the shared files are kept for 90 days, unless the meeting is "
-        "deleted sooner."
+        "The transcript and the chat lines in it are deleted 15 minutes after the summary is written. "
+        "The summary, the notes, the recordings, the shared files and the links shared in the chat are kept for 90 days, unless the meeting is deleted sooner."
     )
 
 
@@ -284,5 +283,5 @@ def test_shared_files_are_named_only_when_chat_attachments_are_captured():
         **common,
     ) == (
         "The transcript and the chat lines in it are deleted 15 minutes after the summary is written. "
-        "The summary, the notes and the recordings are kept for 90 days, unless the meeting is deleted sooner."
+        "The summary, the notes, the recordings and the links shared in the chat are kept for 90 days, unless the meeting is deleted sooner."
     )

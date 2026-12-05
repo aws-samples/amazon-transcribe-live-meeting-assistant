@@ -615,7 +615,9 @@ def keep_chat_links(call_id: str) -> int:
     deleted: each address once, where it was first shared, with when and by
     whom (lma_chat_links.kept_links). The links already kept come first, so a
     run that follows one keeps them and adds what was written since. Nothing
-    is written when the chat shared no new link.
+    is written when the chat shared no new link. A failure to keep them is
+    logged and does not stop the deletion: it keeps nothing, and the
+    transcript is deleted all the same.
     """
     rows = _chat_lines(call_id)
     meeting = (
@@ -650,9 +652,21 @@ def keep_chat_links(call_id: str) -> int:
             ExpressionAttributeValues={":links": stored},
         )
     except ClientError as error:
-        if _error_code(error) != "ConditionalCheckFailedException":
-            raise
-        LOGGER.info("meeting %s has no record; its chat links are not kept", call_id)
+        if _error_code(error) == "ConditionalCheckFailedException":
+            LOGGER.info("meeting %s has no record; its chat links are not kept", call_id)
+        else:
+            LOGGER.warning(
+                "could not keep the chat links of meeting %s; deleting the transcript anyway: %s",
+                call_id,
+                _error_code(error),
+            )
+        return 0
+    except BotoCoreError as error:
+        LOGGER.warning(
+            "could not keep the chat links of meeting %s; deleting the transcript anyway: %s",
+            call_id,
+            type(error).__name__,
+        )
         return 0
     return len(links)
 

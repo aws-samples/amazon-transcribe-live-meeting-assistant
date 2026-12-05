@@ -1018,6 +1018,7 @@ capabilities:
       - preset:customer-account
       - preset:minimised-content
       - preset:engagement-full-record
+      - preset:engagement-full-record-transcript-deleted
     related: [capability:hosting-models, extension:configuration-preset]
 
   - id: hosting-models
@@ -1030,17 +1031,21 @@ capabilities:
       platforms' administrators may need to allow, and moving meetings between the
       two with `lma meetings delete --label`. A third preset keeps the full record of
       each team-hosted meeting: audio, video, chat, transcript, summary and
-      whiteboards, with the team-hosted consent settings.
+      whiteboards, with the team-hosted consent settings. A fourth keeps that record
+      without the transcript, which is deleted 15 minutes after the summary is
+      written, and its consent texts state the retention with `{retention}`.
     evidence:
       - docs/hosting-models.md
       - docs/hosting-models.md#the-two-models
       - docs/hosting-models.md#the-full-record-external-meetings-preset
+      - docs/hosting-models.md#the-full-record-transcript-deleted-external-meetings-preset
       - docs/lma-cli.md#lma-meetings-delete--delete-meetings-by-label
     tags:
       - governance
       - preset:team-hosted-external
       - preset:customer-account
       - preset:engagement-full-record
+      - preset:engagement-full-record-transcript-deleted
     related: [question:hosting-model, capability:configuration-presets]
 
   - id: configuration-profiles
