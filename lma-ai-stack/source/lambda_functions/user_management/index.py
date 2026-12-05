@@ -943,7 +943,8 @@ def _delete_notification_preferences(username):
 #      created; a request naming any other address is refused whole.
 #   3. Only accounts that do not exist are created, and only ever in the
 #      Participant group. An existing account is never changed.
-#   4. The answer about an account is "none" or its role, nothing else.
+#   4. The answer about an account is "none" or, to an Admin, its role; a User
+#      is told only that an account exists ("account"). Nothing else.
 #   5. A User creates at most PARTICIPANT_ACCOUNTS_PER_DAY accounts a UTC day
 #      (counted in the event-sourcing table under usr#<username>); every caller
 #      at most PARTICIPANT_ACCOUNTS_PER_REQUEST in one request.
@@ -959,6 +960,8 @@ def _delete_notification_preferences(username):
 # condition and the web UI compare it.
 
 NO_ACCOUNT = "none"
+#: What a User is told of an address that has an account: that it has one, not its role.
+HAS_ACCOUNT = "account"
 #: An address whose account could not be looked up (the user pool kept throttling).
 UNKNOWN_ACCOUNT = "unknown"
 THROTTLE_CODES = ("TooManyRequestsException", "ThrottlingException")
@@ -974,7 +977,8 @@ MAX_PARTICIPANTS = 100
 MAX_MEETING_REF_CHARS = 256
 PARTICIPANT_ACCOUNTS_PER_DAY = int(os.environ.get("PARTICIPANT_ACCOUNTS_PER_DAY", "25"))
 PARTICIPANT_ACCOUNTS_PER_REQUEST = 25
-PARTICIPANT_LOOKUPS_PER_DAY = int(os.environ.get("PARTICIPANT_LOOKUPS_PER_DAY", "1000"))
+#: Three full participant lists' worth of different addresses (MAX_PARTICIPANTS each).
+PARTICIPANT_LOOKUPS_PER_DAY = int(os.environ.get("PARTICIPANT_LOOKUPS_PER_DAY", "300"))
 LOOKUP_WORKERS = 8
 # The daily counts are kept for two days, then the table's time to live removes them.
 DAILY_COUNT_TTL_SECONDS = 2 * 86400
@@ -1201,9 +1205,20 @@ def get_meeting_participant_accounts(event, args):
     _reserve_lookups(caller, [p["email"] for p in participants], time.time())
     accounts = _accounts_of([p["email"] for p in participants])
     return [
-        {"name": p["name"], "email": p["email"], "account": accounts[p["email"]]}
+        {
+            "name": p["name"],
+            "email": p["email"],
+            "account": _answer_for(caller, accounts[p["email"]]),
+        }
         for p in participants
     ]
+
+
+def _answer_for(caller, account):
+    """An account answer as the caller may see it: the role to an Admin, presence to a User."""
+    if caller["is_admin"] or account in (NO_ACCOUNT, UNKNOWN_ACCOUNT):
+        return account
+    return HAS_ACCOUNT
 
 
 def _domain_allowed(email):

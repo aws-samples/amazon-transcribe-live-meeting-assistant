@@ -16,9 +16,12 @@ meeting, a second User, and a Participant. Then:
     Puts on the call data stream the START a Virtual Participant started with a
     participant list sends, owned by the first User, and reads the list back
     from the meeting record the Call Event Processor creates.
-``test_the_owner_reads_whether_each_attendee_has_an_account``
-    getMeetingParticipantAccounts, as the owner, answers Admin, User,
-    Participant and none for the four listed addresses, and nothing else.
+``test_user_caller_gets_account_presence_without_role``
+    getMeetingParticipantAccounts, as the owner (a User), answers "account"
+    for the three listed addresses with an account and none for the fourth,
+    and nothing else.
+``test_admin_caller_gets_account_role``
+    The same, as an Admin, answers Admin, User, Participant and none.
 ``test_another_user_and_a_participant_are_refused``
     The second User is refused all three operations by the resolvers (not the
     meeting's owner); the Participant is refused them by AppSync at the field.
@@ -261,10 +264,25 @@ def test_the_meeting_carries_the_participant_list_it_was_started_with(meeting, u
     assert record["ParticipantsUpdatedBy"] == users["User"].username
 
 
-def test_the_owner_reads_whether_each_attendee_has_an_account(deployment, meeting, users, new_address) -> None:
+def test_user_caller_gets_account_presence_without_role(deployment, meeting, users, new_address) -> None:
+    """The owner, a User, is told which attendees have an account, and not with which role."""
     call_id, _record = meeting
     answer = _data(
         probe.call(deployment, users["User"], GET_ACCOUNTS, {"CallId": call_id}), "getMeetingParticipantAccounts"
+    )
+    assert [(entry["email"].lower(), entry["account"]) for entry in answer] == [
+        (users["Admin"].username.lower(), "account"),
+        (users["User"].username.lower(), "account"),
+        (users["Participant"].username.lower(), "account"),
+        (new_address.lower(), "none"),
+    ]
+    assert all(set(entry) == {"name", "email", "account"} for entry in answer)
+
+
+def test_admin_caller_gets_account_role(deployment, meeting, users, new_address) -> None:
+    call_id, _record = meeting
+    answer = _data(
+        probe.call(deployment, users["Admin"], GET_ACCOUNTS, {"CallId": call_id}), "getMeetingParticipantAccounts"
     )
     assert [(entry["email"].lower(), entry["account"]) for entry in answer] == [
         (users["Admin"].username.lower(), "Admin"),
@@ -272,7 +290,6 @@ def test_the_owner_reads_whether_each_attendee_has_an_account(deployment, meetin
         (users["Participant"].username.lower(), "Participant"),
         (new_address.lower(), "none"),
     ]
-    assert all(set(entry) == {"name", "email", "account"} for entry in answer)
 
 
 def test_another_user_and_a_participant_are_refused(deployment, meeting, users, new_address) -> None:
@@ -340,7 +357,7 @@ def test_the_owner_creates_a_participant_account_for_a_listed_attendee(
     statuses = _data(
         probe.call(deployment, owner, GET_ACCOUNTS, {"CallId": call_id}), "getMeetingParticipantAccounts"
     )
-    assert statuses[-1]["account"] == "Participant"
+    assert statuses[-1]["account"] == "account"
 
 
 def test_the_owner_changes_the_list(deployment, meeting, users) -> None:
@@ -572,7 +589,7 @@ def test_a_scheduled_virtual_participant_s_list_is_read_before_its_meeting_exist
             probe.call(deployment, owner, GET_ACCOUNTS, {"VirtualParticipantId": vp["id"]}),
             "getMeetingParticipantAccounts",
         )
-        assert [(e["email"], e["account"]) for e in answer] == [(users["Admin"].username, "Admin")]
+        assert [(e["email"], e["account"]) for e in answer] == [(users["Admin"].username, "account")]
         refused = probe.call(deployment, users["Other"], GET_ACCOUNTS, {"VirtualParticipantId": vp["id"]})
         assert "Unauthorized" in _error_text(refused), refused
     finally:
