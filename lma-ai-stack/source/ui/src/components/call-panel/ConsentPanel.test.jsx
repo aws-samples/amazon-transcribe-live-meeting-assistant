@@ -320,6 +320,17 @@ describe('ChatMessageEvidence', () => {
     ).toBeTruthy();
   });
 
+  it('says the element was removed with the transcript when the transcript was deleted', () => {
+    const { Snippet, MessageId, ...removed } = message;
+    render(<ChatMessageEvidence message={removed} transcriptDeleted />);
+    expect(
+      screen.getByText(
+        `The message's element was removed with the transcript; its SHA-256 is ${'a'.repeat(64)} (3000 characters).`,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/to fit the consent record/)).toBeNull();
+  });
+
   it('says when the words and the rest of the message were not kept', () => {
     const { Text, ...withoutWords } = message;
     const { unmount } = render(<ChatMessageEvidence message={withoutWords} />);
