@@ -4,6 +4,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   buildVncConnection,
+  deploymentVncEndpoint,
+  deploymentWebHost,
   isMicrovmEndpoint,
   fetchMicrovmAuthToken,
   fetchVncEdgeToken,
@@ -171,5 +173,52 @@ describe('fetchVncEdgeToken', () => {
     // e.g. the caller does not have access to this Virtual Participant.
     const client = { graphql: vi.fn().mockRejectedValue(new Error('Not authorized')) };
     await expect(fetchVncEdgeToken(client, 'vp-1')).rejects.toThrow(/Not authorized/);
+  });
+});
+
+describe('deploymentVncEndpoint', () => {
+  const deployment = { webHost: 'meetings.example.com', region: 'us-west-2' };
+
+  it('connects an ECS viewer to the web UI host, on the path for this VP', () => {
+    expect(deploymentVncEndpoint(CF_ENDPOINT, 'vp-123', deployment)).toBe('wss://meetings.example.com/vnc/vp-123');
+  });
+
+  it('keeps a MicroVM endpoint in the deployment Region as it is', () => {
+    expect(deploymentVncEndpoint(MVM_ENDPOINT, 'vp-123', deployment)).toBe(MVM_ENDPOINT);
+    expect(deploymentVncEndpoint(`${MVM_ENDPOINT}/`, 'vp-123', deployment)).toBe(MVM_ENDPOINT);
+  });
+
+  it.each([
+    ['another path', 'wss://d123abc.cloudfront.net/vnc/vp-999'],
+    ['a path below the VP', 'wss://d123abc.cloudfront.net/vnc/vp-123/x'],
+    ['a query', `${CF_ENDPOINT}?next=1`],
+    ['credentials in the URL', 'wss://user:pw@d123abc.cloudfront.net/vnc/vp-123'],
+    ['plain ws', 'ws://d123abc.cloudfront.net/vnc/vp-123'],
+    ['https', 'https://d123abc.cloudfront.net/vnc/vp-123'],
+    ['a MicroVM in another Region', 'wss://a1b2c3d4.lambda-microvm.eu-west-1.on.aws'],
+    ['a host that only contains the MicroVM marker', 'wss://x.lambda-microvm.us-west-2.on.aws.example.com'],
+    ['a MicroVM name of two labels', 'wss://a.b.lambda-microvm.us-west-2.on.aws'],
+    ['a MicroVM endpoint with a port', 'wss://a1b2c3d4.lambda-microvm.us-west-2.on.aws:8443'],
+    ['a MicroVM endpoint with a path', `${MVM_ENDPOINT}/vnc`],
+    ['not a URL', 'not a url'],
+    ['nothing', undefined],
+  ])('vnc_viewer_refuses_endpoint_outside_deployment: %s', (_label, endpoint) => {
+    expect(deploymentVncEndpoint(endpoint, 'vp-123', deployment)).toBeNull();
+  });
+
+  it('refuses when the deployment is not known', () => {
+    expect(deploymentVncEndpoint(CF_ENDPOINT, 'vp-123', { region: 'us-west-2' })).toBeNull();
+    expect(deploymentVncEndpoint(MVM_ENDPOINT, 'vp-123', { webHost: 'meetings.example.com' })).toBeNull();
+  });
+});
+
+describe('deploymentWebHost', () => {
+  it('is the host of the configured web UI URL', () => {
+    expect(deploymentWebHost('https://meetings.example.com/', 'localhost:5173')).toBe('meetings.example.com');
+  });
+
+  it('is the page host when no https web UI URL is configured', () => {
+    expect(deploymentWebHost(undefined, 'localhost:5173')).toBe('localhost:5173');
+    expect(deploymentWebHost('http://meetings.example.com/', 'localhost:5173')).toBe('localhost:5173');
   });
 });
