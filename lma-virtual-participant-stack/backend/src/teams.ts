@@ -2015,10 +2015,12 @@ export default class Teams {
 
         // The platform's live captions, as evidence for naming voices
         // (caption-runtime.ts): turned on now, before anything is posted, and
-        // hidden from the picture. The More menu is clicked under the chat
-        // lock, and before the chat pane is opened, so nothing else is using
-        // the page's menus. Best effort: a meeting without captions is named
-        // as before.
+        // hidden from the picture. Every attempt clicks the More menu under
+        // the chat lock: the first one runs before the chat pane is opened,
+        // and the retries, a minute apart once transcribing, run after it is
+        // open, so the lock is what keeps them off the page's menus while a
+        // message is being posted. Best effort: a meeting without captions is
+        // named as before.
         await startCaptionEvidence(page, TEAMS_CAPTIONS, {
             ownNames: [details.lmaIdentity, details.scribeIdentity, details.scribeName, sanitizeTeamsDisplayName(details.scribeIdentity)],
             exclusive: (work) => this.chatLock.run(work),

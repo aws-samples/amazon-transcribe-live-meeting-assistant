@@ -503,7 +503,8 @@ spellings.
 
 **Caption text is evidence only.** It is never written into the transcript, never
 stored, and never logged at any level. A line is kept in the Virtual Participant's
-memory only while it can still be matched (90 seconds), and lines are read only
+memory while it is on screen and until 90 seconds after its text last changed,
+the time it can still be matched, and lines are read only
 while the meeting is being transcribed: after consent where the meeting asks for
 it, and not while transcription is paused from the chat. Until then the captions
 are on but the page's caption area is not read, and when reading starts or resumes,
