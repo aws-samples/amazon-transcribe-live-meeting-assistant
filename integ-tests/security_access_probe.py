@@ -730,6 +730,30 @@ def transcriber_start_on(deployment: rbac.Deployment, user: rbac.RoleUser, call_
 
 GENERATE_KEY = "mutation ($s: String) { generateMCPApiKey(scope: $s) { keyValue keyPrefix } }"
 REVOKE_KEY = "mutation ($p: String!) { revokeMCPApiKey(keyPrefix: $p) }"
+INIT_OAUTH = "mutation ($input: InitOAuthFlowInput!) { initOAuthFlow(input: $input) { state success error } }"
+#: Token URLs an OAuth sign-in refuses before it starts: not https, or not a public address.
+REFUSED_TOKEN_URLS = (
+    "http://example.com/token",
+    "https://127.0.0.1/token",
+    "https://169.254.169.254/latest/meta-data/",
+    "https://10.0.0.1/token",
+    "https://integ@example.com/token",
+)
+#: A provider's public token endpoint (one of the web UI's presets), accepted.
+PUBLIC_TOKEN_URL = "https://oauth2.googleapis.com/token"
+
+
+def init_oauth_input(token_url: str) -> dict:
+    return {
+        "input": {
+            "serverId": "integ-sectest.oauth-probe",
+            "provider": "integ",
+            "clientId": "integ-sectest-client",
+            "authorizationUrl": "https://accounts.google.com/o/oauth2/v2/auth",
+            "tokenUrl": token_url,
+            "codeChallenge": "integ-sectest-challenge",
+        }
+    }
 
 
 def jsonrpc(url: str, headers: dict, method: str, params: dict | None = None) -> tuple[int, Any]:
