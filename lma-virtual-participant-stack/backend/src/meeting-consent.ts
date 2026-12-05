@@ -60,6 +60,7 @@ import {
     noticeChatMessages,
     normalizeParticipantName,
     normalizeReplyText,
+    RETENTION_PLACEHOLDER,
     renderNotice,
     splitPhrases,
     strictness,
@@ -518,6 +519,9 @@ export const MAX_NOTICE_ATTEMPTS = 40;
 /** The wait before a notice that could not be posted is tried again. */
 export const NOTICE_RETRY_MS = 30_000;
 
+/** How long the notice posted before consent starts waits for the retention sentences. */
+export const RETENTION_READ_MS = 5000;
+
 /** How a reply's sender is recorded when the platform did not say. */
 export const UNKNOWN_SENDER = 'Unidentified participant';
 
@@ -583,6 +587,9 @@ export class MeetingConsentFlow {
 
     /** What the last notice posted said, all its messages joined. */
     private postedNoticeText: string | null = null;
+
+    /** What a notice rendered here fills {retention} with (loadRetentionText); empty until read. */
+    private retentionText = '';
 
     /** The mode of the notice posted before consent started (see begin); null when none was. */
     private earlyNoticeMode: ConsentMode | null = null;
@@ -828,6 +835,7 @@ export class MeetingConsentFlow {
         if ((this.plan.mode === 'notify' || this.plan.mode === 'opt_in') && !this.offChoicePending && !this.choiceUnread) {
             this.earlyNoticeMode = this.plan.mode;
             this.earlyNoticeRule = this.plan.rule;
+            await this.loadRetentionText();
             await this.postNotice(this.localNotice(), false);
         }
         if (this.held) {
@@ -1034,17 +1042,45 @@ export class MeetingConsentFlow {
         return this.deps.videoRecorded?.() === true;
     }
 
+    private localTemplate(): string {
+        return this.plan.mode === 'opt_in' ? this.settings.optInNoticeText : this.settings.notifyNoticeText;
+    }
+
+    /**
+     * Reads the retention sentences once, for a notice that names {retention}, so
+     * the notice posted before consent has started is the one the API renders. A
+     * read that fails, or takes longer than RETENTION_READ_MS, leaves them empty:
+     * the notice is then posted without them, and the record's notice, which the
+     * API renders with them, is posted after it (afterStart).
+     */
+    private async loadRetentionText(): Promise<void> {
+        if (this.retentionText || !this.localTemplate().includes(RETENTION_PLACEHOLDER)) return;
+        this.api = this.api ?? this.deps.api();
+        if (!this.api?.retentionText) return;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = new Promise<string>((resolve) => {
+            timer = setTimeout(() => resolve(''), RETENTION_READ_MS);
+        });
+        try {
+            this.retentionText = await Promise.race([this.api.retentionText(), timeout]);
+        } catch (error) {
+            log.warn(`[consent] could not read the retention sentences: ${String(error)}`);
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    }
+
     /**
      * The notice rendered here, for when the API cannot be reached: as the API
      * renders it, with the video sentence after it when this VP records video.
      */
     private localNotice(): string {
-        const template = this.plan.mode === 'opt_in' ? this.settings.optInNoticeText : this.settings.notifyNoticeText;
-        const notice = renderNotice(template, {
+        const notice = renderNotice(this.localTemplate(), {
             lmaUser: this.deps.lmaUser,
             meeting: this.deps.meetingName,
             consentPhrase: this.settings.consentPhrases[0],
             objectionPhrase: this.settings.objectionPhrases[0],
+            retention: this.retentionText,
         });
         return this.recordsVideo() && this.settings.videoNoticeText
             ? `${notice} ${this.settings.videoNoticeText}`

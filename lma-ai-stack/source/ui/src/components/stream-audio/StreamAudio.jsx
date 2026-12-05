@@ -600,6 +600,7 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
           meeting: consentMeetingName,
           consentPhrase: consentSettings.consentPhrase,
           objectionPhrase: consentSettings.objectionPhrase,
+          retention: consentSettings.retentionText,
         }),
         consentSettings,
         videoOn,

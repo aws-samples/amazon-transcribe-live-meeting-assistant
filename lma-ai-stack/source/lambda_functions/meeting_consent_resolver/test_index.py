@@ -121,12 +121,18 @@ class FakeDynamo:
 
 
 class FakeStore:
-    def __init__(self, values=None, fail=False) -> None:
+    def __init__(self, values=None, fail=False, retention=None, retention_fails=False) -> None:
         self.values = values or {}
         self.fail = fail
+        self.retention = retention or {}
+        self.retention_fails = retention_fails
 
     def get_section(self, name):
-        assert name == "meeting_consent"
+        assert name in ("meeting_consent", "retention")
+        if name == "retention":
+            if self.retention_fails:
+                raise ClientError({"Error": {"Code": "Throttling", "Message": "slow"}}, "GetItem")
+            return SimpleNamespace(values=self.retention)
         if self.fail:
             raise ClientError({"Error": {"Code": "Throttling", "Message": "slow"}}, "GetItem")
         return SimpleNamespace(values=self.values)
@@ -201,19 +207,85 @@ def defaults(identity):
 def test_the_defaults_are_read_by_any_signed_in_user_without_a_meeting(dynamo, monkeypatch) -> None:
     settings(monkeypatch, mode="notify", consentRule="owner_attests", allowPerMeetingOverride=False)
     dynamo.items.clear()
-    assert defaults(user(OTHER)) == {
+    answer = defaults(user(OTHER))
+    assert {k: v for k, v in answer.items() if k != "RetentionText"} == {
         "Mode": "notify",
         "Rule": "owner_attests",
         "AllowPerMeetingOverride": False,
     }
 
 
-def test_the_defaults_carry_only_the_mode_rule_and_override(dynamo) -> None:
-    assert defaults(user(OTHER)) == {
-        "Mode": "off",
-        "Rule": "each_participant",
-        "AllowPerMeetingOverride": True,
-    }
+def test_the_defaults_carry_only_the_mode_rule_override_and_retention(dynamo) -> None:
+    answer = defaults(user(OTHER))
+    assert set(answer) == {"Mode", "Rule", "AllowPerMeetingOverride", "RetentionText"}
+    assert (answer["Mode"], answer["Rule"], answer["AllowPerMeetingOverride"]) == (
+        "off",
+        "each_participant",
+        True,
+    )
+
+
+#: The Retention section of the full record preset with the transcript deleted,
+#: and the stack's periods at their defaults.
+RETENTION_VALUES = {
+    "transcriptDeletionAfterSummary": "after_15_minutes",
+    "transcriptDeletionScope": "raw_content",
+    "recordingDeletionAfterSummary": "off",
+    "meetingRecordExpirationInDays": 90,
+    "transcriptionExpirationInDays": 90,
+}
+RETENTION_SENTENCES = (
+    "The transcript is deleted 15 minutes after the summary is written. The summary, the notes, "
+    "the recordings and the shared files are kept for 90 days, unless the meeting is deleted "
+    "sooner."
+)
+
+
+def with_retention(monkeypatch, fails=False, **values):
+    monkeypatch.setenv("AUDIO_RECORDING_EXPIRATION_IN_DAYS", "90")
+    monkeypatch.setattr(
+        index, "_STORE", FakeStore(values, retention=RETENTION_VALUES, retention_fails=fails)
+    )
+
+
+def test_the_defaults_and_settings_give_the_retention_sentences(dynamo, monkeypatch) -> None:
+    """For the capture clients that fill a notice's {retention} themselves."""
+    with_retention(monkeypatch, mode="opt_in")
+    assert defaults(BACKEND)["RetentionText"] == RETENTION_SENTENCES
+    assert defaults(user(OTHER))["RetentionText"] == RETENTION_SENTENCES
+    settings_answer = call("getMeetingConsent", user(OWNER))["Settings"]
+    assert settings_answer["RetentionText"] == RETENTION_SENTENCES
+
+
+def test_unreadable_retention_settings_give_no_sentences(dynamo, monkeypatch) -> None:
+    with_retention(monkeypatch, fails=True, mode="opt_in")
+    assert defaults(user(OTHER))["RetentionText"] == ""
+
+
+def test_starting_fills_the_notices_retention_placeholder(dynamo, monkeypatch) -> None:
+    with_retention(
+        monkeypatch,
+        mode="opt_in",
+        consentRule="owner_attests",
+        optInNoticeText="{LMA_USER} would like to record {meeting}. {retention} Nothing yet.",
+    )
+    record = call("startMeetingConsent", BACKEND, LmaUser="Ana", MeetingName="Sync")["Consent"]
+    assert (
+        record["NoticeText"] == f"Ana would like to record Sync. {RETENTION_SENTENCES} Nothing yet."
+    )
+
+
+def test_a_notice_whose_retention_cannot_be_read_still_starts_without_the_placeholder(
+    dynamo, monkeypatch
+) -> None:
+    with_retention(
+        monkeypatch,
+        fails=True,
+        mode="notify",
+        notifyNoticeText="{LMA_USER} records {meeting}. {retention} Object to stop it.",
+    )
+    record = call("startMeetingConsent", BACKEND, LmaUser="Ana", MeetingName="Sync")["Consent"]
+    assert record["NoticeText"] == "Ana records Sync. Object to stop it."
 
 
 def test_unreadable_settings_leave_the_defaults_unanswered(dynamo, monkeypatch) -> None:

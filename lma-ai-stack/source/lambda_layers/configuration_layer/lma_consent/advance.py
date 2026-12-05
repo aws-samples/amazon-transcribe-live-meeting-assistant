@@ -38,6 +38,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from . import phone_numbers as phones
+from .retention import PLACEHOLDER as RETENTION_PLACEHOLDER
+from .retention import fill as fill_retention
 from .rules import DEFAULT_SETTINGS, normalize_name
 
 #: The source a consent given in advance is recorded with.
@@ -197,13 +199,21 @@ COVERED_MEETINGS = "the meetings this consent covers"
 
 
 def render_text(
-    template: Any, *, organizer: str, meeting_name: str, scope: str, standing: bool = False
+    template: Any,
+    *,
+    organizer: str,
+    meeting_name: str,
+    scope: str,
+    standing: bool = False,
+    retention: str = "",
 ) -> str:
     """The text the person agrees to, with its placeholders filled in.
 
     ``standing`` is a consent given with no meeting named: ``{meeting}`` then
-    reads as the meetings it covers. Any other text in braces is left as
-    written, as the meeting notices do.
+    reads as the meetings it covers. ``{retention}`` is the deployment's
+    retention in sentences (lma_consent.retention), as in the meeting notices;
+    with none, it is removed with the space before it. Any other text in
+    braces is left as written, as the meeting notices do.
     """
     text = template if isinstance(template, str) and template.strip() else DEFAULT_TEXT
     values = {
@@ -211,6 +221,10 @@ def render_text(
         "{meeting}": meeting_name or (COVERED_MEETINGS if standing else "this meeting"),
         "{scope}": scope,
     }
+    if retention:
+        values[RETENTION_PLACEHOLDER] = retention
+    else:
+        text = fill_retention(text, "")
     pattern = re.compile("|".join(re.escape(key) for key in values))
     return pattern.sub(lambda match: values[match.group(0)], text)[:MAX_TEXT_LENGTH]
 

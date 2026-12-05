@@ -95,12 +95,14 @@ from botocore.exceptions import BotoCoreError, ClientError
 # pylint: disable=import-error
 from lma_config import (  # configuration layer
     MEETING_CONSENT,
+    RETENTION,
     ConfigurationError,
     ConfigurationStore,
     ConfigurationTableNotConfigured,
     offered_settings,
 )
 from lma_consent import account_names, administration, advance  # configuration layer
+from lma_consent import retention as retention_rules  # configuration layer
 from lma_consent import rules as consent  # configuration layer
 
 # pylint: enable=import-error
@@ -230,6 +232,29 @@ def consent_settings() -> Dict[str, Any]:
         LOGGER.exception("could not read the meeting consent settings")
         raise BadRequest("the meeting consent settings could not be read; try again") from error
     return consent.effective_settings(offered_settings(MEETING_CONSENT.name, values))
+
+
+def retention_for(template: Any) -> str:
+    """The sentences the consent text's ``{retention}`` is filled with, when it has one.
+
+    From the Retention section and the stack's retention periods
+    (lma_consent.retention), as the meeting notices are filled. Empty for a
+    text without the placeholder, and when the section cannot be read: the
+    placeholder is then removed rather than the page refused over it.
+    """
+    if not isinstance(template, str) or retention_rules.PLACEHOLDER not in template:
+        return ""
+    global _STORE  # pylint: disable=global-statement
+    try:
+        if _STORE is None:
+            _STORE = ConfigurationStore()
+        values = _STORE.get_section(RETENTION.name).values
+    except ConfigurationTableNotConfigured:
+        values = {}
+    except (ClientError, BotoCoreError, ConfigurationError):
+        LOGGER.warning("could not read the retention settings; {retention} is left empty")
+        return ""
+    return retention_rules.retention_text_from(values)
 
 
 # ── the meeting a link names ────────────────────────────────────────────────
@@ -535,6 +560,7 @@ def proposed(
             until=until if scope == advance.SCOPE_ORGANIZER else None,
             label=label,
         ),
+        retention=retention_for(template),
     )
     return {
         "Scope": scope,
@@ -579,6 +605,7 @@ def proposed_standing(arguments: Mapping[str, Any], settings: Mapping[str, Any],
         meeting_name="",
         scope=advance.scope_phrase(scope, until=until, label=label),
         standing=True,
+        retention=retention_for(template),
     )
     return {
         "Scope": scope,

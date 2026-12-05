@@ -31,6 +31,7 @@ import {
     evidenceKey,
     noticeChannelFor,
     parseClientConsent,
+    noticeTemplateOf,
     renderNotice,
     ruleForCaptureClients,
     settingsFrame,
@@ -87,6 +88,27 @@ test('a notice is filled as lma_consent fills it', () => {
     );
     assert.equal(renderNotice('{LMA_USER} / {meeting}', {}), 'The meeting organizer / this meeting');
     assert.equal(renderNotice('x'.repeat(3000), {}).length, 2000);
+});
+
+test('a notice fills {retention} with the sentences the API gave, or with nothing', () => {
+    const sentences = 'The transcript is deleted 15 minutes after the summary is written.';
+    assert.equal(
+        renderNotice('{LMA_USER} records. {retention} Nothing yet.', { lmaUser: 'Ana', retention: sentences }),
+        `Ana records. ${sentences} Nothing yet.`
+    );
+    // Without sentences the placeholder goes with the space before it, never shown as written.
+    assert.equal(renderNotice('{LMA_USER} records. {retention} Nothing yet.', { lmaUser: 'Ana' }), 'Ana records. Nothing yet.');
+    assert.equal(renderNotice('{retention}', { retention: '' }), '');
+    // A name holding the placeholder's text is kept as written.
+    assert.equal(renderNotice('{LMA_USER}: {retention}', { lmaUser: '{retention}' }), '{retention}:');
+});
+
+test('the settings frame carries the retention sentences for the notice', () => {
+    const settings = effectiveSettings({ mode: 'opt_in', optInNoticeText: 'Record? {retention}' });
+    assert.equal(settingsFrame(settings, 'Kept for 90 days.')['retentionText'], 'Kept for 90 days.');
+    assert.equal(settingsFrame(settings)['retentionText'], '');
+    assert.equal(noticeTemplateOf(settings), 'Record? {retention}');
+    assert.equal(noticeTemplateOf(effectiveSettings({})), '');
 });
 
 test('opt-in is met by the owner attesting, unless the deployment insists on each participant', () => {

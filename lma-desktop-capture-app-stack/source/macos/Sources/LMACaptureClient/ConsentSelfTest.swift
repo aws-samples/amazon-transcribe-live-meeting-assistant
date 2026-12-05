@@ -20,6 +20,13 @@ enum ConsentSelfTest {
             return out
         }
         check("settings: mode", optIn.mode.rawValue, "opt_in")
+        check("settings: no retentionText is empty", optIn.retentionText, "")
+        if case .settings(let withRetention)? = Consent.parseFrame(
+            "{\"event\":\"CONSENT_SETTINGS\",\"available\":true,\"mode\":\"notify\",\"retentionText\":\"Kept.\"}") {
+            check("settings: retentionText", withRetention.retentionText, "Kept.")
+        } else {
+            check("settings: retentionText", "nil", "Kept.")
+        }
         check("settings: required", "\(optIn.required)", "true")
         var off = optIn; off.mode = .off
         check("settings: off needs no step", "\(off.required)", "false")
@@ -92,6 +99,15 @@ enum ConsentSelfTest {
               Consent.renderNotice("{LMA_USER}", lmaUser: "{meeting}", meeting: "X",
                                    consentPhrase: "", objectionPhrase: ""),
               "{meeting}")
+        check("notice: {retention} filled with the sentences the transcriber gave",
+              Consent.renderNotice("{LMA_USER} records. {retention} Nothing yet.", lmaUser: "Ana",
+                                   meeting: "", consentPhrase: "", objectionPhrase: "",
+                                   retention: "Kept for 90 days."),
+              "Ana records. Kept for 90 days. Nothing yet.")
+        check("notice: {retention} with no sentences is removed, never shown as written",
+              Consent.renderNotice("{LMA_USER} records. {retention} Nothing yet.", lmaUser: "Ana",
+                                   meeting: "", consentPhrase: "", objectionPhrase: ""),
+              "Ana records. Nothing yet.")
 
         // Start is held for an unconfirmed opt-in meeting only.
         check("opt-in unconfirmed is held",

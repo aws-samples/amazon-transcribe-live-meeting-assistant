@@ -1452,8 +1452,9 @@ Resources:
               Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${AsrConfigTableName}"
             - !Ref AWS::NoValue
           # Record a meeting's consent step: the meeting's owner (getCall), read
-          # first, and the consent mutations a backend role may call, on this
-          # deployment's GraphQL API, and nothing else on it. Evidence images are
+          # first, the retention sentences a client fills a notice's {retention}
+          # with (getMeetingConsentDefaults), and the consent mutations a backend
+          # role may call, on this deployment's GraphQL API, and nothing else on it. Evidence images are
           # written under lma-consent-evidence/ by the bucket statement above.
           - !If
             - HasConsentApi
@@ -1461,6 +1462,7 @@ Resources:
               Effect: Allow
               Resource:
                 - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Query/fields/getCall"
+                - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Query/fields/getMeetingConsentDefaults"
                 - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/startMeetingConsent"
                 - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/recordMeetingConsentNotice"
                 - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/recordMeetingConsentEvent"

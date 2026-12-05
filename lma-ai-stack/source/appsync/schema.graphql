@@ -826,7 +826,7 @@ type Query @aws_iam {
 	# The deployment's consent mode and rule, and whether a meeting may choose a
 	# less strict one, for the Create Virtual Participant form to show which
 	# choices apply. Read by every Admin and User, before any meeting exists.
-	getMeetingConsentDefaults: MeetingConsentDefaults @aws_cognito_user_pools(cognito_groups: ["Admin", "User"])
+	getMeetingConsentDefaults: MeetingConsentDefaults @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
 	# Whether Meeting Recording > Record Virtual Participant meeting video is on,
 	# for the Create Virtual Participant form, which disables its Record meeting
 	# video switch when it is off. Null when the setting could not be read. Read
@@ -2559,14 +2559,24 @@ type MeetingConsentSettings @aws_cognito_user_pools
 	AllowPerMeetingOverride: Boolean
 	KeepEvidenceScreenshots: Boolean
 	VerifierModelId: String
+	# The sentences a notice's {retention} placeholder is filled with: what a
+	# meeting keeps, for how long, and what is deleted after the summary, from
+	# the Retention settings and the stack's retention periods. Empty when they
+	# could not be read; a client then fills {retention} with nothing.
+	RetentionText: String
 }
 
 # The part of those settings that decides which per-meeting choices apply
-# (getMeetingConsentDefaults).
-type MeetingConsentDefaults @aws_cognito_user_pools {
+# (getMeetingConsentDefaults), and the retention sentences, which a capture
+# client that fills a notice itself reads (the WebSocket transcriber and the
+# Virtual Participant, signing with IAM).
+type MeetingConsentDefaults @aws_cognito_user_pools
+@aws_iam {
 	Mode: String
 	Rule: String
 	AllowPerMeetingOverride: Boolean
+	# As MeetingConsentSettings.RetentionText.
+	RetentionText: String
 }
 
 type MeetingConsentState @aws_cognito_user_pools

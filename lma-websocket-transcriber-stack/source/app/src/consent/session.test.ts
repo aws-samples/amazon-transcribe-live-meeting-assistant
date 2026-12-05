@@ -373,3 +373,19 @@ test('every mutation selects the whole record, and only the check selects its re
     assert.match(VERIFY_EVIDENCE, /Verification \{ Verdict /);
     assert.match(VERIFY_EVIDENCE, /verifyMeetingConsentEvidence\(input: \$input\)/);
 });
+
+test('the retention sentences are read from the consent API, and are empty when it fails', async () => {
+    const answered = new ConsentApi(async (query) => {
+        assert.match(query, /getMeetingConsentDefaults \{ RetentionText \}/);
+        return { data: { getMeetingConsentDefaults: { RetentionText: 'Kept for 90 days.' } } };
+    });
+    assert.equal(await answered.retentionText(), 'Kept for 90 days.');
+    const refused = new ConsentApi(async () => ({ errors: [{ message: 'Not Authorized' }] }));
+    assert.equal(await refused.retentionText(), '');
+    const unreachable = new ConsentApi(async () => {
+        throw new Error('timeout');
+    });
+    assert.equal(await unreachable.retentionText(), '');
+    const empty = new ConsentApi(async () => ({ data: { getMeetingConsentDefaults: null } }));
+    assert.equal(await empty.retentionText(), '');
+});

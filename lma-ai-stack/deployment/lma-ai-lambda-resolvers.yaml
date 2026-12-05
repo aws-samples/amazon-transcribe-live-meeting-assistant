@@ -41,6 +41,11 @@ Parameters:
     Type: String
   AsyncAgentAssistOrchestratorArn:
     Type: String
+  AudioRecordingExpirationInDays:
+    Type: Number
+    Description: >-
+      The recordings' retention, in days. The text a person agrees to when
+      consenting in advance may name it (its {retention} placeholder).
   BedrockKnowledgeBaseID:
     Type: String
   ChatAttachmentsDataSourceName:
@@ -2913,6 +2918,9 @@ Resources:
           USER_POOL_ID: !Ref UserPoolId
           APPSYNC_GRAPHQL_URL: !Ref AppSyncGraphQLUrl
           MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
+          # With the one above, the retention periods {retention} names.
+          TRANSCRIPTION_RECORD_EXPIRATION_IN_DAYS: !Ref TranscriptionExpirationInDays
+          AUDIO_RECORDING_EXPIRATION_IN_DAYS: !Ref AudioRecordingExpirationInDays
           MEETING_CONSENT_FUNCTION: !Ref MeetingConsentResolverFunctionArn
       Layers:
         # lma_consent, lma_config and lma_notifications.
@@ -2930,7 +2938,7 @@ Resources:
     # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it scales based on demand"
     # checkov:skip=CKV_AWS_116: "DLQ not required: AppSync returns the error to the caller"
     # checkov:skip=CKV_AWS_117: "Function does not require VPC access as it only interacts with AWS services via APIs"
-    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data - only table, user pool and endpoint names and a number of days"
+    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data - only table, user pool and endpoint names and numbers of days"
     DependsOn:
       - AdvanceConsentResolverFunctionLogGroup
 

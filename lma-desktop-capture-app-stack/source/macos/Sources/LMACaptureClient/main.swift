@@ -150,7 +150,8 @@ do {
     if let settings = fetchedConsentSettings, settings.required {
         let notice = Consent.renderNotice(settings.noticeTemplate, lmaUser: config.agentId,
                                           meeting: config.callId, consentPhrase: settings.consentPhrase,
-                                          objectionPhrase: settings.objectionPhrase)
+                                          objectionPhrase: settings.objectionPhrase,
+                                          retention: settings.retentionText)
         print("  consent  : \(settings.mode.rawValue) — share this notice in the meeting:")
         print("             \(notice)")
         var step = Consent.Step()
