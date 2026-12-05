@@ -303,7 +303,7 @@ CLASSIFICATION: Dict[str, Classification] = {
     ),
     "AllowedEmbedOrigins": _c(
         RESOURCE,
-        "Sets the frame-ancestors directive and whether X-Frame-Options is sent, in the web app's CloudFront response headers policy.",
+        "Sets the frame-ancestors directive and whether X-Frame-Options is sent, in the web app's CloudFront response headers policy, and the origins the web app build's embeddable components exchange messages with.",
     ),
     "WebAppCustomDomainName": _c(
         RESOURCE,

@@ -657,9 +657,9 @@ Console label: *Origins Allowed to Embed the Web UI*
 
 - **Default:** (empty)
 - **Allowed values:** Empty, or a comma separated list (no spaces) of lowercase https://host or https://host:port origins, where the host may start with *. followed by at least two labels; no paths, trailing slashes or other schemes
-- **Kind:** Resource. Sets the frame-ancestors directive and whether X-Frame-Options is sent, in the web app's CloudFront response headers policy.
+- **Kind:** Resource. Sets the frame-ancestors directive and whether X-Frame-Options is sent, in the web app's CloudFront response headers policy, and the origins the web app build's embeddable components exchange messages with.
 
-Comma separated list of https:// origins (no spaces, no paths) whose pages may show the web UI and its embeddable components in an iframe, for example https://crm.example.com,https://portal.example.org:8443. A host that starts with *. matches every subdomain of the rest of the host. Leave empty to allow only the web UI's own origin to frame its pages. See docs/embeddable-components.md.
+Comma separated list of https:// origins (no spaces, no paths) whose pages may show the web UI and its embeddable components in an iframe and exchange postMessage messages with those components, for example https://crm.example.com,https://portal.example.org:8443. A host that starts with *. matches every subdomain of the rest of the host. Leave empty to allow only the web UI's own origin to frame its pages and message its components. See docs/embeddable-components.md.
 
 ### `WebAppCustomDomainName`
 
