@@ -120,9 +120,12 @@ the panel keeps its rows, and the run's changes to the whiteboard's other panels
 are still made. The same holds when a run's change is applied again after
 someone else changed the whiteboard. A person's own edit is not held to it: you
 can renumber or delete a row yourself, which makes the panel yours. A change asked
-for in the assistant chat or made over MCP is not held to it either; it is the
-asking person's, and the panel stays the assistant's unless the request asks for
-it to be kept as written (see [Asking the assistant](#asking-the-assistant)).
+for in the assistant chat is not held to it either; it is the asking person's, and
+the panel stays the assistant's unless the request asks for it to be kept as
+written (see [Asking the assistant](#asking-the-assistant)). Nor is a change made
+with the MCP whiteboard tools, which makes each panel it writes the caller's unless
+the panel is sent with `source: "assistant"` (see
+[Reading and writing them over MCP](#reading-and-writing-them-over-mcp)).
 
 A whiteboard can also carry **instructions** for the assistant, up to 1,000
 characters, such as "Track the pricing options discussed and compare them",
@@ -616,6 +619,11 @@ per-minute write counter (`r#<minute>`) and the assistant's state (`updater`).
   the meeting page (by hand or by asking its assistant chat), by the
   assistant's updates, or over MCP.
 - **No drawing canvas.** Diagrams are written as Mermaid text.
+- **A panel that keeps its IDs only grows.** A withdrawn requirement, a closed gap
+  and every threat stay on their panel, so a whiteboard used across a long series
+  of meetings can reach a Markdown panel's 8,000 characters. The assistant's
+  updates of that panel then stop, as any update over the limit is not applied;
+  trim it by hand (which makes it yours) or start a new whiteboard.
 
 ## Related
 
