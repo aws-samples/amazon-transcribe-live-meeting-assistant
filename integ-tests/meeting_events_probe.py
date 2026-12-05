@@ -5,7 +5,8 @@
 
 Creates a temporary SQS queue and a temporary rule on the meeting event bus
 (MeetingEventBusName) matching one synthetic meeting, waits until the rule
-delivers an event of the probe's own (``wait_for_rule``), then drives that
+is a minute old and delivers every event of the probe's own
+(``wait_for_rule``), then drives that
 meeting through every transition that publishes an event:
 
 * START, ADD_SUMMARY and END on the call data stream, as the capture clients and
@@ -24,8 +25,10 @@ queue, the meeting's rows and the Virtual Participant row -- is deleted by
 
 With LMA_INTEG_EVENTS_CONTROL=1 (set on the nightly's test shards) the probe
 also keeps a standing control rule and queue on the bus (CONTROL_RULE), which
-a run does not delete: when an event is missing, ``diagnosis`` says whether
-that older rule saw it. Remove them with ``remove_control``, or
+a run does not delete. The events that rule received for the meeting count
+as received (``with_control_events``), since that older rule has none of a
+new rule's start-up delay; and when an event is still missing, ``diagnosis``
+says whether either rule saw it. Remove them with ``remove_control``, or
 ``python integ-tests/meeting_events_probe.py <stack-name> --remove-control``,
 before switching EnableMeetingEvents off or deleting the stack.
 
@@ -63,6 +66,11 @@ RULE_READY_DETAIL_TYPE = "Integ Test Rule Ready"
 # How many of the probe's own events must arrive in succession before the
 # meeting starts (see wait_for_rule).
 RULE_READY_IN_A_ROW = 3
+# How long the new rule must have existed, delivering every one of the probe's
+# events in the last stretch, before the meeting starts (see wait_for_rule).
+RULE_MIN_AGE_SECONDS = 60.0
+# The pause between the probe's events once they are being delivered.
+RULE_READY_PAUSE_SECONDS = 1.0
 
 
 def _outputs(cfn, stack_name: str) -> dict[str, str]:
@@ -109,19 +117,24 @@ def wait_for_rule(
     bus: str,
     queue_url: str,
     call_id: str,
-    timeout_s: float = 120.0,
+    timeout_s: float = 180.0,
     in_a_row: int = RULE_READY_IN_A_ROW,
+    min_age_s: float = RULE_MIN_AGE_SECONDS,
 ) -> None:
     """Return once the new rule delivers to the queue reliably; raise if it never does.
 
     A new rule and target start matching a short while after they are made, and
     how long is not fixed: an event published before then is not delivered.
     Nor does one delivery mean every later event is matched, since the rule
-    reaches EventBridge's hosts one by one. So an event of the probe's own is
-    put on the bus, one at a time, until ``in_a_row`` of them in succession
-    have arrived.
+    reaches EventBridge's hosts one by one: a rule has delivered three events
+    in a row within a second of being made and then missed one a few seconds
+    later. So an event of the probe's own is put on the bus, one at a time,
+    until the rule is at least ``min_age_s`` old (counted from this call, made
+    just after the rule) and the last ``in_a_row`` of them in succession have
+    arrived.
     """
-    deadline = time.monotonic() + timeout_s
+    started = time.monotonic()
+    deadline = started + timeout_s
     delivered = 0
     while time.monotonic() < deadline:
         events.put_events(
@@ -146,8 +159,10 @@ def wait_for_rule(
                 QueueUrl=queue_url, ReceiptHandle=message["ReceiptHandle"]
             )
         delivered = delivered + 1 if arrived else 0
-        if delivered >= in_a_row:
+        if delivered >= in_a_row and time.monotonic() - started >= min_age_s:
             return
+        if arrived:
+            time.sleep(RULE_READY_PAUSE_SECONDS)
     raise RuntimeError(
         f"the rule on {bus} did not deliver {in_a_row} events in a row to its queue "
         f"in {timeout_s:.0f}s"
@@ -165,7 +180,7 @@ CONTROL_RETENTION_SECONDS = 3600
 #: The environment variable that turns the control rule on (see the docstring).
 CONTROL_ENV_VAR = "LMA_INTEG_EVENTS_CONTROL"
 #: Younger than this, the control rule may still be starting up itself, so a
-#: miss of both rules says nothing about publishing. wait_for_rule's budget.
+#: miss of both rules says nothing about publishing.
 CONTROL_MIN_AGE_SECONDS = 120.0
 #: Receives before read_control gives up; enough to pass a few runs' backlog.
 CONTROL_READ_PASSES = 15
@@ -282,7 +297,7 @@ def control_enabled() -> bool:
 def read_control(
     sqs, queue_url: str, call_id: str, passes: int = CONTROL_READ_PASSES
 ) -> tuple[list[dict], bool]:
-    """This meeting's events from the control queue, and whether the queue was read to the end.
+    """This meeting's events from the control queue, whole, and whether the queue was read to the end.
 
     Events of other runs sharing the queue are made visible again, after the
     read, for their own run to read; while it lasts they stay hidden, so the
@@ -313,7 +328,7 @@ def read_control(
                 event = json.loads(message["Body"])
                 detail = event.get("detail") or {}
                 if detail.get("meetingId") == call_id:
-                    found.append(_brief(event))
+                    found.append(event)
                     sqs.delete_message(QueueUrl=queue_url, ReceiptHandle=message["ReceiptHandle"])
                 else:
                     others.append(message["ReceiptHandle"])
@@ -374,6 +389,19 @@ def _brief(event: dict, received_at: str | None = None) -> dict:
     if received_at:
         brief["receivedAt"] = received_at
     return brief
+
+
+def with_control_events(seen: list[dict], control: list[dict]) -> list[dict]:
+    """The run's events and the ones only the control rule received, each once.
+
+    Both rules are on the bus and match this meeting, so an event either of
+    them received was published to the bus for it. The control rule, being
+    old, does not have the start-up delay of the run's new rule (see
+    wait_for_rule). An event both received is the same EventBridge event, with
+    the same id, and is kept once.
+    """
+    ids = {event.get("id") for event in seen}
+    return [*seen, *(event for event in control if event.get("id") not in ids)]
 
 
 def _matching(briefs: list[dict] | None, detail_type: str, vp_status: str | None) -> int:
@@ -608,11 +636,12 @@ def run_probe(
         mark("collected")
         if control_url:
             try:
-                observed["control_events"], observed["control_drained"] = read_control(
-                    sqs, control_url, call_id
-                )
+                control, observed["control_drained"] = read_control(sqs, control_url, call_id)
             except Exception as error:  # noqa: BLE001 - the control only explains failures
                 timeline["control_error"] = type(error).__name__
+            else:
+                observed["control_events"] = [_brief(event) for event in control]
+                observed["events"] = with_control_events(seen, control)
     except BaseException:
         observed["events"] = []
         cleanup(stack_name, observed, region=region)

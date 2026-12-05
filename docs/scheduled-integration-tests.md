@@ -129,11 +129,14 @@ test (`integ-tests/test_meeting_events.py`) keeps a standing EventBridge rule,
 `lma-integ-events-control`, on the stack's meeting event bus. The rule sends
 every LMA event for a probe meeting (a `meetingId` starting
 `integ-test-events-`) to the SQS queue `<bus name>-integ-control`, whose
-messages expire after an hour. Each run makes and deletes its own rule. The
-control rule stays, so when a run's rule misses an event, the failure can say
-whether that older rule saw it: if it did, the bus carried the event and the
-run's new rule missed it; if it did not, the event was not published for that
-meeting. A local run leaves it out unless you set the variable.
+messages expire after an hour. Each run makes and deletes its own rule, and
+waits until that rule is a minute old and delivering every test event before
+it starts the meeting. A rule that new can still miss an event while it reaches
+all of EventBridge's hosts, so the events the control rule received for the
+meeting count as received too. When an event is missing from both, the failure
+says so, and says whether the control rule is old enough for that to mean the
+event was not published for that meeting. A local run leaves the control rule
+out unless you set the variable.
 
 The stack's own help for `EnableMeetingEvents` asks you to remove rules you
 added to the bus before switching meeting events off, and the control rule
