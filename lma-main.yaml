@@ -375,6 +375,18 @@ Parameters:
       Cognito.
     AllowedPattern: '^(|([\w-]+\.)+[\w-]{2,6}(, *([\w-]+\.)+[\w-]{2,6})*)$'
 
+  EnableBrowserExtensionLocalSignIn:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >-
+      For browser extension development only. When true, the web UI's Cognito app
+      client also accepts http://localhost:3000/ as a sign-in callback, so that the
+      extension's side panel, run as a web page with npm start, can sign in to this
+      stack. Leave false on every other stack.
+
   CloudFrontPriceClass:
     Type: String
     Default: PriceClass_100
@@ -1042,6 +1054,7 @@ Metadata:
         Parameters:
           - AdminEmail
           - AllowedSignUpEmailDomain
+          - EnableBrowserExtensionLocalSignIn
       - Label:
           default: Virtual Participant Startup Optimization
         Parameters:
@@ -1185,6 +1198,8 @@ Metadata:
         default: Admin Email Address
       AllowedSignUpEmailDomain:
         default: Authorized Account Email Domain(s)
+      EnableBrowserExtensionLocalSignIn:
+        default: Allow Browser Extension Local Development Sign-in
       MeetingAssistService:
         default: Meeting Assist Service
       TavilyApiKey:
@@ -3149,6 +3164,7 @@ Resources:
           - ""
         AdminEmail: !Ref AdminEmail
         AllowedSignUpEmailDomain: !Ref AllowedSignUpEmailDomain
+        EnableBrowserExtensionLocalSignIn: !Ref EnableBrowserExtensionLocalSignIn
         LMASettingsParameterName: !Ref LMASettingsParameter
         CloudWatchLogsExpirationInDays: !Ref CloudWatchLogsExpirationInDays
         CustomerManagedEncryptionKeyArn: !GetAtt CustomerManagedEncryptionKey.Arn
