@@ -110,7 +110,8 @@ or **NOT RUN (not asked)**, never started.
    and refuses a stack directory with untracked files while exiting 0, so a dirty
    tree deploys nothing new without failing. Every live tier runs from this
    checkout, so the tests match the code under test. Tier F's suites run from a
-   second worktree of the same commit (`../lma-rc-<x.y.z>-upg`), because the
+   second worktree of the same commit (`../lma-rc-<x.y.z>-upg`, set up with the same
+   `git worktree add`, `make setup-cli-dev` and `pip install` lines), because the
    suites write their reports under the checkout's `scratch/`, and two stacks
    tested from one checkout overwrite each other's. Paths under `scratch/` below
    are in the candidate checkout, except the record and the state file, which live
@@ -272,6 +273,9 @@ AWS_PROFILE=default AWS_DEFAULT_REGION=us-east-1 PYTHONUNBUFFERED=1 \
   make integ-tests-nightly STACK=lma-rc-<x.y.z> INTEG_JUNIT=scratch/release-validation/integ-default.xml
 ```
 
+`LMA_INTEG_EVENTS_CONTROL=1` makes `test_meeting_events.py` leave a standing control
+rule on the stack's meeting event bus, with its target and an SQS queue; add them to
+the state file when tier C starts, and remove them in teardown (below).
 `make integ-tests-nightly` fails a skipped test (`--no-skips`), so a pass cannot hide
 a lapsed credential. Each of the nightly's three shards takes about 22 minutes in CI,
 so expect a bit over an hour for the whole set; `SHARD=1/3` to `3/3` split it, but
@@ -500,7 +504,10 @@ with `SNAPSHOT=1` (and `CONTINUUM_DIR=` once tier H is triaged), which stamps th
 commits itself. Read
 `summary.md`, `summary.json` and `continuum.md` line by line before committing
 `security/test-results/<x.y.z>/` on the release branch; it is the only output of this
-skill that is published.
+skill that is published. The candidate worktree is detached at the candidate commit:
+commit the snapshot there, stage it by path, and push with
+`git push github HEAD:release/<x.y.z>` (a fast-forward of the release branch), then
+continue with prep Step 8.
 
 ### J. ASR engine
 
@@ -568,6 +575,10 @@ kept for this:
 
 Work from the state file. Delete only what this run created; anything else, ask.
 
+- The meeting events control rule, its target and its queue, before the candidate
+  stack is deleted (`docs/scheduled-integration-tests.md`, "The suite itself"):
+  `AWS_PROFILE=default AWS_DEFAULT_REGION=us-east-1 .venv/bin/python integ-tests/meeting_events_probe.py lma-rc-<x.y.z> --remove-control`.
+  Do the same for the upgrade stack if its runs set the flag.
 - Stacks: `AWS_PROFILE=default .venv/bin/lma delete --stack-name <stack> --region us-east-1 --yes`
   for the candidate, upgrade and post-publish stacks. The upgrade stack was created
   with the default `EnableDataRetentionOnDelete=true`, so its tables, buckets, user

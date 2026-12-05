@@ -32,7 +32,8 @@ when validation is part of this release, commit and push after Step 5 as Step 8
 shows but without the snapshot, and open the release pull request as a draft; that
 commit is what validation tests. Its security snapshot tier then produces Step 6's
 snapshot, which Step 8 adds as a second commit before the pull request is marked
-ready.
+ready. Its Continuum tier deploys from the candidate's build (`TEMPLATE_URL=`) rather
+than with `FROM_CODE=1` as Step 6 describes, so every tier tests the same artifacts.
 
 ## Step 0 — Start from a synced, clean `develop`
 
