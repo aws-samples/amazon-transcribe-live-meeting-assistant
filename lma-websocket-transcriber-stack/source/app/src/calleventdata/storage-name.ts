@@ -27,6 +27,7 @@
  * files, and in createCall.
  */
 import { ConditionalCheckFailedException, DynamoDBClient, PutItemCommand } from '@aws-sdk/client-dynamodb';
+import type { AttributeValue } from '@aws-sdk/client-dynamodb';
 
 import { posixifyFilename } from '../utils/common';
 
@@ -62,6 +63,29 @@ export type ConditionalPut = (input: {
 export const claimStorageName = async (callId: string, put: ConditionalPut): Promise<StorageNameClaim> =>
     (await put({ key: storageNameKey(callId), callId })) ? 'claimed' : 'taken';
 
+/** Days a meeting record is kept (MeetingRecordExpirationInDays), as the metering records read it. */
+export const STORAGE_NAME_EXPIRATION_ENV_VAR = 'METERING_EXPIRATION_DAYS';
+
+/**
+ * The row a START claims. It expires when a meeting record created now would,
+ * so a claim whose meeting is never created (the START event is lost, say) does
+ * not hold the name longer than the meeting would have; createCall keeps this
+ * expiry. No expiry when the retention is not a positive number of days.
+ */
+export const storageNameItem = (
+    key: { PK: string; SK: string },
+    callId: string,
+    nowMs: number = Date.now(),
+    days: string | undefined = process.env[STORAGE_NAME_EXPIRATION_ENV_VAR]
+): Record<string, AttributeValue> => {
+    const item: Record<string, AttributeValue> = { PK: { S: key.PK }, SK: { S: key.SK }, CallId: { S: callId } };
+    const retention = Number((days ?? '').trim() || NaN);
+    if (Number.isFinite(retention) && retention > 0) {
+        item['ExpiresAfter'] = { N: String(Math.floor(nowMs / 1000 + retention * 86400)) };
+    }
+    return item;
+};
+
 let client: DynamoDBClient | undefined;
 
 /**
@@ -83,7 +107,7 @@ export const dynamoDbConditionalPut = (
             await client.send(
                 new PutItemCommand({
                     TableName: table,
-                    Item: { PK: { S: key.PK }, SK: { S: key.SK }, CallId: { S: callId } },
+                    Item: storageNameItem(key, callId),
                     ConditionExpression: 'attribute_not_exists(PK) OR CallId = :callId',
                     ExpressionAttributeValues: { ':callId': { S: callId } },
                 })

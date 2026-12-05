@@ -29,6 +29,8 @@ that holds the file name of the meeting's stored files (`sn#<file name>`,
 see `storage_name_row`), when no meeting holds it yet. createCall records that
 row for every meeting created since; this gives it to the meetings created
 before, so a new meeting cannot be given the file name of an existing one.
+Where two existing meetings already have the same file name, the first one
+the scan reaches is recorded; the backfill does not separate their files.
 """
 
 import json

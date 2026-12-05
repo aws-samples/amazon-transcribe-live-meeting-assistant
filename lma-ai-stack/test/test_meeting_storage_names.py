@@ -30,7 +30,6 @@ import re
 from pathlib import Path
 
 import pytest
-import yaml
 from ai_stack_templates import flattened
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -95,17 +94,8 @@ def test_a_vp_call_id_is_refused_from_a_signed_in_caller_before_it_is_written(
     assert "!$vpViewerWriter && !$util.isNullOrBlank($ctx.args.input.CallId)" in update_vp
 
 
-class _Loader(yaml.SafeLoader):
-    pass
-
-
-_Loader.add_multi_constructor("!", lambda loader, suffix, node: None)
-
-
 def test_the_transcriber_writes_only_metering_and_file_name_rows() -> None:
-    template = yaml.load(TRANSCRIBER.read_text(encoding="utf-8"), Loader=_Loader)
     text = TRANSCRIBER.read_text(encoding="utf-8")
-    assert template is not None
     block = text[text.index("- Action: dynamodb:PutItem") :]
     block = block[: block.index("- !Ref AWS::NoValue")]
     assert re.findall(r'- "([a-z]+#\*)"', block) == ["mtr#*", "sn#*"]

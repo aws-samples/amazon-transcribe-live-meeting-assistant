@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import uuid
 from datetime import datetime, timezone
@@ -618,8 +619,9 @@ def test_the_transcriber_refuses_a_new_meeting_whose_file_name_another_meeting_h
     """A meeting's stored files are named from its CallId by a rule two CallIds can share
     (docs/privacy-and-data-handling.md); a START that would create a second meeting
     with the file name of an existing one is refused, and no meeting is created."""
-    same_file_name = meeting.call_id.replace("-", "_")
-    assert same_file_name != meeting.call_id
+    # The file name itself, as a CallId: a different CallId with the same file name.
+    same_file_name = re.sub(r"_+$", "", re.sub(r"^_+", "", re.sub(r"[^a-zA-Z0-9_.]", "_", meeting.call_id)))
+    assert same_file_name != meeting.call_id, "the fixture's CallId has no character the file name replaces"
     meeting_cleanup.track(same_file_name)
     try:
         observed, detail = probe.transcriber_start_on(deployment, accounts["sec-other"], same_file_name)

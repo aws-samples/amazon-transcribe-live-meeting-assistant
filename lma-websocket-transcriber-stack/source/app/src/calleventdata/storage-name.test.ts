@@ -14,7 +14,7 @@ import test from 'node:test';
 
 import { decideMeetingAccess, MEETING_REFUSALS, withStorageNameClaim } from './meeting-session';
 import type { MeetingAccess } from './meeting-session';
-import { claimStorageName, meetingStorageName, storageNameKey } from './storage-name';
+import { claimStorageName, meetingStorageName, storageNameItem, storageNameKey } from './storage-name';
 import type { ConditionalPut } from './storage-name';
 import { posixifyFilename } from '../utils/common';
 
@@ -109,4 +109,17 @@ test('a new meeting whose file name could not be claimed is refused as not check
 test('without a meeting table a new meeting is created as before', async () => {
     const access = await withStorageNameClaim(decideMeetingAccess(null, ANA, undefined), undefined);
     assert.equal(access.kind, 'new');
+});
+
+test('a claimed file name expires when a meeting record created now would', () => {
+    const now = Date.UTC(2026, 11, 5);
+    assert.deepEqual(storageNameItem(storageNameKey('m 1'), 'm 1', now, '90'), {
+        PK: { S: 'sn#m_1' },
+        SK: { S: 'sn#m_1' },
+        CallId: { S: 'm 1' },
+        ExpiresAfter: { N: String(now / 1000 + 90 * 86400) },
+    });
+    for (const days of [undefined, '', '0', 'x']) {
+        assert.equal(storageNameItem(storageNameKey('m 1'), 'm 1', now, days)['ExpiresAfter'], undefined);
+    }
 });
