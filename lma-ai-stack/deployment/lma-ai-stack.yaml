@@ -951,6 +951,7 @@ Outputs:
         VITE_APPSYNC_GRAPHQL_URL=${AppSyncApiEncrypted.GraphQLUrl}
         VITE_AWS_REGION=${AWS::Region}
         VITE_SETTINGS_PARAMETER=${LMASettingsParameterName}
+        VITE_CLOUDFRONT_DOMAIN=https://${WebAppDomain}/
         VITE_ENABLE_MCP_SERVER=${EnableMCPServer}
         VITE_MCP_SERVER_ENDPOINT=${McpServerEndpointValue}
         VITE_MCP_SERVER_API_KEY_ENDPOINT=${McpServerApiKeyEndpointValue}
@@ -10416,6 +10417,18 @@ Resources:
             $util.qr( $expValues.put(":CallId", $util.dynamodb.toDynamoDB($ctx.args.input.CallId)) )
         #end
         
+        ## The live viewer fields (vncEndpoint, vncPort, vncReady) are written **
+        ## by the Virtual Participant itself, which calls with IAM credentials; **
+        ## a signed-in caller, Admin or not, may not set them. A backend role **
+        ## is detected as the owner condition below detects it. **
+        #set( $vpViewerWriter = false )
+        #if( $ctx.identity.userArn && $ctx.identity.userArn.contains(":assumed-role/") )
+            #set( $vpViewerWriter = true )
+        #end
+        #if( !$vpViewerWriter && (!$util.isNullOrBlank($ctx.args.input.vncEndpoint) || !$util.isNull($ctx.args.input.vncPort) || !$util.isNull($ctx.args.input.vncReady)) )
+            $util.error("vncEndpoint, vncPort and vncReady are set by the Virtual Participant", "Unauthorized")
+        #end
+
         ## Add VNC fields if provided **
         #if( !$util.isNullOrBlank($ctx.args.input.vncEndpoint) )
             $util.qr( $expSet.put("#vncEndpoint", ":vncEndpoint") )

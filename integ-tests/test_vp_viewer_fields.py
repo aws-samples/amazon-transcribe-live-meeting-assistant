@@ -1,0 +1,131 @@
+# Copyright (c) 2025 Amazon.com
+# This file is licensed under the MIT-0 License.
+# See the LICENSE file in the project root for full license information.
+"""Who may write a Virtual Participant's live viewer fields, on a deployed stack.
+
+vncEndpoint, vncPort and vncReady tell the web UI where a Virtual Participant's
+live viewer is. The Virtual Participant writes them through
+updateVirtualParticipant with IAM credentials. lma-ai-stack/test/test_vp_viewer_fields.py
+evaluates the resolver's request template; only a deployed stack shows the
+resolver AppSync runs, with the identity AppSync supplies for each kind of
+caller. No meeting is needed: the Virtual Participant is scheduled a month
+ahead, so it never launches, and its row is deleted at the end.
+
+``test_user_caller_cannot_set_vnc_endpoint``
+    The owner (a throwaway User) and a throwaway Admin are refused each viewer
+    field, and the row keeps the value the IAM caller wrote.
+``test_owner_still_updates_other_fields``
+    The same owner's update of another field (joinMethod) is accepted, so the
+    refusal above is about the viewer fields and not about the row.
+``test_backend_caller_sets_viewer_fields``
+    The suite's IAM credentials, as the Virtual Participant's own, set them.
+
+    AWS_PROFILE=default python -m pytest integ-tests/test_vp_viewer_fields.py --stack-name <stack>
+"""
+
+from __future__ import annotations
+
+import time
+from datetime import datetime, timezone
+
+import pytest
+import role_access_probe as probe
+
+pytest.importorskip("pycognito")
+
+CREATE = """mutation Create($input: CreateVirtualParticipantInput!) {
+  createVirtualParticipant(input: $input) { id Owner }
+}"""
+UPDATE = """mutation Update($input: UpdateVirtualParticipantInput!) {
+  updateVirtualParticipant(input: $input) { id joinMethod vncEndpoint vncPort vncReady }
+}"""
+
+#: What the Virtual Participant publishes for an ECS-hosted viewer; the host is
+#: never contacted by this test.
+PUBLISHED = "wss://viewer-integ.invalid/vnc/{vp_id}"
+OTHER = "wss://other-integ.invalid/vnc/{vp_id}"
+
+
+@pytest.fixture(scope="module")
+def deployment(client) -> probe.Deployment:
+    return probe.Deployment.find(client.stack_name, client.region)
+
+
+@pytest.fixture(scope="module")
+def users(deployment: probe.Deployment):
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dt%H%M%S")
+    made = probe.create_role_users(deployment, stamp, (("vnc-owner", "User"), ("vnc-admin", "Admin")))
+    try:
+        for user in made:
+            probe.sign_in(deployment, user)
+        owner, admin = made
+        yield {"owner": owner, "admin": admin}
+    finally:
+        left = probe.delete_role_users(deployment, made)
+        assert not left, f"could not delete the temporary users {left}"
+
+
+@pytest.fixture(scope="module")
+def vp_id(deployment: probe.Deployment, users):
+    response = probe.call(
+        deployment,
+        users["owner"],
+        CREATE,
+        {
+            "input": {
+                "meetingName": "integ viewer fields (never launched)",
+                "meetingPlatform": "ZOOM",
+                "meetingId": "81234567890",
+                "status": "SCHEDULED",
+                "isScheduled": True,
+                "meetingTime": int(time.time()) + 30 * 24 * 3600,
+            }
+        },
+    )
+    created = (response.get("data") or {}).get("createVirtualParticipant")
+    assert created and created.get("id"), response.get("errors")
+    try:
+        yield created["id"]
+    finally:
+        table = deployment.session.resource("dynamodb").Table(
+            deployment.ai_resources["VirtualParticipantTable"]
+        )
+        table.delete_item(Key={"id": created["id"]})
+
+
+def _row(deployment: probe.Deployment, vp_id: str) -> dict:
+    table = deployment.session.resource("dynamodb").Table(deployment.ai_resources["VirtualParticipantTable"])
+    return table.get_item(Key={"id": vp_id}, ConsistentRead=True)["Item"]
+
+
+def test_backend_caller_sets_viewer_fields(client, deployment, vp_id) -> None:
+    endpoint = PUBLISHED.format(vp_id=vp_id)
+    written = client.appsync.graphql(
+        UPDATE, {"input": {"id": vp_id, "vncEndpoint": endpoint, "vncPort": 5901, "vncReady": True}}
+    )["updateVirtualParticipant"]
+    assert written["vncEndpoint"] == endpoint, written
+    row = _row(deployment, vp_id)
+    assert row["vncEndpoint"] == endpoint
+    assert row["vncReady"] is True
+
+
+@pytest.mark.parametrize("who", ["owner", "admin"])
+@pytest.mark.parametrize(
+    "field, value", [("vncEndpoint", OTHER), ("vncPort", 1), ("vncReady", False)], ids=["endpoint", "port", "ready"]
+)
+def test_user_caller_cannot_set_vnc_endpoint(deployment, users, vp_id, who, field, value) -> None:
+    before = _row(deployment, vp_id)
+    if isinstance(value, str):
+        value = value.format(vp_id=vp_id)
+    response = probe.call(deployment, users[who], UPDATE, {"input": {"id": vp_id, field: value}})
+    assert response.get("errors"), f"{who}'s {field} update was accepted: {response}"
+    assert not (response.get("data") or {}).get("updateVirtualParticipant"), response
+    after = _row(deployment, vp_id)
+    for name in ("vncEndpoint", "vncPort", "vncReady"):
+        assert after.get(name) == before.get(name), f"{who}'s refused update changed {name}"
+
+
+def test_owner_still_updates_other_fields(deployment, users, vp_id) -> None:
+    response = probe.call(deployment, users["owner"], UPDATE, {"input": {"id": vp_id, "joinMethod": "browser"}})
+    assert not response.get("errors"), response.get("errors")
+    assert response["data"]["updateVirtualParticipant"]["joinMethod"] == "browser"
