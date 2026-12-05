@@ -388,6 +388,9 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # The UI's chat bridge tests hold the Participant chat buttons to the shipped
     # button prompts (use-strands-chat-bridge-participant.test.jsx).
     ("lma-chat-button-config-stack/source/lambda_functions/ChatButtonConfig.json", "ui"),
+    # ...and its chat size limits to sendChatMessage's Lambda's
+    # (use-strands-chat-bridge.limits.test.jsx).
+    (f"{FUNCTIONS}/strands_chat_interface/lambda_function.py", "ui"),
     # The summary Lambda's tests check that no shipped summary prompt uses the
     # meeting context and checklist placeholders.
     (

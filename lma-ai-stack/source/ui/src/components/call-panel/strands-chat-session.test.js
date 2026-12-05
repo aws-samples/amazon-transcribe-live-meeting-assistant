@@ -207,6 +207,35 @@ describe('the conversation kept for the browser session', () => {
   });
 });
 
+describe('a question longer than the assistant accepts', () => {
+  const requests = (frame) =>
+    frame.posted.filter(({ message }) => message?.type === 'STRANDS_CHAT_REQUEST').map(({ message }) => message);
+
+  it('is refused in the chat, kept in the composer, and never sent, then or later as history', () => {
+    const frame = loadFrame();
+    frame.fromPage({ type: 'STRANDS_HOST_FEATURES', conversationKey: KEY });
+    const { document } = frame.window;
+    const input = document.getElementById('messageInput');
+    const limit = frame.window.eval('MAX_QUESTION_CHARS');
+    const tooLong = 'q'.repeat(limit + 1);
+    input.value = tooLong;
+    document.getElementById('sendButton').click();
+    expect(requests(frame)).toEqual([]);
+    expect(input.value).toBe(tooLong);
+    expect(frame.messages().pop()).toEqual(['message error', frame.window.eval('QUESTION_TOO_LONG')]);
+    // The next question carries no trace of it.
+    input.value = 'q'.repeat(limit);
+    document.getElementById('sendButton').click();
+    const [sent] = requests(frame);
+    expect(sent.message).toHaveLength(limit);
+    expect(sent.conversationHistory.map((item) => item.content.length)).toEqual([limit]);
+    const saved = JSON.parse(frame.window.sessionStorage.getItem(KEY));
+    expect(saved.history.map((item) => item.content.length)).toEqual([limit]);
+    expect(frame.errors).toEqual([]);
+    frame.dom.window.close();
+  });
+});
+
 describe("the playbook's quick actions in the row of chat buttons", () => {
   const CONFIG = {
     '1#SUMMARIZE': 'Summarize this meeting',
