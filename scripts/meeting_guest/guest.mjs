@@ -2,36 +2,59 @@
 // This file is licensed under the MIT-0 License.
 // See the LICENSE file in the project root for full license information.
 //
-// A scripted guest in a Google Meet meeting, for demo recordings and the
-// scheduled end-to-end test. It runs as a one-off ECS task from the Virtual
-// Participant's own container image (see meeting_guest.py), so it joins from
-// AWS with the same CloakBrowser the VP uses, and it has no AWS credentials:
-// everything it reads or writes goes through presigned URLs.
+// A scripted guest in a Google Meet meeting, for demo recordings, simulated
+// meetings and the scheduled end-to-end test. It runs as a one-off ECS task from
+// the Virtual Participant's own container image (see meeting_guest.py), so it
+// joins from AWS with the same CloakBrowser the VP uses, and it has no AWS
+// credentials: everything it reads or writes goes through presigned URLs.
 //
 // Environment:
-//   MEET_URL    the meeting link
-//   GUEST_NAME  the name typed on the pre-join screen
-//   AUDIO_URL   presigned GET of a WAV file, played once as the microphone
-//   CMDS_URL    presigned GET of the commands file, polled every few seconds
-//   SHOT_URL    presigned PUT for the latest screenshot (optional)
+//   MEET_URL     the meeting link
+//   GUEST_NAME   the name typed on the pre-join screen
+//   AUDIO_URL    presigned GET of a WAV file, played once as the microphone
+//   START_AUDIO  on-join (default): play the WAV as soon as the guest is in the
+//                call; on-command: wait for a `playat` command
+//   CMDS_URL     presigned GET of the commands file, polled every few seconds
+//   SHOT_URL     presigned PUT for the latest screenshot (optional)
 //
 // Each line of the commands file runs once, in order:
-//   chat <text>  send <text> in the meeting chat
-//   present      share a tab of synthetic slides
-//   shot         upload a screenshot to SHOT_URL
-//   probe        log the controls that could carry the participant count
-//   leave        leave the meeting and exit
+//   chat <text>               send <text> in the meeting chat
+//   present [<title: a, b>]   share one slide made from the text, or with no
+//                             text the demo deck (a slide every 45 s)
+//   unpresent                 stop sharing
+//   playat <epoch_ms>         play the WAV from that absolute time
+//   shot                      upload a screenshot to SHOT_URL
+//   probe                     log the controls that could carry the participant count
+//   tiles                     log the participant tiles and anything marked as a
+//                             presentation
+//   leave                     leave the meeting and exit
 //
-// The log lines "IN CALL" and "GAVE UP" are read by meeting_guest.py. "CALL ENDED"
-// (exit code 3), when Meet ends the call, is for a person reading the task log.
+// Media come from the page, not from Chrome's fake capture device: that device
+// also stands in for every screen or tab capture (a green test pattern), so a
+// guest using it could never share a readable screen. The microphone is a Web
+// Audio stream, the camera a blank canvas (it is turned off), and a screen share
+// a canvas of the slide, whose track describes itself as a shared browser tab:
+// Meet presents only a track that does.
+//
+// The log lines "IN CALL" and "GAVE UP" are read by meeting_guest.py, and
+// "PLAY scheduled {...}" by run_takes.py. "CALL ENDED" (exit code 3), when Meet
+// ends the call, is for a person reading the task log.
 import { launchPersistentContext } from 'cloakbrowser';
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), '[guest]', ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MEET_URL = process.env.MEET_URL.includes('?') ? process.env.MEET_URL : `${process.env.MEET_URL}?hl=en`;
 const NAME = process.env.GUEST_NAME || 'Conference Room 4';
+const START_AUDIO = process.env.START_AUDIO || 'on-join';
 const AUDIO = '/tmp/guest-audio.wav';
 const MAX_MINUTES = Number(process.env.MAX_MINUTES || 90);
+
+// The demo deck `present` shares when given no text.
+const DECK = [
+  { title: 'Mobile app launch plan', items: ['Target launch: March 20', 'Payments screen: done', 'Offline sync: about 2 weeks left', 'App store submission by March 10'] },
+  { title: 'Beta feedback', items: ['About 400 beta testers', 'Top issue: slow sign-in', 'Fix: optional verification for returning users'] },
+  { title: 'Support hiring', items: ['Two support engineers wanted', 'Role 1: open this week', 'Role 2: pending budget approval'] },
+];
 
 async function download(url, path) {
   const r = await fetch(url);
@@ -59,17 +82,26 @@ async function shot(page) {
   log('shot', r.status);
 }
 
-const SLIDES_HTML = `<!doctype html><html><head><title>Slides</title><style>
-body{margin:0;font-family:Arial,sans-serif;background:#fff}
-.h{background:#232f3e;color:#fff;padding:40px 60px;font-size:56px;font-weight:bold}
-ul{font-size:42px;line-height:1.9;margin:50px 80px;color:#232f3e}
-</style></head><body><div class="h" id="t"></div><ul id="l"></ul><script>
-const S=[["Mobile app launch plan",["Target launch: March 20","Payments screen: done","Offline sync: about 2 weeks left","App store submission by March 10"]],
-["Beta feedback",["About 400 beta testers","Top issue: slow sign-in","Fix: optional verification for returning users"]],
-["Support hiring",["Two support engineers wanted","Role 1: open this week","Role 2: pending budget approval"]]];
-let i=0;function show(){const [t,l]=S[i%S.length];document.getElementById('t').textContent=t;document.getElementById('l').innerHTML=l.map(x=>'<li>'+x+'</li>').join('');}
-show();setInterval(()=>{i++;show();},45000);
-</script></body></html>`;
+// Meet mutes a guest who joins a call that already has several people in it.
+// Turn the microphone on, and say what the control read.
+async function ensureUnmuted(page) {
+  const on = page.locator('[aria-label^="Turn on microphone" i]');
+  if (await on.count().catch(() => 0)) {
+    await on.first().click({ timeout: 3000 }).catch(() => undefined);
+    await sleep(800);
+    const still = await on.count().catch(() => 0);
+    log(still ? 'MIC still muted' : 'MIC unmuted');
+    return !still;
+  }
+  log('MIC on');
+  return true;
+}
+
+async function playAt(page, epochMs) {
+  await ensureUnmuted(page).catch((e) => log('MIC check failed:', e.message));
+  const r = await page.evaluate((ms) => window.__lmaPlayAt(ms), epochMs);
+  log('PLAY scheduled', JSON.stringify(r));
+}
 
 await download(process.env.AUDIO_URL, AUDIO);
 const context = await launchPersistentContext({
@@ -85,10 +117,8 @@ const context = await launchPersistentContext({
     '--window-size=1280,800',
     '--window-position=0,0',
     '--use-fake-ui-for-media-stream',
-    '--auto-select-tab-capture-source-by-title=Slides',
-    '--auto-select-desktop-capture-source=Slides',
-    '--use-fake-device-for-media-stream',
-    `--use-file-for-fake-audio-capture=${AUDIO}%noloop`,
+    '--enable-usermedia-screen-capturing',
+    '--auto-accept-this-tab-capture',
     '--autoplay-policy=no-user-gesture-required',
     '--disable-blink-features=AutomationControlled',
     '--disable-notifications',
@@ -101,6 +131,124 @@ const context = await launchPersistentContext({
   launchOptions: { ignoreDefaultArgs: ['--mute-audio', '--enable-automation'] },
 });
 const page = context.pages()[0] || (await context.newPage());
+// On the context, not the page: a page-level route did not answer the
+// in-page fetch of the WAV, and the guest played silence.
+await context.addInitScript(() => {
+  const md = navigator.mediaDevices;
+  if (!md || !md.getUserMedia) return;
+  let ctx;
+  let dest;
+  const ensure = () => {
+    if (!ctx) {
+      ctx = new AudioContext({ sampleRate: 48000 });
+      dest = ctx.createMediaStreamDestination();
+    }
+  };
+  let blank;
+  md.getUserMedia = async (c) => {
+    const s = new MediaStream();
+    if (c && c.audio) {
+      ensure();
+      s.addTrack(dest.stream.getAudioTracks()[0].clone());
+    }
+    if (c && c.video) {
+      if (!blank) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 640;
+        canvas.height = 360;
+        const g = canvas.getContext('2d');
+        g.fillStyle = '#202124';
+        g.fillRect(0, 0, 640, 360);
+        blank = canvas.captureStream(5);
+        setInterval(() => g.fillRect(0, 0, 1, 1), 1000);
+      }
+      s.addTrack(blank.getVideoTracks()[0].clone());
+    }
+    return s;
+  };
+  md.enumerateDevices = async () => [
+    { deviceId: 'lma-mic', kind: 'audioinput', label: 'LMA microphone', groupId: 'lma' },
+    { deviceId: 'lma-cam', kind: 'videoinput', label: 'LMA camera', groupId: 'lma' },
+    { deviceId: 'lma-out', kind: 'audiooutput', label: 'LMA speaker', groupId: 'lma' },
+  ];
+  // Screen share: a canvas of window.__lmaSlide ({title, items}, or a list of
+  // them shown 45 s each), large and dark on white so key-frame OCR reads it.
+  window.__lmaSlide = { title: 'Slides', items: [] };
+  window.__lmaShare = null;
+  if (md.getDisplayMedia) {
+    md.getDisplayMedia = async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1280;
+      canvas.height = 720;
+      const g = canvas.getContext('2d');
+      const t0 = Date.now();
+      const current = () => {
+        const s = window.__lmaSlide;
+        return Array.isArray(s) ? s[Math.floor((Date.now() - t0) / 45000) % s.length] : s;
+      };
+      const draw = () => {
+        const { title, items } = current();
+        g.fillStyle = '#ffffff';
+        g.fillRect(0, 0, 1280, 720);
+        g.fillStyle = '#232f3e';
+        g.fillRect(0, 0, 1280, 130);
+        g.fillStyle = '#ffffff';
+        g.font = 'bold 56px Arial, Helvetica, sans-serif';
+        g.fillText(title, 50, 88, 1180);
+        g.fillStyle = '#232f3e';
+        g.font = '40px Arial, Helvetica, sans-serif';
+        items.forEach((item, i) => g.fillText(`\u2022 ${item}`, 70, 220 + i * 70, 1150));
+        g.fillStyle = `rgb(255,255,${254 + (Date.now() % 2)})`;
+        g.fillRect(1279, 719, 1, 1); // a changing pixel keeps frames flowing
+      };
+      draw();
+      const timer = setInterval(draw, 200);
+      const stream = canvas.captureStream(15);
+      const track = stream.getVideoTracks()[0];
+      // Without these settings Meet takes the stream but never presents it.
+      const settings = { displaySurface: 'browser', width: 1280, height: 720, frameRate: 15, logicalSurface: true, cursor: 'never', deviceId: 'lma-slides', groupId: 'lma' };
+      const realSettings = track.getSettings.bind(track);
+      track.getSettings = () => ({ ...realSettings(), ...settings });
+      const realCaps = track.getCapabilities ? track.getCapabilities.bind(track) : () => ({});
+      track.getCapabilities = () => ({ ...realCaps(), displaySurface: 'browser', logicalSurface: true, cursor: ['never'] });
+      Object.defineProperty(track, 'label', { value: current().title || 'Slides', configurable: true });
+      try {
+        track.contentHint = 'detail';
+      } catch {
+        /* not settable */
+      }
+      track.addEventListener('ended', () => clearInterval(timer));
+      window.__lmaShare = { stream, timer };
+      return stream;
+    };
+  }
+  window.__lmaStopShare = () => {
+    const share = window.__lmaShare;
+    if (!share) return false;
+    clearInterval(share.timer);
+    for (const t of share.stream.getTracks()) {
+      t.stop();
+      t.dispatchEvent(new Event('ended'));
+    }
+    window.__lmaShare = null;
+    return true;
+  };
+  // Plays the WAV into the microphone from an absolute time, so several guests
+  // speak on one timeline whenever each of them joined.
+  window.__lmaPlayAt = async (whenMs) => {
+    ensure();
+    if (ctx.state !== 'running') await ctx.resume();
+    const data = await (await fetch('/__lma_guest_audio.wav')).arrayBuffer();
+    const buf = await ctx.decodeAudioData(data);
+    const delay = (whenMs - Date.now()) / 1000;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(dest);
+    src.start(ctx.currentTime + Math.max(0, delay));
+    return { delay, seconds: buf.duration, ctxState: ctx.state };
+  };
+});
+await context.route('**/__lma_guest_audio.wav', (route) => route.fulfill({ path: AUDIO, contentType: 'audio/wav' }));
 
 // A short warm-up, as the VP does for a fresh profile.
 try {
@@ -164,7 +312,17 @@ for (let attempt = 0; attempt < 6 && !inCall; attempt += 1) {
       break;
     }
   }
-  log(inCall ? 'IN CALL' : 'not admitted');
+  if (!inCall) log('not admitted');
+}
+if (inCall) {
+  // In the call: unmute and, by default, start the WAV, then say so, so that
+  // whoever reads IN CALL knows the audio has started.
+  if (START_AUDIO === 'on-command') {
+    await ensureUnmuted(page).catch((e) => log('MIC check failed:', e.message));
+  } else {
+    await playAt(page, Date.now()).catch((e) => log('PLAY failed:', e.message));
+  }
+  log('IN CALL');
 }
 await shot(page).catch(() => undefined);
 if (!inCall) {
@@ -191,6 +349,83 @@ async function callOver() {
     .toLowerCase();
   return CALL_OVER.find((phrase) => text.includes(phrase)) || null;
 }
+
+async function present(arg) {
+  // `present <title: item, item>`: one slide; `present`: the demo deck.
+  let slide = DECK;
+  if (arg) {
+    const [title, ...rest] = arg.split(/:\s+/);
+    slide = { title, items: rest.join(': ').split(/,\s+/).filter(Boolean) };
+  }
+  await page.evaluate((s) => {
+    window.__lmaSlide = s;
+  }, slide);
+  await page.bringToFront();
+  const ok = await clickFirst(page, [
+    page.locator('[aria-label^="Share screen" i]'),
+    page.locator('[aria-label^="Present now" i]'),
+  ]);
+  await sleep(2500);
+  await clickFirst(page, [
+    page.getByRole('menuitem', { name: /a tab|chrome tab|your entire screen|a window/i }),
+    page.getByRole('button', { name: /^share$/i }),
+  ], 1500);
+  await sleep(5000);
+  const sharing = await page.evaluate(() => !!window.__lmaShare);
+  const presenting = await page.getByText(/you are presenting|you're presenting|stop presenting/i).count().catch(() => 0);
+  log('present', ok ? 'clicked' : 'button not found', sharing ? 'stream handed over' : 'no stream', presenting ? 'PRESENTING' : 'Meet shows no presenting bar');
+}
+
+async function unpresent() {
+  await page.bringToFront();
+  const stopped = await clickFirst(page, [
+    page.getByRole('button', { name: /stop presenting/i }),
+    page.locator('[aria-label^="Stop presenting" i]'),
+    page.getByRole('button', { name: /^stop sharing$/i }),
+  ], 4000);
+  const ended = await page.evaluate(() => window.__lmaStopShare && window.__lmaStopShare()).catch(() => false);
+  log('unpresent', stopped ? 'stopped' : 'stop button not found', ended ? '(share track ended)' : '');
+}
+
+// Every participant tile, the People count and anything labelled as a
+// presentation, for checking how Meet marks a shared screen (a tile whose
+// controls name "<name>'s presentation").
+const tiles = () => page.evaluate(() => {
+  const vis = (el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  const clean = (t) => (t || '').replace(/\s+/g, ' ').trim();
+  return {
+    tiles: Array.from(document.querySelectorAll('[data-participant-id]')).map((el) => ({
+      id: el.getAttribute('data-participant-id'),
+      visible: vis(el),
+      text: clean(el.textContent).slice(0, 120),
+      labels: Array.from(el.querySelectorAll('[aria-label]')).map((n) => n.getAttribute('aria-label')).filter(Boolean).slice(0, 12),
+    })),
+    marked: Array.from(document.querySelectorAll('[aria-label],[data-tooltip]'))
+      .map((el) => ({ label: el.getAttribute('aria-label') || el.getAttribute('data-tooltip'), visible: vis(el), inTile: !!el.closest('[data-participant-id]') }))
+      .filter((x) => /present|screen|shar/i.test(x.label || ''))
+      .slice(0, 30),
+    people: Array.from(document.querySelectorAll('[role="button"]')).map((el) => clean(el.textContent)).filter((t) => /^people\s*\d+|\d+\s*people/i.test(t)).slice(0, 3),
+  };
+});
+
+// Logs the controls that could carry the participant count, for checking the
+// Virtual Participant's Meet selectors against the current page.
+const probe = () => page.evaluate(() =>
+  [...document.querySelectorAll('button, [role="button"], [aria-label], [data-tooltip]')]
+    .map((el) => ({
+      tag: el.tagName.toLowerCase(),
+      role: el.getAttribute('role'),
+      label: el.getAttribute('aria-label'),
+      tooltip: el.getAttribute('data-tooltip'),
+      text: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+      visible: el.getBoundingClientRect().width > 0,
+    }))
+    .filter((e) => /people|participant|everyone|contributor|\b\d{1,3}\b/i.test(`${e.label} ${e.tooltip} ${e.text}`))
+    .slice(0, 60),
+);
 
 let done = 0;
 const deadline = Date.now() + MAX_MINUTES * 60 * 1000;
@@ -227,36 +462,17 @@ while (Date.now() < deadline) {
         await box.first().press('Enter');
         log('chat sent:', arg);
       } else if (cmd === 'present') {
-        const deck = await context.newPage();
-        await deck.setContent(SLIDES_HTML);
-        await page.bringToFront();
-        const ok = await clickFirst(page, [
-          page.locator('[aria-label^="Share screen" i]'),
-          page.locator('[aria-label*="present" i]'),
-        ]);
-        await sleep(4000);
-        await clickFirst(page, [page.getByRole('button', { name: /share|present/i })], 2000);
-        log('present', ok ? 'clicked' : 'button not found');
+        await present(arg);
+      } else if (cmd === 'unpresent') {
+        await unpresent();
+      } else if (cmd === 'playat') {
+        await playAt(page, Number(arg));
+      } else if (cmd === 'tiles') {
+        log('TILES', JSON.stringify(await tiles()));
       } else if (cmd === 'shot') {
         await shot(page);
       } else if (cmd === 'probe') {
-        // Logs the controls that could carry the participant count, for
-        // checking the Virtual Participant's Meet selectors against the
-        // current page.
-        const found = await page.evaluate(() =>
-          [...document.querySelectorAll('button, [role="button"], [aria-label], [data-tooltip]')]
-            .map((el) => ({
-              tag: el.tagName.toLowerCase(),
-              role: el.getAttribute('role'),
-              label: el.getAttribute('aria-label'),
-              tooltip: el.getAttribute('data-tooltip'),
-              text: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80),
-              visible: el.getBoundingClientRect().width > 0,
-            }))
-            .filter((e) => /people|participant|everyone|contributor|\b\d{1,3}\b/i.test(`${e.label} ${e.tooltip} ${e.text}`))
-            .slice(0, 60),
-        );
-        for (const e of found) log('probe', JSON.stringify(e));
+        for (const e of await probe()) log('probe', JSON.stringify(e));
       } else if (cmd === 'leave') {
         await clickFirst(page, [page.getByRole('button', { name: /leave call/i })]);
         log('left');
