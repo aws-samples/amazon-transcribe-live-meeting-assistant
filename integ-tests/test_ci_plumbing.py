@@ -2769,11 +2769,30 @@ class _FakeRuleBus:
         self.deleted.append(ReceiptHandle)
 
 
-def test_the_events_probe_starts_the_meeting_only_once_its_rule_delivers() -> None:
+@pytest.fixture
+def _probe_clock(monkeypatch):
+    """The probe's clock: one second per call, and sleeps that advance it at once."""
+    import meeting_events_probe  # noqa: PLC0415
+
+    now = {"t": 0.0}
+
+    def monotonic() -> float:
+        now["t"] += 1.0
+        return now["t"]
+
+    def sleep(seconds: float) -> None:
+        now["t"] += seconds
+
+    monkeypatch.setattr(meeting_events_probe.time, "monotonic", monotonic)
+    monkeypatch.setattr(meeting_events_probe.time, "sleep", sleep)
+    return now
+
+
+def test_the_events_probe_starts_the_meeting_only_once_its_rule_delivers(_probe_clock) -> None:
     import meeting_events_probe  # noqa: PLC0415
 
     bus = _FakeRuleBus(ready_after=2)
-    meeting_events_probe.wait_for_rule(bus, bus, "b", "q", "m", timeout_s=30)
+    meeting_events_probe.wait_for_rule(bus, bus, "b", "q", "m", timeout_s=30, min_age_s=0)
     # Two undelivered, then three delivered in a row.
     assert len(bus.puts) == 2 + meeting_events_probe.RULE_READY_IN_A_ROW
     assert {entry["Source"] for entry in bus.puts} == {meeting_events_probe.RULE_READY_SOURCE}
@@ -2797,13 +2816,62 @@ class _FlakyRuleBus(_FakeRuleBus):
         return {"FailedEntryCount": 0}
 
 
-def test_the_events_probe_waits_for_deliveries_in_a_row_not_the_first_one() -> None:
+def test_the_events_probe_waits_for_deliveries_in_a_row_not_the_first_one(_probe_clock) -> None:
     """One delivery then a miss is a rule still reaching EventBridge's hosts."""
     import meeting_events_probe  # noqa: PLC0415
 
     bus = _FlakyRuleBus(delivers={1, 3, 4, 5})
-    meeting_events_probe.wait_for_rule(bus, bus, "b", "q", "m", timeout_s=30, in_a_row=3)
+    meeting_events_probe.wait_for_rule(bus, bus, "b", "q", "m", timeout_s=30, in_a_row=3, min_age_s=0)
     assert len(bus.puts) == 5
+
+
+def test_the_events_probe_waits_until_its_rule_is_a_minute_old_however_soon_it_delivers(_probe_clock) -> None:
+    """A rule that delivers at once can still miss an event seconds later."""
+    import meeting_events_probe  # noqa: PLC0415
+
+    assert meeting_events_probe.RULE_MIN_AGE_SECONDS >= 60
+    bus = _FakeRuleBus(ready_after=0)
+    started = _probe_clock["t"]
+    meeting_events_probe.wait_for_rule(bus, bus, "b", "q", "m", timeout_s=300)
+    assert _probe_clock["t"] - started >= meeting_events_probe.RULE_MIN_AGE_SECONDS
+    assert len(bus.puts) > meeting_events_probe.RULE_READY_IN_A_ROW
+    # Paced once delivering, not a tight loop of puts for the whole minute.
+    assert len(bus.puts) <= meeting_events_probe.RULE_MIN_AGE_SECONDS / meeting_events_probe.RULE_READY_PAUSE_SECONDS
+
+
+def test_the_events_probe_starts_after_a_late_miss_only_with_a_fresh_run_of_deliveries(_probe_clock) -> None:
+    """A miss near the end of the minute restarts the count of deliveries in a row."""
+    import meeting_events_probe  # noqa: PLC0415
+
+    in_a_row = meeting_events_probe.RULE_READY_IN_A_ROW
+    clock = _probe_clock
+
+    class _MissesLate(_FakeRuleBus):
+        def put_events(self, Entries):  # noqa: N803 - boto3's name
+            self.puts.extend(Entries)
+            if not 55 <= clock["t"] < 60:
+                body = {"source": Entries[0]["Source"], "detail-type": Entries[0]["DetailType"]}
+                self.queue.append({"Body": json.dumps(body), "ReceiptHandle": str(len(self.puts))})
+            return {"FailedEntryCount": 0}
+
+    bus = _MissesLate(ready_after=0)
+    meeting_events_probe.wait_for_rule(bus, bus, "b", "q", "m", timeout_s=300)
+    delivered = [int(handle) for handle in bus.deleted]
+    assert len(delivered) < len(bus.puts)  # the late window missed something
+    # It started on a run of deliveries, with none missed since.
+    last = len(bus.puts)
+    assert delivered[-in_a_row:] == list(range(last - in_a_row + 1, last + 1))
+
+
+def test_an_event_only_the_control_rule_received_counts_once() -> None:
+    import meeting_events_probe  # noqa: PLC0415
+
+    started = {"id": "e1", "detail-type": "Meeting Started", "detail": {"meetingId": "m"}}
+    joining = {"id": "e2", "detail-type": "Virtual Participant Status Changed", "detail": {"vpStatus": "JOINING"}}
+    ended = {"id": "e3", "detail-type": "Meeting Ended", "detail": {"meetingId": "m"}}
+    merged = meeting_events_probe.with_control_events([started, ended], [ended, joining, started])
+    assert merged == [started, ended, joining]
+    assert meeting_events_probe.with_control_events([started], []) == [started]
 
 
 def test_the_events_probe_fails_when_its_rule_never_delivers(monkeypatch) -> None:
@@ -2845,6 +2913,23 @@ def test_the_guidance_probe_keeps_waiting_after_a_run_that_only_updates_the_chec
     assert not live_guidance_probe.runs_are_observed(_guidance_summary(True, ["other"]))
     assert not live_guidance_probe.runs_are_observed(_guidance_summary(False, ["live-guidance"]))
     assert live_guidance_probe.runs_are_observed(_guidance_summary(True, ["live-guidance"]))
+
+
+def test_a_nightly_test_that_stalls_has_its_stack_printed_before_the_job_times_out() -> None:
+    """faulthandler_timeout on the nightly's pytest run, well inside the shard's job timeout."""
+    import yaml  # noqa: PLC0415
+
+    root = Path(__file__).resolve().parents[1]
+    makefile = (root / "Makefile").read_text()
+    recipe = makefile.split("\ninteg-tests-nightly:", 1)[1].split("\n\n", 1)[0]
+    found = re.search(r"-o faulthandler_timeout=(\d+)", recipe)
+    assert found, recipe
+    seconds = int(found.group(1))
+    job = yaml.safe_load((root / ".gitlab-ci.yml").read_text())["nightly_integ_tests"]
+    job_minutes = int(re.fullmatch(r"(\d+)m", job["timeout"]).group(1))
+    # Longer than the slowest test (about 4.5 minutes), and short enough that a
+    # test started in the shard's first half still gets its stack printed.
+    assert 300 <= seconds <= job_minutes * 60 / 2
 
 
 def test_the_nightly_tests_install_the_headless_shell_their_browser_checks_launch() -> None:
@@ -2891,6 +2976,21 @@ def test_a_missing_event_the_control_rule_saw_is_put_on_the_runs_new_rule() -> N
     assert '"rule_ready": "t1"' in text
 
 
+def test_events_only_the_control_rule_received_are_counted_not_reported_as_unpublished() -> None:
+    """Its events count as received, so a failure on them is about how many."""
+    import meeting_events_probe  # noqa: PLC0415
+
+    vp = "Virtual Participant Status Changed"
+    twice = [
+        {"detailType": vp, "id": "e1", "vpStatus": "JOINING"},
+        {"detailType": vp, "id": "e2", "vpStatus": "JOINING"},
+    ]
+    observed = {**_events_observed(twice), "received": []}
+    text = meeting_events_probe.diagnosis(observed, vp, "JOINING")
+    assert "saw 2 Virtual Participant Status Changed JOINING, the run's rule 0" in text
+    assert "about how many" in text and "not published" not in text
+
+
 def test_a_missing_event_the_control_rule_did_not_see_is_put_on_publishing() -> None:
     import meeting_events_probe  # noqa: PLC0415
 
@@ -2935,9 +3035,7 @@ def test_the_control_queue_read_takes_this_meetings_events_and_releases_others()
     other = {"detail-type": "Meeting Started", "id": "e2", "time": "t", "detail": {"meetingId": "n"}}
     queue = _ControlQueue([mine, other])
     found, drained = meeting_events_probe.read_control(queue, "q", "m")
-    assert found == [
-        {"detailType": "Meeting Started", "id": "e1", "time": "t", "meetingId": "m", "vpStatus": None}
-    ]
+    assert found == [mine]
     assert drained and queue.deleted == ["0"] and queue.released == ["1"]
 
 
@@ -3164,7 +3262,8 @@ def test_a_missing_vp_status_is_judged_on_that_status_alone() -> None:
     missing = meeting_events_probe.diagnosis(_counted(run, control), vp, "MANUAL_ACTION_REQUIRED")
     assert "did not see Virtual Participant Status Changed MANUAL_ACTION_REQUIRED either" in missing
     carried = meeting_events_probe.diagnosis(_counted(run, control), vp, "JOINING")
-    assert "saw Virtual Participant Status Changed JOINING — the bus carried it" in carried
+    assert "saw 1 Virtual Participant Status Changed JOINING, the run's rule 0" in carried
+    assert "the bus carried it and only the run's new rule missed it" in carried
 
 
 def test_removing_the_control_rule_from_a_stack_without_a_bus_is_reported(monkeypatch) -> None:

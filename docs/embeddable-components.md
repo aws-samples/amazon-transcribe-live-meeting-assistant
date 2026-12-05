@@ -923,6 +923,18 @@ postMessage event to the parent, just as if it had loaded normally.
 2. Verify the VP's `vncReady` field is `true`
 3. Ensure the VNC WebSocket endpoint is accessible from the user's browser
 
+### Issue: VNC viewer says its address is not one this deployment serves
+
+**Cause**: The live view address on the Virtual Participant's record is not one the web UI connects to:
+`/vnc/<vpId>` for that Virtual Participant (EC2 and Fargate launch types), or a MicroVM endpoint in the
+stack's own Region (`MICROVM`). See
+[Where the viewer connects](virtual-participant.md#how-a-viewer-is-authorized).
+
+**Solutions**:
+1. Start a new Virtual Participant after the stack update has finished; one started from an older
+   Virtual Participant image, or on another deployment, can publish an address in another form.
+2. Open the live view from the web UI of the deployment that runs the Virtual Participant.
+
 ### Issue: Cross-origin errors in browser console
 
 **Cause**: The page's origin is not allowed to frame LMA, or your own Content Security Policy does not

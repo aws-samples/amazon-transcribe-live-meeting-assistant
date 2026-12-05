@@ -448,7 +448,7 @@ def _isolated_aws_env(region: str) -> dict[str, str]:
             "AWS_REGION": region,
             "AWS_DEFAULT_REGION": region,
             "AWS_ACCESS_KEY_ID": "AKIDEXAMPLE",
-            "AWS_SECRET_ACCESS_KEY": "not-a-real-secret",  # pragma: allowlist secret
+            "AWS_SECRET_ACCESS_KEY": "not-a-real-secret",  # pragma: allowlist secret # nosec B105
             "AWS_CONFIG_FILE": os.devnull,
             "AWS_SHARED_CREDENTIALS_FILE": os.devnull,
         }

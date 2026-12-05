@@ -87,9 +87,13 @@ describe('the participant list after START', () => {
         PARTICIPANT_SYNC_POLL_MS: number;
     };
 
+    // The wait is generous so that a record which appears after a few checks is
+    // found however slowly a loaded CI runner fires the timers; each test that
+    // finds it returns as soon as it does. Only the test of a record that never
+    // appears shortens the wait, since it has to run to the end of it.
     beforeEach(() => {
-        Manager.PARTICIPANT_SYNC_WAIT_MS = 50;
-        Manager.PARTICIPANT_SYNC_POLL_MS = 5;
+        Manager.PARTICIPANT_SYNC_WAIT_MS = 10000;
+        Manager.PARTICIPANT_SYNC_POLL_MS = 1;
         kinesisStreamManager.setParticipantSync(null);
     });
 
@@ -131,7 +135,8 @@ describe('the participant list after START', () => {
     });
 
     it('writes nothing when the meeting record does not appear, or the list cannot be read', async () => {
-        const written = syncWith(1000);
+        Manager.PARTICIPANT_SYNC_WAIT_MS = 50;
+        const written = syncWith(1000000);
         kinesisStreamManager.setParticipantReader(async () => [BO]);
         await kinesisStreamManager.syncParticipantsAfterStart([ANA]);
         syncWith(0);

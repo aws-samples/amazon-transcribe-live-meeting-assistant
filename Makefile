@@ -774,8 +774,13 @@ integ-tests-nightly: ## Integration tests for the scheduled pipeline: skips fail
 		echo -e "$(YELLOW)   Set LMA_TEST_USER_SECRET_ID (preferred) or LMA_TEST_USERNAME/LMA_TEST_PASSWORD.$(NC)"; \
 		exit 1; \
 	fi
+	@# faulthandler_timeout: a test still running after 10 minutes (the slowest
+	@# take about 4.5) has every thread's stack printed to the job log, file and
+	@# line only, so a hang that the job's timeout would end without a word says
+	@# where it is. It does not stop the test.
 	$(PYTHON) -m pytest integ-tests/ --stack-name "$(INTEG_STACK)" -m "not live" \
-		--no-skips --durations=30 --junit-xml="$(INTEG_JUNIT)" $(if $(SHARD),--shard "$(SHARD)")
+		--no-skips --durations=30 -o faulthandler_timeout=600 \
+		--junit-xml="$(INTEG_JUNIT)" $(if $(SHARD),--shard "$(SHARD)")
 	@echo -e "$(GREEN)✅ Scheduled integration tests passed against '$(INTEG_STACK)'!$(NC)"
 
 integ-tests-live: ## Integration tests INCLUDING a real VP meeting join (Usage: make integ-tests-live STACK=<name> PLATFORM=ZOOM MEETING_ID=<id> [MEETING_PASSWORD=<pw>])

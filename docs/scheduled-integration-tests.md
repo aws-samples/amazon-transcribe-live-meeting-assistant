@@ -129,11 +129,14 @@ test (`integ-tests/test_meeting_events.py`) keeps a standing EventBridge rule,
 `lma-integ-events-control`, on the stack's meeting event bus. The rule sends
 every LMA event for a probe meeting (a `meetingId` starting
 `integ-test-events-`) to the SQS queue `<bus name>-integ-control`, whose
-messages expire after an hour. Each run makes and deletes its own rule. The
-control rule stays, so when a run's rule misses an event, the failure can say
-whether that older rule saw it: if it did, the bus carried the event and the
-run's new rule missed it; if it did not, the event was not published for that
-meeting. A local run leaves it out unless you set the variable.
+messages expire after an hour. Each run makes and deletes its own rule, and
+waits until that rule is a minute old and has delivered its last three test
+events in a row before it starts the meeting. A rule that new can still miss an event while it reaches
+all of EventBridge's hosts, so the events the control rule received for the
+meeting count as received too. When an event is missing from both, the failure
+says so, and says whether the control rule is old enough for that to mean the
+event was not published for that meeting. A local run leaves the control rule
+out unless you set the variable.
 
 The stack's own help for `EnableMeetingEvents` asks you to remove rules you
 added to the bus before switching meeting events off, and the control rule
@@ -302,26 +305,39 @@ what the nightly does:
 AWS_PROFILE=<the test account> make integ-deploy-and-test STACK=lma-integtest1
 ```
 
-⚠️ **Check the account's VPC Block Public Access setting before concluding the
-stack is broken.** A newly created account may have it set to `block-ingress`,
-which drops inbound internet-gateway traffic for the whole account **without
-changing security groups or NACLs** — so every per-resource check passes while
-CloudFront cannot reach the transcriber's load balancer, and
-`test_ws_stream_transcribes_to_meeting` fails on a WebSocket upgrade returning
-HTTP 502. The symptom to recognise is a load balancer whose target is healthy
-and whose `RequestCount` is nevertheless zero.
+**VPC Block Public Access needs no setup of its own.** A newly created account
+may have VPC Block Public Access (BPA) set to `block-ingress`, which drops
+inbound internet-gateway traffic for the whole account without changing
+security groups or NACLs. The stack excludes its own two public subnets from it
+(`CreateVpcBlockPublicAccessExclusions`, default `true`; see
+[VPC Block Public Access](infrastructure-and-security.md#vpc-block-public-access)),
+so leave the account-wide setting as it is and do not create exclusions by hand.
+`integ-tests/test_vpc_block_public_access.py` checks that the two public
+subnets are excluded and that nothing else in the stack's VPC is, the VPC
+itself included, so an exclusion created by hand for the VPC fails that test.
+
+An account set up from an earlier version of this page has such an exclusion
+for the stack's VPC. Find it and delete it; the stack's subnet exclusions keep
+capture working without it. The first two commands look up the VPC id, from
+the `VPC` resource of the stack's nested VPC stack:
 
 ```bash
-aws ec2 describe-vpc-block-public-access-options --region us-west-2
+VPC_STACK=$(aws cloudformation describe-stack-resource --region us-west-2 \
+    --stack-name lma-integtest1 --logical-resource-id VPCSTACK \
+    --query StackResourceDetail.PhysicalResourceId --output text)
+VPC_ID=$(aws cloudformation describe-stack-resource --region us-west-2 \
+    --stack-name "$VPC_STACK" --logical-resource-id VPC \
+    --query StackResourceDetail.PhysicalResourceId --output text)
+aws ec2 describe-vpc-block-public-access-exclusions --region us-west-2 \
+    --query "VpcBlockPublicAccessExclusions[?ends_with(ResourceArn, '/$VPC_ID')].[ExclusionId,State,ResourceArn]" \
+    --output table
+aws ec2 delete-vpc-block-public-access-exclusion --region us-west-2 \
+    --exclusion-id <exclusion-id>
 ```
 
-Rather than turning it off account-wide, exclude the stack's VPC and leave the
-account-wide setting as it is, so a VPC added later is still blocked by default:
-
-```bash
-aws ec2 create-vpc-block-public-access-exclusion --region us-west-2 \
-    --vpc-id <the stack's VPC> --internet-gateway-exclusion-mode allow-bidirectional
-```
+Use the exclusion id the third command lists. An exclusion goes from
+`delete-in-progress` to `delete-complete` within a few minutes; the test counts
+only exclusions that are `create-complete` or `update-complete`.
 
 ### 2. A Cognito test user, in Secrets Manager
 

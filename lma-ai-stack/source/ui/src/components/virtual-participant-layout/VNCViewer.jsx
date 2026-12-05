@@ -43,7 +43,14 @@ import {
   Toggle,
   Badge,
 } from '@cloudscape-design/components';
-import { buildVncConnection, isMicrovmEndpoint, fetchMicrovmAuthToken, fetchVncEdgeToken } from './vncConnection';
+import {
+  buildVncConnection,
+  deploymentVncEndpoint,
+  deploymentWebHost,
+  isMicrovmEndpoint,
+  fetchMicrovmAuthToken,
+  fetchVncEdgeToken,
+} from './vncConnection';
 
 // Used to mint the short-lived VNC token for whichever transport is in play.
 const gqlClient = generateClient();
@@ -152,6 +159,24 @@ const VNCViewer = ({
 
     const session = { cancelled: false, ended: false, rfb: null };
     sessionRef.current = session;
+
+    // Connect only to an address this deployment serves, built from the
+    // deployment's own web host and Region; anything else gets no token.
+    const endpoint = deploymentVncEndpoint(vncEndpoint, vpId, {
+      webHost: deploymentWebHost(import.meta.env.VITE_CLOUDFRONT_DOMAIN, window.location.host),
+      region: import.meta.env.VITE_AWS_REGION,
+    });
+    if (!endpoint) {
+      session.ended = true;
+      setConnected(false);
+      setConnecting(false);
+      setReconnecting(false);
+      setError('The live view is not available: its address is not one this deployment serves.');
+      return () => {
+        session.cancelled = true;
+      };
+    }
+
     setConnecting(true);
     setError(null);
 
@@ -162,7 +187,7 @@ const VNCViewer = ({
         // tokens are minted by an authenticated resolver that checks the
         // caller's access to this VP, are scoped to that VP's noVNC port, and
         // are short-lived, so each is minted per connection attempt:
-        //  - ECS: wss://<cloudfront>/vnc/<vpId>?token=<signed edge token>
+        //  - ECS: wss://<web UI host>/vnc/<vpId>?token=<signed edge token>
         //  - MicroVM: the VM's own endpoint, with a port-scoped token passed as
         //    a WebSocket subprotocol (browsers can't set the X-aws-proxy-auth
         //    header that Lambda would otherwise expect).
@@ -171,7 +196,7 @@ const VNCViewer = ({
         // The VNC server asks for its own credential; the ECS mint returns it
         // with the token so this stays one round trip.
         let vncPassword = '';
-        if (isMicrovmEndpoint(vncEndpoint)) {
+        if (isMicrovmEndpoint(endpoint)) {
           authToken = await fetchMicrovmAuthToken(gqlClient, vpId);
         } else {
           const minted = await fetchVncEdgeToken(gqlClient, vpId);
@@ -182,13 +207,13 @@ const VNCViewer = ({
         // leave a client nothing owns.
         if (session.cancelled) return;
         const { url: wsUrl, wsProtocols } = buildVncConnection({
-          endpoint: vncEndpoint,
+          endpoint,
           edgeToken,
           authToken,
         });
 
         console.log(
-          isMicrovmEndpoint(vncEndpoint)
+          isMicrovmEndpoint(endpoint)
             ? 'Connecting to VNC via the MicroVM endpoint'
             : 'Connecting to VNC via CloudFront with authentication',
         );

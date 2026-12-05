@@ -1167,6 +1167,8 @@ input UpdateVirtualParticipantInput {
 	# whatever status its own lifecycle last wrote.
 	status: String
 	CallId: ID
+	# The live viewer fields. The resolver accepts them only from a caller with
+	# IAM credentials (the Virtual Participant), never from a signed-in user.
 	vncEndpoint: String
 	vncPort: Int
 	vncReady: Boolean

@@ -870,7 +870,7 @@ calls depends on the launch type:
 | Launch type | Mutation | Transport |
 |---|---|---|
 | `MICROVM` | `createMicrovmVncToken(vpId)` | Port-scoped auth token passed as a WebSocket subprotocol to the MicroVM's own endpoint |
-| `EC2` / `FARGATE` | `createVncEdgeToken(vpId)` | Token passed as the `token` query parameter on `wss://<cloudfront>/vnc/<vpId>` |
+| `EC2` / `FARGATE` | `createVncEdgeToken(vpId)` | Token passed as the `token` query parameter on `wss://<web UI domain>/vnc/<vpId>` |
 
 For the ECS launch types the token is `base64url(payload).base64url(HMAC-SHA256(payload))`.
 The payload names the `vpId`, the `/vnc/<vpId>` path, the target port, and an expiry a few
@@ -930,6 +930,18 @@ The load balancer's security group additionally admits only CloudFront's
 `com.amazonaws.global.cloudfront.origin-facing` managed prefix list. That is a useful coarse
 filter, and it establishes that a request came from CloudFront. The header establishes the
 narrower property: that it came through this deployment's own distribution.
+
+**Where the viewer connects.** The Virtual Participant publishes its viewer's address on its
+own record (`vncEndpoint`, with `vncPort` and `vncReady`), and `updateVirtualParticipant`
+accepts those three fields only from a caller with IAM credentials, which is how the Virtual
+Participant calls; a signed-in user, Admin or not, is refused them. The web UI also checks the
+address before it mints a token. For the ECS launch types it connects to `/vnc/<vpId>` on the
+web UI's own domain, and only when the published address has that path for the Virtual
+Participant being viewed. The web UI's domain is the custom domain when
+`WebAppCustomDomainName` is set and the distribution's domain otherwise; both names reach the
+same distribution and its `/vnc/*` behavior. Under `MICROVM` it connects
+only to a `wss://<id>.lambda-microvm.<region>.on.aws` endpoint in the stack's own Region. For
+any other address the viewer shows that the live view is not available, and mints no token.
 
 > **If you are upgrading, these take effect only after the Virtual Participant container
 > image is rebuilt** — both are applied in code that runs inside the container:
