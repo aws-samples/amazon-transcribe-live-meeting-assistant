@@ -554,6 +554,26 @@ test('a shared screen is not counted as a person present', () => {
     assert.equal(meetPeopleCountWithoutPresentations(1, [presentation]), 1, 'never below the VP itself');
 });
 
+test('a camera tile whose participant name contains "presentation" is counted as a person present', () => {
+    const camera = (name: string) => [`Pin ${name} to your main screen`, `You can't remotely mute ${name}'s microphone`, `More options for ${name}`];
+    assert.equal(meetPeopleCountWithoutPresentations(3, [camera('Presentation Team'), camera("Sam's presentation laptop"), camera('LMA')]), 3);
+    assert.equal(meetPeopleCountWithoutPresentations(2, [camera('Sam\u2019s presentation laptop'), camera('LMA')]), 2);
+});
+
+test('one presentation showing on two tiles is taken off the count once', () => {
+    const stage = ["Unpin Bob Strahan's presentation from your main screen", "You can't remotely mute Bob Strahan's presentation"];
+    const filmstrip = ['Pin Bob Strahan\u2019s presentation to your main screen', "More options for Bob Strahan's presentation"];
+    assert.equal(meetPeopleCountWithoutPresentations(4, [['Pin Ana to your main screen'], ['Pin LMA to your main screen'], stage, filmstrip]), 3);
+    // An unnamed presentation tile alongside a named one is the same presentation.
+    assert.equal(meetPeopleCountWithoutPresentations(4, [stage, ["You can't remotely mute this presentation"]]), 3);
+    assert.equal(meetPeopleCountWithoutPresentations(3, [['You can\u2019t remotely mute this presentation']]), 2);
+});
+
+test('two presenters are each taken off the count', () => {
+    const presentation = (name: string) => [`Pin ${name}'s presentation to your main screen`, `You can't remotely mute ${name}'s presentation`];
+    assert.equal(meetPeopleCountWithoutPresentations(5, [['Pin Ana to your main screen'], presentation('Ana'), presentation('Bo Chen')]), 3);
+});
+
 test("a presentation's own controls show the key-frame sampler that a screen is shared", () => {
     assert.equal(meetPresentationShown(["Unpin Bob Strahan's presentation from your main screen"]), true);
     assert.equal(meetPresentationShown(["You can't remotely mute this presentation"]), true);
