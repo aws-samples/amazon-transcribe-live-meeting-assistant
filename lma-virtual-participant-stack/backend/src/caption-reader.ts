@@ -72,6 +72,7 @@ export interface CaptionListener {
  */
 export class CaptionLineTracker {
     private shown = new Map<string, { speaker: string; text: string; firstSeenAt: number }>();
+    private ignored = new Set<string>();
 
     constructor(
         private readonly platform: CaptionPlatformName,
@@ -82,8 +83,11 @@ export class CaptionLineTracker {
     update(entries: readonly CaptionEntry[], now: number): CaptionLine[] {
         const events: CaptionLine[] = [];
         const next = new Map<string, { speaker: string; text: string; firstSeenAt: number }>();
+        const present = new Set(entries.map((entry) => `${this.platform}:${entry.elementId}`));
+        for (const key of this.ignored) if (!present.has(key)) this.ignored.delete(key);
         for (const entry of entries) {
             const key = `${this.platform}:${entry.elementId}`;
+            if (this.ignored.has(key)) continue;
             const speaker = this.cleanName(entry.speaker);
             if (!speaker || this.isOwnName(speaker)) continue;
             const before = this.shown.get(key);
@@ -96,9 +100,21 @@ export class CaptionLineTracker {
         return events;
     }
 
+    /**
+     * Takes the lines on screen now as already there: they are not passed on,
+     * now or as they grow, until they leave the screen. For the first reading
+     * after a consumer starts accepting lines, whose screen still shows what was
+     * said before (before consent, or while paused).
+     */
+    baseline(entries: readonly CaptionEntry[]): void {
+        this.shown.clear();
+        this.ignored = new Set(entries.map((entry) => `${this.platform}:${entry.elementId}`));
+    }
+
     /** Forgets what was shown: lines read after this are new lines. */
     reset(): void {
         this.shown.clear();
+        this.ignored.clear();
     }
 }
 
@@ -123,6 +139,7 @@ export class CaptionReader {
     private lastAttemptAt = 0;
     private missing = 0;
     private inFlight = false;
+    private baselined = false;
     private shownHolds = 0;
     private readonly lineElements = new Map<string, number>();
     private readonly exclusive: <T>(work: () => Promise<T>) => Promise<T>;
@@ -258,6 +275,7 @@ export class CaptionReader {
             // Nothing is read while nobody wants lines, and nothing read before is kept.
             this.tracker.reset();
             this.lineElements.clear();
+            this.baselined = false;
             return;
         }
         this.inFlight = true;
@@ -287,6 +305,12 @@ export class CaptionReader {
             // A page reload drops the style; put it back.
             if (this.shownHolds === 0) await this.setHidden(true);
             const entries = this.platform.parse(tree);
+            if (!this.baselined) {
+                // What is on screen when lines start being wanted was said before
+                // then; only what appears after this reading is passed on.
+                this.baselined = true;
+                this.tracker.baseline(entries);
+            }
             const lines = this.tracker.update(entries, Date.now());
             this.lineElements.clear();
             for (const entry of entries) this.lineElements.set(`${this.platform.name}:${entry.elementId}`, entry.elementId);

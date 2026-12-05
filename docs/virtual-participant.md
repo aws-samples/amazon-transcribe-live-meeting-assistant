@@ -506,7 +506,9 @@ stored, and never logged at any level. A line is kept in the Virtual Participant
 memory only while it can still be matched (90 seconds), and lines are read only
 while the meeting is being transcribed: after consent where the meeting asks for
 it, and not while transcription is paused from the chat. Until then the captions
-are on but the page's caption area is not read.
+are on but the page's caption area is not read, and when reading starts or resumes,
+the lines already on screen, which were said before, are skipped until they leave
+the screen; only lines that appear afterwards are used.
 
 **Captions are hidden from the picture.** They are turned on as soon as the
 Virtual Participant is admitted, before it posts anything in the chat, and hidden

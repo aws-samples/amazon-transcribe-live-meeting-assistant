@@ -361,7 +361,8 @@ describe('caption lines over successive readings', () => {
 // ─── The reader ──────────────────────────────────────────────────────────────
 
 /** A page that answers the reader's in-page functions from the fixture. */
-function fakePage(html: string) {
+function fakePage(initialHtml: string) {
+    let html = initialHtml;
     const calls: string[] = [];
     let style = '';
     const page = {
@@ -379,7 +380,7 @@ function fakePage(html: string) {
             return undefined;
         },
     };
-    return { page, calls, style: () => style };
+    return { page, calls, style: () => style, setHtml: (next: string) => void (html = next) };
 }
 
 const stubPlatform = (base: CaptionPlatform): CaptionPlatform => ({ ...base, turnOn: async () => 'on' });
@@ -403,10 +404,27 @@ describe('the caption reader', () => {
 
         accepting = true;
         await (reader as any).tick();
+        assert.equal(got.length, 0, 'what is on screen when lines start being wanted was said before then');
+
+        // A new line appears, and an old one grows: only the new one is passed on.
+        fake.setHtml(
+            TEAMS_CAPTIONS_HTML.replace('look better.', 'look better than before.').replace(
+                '</div>\n  </div>\n</div>',
+                '</div>\n    <div class="fui-ChatMessageCompact"><span data-tid="author">Priya Shah</span>' +
+                    '<span data-tid="closed-caption-text">A new line said after consent.</span></div>\n  </div>\n</div>',
+            ),
+        );
+        await (reader as any).tick();
         assert.deepEqual(got.map((l) => [l.speakerName, l.text, l.platform]), [
-            ['Ana Ruiz', 'We should ship the release on Thursday.', 'teams'],
-            ['Sam Lee (Guest)', 'The dashboard numbers look better.', 'teams'],
+            ['Priya Shah', 'A new line said after consent.', 'teams'],
         ]);
+
+        // Paused and resumed: whatever is then on screen is again taken as already there.
+        accepting = false;
+        await (reader as any).tick();
+        accepting = true;
+        await (reader as any).tick();
+        assert.equal(got.length, 1);
         assert.deepEqual(await reader.boxOf(got[0].key), { x: 1, y: 2, width: 3, height: 4 });
         assert.equal(await reader.boxOf('teams:0'), null, 'a line no longer on screen');
     });

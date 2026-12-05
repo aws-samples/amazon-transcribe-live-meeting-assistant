@@ -720,7 +720,8 @@ lists every place LMA sends meeting content. In summary:
   voices. The caption text is compared with the transcript inside the Virtual
   Participant only, is held in its memory for at most 90 seconds, and is never
   stored, sent anywhere or logged. Captions are read only while the meeting is being
-  transcribed, so not before consent is given where the meeting asks for it. See
+  transcribed, so not before consent is given where the meeting asks for it, and
+  the lines already on screen when reading starts or resumes are skipped. See
   [Naming voices from the meeting's captions](virtual-participant.md#naming-voices-from-the-meetings-captions).
 
 ### Logging

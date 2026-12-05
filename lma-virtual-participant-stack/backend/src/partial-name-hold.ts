@@ -26,7 +26,8 @@
  *    therefore never renames the row, and a row cannot go A, B, A on single
  *    readings.
  *
- * The row's final is named by SpeakerFusion directly, not through this hold:
+ * The row's final is named by SpeakerFusion and then CaptionNaming
+ * (caption-naming.ts) directly, not through this hold:
  * the final carries the engine's settled label, and is what is stored.
  */
 import type { NamingSource, RowAttribution as Attribution } from './caption-naming.js';
