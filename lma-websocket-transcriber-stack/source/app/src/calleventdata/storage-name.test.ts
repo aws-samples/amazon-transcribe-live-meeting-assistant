@@ -12,11 +12,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { decideMeetingAccess, MEETING_REFUSALS, withStorageNameClaim } from './meeting-session';
+import { decideMeetingAccess, MEETING_NAME_IN_USE_MESSAGE, withStorageNameClaim } from './meeting-session';
 import type { MeetingAccess } from './meeting-session';
 import { claimStorageName, meetingStorageName, storageNameItem, storageNameKey } from './storage-name';
 import type { ConditionalPut } from './storage-name';
 import { posixifyFilename } from '../utils/common';
+import { setMeteringRetentionDays } from '../metering';
 
 const ANA = { username: 'ana', groups: ['User'] };
 
@@ -59,7 +60,7 @@ test('a new meeting whose file name another meeting holds is not created', async
     assert.deepEqual(second, {
         kind: 'refuse',
         code: 'MEETING_NOT_OWNED',
-        message: MEETING_REFUSALS.MEETING_NOT_OWNED,
+        message: MEETING_NAME_IN_USE_MESSAGE,
     });
     assert.equal(rows.get('sn#Weekly___2026_12_05_10_00_00.123'), 'Weekly - 2026-12-05-10:00:00.123');
 });
@@ -113,13 +114,32 @@ test('without a meeting table a new meeting is created as before', async () => {
 
 test('a claimed file name expires when a meeting record created now would', () => {
     const now = Date.UTC(2026, 11, 5);
-    assert.deepEqual(storageNameItem(storageNameKey('m 1'), 'm 1', now, '90'), {
+    assert.deepEqual(storageNameItem(storageNameKey('m 1'), 'm 1', now, 90), {
         PK: { S: 'sn#m_1' },
         SK: { S: 'sn#m_1' },
         CallId: { S: 'm 1' },
         ExpiresAfter: { N: String(now / 1000 + 90 * 86400) },
     });
-    for (const days of [undefined, '', '0', 'x']) {
+    for (const days of [undefined, 0, Number.NaN]) {
         assert.equal(storageNameItem(storageNameKey('m 1'), 'm 1', now, days)['ExpiresAfter'], undefined);
+    }
+});
+
+test('a claimed file name follows the Retention setting, not only the stack parameter', () => {
+    const before = process.env['METERING_EXPIRATION_DAYS'];
+    process.env['METERING_EXPIRATION_DAYS'] = '90';
+    try {
+        // As getSessionSettings sets it from Days to keep meeting records at START.
+        setMeteringRetentionDays(30);
+        const now = Date.now();
+        const item = storageNameItem(storageNameKey('m 1'), 'm 1', now);
+        assert.equal(item['ExpiresAfter']?.N, String(Math.floor(now / 1000 + 30 * 86400)));
+    } finally {
+        setMeteringRetentionDays(undefined);
+        if (before === undefined) {
+            delete process.env['METERING_EXPIRATION_DAYS'];
+        } else {
+            process.env['METERING_EXPIRATION_DAYS'] = before;
+        }
     }
 });

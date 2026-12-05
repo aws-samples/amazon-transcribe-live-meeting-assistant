@@ -101,6 +101,8 @@ def test_meeting_deletion_frees_the_file_name_after_the_record_is_deleted() -> N
     tests that drive it, so the order is what this one holds."""
     source = (HERE / "index.py").read_text(encoding="utf-8")
     body = source[source.index("def delete_meeting(") : source.index("def delete_listed_row(")]
-    assert body.index("appsync_session.execute(mutation)") < body.index(
-        "release_storage_name(callid)"
-    )
+    release = body.index("release_storage_name(callid)")
+    assert body.index("appsync_session.execute(mutation)") < release
+    # Before the steps after the record, so their failure leaves the name free.
+    assert release < body.index("delete_listed_row(callid")
+    assert release < body.index("sweep_meeting_whiteboards_again(callid)")

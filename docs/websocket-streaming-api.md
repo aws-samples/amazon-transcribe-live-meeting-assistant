@@ -365,8 +365,9 @@ file name made from its `callId`: every character other than a letter, a digit,
 `_` or `.` becomes `_`, and leading and trailing `_` are dropped, so two
 `callId` values can give the same file name. One meeting at a time holds each
 file name. A START that would create a meeting whose file name another meeting
-holds is refused with `MEETING_NOT_OWNED`, as one that names another user's
-meeting is; start again with another meeting name. The file name is free again
+holds is refused with `MEETING_NOT_OWNED`, the code a START naming another
+user's meeting gets, and a message saying that another meeting already uses
+this meeting name; start again with another meeting name. The file name is free again
 once the meeting that held it is deleted or expires.
 
 A START whose `callId` names a meeting that already exists adds to that

@@ -29,6 +29,7 @@
 import { ConditionalCheckFailedException, DynamoDBClient, PutItemCommand } from '@aws-sdk/client-dynamodb';
 import type { AttributeValue } from '@aws-sdk/client-dynamodb';
 
+import { expirationDays } from '../metering';
 import { posixifyFilename } from '../utils/common';
 
 /** The partition (and sort key) prefix of the row that holds a file name. */
@@ -63,24 +64,22 @@ export type ConditionalPut = (input: {
 export const claimStorageName = async (callId: string, put: ConditionalPut): Promise<StorageNameClaim> =>
     (await put({ key: storageNameKey(callId), callId })) ? 'claimed' : 'taken';
 
-/** Days a meeting record is kept (MeetingRecordExpirationInDays), as the metering records read it. */
-export const STORAGE_NAME_EXPIRATION_ENV_VAR = 'METERING_EXPIRATION_DAYS';
-
 /**
- * The row a START claims. It expires when a meeting record created now would,
- * so a claim whose meeting is never created (the START event is lost, say) does
- * not hold the name longer than the meeting would have; createCall keeps this
+ * The row a START claims. It expires when a meeting record created now would:
+ * after the Retention section's Days to keep meeting records, as read at this
+ * meeting's start, or the stack parameter (metering.ts expirationDays). So a
+ * claim whose meeting is never created (the START event is lost, say) does not
+ * hold the name longer than the meeting would have; createCall keeps this
  * expiry. No expiry when the retention is not a positive number of days.
  */
 export const storageNameItem = (
     key: { PK: string; SK: string },
     callId: string,
     nowMs: number = Date.now(),
-    days: string | undefined = process.env[STORAGE_NAME_EXPIRATION_ENV_VAR]
+    retention: number | undefined = expirationDays()
 ): Record<string, AttributeValue> => {
     const item: Record<string, AttributeValue> = { PK: { S: key.PK }, SK: { S: key.SK }, CallId: { S: callId } };
-    const retention = Number((days ?? '').trim() || NaN);
-    if (Number.isFinite(retention) && retention > 0) {
+    if (retention !== undefined && Number.isFinite(retention) && retention > 0) {
         item['ExpiresAfter'] = { N: String(Math.floor(nowMs / 1000 + retention * 86400)) };
     }
     return item;

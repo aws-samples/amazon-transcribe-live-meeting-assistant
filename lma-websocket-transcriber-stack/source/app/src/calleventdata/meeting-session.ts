@@ -150,10 +150,19 @@ export const decideMeetingAccess = (
 };
 
 /**
+ * The answer to a START whose new meeting's file name another meeting holds:
+ * the MEETING_NOT_OWNED code, which clients already handle, with a sentence that
+ * fits whether that meeting is the caller's or another user's.
+ */
+export const MEETING_NAME_IN_USE_MESSAGE =
+    'This meeting was not recorded or transcribed because another meeting already uses this meeting name. ' +
+    'Start it again with a different meeting name.';
+
+/**
  * A START that creates a meeting also claims the file name its stored files are
  * named with (calleventdata/storage-name.ts). When another meeting holds that
- * name, the START is refused as one that names another user's meeting is, with
- * the same answer; when the claim could not be written, as one whose record
+ * name, the START is refused with the MEETING_NOT_OWNED code and
+ * MEETING_NAME_IN_USE_MESSAGE; when the claim could not be written, as one whose record
  * could not be read. Any other access is returned as it is. `claim` is undefined
  * when the task has no meeting table, and then nothing is claimed.
  */
@@ -166,7 +175,9 @@ export const withStorageNameClaim = async (
         return access;
     }
     try {
-        return (await claim()) === 'claimed' ? access : refuse('MEETING_NOT_OWNED');
+        return (await claim()) === 'claimed'
+            ? access
+            : { kind: 'refuse', code: 'MEETING_NOT_OWNED', message: MEETING_NAME_IN_USE_MESSAGE };
     } catch (error) {
         onError(error);
         return refuse('MEETING_NOT_CHECKED');

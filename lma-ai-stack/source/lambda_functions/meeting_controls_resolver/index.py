@@ -968,9 +968,11 @@ def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
             )
         )
         appsync_session.execute(mutation)
+        # Straight after the record, so a later step that fails does not leave
+        # the deleted meeting's file name held.
+        release_storage_name(callid)
         delete_listed_row(callid, call_details.get("CreatedAt"), listPK, listSK)
         sweep_meeting_whiteboards_again(callid)
-        release_storage_name(callid)
     except ClientError as err:
         logger.error(
             "Error deleting meetings %s: %s",
