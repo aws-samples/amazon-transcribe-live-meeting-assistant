@@ -234,7 +234,9 @@ def _recording_key_from_url(url, prefix):
             return None
     else:
         parsed = urlparse(url)
-        if not (parsed.hostname or "").startswith(f"{S3_BUCKET_NAME}.s3."):
+        if parsed.scheme != "https" or not (parsed.hostname or "").startswith(
+            f"{S3_BUCKET_NAME}.s3."
+        ):
             return None
         key = unquote(parsed.path.lstrip("/"))
     name = key[len(prefix) :]

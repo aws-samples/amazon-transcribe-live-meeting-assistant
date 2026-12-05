@@ -42,6 +42,7 @@ def test_a_stored_url_outside_the_audio_recordings_is_not_followed(monkeypatch) 
     monkeypatch.setattr(index, "s3_client", s3)
     for url in (
         "https://other-bucket.s3.us-east-1.amazonaws.com/rec/x.wav",
+        "http://bucket.s3.us-east-1.amazonaws.com/rec/x.wav",
         _url("lma-video-recordings/x.mp4"),
         _url("rec/nested/x.wav"),
         _url("rec/"),
