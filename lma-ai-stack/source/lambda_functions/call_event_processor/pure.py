@@ -351,6 +351,18 @@ GUIDANCE_DEFAULT_MIN_SEGMENTS = 10
 #: PLAYBOOK_EARLY_RUN_SEGMENTS).
 WHITEBOARD_DEFAULT_MIN_SEGMENTS = 15
 WHITEBOARD_PLAYBOOK_MIN_SEGMENTS = 5
+#: The longest a meeting running a playbook waits between whiteboard runs here,
+#: as meeting_whiteboards' PLAYBOOK_EARLY_RUN_INTERVAL_SECONDS allows its first
+#: runs: the gate queues them, and the function's claim refuses a run that
+#: comes sooner once those runs are used.
+WHITEBOARD_PLAYBOOK_INTERVAL_SECONDS = 45
+
+
+def whiteboard_interval(interval: float, has_playbook: bool) -> float:
+    """Seconds the gate waits between whiteboard runs of a meeting."""
+    return min(interval, WHITEBOARD_PLAYBOOK_INTERVAL_SECONDS) if has_playbook else interval
+
+
 #: The most meetings one execution environment keeps a gate for.
 MAX_GATES = 5000
 

@@ -311,8 +311,10 @@ finished speech segment of the meeting can start one. A run happens:
   three runs, after only 5 new segments (or **New transcript segments a run
   needs**, when that is lower): a playbook starts the meeting with its
   whiteboards empty, and a short meeting would otherwise not have them filled
-  until it ended. These runs still wait **Seconds between runs** and count
-  against **Runs per meeting at most**, so they cost no more than any other run.
+  until it ended. These runs wait 45 seconds after the run before them, or
+  **Seconds between runs** when that is shorter, so a first run that had only
+  the greetings to read does not hold the next one off for the whole interval.
+  They count against **Runs per meeting at most**.
   A run asked for with **Update now** counts among the three;
 - once more when the meeting ends, so the whiteboards include its last minutes.
   If a run is still in progress at that moment, the run at the end is tried
