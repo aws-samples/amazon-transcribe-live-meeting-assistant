@@ -1719,6 +1719,7 @@ def test_the_baseline_ships_transcript_deletion_off_beside_the_retention_paramet
     )
     assert dynamo.body("Config#default")["retention"] == {
         "transcriptDeletionAfterSummary": "off",
+        "transcriptDeletionScope": "everything",
         "recordingDeletionAfterSummary": "off",
         "meetingRecordExpirationInDays": 30,
         "transcriptionExpirationInDays": 7,

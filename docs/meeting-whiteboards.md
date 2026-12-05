@@ -200,8 +200,9 @@ that is then wider than its panel scrolls sideways at full size.
   **Runs per meeting at most**.
 
 Every change reaches every open meeting page through the `onMeetingWhiteboard`
-subscription, without a reload. Once the meeting's transcript is deleted, the
-tab says its whiteboards were deleted with it.
+subscription, without a reload. Once the meeting's transcript is deleted with
+everything drawn from it, the tab says its whiteboards were deleted with it; a
+deletion of the transcript alone keeps them (see [Retention](#retention)).
 
 ## Adding to a whiteboard
 
@@ -432,9 +433,18 @@ including whiteboards written entirely by hand**:
   transcript (**Days to keep transcript segments**), capped at the meeting's
   own expiry;
 - they are deleted when [the transcript is deleted after the
-  summary](transcript-deletion.md); from the moment the deletion is recorded,
-  none of them, and none of their versions, is returned, and nothing more can
-  be written to them;
+  summary](transcript-deletion.md), with **Retention › What the transcript
+  deletion removes** at its default, **The transcript and everything drawn
+  from it**; from the moment the deletion is recorded, none of them, and none
+  of their versions, is returned, and nothing more can be written to them;
+- with **Only the transcript itself: keep whiteboards, attachments and links**
+  they are kept when the transcript is deleted. People who may change the
+  meeting can still read, edit, add and delete them, and their versions are
+  kept. The assistant writes from the transcript, so it writes nothing more:
+  its updates stop, they cannot be turned on or run with **Update now**, and a
+  playbook cannot be applied. The whiteboards then expire with the meeting
+  record's own expiry or the transcript's, whichever came first when each row
+  was written;
 - they are deleted when the meeting is deleted, once more after the meeting
   record itself is gone.
 
@@ -514,7 +524,8 @@ before keys had scopes, are not offered the two write tools. See the
 
 The [meeting export](meeting-export.md) has a `whiteboards` part, included by
 default: each whiteboard as it is now (not its earlier versions), with its
-panels. Once the transcript is deleted the list is empty. The Everything (.zip)
+panels. Once the transcript is deleted with everything drawn from it the list
+is empty; a deletion of the transcript alone keeps them in it. The Everything (.zip)
 archive also holds each whiteboard as `whiteboards/<n>-<title>.md`, diagrams in
 `mermaid` code blocks.
 
@@ -569,9 +580,9 @@ lines; see [Text in PDF files](web-ui-guide.md#text-in-pdf-files).
 
 | Operation | What it does |
 |---|---|
-| `listMeetingWhiteboards(CallId)` | The meeting's whiteboards with their panels, its `WhiteboardsEnabled`, whether the deployment allows the assistant's updates, the most whiteboards it may have, and `Writable` (false once the transcript is deleted). |
-| `getMeetingWhiteboard(CallId, WhiteboardId, Version)` | One whiteboard, or one earlier version of it; null once the transcript is deleted. |
-| `listMeetingWhiteboardVersions(CallId, WhiteboardId, Limit, NextToken)` | Its versions, newest first, without their panels: `Version`, `Source`, `UpdatedBy`, `UpdatedAt`, `ChangedPanels`; none once the transcript is deleted. |
+| `listMeetingWhiteboards(CallId)` | The meeting's whiteboards with their panels, its `WhiteboardsEnabled`, whether the deployment allows the assistant's updates, the most whiteboards it may have, and `Writable` (false once the transcript is deleted with everything drawn from it). |
+| `getMeetingWhiteboard(CallId, WhiteboardId, Version)` | One whiteboard, or one earlier version of it; null once the transcript is deleted with everything drawn from it. |
+| `listMeetingWhiteboardVersions(CallId, WhiteboardId, Limit, NextToken)` | Its versions, newest first, without their panels: `Version`, `Source`, `UpdatedBy`, `UpdatedAt`, `ChangedPanels`; none once the transcript is deleted with everything drawn from it. |
 | `createMeetingWhiteboard(input)` | `CallId`, and any of `Title`, `Template`, `Instructions`, `AssistantUpdates`, `Panels` (the template's when absent). |
 | `updateMeetingWhiteboard(input)` | `CallId`, `WhiteboardId`, `BaseVersion`, and any of `Title`, `Instructions`, `AssistantUpdates`, `Panels` (the whole new list; a panel with no `PanelId` is new), or `RestoreVersion`. Or, sent alone, `AppendToPanel` (`Title`, `Content`, `KeepWithAssistant`, `PanelId`): the text is added at the end of the Markdown panel `PanelId` while the whiteboard has it, else of the whiteboard's first Markdown panel with that title (compared ignoring case and spacing), or as a new panel of that title after the others, on the whiteboard as it is when the change arrives; `BaseVersion` is required but not checked, and a change written meanwhile is read again and the text added to it. |
 | `deleteMeetingWhiteboard(input)` | `CallId`, `WhiteboardId`. Deletes the whiteboard and its versions. |

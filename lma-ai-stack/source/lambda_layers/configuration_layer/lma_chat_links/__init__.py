@@ -37,7 +37,7 @@ Pure Python with no dependencies, like the rest of this layer.
 from __future__ import annotations
 
 import re
-from typing import Iterable, List
+from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 #: Longest address kept, in characters, after the changes above.
 MAX_LINK_CHARS = 2048
@@ -182,10 +182,100 @@ def strip_links(text: object) -> str:
     return out
 
 
+# ── the links kept when the transcript is deleted ──────────────────────────
+#
+# A transcript deletion with the raw_content scope (lma_config.transcript_deletion)
+# keeps the links shared in the meeting chat as data on the meeting record,
+# taken from the chat lines just before they are deleted, so the meeting export
+# and get_meeting_record still list them.
+
+#: The meeting record's attribute that holds them: a list of
+#: ``{"Url", "StartTime", "SharedBy"}``, each address once, in time order.
+KEPT_LINKS_FIELD = "ChatLinks"
+#: The most characters of addresses kept, so the list always fits on the
+#: meeting record. Links after the limit are not kept.
+MAX_KEPT_LINK_CHARS = 64_000
+
+
+def _number(value: object) -> float:
+    try:
+        return float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def kept_links(
+    rows: Iterable[Mapping[str, Any]], existing: Iterable[Mapping[str, Any]] = ()
+) -> List[Dict[str, Any]]:
+    """The links of the meeting chat as the meeting record keeps them.
+
+    ``rows`` are the chat lines, each with ``Transcript``, ``StartTime`` and
+    ``Speaker`` (the sender as shown), in time order; ``existing`` is a list
+    kept before, whose links come first and are not repeated. Each address is
+    kept once, where it was first shared, until MAX_KEPT_LINK_CHARS.
+    """
+    found: List[Dict[str, Any]] = []
+    seen = set()
+    used = 0
+
+    def add(url: str, start: float, shared_by: Optional[str]) -> bool:
+        nonlocal used
+        if url in seen:
+            return True
+        if used + len(url) > MAX_KEPT_LINK_CHARS:
+            return False
+        seen.add(url)
+        used += len(url)
+        found.append({"Url": url, "StartTime": start, "SharedBy": shared_by})
+        return True
+
+    for entry in links_kept(existing):
+        if not add(entry["url"], entry["startTime"], entry["sharedBy"]):
+            return found
+    for row in rows:
+        speaker = row.get("Speaker")
+        shared_by = str(speaker) if isinstance(speaker, str) and speaker.strip() else None
+        for url in extract_links(row.get("Transcript")):
+            if not add(url, _number(row.get("StartTime")), shared_by):
+                return found
+    return found
+
+
+def links_kept(value: object) -> List[Dict[str, Any]]:
+    """The kept links (``KEPT_LINKS_FIELD``) as readers give them: url, startTime, sharedBy.
+
+    An entry that is not a link this module would have kept is skipped.
+    """
+    if not isinstance(value, (list, tuple)):
+        return []
+    out: List[Dict[str, Any]] = []
+    seen = set()
+    for entry in value:
+        if not isinstance(entry, Mapping):
+            continue
+        url = entry.get("Url")
+        if not isinstance(url, str) or url in seen or extract_links(url) != [url]:
+            continue
+        seen.add(url)
+        shared_by = entry.get("SharedBy")
+        out.append(
+            {
+                "url": url,
+                "startTime": _number(entry.get("StartTime")),
+                "sharedBy": shared_by if isinstance(shared_by, str) and shared_by else None,
+            }
+        )
+    return out
+
+
 __all__ = [
+    "KEPT_LINKS_FIELD",
     "LINK_REMOVED",
+    "MAX_KEPT_LINK_CHARS",
     "MAX_LINK_CHARS",
     "extract_links",
     "extract_links_from",
+    "kept_links",
+    "links_kept",
     "strip_links",
 ]

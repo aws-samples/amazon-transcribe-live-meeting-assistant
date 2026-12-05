@@ -159,6 +159,21 @@ def test_segment_expiry_is_at_most_two_days_while_transcripts_are_deleted(monkey
     assert abs(_days_ahead(ep.get_transcription_ttl()) - 2) < 0.01
 
 
+@pytest.mark.parametrize("scope, days", [("everything", 2), ("raw_content", 90), (None, 2)])
+def test_a_chat_attachment_keeps_the_full_period_when_the_deletion_keeps_it(
+    monkeypatch, scope, days
+):
+    """Only a raw_content deletion keeps what is drawn from the transcript."""
+    monkeypatch.setenv("TRANSCRIPTION_RECORD_EXPIRATION_IN_DAYS", "90")
+    values = {"transcriptDeletionAfterSummary": "after_15_minutes"}
+    if scope:
+        values["transcriptDeletionScope"] = scope
+    monkeypatch.setattr(parameters, "_SHARED_STORE", _RetentionStore(values))
+    assert abs(_days_ahead(ep.get_transcription_ttl(drawn_content=True)) - days) < 0.01
+    # A segment is shortened whatever the deletion keeps.
+    assert abs(_days_ahead(ep.get_transcription_ttl()) - 2) < 0.01
+
+
 def test_a_shorter_retention_still_applies_while_transcripts_are_deleted(monkeypatch):
     monkeypatch.setenv("TRANSCRIPTION_RECORD_EXPIRATION_IN_DAYS", "90")
     monkeypatch.setattr(

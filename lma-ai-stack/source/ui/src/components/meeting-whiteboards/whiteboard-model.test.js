@@ -247,4 +247,20 @@ describe('refusals', () => {
     );
     expect(errorMessage({ errors: [{ message: 'Unauthorized: x' }] })).toMatch(/permission/);
   });
+
+  it('says the whiteboards are kept when only the transcript itself was deleted', () => {
+    const kept = {
+      errors: [
+        {
+          errorType: 'WhiteboardTranscriptDeleted',
+          message: "The meeting's transcript is deleted. Its whiteboards are kept, and only people change them.",
+        },
+      ],
+    };
+    expect(errorMessage(kept)).toMatch(/whiteboards are kept and you can still edit them/);
+    const gone = {
+      errors: [{ errorType: 'WhiteboardTranscriptDeleted', message: 'deleted, and its whiteboards with it' }],
+    };
+    expect(errorMessage(gone)).toMatch(/and its whiteboards with it, so they can no longer be changed/);
+  });
 });

@@ -116,7 +116,12 @@ class FakeTable:
 
     # ── conditions ──
     def _meeting_ok(self, row, names, values) -> bool:
-        if row is None or "TranscriptDeletedAt" in row:
+        if row is None:
+            return False
+        if "TranscriptDeletedAt" in row and not (
+            ":keptScope" in values
+            and row.get("TranscriptDeletionScope") == values[":keptScope"]["S"]
+        ):
             return False
         caller = values.get(":accessCaller", {}).get("S")
         if caller is None:
@@ -224,7 +229,7 @@ def table(monkeypatch) -> FakeTable:
         }
     )
     monkeypatch.setattr(index, "DYNAMODB", fake)
-    monkeypatch.setattr(index, "transcript_expires_after", lambda: 1_900_000_000)
+    monkeypatch.setattr(index, "transcript_expires_after", lambda **_: 1_900_000_000)
     monkeypatch.setattr(index, "load_settings", lambda: rules.Settings())
     return fake
 
@@ -368,7 +373,7 @@ def test_a_change_that_changes_nothing_makes_no_version(table) -> None:
 def test_every_version_expires_with_its_whiteboard(table, monkeypatch) -> None:
     board = create()
     # Later in the transcript's retention, the transcript's expiry is later.
-    monkeypatch.setattr(index, "transcript_expires_after", lambda: 1_950_000_000)
+    monkeypatch.setattr(index, "transcript_expires_after", lambda **_: 1_950_000_000)
     panels = panels_of(board)
     panels[0]["Content"] = "- decided"
     update(board, panels)
@@ -381,7 +386,7 @@ def test_every_version_expires_with_its_whiteboard(table, monkeypatch) -> None:
 def test_the_count_of_whiteboards_outlives_every_whiteboard_it_counts(table, monkeypatch) -> None:
     create()
     # A whiteboard made later in the transcript's retention expires later.
-    monkeypatch.setattr(index, "transcript_expires_after", lambda: 1_950_000_000)
+    monkeypatch.setattr(index, "transcript_expires_after", lambda **_: 1_950_000_000)
     later = create()
     counter = table.plain(f"wb#{CALL}", "index")
     heads = [r for (pk, sk), r in table.rows.items() if sk.startswith("b#")]
@@ -544,6 +549,110 @@ def test_nothing_is_written_once_the_transcript_is_deleted(table) -> None:
         update(board, panels_of(board))
     listed = call("listMeetingWhiteboards", user(OWNER), CallId=CALL)
     assert listed["Items"] == [] and listed["Writable"] is False
+
+
+def _transcript_deleted(table, scope=None) -> None:
+    row = table.rows[(f"c#{CALL}", f"c#{CALL}")]
+    row["TranscriptDeletedAt"] = "2026-11-20T11:00:00Z"
+    if scope:
+        row["TranscriptDeletionScope"] = scope
+
+
+def test_a_deletion_with_everything_recorded_leaves_no_whiteboard(table) -> None:
+    board = create()
+    _transcript_deleted(table, "everything")
+    with refused("WhiteboardTranscriptDeleted"):
+        update(board, panels_of(board))
+    with refused("WhiteboardTranscriptDeleted"):
+        create()
+    listed = call("listMeetingWhiteboards", user(OWNER), CallId=CALL)
+    assert listed["Items"] == [] and listed["Writable"] is False
+
+
+def test_a_transcript_deleted_with_raw_content_keeps_its_whiteboards_readable(table) -> None:
+    board = create(Title="Plan")
+    _transcript_deleted(table, "raw_content")
+    listed = call("listMeetingWhiteboards", user(SHARED), CallId=CALL)
+    assert [b["WhiteboardId"] for b in listed["Items"]] == [board["WhiteboardId"]]
+    assert listed["Writable"] is True
+    ids = {"CallId": CALL, "WhiteboardId": board["WhiteboardId"]}
+    assert call("getMeetingWhiteboard", user(OWNER), **ids)["Title"] == "Plan"
+    assert call("getMeetingWhiteboard", user(OWNER), Version=1, **ids)["Version"] == 1
+    versions = call("listMeetingWhiteboardVersions", user(OWNER), **ids)
+    assert [v["Version"] for v in versions["Items"]] == [1]
+
+
+def test_people_still_change_whiteboards_a_raw_content_deletion_kept(table) -> None:
+    board = create()
+    _transcript_deleted(table, "raw_content")
+    panels = panels_of(board)
+    panels[0]["Content"] = "- decided after the meeting"
+    changed = update(board, panels, user(SHARED))
+    assert changed["Version"] == 2
+    assert changed["Panels"][0]["Source"] == "user"
+    # A backend role acting for a person is a person's change.
+    panels = panels_of(changed)
+    panels[0]["Content"] = "- decided, and written down"
+    again = update(changed, panels, BACKEND, Source="user", UpdatedBy=SHARED)
+    assert again["Version"] == 3
+    made = create(Title="Follow-up")
+    assert made["Title"] == "Follow-up"
+    gone = call(
+        "deleteMeetingWhiteboard",
+        user(OWNER),
+        input={"CallId": CALL, "WhiteboardId": made["WhiteboardId"]},
+    )
+    assert gone["Deleted"] is True
+
+
+def test_the_assistant_writes_nothing_once_the_transcript_is_deleted_with_raw_content(
+    table,
+) -> None:
+    board = create()
+    _transcript_deleted(table, "raw_content")
+    panels = panels_of(board)
+    panels[0]["Content"] = "- from the transcript"
+    with refused("WhiteboardTranscriptDeleted"):
+        update(board, panels, BACKEND, Source="assistant")
+    with refused("WhiteboardTranscriptDeleted"):
+        create(BACKEND, Source="assistant")
+    # Nor can its updates be turned on or run on request: they need the transcript.
+    with refused("WhiteboardTranscriptDeleted"):
+        call(
+            "updateCallWhiteboards",
+            user(OWNER),
+            input={"CallId": CALL, "WhiteboardsEnabled": True},
+        )
+    with refused("WhiteboardTranscriptDeleted"):
+        call("requestWhiteboardUpdate", user(OWNER), CallId=CALL)
+
+
+def test_a_write_racing_a_deletion_with_everything_is_refused_at_the_write(
+    table, monkeypatch
+) -> None:
+    """Read while the transcript was kept, written after it was deleted with everything."""
+    board = create()
+    real = index.read_meeting
+
+    def deleted_after_read(call_id, **kwargs):
+        meeting = real(call_id, **kwargs)
+        _transcript_deleted(table, "everything")
+        return meeting
+
+    monkeypatch.setattr(index, "read_meeting", deleted_after_read)
+    panels = panels_of(board)
+    panels[0]["Content"] = "- late"
+    with refused("WhiteboardTranscriptDeleted"):
+        update(board, panels)
+
+
+@pytest.mark.parametrize("scope", [None, "everything", "raw_content"])
+def test_the_assistant_does_not_run_once_the_transcript_is_deleted(scope) -> None:
+    meeting = {"TranscriptDeletedAt": "2026-11-20T11:00:00Z", "WhiteboardsEnabled": True}
+    if scope:
+        meeting["TranscriptDeletionScope"] = scope
+    reason = index.why_not(meeting, rules.Settings(), "request")
+    assert reason == "the meeting's transcript is deleted"
 
 
 def test_no_whiteboard_or_version_is_read_once_the_transcript_is_deleted(table) -> None:

@@ -189,6 +189,11 @@ type Call implements DynamoDbBase @aws_cognito_user_pools
 	# docs/transcript-deletion.md.
 	TranscriptDeletionScheduledFor: AWSDateTime
 	TranscriptDeletedAt: AWSDateTime
+	# What that deletion removed: "everything" (the transcript and everything
+	# drawn from it) or "raw_content" (the transcript itself; the whiteboards,
+	# attachments and chat links are kept). Absent on a meeting deleted before
+	# the scope was recorded, which was deleted with everything.
+	TranscriptDeletionScope: String
 	TranscriptSegmentsDeleted: Int
 	TranscriptFilesDeleted: Int
 	# The same for the meeting's audio and video recordings, while the Retention
@@ -4114,6 +4119,7 @@ type ParticipantMeeting @aws_cognito_user_pools {
 	HasVideoRecording: Boolean
 	Sessions: [CallSession]
 	TranscriptDeletedAt: AWSDateTime
+	TranscriptDeletionScope: String
 	RecordingsDeletedAt: AWSDateTime
 }
 
