@@ -269,6 +269,13 @@ describe('meeting-consent', () => {
       'Ana Silva consented, typed in the meeting chat',
     ]);
     expect(evidenceKindLabel(lines[1].evidence[0])).toBe('caption line');
+    const [differed] = buildTimeline({
+      Events: [spoken('f', ['listening', 'captions'], { ListeningSpeakerDiffered: true })],
+    });
+    expect(differed.text).toBe(
+      `Bo Chen consented, said aloud, confirmed by LMA's listening and the meeting's captions ` +
+        `(LMA's listening named another speaker): "LMA, I consent."`,
+    );
     expect(signalsLabel(['nope'])).toBe('');
   });
 

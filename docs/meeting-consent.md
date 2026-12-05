@@ -922,10 +922,36 @@ at once, and a consent is recorded at once. When the other signal hears the same
 reply (the same decision from the same participant, within 20 seconds), it is
 not a second reply: the signal is added to the reply already recorded. An
 objection with no speaker the listening session could name and the same
-objection named by the captions are one objection. Replies the two signals
-attribute to different people are two replies, each handled on its own. Each
-reply said aloud is recorded with `Signals`: `listening`, `captions` or both
-(see [API](#api)), and the meeting page says which confirmed it.
+objection named by the captions are one objection. Each reply said aloud is
+recorded with `Signals`: `listening`, `captions` or both (see [API](#api)), and
+the meeting page says which confirmed it.
+
+**When the two signals disagree on who replied.** The listening session names
+the participant the platform showed speaking, which lags, so on Google Meet it
+has been measured naming the previous speaker. The captions name the person
+whose audio the words came from. A reply the two signals read with the same
+decision and the same words within 10 seconds, but under different names, is
+one reply, and it is the participant the captions name:
+
+- An objection stops capture as soon as either signal reads it; nothing waits
+  for the other. If the listening session read it first, under another name,
+  the recorded objection moves to the participant the captions name, the chat
+  gets *"Correction: that objection was Sam Okafor's, as the meeting's captions
+  show, not Dana Ruiz's."*, and capture stays stopped.
+- A consent is never credited to the speaker the listening session named when
+  the captions name somebody else. While the captions are on and read, a
+  consent the listening session hears first waits up to 4 seconds for the
+  captions before it is recorded; if they name somebody else, it is recorded
+  for them. If the captions read it first, the listening session's reading
+  under another name only adds its signal. A consent only the listening
+  session heard is recorded for the speaker it names, as without captions.
+- The event is marked `ListeningSpeakerDiffered`, and the meeting page adds
+  *"(LMA's listening named another speaker)"*. The other name is not kept, and
+  nor is anything the listening session heard.
+
+Two people who say the same reply within 10 seconds of each other, one heard
+only by each signal, are taken as one reply in this way; whoever was not
+credited can say it again.
 
 **The caption line as evidence.** When the captions hear a reply, the VP takes a
 picture of that caption line while it is still on screen: the speaker's name as
@@ -2501,7 +2527,7 @@ fragment ConsentRecord on MeetingConsent {
   Events {
     EventId ParticipantName Decision Source Text OccurredAt RecordedAt RecordedBy
     SpeakerLink { Basis SegmentId Channel Speaker LinkedAt LinkedBy }
-    Signals
+    Signals ListeningSpeakerDiffered
   }
   Attestation { AttestedBy Method Statement AttestedAt RecordedBy }
   Evidence {
@@ -2622,7 +2648,12 @@ Arguments that are checked:
   the same participant (compared as replies are) and decision, instead of a new
   reply being recorded; when it names no such reply, or the reply lists every
   signal sent already, nothing is written and the record is answered as it is.
-  A signed-in user's `ConfirmsEventId` is ignored. An attestation
+  With `ListeningSpeakerDiffered: true` as well, the listening session named a
+  different speaker than the captions: `ParticipantName` is the one the
+  captions name, and when the reply was recorded under another name it is
+  recorded under that one from now on, without its speaker link, and marked
+  `ListeningSpeakerDiffered`; this is accepted only with `captions` among the
+  reply's signals. A signed-in user's `ConfirmsEventId` is ignored. An attestation
   a backend role relays is recorded as the meeting owner's; `AttestedBy`, when
   given, must name the owner.
 - Names are cut at 100 characters, reply and statement texts at 500, notices

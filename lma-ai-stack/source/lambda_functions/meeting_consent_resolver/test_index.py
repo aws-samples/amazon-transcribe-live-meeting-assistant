@@ -1281,6 +1281,56 @@ def test_signals_already_on_the_reply_write_nothing(dynamo) -> None:
     assert dynamo.updates == writes
 
 
+def test_a_reply_the_captions_name_differently_is_recorded_for_the_captions_participant(
+    dynamo,
+) -> None:
+    call("startMeetingConsent", BACKEND, Mode="notify")
+    first = call(
+        "recordMeetingConsentEvent",
+        BACKEND,
+        ParticipantName="Dana Ruiz",
+        Decision="objection",
+        Source="voice",
+        Signals=["listening"],
+        SpeakerLink=LINE | {"Speaker": "Dana Ruiz (spk_0)"},
+    )["Consent"]["Events"][0]
+    result = call(
+        "recordMeetingConsentEvent",
+        BACKEND,
+        ParticipantName="Sam Okafor",
+        Decision="objection",
+        Source="voice",
+        Signals=["captions"],
+        ConfirmsEventId=first["EventId"],
+        ListeningSpeakerDiffered=True,
+    )
+    (event,) = result["Consent"]["Events"]
+    assert (event["EventId"], event["ParticipantName"]) == (first["EventId"], "Sam Okafor")
+    assert event["Signals"] == ["listening", "captions"]
+    assert event["ListeningSpeakerDiffered"] is True
+    assert "SpeakerLink" not in event, "the listening's line is not Sam's"
+    assert result["Consent"]["Status"] == "objected"
+
+
+def test_a_reply_is_renamed_only_with_the_captions_and_the_disagreement_named(dynamo) -> None:
+    call("startMeetingConsent", BACKEND, Mode="notify")
+    (first,) = _spoken(["listening"], name="Dana Ruiz")["Consent"]["Events"]
+    writes = dynamo.updates
+    for signals, differed in ((["listening"], True), (["captions"], False)):
+        call(
+            "recordMeetingConsentEvent",
+            BACKEND,
+            ParticipantName="Sam Okafor",
+            Decision="consent",
+            Source="voice",
+            Signals=signals,
+            ConfirmsEventId=first["EventId"],
+            ListeningSpeakerDiffered=differed,
+        )
+    assert dynamo.updates == writes
+    assert dynamo.consent()["Events"][0]["ParticipantName"] == "Dana Ruiz"
+
+
 def test_a_signed_in_user_cannot_add_signals_to_a_reply(dynamo) -> None:
     call("startMeetingConsent", BACKEND, Mode="notify")
     (first,) = _spoken(["listening"])["Consent"]["Events"]

@@ -264,7 +264,9 @@ const describeEvent = (event) => {
   const line =
     event.Source === 'voice' && event.SpeakerLink?.Basis === 'same_segment' ? ', from its transcript line' : '';
   // For a reply said aloud: which signals heard it.
-  const heard = event.Source === 'voice' ? signalsLabel(event.Signals) : '';
+  let heard = event.Source === 'voice' ? signalsLabel(event.Signals) : '';
+  // The participant is the one the captions named; LMA's listening named somebody else.
+  if (heard && event.ListeningSpeakerDiffered) heard += " (LMA's listening named another speaker)";
   return `${who} ${verb}, ${where}${heard ? `, ${heard}` : ''}${by}${line}${words}`;
 };
 

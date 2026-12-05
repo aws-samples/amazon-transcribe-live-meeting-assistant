@@ -111,6 +111,11 @@ export interface RecordEventInput {
      * second signal hears a reply the first one already recorded.
      */
     ConfirmsEventId?: string;
+    /**
+     * With ConfirmsEventId: the listening session named a different speaker
+     * than the captions; ParticipantName is the one the captions name.
+     */
+    ListeningSpeakerDiffered?: boolean;
 }
 
 export type SpeakerLinkInput =
@@ -269,7 +274,7 @@ export function createConsentApi(callId: string, send: GraphqlSender, options: C
                 try {
                     return await mutate('recordMeetingConsentEvent', 'RecordMeetingConsentEventInput', event);
                 } catch (error) {
-                    if (error instanceof ConsentApiError && /ConfirmsEventId|Signals/.test(error.message)) {
+                    if (error instanceof ConsentApiError && /ConfirmsEventId|Signals|ListeningSpeakerDiffered/.test(error.message)) {
                         log.warn('[consent] the consent API does not take reply signals; the reply stays as recorded');
                         return null;
                     }
