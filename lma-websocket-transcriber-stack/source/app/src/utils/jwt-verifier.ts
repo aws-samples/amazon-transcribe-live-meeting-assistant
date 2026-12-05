@@ -5,6 +5,7 @@
  */
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { CognitoJwtVerifier } from 'aws-jwt-verify';
+import type { Jwks } from 'aws-jwt-verify/jwk';
 import dotenv from 'dotenv';
 import { normalizeErrorForLogging } from './common';
 import { describeRequest, redactTokenLike } from './log-redaction';
@@ -16,9 +17,6 @@ import { tokensFromProtocols } from './token-protocol';
 dotenv.config({ quiet: true });
 
 const USERPOOL_ID = process.env['USERPOOL_ID'] || '';
-const cognitoJwtVerifier = CognitoJwtVerifier.create({
-    userPoolId: USERPOOL_ID,
-});
 
 type queryobj = {
     authorization: string
@@ -52,16 +50,50 @@ export const getAuthenticatedCaller = (
 
 /**
  * Verifies a Cognito access token and answers its claims; throws when the token
- * is not a valid access token of this deployment's user pool. A parameter of
- * the checks below so that tests can run them without a user pool.
+ * is not a valid access token of this deployment's user pool, issued to one of
+ * the transcriber's app clients. A parameter of the checks below so that tests
+ * can run them without a user pool.
  */
 export type AccessTokenVerifier = (accessToken: string) => Promise<Record<string, unknown>>;
 
-const verifyWithUserPool: AccessTokenVerifier = async (accessToken) =>
-    (await cognitoJwtVerifier.verify(accessToken, { clientId: null, tokenUse: 'access' })) as unknown as Record<
-        string,
-        unknown
-    >;
+/**
+ * The app clients whose access tokens the transcriber admits, from a
+ * comma-separated value (USERPOOL_CLIENT_IDS). The stack sets it to the web app
+ * client, which the web UI, the browser extension and the Desktop Capture Apps
+ * all sign in through.
+ */
+export const allowedClientIds = (value: string | undefined): string[] =>
+    (value ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0);
+
+/**
+ * A verifier for access tokens of `userPoolId` issued to one of `clientIds`.
+ * With no client id it admits no token. `jwks`, when given, is used in place of
+ * the user pool's published keys (tests).
+ */
+export const createAccessTokenVerifier = (
+    userPoolId: string,
+    clientIds: readonly string[],
+    jwks?: Jwks
+): AccessTokenVerifier => {
+    if (clientIds.length === 0) {
+        return async () => {
+            throw new Error('No app client is configured for the transcriber (USERPOOL_CLIENT_IDS).');
+        };
+    }
+    const verifier = CognitoJwtVerifier.create({ userPoolId, tokenUse: 'access', clientId: [...clientIds] });
+    if (jwks) {
+        verifier.cacheJwks(jwks);
+    }
+    return async (accessToken) => (await verifier.verify(accessToken)) as unknown as Record<string, unknown>;
+};
+
+const verifyWithUserPool: AccessTokenVerifier = createAccessTokenVerifier(
+    USERPOOL_ID,
+    allowedClientIds(process.env['USERPOOL_CLIENT_IDS'])
+);
 
 /** The result of checking an `authorization` value: the verified caller, or why it was not admitted. */
 export type BearerCheck =
@@ -86,7 +118,8 @@ export const authorizationOf = (request: FastifyRequest): string | undefined => 
 
 /**
  * Check an `authorization` value (`Bearer <access token>`): the token must be a
- * valid access token of the user pool, of a role that may use the transcriber.
+ * valid access token of the user pool, issued to one of the transcriber's app
+ * clients, of a role that may use the transcriber.
  * The reason never quotes the token.
  */
 export const checkBearer = async (

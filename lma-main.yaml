@@ -3473,6 +3473,8 @@ Resources:
           - ""
         AudioFilePrefix: "lma-audio-recordings/"
         UserPoolId: !GetAtt COGNITOSTACK.Outputs.UserPoolId
+        # The app client whose access tokens the transcriber admits.
+        UserPoolClientIds: !GetAtt COGNITOSTACK.Outputs.CognitoClientId
         CallDataStreamName: !Ref CallDataStream
         CallDataStreamArn: !GetAtt CallDataStream.Arn
         CloudFrontPriceClass: !Ref CloudFrontPriceClass
