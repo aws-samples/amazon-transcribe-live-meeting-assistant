@@ -432,7 +432,7 @@ The presets, by id:
 | Meeting Consent › Virtual Participant leaves after an objection | Off | Off | On | On | On | Off | On | On |
 | Meeting Consent › Allow consent given in advance | On | On | On | On | On | On | On | On |
 | Meeting Consent › Longest consent given in advance, in days | 365 | 365 | 180 | 180 | 180 | 365 | 365 | 180 |
-| Meeting Consent › Consent text (given in advance) | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | `I agree that {organizer} may record and transcribe {scope} with Live Meeting Assistant` |
+| Meeting Consent › Consent text (given in advance) | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | `I agree that {organizer} may use Live Meeting Assistant, an AI meeting assistant, to record and transcribe {scope}` |
 | Meeting Consent › Keep sign-in device details with consents given in advance | Off | Off | Off | Off | Off | Off | Off | Off |
 | Retention › Delete the transcript after the summary | Off | Off | 15 minutes after the summary | 15 minutes after the summary | Off | Off | Immediately | Off |
 | Retention › Delete the recordings after the summary | Off | Off | Immediately | Immediately | Off | Off | Immediately | Off |

@@ -201,7 +201,7 @@ the advance consent text say, the whiteboards and the summary profile.
 | | Meeting Consent › Consent request text (opt-in) | `{LMA_USER} would like to record this meeting ({meeting}) with Live Meeting Assistant` | The request says what is recorded and produced, how long it is kept and what evidence is kept; quoted below. |
 | | Meeting Consent › Video sentence | Shipped sentence | Added to the request whenever the meeting's video is recorded, so the request names video only when it is. |
 | | Meeting Consent › Longest consent given in advance, in days | 180 | As in the Team-hosted preset. |
-| | Meeting Consent › Consent text (given in advance) | `I agree that {organizer} may record and transcribe {scope} with Live Meeting Assistant` | What a person agrees to when consenting before a meeting says what the request says, and how long the consent itself is kept and who can see the meetings; quoted below. |
+| | Meeting Consent › Consent text (given in advance) | `I agree that {organizer} may use Live Meeting Assistant, an AI meeting assistant, to record and transcribe {scope}` | What a person agrees to when consenting before a meeting says what the request says, and how long the consent itself is kept and who can see the meetings; quoted below. |
 | Recordings | Meeting Recording › Record meeting audio | On | The meeting's audio is kept. |
 | | Meeting Recording › Record screen video from streaming clients | On | A streaming client's screen video is kept where its user turns it on. Under this preset's consent rule a meeting is captured by a Virtual Participant, so this matters only for a copy of the profile that allows other clients. |
 | | Meeting Recording › Record Virtual Participant meeting video | On | The meeting's video, including shared screens, and its key frames are kept, where `EnableVideoRecording` is `true`. |
@@ -242,19 +242,19 @@ link or on **My consents**, with `{scope}` filled in with what the consent cover
 (one meeting, the organizer's meetings, or every meeting on the deployment the person
 is listed for, until its last day):
 
-> I agree that {organizer} may record and transcribe {scope} with Live Meeting
-> Assistant: what I say, what I type in the meeting chat and, where the
-> meeting's video is recorded, my camera feed and any screen I share. An AI
-> summary and whiteboard notes are written from each meeting, and the
-> organizer's team is offered live guidance during it. The recordings,
-> transcript and summary are kept for the retention period this deployment sets,
-> 90 days by default, unless the meeting is deleted sooner. Each meeting is
-> shared with the people on its participant list, who can open a read-only page
-> of it in LMA. LMA keeps a record of this consent for that retention period
-> after it ends, and a record of each meeting's consent request and replies,
-> with screenshots of the meeting chat and participant list. I can withdraw this
-> consent at any time on the My consents page, and I can still object during any
-> meeting.
+> I agree that {organizer} may use Live Meeting Assistant, an AI meeting
+> assistant, to record and transcribe {scope}. It records what I say, what I
+> type in the meeting chat and, where the meeting's video is recorded, my camera
+> feed and any screen I share. An AI summary and whiteboard notes are written
+> from each meeting, and the organizer's team is offered live guidance during
+> it. The recordings, transcript and summary are kept for the retention period
+> this deployment sets, 90 days by default, unless the meeting is deleted
+> sooner. Each meeting is shared with the people on its participant list, who
+> can open a read-only page of it in LMA. LMA keeps a record of this consent for
+> that retention period after it ends, and a record of each meeting's consent
+> request and replies, with screenshots of the meeting chat and participant
+> list. I can withdraw this consent at any time on the My consents page, and I
+> can still object during any meeting.
 
 It says how long the meetings are kept as the request does, and that the record of the
 consent is kept for that period after the consent ends (`MeetingRecordExpirationInDays`
