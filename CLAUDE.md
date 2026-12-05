@@ -283,6 +283,7 @@ take precedence over generic patterns.
 | `.claude/skills/agent-capability-review/SKILL.md` | Auditing what each model in LMA can read, receive and send or show, from the code, before a release or when an agent, tool, MCP integration or model-output renderer lands; findings stay private |
 | `.claude/skills/prep-develop-for-release/SKILL.md` | Preparing `develop` for a release: stamping the version, pruning and cutting the CHANGELOG section, the solution profile review, the security snapshot and the release pull request |
 | `.claude/skills/release/SKILL.md` | Releasing a prepared `develop` with `make release`: merge to `main`, tag, publish to every release Region, verify, GitHub Release, docs deploy and the next development version (see `docs/release-runbook.md`) |
+| `.claude/skills/release-validation/SKILL.md` | `validate the release` / `validate <x.y.z>` / `run all the tests`: every test tier (CI evidence and the local-only checks, the integration suites with every opt-in suite, live meetings, the upgrade from the previous release, security, the AWS Continuum penetration test when the owner says yes, the security snapshot, ASR, load, clients, post-publish) in order, and the local validation record |
 
 When asked to `review <PR/MR URL>`, follow `.claude/skills/pr-review/SKILL.md` and
 produce a structured review answering the six questions (good PR / safe /
