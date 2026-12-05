@@ -258,3 +258,47 @@ def test_the_model_is_told_every_rule_of_the_diagram_subset() -> None:
         'A["Name (note)"] -->|"calls (v2)"| B, with a " inside one written as #quot;'
         in updater.FIXED_INSTRUCTIONS
     )
+
+
+def _requirements_board(content: str):
+    b = board(Template="requirements")
+    b["Panels"] = [dict(p) for p in rules.TEMPLATES["requirements"]["panels"]]
+    for p in b["Panels"]:
+        p["Source"] = "assistant"
+    b["Panels"][0]["Content"] = content
+    return b
+
+
+REQUIREMENTS = (
+    "| ID | Type | Requirement | Raised by | Status |\n|---|---|---|---|---|\n"
+    "| FR-1 | Functional | Export as CSV | Dana | Agreed |\n"
+    "| NFR-1 | Non-functional | p95 under 300 ms | Sam | Proposed |"
+)
+
+
+def test_the_assistant_may_reword_requirements_and_add_one_while_every_id_stays() -> None:
+    after = (
+        REQUIREMENTS.replace("Proposed", "Agreed")
+        + "\n| C-1 | Constraint | Data stays in the EU | Dana | Agreed |"
+    )
+    panels, dropped = updater.plan_panels(
+        _requirements_board(REQUIREMENTS), [{"panelId": "requirements", "content": after}]
+    )
+    assert dropped == 0 and panels[0]["Content"] == after
+
+
+def test_a_rewrite_by_the_assistant_that_loses_a_requirement_id_is_not_applied() -> None:
+    renumbered = REQUIREMENTS.replace("NFR-1", "NFR-2")
+    deleted = REQUIREMENTS.rsplit("\n", 1)[0]
+    for content in (renumbered, deleted):
+        panels, dropped = updater.plan_panels(
+            _requirements_board(REQUIREMENTS),
+            [
+                {"panelId": "requirements", "content": content},
+                {"panelId": "open-questions", "content": "- Which region?"},
+            ],
+        )
+        # The requirements rewrite is dropped; the other panel's change still applies.
+        assert dropped == 1
+        assert panels[0]["Content"] == REQUIREMENTS
+        assert panels[1]["Content"] == "- Which region?"

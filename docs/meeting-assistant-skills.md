@@ -63,7 +63,7 @@ Every signed-in user can read the skills (see [Who Can Read and Change Skills](#
 
 ## Default Skills
 
-LMA ships five example skills, which the stack stores in the skills table when it is deployed. Each is an ordinary skill that an Admin can edit, export or delete. The Skills page shows its source as **Shipped with LMA** (`SourceFormat: shipped`). Five [meeting playbooks](meeting-playbooks.md#the-shipped-playbooks) (`sprint-planning`, `architecture-review`, `customer-discovery`, `incident-review` and `retrospective`) are seeded with them, by the same rules below.
+LMA ships five example skills, which the stack stores in the skills table when it is deployed. Each is an ordinary skill that an Admin can edit, export or delete. The Skills page shows its source as **Shipped with LMA** (`SourceFormat: shipped`). Six [meeting playbooks](meeting-playbooks.md#the-shipped-playbooks) (`sprint-planning`, `architecture-review`, `customer-discovery`, `incident-review`, `requirements-and-risks` and `retrospective`) are seeded with them, by the same rules below.
 
 | Skill | What it does |
 |---|---|

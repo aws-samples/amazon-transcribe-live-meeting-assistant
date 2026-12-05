@@ -128,6 +128,13 @@ def test_every_template_is_valid_and_listed() -> None:
             ["Went well", "To improve", "Actions"],
             ["markdown", "markdown", "markdown"],
         ),
+        ("requirements", ["Requirements", "Open questions"], ["markdown", "markdown"]),
+        ("gaps", ["Gaps", "Next meeting agenda"], ["markdown", "markdown"]),
+        (
+            "stride",
+            ["Components", "Threats", "Open questions"],
+            ["markdown", "markdown", "markdown"],
+        ),
     ],
 )
 def test_each_board_type_starts_with_its_panels(name: str, titles: list, kinds: list) -> None:
@@ -160,6 +167,82 @@ def test_every_template_but_blank_tells_the_assistant_how_to_keep_each_panel() -
     assert "double quotes" in rules.template_purpose("architecture")
     assert "As a <role>" in rules.template_purpose("user_stories")
     assert rules.template_purpose("no-such-template") == ""
+
+
+def test_the_requirements_gaps_and_threat_templates_say_how_their_ids_are_kept() -> None:
+    requirements = rules.template_purpose("requirements")
+    for prefix in ("FR-1", "NFR-1", "C-1", "A-1", "Withdrawn"):
+        assert prefix in requirements
+    gaps = rules.template_purpose("gaps")
+    assert "Question to close it" in gaps and "Who must answer" in gaps
+    stride = rules.template_purpose("stride")
+    for category in (
+        "Spoofing",
+        "Tampering",
+        "Repudiation",
+        "Information disclosure",
+        "Denial of service",
+        "Elevation of privilege",
+    ):
+        assert category in stride
+    assert "write UNKNOWN, never a control of your own" in stride
+
+
+def test_every_stable_id_rule_names_a_panel_of_its_template() -> None:
+    for name, template in rules.TEMPLATES.items():
+        panel_ids = {p["PanelId"] for p in template["panels"]}
+        for panel_id in template.get("stableIds") or {}:
+            assert panel_id in panel_ids, (name, panel_id)
+
+
+REQUIREMENTS = """| ID | Type | Requirement | Raised by | Status |
+|---|---|---|---|---|
+| FR-1 | Functional | Export as CSV | Dana | Agreed |
+| NFR-1 | Non-functional | p95 under 300 ms | Sam | Proposed |
+| C-1 | Constraint | Runs in the EU | Dana | Agreed |
+"""
+
+
+def test_a_rewrite_that_keeps_every_id_loses_none() -> None:
+    after = (
+        REQUIREMENTS.replace("Proposed", "Agreed")
+        + "| A-1 | Assumption | SSO exists | Sam | Proposed |\n"
+    )
+    assert rules.stable_ids_lost("requirements", "requirements", REQUIREMENTS, after) == []
+
+
+def test_a_rewrite_that_drops_or_renumbers_an_id_names_what_it_loses() -> None:
+    dropped = REQUIREMENTS.replace(
+        "| NFR-1 | Non-functional | p95 under 300 ms | Sam | Proposed |\n", ""
+    )
+    assert rules.stable_ids_lost("requirements", "requirements", REQUIREMENTS, dropped) == ["NFR-1"]
+    retyped = REQUIREMENTS.replace("C-1 | Constraint", "NFR-2 | Non-functional")
+    assert rules.stable_ids_lost("requirements", "requirements", REQUIREMENTS, retyped) == ["C-1"]
+    assert rules.stable_ids_lost("gaps", "gaps", "| G-1 | a |\n| G-2 | b |", "| G-1 | a |") == [
+        "G-2"
+    ]
+    assert rules.stable_ids_lost("stride", "threats", "| T-1 | x |", "| T-2 | x |") == ["T-1"]
+
+
+def test_panels_and_templates_without_a_stable_id_rule_lose_nothing() -> None:
+    assert rules.stable_ids_lost("requirements", "open-questions", "FR-1", "") == []
+    assert rules.stable_ids_lost("decisions", "decisions", "FR-1", "") == []
+    assert rules.stable_ids_lost("no-such-template", "x", "FR-1", "") == []
+    # Only a row's first cell is its ID: a mention or a look-alike word is not one.
+    table = "| AFR-1 | x |\n| FR-12 | Plan A-2 |\n| FR-1 | supersedes C-3 |\n| FR-1 | again |"
+    assert rules.stable_ids(table, r"(?:FR|NFR|C|A)-\d+") == ["FR-12", "FR-1"]
+
+
+def test_an_id_in_bold_or_in_a_row_without_its_leading_pipe_is_read() -> None:
+    pattern = rules.TEMPLATES["requirements"]["stableIds"]["requirements"]
+    table = "ID | Type\n--- | ---\nFR-1 | Functional\n| **NFR-2** | Non-functional |"
+    assert rules.stable_ids(table, pattern) == ["FR-1", "NFR-2"]
+
+
+def test_a_rewrite_that_keeps_only_a_mention_of_an_id_loses_it() -> None:
+    after = REQUIREMENTS.replace("| C-1 | Constraint | Runs in the EU | Dana | Agreed |\n", "")
+    after += "| A-1 | Assumption | Replaces C-1 | Sam | Proposed |\n"
+    assert rules.stable_ids_lost("requirements", "requirements", REQUIREMENTS, after) == ["C-1"]
 
 
 # ── limits ───────────────────────────────────────────────────────────────────

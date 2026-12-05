@@ -1288,3 +1288,22 @@ def test_an_addition_goes_to_the_panel_chosen_when_two_share_its_title(table) ->
     # A panel that is gone: the first of that title.
     result = append(result, "Pinned answers", "Again", PanelId="gone")
     assert [p["Content"] for p in result["Panels"]] == ["First\n\nAgain", "Second\n\nMine"]
+
+
+def test_a_run_reapplied_after_a_change_keeps_a_requirement_id_added_meanwhile() -> None:
+    def requirements(content: str) -> Dict[str, Any]:
+        panels = [dict(p, Source="assistant") for p in rules.TEMPLATES["requirements"]["panels"]]
+        panels[0]["Content"] = content
+        return {"Template": "requirements", "Panels": panels}
+
+    seen = requirements("| FR-1 | Export |")
+    fresh = requirements("| FR-1 | Export |\n| FR-2 | Import |")
+    wanted = [
+        {"PanelId": "requirements", "Content": "| FR-1 | Export as CSV |"},
+        {"PanelId": "open-questions", "Content": "- Which format?"},
+    ]
+    panels = index.reapply(fresh, seen, wanted)
+    assert [p["Content"] for p in panels] == [
+        "| FR-1 | Export |\n| FR-2 | Import |",
+        "- Which format?",
+    ]

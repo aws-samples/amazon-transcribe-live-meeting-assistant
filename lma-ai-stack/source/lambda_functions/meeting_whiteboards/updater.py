@@ -412,6 +412,11 @@ def plan_panels(
             except rules.WhiteboardError:
                 dropped += 1
                 continue
+            # A row's ID (FR-1, G-2, T-3) is what later runs and readers refer to:
+            # a rewrite that loses one is not applied, and the panel keeps its rows.
+            if rules.stable_ids_lost(board.get("Template"), panel_id, target["Content"], content):
+                dropped += 1
+                continue
             if content != target["Content"]:
                 target["Content"] = content
                 changed = True

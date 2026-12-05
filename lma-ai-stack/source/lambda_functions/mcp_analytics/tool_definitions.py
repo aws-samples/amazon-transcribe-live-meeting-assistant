@@ -42,6 +42,9 @@ WHITEBOARD_TEMPLATES = [
     "risks",
     "decision_log",
     "retrospective",
+    "requirements",
+    "gaps",
+    "stride",
     "blank",
 ]
 
@@ -471,9 +474,9 @@ MEETING_TOOLS: List[Dict[str, Any]] = [
         "name": "create_meeting_whiteboard",
         "description": (
             "Make a whiteboard on a meeting, from a template (decisions, process, architecture, "
-            "comparison, timeline, gantt, user_stories, raci, risks, decision_log, retrospective "
-            "or blank) or with the panels given. Panels you give are recorded as "
-            "yours (source user), so the assistant does not change them; give a panel source "
+            "comparison, timeline, gantt, user_stories, raci, risks, decision_log, retrospective, "
+            "requirements, gaps, stride or blank) or with the panels given. Panels you give are "
+            "recorded as yours (source user), so the assistant does not change them; give a panel source "
             "assistant to let it. Requires a read-write API key."
         ),
         "inputSchema": {
@@ -487,7 +490,9 @@ MEETING_TOOLS: List[Dict[str, Any]] = [
                     "description": (
                         "decisions (the default), process, architecture, comparison, timeline, "
                         "gantt (a project plan as a Gantt chart), user_stories, raci, risks (a "
-                        "risk register), decision_log, retrospective or blank"
+                        "risk register), decision_log, retrospective, requirements (with "
+                        "stable IDs), gaps (with the next agenda), stride (a threat model) "
+                        "or blank"
                     ),
                 },
                 "instructions": {
