@@ -721,10 +721,24 @@ lists every place LMA sends meeting content. In summary:
   Participant only, and is never stored, sent anywhere or logged. A caption line
   is held in the Virtual Participant's memory while it is on screen and until 90
   seconds after its text last changed, so a long turn whose text keeps growing is
-  held for longer than 90 seconds in all. Captions are read only while the meeting is being
+  held for longer than 90 seconds in all. Captions are read for naming only while the meeting is being
   transcribed, so not before consent is given where the meeting asks for it, and
   the lines already on screen when reading starts or resumes are skipped. See
   [Naming voices from the meeting's captions](virtual-participant.md#naming-voices-from-the-meetings-captions).
+- **Consent replies in the captions.** With **Meeting Consent › Read spoken
+  replies** and **Read spoken replies from the meeting's captions** on (the
+  defaults), a Virtual Participant on Google Meet or Teams in the browser, in a
+  meeting that runs a consent flow, also reads the captions for spoken consent
+  replies and objections, from the moment it is admitted, before consent too.
+  Before consent, other people's caption text is matched against the reply
+  phrases inside the Virtual Participant and then dropped: it is not stored,
+  sent anywhere or logged. From a line that holds a reply, the reply's words are
+  kept on the consent record's event, and an image of that line, holding the
+  speaker's name and the reply's words with the rest of the line blacked out, is
+  stored as the reply's evidence and checked by the evidence check model. Turn
+  **Read spoken replies from the meeting's captions** off where caption text may
+  not be read before consent. See
+  [Replies read from the meeting's captions](meeting-consent.md#replies-read-from-the-meetings-captions).
 
 ### Logging
 

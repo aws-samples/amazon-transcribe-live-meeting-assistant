@@ -154,6 +154,131 @@ export function captionBoxInPage(id: number): { x: number; y: number; width: num
     return r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
 }
 
+/** A rectangle on the page, in CSS pixels from the viewport's top left. */
+export interface CaptionBox {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
+export interface CaptionReplyBoxArgs {
+    /** The line's element number (snapshotCaptionsInPage). */
+    id: number;
+    /** The words of the line to show, as the line's text has them (spacing and case ignored). */
+    needle: string;
+    /** The speaker's name as the line shows it. */
+    name: string;
+    /** Pixels added around the words and the name. */
+    pad: number;
+}
+
+/**
+ * Runs IN THE PAGE: where, in one caption line, the speaker's name and the
+ * latest occurrence of `needle` are, as one rectangle to take a picture of
+ * (`clip`), and every other piece of the line's text inside that rectangle, to
+ * black out (`masks`): the speaker's earlier or later words in the same line.
+ * Null when the line is gone or the words are not in it. Self-contained.
+ */
+export function captionReplyBoxInPage(args: CaptionReplyBoxArgs): { clip: CaptionBox; masks: CaptionBox[] } | null {
+    const w = window as unknown as { __lmaCaptionEls?: Map<number, WeakRef<Element>> };
+    const el = w.__lmaCaptionEls?.get(args.id)?.deref();
+    if (!el || !el.isConnected) return null;
+    const fold = (text: string): string => text.replace(/\s+/g, ' ').trim().toLowerCase();
+    const nodes: Text[] = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if ((node.textContent ?? '').trim()) nodes.push(node as Text);
+    }
+    if (nodes.length === 0) return null;
+    // The speaker's name: the text node that is the name, or else the first
+    // short one that holds it (a platform may decorate it, "Dana Ruiz (Guest)").
+    const wantedName = fold(args.name);
+    const nameNode =
+        nodes.find((node) => fold(node.data) === wantedName) ??
+        nodes.find((node) => wantedName.length > 0 && fold(node.data).includes(wantedName) && fold(node.data).length <= wantedName.length + 20) ??
+        null;
+    // The line's other text, flattened with one space for each run of spacing,
+    // remembering where each character came from.
+    let flat = '';
+    const at: Array<{ node: Text; offset: number }> = [];
+    let space = true;
+    for (const node of nodes) {
+        if (node === nameNode) continue;
+        for (let i = 0; i < node.data.length; i += 1) {
+            const c = node.data[i];
+            if (/\s/.test(c)) {
+                if (!space) {
+                    flat += ' ';
+                    at.push({ node, offset: i });
+                    space = true;
+                }
+            } else {
+                flat += c.toLowerCase();
+                at.push({ node, offset: i });
+                space = false;
+            }
+        }
+        if (!space) {
+            flat += ' ';
+            at.push({ node, offset: node.data.length });
+            space = true;
+        }
+    }
+    const needle = fold(args.needle);
+    const start = needle ? flat.lastIndexOf(needle) : -1;
+    if (start < 0) return null;
+    const end = start + needle.length;
+    const rectsOf = (from: { node: Text; offset: number }, to: { node: Text; offset: number }): DOMRect[] => {
+        const range = document.createRange();
+        range.setStart(from.node, from.offset);
+        range.setEnd(to.node, Math.min(to.offset, to.node.data.length));
+        return Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
+    };
+    const last = at[end - 1];
+    const words = rectsOf(at[start], { node: last.node, offset: last.offset + 1 });
+    if (words.length === 0) return null;
+    const shown = [...words];
+    if (nameNode) {
+        const range = document.createRange();
+        range.selectNodeContents(nameNode);
+        shown.push(...Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0));
+    }
+    const left = Math.max(0, Math.min(...shown.map((r) => r.left)) - args.pad);
+    const top = Math.max(0, Math.min(...shown.map((r) => r.top)) - args.pad);
+    const right = Math.min(window.innerWidth, Math.max(...shown.map((r) => r.right)) + args.pad);
+    const bottom = Math.min(window.innerHeight, Math.max(...shown.map((r) => r.bottom)) + args.pad);
+    if (right <= left || bottom <= top) return null;
+    const clip = { x: left, y: top, width: right - left, height: bottom - top };
+    // Everything of the line's text before and after the words.
+    const others: DOMRect[] = [];
+    if (start > 0) others.push(...rectsOf(at[0], at[start]));
+    if (end < at.length) {
+        const tail = at[at.length - 1];
+        others.push(...rectsOf(at[end], { node: tail.node, offset: tail.offset + 1 }));
+    }
+    const masks = others
+        .filter((r) => r.right > left && r.left < right && r.bottom > top && r.top < bottom)
+        .map((r) => ({ x: r.left - 1, y: r.top - 1, width: r.width + 2, height: r.height + 2 }));
+    return { clip, masks };
+}
+
+/** Runs IN THE PAGE: black boxes over `masks` (`hide` false removes them). Self-contained. */
+export function captionMasksInPage(args: { id: string; masks: CaptionBox[]; hide: boolean }): void {
+    document.getElementById(args.id)?.remove();
+    if (!args.hide || args.masks.length === 0) return;
+    const layer = document.createElement('div');
+    layer.id = args.id;
+    layer.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;';
+    for (const box of args.masks) {
+        const mask = document.createElement('div');
+        mask.style.cssText =
+            `position:fixed;left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px;` + 'background:#000;';
+        layer.appendChild(mask);
+    }
+    (document.body || document.documentElement).appendChild(layer);
+}
+
 // ─── Tree helpers ────────────────────────────────────────────────────────────
 
 const classesOf = (node: CaptionNode): string[] => (node.attrs.class ?? '').split(/\s+/).filter(Boolean);

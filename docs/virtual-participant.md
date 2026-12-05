@@ -540,8 +540,14 @@ turned on (unavailable, attempt 1 of 3)`, and for each voice
 
 To turn it off, clear **Name voices from the meeting's captions** in the
 **Virtual Participant** section of **Configuration** and save; every Virtual
-Participant that starts after the save leaves the captions off. No configuration
-preset sets it.
+Participant that starts after the save stops using the captions for names. No
+configuration preset sets it. The captions are also read for spoken consent
+replies, before consent too, when the meeting runs a consent flow with
+**Meeting Consent › Read spoken replies from the meeting's captions** on; the
+Virtual Participant then turns them on even with this setting off, and reads
+them for those replies only. Only the reply's words and an image of its line
+are kept from them; see
+[Replies read from the meeting's captions](meeting-consent.md#replies-read-from-the-meetings-captions).
 
 **What has not been measured.** The thresholds (20 s, 60%, four words, two matches,
 75%) are the design's, not the result of a measurement, and neither platform's
