@@ -200,7 +200,8 @@ of them is **active**: the one every meeting uses. They work as IDP's do.
 - **Managed** profiles are the shipped presets (`standard`,
   `internal-meetings-notify`, `regulated-consent-required`,
   `regulated-notify`, `team-hosted-external`, `customer-account`,
-  `minimised-content` and `engagement-full-record`; see
+  `minimised-content`, `engagement-full-record` and
+  `engagement-full-record-transcript-deleted`; see
   [Configuration presets](#configuration-presets)), each
   the default with the preset applied. They are read-only and rewritten by every
   stack update too. Activate one to use it as it is.
@@ -395,7 +396,7 @@ installed** and has no effect.
 ### Configuration presets
 
 A **preset** is a complete organizational default for consent, retention,
-privacy and what the meeting assistant may reach. All eight set the same settings,
+privacy and what the meeting assistant may reach. All nine set the same settings,
 listed below, and change only those, so applying one sets every one of them
 whichever preset was applied before, and every other setting stays as it is.
 They are the choices of the `ConfigurationPreset` stack parameter, and each is
@@ -422,38 +423,43 @@ The presets, by id:
   deployment that keeps the full record of each meeting with external
   participants: audio, video, the chat, the transcript, the summary and the
   whiteboards. See [Hosting Models](hosting-models.md#the-full-record-external-meetings-preset).
+- `engagement-full-record-transcript-deleted`: **Full record, transcript
+  deleted (external meetings)**, the full record preset with the transcript
+  deleted 15 minutes after the summary, keeping the whiteboards, the shared
+  files and the chat links, and consent texts that state the retention with
+  `{retention}`. See [Hosting Models](hosting-models.md#the-full-record-transcript-deleted-external-meetings-preset).
 
-| Setting | `standard` | `internal-meetings-notify` | `regulated-consent-required` | `regulated-notify` | `team-hosted-external` | `customer-account` | `minimised-content` | `engagement-full-record` |
-|---|---|---|---|---|---|---|---|---|
-| Meeting Consent › Consent mode | Off | Notify | Opt-in | Notify | Opt-in | Opt-in | Opt-in | Opt-in |
-| Meeting Consent › Consent rule (opt-in) | Each participant consents | Each participant consents | Each participant consents | Each participant consents | Each participant consents | Each participant consents | Each participant consents | Each participant consents |
-| Meeting Consent › Allow a different choice per meeting | On | On | Off (a meeting may only use this mode or a stricter one) | Off (a meeting may only use this mode or a stricter one) | Off (a meeting may only use this mode or a stricter one) | On | Off (a meeting may only use this mode or a stricter one) | Off (a meeting may only use this mode or a stricter one) |
-| Meeting Consent › Keep evidence screenshots | On | On | On | On | On | On | On | On |
-| Meeting Consent › Video sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence |
-| Meeting Consent › Consent request text (opt-in) | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | `{LMA_USER} would like to record this meeting ({meeting}) with Live Meeting Assistant` |
-| Meeting Consent › Streaming clients without a consent step | Accept with a warning | Accept with a warning | Refuse the meeting | Refuse the meeting | Refuse the meeting | Refuse the meeting | Refuse the meeting | Refuse the meeting |
-| Meeting Consent › Virtual Participant leaves after an objection | Off | Off | On | On | On | Off | On | On |
-| Meeting Consent › Allow consent given in advance | On | On | On | On | On | On | On | On |
-| Meeting Consent › Longest consent given in advance, in days | 365 | 365 | 180 | 180 | 180 | 365 | 365 | 180 |
-| Meeting Consent › Consent text (given in advance) | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | `I agree that {organizer} may use Live Meeting Assistant, an AI meeting assistant, to record and transcribe {scope}` |
-| Meeting Consent › Keep sign-in device details with consents given in advance | Off | Off | Off | Off | Off | Off | Off | Off |
-| Retention › Delete the transcript after the summary | Off | Off | 15 minutes after the summary | 15 minutes after the summary | Off | Off | Immediately | Off |
-| Retention › What the transcript deletion removes | The transcript and everything drawn from it | The transcript and everything drawn from it | The transcript and everything drawn from it | The transcript and everything drawn from it | The transcript and everything drawn from it | The transcript and everything drawn from it | The transcript and everything drawn from it | The transcript and everything drawn from it |
-| Retention › Delete the recordings after the summary | Off | Off | Immediately | Immediately | Off | Off | Immediately | Off |
-| Meeting Recording › Record meeting audio | On | On | Off | Off | Off | Off | Off | On |
-| Meeting Recording › Record screen video from streaming clients | On | On | Off | Off | Off | On | Off | On |
-| Meeting Recording › Record Virtual Participant meeting video | On | On | Off | Off | Off | On | Off | On |
-| Virtual Participant › Add the meeting chat to the transcript | On | On | Off | Off | On | On | Off | On |
-| Amazon Transcribe › Redact personal information | Off | Off | On | On | Off | Off | On | Off |
-| Amazon Bedrock Models › Model inference geography | Global | Global | Same geography as this deployment | Same geography as this deployment | Global | Global | Same geography as this deployment | Global |
-| Meeting Assistant › Web search | On | On | On | On | Off | Off | On | Off |
-| Meeting Assistant › MCP servers | On | On | On | On | Off | On | On | Off |
-| Meeting Assistant › Participant use | Current meeting only | Current meeting only | Current meeting only | Current meeting only | Current meeting only | Current meeting only | Current meeting only | Current meeting only |
-| Meeting Assistant › Participant use: meeting context and checklist | None | None | None | None | None | None | None | None |
-| Meeting Assistant › Participant use: who may ask | Anyone | Anyone | Anyone | Anyone | Off | Anyone | Anyone | Off |
-| Meeting Assistant › Leave out sensitive personal information | Off | Off | Off | Off | Off | Off | On | Off |
-| Meeting Processing › Default summary profile for new meetings | `default` | `default` | `default` | `default` | `discovery-session` | `default` | `minimised-content` | `engagement-full-record` |
-| Meeting Sharing › Share meetings with their listed participants | On | On | On | On | On | On | On | On |
+| Setting | `standard` | `internal-meetings-notify` | `regulated-consent-required` | `regulated-notify` | `team-hosted-external` | `customer-account` | `minimised-content` | `engagement-full-record` | `engagement-full-record-transcript-deleted` |
+|---|---|---|---|---|---|---|---|---|---|
+| Meeting Consent › Consent mode | Off | Notify | Opt-in | Notify | Opt-in | Opt-in | Opt-in | Opt-in | Opt-in |
+| Meeting Consent › Consent rule (opt-in) | Each participant consents | Each participant consents | Each participant consents | Each participant consents | Each participant consents | Each participant consents | Each participant consents | Each participant consents | Each participant consents |
+| Meeting Consent › Allow a different choice per meeting | On | On | Off (a meeting may only use this mode or a stricter one) | Off (a meeting may only use this mode or a stricter one) | Off (a meeting may only use this mode or a stricter one) | On | Off (a meeting may only use this mode or a stricter one) | Off (a meeting may only use this mode or a stricter one) | Off (a meeting may only use this mode or a stricter one) |
+| Meeting Consent › Keep evidence screenshots | On | On | On | On | On | On | On | On | On |
+| Meeting Consent › Video sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence | Shipped sentence |
+| Meeting Consent › Consent request text (opt-in) | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | `{LMA_USER} would like to record this meeting ({meeting}) with Live Meeting Assistant` | `{LMA_USER} would like to record this meeting ({meeting}) with Live Meeting Assistant` |
+| Meeting Consent › Streaming clients without a consent step | Accept with a warning | Accept with a warning | Refuse the meeting | Refuse the meeting | Refuse the meeting | Refuse the meeting | Refuse the meeting | Refuse the meeting | Refuse the meeting |
+| Meeting Consent › Virtual Participant leaves after an objection | Off | Off | On | On | On | Off | On | On | On |
+| Meeting Consent › Allow consent given in advance | On | On | On | On | On | On | On | On | On |
+| Meeting Consent › Longest consent given in advance, in days | 365 | 365 | 180 | 180 | 180 | 365 | 365 | 180 | 180 |
+| Meeting Consent › Consent text (given in advance) | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | Shipped text | `I agree that {organizer} may use Live Meeting Assistant, an AI meeting assistant, to record and transcribe {scope}` | `I agree that {organizer} may use Live Meeting Assistant, an AI meeting assistant, to record and transcribe {scope}` |
+| Meeting Consent › Keep sign-in device details with consents given in advance | Off | Off | Off | Off | Off | Off | Off | Off | Off |
+| Retention › Delete the transcript after the summary | Off | Off | 15 minutes after the summary | 15 minutes after the summary | Off | Off | Immediately | Off | 15 minutes after the summary |
+| Retention › What the transcript deletion removes | The transcript and everything drawn from it | The transcript and everything drawn from it | The transcript and everything drawn from it | The transcript and everything drawn from it | The transcript and everything drawn from it | The transcript and everything drawn from it | The transcript and everything drawn from it | The transcript and everything drawn from it | Only the transcript itself |
+| Retention › Delete the recordings after the summary | Off | Off | Immediately | Immediately | Off | Off | Immediately | Off | Off |
+| Meeting Recording › Record meeting audio | On | On | Off | Off | Off | Off | Off | On | On |
+| Meeting Recording › Record screen video from streaming clients | On | On | Off | Off | Off | On | Off | On | On |
+| Meeting Recording › Record Virtual Participant meeting video | On | On | Off | Off | Off | On | Off | On | On |
+| Virtual Participant › Add the meeting chat to the transcript | On | On | Off | Off | On | On | Off | On | On |
+| Amazon Transcribe › Redact personal information | Off | Off | On | On | Off | Off | On | Off | Off |
+| Amazon Bedrock Models › Model inference geography | Global | Global | Same geography as this deployment | Same geography as this deployment | Global | Global | Same geography as this deployment | Global | Global |
+| Meeting Assistant › Web search | On | On | On | On | Off | Off | On | Off | Off |
+| Meeting Assistant › MCP servers | On | On | On | On | Off | On | On | Off | Off |
+| Meeting Assistant › Participant use | Current meeting only | Current meeting only | Current meeting only | Current meeting only | Current meeting only | Current meeting only | Current meeting only | Current meeting only | Current meeting only |
+| Meeting Assistant › Participant use: meeting context and checklist | None | None | None | None | None | None | None | None | None |
+| Meeting Assistant › Participant use: who may ask | Anyone | Anyone | Anyone | Anyone | Off | Anyone | Anyone | Off | Off |
+| Meeting Assistant › Leave out sensitive personal information | Off | Off | Off | Off | Off | Off | On | Off | Off |
+| Meeting Processing › Default summary profile for new meetings | `default` | `default` | `default` | `default` | `discovery-session` | `default` | `minimised-content` | `engagement-full-record` | `engagement-full-record` |
+| Meeting Sharing › Share meetings with their listed participants | On | On | On | On | On | On | On | On | On |
 
 The last eight rows are set by every preset, at their shipped defaults in the first
 four, so applying any preset puts them back after another preset changed them,

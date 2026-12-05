@@ -935,7 +935,8 @@ Two stack parameters decide what `Config#default` holds, as IDP's
   defaults: `standard` (the default, which is the shipped defaults),
   `internal-meetings-notify`, `regulated-consent-required`,
   `regulated-notify`, `team-hosted-external`, `customer-account`,
-  `minimised-content` or `engagement-full-record`; see
+  `minimised-content`, `engagement-full-record` or
+  `engagement-full-record-transcript-deleted`; see
   [Configuration presets](configuration-guide.md#configuration-presets). `none`,
   the parameter's value in earlier 0.4.0 pre-releases, is also accepted and read
   as `standard`, so a stack deployed with it can be updated without choosing

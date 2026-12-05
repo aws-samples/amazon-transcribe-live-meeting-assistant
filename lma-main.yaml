@@ -577,6 +577,7 @@ Parameters:
       - customer-account
       - minimised-content
       - engagement-full-record
+      - engagement-full-record-transcript-deleted
       - none
     Description: >-
       The configuration preset the deployment's default configuration is built
@@ -609,7 +610,11 @@ Parameters:
       meeting chat are recorded, nothing is deleted when the summary is
       written, and new meetings use the engagement-full-record summary profile;
       keep EnableVideoRecording true and set the three retention-day parameters,
-      90 days recommended; see docs/hosting-models.md). Each
+      90 days recommended; see docs/hosting-models.md) or
+      engagement-full-record-transcript-deleted (as engagement-full-record,
+      except that the transcript is deleted 15 minutes after the summary while
+      the whiteboards, the shared files and the chat links are kept, and the
+      consent texts state the retention with the {retention} placeholder). Each
       preset is also offered on the Configuration page as a
       read-only Managed profile. none is accepted as standard, for stacks deployed
       with it. CustomConfigPath is applied over this when provided.

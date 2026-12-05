@@ -397,6 +397,7 @@ Parameters:
       - customer-account
       - minimised-content
       - engagement-full-record
+      - engagement-full-record-transcript-deleted
       - none
     Description: >-
       The configuration preset the deployment's default configuration is built
