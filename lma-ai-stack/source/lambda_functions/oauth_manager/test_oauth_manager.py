@@ -44,7 +44,7 @@ def resolved(monkeypatch: pytest.MonkeyPatch) -> Dict[str, Any]:
             raise answer
         return set(answer)
 
-    monkeypatch.setattr(index, "_addresses_of", addresses_of, raising=False)
+    monkeypatch.setattr(index, "_addresses_of", addresses_of)
     return answers
 
 
@@ -359,7 +359,7 @@ def _run_callback(state_row: Dict[str, Any], existing_servers: list) -> tuple:
 
     with (
         mock.patch.object(index.dynamodb, "Table", side_effect=_tables(state_table, servers_table)),
-        mock.patch.object(index.requests, "post", return_value=_FakeTokenResponse()),
+        mock.patch.object(index.TOKEN_SESSION, "post", return_value=_FakeTokenResponse()),
         mock.patch.object(index, "encrypt_token", return_value="encrypted"),
     ):
         result = index.handler(event, None)
@@ -417,7 +417,7 @@ def test_callback_updating_an_existing_row_leaves_the_count_alone() -> None:
 
     with (
         mock.patch.object(index.dynamodb, "Table", side_effect=_tables(state_table, servers_table)),
-        mock.patch.object(index.requests, "post", return_value=_FakeTokenResponse()),
+        mock.patch.object(index.TOKEN_SESSION, "post", return_value=_FakeTokenResponse()),
         mock.patch.object(index, "encrypt_token", return_value="encrypted"),
     ):
         result = index.handler(event, None)
@@ -444,16 +444,27 @@ def test_callback_updating_an_existing_row_leaves_the_count_alone() -> None:
         "https:///token",
         "example.test/token",
         "https://example.test/" + "a" * 2048,
-        None,
+        7,
     ],
 )
 def test_init_oauth_flow_refuses_non_https_token_url(token_url: Any) -> None:
     state_table = mock.Mock()
 
     with mock.patch.object(index.dynamodb, "Table", return_value=state_table):
-        result = index.handler(_init_event(tokenUrl=token_url or 7), None)
+        result = index.handler(_init_event(tokenUrl=token_url), None)
 
     assert result == {"success": False, "error": index.TOKEN_URL_HELP}
+    state_table.put_item.assert_not_called()
+
+
+@pytest.mark.parametrize("token_url", [None, ""])
+def test_init_oauth_flow_refuses_a_missing_token_url(token_url: Any) -> None:
+    state_table = mock.Mock()
+
+    with mock.patch.object(index.dynamodb, "Table", return_value=state_table):
+        result = index.handler(_init_event(tokenUrl=token_url), None)
+
+    assert result == {"success": False, "error": "Missing required fields"}
     state_table.put_item.assert_not_called()
 
 
@@ -521,7 +532,7 @@ def _callback_with(post: mock.Mock, state_row: Optional[Dict[str, Any]] = None) 
     event = _event("handleOAuthCallback", ADMIN_CLAIMS, code="c", state="state-1", codeVerifier="v")
     with (
         mock.patch.object(index.dynamodb, "Table", side_effect=_tables(state_table, servers_table)),
-        mock.patch.object(index.requests, "post", post),
+        mock.patch.object(index.TOKEN_SESSION, "post", post),
         mock.patch.object(index, "encrypt_token", return_value="encrypted"),
     ):
         result = index.handler(event, None)
@@ -625,11 +636,49 @@ def test_an_unexpected_callback_failure_is_reported_in_fixed_text() -> None:
         event = _event("handleOAuthCallback", ADMIN_CLAIMS, code="c", state="state-1")
         with (
             mock.patch.object(index.dynamodb, "Table", return_value=state_table),
-            mock.patch.object(index.requests, "post", return_value=_FakeTokenResponse()),
+            mock.patch.object(index.TOKEN_SESSION, "post", return_value=_FakeTokenResponse()),
         ):
             result = index.handler(event, None)
 
     assert result == {"success": False, "error": index.CALLBACK_FAILED_MESSAGE}
+
+
+def _bytes_a_local_server_receives(post_url_for) -> bytes:
+    """Listen on loopback, send a token request to it, and return what arrived."""
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    server.settimeout(2)
+    try:
+        url = post_url_for(server.getsockname()[1])
+        with pytest.raises(index.requests.RequestException):
+            index.TOKEN_SESSION.post(url, data={"grant_type": "x"}, timeout=(2, 2))
+        connection, _ = server.accept()
+        with connection:
+            connection.settimeout(2)
+            try:
+                return connection.recv(64)
+            except (socket.timeout, ConnectionResetError):
+                return b""
+    finally:
+        server.close()
+
+
+def test_token_request_sends_nothing_to_a_peer_that_is_not_public() -> None:
+    """The address the socket connected to is checked before the TLS handshake starts."""
+    received = _bytes_a_local_server_receives(lambda port: f"https://127.0.0.1:{port}/token")
+    assert received == b""
+
+
+def test_token_request_starts_tls_with_a_public_peer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The control: with the peer taken as public, the client starts the TLS handshake."""
+    monkeypatch.setattr(index, "_is_public", lambda _address: True)
+    received = _bytes_a_local_server_receives(lambda port: f"https://127.0.0.1:{port}/token")
+    assert received[:1] == b"\x16", "a TLS handshake record"
+
+
+def test_token_requests_take_no_proxy_from_the_environment() -> None:
+    assert index.TOKEN_SESSION.trust_env is False
 
 
 # ---------------------------------------------------------------------------
@@ -717,7 +766,7 @@ def _sign_in(
         init_fields["serverName"] = server_name
     with (
         mock.patch.object(index.dynamodb, "Table", side_effect=_tables(state_table, servers_table)),
-        mock.patch.object(index.requests, "post", return_value=_WithheldTokenResponse()),
+        mock.patch.object(index.TOKEN_SESSION, "post", return_value=_WithheldTokenResponse()),
         mock.patch.object(index, "encrypt_token", side_effect=lambda token: f"enc({token})"),
     ):
         started = index.handler(_event("initOAuthFlow", starter, **init_fields), None)
@@ -835,7 +884,7 @@ def test_the_recorded_actor_comes_from_the_verified_identity_not_the_request(aud
     )
     with (
         mock.patch.object(index.dynamodb, "Table", side_effect=_tables(state_table, servers_table)),
-        mock.patch.object(index.requests, "post", return_value=_FakeTokenResponse()),
+        mock.patch.object(index.TOKEN_SESSION, "post", return_value=_FakeTokenResponse()),
         mock.patch.object(index, "encrypt_token", return_value="encrypted"),
     ):
         index.handler(event, None)
@@ -1063,7 +1112,7 @@ def _callback(post: Dict[str, Any], encrypt: Optional[Dict[str, Any]] = None) ->
     )
     with (
         mock.patch.object(index.dynamodb, "Table", side_effect=_tables(state_table, servers_table)),
-        mock.patch.object(index.requests, "post", **post),
+        mock.patch.object(index.TOKEN_SESSION, "post", **post),
         mock.patch.object(index, "encrypt_token", **(encrypt or {"return_value": "encrypted"})),
     ):
         return index.handler(event, None)

@@ -46,6 +46,10 @@ import boto3
 # The configuration layer: who made each change (see _audit).
 import lma_admin_audit  # pylint: disable=import-error
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.connection import HTTPSConnection
+from urllib3.connectionpool import HTTPSConnectionPool
+from urllib3.exceptions import NewConnectionError
 
 # Configure logging
 logger = logging.getLogger()
@@ -198,7 +202,11 @@ CALLBACK_FAILED_MESSAGE = "The OAuth sign-in could not be completed"
 
 
 def _addresses_of(host: str, port: int) -> Set[str]:
-    """Every address ``host`` resolves to now."""
+    """Every address ``host`` resolves to now.
+
+    getaddrinfo takes no timeout of its own; the resolver's, and the function's
+    30-second Lambda timeout, bound it.
+    """
     return {info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)}
 
 
@@ -254,6 +262,53 @@ def token_refusal_message(response: Any) -> str:
     if isinstance(code, str) and code in OAUTH_ERROR_CODES:
         message += f": {code}"
     return message
+
+
+class PublicPeerHTTPSConnection(HTTPSConnection):
+    """An HTTPS connection that sends nothing unless the address it connected to is public.
+
+    validate_token_url checks what the host resolves to before the request;
+    this checks the address the socket is actually connected to, before the TLS
+    handshake, so a host that resolves differently between the two is refused.
+    """
+
+    def _new_conn(self):
+        sock = super()._new_conn()
+        try:
+            peer = sock.getpeername()[0]
+        except OSError:
+            peer = ""
+        if not peer or not _is_public(peer):
+            sock.close()
+            raise NewConnectionError(self, "the token endpoint is not on a public internet address")
+        return sock
+
+
+class PublicPeerHTTPSConnectionPool(HTTPSConnectionPool):
+    ConnectionCls = PublicPeerHTTPSConnection
+
+
+class PublicPeerAdapter(HTTPAdapter):
+    """Sends https requests through PublicPeerHTTPSConnection."""
+
+    def init_poolmanager(self, *args, **kwargs):
+        super().init_poolmanager(*args, **kwargs)
+        self.poolmanager.pool_classes_by_scheme = {
+            **self.poolmanager.pool_classes_by_scheme,
+            "https": PublicPeerHTTPSConnectionPool,
+        }
+
+
+def _token_session() -> requests.Session:
+    """The session token requests are sent with: https only, to public peers, with no proxy."""
+    session = requests.Session()
+    # A proxy from the environment would be the peer instead of the endpoint.
+    session.trust_env = False
+    session.mount("https://", PublicPeerAdapter())
+    return session
+
+
+TOKEN_SESSION = _token_session()
 
 
 SERVER_LIMIT_MESSAGE = (
@@ -542,10 +597,12 @@ def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]
             state_table.delete_item(Key={"State": state})
             return {"success": False, "error": TOKEN_URL_HELP}
 
-        # Request tokens. No redirect is followed: a redirect is answered as the
-        # refusal it is, so the request goes to the checked URL and nowhere else.
+        # Request tokens. TOKEN_SESSION checks the address the connection is
+        # actually made to before anything is sent (PublicPeerHTTPSConnection),
+        # so a host that resolves differently from the check above is refused.
+        # No redirect is followed: a redirect is answered as the refusal it is.
         try:
-            token_response = requests.post(
+            token_response = TOKEN_SESSION.post(
                 token_url,
                 data=token_data,
                 headers={"Content-Type": "application/x-www-form-urlencoded"},
@@ -562,7 +619,7 @@ def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]
                 if code_verifier and "invalid_request" in error_msg.lower():
                     logger.info("PKCE not supported, retrying without code_verifier")
                     del token_data["code_verifier"]
-                    token_response = requests.post(
+                    token_response = TOKEN_SESSION.post(
                         token_url,
                         data=token_data,
                         headers={"Content-Type": "application/x-www-form-urlencoded"},
