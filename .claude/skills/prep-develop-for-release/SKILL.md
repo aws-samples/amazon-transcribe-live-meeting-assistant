@@ -203,9 +203,10 @@ git push github HEAD:release/<x.y.z>
 
 When [release-validation](../release-validation/SKILL.md) ran, the first commit
 (everything above but the snapshot) was made and pushed after Step 5, and the draft
-pull request is already open: add the snapshot as its own commit
-(`git add security/test-results/<x.y.z>` and
-`git commit -m "chore(security): add the <x.y.z> security test snapshot"`), push,
+pull request is already open: in the candidate worktree where release-validation
+wrote the snapshot, add it as its own commit (`git add security/test-results/<x.y.z>` and
+`git commit -m "chore(security): add the <x.y.z> security test snapshot"`), push with
+`git push github HEAD:release/<x.y.z>`,
 and mark the pull request ready.
 
 Ask before you commit or push unless the user's request already said to. Open the

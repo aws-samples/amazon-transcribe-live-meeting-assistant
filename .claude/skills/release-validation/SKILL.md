@@ -482,7 +482,11 @@ by risk level and validation status. The export under `scratch/continuum/<run id
 is finding detail: it never goes into the record's public parts, a commit, a pull
 request or an issue. Confirmed findings are triaged and fixed through neutral pull
 requests; `dispositions.json` is written once the fixes have merged, which is what
-tier I needs.
+tier I needs. Those fixes merge to `develop`; bring them onto `release/<x.y.z>` by
+merging `develop` into it (a pull request, as for any change to the release branch),
+which makes a new candidate commit: rebuild, and re-run the tiers the fix can affect
+(at least tier G, and C if it changed deployed code), recording the commit each tier
+ran at.
 
 ### I. Security snapshot
 
@@ -504,10 +508,10 @@ with `SNAPSHOT=1` (and `CONTINUUM_DIR=` once tier H is triaged), which stamps th
 commits itself. Read
 `summary.md`, `summary.json` and `continuum.md` line by line before committing
 `security/test-results/<x.y.z>/` on the release branch; it is the only output of this
-skill that is published. The candidate worktree is detached at the candidate commit:
-commit the snapshot there, stage it by path, and push with
-`git push github HEAD:release/<x.y.z>` (a fast-forward of the release branch), then
-continue with prep Step 8.
+skill that is published. This tier writes and reviews the snapshot but does not
+commit it: prep Step 8 does, in the candidate worktree where the snapshot was written
+(it is detached at the candidate commit, so Step 8's push is
+`git push github HEAD:release/<x.y.z>`, a fast-forward), after asking as Step 8 says.
 
 ### J. ASR engine
 
@@ -538,11 +542,15 @@ with the load simulator installed as `utilities/load-simulator/README.md` says
 export LMA_STACK_NAME=lma-rc-<x.y.z> AWS_DEFAULT_REGION=us-east-1 AWS_PROFILE=default
 lma-load stack-info
 lma-load concurrent --driver kinesis --meetings 10 --duration 2m
-lma-load concurrent --driver websocket --meetings 10 --duration 5m --email-domain example.com
+lma-load concurrent --driver websocket --meetings 10 --duration 5m \
+  --email-prefix <prefix> --email-domain <domain>
 lma-load cleanup --target-run-id <run id it printed>
 ```
 
-Record what it reports (meetings started and completed, errors, latencies) against
+The websocket driver needs both `--email-prefix` and `--email-domain`: its synthetic
+users are `<prefix>+loadtest-<run id>-NNNN@<domain>`, so point them at an inbox the
+owner controls, or at a domain that delivers nowhere if the stack allows any domain
+(`AllowedSignUpEmailDomain` restricts it). Record what it reports (meetings started and completed, errors, latencies) against
 `PREV`'s record. Without a recorded threshold, a pass is "no errors, every meeting
 completed"; say that this is the criterion.
 
