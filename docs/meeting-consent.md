@@ -1140,9 +1140,11 @@ Each consent or objection typed in the meeting chat is kept with:
   the VP read it (`ReceivedAt`); and the message's element on the meeting page
   (its HTML, as found when the reply was scrolled into view), stored as a
   SHA-256 of what was read (at most 16,000 characters) and its first 1,500
-  characters (`Snippet`). An SDK join keeps the message as the meeting SDK gave
-  it where its element is not found. A reply whose element is not found keeps
-  no snippet (`SnippetSource` `none`).
+  characters (`Snippet`). An SDK join keeps the meeting SDK's message where its
+  element is not found: its id, time, sender's display name and text, and
+  nothing else the SDK's event carries. A reply whose element is not found
+  keeps no snippet (`SnippetSource` `none`). An SDK join's time is the
+  message's own time as an ISO 8601 timestamp.
 - **its own check**: the vision-model check of that screenshot is told the
   reply it was taken for (its sender and text), and looks for it under the name
   written with it. A meeting app shows a round avatar with the sender's first
@@ -1165,6 +1167,14 @@ the message as read, the platform's time and id, when LMA read it, and the
 message element (as text, never rendered) with its SHA-256.
 `get_meeting_consent` gives the same in its `evidence` list, without the
 images. The meeting export does not include evidence.
+
+A VP keeps at most 24 images per meeting (see below), and at most 18 of them
+are screenshots of typed consents. In a meeting with more typed consents than
+that, the later ones are still recorded as replies and still count towards
+consent, but get no screenshot (and so no message as read) of their own. The
+remaining images are kept for the participant list when consent is granted and
+for objections, so those still get screenshots however many people typed their
+consent first.
 
 With **Keep evidence screenshots** off, the VP stores only the screenshots it
 asks to have checked: the chat screenshot (or, where the chat and the

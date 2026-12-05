@@ -2428,13 +2428,14 @@ type MeetingConsentChatMessage @aws_cognito_user_pools
 	Text: String
 	# The platform's id of the message, where it gives one.
 	MessageId: String
-	# The time the platform shows with the message, as it shows it ("4:17 AM");
+	# The time the platform shows with the message, as it shows it ("4:17 AM"),
+	# or for a meeting SDK's message its own time as an ISO 8601 timestamp;
 	# null where the platform shows none (Amazon Chime, Webex).
 	PlatformTime: String
 	# When the Virtual Participant read the message.
 	ReceivedAt: AWSDateTime
-	# "page" (the message's element on the meeting page), "sdk" (the message as
-	# a meeting SDK gave it) or "none" (not found).
+	# "page" (the message's element on the meeting page), "sdk" (a meeting SDK's
+	# message: its id, time, sender's display name and text) or "none" (not found).
 	SnippetSource: String
 	# SHA-256 (hex) of the element's HTML or the SDK's message, as read (at most
 	# 16,000 characters of it), and how many characters that was.

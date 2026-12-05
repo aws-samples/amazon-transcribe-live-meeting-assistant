@@ -25,6 +25,7 @@ import {
     NOTICE_PENDING_DETAIL,
     ConsentFlowDeps,
     DEFAULT_CONSENT_SETTINGS,
+    MAX_CONSENT_REPLY_EVIDENCE_IMAGES,
     MAX_EVIDENCE_IMAGES,
     MAX_NOTICE_ATTEMPTS,
     MeetingConsentFlow,
@@ -920,13 +921,47 @@ test('message evidence keeps the page element, else the SDK message, as a hash a
     const sdk = chatMessageEvidence({ ...base, meta: sdkChatMeta(7, 1764842231000, { id: 7, text: 'I consent' }) }, null);
     assert.equal(sdk.SnippetSource, 'sdk');
     assert.equal(sdk.MessageId, '7');
-    assert.equal(sdk.PlatformTime, '1764842231000');
+    assert.equal(sdk.PlatformTime, '2025-12-04T09:57:11.000Z', 'an epoch time is kept as ISO 8601');
     assert.equal(sdk.Snippet, '{"id":7,"text":"I consent"}');
     const none = chatMessageEvidence({ ...base, meta: {} }, null);
     assert.equal(none.SnippetSource, 'none');
     assert.equal(none.Snippet, undefined);
     assert.equal(none.MessageId, undefined);
     assert.equal(none.PlatformTime, undefined, 'a platform that shows no time (Chime, Webex) gives none');
+});
+
+test('an SDK message snippet keeps only the message id, time, sender name and text', () => {
+    const teams = sdkChatMeta('m-9', '2026-11-02T10:00:00.000Z', {
+        senderName: 'Bo Chen',
+        senderId: '8:acs:1234-abcd',
+        text: 'LMA, I consent',
+        id: 'm-9',
+        time: '2026-11-02T10:00:00.000Z',
+        links: ['https://example.com'],
+    });
+    assert.deepEqual(JSON.parse(teams.raw ?? '{}'), {
+        id: 'm-9',
+        time: '2026-11-02T10:00:00.000Z',
+        senderName: 'Bo Chen',
+        text: 'LMA, I consent',
+    });
+    assert.equal(teams.platformTime, '2026-11-02T10:00:00.000Z', 'an ISO 8601 time is kept as given');
+    const zoom = sdkChatMeta(42, 1764842231, {
+        senderName: 'Cy Diaz',
+        senderId: '16778240',
+        text: 'LMA, I consent',
+        id: 42,
+        time: 1764842231,
+        receiverId: 0,
+        receiverName: 'Everyone',
+    });
+    const snippet = zoom.raw ?? '';
+    assert.ok(!snippet.includes('senderId') && !snippet.includes('16778240'), snippet);
+    assert.ok(!snippet.includes('receiverId'), snippet);
+    assert.deepEqual(Object.keys(JSON.parse(snippet)).sort(), ['id', 'senderName', 'text', 'time']);
+    assert.equal(zoom.platformTime, '2025-12-04T09:57:11.000Z', 'an epoch time in seconds is kept as ISO 8601');
+    assert.equal(sdkChatMeta(null, null, null).raw, null);
+    assert.equal(sdkChatMeta(null, 'just now', {}).platformTime, 'just now');
 });
 
 test('only a reply typed in the chat, or no single reply, gets the chat-screenshot check', () => {
@@ -1638,6 +1673,32 @@ test('evidence stops at the per-meeting budget', async () => {
     }
     await h.settle();
     assert.equal(h.uploads.length, MAX_EVIDENCE_IMAGES);
+});
+
+test('many typed consents leave images for the grant\'s participant list and for an objection', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH });
+    const names = Array.from({ length: 22 }, (_, i) => `Person ${i + 1}`);
+    h.flow.noteAttendeeCount(names.length + 1);
+    for (const name of names) noteParticipantSeen(name);
+    await h.flow.syncRoster();
+    for (const [i, name] of names.entries()) {
+        await h.flow.handleChat(name, 'LMA, I consent', undefined, { id: `m-${i}` });
+    }
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(h.capture.on, true, 'every typed consent counts, with or without a screenshot');
+    const replyImages = h.api.evidenceInputs.filter((input) => input.ChatMessage).map((input) => input.Note);
+    assert.equal(replyImages.length, MAX_CONSENT_REPLY_EVIDENCE_IMAGES);
+    assert.deepEqual(replyImages.slice(-1), [`Meeting chat when Person ${MAX_CONSENT_REPLY_EVIDENCE_IMAGES} consented`]);
+    // The reply that granted the meeting has no image of its own, so the
+    // grant's screenshots are of the chat at that reply and of who was present.
+    const last = names[names.length - 1];
+    assert.ok(h.api.notes.includes(`Meeting chat when ${last} consented`), h.api.notes.join('\n'));
+    assert.ok(h.api.notes.includes(`Participant list when ${last} consented`), h.api.notes.join('\n'));
+    await h.flow.handleChat('Person 1', 'LMA, I object');
+    await h.settle();
+    assert.ok(h.api.notes.includes('Meeting chat when Person 1 objected'), h.api.notes.join('\n'));
+    assert.ok(h.uploads.length <= MAX_EVIDENCE_IMAGES);
 });
 
 // ─── A chat that may be turned off soon after admission ─────────────────────

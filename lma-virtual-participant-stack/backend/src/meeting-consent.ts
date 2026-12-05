@@ -359,6 +359,12 @@ export const CHAT_ONLY_REPLY_LINE = (consentPhrase: string, objectionPhrase: str
 /** Images kept per meeting by this flow; the record keeps 30. */
 export const MAX_EVIDENCE_IMAGES = 24;
 
+/**
+ * Of MAX_EVIDENCE_IMAGES, the most taken for typed consents (one each), so the
+ * rest are always there for the grant's participant list and for objections.
+ */
+export const MAX_CONSENT_REPLY_EVIDENCE_IMAGES = 18;
+
 /** The names stored with each image as the VP's own; the resolver keeps 3. */
 const MAX_OWN_NAMES = 3;
 
@@ -371,16 +377,39 @@ const MAX_OWN_NAMES = 3;
 export interface ChatMessageMeta {
     /** The platform's id of the message (Meet's data-message-id, Zoom's, Teams' row id, the SDK's). */
     id?: string | null;
-    /** The time the platform shows with the message, as it shows it ("4:17 AM"). */
+    /** The time the platform shows with the message, as it shows it ("4:17 AM"); an SDK message's own time as ISO 8601. */
     platformTime?: string | null;
-    /** Where there is no page element to keep (an SDK's message event): the message as the SDK gave it. */
+    /** Where there is no page element to keep (an SDK's message event): its id, time, sender's name and text as the SDK gave them. */
     raw?: string | null;
 }
 
 /**
- * The message meta of an SDK join's chat event: its id and time, and the event
- * itself as JSON for the evidence snippet where the reply's page element is
- * not found.
+ * The fields of an SDK join's chat event kept in its evidence snippet: the
+ * message's id and time, and its sender's display name and text. Nothing else
+ * the event carries (a sender's or receiver's platform participant id) is kept.
+ */
+const SDK_CHAT_SNIPPET_FIELDS = ['id', 'time', 'senderName', 'text'] as const;
+
+/**
+ * An SDK chat event's time as an ISO 8601 timestamp where it is a number of
+ * milliseconds (or seconds) since the epoch; any other value as given (Teams
+ * through Azure Communication Services gives an ISO 8601 timestamp already).
+ */
+export function sdkChatTime(time: string | number | null | undefined): string | null {
+    if (time == null || time === '') return null;
+    const numeric = typeof time === 'number' ? time : /^\d+(\.\d+)?$/.test(time.trim()) ? Number(time) : NaN;
+    if (Number.isFinite(numeric) && numeric > 0) {
+        // Up to eleven digits is seconds, as some SDK payloads give.
+        const date = new Date(numeric < 1e11 ? numeric * 1000 : numeric);
+        if (!Number.isNaN(date.getTime())) return date.toISOString();
+    }
+    return String(time);
+}
+
+/**
+ * The message meta of an SDK join's chat event: its id and time, and the
+ * event's message fields (SDK_CHAT_SNIPPET_FIELDS) as JSON for the evidence
+ * snippet where the reply's page element is not found.
  */
 export function sdkChatMeta(
     id: string | number | null | undefined,
@@ -388,12 +417,16 @@ export function sdkChatMeta(
     event: unknown,
 ): ChatMessageMeta {
     let raw: string | null = null;
-    try {
-        raw = JSON.stringify(event) ?? null;
-    } catch {
-        raw = null;
+    if (event && typeof event === 'object') {
+        const source = event as Record<string, unknown>;
+        const kept: Record<string, string | number> = {};
+        for (const field of SDK_CHAT_SNIPPET_FIELDS) {
+            const value = source[field];
+            if (typeof value === 'string' || typeof value === 'number') kept[field] = value;
+        }
+        raw = Object.keys(kept).length ? JSON.stringify(kept) : null;
     }
-    return { id: id == null ? null : String(id), platformTime: time == null ? null : String(time), raw: raw ? raw.slice(0, 16_000) : null };
+    return { id: id == null ? null : String(id), platformTime: sdkChatTime(time), raw: raw ? raw.slice(0, 16_000) : null };
 }
 
 /** The most of a reply's message element (or SDK message) stored as its snippet. */
@@ -590,6 +623,8 @@ export class MeetingConsentFlow {
     private listening = false;
 
     private evidenceUsed = 0;
+    /** Typed consents given a chat screenshot of their own; at most MAX_CONSENT_REPLY_EVIDENCE_IMAGES. */
+    private consentRepliesImaged = 0;
     /** The participants (normalised names) whose latest typed consent gets a chat screenshot of its own. */
     private readonly repliesImaged = new Set<string>();
 
@@ -1703,11 +1738,21 @@ export class MeetingConsentFlow {
         if (this.localDecisions.get(key) === 'consent') return;
         this.localDecisions.set(key, 'consent');
         log.always(`[consent] consent from ${JSON.stringify(name)} (${source})`);
+        // Up to MAX_CONSENT_REPLY_EVIDENCE_IMAGES typed consents get a chat
+        // screenshot of their own; the meeting's other images stay for the
+        // grant's participant list and for objections.
+        const imaged = !!message && this.consentRepliesImaged < MAX_CONSENT_REPLY_EVIDENCE_IMAGES;
         // Noted before the write: the write can grant the meeting, and the
         // grant's evidence then adds only who was present.
-        if (message) this.repliesImaged.add(key);
+        if (imaged) {
+            this.consentRepliesImaged += 1;
+            this.repliesImaged.add(key);
+        } else {
+            this.repliesImaged.delete(key);
+            if (message) log.info(`[consent] no screenshot when ${name} consented: ${MAX_CONSENT_REPLY_EVIDENCE_IMAGES} typed consents already have one`);
+        }
         const record = await this.recordEvent(event);
-        if (message) {
+        if (imaged && message) {
             // Each typed consent gets its own chat screenshot, scrolled to that
             // reply, with the message as read: a single image taken when
             // consent is granted cannot show replies that have scrolled away.
