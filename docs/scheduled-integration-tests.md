@@ -130,8 +130,8 @@ test (`integ-tests/test_meeting_events.py`) keeps a standing EventBridge rule,
 every LMA event for a probe meeting (a `meetingId` starting
 `integ-test-events-`) to the SQS queue `<bus name>-integ-control`, whose
 messages expire after an hour. Each run makes and deletes its own rule, and
-waits until that rule is a minute old and delivering every test event before
-it starts the meeting. A rule that new can still miss an event while it reaches
+waits until that rule is a minute old and has delivered its last three test
+events in a row before it starts the meeting. A rule that new can still miss an event while it reaches
 all of EventBridge's hosts, so the events the control rule received for the
 meeting count as received too. When an event is missing from both, the failure
 says so, and says whether the control rule is old enough for that to mean the

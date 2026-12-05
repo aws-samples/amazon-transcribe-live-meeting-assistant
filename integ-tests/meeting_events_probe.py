@@ -5,8 +5,8 @@
 
 Creates a temporary SQS queue and a temporary rule on the meeting event bus
 (MeetingEventBusName) matching one synthetic meeting, waits until the rule
-is a minute old and delivers every event of the probe's own
-(``wait_for_rule``), then drives that
+is a minute old and has delivered the last three of the probe's own events
+in a row (``wait_for_rule``), then drives that
 meeting through every transition that publishes an event:
 
 * START, ADD_SUMMARY and END on the call data stream, as the capture clients and
@@ -171,8 +171,9 @@ def wait_for_rule(
 
 #: The standing control rule: made once per bus and never removed by a run, so
 #: it is long past any delay a new rule has before it matches. It takes every
-#: LMA event for a probe meeting, so when the run's own rule misses an event the
-#: report says whether the bus carried it at all (see control_events).
+#: LMA event for a probe meeting. What it received counts as received (see
+#: with_control_events), and when an event is missing the report says whether
+#: the bus carried it at all (see control_events).
 CONTROL_RULE = "lma-integ-events-control"
 CONTROL_PATTERN = {"source": ["lma"], "detail": {"meetingId": [{"prefix": "integ-test-events-"}]}}
 #: An hour: messages of runs that never read them expire on their own.
@@ -418,8 +419,9 @@ def diagnosis(observed: dict[str, Any], detail_type: str, vp_status: str | None 
     """What the control rule and the run's timeline say about one expected event.
 
     ``vp_status`` narrows a Virtual Participant Status Changed to one status. A
-    verdict on publishing is given only when the run's rule received none: when
-    it received some, the failure is about how many, and both rules' counts are
+    verdict on publishing is given only when neither rule received it. When
+    either did, the event counts as received (see with_control_events), so the
+    failure is about how many or what they carry, and both rules' counts are
     given instead.
     """
     what = detail_type + (f" {vp_status}" if vp_status else "")
@@ -437,13 +439,17 @@ def diagnosis(observed: dict[str, Any], detail_type: str, vp_status: str | None 
         seen = _matching(control, detail_type, vp_status)
         aged = "unknown age" if age is None else f"{age:.0f} s old"
         head = f"control rule ({CONTROL_RULE}, {aged}): "
-        if received:
-            lines.append(
-                head + f"saw {seen} {what}, the run's rule {received} — not a missed event"
+        if received or seen:
+            missed = (
+                ""
+                if received
+                else "; the bus carried it and only the run's new rule missed it, which"
+                " counts as received"
             )
-        elif seen:
             lines.append(
-                head + f"saw {what} — the bus carried it and only the run's new rule missed it"
+                head
+                + f"saw {seen} {what}, the run's rule {received} — not a missed event{missed};"
+                " the failure is about how many or what they carry"
             )
         elif age is None or age < CONTROL_MIN_AGE_SECONDS:
             lines.append(
@@ -627,6 +633,9 @@ def run_probe(
             complete = (
                 set(DETAIL_TYPES) <= types and "MANUAL_ACTION_REQUIRED" in vp_statuses
             )
+            # Judged on the run's rule alone: when it misses an event that the
+            # control rule caught, the wait runs to timeout_s before the control
+            # queue is read, which costs a few minutes on such a run only.
             if complete and not settling:
                 # A little longer, so an event that should not have been published
                 # has the chance to show up.

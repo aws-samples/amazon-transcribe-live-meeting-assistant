@@ -2959,6 +2959,21 @@ def test_a_missing_event_the_control_rule_saw_is_put_on_the_runs_new_rule() -> N
     assert '"rule_ready": "t1"' in text
 
 
+def test_events_only_the_control_rule_received_are_counted_not_reported_as_unpublished() -> None:
+    """Its events count as received, so a failure on them is about how many."""
+    import meeting_events_probe  # noqa: PLC0415
+
+    vp = "Virtual Participant Status Changed"
+    twice = [
+        {"detailType": vp, "id": "e1", "vpStatus": "JOINING"},
+        {"detailType": vp, "id": "e2", "vpStatus": "JOINING"},
+    ]
+    observed = {**_events_observed(twice), "received": []}
+    text = meeting_events_probe.diagnosis(observed, vp, "JOINING")
+    assert "saw 2 Virtual Participant Status Changed JOINING, the run's rule 0" in text
+    assert "about how many" in text and "not published" not in text
+
+
 def test_a_missing_event_the_control_rule_did_not_see_is_put_on_publishing() -> None:
     import meeting_events_probe  # noqa: PLC0415
 
@@ -3230,7 +3245,8 @@ def test_a_missing_vp_status_is_judged_on_that_status_alone() -> None:
     missing = meeting_events_probe.diagnosis(_counted(run, control), vp, "MANUAL_ACTION_REQUIRED")
     assert "did not see Virtual Participant Status Changed MANUAL_ACTION_REQUIRED either" in missing
     carried = meeting_events_probe.diagnosis(_counted(run, control), vp, "JOINING")
-    assert "saw Virtual Participant Status Changed JOINING — the bus carried it" in carried
+    assert "saw 1 Virtual Participant Status Changed JOINING, the run's rule 0" in carried
+    assert "the bus carried it and only the run's new rule missed it" in carried
 
 
 def test_removing_the_control_rule_from_a_stack_without_a_bus_is_reported(monkeypatch) -> None:
