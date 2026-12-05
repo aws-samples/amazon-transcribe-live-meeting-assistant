@@ -388,7 +388,9 @@ the upgrade needs no build of the old release. Follow
    and `.venv/bin/pip install -r integ-tests/requirements.txt -r integ-tests/requirements-video.txt`
    in it), one streamed meeting, and the configuration a user changes (a profile edit,
    a chat button, an installed MCP server, a scheduled VP). Run the suite as
-   `AWS_PROFILE=default AWS_DEFAULT_REGION=us-east-1 LMA_TEST_USER_SECRET_ID=<upgrade secret> make integ-tests-nightly STACK=lma-upg-<xyz>`,
+   `AWS_PROFILE=default AWS_DEFAULT_REGION=us-east-1 LMA_TEST_USER_SECRET_ID=<upgrade secret> LMA_TEST_LARGE_EXPORT=1 LMA_TEST_PLAYBOOK_DEFAULT=1 LMA_TEST_VP_VIDEO_LAUNCH=1 make integ-tests-nightly STACK=lma-upg-<xyz>`
+   (the three opt-ins the nightly sets: those tests skip without them, and
+   `--no-skips` turns a skip into a failure),
    so a test that skips for a missing credential fails instead of passing quietly
    (`make integ-tests` does not pass `--no-skips`). Tests that fail on `PREV` because
    they exercise features it lacks are listed, not counted against the upgrade.
@@ -496,15 +498,21 @@ by risk level and validation status. The export under `scratch/continuum/<run id
 is finding detail: it never goes into the record's public parts, a commit, a pull
 request or an issue. Confirmed findings are triaged and fixed through neutral pull
 requests; `dispositions.json` is written once the fixes have merged, which is what
-tier I needs. Those fixes merge to `develop`; bring them onto `release/<x.y.z>` by
-merging `develop` into it (a pull request, as for any change to the release branch),
-which makes a new candidate commit. Move both candidate worktrees to it
+tier I needs. Those fixes merge to `develop`; bring them onto `release/<x.y.z>`
+through a pull request to the release branch that cherry-picks only the fix commits
+(merging `develop` would bring in everything merged since the cut, which the owner
+would have to accept as part of the release). Move each fix's CHANGELOG entry from
+`## [Unreleased]` into the `## [<x.y.z>]` section and leave `[Unreleased]` empty, as
+`make release` requires. That makes a new candidate commit. Move both candidate worktrees to it
 (`git -C ../lma-rc-<x.y.z> checkout --detach <new sha>`, the same for
 `../lma-rc-<x.y.z>-upg`), re-run `make setup-cli-dev` in each, and rebuild with
 **Build once, deploy three times** under a fresh artifact prefix (for example
 `lma-rc-<x.y.z>-2`; never the old one), then update the candidate stack to the new
 template and re-run the tiers the fix can affect (at least tier G, and C if it
-changed deployed code), recording the commit each tier ran at. Tier I's snapshot is
+changed deployed code), recording the commit each tier ran at. Re-read tier A's CI
+evidence for the new SHA. Tier F's result stands for the earlier commit; re-run it
+when the fix changed a template, and otherwise say in the record which commit it
+tested. Tier I's snapshot is
 then written from the new commit, so Step 8's push stays a fast-forward.
 
 ### I. Security snapshot
@@ -617,7 +625,7 @@ Work from the state file. Delete only what this run created; anything else, ask.
 - Every test user (each one's printed teardown command) and every secret the run
   created, for the candidate and the upgrade stacks.
 - The candidate build's artifacts: the `lma-rc-<x.y.z>/` prefix in the artifact bucket
-  the publish log named.
+  the publish log named, and any rebuild prefix the state file lists.
 - The availability poll and any other background process still running.
 - The worktrees (`git worktree remove`: the candidate's two and the `PREV` one) and
   their venvs, scratch venvs: only after prep Step 8 has committed and pushed the
