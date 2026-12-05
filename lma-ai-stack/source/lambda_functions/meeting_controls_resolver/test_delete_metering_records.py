@@ -129,6 +129,7 @@ def test_deleting_a_meeting_deletes_its_notifications(monkeypatch) -> None:
     monkeypatch.setattr(index, "record_recordings_deleted", lambda callid, files: True)
     monkeypatch.setattr(index, "delete_meeting_notifications", deleted.append)
     monkeypatch.setattr(index, "delete_meeting_whiteboards", lambda callid: 0)
+    monkeypatch.setattr(index, "release_storage_name", lambda callid: False)
     monkeypatch.setattr(index, "dsl_gql", lambda *a: None)
     monkeypatch.setattr(index, "DSLMutation", lambda *a: None)
 
@@ -183,6 +184,7 @@ def test_deleting_a_meeting_deletes_its_whiteboards(monkeypatch) -> None:
         "delete_chat_attachments",
         "delete_assistant_attachments",
         "delete_meeting_notifications",
+        "release_storage_name",
     ):
         monkeypatch.setattr(index, step, lambda callid: 0)
     monkeypatch.setattr(index, "get_call_details", lambda *a: {"getCall": {}})

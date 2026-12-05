@@ -20,6 +20,10 @@ deleteVirtualParticipants, which also removes its EventBridge schedule.
     refusal above is about the viewer fields and not about the row.
 ``test_backend_caller_sets_viewer_fields``
     The suite's IAM credentials, as the Virtual Participant's own, set them.
+``test_user_caller_cannot_set_a_vp_call_id``
+    The owner and the Admin are refused a CallId for the Virtual Participant,
+    which the Virtual Participant sets itself when it starts, and the row keeps
+    the CallId it had (none).
 
     AWS_PROFILE=default python -m pytest integ-tests/test_vp_viewer_fields.py --stack-name <stack>
 """
@@ -138,3 +142,16 @@ def test_owner_still_updates_other_fields(deployment, users, vp_id) -> None:
     response = probe.call(deployment, users["owner"], UPDATE, {"input": {"id": vp_id, "joinMethod": "browser"}})
     assert not response.get("errors"), response.get("errors")
     assert response["data"]["updateVirtualParticipant"]["joinMethod"] == "browser"
+
+
+@pytest.mark.parametrize("who", ["owner", "admin"])
+def test_user_caller_cannot_set_a_vp_call_id(deployment, users, vp_id, who) -> None:
+    """The Virtual Participant makes its meeting's CallId when it starts and
+    writes it with IAM credentials; a signed-in caller's CallId is refused."""
+    before = _row(deployment, vp_id)
+    response = probe.call(
+        deployment, users[who], UPDATE, {"input": {"id": vp_id, "CallId": f"integ-vp-callid-{vp_id}"}}
+    )
+    assert response.get("errors"), f"{who}'s CallId update was accepted: {response}"
+    assert not (response.get("data") or {}).get("updateVirtualParticipant"), response
+    assert _row(deployment, vp_id).get("CallId") == before.get("CallId")

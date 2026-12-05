@@ -9,7 +9,8 @@
  *
  * A START that names a meeting which already exists adds to that meeting, so it
  * is accepted from the meeting's owner or an Admin. A START with a new CallId
- * creates a meeting.
+ * creates a meeting, unless another meeting's stored files are named with the
+ * same file name (withStorageNameClaim below).
  *
  * A meeting is captured in sessions (docs/virtual-participant.md#rejoin). A
  * streaming client continues an existing meeting by calling the reopenMeeting
@@ -146,6 +147,30 @@ export const decideMeetingAccess = (
         sessionNumber: session,
         offsetSeconds: typeof offset === 'number' && Number.isFinite(offset) && offset > 0 ? offset : 0,
     };
+};
+
+/**
+ * A START that creates a meeting also claims the file name its stored files are
+ * named with (calleventdata/storage-name.ts). When another meeting holds that
+ * name, the START is refused as one that names another user's meeting is, with
+ * the same answer; when the claim could not be written, as one whose record
+ * could not be read. Any other access is returned as it is. `claim` is undefined
+ * when the task has no meeting table, and then nothing is claimed.
+ */
+export const withStorageNameClaim = async (
+    access: MeetingAccess,
+    claim: (() => Promise<'claimed' | 'taken'>) | undefined,
+    onError: (error: unknown) => void = () => undefined
+): Promise<MeetingAccess> => {
+    if (access.kind !== 'new' || !claim) {
+        return access;
+    }
+    try {
+        return (await claim()) === 'claimed' ? access : refuse('MEETING_NOT_OWNED');
+    } catch (error) {
+        onError(error);
+        return refuse('MEETING_NOT_CHECKED');
+    }
 };
 
 export const MEETING_RECORD = `

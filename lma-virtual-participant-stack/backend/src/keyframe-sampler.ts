@@ -150,7 +150,7 @@ const WORK_DIR = '/tmp/video_keyframes';
 
 /** Same rule as the Python posixify_filename that meeting deletion uses to find the prefix. */
 export function posixifyFilename(name: string): string {
-    return name.replace(/[^a-zA-Z0-9_.]/g, '_').replace(/^_+/, '').replace(/_+$/, '');
+    return name.replace(/[^a-zA-Z0-9_.]/gu, '_').replace(/^_+/, '').replace(/_+$/, '');
 }
 
 /** Zero-padded milliseconds, so ids sort in time order, plus a suffix that keeps them unique. */

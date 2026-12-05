@@ -19,6 +19,7 @@ import {
     keyframeKeys,
     posixifyFilename,
 } from './keyframe-sampler.js';
+import { posixifyCallId } from './chat-attachments.js';
 import { screenShareProbeFor } from './screen-share-probe.js';
 import type { VideoKeyframeEvent } from './kinesis-stream.js';
 
@@ -170,6 +171,10 @@ test('ids sort in time order and keys follow the deletion prefix rule', () => {
     assert.ok(frameIdFor(10, 'a') < frameIdFor(100, 'a'));
     assert.equal(frameIdFor(-3, 'x'), '0000000000-x');
     assert.equal(posixifyFilename('__a b/c.d__'), 'a_b_c.d');
+    // A character outside the Basic Multilingual Plane is one "_", as in the
+    // Python rule meeting deletion uses, which counts code points.
+    assert.equal(posixifyFilename('a\u{1F600}b'), 'a_b');
+    assert.equal(posixifyCallId('a\u{1F600}b'), 'a_b');
     assert.deepEqual(keyframeKeys('m 1', 'f'), {
         image: 'lma-video-keyframes/m_1/f.jpg',
         thumbnail: 'lma-video-keyframes/m_1/f_thumb.jpg',

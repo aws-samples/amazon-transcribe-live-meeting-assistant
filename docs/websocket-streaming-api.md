@@ -360,7 +360,14 @@ Sent once at the beginning of a session to initialize the transcription.
 #### Who may start a meeting, or add to one
 
 A START whose `callId` names no meeting creates one, owned by the caller: the
-user the verified access token names.
+user the verified access token names. The meeting's files are stored under a
+file name made from its `callId`: every character other than a letter, a digit,
+`_` or `.` becomes `_`, and leading and trailing `_` are dropped, so two
+`callId` values can give the same file name. One meeting at a time holds each
+file name. A START that would create a meeting whose file name another meeting
+holds is refused with `MEETING_NOT_OWNED`, as one that names another user's
+meeting is; start again with another meeting name. The file name is free again
+once the meeting that held it is deleted or expires.
 
 A START whose `callId` names a meeting that already exists adds to that
 meeting, so the server accepts it only from that meeting's owner or an Admin
@@ -372,7 +379,7 @@ capturing and do not reconnect for that meeting.
 
 | `code` | Meaning |
 |---|---|
-| `MEETING_NOT_OWNED` | The meeting belongs to another user. Start again with another meeting name (another `callId`). |
+| `MEETING_NOT_OWNED` | The meeting belongs to another user, or another meeting holds the file name this `callId` gives. Start again with another meeting name (another `callId`). |
 | `MEETING_NOT_FOUND` | The START names a `sessionNumber`, but no meeting has this `callId`. |
 | `SESSION_NOT_ALLOWED` | The `sessionNumber` is not the session `reopenMeeting` last allowed on this meeting, or is not an integer from 2. Call `reopenMeeting` again. |
 | `TRANSCRIPT_DELETED` | The START names a `sessionNumber`, and the meeting's transcript has been deleted. |

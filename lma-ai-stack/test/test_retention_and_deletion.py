@@ -474,7 +474,7 @@ def test_appsync_gives_the_record_and_its_list_row_the_same_expiry(ai_stack: dic
     assert "error" not in result, result.get("error")
     # The template leaves trailing commas, which AppSync reads and json does not.
     evaluated = re.sub(r",(\s*[}\]])", r"\1", result["evaluationResult"])
-    record, listed = json.loads(evaluated)["transactItems"]
+    record, listed, name_row = json.loads(evaluated)["transactItems"]
     assert record["key"] == {"PK": {"S": "c#m 1"}, "SK": {"S": "c#m 1"}}
     assert listed["key"] == {
         "PK": {"S": "cls#2026-11-29#s#03"},
@@ -483,6 +483,8 @@ def test_appsync_gives_the_record_and_its_list_row_the_same_expiry(ai_stack: dic
     # The evaluator writes a number type's value unquoted.
     assert int(record["attributeValues"]["ExpiresAfter"]["N"]) == expires
     assert int(listed["attributeValues"]["ExpiresAfter"]["N"]) == expires
+    # The row that holds the meeting's file name, when it is the first to hold it.
+    assert int(name_row["update"]["expressionValues"][":expiresAfter"]["N"]) == expires
 
 
 # ── deleteCall and shareCall: the record and its own list row ───────────────

@@ -970,6 +970,7 @@ def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
         appsync_session.execute(mutation)
         delete_listed_row(callid, call_details.get("CreatedAt"), listPK, listSK)
         sweep_meeting_whiteboards_again(callid)
+        release_storage_name(callid)
     except ClientError as err:
         logger.error(
             "Error deleting meetings %s: %s",
@@ -996,6 +997,29 @@ def delete_listed_row(callid, created_at, list_pk, list_sk):
         return False
     ddbTable.delete_item(Key={"PK": own["PK"], "SK": own["SK"]})
     logger.info("Deleted the list row %s of %s as well", own["SK"], callid)
+    return True
+
+
+def release_storage_name(callid):
+    """Delete the row that holds the meeting's file name (``sn#<file name>``)
+    when it names this meeting.
+
+    createCall records that row, and a streaming client's START claims it, so
+    that the stored files named with one file name belong to one meeting. Once
+    the meeting and its files are deleted, the name is free again. A row that
+    names another meeting belongs to that meeting and is left as it is. Returns
+    whether the row was deleted.
+    """
+    key = f"sn#{posixify_filename(f'{callid}')}"
+    try:
+        ddbTable.delete_item(
+            Key={"PK": key, "SK": key},
+            ConditionExpression=Attr("CallId").eq(callid),
+        )
+    except ClientError as err:
+        if err.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+        return False
     return True
 
 
