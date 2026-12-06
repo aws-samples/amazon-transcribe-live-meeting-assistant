@@ -60,6 +60,10 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SNAPSHOT_ROOT = REPO_ROOT / "security" / "test-results"
+# Bumped only when a key changes meaning or is removed. A key that is added (the
+# "continuum" record was) is optional within the same version: a reader checks for
+# it rather than for a version number, and to_markdown renders older snapshots
+# without it as they were committed.
 SCHEMA_VERSION = 1
 
 PARTS = ("srt", "static-roles", "live-rbac", "zap")

@@ -37,7 +37,7 @@ Parameters:
     Type: String
     Default: ""
     Description: >-
-      The MCP API key REST API host (from MCPServerApiKeyEndpoint). Served at /mcp.
+      The MCP API key REST API host (from MCPServerApiKeyEndpoint). Served at /mcp and /mcp/*.
       Empty (a stack with EnableMCP=false) leaves the path out.
   McpGatewayHost:
     Type: String
@@ -197,9 +197,22 @@ Resources:
               CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
               OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
             - !Ref AWS::NoValue
+          # Two behaviours, /mcp and /mcp/*, so the MCP API receives exactly /mcp and
+          # the paths under it; any other path goes to the web origin.
           - !If
             - HasMcpApi
-            - PathPattern: /mcp*
+            - PathPattern: /mcp
+              TargetOriginId: mcp-api
+              ViewerProtocolPolicy: https-only
+              AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+              CachedMethods: [GET, HEAD]
+              Compress: false
+              CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+              OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            - !Ref AWS::NoValue
+          - !If
+            - HasMcpApi
+            - PathPattern: /mcp/*
               TargetOriginId: mcp-api
               ViewerProtocolPolicy: https-only
               AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
