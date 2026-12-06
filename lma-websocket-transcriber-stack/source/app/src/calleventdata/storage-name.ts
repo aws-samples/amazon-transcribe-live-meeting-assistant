@@ -13,7 +13,8 @@
  * CallId by the rule below: every character other than an ASCII letter (A-Z,
  * a-z), a digit (0-9), `_` or `.` becomes `_`, and leading and trailing `_`
  * are dropped. Two CallIds can have the same file name, so each file name is
- * held by one meeting in the meeting table, under `PK = SK = sn#<file name>` with the meeting's CallId:
+ * held by one meeting in the meeting table, under `PK = SK = sn#<file name>`
+ * with the meeting's CallId:
  *
  *  - createCall records it for every new meeting, whatever the meeting source,
  *    and leaves a row that names another meeting as it is;

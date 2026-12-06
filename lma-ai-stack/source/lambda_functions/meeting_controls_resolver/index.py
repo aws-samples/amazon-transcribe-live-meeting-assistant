@@ -1011,8 +1011,10 @@ def release_storage_name(callid):
     the meeting and its files are deleted, the name is free again. A row that
     names another meeting belongs to that meeting and is left as it is. Any
     other error is logged and the row is left, so that the deletion's steps
-    after this one still run; the row then holds the name until it expires
-    with the meeting's record. Returns whether the row was deleted.
+    after this one still run; the row then holds the name until its own
+    ExpiresAfter, set from Days to keep meeting records when it was written,
+    or for as long as it is kept when it has none. Returns whether the row was
+    deleted.
     """
     key = f"sn#{posixify_filename(callid)}"
     try:
