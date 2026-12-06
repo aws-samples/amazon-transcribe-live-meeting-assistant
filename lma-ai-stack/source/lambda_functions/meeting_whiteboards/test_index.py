@@ -682,6 +682,24 @@ def test_every_row_that_holds_content_takes_the_transcripts_expiry(table) -> Non
     assert rows and {r.get("ExpiresAfter") for r in rows} == {1_900_000_000}
 
 
+def test_a_whiteboard_s_expiry_follows_the_scope_recorded_on_the_meeting(monkeypatch) -> None:
+    seen = []
+    monkeypatch.setattr(
+        index, "transcript_expires_after", lambda **kw: seen.append(kw) or 1_900_000_000
+    )
+    index.expiry(
+        {
+            "TranscriptDeletedAt": "2026-12-05T20:59:37.000Z",
+            "TranscriptDeletionScope": "raw_content",
+        }
+    )
+    index.expiry({})
+    assert seen == [
+        {"drawn_content": True, "scope": "raw_content"},
+        {"drawn_content": True, "scope": None},
+    ]
+
+
 def test_the_meeting_switch_is_written_on_the_meeting_row(table) -> None:
     call_row = call(
         "updateCallWhiteboards", user(SHARED), input={"CallId": CALL, "WhiteboardsEnabled": True}

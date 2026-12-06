@@ -80,6 +80,7 @@ from lma_config import (
     TRANSCRIPT_SCOPE_RAW_CONTENT,
     drawn_content_deleted,
     read_setting,
+    recorded_scope,
     resolve_model_id,
 )
 from lma_live_pass import LivePass
@@ -489,7 +490,9 @@ def actor_and_source(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Tupl
 def expiry(meeting: Mapping[str, Any]) -> Optional[int]:
     """The transcript's expiry, capped at the meeting's: whiteboards follow the transcript."""
     # A transcript deletion with the raw_content scope keeps the whiteboards.
-    expires = transcript_expires_after(drawn_content=True)
+    # Once the meeting's transcript was deleted, its recorded scope decides,
+    # not the setting as it is now.
+    expires = transcript_expires_after(drawn_content=True, scope=recorded_scope(meeting))
     meeting_expiry = meeting.get("ExpiresAfter")
     if isinstance(meeting_expiry, (int, float)) and meeting_expiry > 0:
         expires = min(expires, int(meeting_expiry)) if expires else int(meeting_expiry)

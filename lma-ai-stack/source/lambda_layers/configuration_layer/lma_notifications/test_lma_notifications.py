@@ -218,6 +218,26 @@ def test_drawn_content_a_deletion_keeps_is_not_shortened(monkeypatch, scope, dra
     assert notifications.transcript_expires_after(now=1000) == int(1000 + limit * 86400)
 
 
+@pytest.mark.parametrize("setting", ["everything", "raw_content"])
+def test_a_recorded_raw_content_scope_keeps_drawn_content_whatever_the_setting(
+    monkeypatch, setting
+):
+    """After a raw_content deletion, a whiteboard written later keeps the full retention."""
+    monkeypatch.undo()
+    import lma_config
+
+    monkeypatch.setattr(lma_config, "read_setting", lambda *a, **k: 10)
+    monkeypatch.setattr(lma_config, "deletion_delay_minutes", lambda **k: 15)
+    monkeypatch.setattr(lma_config, "deletion_scope", lambda **k: setting)
+    kept = notifications.transcript_expires_after(now=1000, drawn_content=True, scope="raw_content")
+    assert kept == 1000 + 10 * 86400
+    limit = lma_config.SEGMENT_EXPIRY_LIMIT_DAYS
+    removed = notifications.transcript_expires_after(
+        now=1000, drawn_content=True, scope="everything"
+    )
+    assert removed == int(1000 + limit * 86400)
+
+
 def test_an_unreadable_retention_leaves_the_meeting_expiry(monkeypatch):
     monkeypatch.undo()
     import lma_config

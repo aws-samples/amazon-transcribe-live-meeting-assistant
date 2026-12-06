@@ -79,7 +79,10 @@ run deletes nothing and fails, and is tried again as any failed run is, rather
 than guess which choice applies. Whiteboards and chat attachments written
 while it was **The transcript and everything drawn from it** expire with the
 transcript segments, so a meeting during which it was changed to **Only the
-transcript itself** keeps those earlier items only for that shorter period. A meeting that has
+transcript itself** keeps those earlier items only for that shorter period.
+Once a meeting's transcript has been deleted, a whiteboard written to it
+afterwards follows the choice recorded on the meeting, not the setting as it is
+now. A meeting that has
 already ended keeps the deletion time it was given, and a meeting that ended
 while a setting was off keeps what that setting governs for its usual period.
 A deployment that is updated to a version with the recordings setting keeps its
@@ -303,7 +306,11 @@ It keeps, beyond what the default keeps:
   transcript, so the deletion first keeps each address on the meeting record
   (`ChatLinks`), once, with when it was first shared and the sender as shown.
   The [meeting export](meeting-export.md) and `get_meeting_record` give them.
-  At most 64,000 characters of addresses are kept for a meeting.
+  At most 64,000 characters are kept for a meeting, counting each link's
+  address, its sender and the fields it is stored with. If they cannot be
+  written to the meeting record, the failure is logged and the transcript is
+  deleted all the same, so its links are not kept: keeping them never holds the
+  transcript past its deletion time.
 
 The [meeting export](meeting-export.md) still leaves out the participants: they
 are read from the transcript's speakers.

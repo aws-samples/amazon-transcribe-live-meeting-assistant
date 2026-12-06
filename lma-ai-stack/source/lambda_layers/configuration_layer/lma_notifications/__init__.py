@@ -225,7 +225,7 @@ def _actions(values: Optional[Iterable[Mapping[str, Any]]]) -> Optional[List[Dic
 
 
 def transcript_expires_after(
-    now: Optional[float] = None, *, drawn_content: bool = False
+    now: Optional[float] = None, *, drawn_content: bool = False, scope: Optional[str] = None
 ) -> Optional[int]:
     """The expiry a record that quotes the transcript gets if written now.
 
@@ -234,7 +234,9 @@ def transcript_expires_after(
     transcript segment's is while transcripts are deleted after the summary.
     ``drawn_content`` is a record the deletion removes only with its
     ``everything`` scope, such as a whiteboard: with ``raw_content`` it is kept,
-    and so is not shortened.
+    and so is not shortened. ``scope`` is the scope recorded on the meeting
+    once its transcript was deleted (lma_config.recorded_scope); when given it
+    decides, not the setting as it is now, since no later deletion runs.
     Where the function has no configuration table or no
     TRANSCRIPTION_RECORD_EXPIRATION_IN_DAYS, read_setting answers with the
     shipped default. None only when the read fails or the retention is not
@@ -259,7 +261,12 @@ def transcript_expires_after(
         if days is None or float(days) <= 0:
             return None
         days = float(days)
-        if deletion_delay_minutes() is not None and not (
+        if scope is not None:
+            # The deletion already ran: nothing it removes remains to shorten,
+            # and what it kept is kept for the full retention.
+            if not (drawn_content and scope == TRANSCRIPT_SCOPE_RAW_CONTENT):
+                days = min(days, SEGMENT_EXPIRY_LIMIT_DAYS)
+        elif deletion_delay_minutes() is not None and not (
             drawn_content and deletion_scope() == TRANSCRIPT_SCOPE_RAW_CONTENT
         ):
             days = min(days, SEGMENT_EXPIRY_LIMIT_DAYS)
