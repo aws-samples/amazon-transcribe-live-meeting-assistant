@@ -70,6 +70,8 @@ pytest.importorskip("graphql")
 VOCABULARY_READY_TIMEOUT_S = 900
 LANGUAGE = "en-US"
 PENDING_PK = "vsg#pending"
+#: The function's MAX_MEETINGS: how many meeting ids a pending suggestion keeps.
+MAX_MEETINGS = 10
 REJECTED_PK = "vsg#rejected"
 
 LIST = (
@@ -200,7 +202,9 @@ def _put_back_pending(ddb, table: str, call_id: str, before: dict[str, dict]) ->
             if meetings == [call_id]:
                 ddb.delete_item(TableName=table, Key=key)
             continue
-        if [m for m in meetings if m != call_id] == list(earlier.get("Meetings") or []):
+        # The merge keeps the last MAX_MEETINGS (10), dropping the oldest when full.
+        kept = list(earlier.get("Meetings") or [])[-(MAX_MEETINGS - 1) :]
+        if [m for m in meetings if m != call_id] == kept:
             # Only over the row just read, so a pass's write in between is kept.
             if item.get("Revision") is not None:
                 condition = {

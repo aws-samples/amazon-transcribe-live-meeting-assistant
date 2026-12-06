@@ -401,9 +401,10 @@ def write_pending(item: Mapping[str, Any], existing: Optional[Mapping[str, Any]]
     """
     kwargs: Dict[str, Any] = {"TableName": EVENT_SOURCING_TABLE, "Item": _typed(item)}
     if existing is None:
-        # A row past its expiry is read as absent and may be replaced.
-        kwargs["ConditionExpression"] = "attribute_not_exists(PK) OR ExpiresAfter < :now"
-        kwargs["ExpressionAttributeValues"] = {":now": {"N": str(int(time.time()))}}
+        # A row past its expiry is read as absent and may be replaced: the same
+        # test as _live, against the same moment to the fraction of a second.
+        kwargs["ConditionExpression"] = "attribute_not_exists(PK) OR ExpiresAfter <= :now"
+        kwargs["ExpressionAttributeValues"] = {":now": {"N": repr(time.time())}}
     elif existing.get("Revision") is not None:
         kwargs["ConditionExpression"] = "Revision = :revision"
         kwargs["ExpressionAttributeValues"] = {":revision": {"N": str(int(existing["Revision"]))}}
@@ -871,6 +872,8 @@ def _reject_one(suggestion_id: str, stamp: str) -> Dict[str, Any]:
             )
         if delete_pending_as_read(row):
             return _outcome(suggestion_id, True, "rejected")
+    # The pairs read so far are already remembered as rejected, so later passes
+    # skip them; the row stays pending until the Admin rejects it again.
     return _outcome(suggestion_id, False, "a meeting added to this suggestion meanwhile; try again")
 
 

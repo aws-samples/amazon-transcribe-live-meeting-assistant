@@ -107,6 +107,9 @@ class FakeDynamo:
             if condition == "attribute_not_exists(PK) OR ExpiresAfter < :now":
                 # Absent, or lapsed: the update lock, and a new pending row.
                 ok = held is None or float(held["ExpiresAfter"]) < float(values[":now"])
+            elif condition == "attribute_not_exists(PK) OR ExpiresAfter <= :now":
+                # A new pending row: absent, or expired as _live reads it.
+                ok = held is None or float(held["ExpiresAfter"]) <= float(values[":now"])
             elif condition == "Revision = :revision":
                 ok = held is not None and held.get("Revision") == values[":revision"]
             elif condition == "attribute_exists(PK) AND attribute_not_exists(Revision)":
@@ -433,6 +436,26 @@ def test_a_new_term_another_pass_added_meanwhile_is_merged_not_replaced(world, m
     assert item["HeardAs"] == ["kube ernetes", "cube and eighties"]
     assert item["Meetings"] == ["meeting-2", CALL_ID]
     assert item["SuggestedCount"] == 2
+
+
+def test_a_row_expired_this_second_is_replaced_by_a_new_suggestion(world) -> None:
+    suggestion_id = f"en-US#{pure.term_key('Kubernetes')}"
+    world.dynamo.add(
+        {
+            "PK": index.PENDING_PK,
+            "SK": suggestion_id,
+            "Term": "Kubernetes",
+            "HeardAs": ["onto cube"],
+            "Meetings": ["meeting-0"],
+            "Revision": 3,
+            # Expired as read (whole seconds), within the current second.
+            "ExpiresAfter": int(time.time()),
+        }
+    )
+    add_meeting(world)
+    assert run(world)["Message"] == "1 new and 0 repeated"
+    [item] = pending(world)
+    assert item["Meetings"] == [CALL_ID] and item["Revision"] == 1
 
 
 def test_a_row_without_a_revision_is_updated_and_given_one(world) -> None:
