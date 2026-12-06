@@ -3792,7 +3792,9 @@ export class NovaAgent implements VoiceAssistantProvider {
    * but I only respond when addressed by my name or wake phrase.") or speaks a
    * placeholder such as "(Silence)". `question` is what is left once the wake
    * phrases are removed, and says whether there is a request at all: "Hey
-   * Alex." on its own has none.
+   * Alex." on its own has none. The always-listening route that passes on a
+   * wake phrase heard while the translator is paused sends the same form, so
+   * both routes hand the model what the participant said.
    */
   private wakeRequest(context: string): { request: string; question: string } {
     const request = context.toLowerCase()
