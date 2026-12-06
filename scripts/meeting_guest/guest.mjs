@@ -261,6 +261,8 @@ try {
 // Meet sometimes turns an anonymous guest away at first. Retry with backoff,
 // clearing google.com cookies from the second retry on, as the VP does.
 const refused = () => page.getByText(/can.t join this video call/i).isVisible().catch(() => false);
+// Attempts at typing one chat message before the command is reported as failed.
+const CHAT_ATTEMPTS = 3;
 const BACKOFF = [5000, 10000, 20000, 20000, 20000];
 let inCall = false;
 for (let attempt = 0; attempt < 6 && !inCall; attempt += 1) {
@@ -450,16 +452,29 @@ while (Date.now() < deadline) {
     const arg = rest.join(' ');
     try {
       if (cmd === 'chat') {
+        // A Meet pop-up can cover the chat box, or the chat button can close the
+        // panel it was meant to open: dismiss, open the panel, and try again.
         const box = page.getByRole('textbox', { name: /send a message/i });
-        if (!(await box.count()) || !(await box.first().isVisible())) {
-          await clickFirst(page, [
-            page.getByRole('button', { name: /chat with everyone/i }),
-            page.getByRole('button', { name: /chat/i }),
-          ]);
-          await sleep(1500);
+        for (let attempt = 1; ; attempt += 1) {
+          try {
+            if (!(await box.count()) || !(await box.first().isVisible())) {
+              await page.keyboard.press('Escape').catch(() => undefined);
+              await clickFirst(page, [
+                page.getByRole('button', { name: /chat with everyone/i }),
+                page.getByRole('button', { name: /chat/i }),
+              ]);
+              await box.first().waitFor({ state: 'visible', timeout: 5000 });
+            }
+            await box.first().fill(arg, { timeout: 10000 });
+            await box.first().press('Enter');
+            break;
+          } catch (e) {
+            if (attempt >= CHAT_ATTEMPTS) throw e;
+            log(`chat attempt ${attempt} failed (${e.message.split('\n')[0]}); trying again`);
+            await page.keyboard.press('Escape').catch(() => undefined);
+            await sleep(1500);
+          }
         }
-        await box.first().fill(arg);
-        await box.first().press('Enter');
         log('chat sent:', arg);
       } else if (cmd === 'present') {
         await present(arg);
