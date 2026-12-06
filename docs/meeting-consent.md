@@ -1070,11 +1070,13 @@ rule, so it is never allowed to be shorter than the meeting:
   reports an attendee count, a newcomer whose own consent the VP read in the
   meeting chat in the 150 seconds before the count went up is seen again at
   once: somebody the VP had not seen anywhere in the meeting before that
-  reply, whose typed reply is often read before the platform counts them. It counts for
+  reply, at a moment when every seat already counted had a name, whose typed
+  reply is often read before the platform counts them. It counts for
   that sender only, and at that rise only, so two newcomers who join one at a
   time are each counted by their own reply or their next sighting. The consent
   of somebody seen earlier in the meeting does not count this way, even when
-  repeated after a join, since
+  repeated after a join, nor does a first consent given while somebody present
+  was still unidentified, since it may come from that seat, since
   they may have left before the count rose, and neither does a spoken consent,
   whose speaker can still be corrected from the captions. No earlier reply
   counts once the count has gone down, since who left is not known.

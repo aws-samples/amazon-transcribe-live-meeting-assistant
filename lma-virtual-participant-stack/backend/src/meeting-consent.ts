@@ -1748,9 +1748,11 @@ export class MeetingConsentFlow {
         // A sender shown only as a placeholder ("Unknown") is nobody this flow
         // can name: their reply is read as one with no sender.
         if (sender && this.roster.isOwn(sender)) sender = null;
-        // Whether this message is the first sign of its sender in this meeting:
-        // never seen before and not on the consent record's list, so a newcomer.
-        const firstSighting = !!sender && !this.roster.hasEverSeen(sender) && !this.isListed(sender);
+        // Whether this message is the first sign of a newcomer: a sender never
+        // seen in this meeting, not on the consent record's list, and not one of
+        // the seats already counted, since every counted seat has a name.
+        const firstSighting =
+            !!sender && !this.roster.hasEverSeen(sender) && !this.isListed(sender) && !this.roster.hasUnaccountedSeat;
         if (sender && this.roster.noteSeen(sender)) this.scheduleRosterSync();
 
         if (matchesChatCommand(text, details.startCommand)) {

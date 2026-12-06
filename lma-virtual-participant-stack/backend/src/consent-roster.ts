@@ -92,7 +92,17 @@ export class ConsentRoster {
     /** Whether the name has been seen at any time in this meeting, before or since the count last changed. */
     hasEverSeen(name: string | null | undefined): boolean {
         if (!name) return false;
-        return this.sightings.has(normalizeParticipantName(name.replace(/\s+/g, ' ').trim().slice(0, 100)));
+        return this.sightings.has(normalizeParticipantName(cleanDisplayName(name)));
+    }
+
+    /**
+     * Whether a seat the count reports is not accounted for by any name now,
+     * or the count is not known: somebody present may still be unnamed.
+     */
+    get hasUnaccountedSeat(): boolean {
+        if (this.rosterIsComplete) return false;
+        const seats = this.seats;
+        return seats === null || this.present(false).length < seats;
     }
 
     /**
@@ -102,7 +112,7 @@ export class ConsentRoster {
      */
     noteSeen(name: string | null | undefined): boolean {
         if (!name || this.isOwn(name) || isPlaceholder(name)) return false;
-        const display = name.replace(/\s+/g, ' ').trim().slice(0, 100);
+        const display = cleanDisplayName(name);
         const key = normalizeParticipantName(display);
         const previous = this.sightings.get(key);
         // Strictly after the floor even when the clock has not moved since it
@@ -206,6 +216,11 @@ export class ConsentRoster {
         }
         return names;
     }
+}
+
+/** A display name as the roster keeps it: spaces folded, at most 100 characters. */
+function cleanDisplayName(name: string): string {
+    return name.replace(/\s+/g, ' ').trim().slice(0, 100);
 }
 
 /**

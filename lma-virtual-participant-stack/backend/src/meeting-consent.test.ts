@@ -3680,3 +3680,25 @@ test('each participant: a consent repeated after a join by somebody counted befo
     assert.equal(h.capture.on, false, "Bo's repeated reply does not count him again, so Eli Fox is still awaited");
     h.flow.stop();
 });
+
+test('each participant: the first consent of somebody silent from the start does not vouch for them at a join', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH });
+    h.flow.noteAttendeeCount(3); // the VP, Bo Chen and somebody who has not spoken
+    noteParticipantSeen('Bo Chen');
+    await h.flow.syncRoster();
+    await h.flow.handleChat('Bo Chen', 'I consent');
+    await h.flow.handleChat('Xan Yu', 'I consent'); // the silent seat
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(h.capture.on, true);
+    // Xan Yu leaves and Eli Fox, who never consents, joins between two
+    // readings; then Fay Gold joins and consents.
+    h.advance(5_000);
+    h.flow.noteAttendeeCount(4);
+    await h.flow.handleChat('Fay Gold', 'I consent');
+    h.flow.noteTilePresent('Bo Chen');
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(h.capture.on, false, "Xan Yu's reply does not count them again, so Eli Fox is still awaited");
+    h.flow.stop();
+});
