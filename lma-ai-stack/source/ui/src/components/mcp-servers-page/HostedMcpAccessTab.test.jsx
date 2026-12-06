@@ -5,14 +5,14 @@
  */
 
 /**
- * The Hosted MCP Access tab sends MCP clients to the API key endpoint: the OAuth
- * endpoint's section says that it answers no tool call.
+ * The Hosted MCP Access tab shows both endpoints: the OAuth endpoint's section says
+ * which tools it serves and for whom, and the API key endpoint's section is present.
  */
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import HostedMcpAccessTab, { OAUTH_NO_TOOL_CALLS_HEADER } from './HostedMcpAccessTab';
+import HostedMcpAccessTab, { OAUTH_TOOLS_HEADER } from './HostedMcpAccessTab';
 
 vi.mock('./MCPApiKeySection', () => ({ default: () => null }));
 vi.mock('../../aws-exports', () => ({ default: { aws_project_region: 'us-east-1' } }));
@@ -28,10 +28,12 @@ vi.mock('../../hooks/use-mcp-config', () => ({
 }));
 
 describe('HostedMcpAccessTab', () => {
-  it('says the OAuth endpoint answers no tool call and points at the API key endpoint', () => {
+  it('says the OAuth endpoint serves the original tools for the signed-in user', () => {
     render(<HostedMcpAccessTab />);
-    expect(screen.getByText(OAUTH_NO_TOOL_CALLS_HEADER)).toBeInTheDocument();
-    expect(screen.getByText(/answers every tool call on it with an error/)).toBeInTheDocument();
+    expect(screen.getByText(OAUTH_TOOLS_HEADER)).toBeInTheDocument();
+    expect(screen.getByText(/answered for the user who signed in/)).toBeInTheDocument();
+    expect(screen.queryByText(/answers every tool call on it with an error/)).not.toBeInTheDocument();
+    expect(screen.getByText('MCP Server URL (OAuth)')).toBeInTheDocument();
     expect(screen.getByText('MCP Server URL (API key auth)')).toBeInTheDocument();
   });
 });

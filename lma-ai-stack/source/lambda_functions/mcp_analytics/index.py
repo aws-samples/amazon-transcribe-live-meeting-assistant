@@ -15,12 +15,14 @@ Two front doors:
   whose annotations declare readOnlyHint, a read-write key by every tool, and a
   legacy key -- one stored before keys had scopes -- by the seven original tools,
   with their original arguments, and the read-only meeting tools.
-* The BedrockAgentCore Gateway path (the OAuth endpoint) refuses every call. The
-  gateway invokes this function with a tool's arguments as the event and passes no
-  caller identity of its own, and every tool needs one, so the call is answered
-  with 403 and pointed at the API key endpoint (GATEWAY_IDENTITY_MESSAGE).
+* The BedrockAgentCore Gateway path (the OAuth endpoint) serves the seven original
+  tools, with their original arguments (GATEWAY_TOOL_NAMES). The gateway invokes this
+  function as its REQUEST interceptor and then as its Lambda target, with the tool's
+  arguments as the event and the tool's name and the caller's propagated access token
+  in the Lambda client context. The caller comes from that token, verified, and from
+  the user pool; nothing in the event is read as the caller (gateway_identity.py).
 
-Access to each meeting is decided in tools/access.py, on the API key path.
+Access to each meeting is decided in tools/access.py, on both paths.
 """
 
 import json
@@ -28,6 +30,7 @@ import logging
 import os
 from typing import Any, Callable, Dict, List, NamedTuple
 
+import gateway_identity
 from tool_definitions import MEETING_TOOLS
 
 # Import tool implementations
@@ -106,14 +109,13 @@ NO_IDENTITY_MESSAGE = (
     "(see docs/mcp-api-key-auth.md)."
 )
 
-# The answer to every call on the BedrockAgentCore Gateway (OAuth) path. The event
-# the gateway sends is the tool's arguments, and the gateway passes no caller
-# identity alongside it, so the caller is never read from that path's event.
+# The answer to a call on the BedrockAgentCore Gateway (OAuth) path that does not
+# resolve to a user: the caller is read only from the access token the gateway
+# propagates, which must verify and name an enabled user (gateway_identity.py).
 GATEWAY_IDENTITY_MESSAGE = (
-    "Tool calls on the OAuth endpoint are not served: it does not pass this server a "
-    "caller identity. Connect through the per-user API key endpoint "
-    "(MCPServerApiKeyEndpoint) instead, which serves every tool "
-    "(see docs/mcp-api-key-auth.md)."
+    "Unable to determine the calling user from the OAuth sign-in. Sign in to LMA again "
+    "from the MCP client, or connect through the per-user API key endpoint "
+    "(MCPServerApiKeyEndpoint; see docs/mcp-api-key-auth.md)."
 )
 
 
@@ -152,12 +154,17 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     logger.info(f"Event keys: {sorted(event.keys())}")
 
     try:
-        # Only the API key endpoint (an API Gateway proxy event) names a caller.
-        # On the BedrockAgentCore Gateway path the event is the tool's arguments
-        # and the gateway passes no caller identity with it, so nothing in it is
-        # read as the caller: the call is refused before any tool runs.
+        # A gateway target call: the gateway set the Lambda client context.
+        gateway = gateway_identity.target_context(context)
+        if gateway is not None:
+            return handle_gateway_call(event, gateway)
+        # The gateway's REQUEST interceptor, which hands the caller's token on.
+        if gateway_identity.is_interceptor_request(event):
+            return gateway_identity.interceptor_response(event)
+        # Otherwise only the API key endpoint (an API Gateway proxy event) names a
+        # caller. Any other event is refused before any tool runs.
         if "httpMethod" not in event or "body" not in event:
-            logger.warning("Refused a gateway request: that path carries no caller identity")
+            logger.warning("Refused an event from neither the API key endpoint nor the gateway")
             return error_response(403, GATEWAY_IDENTITY_MESSAGE)
 
         body = event.get("body", "{}")
@@ -216,6 +223,39 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     except Exception as e:
         logger.error(f"Error processing tool call: {e}", exc_info=True)
         return error_response(500, f"Internal error: {str(e)}")
+
+
+def handle_gateway_call(event: Dict[str, Any], gateway: Dict[str, Any]) -> Dict[str, Any]:
+    """A tool call through the BedrockAgentCore Gateway, for the caller its token names.
+
+    `event` is the tool's arguments and is passed to the tool as such; the caller
+    comes from the gateway's client context and the user pool only.
+    """
+    tool_name = gateway_identity.tool_name(gateway)
+    if tool_name not in GATEWAY_TOOL_NAMES:
+        return error_response(400, gateway_refusal(tool_name))
+    try:
+        caller = gateway_identity.resolve_caller(gateway)
+    except gateway_identity.GatewayIdentityError as error:
+        logger.warning(f"Refused a gateway call to {tool_name}: {error}")
+        return error_response(403, GATEWAY_IDENTITY_MESSAGE)
+    except Exception as error:  # pylint: disable=broad-except
+        # A failure to read the user pool leaves no caller, so the call is refused.
+        logger.error(f"Refused a gateway call to {tool_name}: {type(error).__name__}")
+        return error_response(403, GATEWAY_IDENTITY_MESSAGE)
+    if caller.role not in MCP_ROLES:
+        logger.warning(f"Refused a gateway call for role {caller.role}")
+        return error_response(403, ROLE_REFUSAL_MESSAGE)
+
+    # The arguments' names are logged, not their values.
+    logger.info(
+        f"Gateway path - User: {caller.username}, Role: {caller.role}, Tool: {tool_name}, "
+        f"Input keys: {sorted(event.keys())}"
+    )
+    result = TOOL_HANDLERS[tool_name](
+        CallerInfo(caller.username, caller.is_admin, GATEWAY_SCOPE), event
+    )
+    return success_response(result)
 
 
 MCP_TOOLS = [
@@ -702,7 +742,7 @@ MCP_TOOLS = [
 ]
 
 # The tools the API key endpoint serves: the seven above and the meeting tools.
-# The seven original ones are also the tools the gateway target declares.
+# The seven original ones are also the OAuth endpoint's (GATEWAY_TOOL_NAMES).
 TOOLS: List[Dict[str, Any]] = [*MCP_TOOLS, *MEETING_TOOLS]
 
 
@@ -713,6 +753,19 @@ def is_read_only(tool_name: str) -> bool:
 
 
 ORIGINAL_TOOL_NAMES = frozenset(tool["name"] for tool in MCP_TOOLS)
+
+# The tools the BedrockAgentCore Gateway path serves, and the scope its callers
+# are held to: the seven original tools, with their original arguments.
+GATEWAY_TOOL_NAMES = ORIGINAL_TOOL_NAMES
+GATEWAY_SCOPE = "gateway"
+
+
+def gateway_refusal(tool_name: Any) -> str:
+    """The answer for a tool the gateway path does not serve."""
+    return (
+        f"{tool_name} is not available on this endpoint; use the MCP API key endpoint "
+        "(see docs/mcp-api-key-auth.md)."
+    )
 
 
 def scope_allows(scope: str, tool_name: str) -> bool:
@@ -774,6 +827,11 @@ PREPARATION_ARGUMENTS = (
 def _vp_preparation(caller: CallerInfo, tool_name: str, a: Dict[str, Any]) -> Dict[str, Any]:
     """The meeting preparation arguments of schedule_meeting and start_meeting_now, checked."""
     given = [name for name in PREPARATION_ARGUMENTS if a.get(name) is not None]
+    if given and caller.scope == GATEWAY_SCOPE:
+        raise PermissionError(
+            f"{', '.join(given)} on {tool_name} are not available on this endpoint; use the "
+            "MCP API key endpoint (see docs/mcp-api-key-auth.md)."
+        )
     if given and caller.scope == LEGACY_SCOPE:
         raise PermissionError(
             f"{', '.join(given)} on {tool_name} change who can see the meeting and what it "

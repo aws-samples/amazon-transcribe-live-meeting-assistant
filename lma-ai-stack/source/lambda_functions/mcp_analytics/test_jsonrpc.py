@@ -2,7 +2,8 @@
 Unit tests for MCP Analytics Lambda JSON-RPC protocol handler.
 Tests MCP protocol messages (initialize, tools/list, tools/call, ping),
 API Gateway vs BedrockAgentCore path detection, and tool routing.
-The BedrockAgentCore Gateway path refuses every call (TestGatewayPathRefusesEveryCall).
+A BedrockAgentCore Gateway call takes no caller from its event (TestGatewayPathTakesNoCallerFromTheEvent);
+the caller from the gateway's propagated token is covered in test_gateway_identity.py.
 """
 
 import json
@@ -665,8 +666,8 @@ def gateway_context(tool):
     return context
 
 
-class TestGatewayPathRefusesEveryCall(unittest.TestCase):
-    """The gateway passes no caller identity, so no call on its path reaches a tool."""
+class TestGatewayPathTakesNoCallerFromTheEvent(unittest.TestCase):
+    """A gateway call without a propagated token reaches no tool, whatever its arguments carry."""
 
     CLAIMS = {"sub": "user123", "cognito:username": "bob", "cognito:groups": "Admin"}
     ARGUMENTS = {
@@ -696,6 +697,10 @@ class TestGatewayPathRefusesEveryCall(unittest.TestCase):
                     with self.subTest(tool=name, named=context is not None):
                         event = bedrock_event(arguments, claims=self.CLAIMS)
                         result = index.lambda_handler(event, context)
+                        if context is not None and name not in index.GATEWAY_TOOL_NAMES:
+                            # A tool the gateway does not serve is refused by name.
+                            self.assertEqual(result["statusCode"], 400)
+                            continue
                         self.assertEqual(result["statusCode"], 403)
                         self.assertEqual(
                             json.loads(result["body"])["error"]["message"],

@@ -892,7 +892,9 @@ def gateway_transcript_outcome(gateway: str, token: str, arguments: dict) -> tup
     The gateway returns the Lambda target's answer as the tool's text, with the
     transcript JSON nested inside it, so the answer counts as served when that text
     holds a transcript segment. A JSON-RPC error, an error result and the target's
-    403 answer inside the text all count as refused.
+    403 answer inside the text all count as refused. A served answer therefore needs
+    a meeting with at least one segment: the `meeting` fixture seeds one
+    (Meeting.segment_id), and a check that expects "served" also checks that.
     """
     status, answer = jsonrpc(
         gateway,

@@ -4950,9 +4950,9 @@ Outputs:
   MCPServerEndpoint:
     Condition: ShouldEnableMCP
     Description: >-
-      MCP Server OAuth endpoint (BedrockAgentCore Gateway). It signs users in and lists the
-      seven original tools but answers no tool call; connect MCP clients to
-      MCPServerApiKeyEndpoint with a personal API key instead.
+      MCP Server OAuth endpoint (BedrockAgentCore Gateway) for MCP clients that sign
+      users in with OAuth, such as Amazon Quick Suite. It serves the seven original
+      tools for the signed-in user; MCPServerApiKeyEndpoint serves every tool.
     Value: !GetAtt AISTACK.Outputs.MCPServerEndpoint
 
   MCPServerClientId:

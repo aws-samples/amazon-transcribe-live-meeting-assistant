@@ -8,7 +8,7 @@ title: "MCP API Key Authentication"
 
 LMA's MCP server supports two authentication methods, both deployed automatically when MCP is enabled:
 
-1. **3LO (OAuth)** via Cognito + BedrockAgentCore Gateway — signs the user in and lists the seven original tools, but answers no tool call (see [Connecting with a User Identity](#connecting-with-a-user-identity))
+1. **3LO (OAuth)** via Cognito + BedrockAgentCore Gateway — for interactive clients like Amazon Quick Suite; serves the seven original tools for the signed-in user (see [Connecting with a User Identity](#connecting-with-a-user-identity))
 2. **API Key** via REST API Gateway + Lambda authorizer — for headless/programmatic MCP clients, or Quick Suite via bearer token
 
 Users generate personal API keys from the LMA UI (MCP Servers Configuration page). The API key endpoint speaks the full MCP JSON-RPC 2.0 protocol (streamable HTTP), so standard MCP clients can connect directly.
@@ -39,10 +39,11 @@ Users generate personal API keys from the LMA UI (MCP Servers Configuration page
           ▼                          ▼
 ┌─────────────────────────────────────────────────────────────┐
 │                MCPServerAnalyticsFunction                    │
-│  - BedrockAgentCore path: every tool call refused (403)     │
+│  - BedrockAgentCore path: interceptor hands on the token;   │
+│    tool call for the token's user, groups from user pool    │
 │  - API Gateway path: full MCP JSON-RPC 2.0 protocol         │
 │    (initialize, tools/list, tools/call, ping)               │
-│  - UBAC enforced on every call it answers                   │
+│  - UBAC enforced on both paths                              │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -51,9 +52,9 @@ Users generate personal API keys from the LMA UI (MCP Servers Configuration page
 Every tool the MCP server exposes is scoped to the calling user: a request returns that user's meetings, and the scope widens to all meetings in the account only for a member of the **Admin** group. `MCPServerAnalyticsFunction` therefore resolves a caller from each request and refuses the request when it cannot.
 
 - **API key path** — the caller is `requestContext.authorizer.userId`, `username` and `isAdmin`, which the REQUEST authorizer put there after resolving the API key. A request without that context is answered with `403` and a message naming the API key endpoint.
-- **OAuth (3LO) path** — the BedrockAgentCore Gateway (`MCPServerEndpoint`) signs the user in and lists its seven tools, but it invokes `MCPServerAnalyticsFunction` with the tool's arguments only and passes no caller identity with them. The function therefore answers every tool call on this path with `403` and a message naming the API key endpoint, before any tool runs.
+- **OAuth (3LO) path** — the BedrockAgentCore Gateway (`MCPServerEndpoint`) admits only an access token that Cognito issued to the `MCPServerClientId` app client. `MCPServerAnalyticsFunction` is also the gateway's REQUEST interceptor: for each request the gateway gives it the request headers, and it hands the caller's `Authorization` header back to the gateway, which passes it to the function's tool invocation in the Lambda client context (`bedrockAgentCorePropagatedHeaders`). The tool's arguments arrive as the event, and nothing in them is read as the caller. Before any tool runs, the function verifies the token again (its signature against the user pool's signing keys, the issuer, the expiry, that it is an access token, and that it was issued to `MCPServerClientId`), then reads the user named by the token from the user pool: the account must exist, be enabled and carry the token's `sub`, and the user's role comes from the groups the user pool holds for them now. A call is answered with `403` when the token is missing or does not verify, or when the account check fails, and with `403` and a message about the role when that role has no MCP access (Participant).
 
-Connect MCP clients to the `MCPServerApiKeyEndpoint` REST endpoint with a personal API key, which supplies a caller on every request and serves every tool. See [Key Generation Flow](#key-generation-flow) and [Connecting from Quick Suite](#connecting-from-quick-suite).
+Both paths serve the signed-in user's own meetings and those shared with them, and every meeting for an Admin. The OAuth path serves the seven original tools; the `MCPServerApiKeyEndpoint` REST endpoint, with a personal API key, serves every tool. See [Key Generation Flow](#key-generation-flow) and [Connecting from Quick Suite](#connecting-from-quick-suite).
 
 ## Request Flow (API Key Path)
 
@@ -106,7 +107,7 @@ A new API key is generated with one of two scopes. A key created before keys had
 
 A key created before keys had scopes has no `Scope` attribute and keeps working as it did. To use the meeting tools that change something, generate a key with the **Read and write** scope; the MCP Servers page says so beside a legacy key. A key's scope cannot be changed: revoke the key and generate a new one. The API key path offers a client only the tools its key may call in `tools/list`, and answers a call to any other tool with an MCP tool error that names the scope it needs; the tool does not run. A request whose body is a tool's arguments rather than a JSON-RPC message is held to the key's scope in the same way, and refused with HTTP `403`. Being in the **Admin** group does not widen what a `read` or `legacy` key may do.
 
-The scope applies to the API key endpoint. A legacy key keeps `schedule_meeting` and `start_meeting_now` with their original arguments: their meeting preparation arguments (`labels`, `audience`, `context`, `checklist`, `shareWith`, `summaryProfile`, `guidance`, `participants`) need a read-write key. The API key endpoint offers the full tool set. The OAuth (3LO) gateway path lists the seven original tools, with their original arguments (without the meeting preparation arguments; the `labels` and `audience` filters of `list_meetings` are not in its schema either), and answers no call to them (see [Connecting with a User Identity](#connecting-with-a-user-identity)). Only the arguments are held back on a legacy key: it gets the tools' current answers, such as the pages of `get_meeting_transcript` with `format: json`, the `meetingId` in the Virtual Participant tools' answers and the newer `list_meetings` fields.
+The scope applies to the API key endpoint. A legacy key keeps `schedule_meeting` and `start_meeting_now` with their original arguments: their meeting preparation arguments (`labels`, `audience`, `context`, `checklist`, `shareWith`, `summaryProfile`, `guidance`, `participants`) need a read-write key. The API key endpoint offers the full tool set. The OAuth (3LO) gateway path lists the seven original tools, with their original arguments (without the meeting preparation arguments; the `labels` and `audience` filters of `list_meetings` are not in its schema either), for the signed-in user (see [Connecting with a User Identity](#connecting-with-a-user-identity)); any other tool is answered with "not available on this endpoint". Only the arguments are held back, on the OAuth path and on a legacy key: both get the tools' current answers, such as the pages of `get_meeting_transcript` with `format: json`, the `meetingId` in the Virtual Participant tools' answers and the newer `list_meetings` fields.
 
 ## Access to Meetings
 
@@ -123,7 +124,8 @@ The server checks access itself before calling anything else, because it calls A
 | `lma-ai-stack/source/appsync/schema.graphql` | MCPApiKey type, GenerateMCPApiKeyOutput type, generateMCPApiKey/revokeMCPApiKey mutations, listMCPApiKeys query |
 | `lma-ai-stack/source/lambda_functions/mcp_api_key_authorizer/index.py` | REQUEST authorizer — accepts both `Authorization: Bearer` and `x-api-key` headers, hashes token, DynamoDB lookup, returns IAM policy + user context |
 | `lma-ai-stack/source/lambda_functions/mcp_api_key_manager/index.py` | AppSync resolver — generate/list/revoke per-user API keys, one key per user enforced |
-| `lma-ai-stack/source/lambda_functions/mcp_analytics/index.py` | MCP JSON-RPC 2.0 protocol handler (initialize, tools/list, tools/call, ping) for the API Gateway path, including the key scope check; on the BedrockAgentCore path, refuses every tool call (see [Connecting with a User Identity](#connecting-with-a-user-identity)) |
+| `lma-ai-stack/source/lambda_functions/mcp_analytics/index.py` | MCP JSON-RPC 2.0 protocol handler (initialize, tools/list, tools/call, ping) for the API Gateway path, including the key scope check; on the BedrockAgentCore path, the gateway's REQUEST interceptor and the seven original tools, with the tool named in the Lambda context (see [Connecting with a User Identity](#connecting-with-a-user-identity)) |
+| `lma-ai-stack/source/lambda_functions/mcp_analytics/gateway_identity.py` | The caller of a BedrockAgentCore Gateway call: the interceptor's answer, the propagated access token's verification and the user pool lookup of the account and its groups |
 | `lma-ai-stack/source/lambda_functions/mcp_analytics/tool_definitions.py` | MCP definitions of the meeting tools, with the annotations the scope check reads |
 | `docs/mcp-tools-reference.md` | Every tool, with an example request and answer for those that prepare, follow and close a meeting |
 | `lma-ai-stack/source/lambda_functions/mcp_analytics/tools/access.py` | The access rule every meeting tool applies (see [Access to Meetings](#access-to-meetings)) |
@@ -184,7 +186,7 @@ The **Scope** column is the key scope a tool needs; **Access** is who it answers
 | `end_virtual_participant` | read-write | VP owner, Admin | End a Virtual Participant by its id, or cancel one that is waiting for its scheduled launch; calling it again changes nothing (`alreadyEnded: true`) |
 | `delete_meeting` | read-write | owner, Admin | Permanently delete a meeting and everything stored with it, as the meeting list's Delete does. Nothing is deleted unless `confirm` is `true` |
 
-That is 29 tools, all on the API key endpoint; the OAuth endpoint lists the seven original ones and answers no tool call (see [Connecting with a User Identity](#connecting-with-a-user-identity)). Arguments are camelCase (`meetingId`, `virtualParticipantId`), except the guidance and notification tools' `meeting_id`. Every tool declares the `readOnlyHint`, `destructiveHint` and `idempotentHint` annotations. Example requests and answers are in the [MCP Tools Reference](mcp-tools-reference.md).
+That is 29 tools, all on the API key endpoint; the OAuth endpoint serves the seven original ones (see [Connecting with a User Identity](#connecting-with-a-user-identity)). Arguments are camelCase (`meetingId`, `virtualParticipantId`), except the guidance and notification tools' `meeting_id`. Every tool declares the `readOnlyHint`, `destructiveHint` and `idempotentHint` annotations. Example requests and answers are in the [MCP Tools Reference](mcp-tools-reference.md).
 
 Virtual Participants are started with `start_meeting_now` and `schedule_meeting`; there is no separate create tool.
 

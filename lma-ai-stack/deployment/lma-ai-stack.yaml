@@ -1054,9 +1054,9 @@ Outputs:
   MCPServerEndpoint:
     Condition: ShouldEnableMCPServer
     Description: >-
-      MCP Server OAuth endpoint (BedrockAgentCore Gateway). It signs users in and lists the
-      seven original tools but answers no tool call; connect MCP clients to
-      MCPServerApiKeyEndpoint with a personal API key instead.
+      MCP Server OAuth endpoint (BedrockAgentCore Gateway) for MCP clients that sign
+      users in with OAuth, such as Amazon Quick Suite. It serves the seven original
+      tools for the signed-in user; MCPServerApiKeyEndpoint serves every tool.
     Value: !GetAtt MCPServerGateway.GatewayUrl
   
   MCPServerClientId:
@@ -12614,6 +12614,9 @@ Resources:
           # Used by start_meeting_now to resolve user email → Cognito sub so
           # the MCP-launched VP can use the user's stored Zoom credentials.
           USER_POOL_ID: !Ref UserPoolId
+          # The OAuth endpoint's caller is read from an access token issued to
+          # this app client, which the gateway propagates (gateway_identity.py).
+          MCP_SERVER_CLIENT_ID: !Ref MCPServerExternalAppClient
           LMA_STACK_NAME: !Ref LMAStackName
           # Group whose members see every meeting in the account rather than
           # only their own. Matches UserManagementFunction.
@@ -12719,10 +12722,13 @@ Resources:
               Resource:
                 - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${LMASettingsParameterName}"
             # Used by start_meeting_now: email→sub lookup so the MCP-launched
-            # VP can use the user's stored Zoom credentials when present.
+            # VP can use the user's stored Zoom credentials when present. On the
+            # OAuth endpoint, the caller's account and groups are read from the
+            # user pool on every tool call (gateway_identity.py).
             - Effect: Allow
               Action:
                 - cognito-idp:AdminGetUser
+                - cognito-idp:AdminListGroupsForUser
                 - cognito-idp:ListUsers
               Resource:
                 - !Sub "arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}"
@@ -12764,6 +12770,20 @@ Resources:
           DiscoveryUrl: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPoolId}/.well-known/openid-configuration"
           AllowedClients:
             - !Ref MCPServerExternalAppClient
+      # The MCP server function is also the gateway's REQUEST interceptor: given the
+      # request headers, it hands the caller's Authorization header back to the
+      # gateway, which forwards an interceptor's Authorization header to the target
+      # in the Lambda client context. The target takes its caller from that token
+      # only (gateway_identity.py). The execution role's InvokeLambdaPolicy covers
+      # the function in both roles. Spelled out for the reason given at LambdaArn.
+      InterceptorConfigurations:
+        - Interceptor:
+            Lambda:
+              Arn: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${MCPServerAnalyticsFunction}"
+          InterceptionPoints:
+            - REQUEST
+          InputConfiguration:
+            PassRequestHeaders: true
       RoleArn: !GetAtt MCPServerGatewayExecutionRole.Arn
       Tags:
         Application: LMA
