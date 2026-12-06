@@ -836,6 +836,40 @@ def test_edges_extend_a_segment_end_over_speech_level_audio_after_it() -> None:
     assert len(backend.calls[0]) == pytest.approx((finals[0].end - finals[0].start) * SAMPLE_RATE)
 
 
+def test_the_end_edge_reaches_only_audio_received_when_the_utterance_closes() -> None:
+    """At the shipped VAD rules the end edge covers only audio already received.
+
+    With ``min_silence_ms=100`` and ``speech_pad_ms=300`` the detector reports an
+    utterance's end at the last frame it has processed. Fed one 32 ms frame at a
+    time, as live audio arrives, the soft trailing audio after that point has not
+    arrived yet, so the end is not extended. Fed as one chunk, the same audio is
+    already buffered when the utterance closes and the end edge takes it in.
+    """
+    probs = [0.0] * 10 + [0.9] * 10 + [0.0]
+    chunks = ((10, 0), (10, 3000), (10, 3000), (30, 0))
+
+    def rec_for(backend: ScriptedOfflineBackend) -> SherpaOfflineRecognizer:
+        return SherpaOfflineRecognizer(
+            _gate(probs, min_speech_ms=100, min_silence_ms=100, speech_pad_ms=300),
+            backend,
+            sample_rate=SAMPLE_RATE,
+            emit_segment_partial=False,
+            rescue=None,
+            edges=EdgeConfig(),
+        )
+
+    framed = rec_for(ScriptedOfflineBackend([OfflineResult(text="hello there")]))
+    finals = [e for e in _feed(framed, *chunks) if e.kind == "final"]
+    assert len(finals) == 1
+    assert finals[0].end == pytest.approx(_secs(24))  # 4 silent frames close it
+
+    whole = rec_for(ScriptedOfflineBackend([OfflineResult(text="hello there")]))
+    pcm = b"".join(_frames(n, fill=fill) for n, fill in chunks)
+    finals = [e for e in whole.accept_pcm(pcm) if e.kind == "final"]
+    assert len(finals) == 1
+    assert finals[0].end == pytest.approx(_secs(30) + 0.15, abs=0.021)
+
+
 def test_edges_extend_a_segment_start_over_a_soft_onset_before_it() -> None:
     backend = ScriptedOfflineBackend([OfflineResult(text="so anyway")])
     rec = _edge_rec(backend, [0.0] * 20 + [0.9] * 10 + [0.0])

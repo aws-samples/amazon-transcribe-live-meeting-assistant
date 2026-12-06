@@ -538,7 +538,15 @@ each utterance over 20 ms frames that stand 15 dB above the channel's floor (and
 -55 dBFS), reaching up to 1 s past either edge across quiet gaps of up to 300 ms, then
 adds 150 ms. It uses only audio that has already arrived and stops at the next
 utterance's onset, so no row waits for more audio than before, and an utterance never
-overlaps the one before it. An utterance that starts within 0.5 s of the previous one's
+overlaps the one before it. The start edge reaches back into audio already buffered, as
+far as the previous utterance's end. The end edge reaches only audio received by the
+time the detector closes the utterance: with the shipped detector rules the utterance
+closes on the last frame processed, so in a live meeting, where audio arrives in short
+chunks, the end edge covers at most the rest of the chunk being processed. Audio fed in
+larger chunks (a backlog after a stall, or a recording replayed in one piece) gives it
+more.
+
+An utterance that starts within 0.5 s of the previous one's
 end, typically the second half of a long monologue cut at a pause, is decoded together
 with up to 5 s of the audio before it, so the words on each side of the cut are
 recognised in context; only the words timed inside the utterance are kept. Each decode
