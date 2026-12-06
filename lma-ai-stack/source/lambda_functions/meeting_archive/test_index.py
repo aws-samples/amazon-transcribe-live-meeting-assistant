@@ -509,6 +509,23 @@ def test_recordings_deleted_with_a_meeting_deletion_are_not_ascribed_to_retentio
     assert "deleted under the Retention settings" not in readme
 
 
+@pytest.mark.parametrize("trigger", [None, "meeting-deleted"])
+def test_a_meeting_whose_deletion_removed_no_recording_file_has_none(fakes, trigger):
+    """No file deleted and no link: the meeting had no recording, by either trigger."""
+    extra = {"RecordingsDeletedAt": s("2026-11-10T00:00:00Z"), "RecordingFilesDeleted": {"N": "0"}}
+    if trigger:
+        extra["RecordingDeletionTrigger"] = s(trigger)
+    meeting = meeting_item(**extra)
+    for link in ("RecordingUrl", "VideoRecordingUrl", "RecordingUrls", "VideoRecordingUrls"):
+        meeting.pop(link, None)
+    s3, answer, _ready = build_for(fakes, OWNER, meeting=meeting)
+    readme = archive_of(s3, answer).read("README.md").decode()
+    assert "**Audio recording**: the meeting has none" in readme
+    assert "**Video recording**: the meeting has none" in readme
+    assert "deleted under the Retention settings" not in readme
+    assert "deleted when the meeting was deleted" not in readme
+
+
 def test_every_session_recording_is_included(fakes):
     earlier = f"{HOST}/lma-audio-recordings/{POSIX}-first.wav"
     meeting = meeting_item(

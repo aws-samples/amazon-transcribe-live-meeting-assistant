@@ -1136,7 +1136,7 @@ def claim_document(s3, key, call_id, kb_metadata):
             )
             return False
         s3.put_object(Bucket=S3_BUCKET_NAME, Key=metadata_key, Body=kb_metadata)
-    print(f"Wrote metadata to S3: s3://{S3_BUCKET_NAME}/{metadata_key}")
+    logger.info("Wrote metadata to S3: s3://%s/%s", S3_BUCKET_NAME, metadata_key)
     return True
 
 

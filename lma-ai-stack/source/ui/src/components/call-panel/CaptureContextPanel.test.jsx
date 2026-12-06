@@ -178,6 +178,27 @@ describe('CaptureContextPanel', () => {
     expect(screen.queryByText('Recorded')).toBeNull();
   });
 
+  it('says recordings deleted with a meeting deletion went when the meeting was deleted', () => {
+    const deleted = {
+      ...ITEM,
+      recordingUrl: null,
+      recordingsDeletedAt: '2026-11-03T15:00:00Z',
+      recordingFilesDeleted: 2,
+      recordingDeletionTrigger: 'meeting-deleted',
+    };
+    const { unmount } = renderPanel({ item: deleted });
+    expect(screen.getByText(/Deleted when the meeting was deleted\. 2 recording files removed/)).toBeTruthy();
+    expect(screen.getAllByText('Deleted when the meeting was deleted')).toHaveLength(2);
+    expect(screen.queryByText('Deleted after the summary')).toBeNull();
+    expect(screen.queryByText(/Retention setting/)).toBeNull();
+    unmount();
+    renderPanel({ item: { ...deleted, recordingFilesDeleted: 0 } });
+    expect(screen.getByText('No recording to delete')).toBeTruthy();
+    expect(screen.getByText(/The meeting was deleted, and no recording was stored for it/)).toBeTruthy();
+    expect(screen.queryByText(/Retention setting "Delete the recordings/)).toBeNull();
+    expect(screen.getAllByText('Not recorded')).toHaveLength(2);
+  });
+
   it('says a meeting with no recording had nothing to delete, and keeps the reason on each row', () => {
     renderPanel({
       item: { ...ITEM, recordingUrl: null, recordingsDeletedAt: '2026-11-03T15:00:00Z', recordingFilesDeleted: 0 },

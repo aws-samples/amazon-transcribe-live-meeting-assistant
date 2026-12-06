@@ -13,7 +13,10 @@ import { getSentimentTrendLabel, getWeightedSentimentLabel } from './sentiment';
  * The deletion removes the links from the meeting record with the files, and a
  * recording stored afterwards is deleted when it arrives; this keeps a copy
  * read before the deletion, or one that has not caught up yet, from offering a
- * file that is gone. See docs/transcript-deletion.md.
+ * file that is gone. A meeting deletion that stopped after it deleted the
+ * recordings sets recordingsDeletedAt too (recordingDeletionTrigger
+ * 'meeting-deleted'), but keeps the links on the record; this is what hides
+ * them then. See docs/transcript-deletion.md.
  */
 export const withoutDeletedRecordings = (meeting) =>
   meeting?.recordingsDeletedAt

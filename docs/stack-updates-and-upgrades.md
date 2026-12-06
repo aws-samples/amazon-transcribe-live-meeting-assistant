@@ -15,6 +15,7 @@ title: "Stack Updates & Upgrades"
 - [What May Change](#what-may-change)
 - [Data Retention On Stack Deletion](#data-retention-on-stack-deletion)
 - [Version Migration Notes](#version-migration-notes)
+  - [v0.4.2](#v042)
   - [v0.4.1](#v041)
   - [v0.4.0](#v040)
   - [v0.3.0](#v030)
@@ -160,6 +161,15 @@ changing the parameter on an existing stack only takes effect once the stack
 update that carries it has completed.
 
 ## Version Migration Notes
+
+### v0.4.2
+
+**API clients of Upload Audio read the meeting ID from the answer.**
+`createUploadMeeting` makes each uploaded meeting's ID itself and returns it as
+`callId`; a `callId` sent in the request is not used. A client that set its own
+`callId` and then looked the meeting up by it should read `callId` from the
+mutation's answer instead. The Upload Audio page already does. See
+[Upload Audio](upload-audio.md).
 
 ### v0.4.1
 
