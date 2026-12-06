@@ -518,9 +518,12 @@ Resources:
         MicrovmImageHooks:
           # /ready returning 200 is when the snapshot is taken, so it only
           # succeeds once the model is loaded AND a decode has run through the
-          # real WebSocket path.
+          # real WebSocket path. The model load before it has taken from a few
+          # seconds to more than 11 minutes on the same code, and one build has
+          # answered 200 about 13 minutes after its hook server started, so the
+          # limit is set well above that rather than at 15 minutes.
           Ready: ENABLED
-          ReadyTimeoutInSeconds: 900
+          ReadyTimeoutInSeconds: 1800
           # /validate lets Lambda sample which snapshot pages the decode touches
           # so it can prefetch them on later launches.
           Validate: ENABLED

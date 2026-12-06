@@ -354,7 +354,12 @@ pass as speech. The audio is the bundle's sample clip (`test_wavs/warm.wav`) rep
 to that length when the bundle has one, and otherwise a deterministic synthetic
 speech-like signal; the Parakeet TDT v3 bundles have no clip. The second is the
 existing exercise, which streams warm audio through the real WebSocket path. `/validate`
-repeats both. The hook asks for the decode over a pipe between its own process and the
+repeats both, once: Lambda stops waiting for a hook's answer after about ten seconds and
+asks again, so a `/validate` request waits up to about seven seconds for the replay
+(`ASR_VALIDATE_REQUEST_WAIT_S`) and is then answered 200, and a repeated request waits
+for the same replay rather than starting another. A `/ready` request is likewise answered
+within about two seconds (`ASR_READY_REQUEST_WAIT_S`), and once `/ready` has answered 200
+every later request is answered 200 at once. The hook asks for the decode over a pipe between its own process and the
 server's, not over the network. In the image build's log the server reports
 `warm-up decode: <n> decode(s) of 20.6s of synthetic speech-like audio in <t>s,
 rss=<m>MB` (two decodes for a two-pass bundle: the offline model and the live
@@ -1297,7 +1302,27 @@ before the warm-up decode existed never ran the offline model before its snapsho
 the bundle had no sample clip, and rebuilding the image (any change of bundle, or a
 stack update that changes the image source) picks it up.
 
-**The image build fails.** Check `/aws/lambda-microvms/<stack>-asr-logs`. A `SHA256
+**The image build fails with "MicroVM terminated before it started".** The image is built
+once per Graviton generation, and each build writes one log stream,
+`<image version>/<build id>`, to `/aws/lambda-microvms/<stack>-asr-logs`. In a build that
+completed, the stream shows `ready warm=True` and the `/ready` 200, then, from the MicroVM
+restored from that snapshot, `resumed after about <n>s paused`, `validate requested
+(request 1)` and `validate workloadExercised=True`, or, when the replay is slower than the
+request's wait, `answering 200 while the replay is still running`. On a live build the
+`resumed after` line appeared within a second or two of the restore, before the first
+request from Lambda. In each failure recorded so far, one
+build's stream ends at its `/ready` 200 while the other build's validation runs or has
+completed, and the model
+load before it took anything from 16 seconds to 11 minutes, so the load time is not what
+decides it. A stream that ends at `/ready` 200 with no `resumed after` line means the
+restored MicroVM most likely never ran the image's code; one that shows `resumed after` but no
+`validate requested` means the validation request never reached it. Both happen before
+anything this stack controls, and running the same deployment again builds the image
+again; see [Troubleshooting](troubleshooting.md#update-rolls-back-with-microvm-terminated-before-it-started).
+On a new stack the failed create rolls back and deletes the log group with it, so keep a
+copy of the stream while the rollback runs if you want to report it.
+
+**The image build fails for another reason.** Check `/aws/lambda-microvms/<stack>-asr-logs`. A `SHA256
 mismatch` means the pinned checksum does not match the download (for a model pinned
 file by file, the label names the file); `model file ... is not in the archive` means
 the file names in the catalog entry are wrong; `HTTP 404` means the URL is wrong.
