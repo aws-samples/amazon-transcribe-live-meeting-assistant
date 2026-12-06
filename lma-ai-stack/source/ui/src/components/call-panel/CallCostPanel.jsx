@@ -244,7 +244,8 @@ export const CallCostBreakdown = ({ estimate = null, error = null, compact = fal
                   The part of the estimate each signed-in user&apos;s requests incurred: questions to the meeting
                   assistant from the meeting page or the MCP server, summary regenerations and agenda derivations.
                   Transcription, the end-of-meeting summary and the rest of the meeting&apos;s own usage are in no
-                  person&apos;s total.
+                  person&apos;s total. To anyone other than the meeting&apos;s owner or an Admin, only their own
+                  requests are listed.
                 </Box>
                 <Table
                   variant="embedded"

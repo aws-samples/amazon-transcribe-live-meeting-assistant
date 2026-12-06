@@ -101,7 +101,9 @@ way of asking:
 
 Requests made in the meeting with the wake phrase, the end-of-meeting summary,
 the automatic agenda pass, live guidance and whiteboard updates are not made for
-one person and are not counted; they have per-meeting limits of their own.
+one person and are not counted. Live guidance and whiteboards have per-meeting
+limits of their own, the end-of-meeting summary and the automatic agenda pass
+run once per meeting, and wake-phrase requests are not limited.
 
 The limits are two settings of the Configuration page's **Meeting Assistant**
 section:
@@ -119,8 +121,8 @@ question is too long, a summary is already being regenerated, nothing has been
 said yet) is not counted. A request that could not be handed on is given back:
 a question the orchestrator could not be invoked for, a regeneration whose run
 could not be queued, and an agenda derivation whose model call failed. A
-question or regeneration that was handed on and then failed stays counted. A saved change applies within about
-five minutes; lowering the limit below what someone has already used today
+question or regeneration that was handed on and then failed stays counted. A
+saved change applies within about five minutes; lowering the limit below what someone has already used today
 refuses their next request.
 
 The count is one item per person per UTC day in the meetings table
