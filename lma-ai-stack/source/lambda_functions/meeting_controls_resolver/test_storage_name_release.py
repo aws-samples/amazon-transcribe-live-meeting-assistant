@@ -18,7 +18,7 @@ import types
 from pathlib import Path
 
 from boto3.dynamodb.conditions import ConditionExpressionBuilder
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, EndpointConnectionError
 
 HERE = Path(__file__).resolve().parent
 
@@ -94,6 +94,14 @@ def test_an_error_other_than_the_condition_is_logged_and_the_row_left(monkeypatc
     with caplog.at_level("ERROR"):
         assert index.release_storage_name("m 1") is False
     assert "ThrottlingException" in caplog.text
+
+
+def test_a_connection_error_is_logged_and_the_row_left(monkeypatch, caplog) -> None:
+    error = EndpointConnectionError(endpoint_url="https://dynamodb.example.invalid")
+    monkeypatch.setattr(index, "ddbTable", NameTable({}, error=error))
+    with caplog.at_level("ERROR"):
+        assert index.release_storage_name("m 1") is False
+    assert "Could not free the file name row" in caplog.text
 
 
 def test_meeting_deletion_frees_the_file_name_after_the_record_is_deleted() -> None:

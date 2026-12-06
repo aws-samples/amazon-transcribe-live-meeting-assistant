@@ -367,8 +367,9 @@ file name made from its `callId`: every character other than an ASCII letter
 meeting at a time holds each file name. A START that would create a meeting
 whose file name another meeting holds is refused with `MEETING_NOT_OWNED`, the code a START naming another
 user's meeting gets, and a message saying that another meeting already uses
-this meeting name; start again with another meeting name. The file name is free again
-once the meeting that held it is deleted or expires.
+this meeting name; start again with another meeting name. The file name is free
+again once the meeting that held it is deleted or expires (or, if deleting the
+meeting could not free it, once the item that holds it expires).
 
 A START whose `callId` names a meeting that already exists adds to that
 meeting, so the server accepts it only from that meeting's owner or an Admin

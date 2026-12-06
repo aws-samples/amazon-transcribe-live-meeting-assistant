@@ -21,7 +21,7 @@ import boto3
 from appsync_utils import AppsyncRequestsGqlClient
 from boto3.dynamodb.conditions import Attr
 from botocore.config import Config as BotoCoreConfig
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 from gql import gql  # noqa: F401
 from gql.dsl import DSLMutation, DSLQuery, DSLSchema, dsl_gql
 
@@ -1013,8 +1013,7 @@ def release_storage_name(callid):
     other error is logged and the row is left, so that the deletion's steps
     after this one still run; the row then holds the name until its own
     ExpiresAfter, set from Days to keep meeting records when it was written,
-    or for as long as it is kept when it has none. Returns whether the row was
-    deleted.
+    or indefinitely when it has none. Returns whether the row was deleted.
     """
     key = f"sn#{posixify_filename(callid)}"
     try:
@@ -1026,6 +1025,9 @@ def release_storage_name(callid):
         code = err.response["Error"]["Code"]
         if code != "ConditionalCheckFailedException":
             logger.error("Could not free the file name row %s of %s: %s", key, callid, code)
+        return False
+    except BotoCoreError as err:
+        logger.error("Could not free the file name row %s of %s: %s", key, callid, err)
         return False
     return True
 
