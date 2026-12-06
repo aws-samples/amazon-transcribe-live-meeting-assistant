@@ -3724,3 +3724,23 @@ test('each participant: a newcomer\'s consent stands for the seat counted at the
         h.flow.stop();
     }
 });
+
+test('each participant: a newcomer who writes something else before consenting is counted at their next sighting', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH });
+    await boHasConsented(h);
+    h.advance(1_000);
+    await h.flow.handleChat('Dee Evans', 'hello everyone'); // this is the first sighting
+    await h.flow.handleChat('Dee Evans', 'I consent');
+    await h.settle();
+    h.advance(5_000);
+    h.flow.noteAttendeeCount(3);
+    h.flow.noteTilePresent('Bo Chen');
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(h.capture.on, false, 'her consent was not her first sighting, so it does not vouch for her');
+    await h.flow.handleChat('Dee Evans', 'thanks');
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(h.capture.on, true, 'counted when she next writes');
+    h.flow.stop();
+});

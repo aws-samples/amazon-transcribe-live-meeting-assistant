@@ -1147,10 +1147,11 @@ another joining between two readings leaves the count unchanged, which the VP
 cannot see; the window is as long as the interval between readings, so up to
 about a minute on the Teams browser join when the badge is not shown. A newcomer's chat consent
 read up to 75 seconds before the count rises also stands for the seat counted
-at that rise (see the each-participant rule above), so a newcomer who consents
-and leaves before any reading counts them, followed by somebody else joining
-within those 75 seconds, is not seen either: 75 seconds is the longest
-interval between readings, plus a margin.
+at that rise (see the each-participant rule above). So if a newcomer consents
+and leaves before any reading counts them, and somebody else joins within those
+75 seconds, the VP does not see the one who joined. 75 seconds is the usual
+interval between readings, plus a margin; when a reading comes later, the
+consent is not credited and the newcomer is counted at their next sighting.
 
 The names are display names, as everywhere in the record. The VP's own
 identities are never listed.
