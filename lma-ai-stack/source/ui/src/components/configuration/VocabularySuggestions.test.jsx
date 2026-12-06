@@ -127,6 +127,14 @@ describe('VocabularySuggestions', () => {
     await waitFor(() => expect(callsOf('query ListVocabularySuggestions')).toHaveLength(2));
   });
 
+  it('says before an accept that a meeting starting during the update may not use the vocabulary', async () => {
+    render(<VocabularySuggestions />);
+    await open();
+    expect(graphqlMock.mock.calls.filter(([request]) => request.query.includes('mutation'))).toHaveLength(0);
+    expect(screen.getByText(/Amazon Transcribe takes a few minutes to update the vocabulary/)).toBeTruthy();
+    expect(screen.getByText(/a meeting that starts meanwhile may not be able to use it/)).toBeTruthy();
+  });
+
   it('rejects the selected suggestions', async () => {
     render(<VocabularySuggestions />);
     await open();
@@ -155,6 +163,8 @@ describe('VocabularySuggestions', () => {
     expect(screen.getByText(/No custom vocabulary is configured/)).toBeTruthy();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Kubernetes' }));
     expect(screen.getByRole('button', { name: 'Accept' }).disabled).toBe(true);
+    // Nothing to accept into, so no note about the update.
+    expect(screen.queryByText(/takes a few minutes to update/)).toBeNull();
   });
 
   it('shows an error the backend gives for a list it could not read', async () => {

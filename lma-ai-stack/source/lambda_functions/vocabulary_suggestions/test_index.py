@@ -97,14 +97,26 @@ class FakeDynamo:
 
     def put_item(self, **kwargs):
         item = index._plain(kwargs["Item"])
-        if kwargs.get("ConditionExpression"):
-            # The update lock's condition: absent, or lapsed.
-            assert (
-                kwargs["ConditionExpression"] == "attribute_not_exists(PK) OR ExpiresAfter < :now"
-            )
+        condition = kwargs.get("ConditionExpression")
+        if condition:
             held = self.items.get((item["PK"], item["SK"]))
-            now = float(kwargs["ExpressionAttributeValues"][":now"]["N"])
-            if held is not None and float(held["ExpiresAfter"]) >= now:
+            values = {
+                k: index._plain({"v": v})["v"]
+                for k, v in kwargs.get("ExpressionAttributeValues", {}).items()
+            }
+            if condition == "attribute_not_exists(PK) OR ExpiresAfter < :now":
+                # Absent, or lapsed: the update lock, and a new pending row.
+                ok = held is None or float(held["ExpiresAfter"]) < float(values[":now"])
+            elif condition == "attribute_not_exists(PK) OR ExpiresAfter <= :now":
+                # A new pending row: absent, or expired as _live reads it.
+                ok = held is None or float(held["ExpiresAfter"]) <= float(values[":now"])
+            elif condition == "Revision = :revision":
+                ok = held is not None and held.get("Revision") == values[":revision"]
+            elif condition == "attribute_exists(PK) AND attribute_not_exists(Revision)":
+                ok = held is not None and "Revision" not in held
+            else:
+                raise AssertionError(f"unexpected condition {condition}")
+            if not ok:
                 raise ClientError(
                     {"Error": {"Code": "ConditionalCheckFailedException", "Message": "held"}},
                     "PutItem",
@@ -115,6 +127,21 @@ class FakeDynamo:
 
     def delete_item(self, **kwargs):
         key = (kwargs["Key"]["PK"]["S"], kwargs["Key"]["SK"]["S"])
+        condition = kwargs.get("ConditionExpression")
+        if condition:
+            held = self.items.get(key)
+            if condition == "Revision = :revision":
+                wanted = index._plain(kwargs["ExpressionAttributeValues"])[":revision"]
+                ok = held is not None and held.get("Revision") == wanted
+            elif condition == "attribute_not_exists(Revision)":
+                ok = held is None or "Revision" not in held
+            else:
+                raise AssertionError(f"unexpected condition {condition}")
+            if not ok:
+                raise ClientError(
+                    {"Error": {"Code": "ConditionalCheckFailedException", "Message": "changed"}},
+                    "DeleteItem",
+                )
         self.deletes.append(key)
         self.items.pop(key, None)
         return {}
@@ -332,6 +359,147 @@ def test_a_meeting_read_again_is_not_counted_twice(world) -> None:
     assert item["HeardAs"] == ["cube and eighties", "onto cube"]
     assert item["Meetings"] == [CALL_ID]
     assert item["SuggestedCount"] == 1
+
+
+def _write_between_read_and_write(world, monkeypatch, change, times=1):
+    """Make another writer change the pending row just after each of the first reads."""
+    read = index.read_pending
+    reads = []
+
+    def read_then_change(suggestion_id):
+        found = read(suggestion_id)
+        reads.append(suggestion_id)
+        if len(reads) <= times:
+            change(suggestion_id)
+        return found
+
+    monkeypatch.setattr(index, "read_pending", read_then_change)
+    return reads
+
+
+def test_a_term_another_pass_wrote_meanwhile_keeps_both_meetings(world, monkeypatch) -> None:
+    suggestion_id = f"en-US#{pure.term_key('Kubernetes')}"
+    world.dynamo.add(
+        {
+            "PK": index.PENDING_PK,
+            "SK": suggestion_id,
+            "Term": "Kubernetes",
+            "Phrase": "Kubernetes",
+            "HeardAs": ["onto cube"],
+            "Meetings": ["meeting-0"],
+            "SuggestedCount": 1,
+            "Revision": 1,
+        }
+    )
+
+    def other_pass(key):
+        row = dict(world.dynamo.items[(index.PENDING_PK, key)])
+        row.update(
+            HeardAs=row["HeardAs"] + ["kube ernetes"],
+            Meetings=row["Meetings"] + ["meeting-2"],
+            SuggestedCount=2,
+            Revision=2,
+        )
+        world.dynamo.add(row)
+
+    reads = _write_between_read_and_write(world, monkeypatch, other_pass)
+    add_meeting(world)
+    assert run(world)["Message"] == "0 new and 1 repeated"
+    assert len(reads) == 2
+    [item] = pending(world)
+    assert item["HeardAs"] == ["onto cube", "kube ernetes", "cube and eighties"]
+    assert item["Meetings"] == ["meeting-0", "meeting-2", CALL_ID]
+    assert item["SuggestedCount"] == 3
+    assert item["Revision"] == 3
+
+
+def test_a_new_term_another_pass_added_meanwhile_is_merged_not_replaced(world, monkeypatch) -> None:
+    def other_pass(key):
+        world.dynamo.add(
+            {
+                "PK": index.PENDING_PK,
+                "SK": key,
+                "Term": "Kubernetes",
+                "Phrase": "Kubernetes",
+                "HeardAs": ["kube ernetes"],
+                "Meetings": ["meeting-2"],
+                "SuggestedCount": 1,
+                "Revision": 1,
+                "ExpiresAfter": int(time.time()) + 86400,
+            }
+        )
+
+    _write_between_read_and_write(world, monkeypatch, other_pass)
+    add_meeting(world)
+    assert run(world)["Message"] == "0 new and 1 repeated"
+    [item] = pending(world)
+    assert item["HeardAs"] == ["kube ernetes", "cube and eighties"]
+    assert item["Meetings"] == ["meeting-2", CALL_ID]
+    assert item["SuggestedCount"] == 2
+
+
+def test_a_row_expired_this_second_is_replaced_by_a_new_suggestion(world) -> None:
+    suggestion_id = f"en-US#{pure.term_key('Kubernetes')}"
+    world.dynamo.add(
+        {
+            "PK": index.PENDING_PK,
+            "SK": suggestion_id,
+            "Term": "Kubernetes",
+            "HeardAs": ["onto cube"],
+            "Meetings": ["meeting-0"],
+            "Revision": 3,
+            # Expired as read (whole seconds), within the current second.
+            "ExpiresAfter": int(time.time()),
+        }
+    )
+    add_meeting(world)
+    assert run(world)["Message"] == "1 new and 0 repeated"
+    [item] = pending(world)
+    assert item["Meetings"] == [CALL_ID] and item["Revision"] == 1
+
+
+def test_a_row_without_a_revision_is_updated_and_given_one(world) -> None:
+    suggestion_id = f"en-US#{pure.term_key('Kubernetes')}"
+    world.dynamo.add(
+        {
+            "PK": index.PENDING_PK,
+            "SK": suggestion_id,
+            "Term": "Kubernetes",
+            "HeardAs": ["onto cube"],
+        }
+    )
+    add_meeting(world)
+    assert run(world)["Message"] == "0 new and 1 repeated"
+    [item] = pending(world)
+    assert item["Revision"] == 1 and item["HeardAs"] == ["onto cube", "cube and eighties"]
+
+
+def test_a_row_that_keeps_changing_is_given_up_without_failing_the_pass(world, monkeypatch) -> None:
+    counter = {"n": 0}
+
+    def other_pass(key):
+        counter["n"] += 1
+        world.dynamo.add(
+            {
+                "PK": index.PENDING_PK,
+                "SK": key,
+                "Term": "Kubernetes",
+                "HeardAs": ["kube ernetes"],
+                "Meetings": [f"meeting-{counter['n']}"],
+                "Revision": 100 + counter["n"],
+                "ExpiresAfter": int(time.time()) + 86400,
+            }
+        )
+
+    reads = _write_between_read_and_write(
+        world, monkeypatch, other_pass, times=index.STORE_ATTEMPTS
+    )
+    add_meeting(world)
+    result = run(world)
+    assert result["Success"] is True and result["Stored"] == 0
+    assert len(reads) == index.STORE_ATTEMPTS
+    [item] = pending(world)
+    assert CALL_ID not in item["Meetings"]
 
 
 def test_a_pair_rejected_while_the_model_call_runs_is_not_written_back(world, monkeypatch) -> None:
@@ -665,6 +833,27 @@ def test_rejecting_remembers_each_pair_as_a_digest_and_forgets_the_suggestion(wo
     stored_text = json.dumps(remembered).lower()
     assert "kubernetes" not in stored_text and "cube" not in stored_text
     assert world.audited[0][0][0] == "vocabulary.reject_suggestions"
+
+
+def test_a_way_of_hearing_a_pass_adds_during_a_reject_is_remembered_too(world, monkeypatch) -> None:
+    kube = seeded(world)
+    world.dynamo.items[(index.PENDING_PK, kube)]["Revision"] = 1
+
+    def other_pass(key):
+        row = dict(world.dynamo.items[(index.PENDING_PK, key)])
+        row.update(HeardAs=row["HeardAs"] + ["kube ernetes"], Revision=2)
+        world.dynamo.add(row)
+
+    reads = _write_between_read_and_write(world, monkeypatch, other_pass)
+    result = appsync("rejectVocabularySuggestions", input={"SuggestionIds": [kube]})
+    assert result["Outcomes"] == [{"SuggestionId": kube, "Applied": True, "Message": "rejected"}]
+    assert len(reads) == 2
+    assert pending(world) == []
+    remembered = {
+        item["PairKey"] for (pk, _), item in world.dynamo.items.items() if pk == index.REJECTED_PK
+    }
+    assert pure.pair_key("en-US", "kube ernetes", "Kubernetes") in remembered
+    assert pure.pair_key("en-US", "cube and eighties", "Kubernetes") in remembered
 
 
 def test_a_rejected_suggestion_is_not_suggested_by_the_next_pass(world) -> None:

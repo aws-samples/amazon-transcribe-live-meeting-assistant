@@ -307,6 +307,26 @@ def delete_pending(suggestion_id: str) -> None:
     )
 
 
+def delete_pending_as_read(row: Mapping[str, Any]) -> bool:
+    """Delete a pending row only if it is still the one read; False if a pass changed it since."""
+    kwargs: Dict[str, Any] = {
+        "TableName": EVENT_SOURCING_TABLE,
+        "Key": {"PK": {"S": PENDING_PK}, "SK": {"S": str(row["SK"])}},
+    }
+    if row.get("Revision") is not None:
+        kwargs["ConditionExpression"] = "Revision = :revision"
+        kwargs["ExpressionAttributeValues"] = {":revision": {"N": str(int(row["Revision"]))}}
+    else:
+        kwargs["ConditionExpression"] = "attribute_not_exists(Revision)"
+    try:
+        dynamodb.delete_item(**kwargs)
+        return True
+    except ClientError as error:
+        if error.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            return False
+        raise
+
+
 def _iso(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + (
         f"{moment.microsecond // 1000:03d}Z"
@@ -324,6 +344,81 @@ def _expiry(meeting: Mapping[str, Any], now: float) -> int:
     return int(expiry)
 
 
+#: How many times one suggestion is read and written again when another pass
+#: changed the same pending row between the read and the write.
+STORE_ATTEMPTS = 4
+
+
+class _RowChanged(Exception):
+    """The pending row changed between this pass's read and its write."""
+
+
+def _merged_item(  # pylint: disable=too-many-arguments
+    suggestion: pure.Suggestion,
+    suggestion_id: str,
+    language_code: str,
+    call_id: str,
+    meeting: Mapping[str, Any],
+    existing: Optional[Mapping[str, Any]],
+    now: float,
+) -> Dict[str, Any]:
+    """The pending row with this suggestion merged in."""
+    stamp = _iso(datetime.fromtimestamp(now, timezone.utc))
+    heard = list(existing.get("HeardAs") or []) if existing else []
+    if suggestion.heard not in heard:
+        heard.append(suggestion.heard)
+    meetings = list(existing.get("Meetings") or []) if existing else []
+    new_meeting = call_id not in meetings
+    if new_meeting:
+        meetings.append(call_id)
+    times = int(existing.get("SuggestedCount") or 1) if existing else 0
+    return {
+        "PK": PENDING_PK,
+        "SK": suggestion_id,
+        "SuggestionId": suggestion_id,
+        "LanguageCode": language_code,
+        "Term": existing.get("Term") if existing else suggestion.term,
+        "Phrase": existing.get("Phrase") if existing else suggestion.phrase,
+        "DisplayAs": (existing.get("DisplayAs") if existing else suggestion.display_as) or None,
+        "Reason": (existing.get("Reason") if existing else suggestion.reason) or None,
+        "HeardAs": heard[-MAX_HEARD:],
+        "Meetings": meetings[-MAX_MEETINGS:],
+        "SuggestedCount": times + 1 if new_meeting else max(times, 1),
+        "FirstSuggestedAt": existing.get("FirstSuggestedAt") if existing else stamp,
+        "LastSuggestedAt": stamp,
+        "ExpiresAfter": _expiry(meeting, now),
+        # Bumped on every write, so a write can require the row it read.
+        "Revision": int(existing.get("Revision") or 0) + 1 if existing else 1,
+    }
+
+
+def write_pending(item: Mapping[str, Any], existing: Optional[Mapping[str, Any]]) -> None:
+    """Write a pending row only if it is still the one ``existing`` was read from.
+
+    Raises _RowChanged when another pass (or an Admin's decision) wrote or
+    removed the row since, so the caller reads it again rather than overwriting
+    the other writer's additions.
+    """
+    kwargs: Dict[str, Any] = {"TableName": EVENT_SOURCING_TABLE, "Item": _typed(item)}
+    if existing is None:
+        # A row past its expiry is read as absent and may be replaced: the same
+        # test as _live, against the same moment to the fraction of a second.
+        kwargs["ConditionExpression"] = "attribute_not_exists(PK) OR ExpiresAfter <= :now"
+        kwargs["ExpressionAttributeValues"] = {":now": {"N": repr(time.time())}}
+    elif existing.get("Revision") is not None:
+        kwargs["ConditionExpression"] = "Revision = :revision"
+        kwargs["ExpressionAttributeValues"] = {":revision": {"N": str(int(existing["Revision"]))}}
+    else:
+        # A row written before rows carried a revision.
+        kwargs["ConditionExpression"] = "attribute_exists(PK) AND attribute_not_exists(Revision)"
+    try:
+        dynamodb.put_item(**kwargs)
+    except ClientError as error:
+        if error.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            raise _RowChanged() from error
+        raise
+
+
 def store_suggestions(  # pylint: disable=too-many-arguments
     suggestions: List[pure.Suggestion],
     language_code: str,
@@ -339,49 +434,40 @@ def store_suggestions(  # pylint: disable=too-many-arguments
     again over the same meeting does not raise the count; a new term is added
     while the language has fewer than MAX_PENDING. Each suggestion is read again
     just before it is written, and dropped if its pair was rejected meanwhile,
-    so a decision an Admin made while the model call ran is not undone.
+    so a decision an Admin made while the model call ran is not undone. The
+    write is conditional on the row being the one just read: when two passes
+    finish at once for the same term, the second reads the first's row again
+    and adds to it, so both meetings' additions are kept.
     """
     now = time.time() if now is None else now
-    stamp = _iso(datetime.fromtimestamp(now, timezone.utc))
     added = merged = 0
     count = len(pending)
     for suggestion in suggestions:
         suggestion_id = f"{language_code}#{pure.term_key(suggestion.term)}"
-        if is_rejected(language_code, suggestion.heard, suggestion.term):
-            continue
-        existing = read_pending(suggestion_id)
-        if existing is None and count >= MAX_PENDING:
-            continue
-        heard = list(existing.get("HeardAs") or []) if existing else []
-        if suggestion.heard not in heard:
-            heard.append(suggestion.heard)
-        meetings = list(existing.get("Meetings") or []) if existing else []
-        new_meeting = call_id not in meetings
-        if new_meeting:
-            meetings.append(call_id)
-        times = int(existing.get("SuggestedCount") or 1) if existing else 0
-        item = {
-            "PK": PENDING_PK,
-            "SK": suggestion_id,
-            "SuggestionId": suggestion_id,
-            "LanguageCode": language_code,
-            "Term": existing.get("Term") if existing else suggestion.term,
-            "Phrase": existing.get("Phrase") if existing else suggestion.phrase,
-            "DisplayAs": (existing.get("DisplayAs") if existing else suggestion.display_as) or None,
-            "Reason": (existing.get("Reason") if existing else suggestion.reason) or None,
-            "HeardAs": heard[-MAX_HEARD:],
-            "Meetings": meetings[-MAX_MEETINGS:],
-            "SuggestedCount": times + 1 if new_meeting else max(times, 1),
-            "FirstSuggestedAt": existing.get("FirstSuggestedAt") if existing else stamp,
-            "LastSuggestedAt": stamp,
-            "ExpiresAfter": _expiry(meeting, now),
-        }
-        dynamodb.put_item(TableName=EVENT_SOURCING_TABLE, Item=_typed(item))
-        if existing is None:
-            added += 1
-            count += 1
+        for _attempt in range(STORE_ATTEMPTS):
+            if is_rejected(language_code, suggestion.heard, suggestion.term):
+                break
+            existing = read_pending(suggestion_id)
+            if existing is None and count >= MAX_PENDING:
+                break
+            item = _merged_item(
+                suggestion, suggestion_id, language_code, call_id, meeting, existing, now
+            )
+            try:
+                write_pending(item, existing)
+            except _RowChanged:
+                continue
+            if existing is None:
+                added += 1
+                count += 1
+            else:
+                merged += 1
+            break
         else:
-            merged += 1
+            LOGGER.warning(
+                "Pending suggestion %s kept changing; this meeting's addition was not stored",
+                suggestion_id,
+            )
     return added, merged
 
 
@@ -763,17 +849,11 @@ def _accept_into(  # pylint: disable=too-many-locals
     }
 
 
-def reject(event: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str, Any]:
-    """Forget the named suggestions and remember each heard -> term pair as rejected."""
-    ids = _ids(arguments.get("SuggestionIds"))
-    actor = lma_admin_audit.actor_of(event)
-    stamp = _iso(datetime.now(timezone.utc))
-    outcomes = []
-    for suggestion_id in ids:
+def _reject_one(suggestion_id: str, stamp: str) -> Dict[str, Any]:
+    for _attempt in range(STORE_ATTEMPTS):
         row = read_pending(suggestion_id)
         if row is None:
-            outcomes.append(_outcome(suggestion_id, False, "no longer pending"))
-            continue
+            return _outcome(suggestion_id, False, "no longer pending")
         language_code = str(row.get("LanguageCode") or "")
         for heard in row.get("HeardAs") or []:
             pair = pure.pair_key(language_code, heard, str(row.get("Term") or ""))
@@ -790,8 +870,26 @@ def reject(event: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str, 
                     }
                 ),
             )
-        delete_pending(suggestion_id)
-        outcomes.append(_outcome(suggestion_id, True, "rejected"))
+        if delete_pending_as_read(row):
+            return _outcome(suggestion_id, True, "rejected")
+    # The pairs read so far are already remembered as rejected, so later passes
+    # skip them; the row stays pending until the Admin rejects it again.
+    return _outcome(suggestion_id, False, "a meeting added to this suggestion meanwhile; try again")
+
+
+def reject(event: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str, Any]:
+    """Forget the named suggestions and remember each heard -> term pair as rejected.
+
+    The pending row is deleted only if it is still the one whose pairs were
+    remembered: when a pass adds a way it was heard meanwhile, the row is read
+    again, so that pair is remembered too.
+    """
+    ids = _ids(arguments.get("SuggestionIds"))
+    actor = lma_admin_audit.actor_of(event)
+    stamp = _iso(datetime.now(timezone.utc))
+    outcomes = []
+    for suggestion_id in ids:
+        outcomes.append(_reject_one(suggestion_id, stamp))
     lma_admin_audit.record(
         "vocabulary.reject_suggestions",
         "vocabulary-suggestions",

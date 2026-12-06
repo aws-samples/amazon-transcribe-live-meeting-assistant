@@ -110,7 +110,7 @@
       "order": 8,
       "type": "boolean",
       "title": "Suggest custom vocabulary terms after each meeting",
-      "description": "After a meeting ends, have the Meeting assistant model propose terms Amazon Transcribe probably misheard, for an Admin to accept into the custom vocabulary below. One model call per meeting, billed to it."
+      "description": "After a meeting ends, have the Meeting assistant model propose terms Amazon Transcribe probably misheard, for an Admin to accept into the custom vocabulary above. One model call per meeting, billed to it."
     }
   },
   "additionalProperties": false
