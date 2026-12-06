@@ -1075,10 +1075,12 @@ rule, so it is never allowed to be shorter than the meeting:
   that sender only, and at that rise only, so two newcomers who join one at a
   time are each counted by their own reply or their next sighting. The consent
   of somebody seen earlier in the meeting does not count this way, even when
-  repeated after a join, nor does a first consent given while somebody present
-  was still unidentified, since it may come from that seat, since
-  they may have left before the count rose, and neither does a spoken consent,
-  whose speaker can still be corrected from the captions. No earlier reply
+  repeated after a join, since they may have left before the count rose. Nor
+  does a first consent given while somebody present was still unidentified,
+  since it may come from that seat. Nor does a spoken consent, whose speaker
+  can still be corrected from the captions. Any earlier message in the chat counts as
+  seeing its sender, so a newcomer who writes something else before consenting
+  is counted when they next speak or write after the count rose. No earlier reply
   counts once the count has gone down, since who left is not known.
   When the count goes down while consent is still awaited, the names seen
   before stop counting too. While consent is
