@@ -307,6 +307,26 @@ def delete_pending(suggestion_id: str) -> None:
     )
 
 
+def delete_pending_as_read(row: Mapping[str, Any]) -> bool:
+    """Delete a pending row only if it is still the one read; False if a pass changed it since."""
+    kwargs: Dict[str, Any] = {
+        "TableName": EVENT_SOURCING_TABLE,
+        "Key": {"PK": {"S": PENDING_PK}, "SK": {"S": str(row["SK"])}},
+    }
+    if row.get("Revision") is not None:
+        kwargs["ConditionExpression"] = "Revision = :revision"
+        kwargs["ExpressionAttributeValues"] = {":revision": {"N": str(int(row["Revision"]))}}
+    else:
+        kwargs["ConditionExpression"] = "attribute_not_exists(Revision)"
+    try:
+        dynamodb.delete_item(**kwargs)
+        return True
+    except ClientError as error:
+        if error.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            return False
+        raise
+
+
 def _iso(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + (
         f"{moment.microsecond // 1000:03d}Z"
@@ -828,17 +848,11 @@ def _accept_into(  # pylint: disable=too-many-locals
     }
 
 
-def reject(event: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str, Any]:
-    """Forget the named suggestions and remember each heard -> term pair as rejected."""
-    ids = _ids(arguments.get("SuggestionIds"))
-    actor = lma_admin_audit.actor_of(event)
-    stamp = _iso(datetime.now(timezone.utc))
-    outcomes = []
-    for suggestion_id in ids:
+def _reject_one(suggestion_id: str, stamp: str) -> Dict[str, Any]:
+    for _attempt in range(STORE_ATTEMPTS):
         row = read_pending(suggestion_id)
         if row is None:
-            outcomes.append(_outcome(suggestion_id, False, "no longer pending"))
-            continue
+            return _outcome(suggestion_id, False, "no longer pending")
         language_code = str(row.get("LanguageCode") or "")
         for heard in row.get("HeardAs") or []:
             pair = pure.pair_key(language_code, heard, str(row.get("Term") or ""))
@@ -855,8 +869,24 @@ def reject(event: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str, 
                     }
                 ),
             )
-        delete_pending(suggestion_id)
-        outcomes.append(_outcome(suggestion_id, True, "rejected"))
+        if delete_pending_as_read(row):
+            return _outcome(suggestion_id, True, "rejected")
+    return _outcome(suggestion_id, False, "a meeting added to this suggestion meanwhile; try again")
+
+
+def reject(event: Mapping[str, Any], arguments: Mapping[str, Any]) -> Dict[str, Any]:
+    """Forget the named suggestions and remember each heard -> term pair as rejected.
+
+    The pending row is deleted only if it is still the one whose pairs were
+    remembered: when a pass adds a way it was heard meanwhile, the row is read
+    again, so that pair is remembered too.
+    """
+    ids = _ids(arguments.get("SuggestionIds"))
+    actor = lma_admin_audit.actor_of(event)
+    stamp = _iso(datetime.now(timezone.utc))
+    outcomes = []
+    for suggestion_id in ids:
+        outcomes.append(_reject_one(suggestion_id, stamp))
     lma_admin_audit.record(
         "vocabulary.reject_suggestions",
         "vocabulary-suggestions",

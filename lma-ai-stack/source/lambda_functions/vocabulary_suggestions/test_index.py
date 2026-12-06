@@ -124,6 +124,21 @@ class FakeDynamo:
 
     def delete_item(self, **kwargs):
         key = (kwargs["Key"]["PK"]["S"], kwargs["Key"]["SK"]["S"])
+        condition = kwargs.get("ConditionExpression")
+        if condition:
+            held = self.items.get(key)
+            if condition == "Revision = :revision":
+                wanted = index._plain(kwargs["ExpressionAttributeValues"])[":revision"]
+                ok = held is not None and held.get("Revision") == wanted
+            elif condition == "attribute_not_exists(Revision)":
+                ok = held is None or "Revision" not in held
+            else:
+                raise AssertionError(f"unexpected condition {condition}")
+            if not ok:
+                raise ClientError(
+                    {"Error": {"Code": "ConditionalCheckFailedException", "Message": "changed"}},
+                    "DeleteItem",
+                )
         self.deletes.append(key)
         self.items.pop(key, None)
         return {}
@@ -795,6 +810,27 @@ def test_rejecting_remembers_each_pair_as_a_digest_and_forgets_the_suggestion(wo
     stored_text = json.dumps(remembered).lower()
     assert "kubernetes" not in stored_text and "cube" not in stored_text
     assert world.audited[0][0][0] == "vocabulary.reject_suggestions"
+
+
+def test_a_way_of_hearing_a_pass_adds_during_a_reject_is_remembered_too(world, monkeypatch) -> None:
+    kube = seeded(world)
+    world.dynamo.items[(index.PENDING_PK, kube)]["Revision"] = 1
+
+    def other_pass(key):
+        row = dict(world.dynamo.items[(index.PENDING_PK, key)])
+        row.update(HeardAs=row["HeardAs"] + ["kube ernetes"], Revision=2)
+        world.dynamo.add(row)
+
+    reads = _write_between_read_and_write(world, monkeypatch, other_pass)
+    result = appsync("rejectVocabularySuggestions", input={"SuggestionIds": [kube]})
+    assert result["Outcomes"] == [{"SuggestionId": kube, "Applied": True, "Message": "rejected"}]
+    assert len(reads) == 2
+    assert pending(world) == []
+    remembered = {
+        item["PairKey"] for (pk, _), item in world.dynamo.items.items() if pk == index.REJECTED_PK
+    }
+    assert pure.pair_key("en-US", "kube ernetes", "Kubernetes") in remembered
+    assert pure.pair_key("en-US", "cube and eighties", "Kubernetes") in remembered
 
 
 def test_a_rejected_suggestion_is_not_suggested_by_the_next_pass(world) -> None:

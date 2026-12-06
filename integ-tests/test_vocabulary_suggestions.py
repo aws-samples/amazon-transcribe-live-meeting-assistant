@@ -201,7 +201,22 @@ def _put_back_pending(ddb, table: str, call_id: str, before: dict[str, dict]) ->
                 ddb.delete_item(TableName=table, Key=key)
             continue
         if [m for m in meetings if m != call_id] == list(earlier.get("Meetings") or []):
-            ddb.put_item(TableName=table, Item={k: ser.serialize(v) for k, v in earlier.items()})
+            # Only over the row just read, so a pass's write in between is kept.
+            if item.get("Revision") is not None:
+                condition = {
+                    "ConditionExpression": "Revision = :revision",
+                    "ExpressionAttributeValues": {":revision": ser.serialize(item["Revision"])},
+                }
+            else:
+                condition = {"ConditionExpression": "attribute_not_exists(Revision)"}
+            try:
+                ddb.put_item(
+                    TableName=table,
+                    Item={k: ser.serialize(v) for k, v in earlier.items()},
+                    **condition,
+                )
+            except ddb.exceptions.ConditionalCheckFailedException:
+                print(f"pending suggestion {item['SK']} changed during teardown; left as it is")
 
 
 def _only_ours(suggestions: list[dict], call_id: str) -> list[dict]:
