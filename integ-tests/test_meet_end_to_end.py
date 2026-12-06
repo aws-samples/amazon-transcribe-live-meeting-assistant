@@ -30,8 +30,10 @@ Google Meet decides for itself whether to admit an anonymous guest, and it now
 and then turns one away, or leaves it waiting, whatever the guest does. When it
 has not let a scripted guest in after three tasks or ten minutes, whichever
 comes first, the test skips (``external_meeting``) rather than failing the run,
-because that says nothing about LMA. A guest that never reached Meet's page, or
-whose task ended on its own, fails the test: that is the guest tool's doing.
+because that says nothing about LMA; a guest whose wait the ten minutes cut
+short counts as not admitted. A guest that never reaches Meet's page within a
+full five-minute wait, or whose task ends on its own, fails the test: that is
+the guest tool's doing.
 The Virtual Participant's own join is LMA's code path and is asserted. Its
 failure is listed apart, as the meeting platform's likely doing, only when every
 attempt ended ENDED or COMPLETED without joining; a FAILED row or an attempt
@@ -57,12 +59,6 @@ from kds_pipeline_probe import _stack_resources
 from lma_sdk import LMAClient
 
 ROOT = Path(__file__).resolve().parents[1]
-# Guest tasks to try before reporting that Meet would not admit one, the most
-# one task is waited for, and the most all of them are: a guest Meet leaves
-# waiting would otherwise hold the nightly shard for half an hour.
-GUEST_ATTEMPTS = 3
-GUEST_TASK_WAIT_S = 300.0
-GUEST_JOIN_BUDGET_S = 600.0
 # Virtual Participants to send before reporting that none could join.
 VP_ATTEMPTS = 2
 # Silence before the guest speaks: its own join, then up to two VP launches and joins.
@@ -175,15 +171,14 @@ def test_vp_transcribes_speech_and_chat_from_a_google_meet(
                 max_minutes=25,
                 lead_in_s=GUEST_LEAD_IN_S,
             ),
-            attempts=GUEST_ATTEMPTS,
-            budget_s=GUEST_JOIN_BUDGET_S,
-            task_wait_s=GUEST_TASK_WAIT_S,
+            # join_meeting's own attempts, task wait and budget, which
+            # test_vp_spoken_consent.py uses too.
         )
         guest = joined.state
         if joined.outcome == "not_admitted":
             pytest.skip(
                 f"Google Meet did not admit the scripted guest within "
-                f"{GUEST_JOIN_BUDGET_S / 60:.0f} minutes ({joined.describe()})"
+                f"{guest_tool.JOIN_BUDGET_S / 60:.0f} minutes ({joined.describe()})"
             )
         assert joined.outcome == "in_call", (
             f"the scripted guest did not join the meeting ({joined.describe()})"
