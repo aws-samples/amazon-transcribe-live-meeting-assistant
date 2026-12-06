@@ -27,10 +27,12 @@ Google Meet with open access, kept on a recurring calendar event so its link
 never expires. Set ``LMA_TEST_MEET_URL`` to the link; without it the test skips.
 
 Google Meet decides for itself whether to admit an anonymous guest, and it now
-and then turns one away whatever the guest does. When it turns the scripted
-guest away after its retries, the test skips (``external_meeting``) rather than
-failing the run, because that says nothing about LMA. The Virtual Participant's
-own join is LMA's code path and is asserted. Its failure is listed apart, as the
+and then turns one away, or leaves it waiting, whatever the guest does. When it
+has not let a scripted guest in after three tasks or ten minutes, whichever
+comes first, the test skips (``external_meeting``) rather than failing the run,
+because that says nothing about LMA. A guest that never reached Meet's page, or
+whose task ended on its own, fails the test: that is the guest tool's doing.
+The Virtual Participant's own join is LMA's code path and is asserted. Its failure is listed apart, as the
 meeting platform's likely doing, only when every attempt ended ENDED or
 COMPLETED without joining; a FAILED row or an attempt that never reached ACTIVE
 stays LMA's.
@@ -55,8 +57,12 @@ from kds_pipeline_probe import _stack_resources
 from lma_sdk import LMAClient
 
 ROOT = Path(__file__).resolve().parents[1]
-# Guest tasks to try before reporting that Meet would not admit one.
+# Guest tasks to try before reporting that Meet would not admit one, the most
+# one task is waited for, and the most all of them are: a guest Meet leaves
+# waiting would otherwise hold the nightly shard for half an hour.
 GUEST_ATTEMPTS = 3
+GUEST_TASK_WAIT_S = 300.0
+GUEST_JOIN_BUDGET_S = 600.0
 # Virtual Participants to send before reporting that none could join.
 VP_ATTEMPTS = 2
 # Silence before the guest speaks: its own join, then up to two VP launches and joins.
@@ -159,26 +165,29 @@ def test_vp_transcribes_speech_and_chat_from_a_google_meet(
         # after about a minute. The guest's audio plays from the moment it is
         # in the call, so its conversation starts after a lead-in long enough
         # for the VP to join too.
-        outcome = "not started"
-        for _ in range(GUEST_ATTEMPTS):
-            # A fresh task has a new address and browser fingerprint, which Meet
-            # often admits when it turned the previous one away.
-            guest = guest_tool.start_guest(
+        joined = guest_tool.join_meeting(
+            session,
+            lambda: guest_tool.start_guest(
                 session,
                 stack_name,
                 meet_url,
                 name="Integ Test Guest",
                 max_minutes=25,
                 lead_in_s=GUEST_LEAD_IN_S,
+            ),
+            attempts=GUEST_ATTEMPTS,
+            budget_s=GUEST_JOIN_BUDGET_S,
+            task_wait_s=GUEST_TASK_WAIT_S,
+        )
+        guest = joined.state
+        if joined.outcome == "not_admitted":
+            pytest.skip(
+                f"Google Meet did not admit the scripted guest within "
+                f"{GUEST_JOIN_BUDGET_S / 60:.0f} minutes ({joined.describe()})"
             )
-            outcome = guest_tool.wait_until_joined(session, guest, timeout_s=600)
-            if outcome != "gave_up":
-                break
-            guest_tool.stop_guest(session, guest, leave_first=False)
-            guest = None
-        if outcome == "gave_up":
-            pytest.skip(f"Google Meet turned the scripted guest away {GUEST_ATTEMPTS} times")
-        assert outcome == "in_call", f"the scripted guest did not join the meeting ({outcome})"
+        assert joined.outcome == "in_call", (
+            f"the scripted guest did not join the meeting ({joined.describe()})"
+        )
 
         # Meet now and then refuses a participant at its Join click, which the
         # VP reports by ending without joining. A second VP shows whether that

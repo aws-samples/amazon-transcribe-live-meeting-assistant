@@ -3274,3 +3274,16 @@ def test_removing_the_control_rule_from_a_stack_without_a_bus_is_reported(monkey
     assert meeting_events_probe.remove_control("stack") == [
         "find the stack's meeting event bus: it has no MeetingEventBusName output"
     ]
+
+
+def test_the_served_ui_embed_check_skips_as_an_optional_feature_where_no_origins_are_set() -> None:
+    """With AllowedEmbedOrigins empty, the default, the check has nothing to look
+    for; its skip must carry optional_feature so --no-skips leaves it a skip."""
+    import test_embed_origins  # noqa: PLC0415
+
+    added: list = []
+    request = mock.Mock()
+    request.node.add_marker.side_effect = added.append
+    with pytest.raises(pytest.skip.Exception, match="AllowedEmbedOrigins is empty"):
+        test_embed_origins.test_served_ui_is_built_with_the_embed_origins({}, "", request)
+    assert [m.name for m in added] == ["optional_feature"]

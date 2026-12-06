@@ -153,7 +153,8 @@ def _is_deselected_by_marker(item: pytest.Item) -> bool:
         Joins a real meeting. It skips when no meeting is configured
         (``LMA_TEST_MEET_URL`` for the scripted-guest test,
         ``LMA_TEST_VP_LIVE_MEETING`` for the guest-free one), and when Google
-        Meet turns the scripted guest away after its retries, which is the
+        Meet turns the scripted guest away, or does not let it in within its
+        time budget, after its retries, which is the
         platform's decision and not an LMA failure. Once configured, the
         guest-free test does not skip: a missing secret fails it.
     """
