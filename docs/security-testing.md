@@ -276,13 +276,14 @@ stack's own hosts (the web UI's CloudFront distribution, AppSync, the
 transcriber's CloudFront distribution, the MCP API Gateway and gateway) can
 serve the verification file. The proxy is one CloudFront distribution with one
 path per surface: `/` the web UI, `/graphql` the AppSync GraphQL API,
-`/realtime/graphql` AppSync subscriptions, `/api/*` the transcriber, `/mcp` the MCP
-API key endpoint and `/gateway/*` the MCP OAuth gateway, each forwarded with every
-header but `Host` and nothing cached, so each origin answers as it does when called
-directly and keeps its own authentication. A CloudFront Function serves the
-verification token. The pentest names one endpoint per path; the web UI still calls
-AppSync, the transcriber, Amazon Cognito and the other services it uses on their own
-hosts, which the pentest allows by URL. No product template is changed for the test.
+`/realtime/graphql` AppSync subscriptions, `/api/*` the transcriber, `/mcp` and
+`/mcp/*` the MCP API key endpoint and `/gateway/*` the MCP OAuth gateway, each
+forwarded with every header but `Host` and nothing cached, so each origin answers
+as it does when called directly and keeps its own authentication. A CloudFront
+Function serves the verification token. The pentest names one endpoint per path;
+the web UI still calls AppSync, the transcriber, Amazon Cognito and the other
+services it uses on their own hosts, which the pentest allows by URL. No product
+template is changed for the test.
 
 **What the service is asked to do.** The test instructions describe the
 architecture as reached through the proxy, then the priorities: access between the
