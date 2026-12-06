@@ -479,6 +479,99 @@ def stop_guest(session: boto3.session.Session, state: GuestState, leave_first: b
         s3.delete_objects(Bucket=state.bucket, Delete={"Objects": keys})
 
 
+#: Lines guest.mjs logs once Meet has shown it the meeting page, whatever Meet
+#: then does. A guest whose log has none of them never got as far as Meet.
+REACHED_MEET = (
+    "refused on load",
+    "continued as guest",
+    "no name field",
+    "join clicked",
+    "no join button",
+    "not admitted",
+)
+
+
+@dataclass
+class JoinResult:
+    """How :func:`join_meeting` ended.
+
+    ``outcome`` is ``in_call``; ``not_admitted`` (Meet turned every guest away,
+    or did not let one in within the budget); ``stopped`` (a guest task ended
+    without joining or giving up); or ``no_join_attempt`` (a guest logged no
+    sign of reaching Meet's page within its wait). ``state`` is the guest in
+    the call, else None: every other guest has been stopped.
+    """
+
+    outcome: str
+    state: Optional[GuestState]
+    tries: list[str]
+
+    def describe(self) -> str:
+        return f"{self.outcome} after {len(self.tries)} guest(s): " + "; ".join(self.tries)
+
+
+def join_meeting(
+    session: boto3.session.Session,
+    start: Callable[[], GuestState],
+    attempts: int = 3,
+    budget_s: float = 600,
+    task_wait_s: float = 300,
+    min_task_wait_s: float = 120,
+    clock: Callable[[], float] = time.monotonic,
+    wait: Callable[..., str] = wait_until_joined,
+    stop: Callable[..., None] = stop_guest,
+) -> JoinResult:
+    """Start guests until one is in the call, within ``budget_s`` in all.
+
+    Each guest gets at most ``task_wait_s`` (less if the budget has less left),
+    and no further guest is started with less than ``min_task_wait_s`` left,
+    about what a task needs to start and reach Meet's page.
+    A guest Meet turns away, or does not let in within its wait, is stopped and
+    a fresh task tried: a new address and browser fingerprint, which Meet often
+    admits when it turned the previous one away. A task's wait usually ends
+    before guest.mjs has run all its own retries, so a fresh task, not those
+    retries, is the usual second chance. A guest that ended on its own, or that
+    never reached Meet's page in a full ``task_wait_s``, is not retried, because
+    that is the guest's own failure rather than Meet's decision; one whose wait
+    the budget cut short counts as not admitted.
+    """
+    deadline = clock() + budget_s
+    tries: list[str] = []
+    for _ in range(attempts):
+        remaining = deadline - clock()
+        if remaining <= 0 or (tries and remaining < min_task_wait_s):
+            break
+        state = start()
+        waited = min(task_wait_s, max(0.0, deadline - clock()))
+        try:
+            outcome = wait(session, state, timeout_s=waited)
+            reached = outcome != "timeout" or any(
+                mark in line for line in guest_log(session, state) for mark in REACHED_MEET
+            )
+        except BaseException:
+            # The caller never sees this guest, so it cannot stop it.
+            stop(session, state, leave_first=False)
+            raise
+        if outcome == "in_call":
+            tries.append("in the call")
+            return JoinResult("in_call", state, tries)
+        if not reached and waited >= task_wait_s:
+            tries.append(f"no sign of reaching Meet's page in {waited:.0f}s")
+            stop(session, state, leave_first=False)
+            return JoinResult("no_join_attempt", None, tries)
+        tries.append(
+            {
+                "gave_up": "turned away",
+                "timeout": f"not admitted in {waited:.0f}s"
+                + ("" if waited >= task_wait_s else " (the budget's last)"),
+            }.get(outcome, f"ended without joining ({outcome})")
+        )
+        stop(session, state, leave_first=False)
+        if outcome not in ("gave_up", "timeout"):
+            return JoinResult("stopped", None, tries)
+    return JoinResult("not_admitted", None, tries)
+
+
 def _session(region: Optional[str]) -> boto3.session.Session:
     return boto3.session.Session(region_name=region) if region else boto3.session.Session()
 

@@ -868,7 +868,9 @@ nightly_deploy:
 # one after the other. The suite took about 54 minutes in one job by
 # 2026-11-28, past the cap below, and about 66 with the opt-in cases below, so
 # it is split by the per-file times in integ-tests/shard_weights.json into
-# thirds of about 22.
+# thirds: about 28 minutes each by the 2026-12-06 refresh, which counts the
+# Google Meet test at its slowest measured run (about 23 minutes). Refresh the
+# weights (integ-tests/shard.py) when test files are added.
 #
 # allow_failure, so every later shard runs, and nightly_integ_report reports,
 # whatever an earlier one did. The pipeline's verdict is nightly_integ_report's,
@@ -879,7 +881,7 @@ nightly_integ_tests:
     - nightly_deploy
   parallel: 3
   allow_failure: true
-  # About 22 min per shard plus 3 of setup, and up to 10 for the triage agent;
+  # About 28 min per shard plus 3 of setup, and up to 10 for the triage agent;
   # the cap leaves room for a slow Transcribe stream without letting a wedged
   # run hold the schedule all day, and stays below the one-hour credential
   # ceiling. See the note above.
