@@ -3436,8 +3436,6 @@ test('each participant: someone who consented and is still on a tile stays prese
     await h.flow.syncRoster();
     await h.flow.handleChat('Bo Chen', 'I consent');
     await h.settle();
-    // Long enough after Bo's reply that it no longer vouches for him.
-    h.advance(RECENT_CONSENT_REPLY_MS + 1_000);
     h.flow.noteAttendeeCount(4); // Dee Evans joins: the names seen before stop counting
     await h.flow.handleChat('Cy Diaz', 'I consent');
     await h.flow.handleChat('Dee Evans', 'I consent');
@@ -3523,126 +3521,128 @@ test('a live view hold the VNC server did not take is sent again at the next gat
 
 // ─── A newcomer who replies before the VP counts them ───────────────────────
 
-test('each participant: a newcomer whose consent is read before the count rises is still counted', async () => {
-    const h = await harness({ deployment: OPT_IN_EACH });
+/** Bo Chen is present and has consented; the VP counts two attendees. */
+async function boHasConsented(h: Harness): Promise<void> {
     h.flow.noteAttendeeCount(2); // the VP and Bo Chen
     noteParticipantSeen('Bo Chen');
     await h.flow.syncRoster();
     await h.flow.handleChat('Bo Chen', 'I consent');
     await h.settle();
     assert.equal(h.capture.on, true);
+}
+
+test('each participant: a newcomer whose consent is read before the count rises is still counted', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH });
+    await boHasConsented(h);
     // Dee Evans replies at once, before the platform counts her.
     h.advance(5_000);
     await h.flow.handleChat('Dee Evans', 'I consent');
     await h.settle();
     h.advance(5_000);
     h.flow.noteAttendeeCount(3);
+    h.flow.noteTilePresent('Bo Chen'); // Bo is seen again as before
     await h.flow.syncRoster();
     await h.settle();
     assert.ok((h.api.record?.Participants ?? []).includes('Dee Evans'));
-    assert.equal(h.capture.on, true, 'both are counted by the consents read just before');
+    assert.equal(h.capture.on, true, 'Dee is counted by the consent read just before');
     h.flow.stop();
 });
 
-test('each participant: a consent read longer ago does not count for a join', async () => {
+test('each participant: a newcomer whose consent was read longer ago is not counted at a join', async () => {
     const h = await harness({ deployment: OPT_IN_EACH });
-    h.flow.noteAttendeeCount(2);
-    noteParticipantSeen('Bo Chen');
-    await h.flow.syncRoster();
-    await h.flow.handleChat('Bo Chen', 'I consent');
+    await boHasConsented(h);
+    h.advance(5_000);
+    await h.flow.handleChat('Dee Evans', 'I consent');
     await h.settle();
     h.advance(RECENT_CONSENT_REPLY_MS + 1_000);
-    h.flow.noteAttendeeCount(3); // somebody joins
+    h.flow.noteAttendeeCount(3);
+    h.flow.noteTilePresent('Bo Chen');
     await h.flow.syncRoster();
     await h.settle();
-    assert.equal(h.capture.on, false, 'Bo is seen again only when he next shows, and the newcomer is awaited');
+    assert.equal(h.capture.on, false, 'Dee is seen again only when she next shows');
+    h.flow.stop();
+});
+
+test('each participant: the consent of somebody already counted does not vouch for them at a join', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH });
+    await boHasConsented(h);
+    // Bo Chen leaves and Eli Fox, who never consents, joins between two
+    // readings, so the count does not move; then Fay Gold joins and consents.
+    h.advance(5_000);
+    h.flow.noteAttendeeCount(3);
+    await h.flow.handleChat('Fay Gold', 'I consent');
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(h.capture.on, false, "Bo's earlier reply does not count him again, so Eli Fox is still awaited");
     h.flow.stop();
 });
 
 test('each participant: after somebody leaves, an earlier consent vouches for nobody when somebody joins', async () => {
     const h = await harness({ deployment: OPT_IN_EACH });
-    h.flow.noteAttendeeCount(3); // the VP, Bo Chen and Cy Diaz
-    noteParticipantSeen('Bo Chen');
-    noteParticipantSeen('Cy Diaz');
-    await h.flow.syncRoster();
-    await h.flow.handleChat('Bo Chen', 'I consent');
-    await h.flow.handleChat('Cy Diaz', 'I consent');
-    await h.settle();
-    assert.equal(h.capture.on, true);
+    await boHasConsented(h);
     h.advance(5_000);
-    h.flow.noteAttendeeCount(2); // somebody leaves; who is not known
+    await h.flow.handleChat('Dee Evans', 'I consent'); // read before she is counted
     await h.settle();
     h.advance(5_000);
-    h.flow.noteAttendeeCount(3); // and somebody joins
+    h.flow.noteAttendeeCount(1); // somebody leaves; who is not known
+    await h.settle();
+    h.advance(5_000);
+    h.flow.noteAttendeeCount(3); // and two join
+    h.flow.noteTilePresent('Bo Chen');
     await h.flow.syncRoster();
     await h.settle();
-    assert.equal(h.capture.on, false, 'the newcomer may not be anyone who consented');
+    assert.equal(h.capture.on, false, 'Dee is seen again only when she next shows');
     h.flow.stop();
 });
 
 test('each participant: a recent consent counts only for its own sender', async () => {
     const h = await harness({ deployment: OPT_IN_EACH });
-    h.flow.noteAttendeeCount(2);
-    noteParticipantSeen('Bo Chen');
-    await h.flow.syncRoster();
-    await h.flow.handleChat('Bo Chen', 'I consent');
-    await h.settle();
+    await boHasConsented(h);
     h.advance(5_000);
-    h.flow.noteAttendeeCount(4); // two people join; only Dee Evans replies
     await h.flow.handleChat('Dee Evans', 'I consent');
+    await h.settle();
+    h.flow.noteAttendeeCount(4); // Dee Evans and one more join
+    h.flow.noteTilePresent('Bo Chen');
     await h.flow.syncRoster();
     await h.settle();
-    const listed = h.api.record?.Participants ?? [];
-    assert.ok(listed.includes('Bo Chen') && listed.includes('Dee Evans'));
+    assert.ok((h.api.record?.Participants ?? []).includes('Dee Evans'));
     assert.equal(h.capture.on, false, 'the second newcomer is still awaited');
     h.flow.stop();
 });
 
-test('each participant: a recent consent vouches at the first rise of the count only', async () => {
+test('each participant: a newcomer\'s consent vouches at the first rise of the count only', async () => {
     const h = await harness({ deployment: OPT_IN_EACH });
-    h.flow.noteAttendeeCount(2); // the VP and Bo Chen
-    noteParticipantSeen('Bo Chen');
-    await h.flow.syncRoster();
-    await h.flow.handleChat('Bo Chen', 'I consent');
-    await h.settle();
+    await boHasConsented(h);
     h.advance(5_000);
     await h.flow.handleChat('Dee Evans', 'I consent');
     await h.settle();
     h.flow.noteAttendeeCount(3); // Dee Evans is counted
+    h.flow.noteTilePresent('Bo Chen');
     await h.flow.syncRoster();
     await h.settle();
     assert.equal(h.capture.on, true);
-    // Dee Evans leaves and Eli Fox, who never consents, joins between two
-    // readings, so the count does not move; then Fay Gold joins, well within
-    // the window, and consents.
+    // Dee leaves and Eli Fox, who never consents, joins between two readings;
+    // then Fay Gold joins, well within the window, and consents.
     h.advance(5_000);
     h.flow.noteAttendeeCount(4);
+    h.flow.noteTilePresent('Bo Chen');
     await h.flow.handleChat('Fay Gold', 'I consent');
     await h.flow.syncRoster();
     await h.settle();
-    assert.equal(
-        h.capture.on,
-        false,
-        'the earlier replies do not vouch for Bo and Dee again, so Eli Fox is still awaited',
-    );
+    assert.equal(h.capture.on, false, "Dee's reply does not count her again, so Eli Fox is still awaited");
     h.flow.stop();
 });
 
 test('each participant: a spoken consent does not vouch for its speaker at a join', async () => {
     const h = await harness({ deployment: { ...OPT_IN_EACH, readSpokenReplies: true } });
-    h.flow.noteAttendeeCount(2);
-    noteParticipantSeen('Bo Chen');
-    await h.flow.syncRoster();
-    await h.flow.handleChat('Bo Chen', 'I consent');
-    await h.settle();
+    await boHasConsented(h);
     assert.equal(h.flow.handleSpeech('Dee Evans', 'LMA, I consent.'), 'consent');
     await h.settle();
     h.advance(5_000);
     h.flow.noteAttendeeCount(3);
+    h.flow.noteTilePresent('Bo Chen');
     await h.flow.syncRoster();
     await h.settle();
-    // Bo's typed consent counts him again; Dee's spoken one does not, so she
-    // is seen again only when she next speaks or writes.
     assert.equal(h.capture.on, false, 'a spoken reply is not counted as a sighting at a join');
     h.flow.stop();
 });

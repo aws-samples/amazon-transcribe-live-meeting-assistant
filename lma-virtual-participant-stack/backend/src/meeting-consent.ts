@@ -514,10 +514,11 @@ const MAX_CONSENT_RECORD_ATTEMPTS = 20;
 const DUPLICATE_REPLY_MS = 5000;
 
 /**
- * A participant whose own consent was read in the meeting chat within this
- * long before the attendee count rises is still present then: a newcomer who
- * types a reply at once is often read before the platform counts them. Each
- * reply counts at the first rise after it only.
+ * A newcomer whose own consent was read in the meeting chat within this long
+ * before the attendee count rises is still present then: one who types a reply
+ * at once is often read before the platform counts them. It counts only for a
+ * sender not counted as present until that reply, and at the first rise after
+ * it only.
  */
 export const RECENT_CONSENT_REPLY_MS = 150_000;
 
@@ -1747,7 +1748,10 @@ export class MeetingConsentFlow {
         // A sender shown only as a placeholder ("Unknown") is nobody this flow
         // can name: their reply is read as one with no sender.
         if (sender && this.roster.isOwn(sender)) sender = null;
-        if (sender && this.roster.noteSeen(sender)) this.scheduleRosterSync();
+        // Whether this message is the first sign of its sender: not counted as
+        // present until now (a newcomer, or somebody not seen since the count rose).
+        const newlySeen = !!sender && this.roster.noteSeen(sender);
+        if (newlySeen) this.scheduleRosterSync();
 
         if (matchesChatCommand(text, details.startCommand)) {
             if (this.held) {
@@ -1767,6 +1771,7 @@ export class MeetingConsentFlow {
         await this.onDecision(sender, decision, text, 'chat', undefined, platformId(senderId ?? undefined), {
             receivedAt,
             meta: message,
+            newlySeen,
         });
         return true;
     }
@@ -1989,7 +1994,7 @@ export class MeetingConsentFlow {
         source: ReplySource,
         line?: UtteranceLine,
         senderId?: string,
-        chat?: { receivedAt: string; meta: ChatMessageMeta },
+        chat?: { receivedAt: string; meta: ChatMessageMeta; newlySeen?: boolean },
         spoken?: { signal: ReplySignal; captureShot?: () => Promise<CaptionShot | null> },
     ): Promise<void> {
         // Some chat observers report one message twice; the second is dropped.
@@ -2089,7 +2094,7 @@ export class MeetingConsentFlow {
         source: ReplySource,
         line?: UtteranceLine,
         senderId?: string,
-        chat?: { receivedAt: string; meta: ChatMessageMeta },
+        chat?: { receivedAt: string; meta: ChatMessageMeta; newlySeen?: boolean },
         spoken?: { signal: ReplySignal; captureShot?: () => Promise<CaptionShot | null> },
     ): Promise<void> {
         const key = normalizeParticipantName(name);
@@ -2140,11 +2145,17 @@ export class MeetingConsentFlow {
             await this.onObjection(name, key, event, message, remember());
             return;
         }
-        // A consent typed in the chat names its sender as the platform shows
-        // them: a sign they are here (noteAttendeeCount). A spoken one is not
-        // kept, since its speaker can still be corrected from the captions.
-        if (source === 'chat' && key !== normalizeParticipantName(UNKNOWN_SENDER)) {
-            this.consentReadAt.set(key, { name, at: this.clock() });
+        // A consent typed in the chat by somebody not counted as present until
+        // then names a newcomer as the platform shows them: a sign they are here
+        // when the count next rises (noteAttendeeCount). A reply from somebody
+        // already counted is not kept, since they may leave before it rises; nor
+        // is a spoken one, since its speaker can still be corrected from the captions.
+        if (source === 'chat' && chat?.newlySeen && key !== normalizeParticipantName(UNKNOWN_SENDER)) {
+            const now = this.clock();
+            for (const [other, read] of this.consentReadAt) {
+                if (now - read.at > RECENT_CONSENT_REPLY_MS) this.consentReadAt.delete(other);
+            }
+            this.consentReadAt.set(key, { name, at: now });
         }
         // Once per participant, whichever route it came by.
         if (this.localDecisions.get(key) === 'consent') return;
