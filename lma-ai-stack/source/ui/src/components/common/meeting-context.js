@@ -241,7 +241,8 @@ export const transcriptRetention = (item) => {
  * (to be deleted at `at`), or 'kept' (kept as the deployment's recording
  * retention says). `trigger` is the record's RecordingDeletionTrigger:
  * 'meeting-deleted' when a meeting deletion that stopped part-way deleted
- * them, otherwise null, for the Retention setting after the summary. A
+ * them; otherwise the event that started the Retention setting's deletion
+ * after the summary, or null on a record written before the field existed. A
  * deletion takes precedence over a time still recorded: after a deletion made
  * at once, the meeting is checked once more a few minutes later.
  */
