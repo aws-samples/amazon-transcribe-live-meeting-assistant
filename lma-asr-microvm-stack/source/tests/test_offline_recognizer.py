@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 from asr_server import offline_recognizer
 from asr_server.offline_recognizer import (
+    EdgeConfig,
     OfflineDecoderBackend,
     OfflineModelConfig,
     OfflineResult,
@@ -363,6 +364,8 @@ def _clear_model_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "ASR_MODEL_CONV_FRONTEND",
         "ASR_MODEL_TOKENIZER",
         "ASR_VAD_MODEL",
+        "ASR_VAD_RESCUE",
+        "ASR_VAD_EDGES",
         "ASR_NUM_THREADS",
     ):
         monkeypatch.delenv(var, raising=False)
@@ -803,3 +806,314 @@ def test_build_offline_config_enables_rescue_unless_disabled(
     assert build_offline_model_config(model_dir="/opt/models").rescue == RescueConfig()
     monkeypatch.setenv("ASR_VAD_RESCUE", "0")
     assert build_offline_model_config(model_dir="/opt/models").rescue is None
+
+
+def _edge_rec(backend: ScriptedOfflineBackend, probs: Sequence[float]) -> SherpaOfflineRecognizer:
+    return SherpaOfflineRecognizer(
+        _gate(probs, min_speech_ms=0, min_silence_ms=640, speech_pad_ms=0),
+        backend,
+        sample_rate=SAMPLE_RATE,
+        emit_segment_partial=False,
+        rescue=None,
+        edges=EdgeConfig(),
+    )
+
+
+def _secs(frames: int) -> float:
+    return frames * FRAME_MS / 1000.0
+
+
+def test_edges_extend_a_segment_end_over_speech_level_audio_after_it() -> None:
+    backend = ScriptedOfflineBackend([OfflineResult(text="hello there")])
+    rec = _edge_rec(backend, [0.0] * 10 + [0.9] * 10 + [0.0])
+
+    events = _feed(rec, (10, 0), (10, 3000), (10, 3000), (30, 0))
+
+    finals = [e for e in events if e.kind == "final"]
+    assert [e.text for e in finals] == ["hello there"]
+    assert finals[0].start == pytest.approx(_secs(10))
+    assert finals[0].end == pytest.approx(_secs(30) + 0.15, abs=0.021)
+    assert len(backend.calls[0]) == pytest.approx((finals[0].end - finals[0].start) * SAMPLE_RATE)
+
+
+def test_the_end_edge_reaches_only_audio_received_when_the_utterance_closes() -> None:
+    """At the shipped VAD rules the end edge covers only audio already received.
+
+    With ``min_silence_ms=100`` and ``speech_pad_ms=300`` the detector reports an
+    utterance's end at the last frame it has processed. Fed one 32 ms frame at a
+    time, as live audio arrives, the soft trailing audio after that point has not
+    arrived yet, so the end is not extended. Fed as one chunk, the same audio is
+    already buffered when the utterance closes and the end edge takes it in.
+    """
+    probs = [0.0] * 10 + [0.9] * 10 + [0.0]
+    chunks = ((10, 0), (10, 3000), (10, 3000), (30, 0))
+
+    def rec_for(backend: ScriptedOfflineBackend) -> SherpaOfflineRecognizer:
+        return SherpaOfflineRecognizer(
+            _gate(probs, min_speech_ms=100, min_silence_ms=100, speech_pad_ms=300),
+            backend,
+            sample_rate=SAMPLE_RATE,
+            emit_segment_partial=False,
+            rescue=None,
+            edges=EdgeConfig(),
+        )
+
+    framed = rec_for(ScriptedOfflineBackend([OfflineResult(text="hello there")]))
+    finals = [e for e in _feed(framed, *chunks) if e.kind == "final"]
+    assert len(finals) == 1
+    assert finals[0].end == pytest.approx(_secs(24))  # 4 silent frames close it
+
+    whole = rec_for(ScriptedOfflineBackend([OfflineResult(text="hello there")]))
+    pcm = b"".join(_frames(n, fill=fill) for n, fill in chunks)
+    finals = [e for e in whole.accept_pcm(pcm) if e.kind == "final"]
+    assert len(finals) == 1
+    assert finals[0].end == pytest.approx(_secs(30) + 0.15, abs=0.021)
+
+
+def test_edges_extend_a_segment_start_over_a_soft_onset_before_it() -> None:
+    backend = ScriptedOfflineBackend([OfflineResult(text="so anyway")])
+    rec = _edge_rec(backend, [0.0] * 20 + [0.9] * 10 + [0.0])
+
+    events = _feed(rec, (10, 0), (10, 3000), (10, 3000), (30, 0))
+
+    finals = [e for e in events if e.kind == "final"]
+    assert finals[0].start == pytest.approx(_secs(10) - 0.15, abs=0.021)
+    assert finals[0].end == pytest.approx(_secs(30))
+
+
+def test_edges_do_not_extend_over_audio_at_the_channel_floor() -> None:
+    backend = ScriptedOfflineBackend([OfflineResult(text="hello")])
+    rec = _edge_rec(backend, [0.0] * 40 + [0.9] * 10 + [0.0])
+
+    events = _feed(rec, (40, 300), (10, 3000), (40, 300))
+
+    finals = [e for e in events if e.kind == "final"]
+    assert finals[0].start == pytest.approx(_secs(40))
+    assert finals[0].end == pytest.approx(_secs(50))
+
+
+def test_left_context_keeps_only_words_from_the_segment_itself() -> None:
+    backend = ScriptedOfflineBackend(
+        [
+            OfflineResult(text="first part", words=[WordTiming(w="first", s=0.0, e=0.2)]),
+            OfflineResult(
+                text="part second",
+                words=[WordTiming(w="part", s=0.5, e=0.6), WordTiming(w="second", s=1.0, e=1.2)],
+            ),
+        ]
+    )
+    rec = _edge_rec(backend, [0.0] * 10 + [0.9] * 10 + [0.0] * 20 + [0.9] * 10 + [0.0])
+
+    events = _feed(rec, (10, 0), (10, 3000), (20, 3000), (10, 3000), (30, 0))
+
+    finals = [e for e in events if e.kind == "final"]
+    assert [e.text for e in finals] == ["first part", "second"]
+    assert finals[1].start >= finals[0].end
+    assert finals[1].words is not None
+    assert finals[1].words[0].s == pytest.approx(_secs(10) + 1.0)
+    assert len(backend.calls[1]) == pytest.approx((finals[1].end - _secs(10)) * SAMPLE_RATE)
+
+
+def test_left_context_is_skipped_after_a_pause() -> None:
+    backend = ScriptedOfflineBackend(
+        [OfflineResult(text="one"), OfflineResult(text="two", words=[WordTiming("two", 0.0, 0.1)])]
+    )
+    rec = _edge_rec(backend, [0.0] * 10 + [0.9] * 10 + [0.0] * 40 + [0.9] * 10 + [0.0])
+
+    events = _feed(rec, (10, 0), (10, 3000), (40, 0), (10, 3000), (30, 0))
+
+    finals = [e for e in events if e.kind == "final"]
+    assert [e.text for e in finals] == ["one", "two"]
+    assert len(backend.calls[1]) == pytest.approx(_secs(10) * SAMPLE_RATE)
+
+
+def test_left_context_falls_back_to_the_segment_alone_without_word_timings() -> None:
+    backend = ScriptedOfflineBackend(
+        [
+            OfflineResult(text="first", words=[WordTiming("first", 0.0, 0.1)]),
+            OfflineResult(text="first second"),
+            OfflineResult("second"),
+        ]
+    )
+    rec = _edge_rec(backend, [0.0] * 10 + [0.9] * 10 + [0.0] * 20 + [0.9] * 10 + [0.0])
+
+    events = _feed(rec, (10, 0), (10, 3000), (20, 3000), (10, 3000), (30, 0))
+
+    assert [e.text for e in events if e.kind == "final"] == ["first", "second"]
+    assert len(backend.calls) == 3
+    assert len(backend.calls[2]) < len(backend.calls[1])
+
+
+def test_build_offline_config_enables_edges_unless_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_model_env(monkeypatch)
+    assert build_offline_model_config(model_dir="/opt/models").edges == EdgeConfig()
+    monkeypatch.setenv("ASR_VAD_EDGES", "0")
+    assert build_offline_model_config(model_dir="/opt/models").edges is None
+
+
+def _edge_rec_with(
+    backend: ScriptedOfflineBackend,
+    probs: Sequence[float],
+    *,
+    rescue: RescueConfig | None = None,
+    **gate: object,
+) -> SherpaOfflineRecognizer:
+    settings: dict[str, object] = {"min_speech_ms": 0, "min_silence_ms": 640, "speech_pad_ms": 0}
+    settings.update(gate)
+    return SherpaOfflineRecognizer(
+        _gate(probs, **settings),
+        backend,
+        sample_rate=SAMPLE_RATE,
+        emit_segment_partial=False,
+        rescue=rescue,
+        edges=EdgeConfig(),
+    )
+
+
+def test_left_context_spans_a_cut_in_a_long_utterance() -> None:
+    backend = ScriptedOfflineBackend(
+        [
+            OfflineResult(text="one two", words=[WordTiming("one", 0.0, 0.1)]),
+            OfflineResult(
+                text="two three",
+                words=[WordTiming("two", 0.2, 0.3), WordTiming("three", 0.7, 0.8)],
+            ),
+        ]
+    )
+    rec = _edge_rec_with(backend, [0.0] * 10 + [0.9] * 30 + [0.0], max_speech_ms=640)
+
+    events = _feed(rec, (10, 0), (30, 3000), (30, 0))
+
+    finals = [e for e in events if e.kind == "final"]
+    assert [e.text for e in finals][:2] == ["one two", "three"]
+    assert finals[1].start == pytest.approx(finals[0].end)
+    assert len(backend.calls[1]) > len(backend.calls[0])
+
+
+def test_left_context_follows_a_rescued_aside() -> None:
+    backend = ScriptedOfflineBackend(
+        [
+            OfflineResult(text="um", words=[WordTiming("um", 0.0, 0.1)]),
+            OfflineResult(
+                text="um right", words=[WordTiming("um", 0.0, 0.1), WordTiming("right", 1.0, 1.1)]
+            ),
+        ]
+    )
+    rec = _edge_rec_with(backend, [0.0] * 30 + [0.9] * 10 + [0.0], rescue=RescueConfig())
+
+    events = _feed(rec, (10, 0), (8, 3000), (12, 0), (10, 3000), (30, 0))
+
+    finals = [e for e in events if e.kind == "final"]
+    assert [e.text for e in finals] == ["um", "right"]
+    assert finals[1].start >= finals[0].end
+    assert len(backend.calls[1]) > _secs(10) * SAMPLE_RATE
+
+
+def test_edges_stop_at_the_next_onset_when_one_chunk_carries_both() -> None:
+    probs = [0.0] * 10 + [0.9] * 10 + [0.0] * 20 + [0.9] * 10 + [0.0]
+    pcm = _frames(10, 0) + _frames(10, 3000) + _frames(20, 3000) + _frames(10, 3000)
+    timed = [OfflineResult("a", [WordTiming("a", 1.0, 1.1)])] * 2
+
+    small = _edge_rec_with(ScriptedOfflineBackend(timed), probs, min_silence_ms=320)
+    stepped = _feed(small, (10, 0), (10, 3000), (20, 3000), (10, 3000), (30, 0))
+    big = _edge_rec_with(ScriptedOfflineBackend(timed), probs, min_silence_ms=320)
+    batched = big.accept_pcm(pcm) + _feed(big, (30, 0))
+
+    onset = _secs(40)
+    for events in (stepped, batched):
+        finals = [e for e in events if e.kind == "final"]
+        assert len(finals) == 2
+        assert finals[0].end <= onset + 1e-9
+        assert finals[1].start >= finals[0].end
+
+
+def test_edges_skip_a_segment_the_previous_extension_already_covered() -> None:
+    backend = ScriptedOfflineBackend([OfflineResult("a", [WordTiming("a", 0.0, 0.1)])])
+    rec = _edge_rec_with(
+        backend,
+        [0.0] * 10 + [0.9] * 10 + [0.0] * 4 + [0.9] + [0.0],
+        min_silence_ms=96,
+    )
+    rec._last_seg_end = round(_secs(30) * SAMPLE_RATE)
+
+    events = rec.accept_pcm(_frames(10, 0) + _frames(20, 3000) + _frames(30, 0))
+
+    assert [e.text for e in events if e.kind == "final"] == []
+    assert backend.calls == []
+
+
+def test_left_context_is_not_used_by_a_backend_without_word_timings() -> None:
+    backend = ScriptedOfflineBackend([OfflineResult("one"), OfflineResult("two")])
+    rec = _edge_rec(backend, [0.0] * 10 + [0.9] * 10 + [0.0] * 20 + [0.9] * 10 + [0.0])
+
+    events = _feed(rec, (10, 0), (10, 3000), (20, 3000), (10, 3000), (30, 0))
+
+    assert [e.text for e in events if e.kind == "final"] == ["one", "two"]
+    assert len(backend.calls) == 2
+
+
+def test_edges_keep_the_buffer_bounded_over_a_long_session() -> None:
+    backend = ScriptedOfflineBackend([OfflineResult("x", [WordTiming("x", 0.0, 0.1)])] * 400)
+    rec = _edge_rec(backend, ([0.9] * 20 + [0.0] * 30) * 200)
+
+    peak = 0
+    for _ in range(200):
+        _feed(rec, (20, 3000), (30, 0))
+        peak = max(peak, len(rec._buffer))
+
+    assert peak <= SAMPLE_RATE * 8
+
+
+def test_edges_stop_at_an_onset_the_vad_has_not_confirmed_yet() -> None:
+    backend = ScriptedOfflineBackend(
+        [
+            OfflineResult("a", [WordTiming("a", 0.0, 0.1)]),
+            OfflineResult("b", [WordTiming("b", 1.0, 1.1)]),
+        ]
+    )
+    rec = _edge_rec_with(
+        backend,
+        [0.0] * 10 + [0.9] * 10 + [0.0] * 11 + [0.9] * 10 + [0.0],
+        min_speech_ms=96,
+        min_silence_ms=320,
+    )
+
+    pcm = _frames(10, 0) + _frames(10, 3000) + _frames(11, 3000) + _frames(2, 3000)
+    events = rec.accept_pcm(pcm)
+    events += _feed(rec, (8, 3000), (30, 0))
+
+    finals = [e for e in events if e.kind == "final"]
+    assert len(finals) == 2
+    assert finals[0].end <= _secs(31) + 1e-9
+    assert finals[1].start >= finals[0].end
+
+
+def test_edges_and_left_context_never_decode_more_than_the_warm_up_length() -> None:
+    backend = ScriptedOfflineBackend([OfflineResult("a", [WordTiming("a", 0.0, 0.1)])] * 20)
+    rec = SherpaOfflineRecognizer(
+        _gate(
+            [0.0] * 10 + [0.9] * 60 + [0.0],
+            min_speech_ms=0,
+            min_silence_ms=640,
+            speech_pad_ms=0,
+            max_speech_ms=640,
+        ),
+        backend,
+        sample_rate=SAMPLE_RATE,
+        emit_segment_partial=False,
+        rescue=None,
+        edges=EdgeConfig(max_decode_ms=800),
+    )
+
+    _feed(rec, (10, 3000), (60, 3000), (30, 0))
+
+    assert len(backend.calls) > 1
+    assert max(len(call) for call in backend.calls) <= SAMPLE_RATE * 800 // 1000
+
+
+def test_the_decode_cap_matches_the_warm_up_decode_length() -> None:
+    from asr_server.warmup import WARM_DECODE_SECONDS
+
+    assert EdgeConfig().max_decode_ms == round(WARM_DECODE_SECONDS * 1000)

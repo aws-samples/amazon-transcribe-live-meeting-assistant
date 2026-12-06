@@ -176,6 +176,24 @@ def test_speech_start_padding_stops_at_the_previous_segment_end() -> None:
     assert segments[1].start == pytest.approx(segments[0].end, abs=1e-6)
 
 
+def test_pending_onset_is_the_start_the_confirmed_run_reports() -> None:
+    """A pending run's onset carries the same clamp as its ``speech_start``."""
+    probs = [0.9] * 4 + [0.0] * 4 + [0.9] * 4
+    gate, _ = _gate(probs, min_speech_ms=100, min_silence_ms=100, speech_pad_ms=300)
+    events: list[VadEvent] = []
+    for _ in range(8):
+        events.extend(gate.accept_pcm(_frames(1)))
+    assert gate.pending_onset() is None
+    first_end = events[-1].t
+    events.extend(gate.accept_pcm(_frames(2)))  # a run shorter than min_speech_ms
+    pending = gate.pending_onset()
+    assert pending == pytest.approx(first_end, abs=1e-6)
+    started = gate.accept_pcm(_frames(2))
+    assert [e.kind for e in started] == ["speech_start"]
+    assert started[0].t == pytest.approx(pending, abs=1e-6)
+    assert gate.pending_onset() is None
+
+
 def test_min_silence_holds_segment_open_through_brief_dip() -> None:
     """A dip shorter than ``min_silence_ms`` must not close the segment."""
     frame_s = FRAME_MS / 1000.0
