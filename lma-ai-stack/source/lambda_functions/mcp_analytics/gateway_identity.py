@@ -29,7 +29,8 @@ user from the user pool: the user must exist, be enabled and have the token's
 Anything missing or not matching raises ``GatewayIdentityError``, and the call is
 refused before any tool runs. When the signing keys or the user pool cannot be
 read, ``GatewayUnavailableError`` is raised instead: the call is refused as well,
-but the client is told to try again rather than to sign in again.
+but the client is told to try again rather than to sign in again. Any other
+failure of the check is answered with a plain 500 (index.handle_gateway_call).
 """
 
 import json

@@ -504,14 +504,36 @@ def test_init_oauth_flow_refuses_token_url_resolving_to_non_public_address(
     state_table.put_item.assert_not_called()
 
 
-def test_init_oauth_flow_refuses_token_url_whose_host_does_not_resolve(
-    resolved: Dict[str, Any],
+@pytest.mark.parametrize(
+    "failure",
+    [
+        socket.gaierror(socket.EAI_NONAME, "Name or service not known"),
+        socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution"),
+        set(),
+    ],
+)
+def test_init_oauth_flow_asks_to_try_again_when_the_token_url_host_does_not_resolve(
+    resolved: Dict[str, Any], failure: Any
 ) -> None:
     state_table = mock.Mock()
-    resolved["nowhere.example.test"] = socket.gaierror("Name or service not known")
+    resolved["nowhere.example.test"] = failure
 
     with mock.patch.object(index.dynamodb, "Table", return_value=state_table):
         result = index.handler(_init_event(tokenUrl="https://nowhere.example.test/token"), None)
+
+    assert result == {"success": False, "error": index.TOKEN_URL_UNRESOLVED}
+    state_table.put_item.assert_not_called()
+
+
+def test_init_oauth_flow_refuses_a_token_url_host_that_cannot_be_encoded(
+    resolved: Dict[str, Any],
+) -> None:
+    """A host name the resolver cannot encode is malformed, so the help text answers it."""
+    state_table = mock.Mock()
+    resolved["bad.example.test"] = UnicodeError("label empty or too long")
+
+    with mock.patch.object(index.dynamodb, "Table", return_value=state_table):
+        result = index.handler(_init_event(tokenUrl="https://bad.example.test/token"), None)
 
     assert result == {"success": False, "error": index.TOKEN_URL_HELP}
     state_table.put_item.assert_not_called()
@@ -558,6 +580,20 @@ def test_callback_refuses_a_token_url_that_now_resolves_to_a_non_public_address(
     state_table.delete_item.assert_called_once()
 
 
+def test_callback_asks_to_try_again_when_the_token_url_host_does_not_resolve(
+    resolved: Dict[str, Any],
+) -> None:
+    resolved["example.test"] = socket.gaierror(socket.EAI_AGAIN, "Temporary failure")
+    post = mock.Mock(return_value=_FakeTokenResponse())
+
+    result, servers_table, state_table = _callback_with(post)
+
+    assert result == {"success": False, "error": index.TOKEN_URL_UNRESOLVED}
+    post.assert_not_called()
+    servers_table.put_item.assert_not_called()
+    state_table.delete_item.assert_called_once_with(Key={"State": "state-1"})
+
+
 def test_callback_token_request_follows_no_redirect() -> None:
     class Redirect:
         status_code = 302
@@ -569,7 +605,7 @@ def test_callback_token_request_follows_no_redirect() -> None:
 
     post = mock.Mock(return_value=Redirect())
 
-    result, servers_table, _ = _callback_with(post)
+    result, servers_table, state_table = _callback_with(post)
 
     assert all(call.kwargs.get("allow_redirects") is False for call in post.call_args_list)
     assert result == {
@@ -577,6 +613,7 @@ def test_callback_token_request_follows_no_redirect() -> None:
         "error": "The token endpoint refused the request (HTTP 302)",
     }
     servers_table.put_item.assert_not_called()
+    state_table.delete_item.assert_called_once_with(Key={"State": "state-1"})
 
 
 class _EchoingRefusal:
@@ -600,17 +637,19 @@ class _EchoingRefusal:
     ],
 )
 def test_callback_error_does_not_include_provider_response(error: str, expected: str) -> None:
-    result, _, _ = _callback_with(mock.Mock(return_value=_EchoingRefusal(error)))
+    result, _, state_table = _callback_with(mock.Mock(return_value=_EchoingRefusal(error)))
 
     assert result == {"success": False, "error": expected}
+    state_table.delete_item.assert_called_once_with(Key={"State": "state-1"})
 
 
 def test_callback_error_for_an_unreachable_endpoint_is_fixed_text() -> None:
     post = mock.Mock(side_effect=requests.ConnectionError("https://example.test/token 10.0.0.1"))
 
-    result, _, _ = _callback_with(post)
+    result, _, state_table = _callback_with(post)
 
     assert result == {"success": False, "error": index.TOKEN_REQUEST_UNREACHABLE}
+    state_table.delete_item.assert_called_once_with(Key={"State": "state-1"})
 
 
 @pytest.mark.parametrize("answer", [{"error": "x"}, ["access_token"], {"access_token": 5}])
@@ -623,10 +662,11 @@ def test_callback_answer_without_an_access_token_is_refused_in_fixed_text(answer
         def json() -> Any:
             return answer
 
-    result, servers_table, _ = _callback_with(mock.Mock(return_value=Answer()))
+    result, servers_table, state_table = _callback_with(mock.Mock(return_value=Answer()))
 
     assert result == {"success": False, "error": index.TOKEN_ANSWER_WITHOUT_TOKEN}
     servers_table.put_item.assert_not_called()
+    state_table.delete_item.assert_called_once_with(Key={"State": "state-1"})
 
 
 def test_an_unexpected_callback_failure_is_reported_in_fixed_text() -> None:

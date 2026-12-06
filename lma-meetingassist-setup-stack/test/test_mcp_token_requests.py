@@ -147,8 +147,9 @@ def test_token_requests_refuse_a_token_url_resolving_to_a_non_public_address(
 @pytest.mark.parametrize("request_token", REQUESTS)
 def test_token_requests_refuse_a_token_url_whose_host_does_not_resolve(request_token, post, resolved) -> None:
     resolved["login.example.test"] = socket.gaierror("Name or service not known")
-    with pytest.raises(loader.TokenRequestError):
+    with pytest.raises(loader.TokenRequestError) as refused:
         request_token()
+    assert str(refused.value) == lma_token_endpoint.TOKEN_URL_UNRESOLVED
     post.assert_not_called()
 
 

@@ -266,3 +266,9 @@ def test_chat_refuses_a_question_over_the_length_limit(monkeypatch, groups) -> N
             chat.lambda_handler(event, None)
     # Only the question within the limit was passed on.
     assert len(sent) == 1
+
+
+@pytest.mark.parametrize("message", [None, 42, ["q"]])
+def test_a_question_that_is_not_text_is_refused_as_such(message) -> None:
+    with pytest.raises(ValueError, match="must be text"):
+        chat.checked_history(message, None)

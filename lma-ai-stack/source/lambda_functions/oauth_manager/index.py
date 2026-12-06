@@ -36,7 +36,7 @@ import time
 import traceback
 import uuid
 from datetime import datetime
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 from urllib.parse import urlencode
 
 import boto3
@@ -176,6 +176,7 @@ def validate_server_url(server_url: Any) -> str:
 # The token endpoint rules (configuration layer), shared with the MCP server
 # manager and the meeting assistant's MCP server loader.
 TOKEN_URL_HELP = lma_token_endpoint.TOKEN_URL_HELP
+TOKEN_URL_UNRESOLVED = lma_token_endpoint.TOKEN_URL_UNRESOLVED
 TOKEN_REQUEST_UNREACHABLE = lma_token_endpoint.TOKEN_REQUEST_UNREACHABLE
 TOKEN_ANSWER_WITHOUT_TOKEN = lma_token_endpoint.TOKEN_ANSWER_WITHOUT_TOKEN
 token_refusal_message = lma_token_endpoint.token_refusal_message
@@ -188,11 +189,25 @@ def validate_token_url(token_url: Any) -> str:
 
     lma_token_endpoint.validate_token_url decides; it is checked when a sign-in
     starts and again just before the token request, which follows no redirect.
+    The ValidationError's text is the rules' fixed text: TOKEN_URL_HELP, or
+    TOKEN_URL_UNRESOLVED for a host that could not be resolved at that moment.
     """
     try:
         return lma_token_endpoint.validate_token_url(token_url)
     except lma_token_endpoint.TokenUrlError as exc:
-        raise ValidationError(TOKEN_URL_HELP) from exc
+        raise ValidationError(str(exc)) from exc
+
+
+def _end_sign_in(state_table: Any, state: str, error: str) -> Dict[str, Any]:
+    """Remove a sign-in's state row and answer the callback with ``error``.
+
+    Used wherever the callback ends without a token, including before a request
+    is sent (the stored token URL fails its check again). The row is removed now
+    rather than left until its TTL, so the sign-in is started again rather than
+    retried: signing in again starts a new row.
+    """
+    state_table.delete_item(Key={"State": state})
+    return {"success": False, "error": error}
 
 
 # Token requests are sent with this session: https only, and nothing is sent
@@ -483,13 +498,14 @@ def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]
             token_url = validate_token_url(token_url)
         except ValidationError as exc:
             logger.warning("Refused the stored token endpoint (%s)", _error_class(exc))
-            state_table.delete_item(Key={"State": state})
-            return {"success": False, "error": TOKEN_URL_HELP}
+            return _end_sign_in(state_table, state, str(exc))
 
         # Request tokens. TOKEN_SESSION checks the address the connection is
         # actually made to before anything is sent (PublicPeerHTTPSConnection),
         # so a host that resolves differently from the check above is refused.
         # No redirect is followed: a redirect is answered as the refusal it is.
+        refusal: Optional[str] = None
+        tokens: Any = None
         try:
             token_response = TOKEN_SESSION.post(
                 token_url,
@@ -516,23 +532,24 @@ def handle_oauth_callback(event: Dict[str, Any], context: Any) -> Dict[str, Any]
                         allow_redirects=False,
                     )
 
-                    if token_response.status_code != 200:
-                        return {"success": False, "error": token_refusal_message(token_response)}
-                else:
-                    return {"success": False, "error": token_refusal_message(token_response)}
-
-            try:
-                tokens = token_response.json()
-            except ValueError:
-                tokens = None
+            if token_response.status_code != 200:
+                refusal = token_refusal_message(token_response)
+            else:
+                try:
+                    tokens = token_response.json()
+                except ValueError:
+                    tokens = None
 
         except Exception as e:
             logger.error("Token request failed (%s)", _error_class(e))
-            return {"success": False, "error": TOKEN_REQUEST_UNREACHABLE}
+            refusal = TOKEN_REQUEST_UNREACHABLE
+
+        if refusal is not None:
+            return _end_sign_in(state_table, state, refusal)
 
         if not isinstance(tokens, dict) or not isinstance(tokens.get("access_token"), str):
             logger.error("The token endpoint's answer held no access token")
-            return {"success": False, "error": TOKEN_ANSWER_WITHOUT_TOKEN}
+            return _end_sign_in(state_table, state, TOKEN_ANSWER_WITHOUT_TOKEN)
 
         # Encrypt tokens
         encrypted_access = encrypt_token(tokens["access_token"])

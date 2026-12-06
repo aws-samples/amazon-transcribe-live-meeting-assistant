@@ -125,6 +125,11 @@ GATEWAY_UNAVAILABLE_MESSAGE = (
     "in a moment."
 )
 
+# The answer to a gateway call whose caller check failed for any other reason (a
+# configuration or coding fault). No tool runs; it carries no exception text, and
+# it is not presented as something a retry would get past.
+GATEWAY_CHECK_FAILED_MESSAGE = "LMA could not check the OAuth sign-in, so the tool did not run."
+
 
 def infer_tool(tool_input: Dict[str, Any]) -> str:
     """One of the seven original tools, guessed from the arguments of an unnamed call."""
@@ -246,13 +251,20 @@ def handle_gateway_call(event: Dict[str, Any], gateway: Dict[str, Any]) -> Dict[
     except gateway_identity.GatewayIdentityError as error:
         logger.warning(f"Refused a gateway call to {tool_name}: {error}")
         return error_response(403, GATEWAY_IDENTITY_MESSAGE)
-    except Exception as error:  # pylint: disable=broad-except
-        # The user pool or its signing keys could not be read (GatewayUnavailableError),
-        # or the check failed unexpectedly: there is no caller yet, so no tool runs.
+    except gateway_identity.GatewayUnavailableError as error:
+        # The user pool or its signing keys could not be read: there is no caller
+        # yet, so no tool runs, and the call may be retried.
         logger.error(
             f"Could not check the caller of a gateway call to {tool_name}: {error}", exc_info=True
         )
         return error_response(503, GATEWAY_UNAVAILABLE_MESSAGE)
+    except Exception as error:  # pylint: disable=broad-except
+        # Any other failure of the check (a missing setting, a coding fault) is
+        # lasting: no tool runs, and the answer is a plain 500 with fixed text.
+        logger.error(
+            f"The caller check of a gateway call to {tool_name} failed: {error}", exc_info=True
+        )
+        return error_response(500, GATEWAY_CHECK_FAILED_MESSAGE)
     if caller.role not in MCP_ROLES:
         logger.warning(f"Refused a gateway call for role {caller.role}")
         return error_response(403, ROLE_REFUSAL_MESSAGE)

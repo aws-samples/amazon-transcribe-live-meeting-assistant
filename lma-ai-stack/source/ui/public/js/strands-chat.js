@@ -1029,9 +1029,9 @@ function sendMessage() {
     return askQuestion(question, context);
 }
 
-// The longest question sendMessage's Lambda accepts (CHAT_LIMITS.MAX_MESSAGE_CHARS
-// in src/hooks/use-strands-chat-bridge.js, which use-strands-chat-bridge.limits.test.jsx
-// holds equal to this copy).
+// The longest question sendChatMessage's Lambda (strands_chat_interface) accepts
+// (CHAT_LIMITS.MAX_MESSAGE_CHARS in src/hooks/use-strands-chat-bridge.js, which
+// use-strands-chat-bridge.limits.test.jsx holds equal to this copy).
 const MAX_QUESTION_CHARS = 16000;
 const QUESTION_TOO_LONG = `The question is longer than ${MAX_QUESTION_CHARS.toLocaleString('en-US')} characters; shorten it`;
 

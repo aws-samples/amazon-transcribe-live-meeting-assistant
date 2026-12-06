@@ -793,6 +793,19 @@ def test_saved_credentials_refuse_a_token_url_that_is_not_public_https(
     table.update_item.assert_not_called()
 
 
+@pytest.mark.parametrize("auth_type", ["oauth_client_credentials", "oauth2"])
+def test_saved_credentials_ask_to_try_again_when_the_token_url_host_does_not_resolve(
+    resolved, auth_type
+) -> None:
+    resolved["login.example.test"] = set()  # the host resolved to no address
+    result, table = _save_credentials_with(
+        _oauth_auth(auth_type, "https://login.example.test/token")
+    )
+    assert result["Success"] is False
+    assert result["Message"] == index.lma_token_endpoint.TOKEN_URL_UNRESOLVED
+    table.update_item.assert_not_called()
+
+
 def test_client_credentials_without_a_token_url_are_refused(resolved) -> None:
     result, table = _save_credentials_with(_oauth_auth("oauth_client_credentials", None))
     assert result["Success"] is False
