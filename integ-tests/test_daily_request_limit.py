@@ -176,7 +176,9 @@ def _ask(deployment, user, call_id: str) -> tuple[dict, str]:
         deployment, user, SEND, {"input": {"CallId": call_id, "Message": "In one sentence, what is this?"}}
     )
     sent = ((body or {}).get("data") or {}).get("sendChatMessage") or {}
-    return sent, "" if sent.get("MessageId") else f"HTTP {status} {probe.error_text(body)}"
+    # The whole message: probe.error_text cuts each one short.
+    errors = "; ".join(str(e.get("message")) for e in (body or {}).get("errors") or [])
+    return sent, "" if sent.get("MessageId") else f"HTTP {status} {errors}"
 
 
 def _result(body: dict, field: str) -> dict:
