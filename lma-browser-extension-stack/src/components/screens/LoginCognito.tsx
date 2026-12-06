@@ -29,7 +29,8 @@ function LoginCognito() {
   // With the panel run as a web page, the hosted UI redirects back with
   // ?code=... . The code is taken out of the address as it is read, so it is
   // redeemed once: later renders, and React's second run of this effect in
-  // development, find no code.
+  // development, find no code. A code that arrives while already signed in is
+  // taken out of the address and dropped.
   useEffect(() => {
     const code = takeAuthorizationCode(window.location, window.history);
     if (code && !loggedIn) {

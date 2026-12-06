@@ -51,7 +51,10 @@ def served_hosted_ui(download_url: str) -> str:
     with urllib.request.urlopen(download_url, timeout=60) as response:  # noqa: S310 - the stack's own https URL
         data = response.read()
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        names = archive.namelist()
+        assert "lma_config.json" in names, f"no lma_config.json at the root of {download_url}"
         config = json.loads(archive.read("lma_config.json"))
+    assert config.get("cognitoDomain"), f"no cognitoDomain in the lma_config.json of {download_url}"
     return config["cognitoDomain"].rstrip("/")
 
 
