@@ -282,6 +282,22 @@ def test_the_discovery_session_summary_and_agenda_sections_are_the_default_ones(
     assert prompts["8#AGENDA COVERAGE"] == shipped["AGENDA COVERAGE"]
 
 
+#: The rule the Full record profile adds to every section a model writes, and to
+#: its structured action items, so the summary kept after the transcript is
+#: deleted carries no long passage of it.
+PARAPHRASE_RULE = (
+    "Paraphrase. Never quote more than ten consecutive words of what was said, typed or "
+    "shown on screen."
+)
+
+
+def test_the_full_record_profile_paraphrases_in_every_section_a_model_writes(seeder) -> None:
+    profile = seeder.shipped_summary_profiles()["engagement-full-record"]
+    written = {k: v for k, v in profile["prompts"].items() if v != "{chat_links}"}
+    assert written and all(v.endswith(PARAPHRASE_RULE) for v in written.values())
+    assert profile["actionItemsInstructions"] == PARAPHRASE_RULE
+
+
 def test_the_full_record_profile_lists_its_sections_in_reading_order(seeder) -> None:
     """SUMMARY and ACTION ITEMS lead, as every summary is read; the chat's links are code's."""
     profile = seeder.shipped_summary_profiles()["engagement-full-record"]
@@ -297,11 +313,14 @@ def test_the_full_record_profile_lists_its_sections_in_reading_order(seeder) -> 
         "7#SCREENS SHARED",
     ]
     prompts = profile["prompts"]
-    # The sections it shares with the discovery-session profile are word for word its.
-    assert prompts["1#SUMMARY"] == discovery["1#SUMMARY"]
-    assert prompts["2#ACTION ITEMS"] == discovery["3#ACTION ITEMS"]
-    assert prompts["3#DECISIONS"] == discovery["2#DECISIONS"]
-    assert prompts["4#RISKS AND CONSTRAINTS"] == discovery["5#RISKS AND CONSTRAINTS"]
+    # The sections it shares with the discovery-session profile are word for word
+    # its, with the paraphrase rule added.
+    assert prompts["1#SUMMARY"] == f"{discovery['1#SUMMARY']} {PARAPHRASE_RULE}"
+    assert prompts["2#ACTION ITEMS"] == f"{discovery['3#ACTION ITEMS']} {PARAPHRASE_RULE}"
+    assert prompts["3#DECISIONS"] == f"{discovery['2#DECISIONS']} {PARAPHRASE_RULE}"
+    assert prompts["4#RISKS AND CONSTRAINTS"] == (
+        f"{discovery['5#RISKS AND CONSTRAINTS']} {PARAPHRASE_RULE}"
+    )
     assert "{chat}" in prompts["5#CHAT HIGHLIGHTS"]
     assert "Sender:" in prompts["5#CHAT HIGHLIGHTS"]
     # Listed by code, with no model call (bedrock_summary_lambda.lists_links_only).
