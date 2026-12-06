@@ -40,7 +40,16 @@ describe('verifyEmbedTokens', () => {
   it('accepts a current sign-in of the signed-in user to this deployment', async () => {
     const d = deployment();
     await expect(verifyEmbedTokens({ idToken: id(), accessToken: access() }, d)).resolves.toBeUndefined();
-    expect(d.getUser).toHaveBeenCalledWith(REGION, access());
+    expect(d.getUser).toHaveBeenCalledWith(REGION, access(), 'amazonaws.com');
+  });
+
+  it("checks the issuer and calls Cognito with the partition's domain suffix", async () => {
+    const issuer = `https://cognito-idp.cn-north-1.amazonaws.com.cn/${POOL}`;
+    const tokens = { idToken: id({ iss: issuer }), accessToken: access({ iss: issuer }) };
+    const d = deployment({ region: 'cn-north-1', urlSuffix: 'amazonaws.com.cn' });
+    await expect(verifyEmbedTokens(tokens, d)).resolves.toBeUndefined();
+    expect(d.getUser).toHaveBeenCalledWith('cn-north-1', tokens.accessToken, 'amazonaws.com.cn');
+    await expect(verifyEmbedTokens(tokens, deployment({ region: 'cn-north-1' }))).rejects.toThrow(TOKEN_REFUSAL);
   });
 
   it.each([

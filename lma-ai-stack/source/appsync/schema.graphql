@@ -1172,11 +1172,11 @@ input UpdateVirtualParticipantInput {
 	# whatever status its own lifecycle last wrote.
 	status: String
 	# The meeting the Virtual Participant captures, which it makes when it
-	# starts. Accepted only from a caller with IAM credentials (the Virtual
-	# Participant), never from a signed-in user.
+	# starts. Accepted only from backend roles with IAM credentials (the
+	# Virtual Participant), never from a signed-in user.
 	CallId: ID
-	# The live viewer fields. The resolver accepts them only from a caller with
-	# IAM credentials (the Virtual Participant), never from a signed-in user.
+	# The live viewer fields. The resolver accepts them only from backend roles
+	# with IAM credentials (the Virtual Participant), never from a signed-in user.
 	vncEndpoint: String
 	vncPort: Int
 	vncReady: Boolean

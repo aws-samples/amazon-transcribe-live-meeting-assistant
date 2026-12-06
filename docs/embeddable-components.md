@@ -952,10 +952,16 @@ postMessage event to the parent, just as if it had loaded normally.
 stack's own Region (`MICROVM`). See
 [Where the viewer connects](virtual-participant.md#how-a-viewer-is-authorized).
 
+The Virtual Participant publishes an address in one of these forms when it starts, so the usual
+causes are an address that something other than this Virtual Participant wrote on the record (a
+script or tool calling `updateVirtualParticipant` with a backend role's IAM credentials, or a write
+made before the stack was updated), or a live view opened from the web UI of another deployment.
+
 **Solutions**:
-1. Start a new Virtual Participant after the stack update has finished; one started from an older
-   Virtual Participant image, or on another deployment, can publish an address in another form.
-2. Open the live view from the web UI of the deployment that runs the Virtual Participant.
+1. Open the live view from the web UI of the deployment that runs the Virtual Participant.
+2. Start a new Virtual Participant; it publishes its own address when it starts.
+3. If a script or tool of yours writes `vncEndpoint`, `vncPort` or `vncReady`, stop it doing so:
+   only the Virtual Participant should write them.
 
 ### Issue: Cross-origin errors in browser console
 
