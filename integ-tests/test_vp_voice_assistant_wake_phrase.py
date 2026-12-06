@@ -12,7 +12,7 @@ answers the request or declines it as one that was not addressed to it.
 
 ``test_a_wake_phrase_question_is_answered_aloud``
     With the Virtual Participant section set to the Amazon Nova Sonic voice
-    assistant and wake-phrase activation, for the length of the module, a
+    assistant and wake-phrase activation (by the module's fixture), a
     scripted guest (``scripts/meeting_guest``) joins a Google Meet and, after a
     lead-in long enough for a Virtual Participant to join too, asks *"Hey Alex,
     what is the capital city of Australia?"* every ``ASK_EVERY_S`` seconds. A
@@ -20,8 +20,9 @@ answers the request or declines it as one that was not addressed to it.
     own channel in the meeting transcript (``LOCAL``, what it said into the
     meeting) must name Canberra within ``ANSWER_AFTER_SPEECH_S`` of the guest's
     questions beginning at the latest, and none of what it said may decline the
-    question for not having been addressed. The model the Virtual Participant
-    used and the time to the answer are printed.
+    question for not having been addressed. The Model ID the Nova Sonic Voice
+    Assistant section names (as configured, not as the Virtual Participant
+    reports it) and the time to the answer are printed.
 
 The wake phrases and the assistant's name are the shipped ones ("hey alex",
 "You are Alex"); the test skips when the deployment's wake phrases do not
@@ -244,7 +245,8 @@ def test_a_wake_phrase_question_is_answered_aloud(
             f"the guest's questions began at the latest; it said: {everything}"
         )
         print(
-            f"answered at most {time.monotonic() - speech_by:.0f}s after the questions began; "
+            f"answered at most {time.monotonic() - speech_by:.0f}s after the questions began "
+            f"(Model ID as configured: {model}); "
             f"the Virtual Participant said: {said}"
         )
     finally:

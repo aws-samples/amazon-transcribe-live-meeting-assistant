@@ -76,6 +76,9 @@ test('the activation request starts with the wake phrase whichever configured ph
 test('a wake phrase with no request after it sends no message', async () => {
     assert.deepEqual(await activateWith('Hey Alex.'), []);
     assert.deepEqual(await activateWith('Hey Alex, hi.'), []);
+    // Recognised as a wake phrase too: nothing is left once it is removed.
+    assert.deepEqual(await activateWith('OK Alex.'), []);
+    assert.deepEqual(await activateWith('Hello Alex!'), []);
 });
 
 test('the request is one the wake-phrase prompt counts as addressed', async () => {
