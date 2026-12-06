@@ -3832,6 +3832,20 @@ def _guidance_research(event: Dict[str, Any]) -> Dict[str, Any]:
     return guidance_research.response(outcome, offered)
 
 
+def requested_by_of(event: Dict[str, Any]) -> Optional[str]:
+    """The signed-in user who asked: ``requested_by`` (the orchestrator sets it
+    for a question from the meeting page's chat or the MCP server), else the
+    ``requester`` a chat answer streams to. None for a request made in the
+    meeting, by the backend, or for live guidance research."""
+    if not isinstance(event, dict) or event.get('action'):
+        return None
+    for key in ('requested_by', 'requester'):
+        value = event.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
 def handler(event, context):
     """
     Lambda handler for Strands-based meeting assistance with tools
@@ -3844,6 +3858,9 @@ def handler(event, context):
         "userEmail": "user@example.com"
     }
     """
+    # The person whose request this answers, for the metering records' RequestedBy:
+    # set afresh on every invocation, so nothing carries over from the last one.
+    call_metering.set_requested_by(requested_by_of(event))
     try:
         # ============================================================
         # Warmup handler: short-circuit for keep-alive pings

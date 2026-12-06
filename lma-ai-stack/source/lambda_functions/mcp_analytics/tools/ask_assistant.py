@@ -21,6 +21,12 @@ ends a request after 29 seconds: it then returns the answer's id, and
 get_meeting_assistant_answer returns the answer once it is stored.
 
 Nothing in the meeting assistant itself is specific to these tools.
+
+A question is counted against the caller's daily limit of meeting assistant,
+summary and agenda requests, which the meeting page's chat shares (the
+configuration layer's lma_request_limits), just before it is sent; a question
+over the limit is refused with the time the count starts again. The answer's
+metering records name the caller (``RequestedBy``).
 """
 
 import os
@@ -30,7 +36,21 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
+import boto3
+import lma_request_limits  # configuration layer
+
 from tools.access import Caller, calls_table, invoke_function_async, require_meeting
+
+_counter_client = None
+
+
+def counter_client():
+    """The low-level DynamoDB client the daily request count is written with."""
+    global _counter_client  # pylint: disable=global-statement
+    if _counter_client is None:
+        _counter_client = boto3.client("dynamodb")
+    return _counter_client
+
 
 MAX_QUESTION_CHARS = 4000
 #: How long ask_meeting_assistant waits for the answer before it returns the
@@ -119,8 +139,21 @@ def execute(
         "CreatedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "ExpiresAfter": int(now) + EXPIRES_AFTER_SECONDS,
         "Owner": caller.user_id,
+        # Named on the answer's metering records; nothing is streamed to them.
+        "RequestedBy": caller.user_id,
     }
-    invoke_function_async(os.environ.get("ASYNC_AGENT_ASSIST_ORCHESTRATOR_ARN", ""), payload)
+    table = os.environ.get("CALLS_TABLE", "")
+    try:
+        reservation = lma_request_limits.reserve(
+            counter_client(), table, caller.user_id, caller.is_admin
+        )
+    except lma_request_limits.DailyLimitReached as refused:
+        raise ValueError(str(refused)) from refused
+    try:
+        invoke_function_async(os.environ.get("ASYNC_AGENT_ASSIST_ORCHESTRATOR_ARN", ""), payload)
+    except Exception:
+        lma_request_limits.release(counter_client(), table, reservation)
+        raise
 
     deadline = time.monotonic() + wait_seconds
     while True:

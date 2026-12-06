@@ -18,6 +18,11 @@ Reachable two ways, both doing the same work:
 
 Either way an agenda is stored only if one was actually stated; see pure.py for
 how that is held. Segments are read straight from DynamoDB.
+
+An on-demand pass is counted against the caller's daily limit of meeting
+assistant, summary and agenda requests (the configuration layer's
+lma_request_limits) just before its model call, and its metering record names
+the caller (``RequestedBy``). The automatic pass is neither counted nor named.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ import os
 from datetime import datetime, timezone
 
 import boto3
+import lma_request_limits  # configuration layer
 import pure
 import requests
 from bedrock_compat import SUMMARY_MAX_TOKENS, build_inference_config, extract_text
@@ -295,8 +301,9 @@ def claim_automatic_pass(call_id, now_iso):
         raise
 
 
-def call_bedrock(prompt, call_id):
-    """One model call, metered against the meeting.
+def call_bedrock(prompt, call_id, requested_by=None):
+    """One model call, metered against the meeting (and ``requested_by``, the
+    signed-in user who pressed Derive agenda, where there is one).
 
     Temperature 0 where the model accepts it: this is extraction. Sized like a
     summary section, which reads a transcript of the same order. The model is the
@@ -323,6 +330,7 @@ def call_bedrock(prompt, call_id):
         bedrock_service(model_id),
         bedrock_usage(response.get("usage")),
         region=BEDROCK_REGION if BEDROCK_REGION != os.environ.get("AWS_REGION") else None,
+        requested_by=requested_by,
     )
     return extract_text(response)
 
@@ -399,7 +407,24 @@ def derive(call_id, identity=None, automatic=False):
     if not transcript:
         return {"ok": True, "reason": "nothing has been said in the meeting yet", "derived": False}
 
-    raw = call_bedrock(pure.build_prompt(transcript), call_id)
+    # An on-demand pass is counted against the caller's daily limit of meeting
+    # assistant, summary and agenda requests just before the model call, so a
+    # pass refused or ended above is not. The automatic pass has no caller.
+    username = (identity or {}).get("username") or (identity or {}).get("sub")
+    try:
+        reservation = lma_request_limits.reserve(
+            dynamodb,
+            EVENT_SOURCING_TABLE,
+            username,
+            "Admin" in ((identity or {}).get("groups") or []),
+        )
+    except lma_request_limits.DailyLimitReached as refused:
+        return {"ok": False, "reason": str(refused), "derived": False}
+    try:
+        raw = call_bedrock(pure.build_prompt(transcript), call_id, requested_by=username)
+    except Exception:
+        lma_request_limits.release(dynamodb, EVENT_SOURCING_TABLE, reservation)
+        raise
     items = pure.parse_model_response(raw, transcript)
     # The decision and its size, never the content: the transcript and the
     # agenda are meeting content.

@@ -281,6 +281,13 @@ def publish_lambda_agent_assist_transcript_segment(
         if isinstance(attachments, dict) and not participant:
             lambda_agent_assist_input["assistant_attachments"] = attachments
 
+    # The signed-in user who asked (strands_chat_interface and the MCP
+    # ask_meeting_assistant tool set it), named on the answer's metering
+    # records. Never taken from a wake phrase, which is spoken in the meeting.
+    requested_by = message.get("RequestedBy") if channel == CHAT_ASSISTANT_CHANNEL else None
+    if isinstance(requested_by, str) and requested_by:
+        lambda_agent_assist_input["requested_by"] = requested_by
+
     transcript_segment = get_lambda_agent_assist_transcript(
         **lambda_agent_assist_input,
         request_channel=channel,
@@ -303,6 +310,7 @@ def get_lambda_agent_assist_transcript(
     participant_for_owner: Any = None,
     requester: str = "",
     assistant_attachments: Any = None,
+    requested_by: str = "",
 ):
     """Sends Lambda Agent Assist Requests.
 
@@ -316,6 +324,10 @@ def get_lambda_agent_assist_transcript(
 
     ``assistant_attachments`` is the conversation and the files that person
     attached to it, which the meeting assistant reads for them alone.
+
+    ``requested_by`` is the signed-in user who asked, from the meeting page or
+    the MCP server: the meeting assistant names them on the answer's metering
+    records. Nothing is streamed to them on its account.
     """
     call_id = transcript_segment_args["CallId"]
 
@@ -337,6 +349,8 @@ def get_lambda_agent_assist_transcript(
         payload["requester"] = requester
         if assistant_attachments:
             payload["assistant_attachments"] = assistant_attachments
+    if requested_by:
+        payload["requested_by"] = requested_by
     # A wake phrase is spoken in the meeting by whoever is in it, so it is an
     # in-meeting request: the meeting assistant answers it as the Meeting
     # Assistant section's In-meeting requests setting allows. A question from

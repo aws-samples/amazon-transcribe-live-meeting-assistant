@@ -387,3 +387,34 @@ def test_an_unreadable_source_costs_the_line_its_source_and_nothing_else() -> No
     )
     (line,) = result["Items"]
     assert line["Priced"] and line["PriceSource"] == "The price table LMA ships"
+
+
+def test_the_cost_of_each_persons_requests_is_totalled_and_the_rest_names_nobody() -> None:
+    ann, bob = {"RequestedBy": "ann"}, {"RequestedBy": "bob"}
+    result = pricing.estimate_call_cost(
+        "c",
+        [
+            record("MeetingAssistant", "bedrock/m", {"inputTokens": 1000, "requests": 1}, **ann),
+            record("MeetingAssistant", "bedrock/m", {"outputTokens": 100}, **ann),
+            record("Summary", "bedrock/m", {"outputTokens": 500}, Region="us-west-2", **bob),
+            # Unpriced usage adds nothing to a person's total, as to the meeting's.
+            record("AgendaDerivation", "bedrock/unknown", {"inputTokens": 5}, **bob),
+            record("Transcription", "transcribe/streaming", {"seconds": 60}),
+        ],
+        TABLE,
+        "us-east-1",
+        now=NOW,
+    )
+    assert result["RequesterTotals"] == [
+        {"Requester": "bob", "Cost": 0.003, "RecordCount": 2},
+        {"Requester": "ann", "Cost": 0.0015, "RecordCount": 2},
+    ]
+    attributed = sum(t["Cost"] for t in result["RequesterTotals"])
+    assert result["TotalCost"] == pytest.approx(attributed + 60 * 0.0001667)
+
+
+def test_an_estimate_with_no_named_requests_has_no_person_totals() -> None:
+    result = pricing.estimate_call_cost(
+        "c", [record("Transcription", "transcribe/streaming", {"seconds": 60})], TABLE, "us-east-1"
+    )
+    assert result["RequesterTotals"] == []

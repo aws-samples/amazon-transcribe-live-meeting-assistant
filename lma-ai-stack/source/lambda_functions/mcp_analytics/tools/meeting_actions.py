@@ -54,6 +54,11 @@ query GetCallCost($CallId: ID!) {
       Context
       Cost
     }
+    RequesterTotals {
+      Requester
+      Cost
+      RecordCount
+    }
     Items {
       Context
       Service

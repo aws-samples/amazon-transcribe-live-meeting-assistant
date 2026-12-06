@@ -83,6 +83,7 @@ def build_item(
     expiration_days: Optional[float] = None,
     record_id: Optional[str] = None,
     now: Optional[datetime] = None,
+    requested_by: Optional[str] = None,
 ) -> Dict[str, Any]:
     """The DynamoDB item, in the shape ``lma_metering.records.build_item`` writes."""
     if not call_id or not context or not service:
@@ -110,6 +111,8 @@ def build_item(
         "Source": {"S": source},
         "RecordedAt": {"S": recorded_at},
     }
+    if requested_by:
+        item["RequestedBy"] = {"S": str(requested_by)}
     if expiration_days is None:
         expiration_days = _retention_days()
     if expiration_days and expiration_days > 0:
@@ -149,6 +152,18 @@ def retention_days() -> Optional[float]:
 
 _client = None
 
+#: The signed-in user whose request this invocation answers, written on its
+#: records as ``RequestedBy``. Set by the handler at the start of every
+#: invocation (one request per execution environment at a time), and None for
+#: a request made in the meeting or by the backend.
+_requested_by: Optional[str] = None
+
+
+def set_requested_by(username: Optional[str]) -> None:
+    """Name the user this invocation's records are for, or None for nobody."""
+    global _requested_by  # pylint: disable=global-statement
+    _requested_by = str(username) if username else None
+
 
 def record(
     call_id: Optional[str], context: str, service: str, usage: Mapping[str, float], *, source: str
@@ -159,7 +174,9 @@ def record(
     if not table or not call_id:
         return False
     try:
-        item = build_item(call_id, context, service, usage, source=source)
+        item = build_item(
+            call_id, context, service, usage, source=source, requested_by=_requested_by
+        )
     except ValueError as error:
         logger.info("not metering %s for %s: %s", service, context, error)
         return False

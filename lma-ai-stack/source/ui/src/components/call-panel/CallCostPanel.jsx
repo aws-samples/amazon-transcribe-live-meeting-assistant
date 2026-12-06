@@ -237,6 +237,27 @@ export const CallCostBreakdown = ({ estimate = null, error = null, compact = fal
               </Box>
             }
           />
+          {(estimate.RequesterTotals || []).length > 0 && (
+            <ExpandableSection headerText="By person who asked" variant="footer">
+              <SpaceBetween size="xs">
+                <Box variant="small" color="text-body-secondary">
+                  The part of the estimate each signed-in user&apos;s requests incurred: questions to the meeting
+                  assistant from the meeting page or the MCP server, summary regenerations and agenda derivations.
+                  Transcription, the end-of-meeting summary and the rest of the meeting&apos;s own usage are in no
+                  person&apos;s total.
+                </Box>
+                <Table
+                  variant="embedded"
+                  items={estimate.RequesterTotals}
+                  trackBy="Requester"
+                  columnDefinitions={[
+                    { id: 'requester', header: 'Person', cell: (row) => row.Requester },
+                    { id: 'cost', header: 'Estimated cost', cell: (row) => formatCost(row.Cost, currency) },
+                  ]}
+                />
+              </SpaceBetween>
+            </ExpandableSection>
+          )}
           <ExpandableSection headerText="What this estimate does not include" variant="footer">
             <ul>
               {(estimate.NotIncluded || []).map((text) => (

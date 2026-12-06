@@ -154,6 +154,14 @@
       "type": "integer",
       "default": 20
     },
+    "dailyRequestsPerUser": {
+      "type": "integer",
+      "default": 200
+    },
+    "dailyRequestsPerAdmin": {
+      "type": "integer",
+      "default": 0
+    },
     "toolSelection": {
       "type": "object",
       "default": {

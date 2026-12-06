@@ -1205,6 +1205,32 @@ def test_each_summary_section_records_its_token_usage_against_the_meeting(monkey
             "outputTokens": {"N": "80"},
             "requests": {"N": "1"},
         }
+        assert "RequestedBy" not in item
+
+
+def test_a_regenerations_records_name_who_started_it_and_the_next_run_does_not(
+    monkeypatch,
+) -> None:
+    response = {
+        "output": {"message": {"content": [{"text": "a summary"}]}},
+        "usage": {"inputTokens": 10, "outputTokens": 2},
+    }
+    install(
+        monkeypatch,
+        bedrock=FakeBedrock(response=response),
+        templates=ddb_item(**{"1#Summary": "p {transcript}"}),
+        custom=ddb_item(),
+    )
+    metering = FakeMeteringTable()
+    monkeypatch.setattr(
+        index, "METERING", index.MeteringWriter("calls", source="test", client=metering)
+    )
+    index.handler({"CallId": CALL_ID, "RequestedBy": "ann@example.com"}, None)
+    index.handler({"CallId": CALL_ID}, None)
+    assert [item.get("RequestedBy") for item in metering.items] == [
+        {"S": "ann@example.com"},
+        None,
+    ]
 
 
 # --------------------------------------------------------------------------

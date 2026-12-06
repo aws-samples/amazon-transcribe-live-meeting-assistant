@@ -29,14 +29,38 @@ for _path in (str(LAYER), str(HERE.parent)):
 from tools._meeting_fakes import FakeTable, Recorder  # noqa: E402
 
 
+class RequestCounter:
+    """The daily request count's conditional update (lma_request_limits), as DynamoDB applies it."""
+
+    def __init__(self):
+        self.counts = {}
+
+    def update_item(self, **kwargs):
+        from botocore.exceptions import ClientError
+
+        key = (kwargs["Key"]["PK"]["S"], kwargs["Key"]["SK"]["S"])
+        values = kwargs["ExpressionAttributeValues"]
+        count = self.counts.get(key, 0)
+        if ":limit" in values:
+            if count >= int(values[":limit"]["N"]):
+                raise ClientError({"Error": {"Code": "ConditionalCheckFailedException"}}, "Update")
+            self.counts[key] = count + 1
+        else:
+            self.counts[key] = count - 1
+        return {}
+
+
 @pytest.fixture
 def calls_table(monkeypatch):
-    """The EventSourcing table every tool reads."""
+    """The EventSourcing table every tool reads; its daily request counts are `table.requests`."""
     from tools import access, ask_assistant, transcript_rows
 
     table = FakeTable()
     for module in (access, ask_assistant, transcript_rows):
         monkeypatch.setattr(module, "calls_table", lambda: table)
+    table.requests = RequestCounter()
+    monkeypatch.setattr(ask_assistant, "counter_client", lambda: table.requests)
+    monkeypatch.setenv("CALLS_TABLE", "calls")
     return table
 
 

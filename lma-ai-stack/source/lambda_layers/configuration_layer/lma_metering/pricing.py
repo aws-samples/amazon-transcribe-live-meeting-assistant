@@ -294,6 +294,39 @@ def _priced_line(
     return cost
 
 
+def _requester_totals(
+    records: Iterable[Mapping[str, Any]],
+    default_region: str,
+    tables: "_Tables",
+    non_chargeable: set,
+) -> List[Dict[str, Any]]:
+    """The estimated cost of the usage each signed-in user's requests incurred.
+
+    From the records that name one (``RequestedBy``), priced line by line as the
+    estimate prices them: a unit with no price adds nothing, as it adds nothing
+    to the total. Usage the meeting incurred on its own names nobody and is in
+    no person's total. Largest first.
+    """
+    totals: Dict[str, Dict[str, Any]] = {}
+    for record in records:
+        who = record.get("RequestedBy")
+        service = str(record.get("Service") or "")
+        if not isinstance(who, str) or not who or not service:
+            continue
+        prices = tables.region(str(record.get("Region") or default_region))[0]
+        entry = _price_entry(prices, service)[0]
+        bucket = totals.setdefault(who, {"Requester": who, "Cost": 0.0, "RecordCount": 0})
+        bucket["RecordCount"] += 1
+        for unit, quantity in counter_usage(record).items():
+            price = None if unit in non_chargeable else _unit_price(entry, unit)
+            if price is not None:
+                bucket["Cost"] += quantity * price
+    return [
+        {**bucket, "Cost": round(bucket["Cost"], 6)}
+        for bucket in sorted(totals.values(), key=lambda b: (-b["Cost"], b["Requester"]))
+    ]
+
+
 def estimate_call_cost(
     call_id: str,
     records: Iterable[Mapping[str, Any]],
@@ -400,6 +433,7 @@ def estimate_call_cost(
             {"Context": c, "Cost": round(v, 6)}
             for c, v in sorted(context_totals.items(), key=lambda kv: _context_rank(kv[0]))
         ],
+        "RequesterTotals": _requester_totals(records, deployment_region, tables, non_chargeable),
         "Items": items,
         "UnpricedCount": unpriced,
         "CustomPriceCount": custom,

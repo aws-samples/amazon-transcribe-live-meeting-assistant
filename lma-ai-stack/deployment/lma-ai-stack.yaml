@@ -5395,8 +5395,10 @@ Resources:
           # Embedded Metric Format records in the LMA stack's namespace.
           MEETING_EVENT_BUS_NAME: !Ref MeetingEventBusName
           METRIC_NAMESPACE: !Ref LMAStackName
-      # lma_events and lma_notifications. Pure Python, so compatible with this
-      # function's default architecture.
+          # The Meeting Assistant section's daily request limits.
+          CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
+      # lma_events, lma_notifications and lma_request_limits. Pure Python, so
+      # compatible with this function's default architecture.
       Layers:
         - !Ref ConfigurationPythonLayer
       # The platform's own retries are off for this function. Its second leg is
@@ -5426,6 +5428,8 @@ Resources:
     # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data - only table names, function ARNs and an endpoint"
     DependsOn:
       - SummaryRegeneratorFunctionLogGroup
+      # Ordered behind the seeder, like every configuration reader.
+      - SeedConfiguration
 
   SummaryRegeneratorFunctionLogGroup:
     Type: AWS::Logs::LogGroup
@@ -5460,6 +5464,22 @@ Resources:
                 Action:
                   - dynamodb:GetItem
                 Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${EventSourcingTable}"
+              # The caller's daily count of meeting assistant, summary and
+              # agenda requests (lma_request_limits), only under usr#.
+              - Effect: Allow
+                Action:
+                  - dynamodb:UpdateItem
+                Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${EventSourcingTable}"
+                Condition:
+                  ForAllValues:StringLike:
+                    "dynamodb:LeadingKeys":
+                      - "usr#*"
+              # Read-only, on the shared configuration table: the daily limits
+              # are read from its Meeting Assistant section.
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                Resource: !GetAtt ConfigurationTable.Arn
               - Effect: Allow
                 Action:
                   - appsync:GraphQL
@@ -5503,6 +5523,8 @@ Resources:
               - Effect: Allow
                 Action:
                   - kms:Decrypt
+                  - kms:Encrypt
+                  - kms:GenerateDataKey
                   - kms:DescribeKey
                 Resource: !Ref CustomerManagedEncryptionKeyArn
                 Condition:
@@ -12752,12 +12774,32 @@ Resources:
               Resource:
                 - !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${LMAStackName}/zoom-credentials/*"
             # Read-only, on the shared configuration table: the search tool's
-            # model is read from its Amazon Bedrock Models section. The KMS
-            # decrypt this needs is granted above.
+            # model is read from its Amazon Bedrock Models section, and
+            # ask_meeting_assistant's daily request limit from its Meeting
+            # Assistant section. The KMS decrypt this needs is granted above.
             - Effect: Allow
               Action:
                 - dynamodb:GetItem
               Resource: !GetAtt ConfigurationTable.Arn
+            # ask_meeting_assistant: the caller's daily count of meeting
+            # assistant, summary and agenda requests (lma_request_limits),
+            # only under usr#.
+            - Effect: Allow
+              Action:
+                - dynamodb:UpdateItem
+              Resource: !GetAtt EventSourcingTable.Arn
+              Condition:
+                ForAllValues:StringLike:
+                  "dynamodb:LeadingKeys":
+                    - "usr#*"
+            - Effect: Allow
+              Action:
+                - kms:Encrypt
+                - kms:GenerateDataKey
+              Resource: !Ref CustomerManagedEncryptionKeyArn
+              Condition:
+                StringEquals:
+                  "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
     DependsOn:
       - MCPServerAnalyticsLogGroup
       # Ordered behind the seeder, like every configuration reader.

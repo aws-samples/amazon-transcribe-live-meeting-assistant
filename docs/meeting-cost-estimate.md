@@ -61,6 +61,22 @@ Participant writes its runtime as it leaves, which can be later still; the refre
 button picks that up. A meeting with no metering records shows **No metering
 data** rather than a cost of zero.
 
+### Cost by person
+
+Below the table, **By person who asked** lists what each signed-in user's
+requests on the meeting cost: their questions to the meeting assistant from the
+meeting page's chat or through the MCP server's `ask_meeting_assistant` tool,
+their summary regenerations, and the agendas they derived with **Derive
+agenda**. Each person is named by their username. It is shown only when at least
+one such request has been recorded. Transcription, the Virtual Participant, the
+end-of-meeting summary, wake-phrase requests made in the meeting, live guidance
+and the rest of the meeting's own usage are in no person's total, so the people's
+totals add up to part of the meeting's total, not all of it. A person's total is
+priced line by line as the table is, and usage with no price adds nothing to it.
+
+Those same requests are counted against each person's daily limit; see
+[Daily request limit](meeting-assistant.md#daily-request-limit).
+
 ### Through the API
 
 `Query.getCallCost(CallId)` on the AppSync API returns the itemised estimate for one
@@ -73,6 +89,7 @@ The result has:
 |---|---|
 | `TotalCost` | The sum of every priced line, in `Currency` (USD). |
 | `ContextTotals` | The same total split by what the usage was for (see the contexts below). |
+| `RequesterTotals` | `Requester` (a username), `Cost` and `RecordCount` for each person whose requests are recorded on the meeting, largest cost first; empty when none are. See [Cost by person](#cost-by-person). |
 | `Items` | One line per context, service and unit; the line fields are below. |
 | `UnpricedCount` | Lines with no price in the table. They are left out of every total, so a non-zero count means the total is incomplete. |
 | `CustomPriceCount`, `PriceProfile` | How many lines are priced at a price that differs from the shipped one, and the configuration profile in force. |
@@ -438,6 +455,7 @@ Metering records are items in the meeting table (`EventSourcingTable`) under
 | `Details` | Strings for the reader: launch type, sizes, how a duration was measured. Never priced. |
 | `Region` | The region the usage was billed in, when not the deployment's. |
 | `Source`, `RecordedAt` | The component that wrote it, and when. |
+| `RequestedBy` | The username of the signed-in user whose request incurred the usage: on the `MeetingAssistant` records of a question from the meeting page's chat or the MCP server, the `Summary` records of a regeneration, and the `AgendaDerivation` record of an agenda someone derived. Absent on every other record, and on records written before this attribute existed. |
 | `ExpiresAfter` | The same retention as the meeting record (`MeetingRecordExpirationInDays`, or the shorter period set in the Retention section of the Configuration page), so a meeting's cost expires with it. |
 
 The grant each component gains for metering is `dynamodb:PutItem` on the meeting

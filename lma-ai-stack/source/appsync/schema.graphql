@@ -3327,6 +3327,11 @@ type CallCost @aws_cognito_user_pools @aws_iam {
 	# UnpricedCount, so a non-zero count means this total is incomplete.
 	TotalCost: Float
 	ContextTotals: [CallCostContextTotal]
+	# The cost of the usage each signed-in user's requests incurred (meeting
+	# assistant questions from the meeting page or the MCP server, summary
+	# regenerations, on-demand agenda derivations), largest first. Usage the
+	# meeting incurred on its own is in no entry.
+	RequesterTotals: [CallCostRequesterTotal]
 	Items: [CallCostLineItem]
 	UnpricedCount: Int
 	# Lines priced at a price the active configuration profile sets, and the
@@ -3353,6 +3358,14 @@ type CallCostContextTotal @aws_cognito_user_pools @aws_iam {
 	# PageAutomation.
 	Context: String
 	Cost: Float
+}
+
+type CallCostRequesterTotal @aws_cognito_user_pools @aws_iam {
+	# The username of the person who made the requests.
+	Requester: String
+	Cost: Float
+	# The metering records their requests wrote.
+	RecordCount: Int
 }
 
 type CallCostLineItem @aws_cognito_user_pools @aws_iam {

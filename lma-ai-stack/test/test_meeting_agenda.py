@@ -344,9 +344,12 @@ def _deriver_statements(resources: dict) -> list:
     return role["Policies"][0]["PolicyDocument"]["Statement"]
 
 
-def test_the_deriver_writes_the_record_only_for_its_claim_and_metering(resources: dict) -> None:
-    """The agenda itself goes through AppSync; the two direct writes are each
-    held to their own partitions."""
+def test_the_deriver_writes_the_record_only_for_its_claim_its_count_and_metering(
+    resources: dict,
+) -> None:
+    """The agenda itself goes through AppSync; the direct writes are each held
+    to their own partitions: the claim (c#), the caller's daily request count
+    (usr#) and the metering records (mtr#)."""
     leading = {}
     for statement in _deriver_statements(resources):
         actions = statement["Action"] if isinstance(statement["Action"], list) else [statement["Action"]]
@@ -355,7 +358,7 @@ def test_the_deriver_writes_the_record_only_for_its_claim_and_metering(resources
                 leading[action] = statement["Condition"]["ForAllValues:StringLike"][
                     "dynamodb:LeadingKeys"
                 ]
-    assert leading == {"dynamodb:UpdateItem": ["c#*"], "dynamodb:PutItem": ["mtr#*"]}
+    assert leading == {"dynamodb:UpdateItem": ["c#*", "usr#*"], "dynamodb:PutItem": ["mtr#*"]}
     graphql = [s for s in _deriver_statements(resources) if "appsync:GraphQL" in s["Action"]]
     assert len(graphql) == 1
     assert graphql[0]["Resource"]["Fn::Sub"].endswith("/types/Mutation/fields/updateCallAgenda")

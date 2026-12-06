@@ -19,6 +19,11 @@ export default /* GraphQL */ `
         Context
         Cost
       }
+      RequesterTotals {
+        Requester
+        Cost
+        RecordCount
+      }
       Items {
         Context
         Service
