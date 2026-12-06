@@ -6,8 +6,10 @@
 The hooks decide the launch performance of every MicroVM built from the image, so
 what matters here is the contract: /ready must NOT report 200 until the model is
 loaded and a decode has run (that is when the snapshot is taken), a retried
-/ready must not spawn a second server, and /validate must report success even
-when its page-sampling exercise fails, because failing it fails the image build.
+/ready must not spawn a second server, readiness never goes back once reported,
+and /validate must answer 200 within the time Lambda waits for an answer, run
+its replay once however often it is asked, and report success even when its
+page-sampling exercise fails, because failing it fails the image build.
 """
 
 from __future__ import annotations
@@ -17,11 +19,14 @@ from pathlib import Path
 
 import pytest
 from asr_microvm.hook_server import (
+    LISTENER_POLL_S,
     HookDeps,
     Hooks,
     hook_name_from_path,
+    make_handler,
     sanitize_for_log,
     warm_pcm,
+    watch_for_pauses,
 )
 
 
@@ -100,7 +105,7 @@ def test_ready_waits_for_the_listener_before_exercising() -> None:
     hooks = Hooks(harness.deps)
 
     assert hooks.on_ready() == 200
-    assert harness.sleeps == [1.0, 1.0, 1.0]
+    assert harness.sleeps == [LISTENER_POLL_S] * 3
     assert harness.exercises == 1
 
 
@@ -364,4 +369,202 @@ def test_a_ready_request_waits_only_briefly_for_the_listener() -> None:
     hooks = Hooks(harness.deps)
 
     assert hooks.on_ready() == 503
-    assert sum(harness.sleeps) <= 10
+    # Lambda stops waiting for an answer after about 10 s; answer well inside it.
+    assert sum(harness.sleeps) <= 2
+
+
+def test_ready_answers_200_at_once_after_the_first_200_without_probing_again() -> None:
+    harness = Harness()
+    hooks = Hooks(harness.deps)
+    assert hooks.on_ready() == 200
+    probes, spawns = harness.probes, harness.spawns
+
+    for _ in range(3):
+        assert hooks.on_ready() == 200
+    # Readiness only moves forward, and nothing touches the server after the
+    # snapshot answer: no listener probe, no second server, no second warm-up.
+    assert harness.probes == probes
+    assert harness.spawns == spawns
+    assert harness.exercises == 1
+    assert harness.sleeps == []
+
+
+class DeferredWork:
+    """run_in_background that holds the work until the test runs it."""
+
+    def __init__(self) -> None:
+        self.pending: list = []
+
+    def __call__(self, work) -> None:
+        self.pending.append(work)
+
+    def run_all(self) -> None:
+        while self.pending:
+            self.pending.pop(0)()
+
+
+def test_validate_answers_200_within_its_wait_while_the_replay_runs() -> None:
+    harness = Harness()
+    hooks = Hooks(harness.deps, validate_wait_s=7)
+    assert hooks.on_ready() == 200
+    deferred = DeferredWork()
+    harness.deps.run_in_background = deferred
+    harness.sleeps.clear()
+
+    assert hooks.on_validate() == 200
+    # Answered by the end of its own wait, before Lambda stops waiting (~10 s).
+    assert 6.9 <= sum(harness.sleeps) <= 7.2
+    assert len(deferred.pending) == 1
+    assert hooks.state.validation_finished is False
+    assert any("still running" in message for message in harness.messages)
+
+
+def test_a_repeated_validate_waits_for_the_same_replay_and_starts_no_other() -> None:
+    harness = Harness()
+    hooks = Hooks(harness.deps, validate_wait_s=7)
+    assert hooks.on_ready() == 200
+    deferred = DeferredWork()
+    harness.deps.run_in_background = deferred
+
+    assert hooks.on_validate() == 200
+    assert hooks.on_validate() == 200
+    assert len(deferred.pending) == 1
+    deferred.run_all()
+    harness.sleeps.clear()
+
+    assert hooks.on_validate() == 200
+    # Once the replay has finished, later requests are answered at once.
+    assert harness.sleeps == []
+    assert deferred.pending == []
+    # One exercise at /ready, one replay for all three /validate requests.
+    assert harness.exercises == 2
+    assert hooks.state.validated is True
+    assert hooks.state.validate_requests == 3
+
+
+def test_every_validate_request_is_logged_when_it_arrives() -> None:
+    harness = Harness()
+    hooks = Hooks(harness.deps)
+    hooks.on_ready()
+
+    hooks.on_validate()
+    hooks.on_validate()
+
+    assert "validate requested (request 1)" in harness.messages
+    assert "validate requested (request 2)" in harness.messages
+
+
+def test_validate_starts_the_replay_once_the_server_listens_after_a_503() -> None:
+    harness = Harness(listening_after=1)
+    hooks = Hooks(harness.deps)
+
+    assert hooks.on_validate() == 503
+    assert hooks.state.validation_started is False
+    assert hooks.on_validate() == 200
+    assert hooks.state.validated is True
+    assert harness.exercises == 1
+
+
+def test_validate_answers_200_and_records_failure_when_the_replay_raises() -> None:
+    harness = Harness()
+    hooks = Hooks(harness.deps, validate_wait_s=1)
+    hooks.on_ready()
+    deferred = DeferredWork()
+    harness.deps.run_in_background = deferred
+
+    def broken() -> bool:
+        raise RuntimeError("decode pipe closed")
+
+    harness.deps.warm_decode = broken
+    # In production the replay runs on its own thread, so the request is answered.
+    assert hooks.on_validate() == 200
+    with pytest.raises(RuntimeError):
+        deferred.run_all()
+    # The replay is marked finished, so a retried /validate is answered at once.
+    assert hooks.state.validation_finished is True
+    assert hooks.state.validated is False
+    harness.sleeps.clear()
+    assert hooks.on_validate() == 200
+    assert harness.sleeps == []
+
+
+class FakeClocks:
+    def __init__(self, steps: list[tuple[float, float]]) -> None:
+        self.wall = 1000.0
+        self.mono = 50.0
+        self._steps = list(steps)
+
+    def sleep(self, _seconds: float) -> None:
+        wall_step, mono_step = self._steps.pop(0)
+        self.wall += wall_step
+        self.mono += mono_step
+
+
+@pytest.mark.parametrize(
+    ("steps", "expected"),
+    [
+        # Steady one-second ticks: nothing to report.
+        ([(1.0, 1.0)] * 4, []),
+        # Restored from a snapshot taken 40 s earlier: the wall clock jumps.
+        ([(1.0, 1.0), (41.0, 1.0), (1.0, 1.0)], ["resumed after about 40s paused"]),
+        # Both clocks agree the MicroVM stopped for 30 s.
+        ([(31.0, 31.0)], ["resumed after about 30s paused"]),
+        # A slow tick under the threshold is not a pause.
+        ([(4.0, 4.0)], []),
+    ],
+)
+def test_watch_for_pauses_logs_only_a_real_pause(steps, expected) -> None:
+    clocks = FakeClocks(steps)
+    messages: list[str] = []
+
+    watch_for_pauses(
+        wall=lambda: clocks.wall,
+        monotonic=lambda: clocks.mono,
+        sleep=clocks.sleep,
+        log=messages.append,
+        ticks=len(steps),
+    )
+
+    assert [message.split(" (")[0] for message in messages] == expected
+
+
+def test_hook_responses_close_the_connection() -> None:
+    import http.client
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    harness = Harness()
+    hooks = Hooks(harness.deps)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(hooks))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+        connection.request("POST", "/aws/lambda-microvms/runtime/v1/ready", body=b"")
+        response = connection.getresponse()
+        assert response.status == 200
+        assert response.getheader("Connection") == "close"
+        response.read()
+        connection.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_image_allows_ready_well_beyond_the_longest_measured_snapshot_boot() -> None:
+    """The snapshot boot has answered /ready 200 about 13 minutes after start.
+
+    The model load before it varies from seconds to more than 11 minutes on the
+    same code, so a 15-minute limit leaves too little margin. Read as text: this
+    suite has no YAML parser, and CloudFormation's short-form tags need one.
+    """
+    import re
+
+    template = (Path(__file__).resolve().parents[2] / "template.yaml").read_text()
+    ready = re.search(r"^\s+ReadyTimeoutInSeconds:\s*(\d+)\s*$", template, re.MULTILINE)
+    validate = re.search(r"^\s+ValidateTimeoutInSeconds:\s*(\d+)\s*$", template, re.MULTILINE)
+
+    assert ready is not None and validate is not None
+    assert 1800 <= int(ready.group(1)) <= 3600
+    # The schema's ceiling for both; the validation replay needs far less.
+    assert int(validate.group(1)) <= 3600
