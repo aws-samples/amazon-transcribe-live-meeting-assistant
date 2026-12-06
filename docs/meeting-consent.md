@@ -1066,9 +1066,9 @@ rule, so it is never allowed to be shorter than the meeting:
   Meet, a participant whose consent the VP has read is also seen again from
   their tile, which Meet shows while they are in the call, so the meeting is
   granted a few seconds after the last consent rather than when each of them
-  next speaks or writes; a tile counts for nobody else. On every platform, a
-  participant whose own consent the VP read in the 150 seconds before the count
-  went up is seen again at once, since that is often the newcomer, whose reply
+  next speaks or writes; a tile counts for nobody else. On every platform that
+  reports an attendee count, a participant whose own consent the VP read in
+  the 150 seconds before the count went up is seen again at once, since that is often the newcomer, whose reply
   is read before the platform counts them; it counts for that sender only, and
   no earlier reply counts once the count has gone down, since who left is not
   known. When it goes
