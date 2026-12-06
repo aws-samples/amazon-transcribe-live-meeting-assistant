@@ -78,11 +78,11 @@ after it. Teardown is a step of its own at the end and is reported like a tier.
    empty, or shows only `CHANGELOG.md` where the release pull request's merge
    resolved it (tier H's fix entries, for example). Read that hunk
    (`git diff <release branch head> github/develop -- CHANGELOG.md`) and confirm it
-   differs only in how the merge was resolved: every line in it belongs to an entry
-   that is already, with the same text, in `develop`'s `[Unreleased]` or in the
-   release branch's `[<x.y.z>]` section. CHANGELOG text is published with the
-   release. Any other file means `develop` holds something this run did not
-   validate.
+   differs only in how the merge was resolved, because CHANGELOG text is published
+   with the release: `develop`'s `[Unreleased]` is empty, and every line in the hunk
+   belongs to an entry that appears, with the same text, in the `[<x.y.z>]` section
+   on both sides, so only order or placement differs. Any other file means
+   `develop` holds something this run did not validate.
 5. This skill's tier M, which is the release skill's step 5 hand-over.
 
 Validating `develop` before the prep is possible but weaker: the stack then reports
@@ -235,12 +235,14 @@ AWS_PROFILE=default .venv/bin/python scripts/ux_test_session.py setup lma-rc-<xy
 8. When tier H's job ends: triage with the owner, fixes through pull requests,
    `dispositions.json`, then tier I. Without tier H, tier I follows step 5.
 9. Tear down the candidate and upgrade stacks, their users and secrets, the
-   events control rule, the poll and the Continuum resources (see **Teardown**).
+   events control rule, the poll and the Continuum resources (see **Teardown**),
+   except the upgrade stack, its user and its secret when it is kept for tier M.
    Keep the candidate worktree: it holds the uncommitted snapshot.
 10. Prep Step 8 in the candidate worktree (the snapshot commit), then prep Step 9.
     Then remove the worktrees.
 11. Write the record's rows for tiers A to L and the report.
-12. After `make release`: tier M on its own stack, delete that stack, and finish the
+12. After `make release`: tier M on its own stack or the kept upgrade stack, delete
+    that stack (with the upgrade stack's user and secret when it was kept), and finish the
     record's tier M and Teardown rows.
 
 ## The tiers in detail
@@ -256,7 +258,9 @@ lint` or the suites locally. Confirm the candidate commit's run instead:
 ```bash
 gh run list -R aws-samples/amazon-transcribe-live-meeting-assistant \
   --workflow code-checks.yml --commit <candidate sha> \
-  --json event,headBranch,conclusion,url
+  --json event,headBranch,conclusion,url,databaseId
+gh run view <databaseId> -R aws-samples/amazon-transcribe-live-meeting-assistant \
+  --json jobs --jq '.jobs[] | select(.name == "Lint and unit tests") | .conclusion'
 ```
 
 Pass: a `Code Checks` run on that SHA whose `Lint and unit tests` job concluded
@@ -662,7 +666,8 @@ Work from the state file. Delete only what this run created; anything else, ask.
   check); the agent space, which holds the findings, is kept unless
   `KEEP_AGENT_SPACE=0` was passed; ask the owner whether to keep it.
 - Every test user (each one's printed teardown command) and every secret the run
-  created, for the candidate and the upgrade stacks.
+  created, for the candidate and the upgrade stacks (the upgrade stack's once tier M
+  is done, when that stack is kept for it).
 - The candidate build's artifacts: the `lma-rc-<x.y.z>/` prefix in the artifact bucket
   the publish log named, and any rebuild prefix the state file lists.
 - The availability poll and any other background process still running.
