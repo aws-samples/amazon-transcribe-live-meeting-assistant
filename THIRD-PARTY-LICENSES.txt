@@ -553,9 +553,10 @@ download ships its own license file, that file is copied into the image next to 
 weights, and the deployed bundle's
 licences are reported in the ASR stack's AsrLicenceSummary and AsrRedistributable
 outputs. The default bundle and every bundle the catalog marks redistributable are
-permissively licensed. One bundle (nemotron-titanet-small) carries weights under the
-NVIDIA Open Model License; it is marked not redistributable, is never the default, and
-is offered only for deployments that accept that licence.
+permissively licensed. Two bundles (nemotron-titanet-small and
+parakeet-unified-en-sortformer) carry weights under the NVIDIA Open Model License; they
+are marked not redistributable, are never the default, and are offered only for
+deployments that accept that licence.
 
 Speech recognition:
 
@@ -594,6 +595,12 @@ Speech recognition:
     CC-BY-4.0
     https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
     https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
+
+  * NVIDIA Parakeet Unified English 0.6B (offline; parakeet-unified-en-sortformer). The
+    int8 ONNX export is the sherpa-onnx project's, from the k2-fsa sherpa-onnx release
+    (sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming).
+    NVIDIA Open Model License -- NOT redistributable
+    https://huggingface.co/nvidia/parakeet-unified-en-0.6b
 
   * Qwen3-ASR 0.6B (offline; qwen3-asr-titanet-small, qwen3-asr-transcription-only).
     The ONNX export is third-party work (https://github.com/Wasser1462/Qwen3-ASR-onnx)

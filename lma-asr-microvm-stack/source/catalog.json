@@ -1,7 +1,7 @@
 {
   "version": 3,
   "defaultBundleId": "parakeet-tdt-v3-live-nemotron35-sortformer",
-  "bundleNote": "A bundle names the ASR model, the speaker embedder and the turn-detection model TOGETHER WITH the diarization operating point that goes with them, so a deployment is never asked for a threshold. The default and every bundle marked redistributable are permissively licensed; a bundle marked redistributable: false carries weights under the NVIDIA Open Model License and is offered only for deployments that accept it. The operating point is a property of the EMBEDDER and the segmentation policy (endpointing silence and the minimum utterance floor), not of the ASR model: the embedding is computed from raw samples, and the ASR model contributes nothing to those samples or, under a fixed endpointing configuration, to where a segment starts and ends. That is why one measured embedder can be paired with a different ASR model without re-measuring - and why a different embedder always needs its own measurement (scripts/calibrate.py).",
+  "bundleNote": "A bundle names the ASR model, the speaker embedder and the turn-detection model TOGETHER WITH the diarization operating point that goes with them, so a deployment is never asked for a threshold. The default and every bundle marked redistributable are permissively licensed; a bundle marked redistributable: false carries weights under a licence that does not permit redistribution (the NVIDIA Open Model License or CC-BY-SA) and is offered only for deployments that accept it. The operating point is a property of the EMBEDDER and the segmentation policy (endpointing silence and the minimum utterance floor), not of the ASR model: the embedding is computed from raw samples, and the ASR model contributes nothing to those samples or, under a fixed endpointing configuration, to where a segment starts and ends. That is why one measured embedder can be paired with a different ASR model without re-measuring - and why a different embedder always needs its own measurement (scripts/calibrate.py).",
   "bundles": [
     {
       "id": "fastconformer-titanet-small",
@@ -192,7 +192,22 @@
       "baselineMemoryMiB": 8192,
       "redistributable": true,
       "licenceSummary": "CC-BY-4.0 (ASR) + OpenMDW-1.1 (diarization) + MIT (VAD)",
-      "notes": "English only. On clean English headset audio it was more accurate than the default bundle on both channels and within about 0.2 points of Amazon Transcribe on the microphone channel, about 1 point behind it on the meeting channel. No live preview, so a row appears when its utterance ends. It ran live at 3.0 cores, under the 4-vCPU baseline, so a MicroVM costs the baseline: about $0.50 per audio hour at us-east-1 prices. Every word labelled by Nemotron 3 Diarization, up to eight speakers per channel."
+      "notes": "English only. On clean English headset audio it was more accurate than the default bundle on both channels and within about 0.2 points of Amazon Transcribe on the microphone channel, about 1 point behind it on the meeting channel. No live preview, so a row appears when its utterance ends. In its first three live runs it ran at 3.0 cores, under the 4-vCPU baseline, so a MicroVM cost the baseline: about $0.50 per audio hour at us-east-1 prices. One of five later runs settled at about 6 cores ($0.68); core use varies from run to run. Every word labelled by Nemotron 3 Diarization, up to eight speakers per channel."
+    },
+    {
+      "id": "parakeet-unified-en-sortformer",
+      "name": "Parakeet Unified English 0.6B offline (int8) + Nemotron 3 Diarization (NVIDIA Open Model License + OpenMDW-1.1)",
+      "status": "experimental",
+      "modelId": "parakeet-unified-en-0.6b-int8",
+      "vadModelId": "silero-vad-v5",
+      "speakerModelId": "none",
+      "segmentationModelId": "none",
+      "diarizerModelId": "nemotron-3-diarization-int8",
+      "minSegmentMs": 2500,
+      "baselineMemoryMiB": 8192,
+      "redistributable": false,
+      "licenceSummary": "NVIDIA Open Model License (ASR, not redistributable) + OpenMDW-1.1 (diarization) + MIT (VAD)",
+      "notes": "English only, for deployments that accept the NVIDIA Open Model License; never the default. On clean English headset audio it matched Amazon Transcribe's word error rate, the only open model measured here to do so. No live preview, so a row appears when its utterance ends. Each run's MicroVM settled at about 3 cores ($0.50 per audio hour at us-east-1 prices) or about 6 cores ($0.71); four of five live runs were at 6, above Amazon Transcribe's $0.60. Every word labelled by Nemotron 3 Diarization, up to eight speakers per channel."
     },
     {
       "id": "parakeet-tdt-v3-live-sortformer",
@@ -567,7 +582,7 @@
       "approxDownloadMb": 2420,
       "provenanceVerified": "2026-11-16",
       "requiresVad": true,
-      "note": "English only. The full-precision export of Parakeet TDT 0.6B v2 by the sherpa-onnx maintainer, fetched file by file pinned to commit 8689148; the encoder keeps its weights in encoder.weights, whose name the graph records. warmWav is the export's 16 kHz sample clip, the same clip the int8 entry uses. In parakeet-tdt-v2-sortformer, live on a dev stack on 2026-11-17 with three clean AMI headset meetings (IS1009b/c/d, close-talk, no crosstalk), it scored 5.4-6.1% word error rate on the microphone channel and 6.1-8.0% on the meeting channel, against 5.2-5.9% and 5.1-6.8% for Amazon Transcribe and 6.2-7.2% and 6.7-7.5% for the default bundle. That MicroVM averaged 3.0 cores, under its 4-vCPU baseline, with about 3.0 GB resident."
+      "note": "English only. The full-precision export of Parakeet TDT 0.6B v2 by the sherpa-onnx maintainer, fetched file by file pinned to commit 8689148; the encoder keeps its weights in encoder.weights, whose name the graph records. warmWav is the export's 16 kHz sample clip, the same clip the int8 entry uses. In parakeet-tdt-v2-sortformer, live on a dev stack on 2026-11-17 with three clean AMI headset meetings (IS1009b/c/d, close-talk, no crosstalk), it scored 5.4-6.1% word error rate on the microphone channel and 6.1-8.0% on the meeting channel, against 5.2-5.9% and 5.1-6.8% for Amazon Transcribe and 6.2-7.2% and 6.7-7.5% for the default bundle. That MicroVM averaged 3.0 cores, under its 4-vCPU baseline, with about 3.0 GB resident; one of five later runs settled at about 6 cores."
     },
     {
       "id": "parakeet-tdt-0.6b-v2-int8",
@@ -612,6 +627,33 @@
       "provenanceVerified": "2026-11-07",
       "requiresVad": true,
       "note": "English-only predecessor of v3; same offline (VAD-segmented) engine. The int8 export is fetched file by file from the sherpa-onnx maintainer's Hugging Face repository pinned to commit 1ab9323 (2025-08-16), so each checksum names a fixed revision; warmWav is the export's 16 kHz sample clip, used for the image's warm decode."
+    },
+    {
+      "id": "parakeet-unified-en-0.6b-int8",
+      "name": "NVIDIA Parakeet Unified English 0.6B (offline, int8, NVIDIA Open Model License)",
+      "engine": "accurate",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming.tar.bz2",
+      "sha256": "99f63605b3a85a54c250c0869670a687b7d6598a47bf2421515e1f839a76e150",
+      "archive": "tar.bz2",
+      "stripComponents": 1,
+      "files": {
+        "encoder": "encoder.int8.onnx",
+        "decoder": "decoder.int8.onnx",
+        "joiner": "joiner.int8.onnx",
+        "tokens": "tokens.txt"
+      },
+      "sampleRate": 16000,
+      "languages": [
+        "en"
+      ],
+      "license": "NVIDIA Open Model License",
+      "licenseUrl": "https://huggingface.co/nvidia/parakeet-unified-en-0.6b",
+      "sherpaOnnx": "1.13.4",
+      "onnxruntime": "1.27.0",
+      "approxDownloadMb": 478,
+      "provenanceVerified": "2026-11-24",
+      "requiresVad": true,
+      "note": "English only. NVIDIA's Parakeet Unified English 0.6B, the sherpa-onnx project's int8 non-streaming export; no full-precision export is published. Decoded by the offline engine like Parakeet TDT. In parakeet-unified-en-sortformer, live on a dev stack on 2026-11-25 with five clean AMI headset meetings (IS1009b/c/d, TS3003b/c, close-talk, no crosstalk), it scored 4.2-6.5% word error rate on the microphone channel and 5.4-7.1% on the meeting channel, 6.1% overall, against 5.2-6.9%, 5.1-7.9% and 6.1% for Amazon Transcribe and 6.6% overall for full-precision Parakeet TDT 0.6B v2. Each run's MicroVM settled at about 3 or about 6 cores (four of five at 6), with about 1.6 GB resident."
     },
     {
       "id": "qwen3-asr-0.6b-int8",
