@@ -70,12 +70,17 @@ after it. Teardown is a step of its own at the end and is reported like a tier.
 
    ```bash
    git fetch github develop
-   git diff --stat <snapshot commit> github/develop
+   git diff --stat <release branch head> github/develop
    ```
 
-   The snapshot commit is the release branch's head after prep Step 8. The diff is
-   empty, or shows only `CHANGELOG.md` where the release pull request's merge resolved
-   it; any other file means `develop` holds something this run did not validate.
+   The release branch head is `release/<x.y.z>` after prep Step 8 (the snapshot
+   commit, or the candidate commit when no snapshot was written). The diff is
+   empty, or shows only `CHANGELOG.md` where the release pull request's merge
+   resolved it (tier H's fix entries, for example). Read that hunk
+   (`git diff <release branch head> github/develop -- CHANGELOG.md`) and confirm it
+   differs only in how the merge was resolved: CHANGELOG text is published with the
+   release. Any other file means `develop` holds something this run did not
+   validate.
 5. This skill's tier M, which is the release skill's step 5 hand-over.
 
 Validating `develop` before the prep is possible but weaker: the stack then reports
