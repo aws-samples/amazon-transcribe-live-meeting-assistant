@@ -63,9 +63,9 @@ after it. Teardown is a step of its own at the end and is reported like a tier.
 4. [release](../release/SKILL.md): `make release`. It merges `develop` into `main`,
    not the release branch, so what is released is `develop` as it stands then. Between
    the validated candidate and `make release`, `develop` takes no merge other than the
-   release pull request; anything that does merge in that window is validated (the
-   tiers it can affect run again on it, by the rule below) or waits for the next
-   release. Before handing over to the release skill, check that `develop` is the
+   release pull request; anything that must merge in that window is validated (the
+   tiers it can affect run again on it, by the rule below), and anything else is held
+   unmerged until after `make release`. Before handing over to the release skill, check that `develop` is the
    validated tree:
 
    ```bash
