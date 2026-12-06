@@ -60,8 +60,9 @@ import {
 } from './diarization';
 
 // Import from the concrete module (not the ../utils barrel): the barrel pulls
-// in jwt-verifier, which requires USERPOOL_ID at import time and would break
-// offline tests that import this module.
+// in jwt-verifier, whose Cognito verifier is built at import time when
+// USERPOOL_CLIENT_IDS is set and then needs a valid USERPOOL_ID, which offline
+// tests that import this module do not provide.
 import { normalizeErrorForLogging } from '../utils/common';
 import { stringifyCallMetaData } from '../utils/log-redaction';
 import { noteTranscriptSegment } from '../metrics/session';

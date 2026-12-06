@@ -16,18 +16,24 @@
     The same request with the local redirect address is not answered with the
     sign-in page, unless the stack enables it.
 
+The hosted UI is addressed as the served extension addresses it, by the
+``cognitoDomain`` of the ``lma_config.json`` in ``ChromeExtensionDownloadUrl``.
+
 Read-only, seconds, and no test user: nothing signs in. Needs only the stack's
-outputs and permission to describe its user pool and its app client.
+outputs, its extension download and permission to describe its app client.
 """
 
 from __future__ import annotations
 
 import base64
 import hashlib
+import io
+import json
 import secrets
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 
 import pytest
 
@@ -36,17 +42,32 @@ LOCAL_REDIRECT = "http://localhost:3000/"
 PARAMETER = "EnableBrowserExtensionLocalSignIn"
 
 
+def served_hosted_ui(download_url: str) -> str:
+    """The hosted UI address the served extension signs in at: ``cognitoDomain`` in its ``lma_config.json``.
+
+    This is the address the extension itself uses, whether the user pool has a
+    prefix domain or a custom one.
+    """
+    with urllib.request.urlopen(download_url, timeout=60) as response:  # noqa: S310 - the stack's own https URL
+        data = response.read()
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        names = archive.namelist()
+        assert "lma_config.json" in names, f"no lma_config.json at the root of {download_url}"
+        config = json.loads(archive.read("lma_config.json"))
+    assert config.get("cognitoDomain"), f"no cognitoDomain in the lma_config.json of {download_url}"
+    return config["cognitoDomain"].rstrip("/")
+
+
 @pytest.fixture(scope="module")
 def web_client(client, outputs) -> dict:
     cognito = client.session.client("cognito-idp")
     pool_id = outputs["CognitoUserPoolTokenIssuerUrl"].rstrip("/").rsplit("/", 1)[1]
     app_client = cognito.describe_user_pool_client(UserPoolId=pool_id, ClientId=outputs["CognitoUserPoolClientId"])
-    domain = cognito.describe_user_pool(UserPoolId=pool_id)["UserPool"]["Domain"]
     stack = client.session.client("cloudformation").describe_stacks(StackName=client.stack_name)["Stacks"][0]
     parameters = {p["ParameterKey"]: p.get("ParameterValue") for p in stack.get("Parameters", [])}
     return {
         "client": app_client["UserPoolClient"],
-        "hosted_ui": f"https://{domain}.auth.{client.region}.amazoncognito.com",
+        "hosted_ui": served_hosted_ui(outputs["ChromeExtensionDownloadUrl"]),
         "local_enabled": parameters.get(PARAMETER) == "true",
     }
 

@@ -13,6 +13,7 @@ import {
   codeChallengeFor,
   createCodeVerifier,
   extensionRedirectUri,
+  takeAuthorizationCode,
   tokenRequestBody,
 } from './oauth';
 
@@ -79,5 +80,27 @@ describe('token request', () => {
     expect(body.get('grant_type')).toBe('refresh_token');
     expect(body.get('refresh_token')).toBe('the-refresh');
     expect(body.has('code_verifier')).toBe(false);
+  });
+});
+
+describe('the authorization code in the address', () => {
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('is answered once and removed from the address, keeping other parameters and the fragment', () => {
+    window.history.replaceState(null, '', '/index.html?code=the-code&other=1#panel');
+    expect(takeAuthorizationCode(window.location, window.history)).toBe('the-code');
+    expect(window.location.search).toBe('?other=1');
+    expect(window.location.hash).toBe('#panel');
+    expect(takeAuthorizationCode(window.location, window.history)).toBeNull();
+  });
+
+  it('leaves an address without a code as it is', () => {
+    window.history.replaceState(null, '', '/index.html?other=1');
+    const replaceState = vi.spyOn(window.history, 'replaceState');
+    expect(takeAuthorizationCode(window.location, window.history)).toBeNull();
+    expect(replaceState).not.toHaveBeenCalled();
+    replaceState.mockRestore();
   });
 });

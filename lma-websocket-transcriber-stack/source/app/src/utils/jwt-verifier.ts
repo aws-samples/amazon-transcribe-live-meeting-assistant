@@ -69,6 +69,18 @@ export const allowedClientIds = (value: string | undefined): string[] =>
         .filter((id) => id.length > 0);
 
 /**
+ * The warning the server logs once at startup when no app client is configured
+ * (USERPOOL_CLIENT_IDS is empty or unset), or undefined when one is. With no
+ * client the transcriber answers every connection with 401, so a local run
+ * without the variable is named in the log before the first request arrives.
+ */
+export const clientConfigurationWarning = (value: string | undefined): string | undefined =>
+    allowedClientIds(value).length === 0
+        ? 'USERPOOL_CLIENT_IDS is empty or unset: no app client is configured, so every connection will be ' +
+          'answered with 401. Set it to the web app client id (comma-separated for several).'
+        : undefined;
+
+/**
  * A verifier for access tokens of `userPoolId` issued to one of `clientIds`.
  * With no client id it admits no token. `jwks`, when given, is used in place of
  * the user pool's published keys (tests).

@@ -307,7 +307,6 @@ client accepts that address only on a stack deployed with the parameter
 stack updated from an earlier release stops accepting the address until the
 parameter is set. Set it only on a development stack. Put the stack's
 `lma_config.json` in `public/` (and leave it out of commits) to point the page at
-that stack. Neither the web
-UI's own local development server (see
-[Local UI Development](developer-guide.md#local-ui-development)) nor the
-Desktop Capture Apps use this address, since they sign in without a redirect.
+that stack. Neither the web UI's own local development server (see
+[Local UI Development](developer-guide.md#local-ui-development)) nor the Desktop
+Capture Apps use this address, since they sign in without a redirect.

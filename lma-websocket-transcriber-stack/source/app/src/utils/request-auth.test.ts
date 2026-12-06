@@ -19,8 +19,10 @@ import fastify, { FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import type { IncomingMessage } from 'node:http';
 
-// jwt-verifier constructs its Cognito verifier when it is loaded, which needs a
-// syntactically valid user pool id; the stub below does the verification.
+// jwt-verifier builds its Cognito verifier at load only when USERPOOL_CLIENT_IDS
+// is set (a developer's .env may set it), and that verifier checks the format of
+// the user pool id; the placeholder keeps the import working either way. The
+// stub below does the verification.
 process.env['USERPOOL_ID'] = process.env['USERPOOL_ID'] || 'us-east-1_aBcDeFgHi';
 
 const VALID = 'valid-access-token';

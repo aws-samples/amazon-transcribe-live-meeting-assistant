@@ -10,7 +10,7 @@
  * tab), breadcrumbs, notifications and the help panel.
  */
 import React from 'react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, within, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -27,7 +27,18 @@ import MyConsentsRoutes from './MyConsentsRoutes';
 import { generateNavigationItems } from '../components/common/navigation-items';
 /* eslint-enable import/first */
 
-afterEach(cleanup);
+// Opening the help panel starts Cloudscape transition timers. On fake timers
+// they are discarded when the test ends, so none fires after the test
+// environment (and its window) has been torn down.
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllTimers();
+  vi.useRealTimers();
+});
 
 describe('My consents for an Admin or a User', () => {
   it('renders in the standard layout with navigation, breadcrumbs and the help panel', () => {
