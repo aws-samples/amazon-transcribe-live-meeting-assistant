@@ -8,10 +8,11 @@
  * The languages `LMA translate <language>` accepts, and the meeting language
  * the other half of the pair comes from.
  *
- * The list is the set of languages Amazon Nova 2 Sonic — the Virtual
- * Participant's default voice model — documents speech support for: English,
- * French, Italian, German, Spanish, Portuguese and Hindi
+ * The list is the set of languages Amazon Nova 2 Sonic documents speech
+ * support for: English, French, Italian, German, Spanish, Portuguese and Hindi
  * (https://docs.aws.amazon.com/nova/latest/nova2-userguide/sonic-language-support.html).
+ * The same list is offered on Amazon Nova 2.5 Sonic, the default voice model,
+ * until a language list is published for it.
  * Nova Sonic v1 covers the first five only. The translator prompt names its
  * two languages in English ("between English and French"), so each entry's
  * canonical name is the one the prompt is written with, and the aliases are

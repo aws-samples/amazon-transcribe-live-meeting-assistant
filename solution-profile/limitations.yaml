@@ -260,10 +260,13 @@ limitations:
 
   # ---------------------------------------------------------------- assistant
   - id: nova-sonic-concurrent-streams
-    title: Amazon Nova Sonic allows 20 concurrent streams per account and Region, not raisable
+    title: Amazon Nova Sonic allows 20 concurrent streams per account, Region and model by default
     description: >-
-      Every Virtual Participant voice assistant in an account and Region shares
-      Bedrock's quota of 20 concurrent Nova Sonic streams, which cannot be raised. An
+      Every Virtual Participant voice assistant on the same model in an account and
+      Region shares Bedrock's default quota of 20 concurrent Nova Sonic streams. For
+      Nova 2 Sonic it cannot be raised through Service Quotas; for Nova 2.5 Sonic, the
+      default model, the model card says a higher limit is requested through the AWS
+      account team. An
       always-listening assistant holds one stream for the whole meeting and a
       translator two or three while people speak, so about twenty listening
       assistants or six to ten translators can run at once; beyond that the voice

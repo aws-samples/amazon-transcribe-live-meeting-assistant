@@ -6,11 +6,13 @@
 Read-only, seconds, runs against any stack:
 
 ``test_the_default_voice_assistant_model_is_active_where_the_vp_calls_it``
-    The Virtual Participant stack's ``NovaModelId`` (the VP's fallback) and the
-    shipped Nova Sonic settings' ``modelId`` (what the configuration seeder writes)
-    are the same model, and Amazon Bedrock lists it as ACTIVE, on-demand, with
-    speech input and output, in the region the voice assistant calls: the stack's
-    ``AmazonNovaSonicRegion`` when set, else the stack's own region.
+    The model the Virtual Participant stack's ``NovaModelId`` names is listed by
+    Amazon Bedrock as ACTIVE, on-demand, with speech input and output, in the
+    region the voice assistant calls: the stack's ``AmazonNovaSonicRegion`` when
+    set, else the stack's own region. It checks the deployed stack's own model, so
+    it also passes against a stack from an earlier release; that the template
+    default equals the shipped settings' ``modelId`` is held by the VP template
+    test ``test_nova_sonic_default_model.py``.
 
 A Virtual Participant actually speaking through the model in a meeting is not
 covered here; that needs a real meeting (see the ``live`` tests).
@@ -18,16 +20,8 @@ covered here; that needs a real meeting (see the ``live`` tests).
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 import boto3
 import pytest
-
-SHIPPED = (
-    Path(__file__).resolve().parent.parent
-    / "lma-ai-stack/source/lambda_functions/configuration_seeder/defaults/NovaSonicConfig.json"
-)
 
 
 def _nested_stack(cfn, stack: str, logical_id: str) -> str:
@@ -49,10 +43,7 @@ def test_the_default_voice_assistant_model_is_active_where_the_vp_calls_it(
         for p in cfn.describe_stacks(StackName=vp_stack)["Stacks"][0].get("Parameters", [])
     }
     model_id = parameters.get("NovaModelId", "")
-    shipped = json.loads(SHIPPED.read_text(encoding="utf-8"))["modelId"]
-    assert model_id == shipped, (
-        f"the VP stack's NovaModelId {model_id!r} is not the shipped default {shipped!r}"
-    )
+    assert model_id, f"{vp_stack} has no NovaModelId parameter"
 
     sonic_region = parameters.get("AmazonNovaSonicRegion") or session.region_name
     bedrock = session.client("bedrock", region_name=sonic_region)

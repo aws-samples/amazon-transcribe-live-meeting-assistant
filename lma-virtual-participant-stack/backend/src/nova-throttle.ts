@@ -13,7 +13,9 @@
  * requests for Amazon Nova 2 Sonic": 20, and not adjustable). The quota is
  * shared by every Virtual Participant in the account and region, and a
  * translator meeting holds two or three streams at once, so a busy deployment
- * reaches it.
+ * reaches it. That quota and the measurement below are Nova 2 Sonic's; Nova 2.5
+ * Sonic, the default model, has the same default of 20 according to its Bedrock
+ * model card.
  *
  * Measured against Amazon Bedrock (24 streams opened at once, us-east-1): 20
  * opened and 4 were refused, each by `send()` itself, about 290 ms after it was

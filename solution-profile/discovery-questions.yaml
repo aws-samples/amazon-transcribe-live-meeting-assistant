@@ -311,7 +311,7 @@ questions:
     text: >-
       Should the assistant speak in meetings, for example to answer questions aloud
       or interpret between two languages, and in how many meetings at once?
-    intent: Voice assistants share an account-wide Nova Sonic stream quota that cannot be raised.
+    intent: Voice assistants share an account-wide Nova Sonic stream quota (20 by default per model and Region).
     answer_type: text
     priority: could
     phase: discovery
