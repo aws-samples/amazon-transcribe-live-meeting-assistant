@@ -241,3 +241,36 @@ def test_a_failed_stamp_keeps_the_meeting_record(monkeypatch) -> None:
             monkeypatch, s3, {"RecordingUrl": _url("rec/m1.wav")}, Throttled(), executed
         )
     assert executed == []
+
+
+def _transcript_deletion_module():
+    """The transcript deletion function's module, loaded under a name of its own."""
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    functions = Path(__file__).resolve().parents[1]
+    layer = functions.parent / "lambda_layers" / "configuration_layer"
+    if str(layer) not in sys.path:
+        sys.path.insert(0, str(layer))
+    spec = importlib.util.spec_from_file_location(
+        "transcript_deletion_function", functions / "transcript_deletion" / "lambda_function.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("callid", ["m1", "m 1:a", "_Weekly sync-2026-11-03-14-05-09-123_"])
+def test_meeting_deletion_names_every_transcript_file_the_transcript_deletion_does(callid) -> None:
+    """A meeting's deletion removes at least the transcript files the Retention deletion does."""
+    deletion = _transcript_deletion_module()
+    own = {
+        key.removeprefix(index.S3_TRANSCRIPTS_PREFIX) for key in index.transcript_file_keys(callid)
+    }
+    retention = {
+        key.removeprefix(deletion.TRANSCRIPT_PREFIX)
+        for key in deletion.transcript_file_keys(callid)
+    }
+    assert retention, "the transcript deletion names no file"
+    assert retention <= own

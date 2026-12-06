@@ -171,7 +171,21 @@ describe('consentPauseDueAt', () => {
 describe('recordingRetention', () => {
   it('says when the recordings were deleted, and how many files went', () => {
     const item = { recordingsDeletedAt: '2026-11-05T11:00:00Z', recordingFilesDeleted: 3 };
-    expect(recordingRetention(item)).toEqual({ state: 'deleted', at: '2026-11-05T11:00:00Z', files: 3 });
+    expect(recordingRetention(item)).toEqual({ state: 'deleted', at: '2026-11-05T11:00:00Z', files: 3, trigger: null });
+  });
+
+  it('carries the trigger of a deletion made when the meeting was deleted', () => {
+    const item = {
+      recordingsDeletedAt: '2026-11-05T11:00:00Z',
+      recordingFilesDeleted: 2,
+      recordingDeletionTrigger: 'meeting-deleted',
+    };
+    expect(recordingRetention(item)).toEqual({
+      state: 'deleted',
+      at: '2026-11-05T11:00:00Z',
+      files: 2,
+      trigger: 'meeting-deleted',
+    });
   });
 
   it('takes a deletion over a time still recorded for the check after it', () => {

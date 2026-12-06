@@ -947,6 +947,11 @@ def plan_archive(
             "the file is no longer stored (removed under the Retention settings, or never written)"
         )
         deleted = f"deleted under the Retention settings on {deleted_at}"
+    # A deletion that removed no file says nothing of a recording that never
+    # existed: a kind the meeting has no link for is one it has none of, as
+    # the meeting page says (RecordingDeletionNotice, and recordingsDeleted and
+    # recordingRetentionValue in CaptureContextPanel.jsx).
+    nothing_deleted = meeting.get("RecordingFilesDeleted") == 0
     for kind, single, many, prefix in (
         ("audio", "RecordingUrl", "RecordingUrls", AUDIO_PREFIX),
         ("video", "VideoRecordingUrl", "VideoRecordingUrls", VIDEO_PREFIX),
@@ -963,7 +968,7 @@ def plan_archive(
                 f"recordings/{kind}-session-{number}{extension_of(key)}", key, size, label
             )
             sessions.append({"Kind": kind, "Session": number, "File": path})
-        if not urls and deleted_at:
+        if not urls and deleted_at and not nothing_deleted:
             plan.leave_out(f"{kind.capitalize()} recording", deleted)
         elif not urls:
             plan.leave_out(f"{kind.capitalize()} recording", "the meeting has none")

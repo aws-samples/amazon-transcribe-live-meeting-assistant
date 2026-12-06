@@ -657,7 +657,9 @@ the start of a name. A recording the meeting record does not link to (the transc
 one when a second connection reaches a session that already has its recording)
 is removed by the bucket's lifecycle rule after `AudioRecordingExpirationInDays`.
 Once its recordings are removed, the meeting record says so until it is deleted
-itself, so the meeting page no longer offers them. If a step fails, for
+itself, so the meeting page no longer offers them, and the page, its **Details**
+tab and its download archive say they were deleted when the meeting was deleted.
+If a step fails, for
 example a file that Amazon S3 does not delete or a Virtual Participant record that
 cannot be removed, the meeting record is not deleted: the page reports that the
 deletion failed, the meeting stays in the list, and deleting it again repeats

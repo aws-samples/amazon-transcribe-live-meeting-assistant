@@ -42,6 +42,7 @@ import {
 } from '../common/meeting-context';
 import { detectedLanguagesText, meetingLanguages } from '../common/detected-languages';
 import { describeJoinMethod } from '../virtual-participant-layout/vp-details';
+import { MEETING_DELETED } from './RecordingDeletionNotice';
 
 export const CONSENT_SETTING_ID = 'meeting-consent-setting';
 
@@ -105,8 +106,14 @@ const separationValue = (separation, transcriptDeleted, recordedSetting) => {
   );
 };
 
-const recordingValue = (url, { live, off, kind, deleted }) => {
-  if (deleted) return <StatusIndicator type="stopped">Deleted after the summary</StatusIndicator>;
+const recordingValue = (url, { live, off, kind, deleted, withMeeting }) => {
+  if (deleted) {
+    return (
+      <StatusIndicator type="stopped">
+        {withMeeting ? 'Deleted when the meeting was deleted' : 'Deleted after the summary'}
+      </StatusIndicator>
+    );
+  }
   if (url) return <StatusIndicator type="success">Recorded</StatusIndicator>;
   if (off) return <StatusIndicator type="stopped">Off for this Virtual Participant</StatusIndicator>;
   if (live)
@@ -188,6 +195,31 @@ const retentionValue = (retention) => {
 };
 
 const recordingRetentionValue = (retention) => {
+  const withMeeting = retention.state === 'deleted' && retention.trigger === MEETING_DELETED;
+  if (withMeeting && retention.files === 0) {
+    return (
+      <>
+        <div>No recording to delete</div>
+        <Note>
+          A deletion of this meeting found no recording stored for it. The deletion did not finish; delete the meeting
+          again to remove the rest of it.
+        </Note>
+      </>
+    );
+  }
+  if (withMeeting) {
+    const counts =
+      retention.files != null ? ` ${plural(retention.files, 'recording file', 'recording files')} removed.` : '';
+    return (
+      <>
+        <StatusIndicator type="stopped">{`Deleted ${formatTime(retention.at)}`}</StatusIndicator>
+        <Note>
+          {`Deleted when the meeting was deleted.${counts} The rest of the meeting was not deleted; delete the ` +
+            'meeting again to remove it.'}
+        </Note>
+      </>
+    );
+  }
   if (retention.state === 'deleted' && retention.files === 0) {
     return (
       <>
@@ -248,6 +280,7 @@ const CaptureContextPanel = ({
   // A deletion that removed no file says nothing of recordings that never
   // existed: the rows keep their "Not recorded" or "Off" reason.
   const recordingsDeleted = recordings.state === 'deleted' && recordings.files !== 0;
+  const withMeeting = recordings.state === 'deleted' && recordings.trigger === MEETING_DELETED;
   const consent = consentSummary(consentState);
   const videoOff = Boolean(vp) && (vp.enableVideoRecording === false || Boolean(vp.videoRecordingOffReason));
   const joinMethod = vp ? describeJoinMethod(vp.joinMethod) : null;
@@ -276,11 +309,17 @@ const CaptureContextPanel = ({
     { label: 'Speaker separation', value: separation },
     {
       label: 'Audio recording',
-      value: recordingValue(item.recordingUrl, { live, kind: 'audio', deleted: recordingsDeleted }),
+      value: recordingValue(item.recordingUrl, { live, kind: 'audio', deleted: recordingsDeleted, withMeeting }),
     },
     {
       label: 'Video recording',
-      value: recordingValue(item.videoRecordingUrl, { live, off: videoOff, kind: 'video', deleted: recordingsDeleted }),
+      value: recordingValue(item.videoRecordingUrl, {
+        live,
+        off: videoOff,
+        kind: 'video',
+        deleted: recordingsDeleted,
+        withMeeting,
+      }),
     },
     {
       label: 'Consent',
