@@ -78,7 +78,9 @@ after it. Teardown is a step of its own at the end and is reported like a tier.
    empty, or shows only `CHANGELOG.md` where the release pull request's merge
    resolved it (tier H's fix entries, for example). Read that hunk
    (`git diff <release branch head> github/develop -- CHANGELOG.md`) and confirm it
-   differs only in how the merge was resolved: CHANGELOG text is published with the
+   differs only in how the merge was resolved: every line in it belongs to an entry
+   that is already, with the same text, in `develop`'s `[Unreleased]` or in the
+   release branch's `[<x.y.z>]` section. CHANGELOG text is published with the
    release. Any other file means `develop` holds something this run did not
    validate.
 5. This skill's tier M, which is the release skill's step 5 hand-over.
@@ -649,7 +651,8 @@ Work from the state file. Delete only what this run created; anything else, ask.
   `AWS_PROFILE=default AWS_DEFAULT_REGION=us-east-1 .venv/bin/python integ-tests/meeting_events_probe.py lma-rc-<xyz> --remove-control`.
   Do the same for the upgrade stack if its runs set the flag.
 - Stacks: `AWS_PROFILE=default .venv/bin/lma delete --stack-name <stack> --region us-east-1 --yes`
-  for the candidate and upgrade stacks now, and the post-publish stack once tier M is
+  for the candidate stack, and the upgrade stack unless it is kept for tier M, now,
+  and the post-publish stack (or the kept upgrade stack) once tier M is
   done (step 12 of **Order of the run**). The upgrade stack was created
   with the default `EnableDataRetentionOnDelete=true`, so its tables, buckets, user
   pool and KMS key remain: remove them as `docs/cleanup.md` describes. The same holds
