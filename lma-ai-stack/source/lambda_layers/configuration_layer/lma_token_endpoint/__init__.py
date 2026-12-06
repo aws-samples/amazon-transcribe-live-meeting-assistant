@@ -44,7 +44,9 @@ TOKEN_URL_HELP = (
     "tokenUrl must be an https:// URL with no user name or password, whose host resolves "
     "to public internet addresses only"
 )
-TOKEN_URL_UNRESOLVED = "The token URL's host could not be resolved; try again"
+TOKEN_URL_UNRESOLVED = (
+    "The token URL's host could not be resolved; check the host name, or try again"
+)
 
 # What the caller is told when the token request does not give a token. Fixed
 # texts: the token endpoint's own answer is never passed on, except for the

@@ -201,10 +201,10 @@ def validate_token_url(token_url: Any) -> str:
 def _end_sign_in(state_table: Any, state: str, error: str) -> Dict[str, Any]:
     """Remove a sign-in's state row and answer the callback with ``error``.
 
-    Used where the token request gives no token. The state row holds the sign-in
-    the provider's authorization code belongs to; that code is spent or refused
-    by then, so the row cannot complete a sign-in and is removed now rather than
-    left until its TTL. Signing in again starts a new row.
+    Used wherever the callback ends without a token, including before a request
+    is sent (the stored token URL fails its check again). The row is removed now
+    rather than left until its TTL, so the sign-in is started again rather than
+    retried: signing in again starts a new row.
     """
     state_table.delete_item(Key={"State": state})
     return {"success": False, "error": error}
