@@ -57,7 +57,12 @@ import { SessionLifecycle, parseReconnectGraceMs, recordedAudioSeconds } from '.
 import { pageSpeakersFor } from './calleventdata/speaker-fusion';
 import { bindLogContext, runWithLogContext, LogContext } from './utils/log-context';
 
-import { authorizationOf, checkBearer, getAuthenticatedCaller } from './utils/jwt-verifier';
+import {
+    authorizationOf,
+    checkBearer,
+    clientConfigurationWarning,
+    getAuthenticatedCaller,
+} from './utils/jwt-verifier';
 import {
     CAPABILITIES_PATH,
     WEBSOCKET_PLUGIN_OPTIONS,
@@ -1563,6 +1568,12 @@ const deleteTempFile = async (
         );
     }
 };
+
+// Name a missing app client configuration once, before the first request is refused.
+const clientWarning = clientConfigurationWarning(process.env['USERPOOL_CLIENT_IDS']);
+if (clientWarning) {
+    server.log.warn(`[WS SERVER STARTUP]: ${clientWarning}`);
+}
 
 // Start the websocket server on default port 3000 if no port supplied in environment variables
 server.listen(

@@ -18,7 +18,7 @@ import type { Jwks } from 'aws-jwt-verify/jwk';
 
 process.env['USERPOOL_ID'] = process.env['USERPOOL_ID'] || 'us-east-1_aBcDeFgHi';
 
-import { allowedClientIds, checkBearer, createAccessTokenVerifier } from './jwt-verifier';
+import { allowedClientIds, checkBearer, clientConfigurationWarning, createAccessTokenVerifier } from './jwt-verifier';
 
 const POOL = 'us-east-1_aBcDeFgHi';
 const ISSUER = `https://cognito-idp.us-east-1.amazonaws.com/${POOL}`;
@@ -93,4 +93,14 @@ test('reads the app client list from a comma-separated value', () => {
     assert.deepEqual(allowedClientIds(undefined), []);
     assert.deepEqual(allowedClientIds(''), []);
     assert.deepEqual(allowedClientIds(` ${WEB_CLIENT} , ${OTHER_CLIENT},`), [WEB_CLIENT, OTHER_CLIENT]);
+});
+
+test('the startup warning names USERPOOL_CLIENT_IDS only when no app client is configured', () => {
+    for (const value of [undefined, '', ' , ']) {
+        const warning = clientConfigurationWarning(value);
+        assert.ok(warning, `expected a warning for ${JSON.stringify(value)}`);
+        assert.match(warning, /USERPOOL_CLIENT_IDS/);
+    }
+    assert.equal(clientConfigurationWarning(WEB_CLIENT), undefined);
+    assert.equal(clientConfigurationWarning(`${WEB_CLIENT},${OTHER_CLIENT}`), undefined);
 });

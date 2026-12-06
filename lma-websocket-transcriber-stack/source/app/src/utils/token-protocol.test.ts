@@ -19,6 +19,9 @@ import fastify, { FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import WebSocket from 'ws';
 
+// jwt-verifier builds its Cognito verifier at load only when USERPOOL_CLIENT_IDS
+// is set (a developer's .env may set it), and that verifier checks the format of
+// the user pool id; the placeholder keeps the import working either way.
 process.env['USERPOOL_ID'] = process.env['USERPOOL_ID'] || 'us-east-1_aBcDeFgHi';
 
 import { TOKEN_PROTOCOL, WEBSOCKET_PLUGIN_OPTIONS, offeredProtocols, selectProtocol, tokensFromProtocols } from './token-protocol';

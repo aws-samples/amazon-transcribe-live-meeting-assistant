@@ -9,14 +9,12 @@ import './LoginCognito.css';
 import { Box, Button, Container, ContentLayout, Form, FormField, Grid, Header, Input, Link, SpaceBetween } from '@cloudscape-design/components';
 import { useNavigation } from '../../context/NavigationContext';
 import { useUserContext } from '../../context/UserContext';
+import { takeAuthorizationCode } from '../../lib/oauth';
 
 function LoginCognito() {
 
   const { navigate } = useNavigation();
   const { login,loggedIn, exchangeCodeForToken, checkTokenExpired } = useUserContext();
-
-  const queryParameters = new URLSearchParams(window.location.search);
-  const code = queryParameters.get("code");
 
   const [ version, setVersion ] = useState("");
   useEffect(() => {
@@ -28,9 +26,16 @@ function LoginCognito() {
     }
   }, [version, setVersion]);
 
-  if (code && !loggedIn) {
-    exchangeCodeForToken(code, 'authorization_code');
-  }
+  // With the panel run as a web page, the hosted UI redirects back with
+  // ?code=... . The code is taken out of the address as it is read, so it is
+  // redeemed once: later renders, and React's second run of this effect in
+  // development, find no code.
+  useEffect(() => {
+    const code = takeAuthorizationCode(window.location, window.history);
+    if (code && !loggedIn) {
+      exchangeCodeForToken(code, 'authorization_code');
+    }
+  }, [exchangeCodeForToken, loggedIn]);
 
   return (
     <ContentLayout header={

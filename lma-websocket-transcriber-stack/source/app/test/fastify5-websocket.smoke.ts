@@ -67,8 +67,10 @@ async function main(): Promise<void> {
     // -> HTTP 500 on every connect. The assertions below fail loudly in that case.
     server.register(websocket);
 
-    // request-auth loads jwt-verifier, which builds its Cognito verifier on
-    // load and needs a syntactically valid user pool id; nothing is verified.
+    // request-auth loads jwt-verifier, which builds its Cognito verifier on load
+    // only when USERPOOL_CLIENT_IDS is set (a developer's .env may set it); that
+    // verifier checks the format of the user pool id, so a placeholder keeps the
+    // import working either way. Nothing is verified.
     process.env['USERPOOL_ID'] = process.env['USERPOOL_ID'] || 'us-east-1_aBcDeFgHi';
     const { isAnsweredWithoutToken } = await import('../src/utils/request-auth');
     server.addHook('onRequest', async (request) => {

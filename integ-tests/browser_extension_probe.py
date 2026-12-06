@@ -14,11 +14,11 @@ What it does, in order:
    in through the extension's Login button. The button calls
    ``chrome.identity.launchWebAuthFlow``, whose window Playwright cannot drive, so the
    sign-in address the panel passes it, with the panel's own PKCE code challenge, is
-   opened in a tab, filled in, and its redirect
+   opened in a tab and filled in, and its redirect
    (``https://<extension id>.chromiumapp.org/?code=...``) is handed to the panel as
    ``launchWebAuthFlow``'s answer. Everything after that is the extension's own code:
-   the code exchange at the token endpoint with the panel's code verifier, the stored
-   tokens, the signed-in panel.
+   the code exchange at the token endpoint with the panel's code verifier, the
+   stored tokens, the signed-in panel.
 4. Opens a local stand-in meeting page that plays one channel of a recorded call,
    while Chromium's fake microphone plays the other, and clicks Start Listening and
    Agree in the panel. ``--auto-accept-this-tab-capture`` answers the tab-share
@@ -252,10 +252,10 @@ def serve(directory: Path) -> tuple[str, Any]:
 def hosted_sign_in(
     context: Any, sign_in_url: str, extension_id: str, email: str, password: str
 ) -> str:
-    """Sign in on the Cognito hosted page at the address the Login button asked for; return its redirect.
+    """Sign in on the Cognito hosted page the Login button asked for; return its redirect.
 
-    ``sign_in_url`` is the address the panel passed to ``launchWebAuthFlow``, so the
-    code the redirect carries is bound to the panel's own PKCE code challenge.
+    ``sign_in_url`` is the address the panel passed to ``launchWebAuthFlow``, so
+    the code the redirect carries is bound to the panel's own PKCE code challenge.
     """
     callback = f"https://{extension_id}.chromiumapp.org/"
     redirects: list[str] = []

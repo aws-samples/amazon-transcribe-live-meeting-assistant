@@ -38,7 +38,8 @@ import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 
 // Import from concrete modules (not the ./utils / ./calleventdata barrels):
 // the barrels pull in jwt-verifier, which constructs a Cognito verifier at
-// import time and hard-fails without USERPOOL_ID — breaking offline tests.
+// import time when USERPOOL_CLIENT_IDS is set and then needs a valid
+// USERPOOL_ID, which offline tests do not provide.
 import { CallMetaData } from './calleventdata/eventtypes';
 import { writeCallVideoRecordingEvent } from './calleventdata/transcribe';
 import { posixifyFilename, normalizeErrorForLogging } from './utils/common';

@@ -3,12 +3,13 @@
 # See the LICENSE file in the project root for full license information.
 """The built browser extension, loaded into headless Chromium. No AWS, no network.
 
-What the Jest tests in ``src/`` cannot show: that the production build loads as a
+What the vitest tests in ``src/`` cannot show: that the production build loads as a
 Manifest V3 extension (manifest, service worker, side panel), that the extension id
 is the one the Cognito app client accepts as its sign-in callback, that the panel
 renders its sign-in screen and, once signed in, its meeting details, that the Login
 button starts Cognito's hosted sign-in with that callback and an S256 PKCE code
-challenge and exchanges the code it returns with the matching verifier, and that the recorder is injected into pages.
+challenge and exchanges the code it returns with the matching verifier, and that
+the recorder is injected into pages.
 
 Every request to the network is answered here: the stand-in Cognito token endpoint
 is fulfilled with unsigned tokens, the fixture page is served from 127.0.0.1, and

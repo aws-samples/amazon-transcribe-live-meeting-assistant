@@ -61,6 +61,24 @@ export const authorizeUrl = (
   return `${cognitoDomain}/login?${params.toString()}`;
 };
 
+/**
+ * The authorization code the hosted UI redirected the page back with, or null.
+ * Reading it removes it from the address (history.replaceState), so it is
+ * redeemed once: a re-render, a second run of the effect that reads it, or a
+ * reload of the page finds no code. Other query parameters and the fragment
+ * are kept.
+ */
+export const takeAuthorizationCode = (location: Location, history: History): string | null => {
+  const url = new URL(location.href);
+  const code = url.searchParams.get('code');
+  if (code === null) {
+    return null;
+  }
+  url.searchParams.delete('code');
+  history.replaceState(history.state, '', url.toString());
+  return code;
+};
+
 export type TokenGrant =
   | { readonly type: 'authorization_code'; readonly code: string; readonly codeVerifier: string }
   | { readonly type: 'refresh_token'; readonly refreshToken: string };

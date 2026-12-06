@@ -153,7 +153,7 @@ function UserProvider({ children }: any) {
       return false;
     }
     return false;
-  }, [user, setUser, loggedIn, setLoggedIn]);
+  }, [settings]);
 
   const login = useCallback(async () => {
     console.log("start auth flow");
@@ -178,13 +178,13 @@ function UserProvider({ children }: any) {
       sessionStorage.setItem(CODE_VERIFIER_STORAGE_KEY, codeVerifier);
       window.location.href = authorizeUrl(settings.cognitoDomain, `${settings.clientId}`, LOCAL_REDIRECT_URI, codeChallenge);
     }
-  }, [exchangeCodeForToken]);
+  }, [settings, exchangeCodeForToken]);
 
   const logout = useCallback(() => {
     localStorage.removeItem('authTokens');
     setUser({});
     setLoggedIn(false);
-  }, [user, loggedIn]);
+  }, []);
 
   return (
     <UserContext.Provider value={{ user, login, logout, exchangeCodeForToken, loggedIn, checkTokenExpired }}>
