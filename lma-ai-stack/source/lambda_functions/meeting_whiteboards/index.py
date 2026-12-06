@@ -613,16 +613,39 @@ def _version_row(  # pylint: disable=too-many-arguments
     )
 
 
+#: Attempts in all at a transaction another write to the same items cancelled
+#: (TransactionConflict), and the pause before attempt n: n times this, in seconds.
+TRANSACTION_ATTEMPTS = 4
+TRANSACTION_BACKOFF_SECONDS = 0.15
+
+
 def _transact(items: List[Dict[str, Any]]) -> Optional[List[str]]:
-    """Write ``items`` together; None, or the cancellation reason code of each item."""
-    try:
-        DYNAMODB.transact_write_items(TransactItems=items)  # type: ignore[arg-type]
-    except ClientError as error:
-        if error.response.get("Error", {}).get("Code") != "TransactionCanceledException":
-            raise
-        reasons = error.response.get("CancellationReasons") or []
-        return [str((r or {}).get("Code") or "None") for r in reasons] or ["Unknown"]
-    return None
+    """Write ``items`` together; None, or the cancellation reason code of each item.
+
+    A transaction cancelled only because another write to the same items was in
+    progress (TransactionConflict, as when a playbook's whiteboards are made while
+    another call counts the meeting's whiteboards) wrote nothing, so it is tried
+    up to TRANSACTION_ATTEMPTS times in all. Any other reason is answered at once.
+    """
+    reasons: List[str] = []
+    for attempt in range(TRANSACTION_ATTEMPTS):
+        if attempt:
+            time.sleep(TRANSACTION_BACKOFF_SECONDS * attempt)
+        try:
+            DYNAMODB.transact_write_items(TransactItems=items)  # type: ignore[arg-type]
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") != "TransactionCanceledException":
+                raise
+            cancelled = error.response.get("CancellationReasons") or []
+            reasons = [str((r or {}).get("Code") or "None") for r in cancelled] or ["Unknown"]
+            if "TransactionConflict" in reasons and all(
+                r in ("None", "TransactionConflict") for r in reasons
+            ):
+                continue
+            return reasons
+        return None
+    LOGGER.warning("A whiteboard transaction kept conflicting with other writes; not stored")
+    return reasons
 
 
 def _meeting_refusal(

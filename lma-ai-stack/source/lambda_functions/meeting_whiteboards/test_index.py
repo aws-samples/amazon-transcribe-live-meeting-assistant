@@ -1466,3 +1466,52 @@ def test_a_run_reapplied_after_a_change_keeps_a_requirement_id_added_meanwhile()
         "| FR-1 | Export |\n| FR-2 | Import |",
         "- Which format?",
     ]
+
+
+# ── a transaction another write cancelled ────────────────────────────────────
+
+
+def test_a_whiteboard_made_while_another_write_holds_the_count_is_stored_on_a_later_attempt(
+    table, monkeypatch
+) -> None:
+    monkeypatch.setattr(index.time, "sleep", lambda _s: None)
+    real = table.transact_write_items
+    calls = {"n": 0}
+
+    def conflicting_once(TransactItems):  # noqa: N803
+        calls["n"] += 1
+        if calls["n"] == 1:
+            _fail(["None", "TransactionConflict", "None", "None"])
+        return real(TransactItems=TransactItems)
+
+    monkeypatch.setattr(table, "transact_write_items", conflicting_once)
+    board = create()
+    assert board["WhiteboardId"] and calls["n"] == 2
+
+
+def test_a_whiteboard_that_keeps_conflicting_is_refused_as_a_conflict(table, monkeypatch) -> None:
+    monkeypatch.setattr(index.time, "sleep", lambda _s: None)
+    calls = {"n": 0}
+
+    def always(TransactItems):  # noqa: N803
+        calls["n"] += 1
+        _fail(["None", "TransactionConflict", "None", "None"])
+
+    monkeypatch.setattr(table, "transact_write_items", always)
+    with refused("WhiteboardConflict"):
+        create()
+    assert calls["n"] == index.TRANSACTION_ATTEMPTS
+
+
+def test_a_failed_condition_is_not_tried_again(table, monkeypatch) -> None:
+    monkeypatch.setattr(index.time, "sleep", lambda _s: None)
+    calls = {"n": 0}
+
+    def limit(TransactItems):  # noqa: N803
+        calls["n"] += 1
+        _fail(["None", "ConditionalCheckFailed", "None", "None"])
+
+    monkeypatch.setattr(table, "transact_write_items", limit)
+    with refused("WhiteboardLimit"):
+        create()
+    assert calls["n"] == 1
