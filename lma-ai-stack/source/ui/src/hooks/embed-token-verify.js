@@ -18,6 +18,10 @@ import awsExports from '../aws-exports';
  * the ID token must name the same user, pool and app client.
  */
 
+// The partition's domain suffix (AWS::URLSuffix), passed to the UI build as
+// VITE_AWS_URL_SUFFIX; amazonaws.com when the build was given none.
+export const URL_SUFFIX = import.meta.env.VITE_AWS_URL_SUFFIX || 'amazonaws.com';
+
 export const TOKEN_REFUSAL = 'The tokens are not a current sign-in to LMA of the user signed in to this embed';
 
 const payloadOf = (jwt) => {
@@ -32,8 +36,8 @@ const payloadOf = (jwt) => {
 };
 
 /** Amazon Cognito's GetUser for an access token: its attributes, or an error when Cognito refuses the token. */
-export const cognitoGetUser = async (region, accessToken) => {
-  const response = await fetch(`https://cognito-idp.${region}.amazonaws.com/`, {
+export const cognitoGetUser = async (region, accessToken, urlSuffix = URL_SUFFIX) => {
+  const response = await fetch(`https://cognito-idp.${region}.${urlSuffix}/`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-amz-json-1.1',
@@ -61,6 +65,7 @@ export const verifyEmbedTokens = async (
   { idToken, accessToken } = {},
   {
     region = awsExports.aws_cognito_region,
+    urlSuffix = URL_SUFFIX,
     userPoolId = awsExports.aws_user_pools_id,
     clientId = awsExports.aws_user_pools_web_client_id,
     getUser = cognitoGetUser,
@@ -74,7 +79,7 @@ export const verifyEmbedTokens = async (
     throw error;
   };
   if (!region || !userPoolId || !clientId) refuse('the web UI has no user pool configuration');
-  const issuer = `https://cognito-idp.${region}.amazonaws.com/${userPoolId}`;
+  const issuer = `https://cognito-idp.${region}.${urlSuffix}/${userPoolId}`;
   const access = payloadOf(accessToken);
   const id = payloadOf(idToken);
   if (!access || !id) refuse('a token is missing or is not a JWT');
@@ -89,7 +94,7 @@ export const verifyEmbedTokens = async (
 
   let user;
   try {
-    user = await getUser(region, accessToken);
+    user = await getUser(region, accessToken, urlSuffix);
   } catch (err) {
     refuse(`Amazon Cognito refused the access token (${err.message})`);
   }

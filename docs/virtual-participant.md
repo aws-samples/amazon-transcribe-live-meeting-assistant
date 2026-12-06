@@ -1047,8 +1047,8 @@ narrower property: that it came through this deployment's own distribution.
 
 **Where the viewer connects.** The Virtual Participant publishes its viewer's address on its
 own record (`vncEndpoint`, with `vncPort` and `vncReady`), and `updateVirtualParticipant`
-accepts those three fields only from a caller with IAM credentials, which is how the Virtual
-Participant calls; a signed-in user, Admin or not, is refused them. The same holds for the
+accepts those three fields only from backend roles with IAM credentials (an assumed-role
+caller), which is how the Virtual Participant calls; a signed-in user, Admin or not, is refused them. The same holds for the
 record's `CallId`, the ID of the meeting the Virtual Participant captures, which it makes
 when it starts (from the meeting name and the time) and writes itself. The web UI also checks the
 address before it mints a token. For the ECS launch types it connects to `/vnc/<vpId>` on the
@@ -1067,9 +1067,11 @@ any other address the viewer shows that the live view is not available, and mint
 >   keep the previous binding until then.
 > - The origin-verify condition on the per-participant routing rule (`status-manager.ts`).
 >
-> Everything else in this section — the token check at the edge, the mutations, and the
-> load balancer's own rule and default response — is CloudFormation and applies as soon as
-> the stack update completes.
+> Everything else in this section — the token check at the edge, the mutations (including
+> `updateVirtualParticipant`'s check of who may write the viewer address), the web UI's check
+> of the published address before it mints a token, and the load balancer's own rule and
+> default response — is deployed by CloudFormation and applies as soon as the stack update
+> completes (reload a web UI tab opened before the update).
 >
 > Virtual Participants that are already running when the stack updates keep the routing rule
 > their task created; those rules are deleted when each participant's meeting ends, by the

@@ -953,6 +953,7 @@ Outputs:
         VITE_IDENTITY_POOL_ID=${AppIdentityPoolId}
         VITE_APPSYNC_GRAPHQL_URL=${AppSyncApiEncrypted.GraphQLUrl}
         VITE_AWS_REGION=${AWS::Region}
+        VITE_AWS_URL_SUFFIX=${AWS::URLSuffix}
         VITE_SETTINGS_PARAMETER=${LMASettingsParameterName}
         VITE_CLOUDFRONT_DOMAIN=https://${WebAppDomain}/
         VITE_ALLOWED_EMBED_ORIGINS=${AllowedEmbedOrigins}
@@ -2111,6 +2112,10 @@ Resources:
             Value: !GetAtt AppSyncApiEncrypted.GraphQLUrl
           - Name: VITE_AWS_REGION
             Value: !Ref AWS::Region
+          # The partition's domain suffix, for the Cognito endpoint and token
+          # issuer the embeds' token mode checks (src/hooks/embed-token-verify.js).
+          - Name: VITE_AWS_URL_SUFFIX
+            Value: !Ref AWS::URLSuffix
           - Name: VITE_SHOULD_HIDE_SIGN_UP
             Value: !If
               - ShouldAllowSignUpEmailDomain

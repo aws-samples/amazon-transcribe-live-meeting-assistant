@@ -12,6 +12,12 @@ caller. No meeting is needed: the Virtual Participant is scheduled a month
 ahead, so it never launches, and it is deleted at the end with
 deleteVirtualParticipants, which also removes its EventBridge schedule.
 
+The resolver accepts the viewer fields and the CallId only from backend roles
+with IAM credentials, which it detects by an assumed-role ARN, as the Virtual
+Participant's task role is. The suite's credentials must therefore be role
+credentials (an assumed role, as an SSO or instance profile gives); with an IAM
+user's long-term keys the backend caller's writes are refused.
+
 ``test_user_caller_cannot_set_vnc_endpoint``
     The owner (a throwaway User) and a throwaway Admin are refused each viewer
     field, and the row keeps the value the IAM caller wrote.
