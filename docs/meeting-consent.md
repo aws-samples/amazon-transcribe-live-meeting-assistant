@@ -1053,23 +1053,37 @@ rule, so it is never allowed to be shorter than the meeting:
   those names.
 - **Where it gives only a count** (the Chime, Zoom and Google Meet browser
   joins, the Zoom Meeting SDK join, and the Teams browser join when its People
-  pane cannot be read), the list is the names the VP
-  has seen since the count last went up, as the active speaker, as the speaker
-  of a spoken reply, or as a chat sender, plus one
-  *Unidentified participant N* for each seat no name accounts for (the meeting
-  page counts these seats on one line rather than listing them). An
-  unidentified participant can never consent, so the meeting is not granted
-  until everybody present has spoken or written in the chat, and consented.
-  When the count goes up, the names seen before stop counting, because one of
-  them may have left in the meantime: everybody present has to be seen again
-  (speaking is enough; their consent is already on the record). On Google
-  Meet, a participant whose consent the VP has read is also seen again from
-  their tile, which Meet shows while they are in the call, so the meeting is
-  granted a few seconds after the last consent rather than when each of them
-  next speaks or writes; a tile counts for nobody else. When it goes
-  down while consent is still awaited, the same applies. While consent is
-  granted it does not, because a departure cannot add anybody who has not
-  consented.
+  pane cannot be read), the list is the names the VP has seen since the count
+  last went up, as the active speaker, as the speaker of a spoken reply, or as a
+  chat sender, plus one *Unidentified participant N* for each seat no name
+  accounts for (the meeting page counts these seats on one line rather than
+  listing them). An unidentified participant can never consent, so the meeting
+  is not granted until everybody present has spoken or written in the chat, and
+  consented. When the count goes up, the names seen before stop counting,
+  because one of them may have left in the meantime: everybody present has to be
+  seen again (speaking is enough; their consent is already on the record). On
+  Google Meet, a participant whose consent the VP has read is also seen again
+  from their tile, which Meet shows while they are in the call, so the meeting
+  is granted a few seconds after the last consent rather than when each of them
+  next speaks or writes; a tile counts for nobody else. On every platform that
+  reports an attendee count, a newcomer whose own consent the VP read in the
+  meeting chat shortly before the count went up (within the window given under
+  the attendee count below) is seen again at once: somebody the VP had not seen
+  anywhere in the meeting before that reply, at a moment when every seat already
+  counted had a name, whose typed reply is often read before the platform counts
+  them. It counts for that sender only, and at that rise only, so two newcomers
+  who join one at a time are each counted by their own reply or their next
+  sighting. The consent of somebody seen earlier in the meeting does not count
+  this way, even when repeated after a join, since they may have left before the
+  count rose. Nor does a first consent given while somebody present was still
+  unidentified, since it may come from that seat. Nor does a spoken consent,
+  whose speaker can still be corrected from the captions. Any earlier message in
+  the chat counts as seeing its sender, so a newcomer who writes something else
+  before consenting is counted when they next speak or write after the count
+  rose. No earlier reply counts once the count has gone down, since who left is
+  not known. When the count goes down while consent is still awaited, the names
+  seen before stop counting too. While consent is granted it does not, because a
+  departure cannot add anybody who has not consented.
 - **Where it gives neither** (the Webex browser join), the names seen can never
   be shown to be everybody, so one unidentified participant is always listed
   and the each-participant rule is never met, whether replies are typed or
@@ -1129,7 +1143,17 @@ and every 20 seconds on the Google Meet join. On the Teams browser join the
 People pane's count is read at most once a minute. One person leaving and
 another joining between two readings leaves the count unchanged, which the VP
 cannot see; the window is as long as the interval between readings, so up to
-about a minute on the Teams browser join when the badge is not shown.
+about a minute on the Teams browser join when the badge is not shown. A
+newcomer's chat consent also stands for the seat counted at the next rise of the
+count, if that rise comes soon enough after it (see the each-participant rule
+above): within the longest of the latest intervals between readings plus 10
+seconds (for example about 13 seconds on the SDK joins, which read it every 3
+seconds), and at most 75 seconds, which is also the window on the joins that
+report only changes and until three readings have been seen. So if a newcomer
+consents and leaves before any reading counts them, and somebody else joins
+within that window, the VP does not see the one who joined. When a reading comes
+later than the window, the consent is not credited and the newcomer is counted
+at their next sighting.
 
 The names are display names, as everywhere in the record. The VP's own
 identities are never listed.

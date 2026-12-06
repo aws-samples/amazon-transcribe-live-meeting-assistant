@@ -514,6 +514,27 @@ const MAX_CONSENT_RECORD_ATTEMPTS = 20;
 const DUPLICATE_REPLY_MS = 5000;
 
 /**
+ * A newcomer whose own consent was read in the meeting chat within this long
+ * before the attendee count rises is still present then: one who types a reply
+ * at once is often read before the platform counts them. It counts only for a
+ * sender never seen in the meeting before that reply, and at the first rise
+ * after it only.
+ */
+// The longest a newcomer's chat consent is kept for the next rise of the count:
+// the longest default interval between two readings (a minute, on the Teams
+// browser join's People pane), with a margin. Where the handler reads the count
+// more often, the window is that interval plus COUNT_LAG_MARGIN_MS instead
+// (MeetingConsentFlow.creditWindowMs). A reading that comes later only means
+// the consent is not credited, and the newcomer is counted at their next sighting.
+export const RECENT_CONSENT_REPLY_MS = 75_000;
+
+/** Added to the measured interval between readings of the count. */
+export const COUNT_LAG_MARGIN_MS = 10_000;
+
+/** Readings of the count measured to find the handler's interval between them. */
+const COUNT_READINGS_MEASURED = 5;
+
+/**
  * An objection that arrives by the other route (said aloud and typed in the
  * chat) within this long of one already acted on, while capture is still
  * stopped by it, is the same objection.
@@ -711,6 +732,17 @@ export class MeetingConsentFlow {
     private readonly handledObjections = new Set<string>();
 
     private readonly localDecisions = new Map<string, ConsentDecision>();
+
+    /**
+     * When each participant's own consent was last read in the meeting chat,
+     * by normalized name, with the sender's name as shown. Each entry is used
+     * at the first rise of the attendee count after it, and all are cleared
+     * when the count falls, since who left is not known.
+     */
+    private readonly consentReadAt = new Map<string, { name: string; at: number }>();
+
+    /** When the handler last reported the count, the latest COUNT_READINGS_MEASURED times. */
+    private readonly countReadings: number[] = [];
 
     private readonly recentReplies = new Map<string, number>();
 
@@ -1731,6 +1763,11 @@ export class MeetingConsentFlow {
         // A sender shown only as a placeholder ("Unknown") is nobody this flow
         // can name: their reply is read as one with no sender.
         if (sender && this.roster.isOwn(sender)) sender = null;
+        // Whether this message is the first sign of a newcomer: a sender never
+        // seen in this meeting, not on the consent record's list, and not one of
+        // the seats already counted, since every counted seat has a name.
+        const firstSighting =
+            !!sender && !this.roster.hasEverSeen(sender) && !this.isListed(sender) && !this.roster.hasUnaccountedSeat;
         if (sender && this.roster.noteSeen(sender)) this.scheduleRosterSync();
 
         if (matchesChatCommand(text, details.startCommand)) {
@@ -1751,6 +1788,7 @@ export class MeetingConsentFlow {
         await this.onDecision(sender, decision, text, 'chat', undefined, platformId(senderId ?? undefined), {
             receivedAt,
             meta: message,
+            firstSighting,
         });
         return true;
     }
@@ -1973,7 +2011,7 @@ export class MeetingConsentFlow {
         source: ReplySource,
         line?: UtteranceLine,
         senderId?: string,
-        chat?: { receivedAt: string; meta: ChatMessageMeta },
+        chat?: { receivedAt: string; meta: ChatMessageMeta; firstSighting?: boolean },
         spoken?: { signal: ReplySignal; captureShot?: () => Promise<CaptionShot | null> },
     ): Promise<void> {
         // Some chat observers report one message twice; the second is dropped.
@@ -2059,6 +2097,12 @@ export class MeetingConsentFlow {
         }
     }
 
+    /** Whether the consent record lists `name` among the participants. */
+    private isListed(name: string): boolean {
+        const key = normalizeParticipantName(name);
+        return (this.record?.Participants ?? []).some((listed) => normalizeParticipantName(listed) === key);
+    }
+
     private startRefusal(): string {
         if (this.record?.Status === 'objected') {
             return 'Live Meeting Assistant cannot start: a participant objected to recording.';
@@ -2073,7 +2117,7 @@ export class MeetingConsentFlow {
         source: ReplySource,
         line?: UtteranceLine,
         senderId?: string,
-        chat?: { receivedAt: string; meta: ChatMessageMeta },
+        chat?: { receivedAt: string; meta: ChatMessageMeta; firstSighting?: boolean },
         spoken?: { signal: ReplySignal; captureShot?: () => Promise<CaptionShot | null> },
     ): Promise<void> {
         const key = normalizeParticipantName(name);
@@ -2123,6 +2167,20 @@ export class MeetingConsentFlow {
             this.recentObjections.push({ key, source, at: this.clock() });
             await this.onObjection(name, key, event, message, remember());
             return;
+        }
+        // A consent typed in the chat by somebody never seen in this meeting
+        // before names a newcomer as the platform shows them: a sign they are
+        // here when the count next rises (noteAttendeeCount). A reply from
+        // somebody seen or listed earlier is not kept, since they may leave
+        // before it rises; nor is a spoken one, since its speaker can still be
+        // corrected from the captions. A reply with no sender never gets here
+        // marked as a first sighting.
+        if (source === 'chat' && chat?.firstSighting) {
+            const now = this.clock();
+            for (const [other, read] of this.consentReadAt) {
+                if (now - read.at > RECENT_CONSENT_REPLY_MS) this.consentReadAt.delete(other);
+            }
+            this.consentReadAt.set(key, { name, at: now });
         }
         // Once per participant, whichever route it came by.
         if (this.localDecisions.get(key) === 'consent') return;
@@ -2310,10 +2368,46 @@ export class MeetingConsentFlow {
     /** The attendee count, VP included, from the handler's existing attendee tracking. */
     noteAttendeeCount(count: number): void {
         if (!this.active) return;
+        this.countReadings.push(this.clock());
+        if (this.countReadings.length > COUNT_READINGS_MEASURED) this.countReadings.shift();
         const change = this.roster.noteCount(count, this.record?.Status === 'granted');
         if (!change) return;
+        if (change === 'left') {
+            // Who left is not known, so no earlier reply vouches for anyone now.
+            this.consentReadAt.clear();
+        } else {
+            // When somebody joins, the names seen before stop counting as present
+            // (consent-roster.ts). A participant whose own consent was read just
+            // before is seen again: often the newcomer, read before the platform
+            // counted them. Only their own name; nobody else is credited.
+            // Each reply vouches at this one rise only.
+            const now = this.clock();
+            const window = this.creditWindowMs;
+            for (const [key, read] of this.consentReadAt) {
+                if (now - read.at <= window && this.localDecisions.get(key) === 'consent') {
+                    this.roster.noteSeen(read.name);
+                }
+            }
+            this.consentReadAt.clear();
+        }
         this.scheduleRosterSync();
         if (change === 'joined') this.scheduleNoticeRepost();
+    }
+
+    /**
+     * How long before a rise of the count a newcomer's chat consent still
+     * counts for them: the longest of the latest intervals between readings,
+     * plus COUNT_LAG_MARGIN_MS, at most RECENT_CONSENT_REPLY_MS. Until three
+     * readings have been seen, or where the handler reports only changes, it is
+     * RECENT_CONSENT_REPLY_MS.
+     */
+    get creditWindowMs(): number {
+        if (this.countReadings.length < 3) return RECENT_CONSENT_REPLY_MS;
+        let longest = 0;
+        for (let i = 1; i < this.countReadings.length; i += 1) {
+            longest = Math.max(longest, this.countReadings[i] - this.countReadings[i - 1]);
+        }
+        return Math.min(RECENT_CONSENT_REPLY_MS, longest + COUNT_LAG_MARGIN_MS);
     }
 
     /** A name the platform shows as speaking (via the transcription service). */
