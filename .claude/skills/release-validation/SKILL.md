@@ -52,14 +52,37 @@ after it. Teardown is a step of its own at the end and is reported like a tier.
    Commit those files and push the branch, opening the release pull request as a
    draft (prep's Step 8 commit, without the snapshot). That commit is the
    **release candidate**. Because it changes `VERSION`, the pull
-   request's `Lint and unit tests` run is a full run (`VERSION` is classified as
-   `shared` in `scripts/ci/changed_areas.py`), which is tier A's evidence.
+   request's `Code Checks` run is a full run (`VERSION` is classified as
+   `shared` in `scripts/ci/changed_areas.py`): its `Lint and unit tests` job runs
+   every step, which is tier A's evidence.
 2. **This skill**, tiers A to L, against stacks built from that commit. Tier I
    writes `security/test-results/<x.y.z>/`, which is prep's Step 6.
 3. Prep Step 8: the snapshot is committed on the release branch as a second
    commit and the pull request is marked ready and merges; then prep Step 9. Prep
    Step 7's checks are tier A's, so they need not run twice.
-4. [release](../release/SKILL.md): `make release`.
+4. [release](../release/SKILL.md): `make release`. It merges `develop` into `main`,
+   not the release branch, so what is released is `develop` as it stands then. Between
+   the validated candidate and `make release`, `develop` takes no merge other than the
+   release pull request; anything that must merge in that window is validated (the
+   tiers it can affect run again on it, by the rule below), and anything else is held
+   unmerged until after `make release`. Before handing over to the release skill, check that `develop` is the
+   validated tree:
+
+   ```bash
+   git fetch github develop
+   git diff --stat <release branch head> github/develop
+   ```
+
+   The release branch head is `release/<x.y.z>` after prep Step 8 (the snapshot
+   commit, or the candidate commit when no snapshot was written). The diff is
+   empty, or shows only `CHANGELOG.md` where the release pull request's merge
+   resolved it (tier H's fix entries, for example). Read that hunk
+   (`git diff <release branch head> github/develop -- CHANGELOG.md`) and confirm it
+   differs only in how the merge was resolved, because CHANGELOG text is published
+   with the release: `develop`'s `[Unreleased]` is empty, and every line in the hunk
+   belongs to an entry that appears, with the same text, in the `[<x.y.z>]` section
+   on both sides, so only order or placement differs. Any other file means
+   `develop` holds something this run did not validate.
 5. This skill's tier M, which is the release skill's step 5 hand-over.
 
 Validating `develop` before the prep is possible but weaker: the stack then reports
@@ -75,7 +98,7 @@ fix could affect run again (use the deploy rule in
 |---|---|
 | `VERSION` | the `VERSION` file on the candidate commit; must equal the newest `## [x.y.z]` heading of `CHANGELOG.md` |
 | Candidate commit | `git rev-parse HEAD` on `release/<x.y.z>` after it is pushed; every tier records it |
-| `PREV` | the previous release: `git describe --tags --abbrev=0 github/main`; its snapshot is `security/test-results/<PREV>/` |
+| `PREV` | the previous release's bare version: `git describe --tags --abbrev=0 github/main` with the leading `v` removed (`v0.4.1` gives `0.4.1`). Its snapshot is `security/test-results/<PREV>/` and its tag is `v<PREV>` |
 | Region | `us-east-1`. The maintainers' account has no VPC headroom in `us-west-2`, and `us-east-1` has AWS Lambda MicroVMs, so the ASR stack deploys there by default |
 | Admin email | the owner's address for the candidate stack (it receives the temporary password for the manual passes); ask if not known |
 | **Continuum?** | **ask the owner every run** (see below). Never inferred, never carried over from an earlier run or another agent's message |
@@ -212,12 +235,14 @@ AWS_PROFILE=default .venv/bin/python scripts/ux_test_session.py setup lma-rc-<xy
 8. When tier H's job ends: triage with the owner, fixes through pull requests,
    `dispositions.json`, then tier I. Without tier H, tier I follows step 5.
 9. Tear down the candidate and upgrade stacks, their users and secrets, the
-   events control rule, the poll and the Continuum resources (see **Teardown**).
+   events control rule, the poll and the Continuum resources (see **Teardown**),
+   except the upgrade stack, its user and its secret when it is kept for tier M.
    Keep the candidate worktree: it holds the uncommitted snapshot.
 10. Prep Step 8 in the candidate worktree (the snapshot commit), then prep Step 9.
     Then remove the worktrees.
 11. Write the record's rows for tiers A to L and the report.
-12. After `make release`: tier M on its own stack, delete that stack, and finish the
+12. After `make release`: tier M on its own stack or the kept upgrade stack, delete
+    that stack (with the upgrade stack's user and secret when it was kept), and finish the
     record's tier M and Teardown rows.
 
 ## The tiers in detail
@@ -233,11 +258,13 @@ lint` or the suites locally. Confirm the candidate commit's run instead:
 ```bash
 gh run list -R aws-samples/amazon-transcribe-live-meeting-assistant \
   --workflow code-checks.yml --commit <candidate sha> \
-  --json event,headBranch,conclusion,url
+  --json event,headBranch,conclusion,url,databaseId
+gh run view <databaseId> -R aws-samples/amazon-transcribe-live-meeting-assistant \
+  --json jobs --jq '.jobs[] | select(.name == "Lint and unit tests") | .conclusion'
 ```
 
-Pass: a `Lint and unit tests` run on that SHA concluded `success`, and its job
-summary says every step ran (a full run). The release pull request's run is full
+Pass: a `Code Checks` run on that SHA whose `Lint and unit tests` job concluded
+`success`, and whose job summary says every step ran (a full run). The release pull request's run is full
 because of `VERSION`; a `push` run on `develop` for an ancestor is evidence only for
 the part of the tree the prep did not change. The same workflow's `Desktop app
 (Windows)` and `Desktop app (macOS)` jobs build both clients and run their
@@ -473,7 +500,8 @@ failed and 0 not run except where the reason is recorded; ZAP no `FAIL` rule. Re
 counts only (passed, failed, not run, alerts by risk), per
 [run-security-tests](../run-security-tests/SKILL.md), "Where results go". Compare
 every count with `security/test-results/<PREV>/summary.json`; **movement in either
-direction is a finding** to explain.
+direction is a finding** to explain. If `PREV` has no snapshot, say so in the record:
+this run's counts are the baseline for the next one, and nothing is compared.
 
 ### H. AWS Continuum penetration test (only with the owner's yes)
 
@@ -612,7 +640,9 @@ kept for this:
    `docs/stack-updates-and-upgrades.md`, "Template URLs by Region") has a
    `Description` naming `v<x.y.z>`: `curl -s <url> | grep -m1 Description`.
 2. Deploy or update a stack from the published template of `us-east-1`
-   (`lma deploy` with no template option), then `make integ-tests STACK=<stack>`.
+   (`lma deploy` with no template option), then `make integ-tests STACK=<stack>`. A
+   new stack takes `-p EnableDataRetentionOnDelete=false`, as the candidate stack
+   does, so its deletion leaves nothing behind.
 3. `gh release view v<x.y.z> -R aws-samples/amazon-transcribe-live-meeting-assistant --json assets`
    lists the solution profile's tarball, `.sha256` and `.build.json`.
 
@@ -625,15 +655,19 @@ Work from the state file. Delete only what this run created; anything else, ask.
   `AWS_PROFILE=default AWS_DEFAULT_REGION=us-east-1 .venv/bin/python integ-tests/meeting_events_probe.py lma-rc-<xyz> --remove-control`.
   Do the same for the upgrade stack if its runs set the flag.
 - Stacks: `AWS_PROFILE=default .venv/bin/lma delete --stack-name <stack> --region us-east-1 --yes`
-  for the candidate and upgrade stacks now, and the post-publish stack once tier M is
+  for the candidate stack, and the upgrade stack unless it is kept for tier M, now,
+  and the post-publish stack (or the kept upgrade stack) once tier M is
   done (step 12 of **Order of the run**). The upgrade stack was created
   with the default `EnableDataRetentionOnDelete=true`, so its tables, buckets, user
-  pool and KMS key remain: remove them as `docs/cleanup.md` describes.
+  pool and KMS key remain: remove them as `docs/cleanup.md` describes. The same holds
+  for tier M's stack when it is the kept upgrade stack, or a new stack deployed
+  without `-p EnableDataRetentionOnDelete=false`.
 - Continuum: confirm its own teardown left nothing (run-security-tests lists what to
   check); the agent space, which holds the findings, is kept unless
   `KEEP_AGENT_SPACE=0` was passed; ask the owner whether to keep it.
 - Every test user (each one's printed teardown command) and every secret the run
-  created, for the candidate and the upgrade stacks.
+  created, for the candidate and the upgrade stacks (the upgrade stack's once tier M
+  is done, when that stack is kept for it).
 - The candidate build's artifacts: the `lma-rc-<x.y.z>/` prefix in the artifact bucket
   the publish log named, and any rebuild prefix the state file lists.
 - The availability poll and any other background process still running.
