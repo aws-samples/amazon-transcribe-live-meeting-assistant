@@ -21,7 +21,9 @@ Participant. Then:
 
 ``test_an_mcp_servers_oauth_sign_in_keeps_who_started_it_and_records_nothing_until_it_completes``
     The Admin starts an MCP server OAuth sign-in (initOAuthFlow) for a server id
-    no deployment uses, with endpoints under ``example.invalid``. The sign-in's
+    no deployment uses, an authorization URL under ``example.invalid`` and a
+    public provider's token URL (the sign-in accepts only a public https one,
+    ``security_access_probe.PUBLIC_TOKEN_URL``). The sign-in's
     state record then names the Admin as ``InitiatedBy``. A callback
     (handleOAuthCallback) with a code no provider issued fails at the token
     exchange, and neither call leaves an audit entry for the server. A completed
@@ -59,6 +61,7 @@ from datetime import datetime, timedelta, timezone
 import meeting_cleanup
 import pytest
 import role_access_probe as probe
+from security_access_probe import PUBLIC_TOKEN_URL
 from live_meeting import wait_for
 
 pytest.importorskip("pycognito")
@@ -224,7 +227,9 @@ def test_an_mcp_servers_oauth_sign_in_keeps_who_started_it_and_records_nothing_u
                         "provider": "custom",
                         "clientId": f"integ-client-{stamp}",
                         "authorizationUrl": "https://authorize.example.invalid/authorize",
-                        "tokenUrl": "https://token.example.invalid/token",
+                        # The sign-in accepts only a public https token URL; the
+                        # provider refuses the made-up code the callback sends it.
+                        "tokenUrl": PUBLIC_TOKEN_URL,
                         "codeChallenge": f"integ-challenge-{stamp}",
                         "serverName": f"Integ Audit OAuth {stamp}",
                     }

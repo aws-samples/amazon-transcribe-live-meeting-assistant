@@ -426,8 +426,10 @@ About ten minutes; it calls Amazon Polly, Amazon Transcribe and Bedrock.
 It needs `LMA_TEST_MEET_URL`, the link of a meeting with open access that
 admits guests with nobody hosting it (see
 [Scheduled Integration Tests](../docs/scheduled-integration-tests.md#optional-a-google-meet-meeting)).
-Without it, or when Google Meet turns the guest away after its retries, the
-test skips.
+Without it the test skips. It also skips when Google Meet has not let a guest
+in after three guest tasks or ten minutes in all, whichever comes first (each
+task is waited for at most five minutes); a guest that never reaches Meet's page
+fails it.
 
 ```bash
 AWS_PROFILE=default LMA_TEST_MEET_URL=https://meet.google.com/abc-defg-hij \

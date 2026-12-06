@@ -266,3 +266,149 @@ def test_cli_commands_write_their_line(monkeypatch, tmp_path, argv, line):
     assert mg.main(["--state", str(state), *argv]) == 0
     assert sent == [line]
     assert mg.load_state(state).commands == [line]
+
+
+class _Guests:
+    """Fake guest tasks for join_meeting: each wait returns the next outcome after
+    the time given with it; the logs say whether a guest reached Meet's page."""
+
+    def __init__(self, monkeypatch, outcomes, logs=None):
+        self.now = 0.0
+        self.outcomes = list(outcomes)
+        self.logs = logs or {}
+        self.started: list = []
+        self.stopped: list = []
+        self.waits: list = []
+        monkeypatch.setattr(
+            mg,
+            "guest_log",
+            lambda _s, state: self.logs.get(state.task_arn, ["[guest] join clicked"]),
+        )
+
+    def clock(self) -> float:
+        return self.now
+
+    def start(self):
+        self.now += 5
+        state = mg.GuestState(
+            "LMA", "us-west-2", "c", f"arn:task/{len(self.started)}", "b", "p", "g"
+        )
+        self.started.append(state)
+        return state
+
+    def wait(self, _session, _state, timeout_s):
+        self.waits.append(timeout_s)
+        outcome, took = self.outcomes.pop(0)
+        self.now += min(took, timeout_s)
+        return outcome
+
+    def stop(self, _session, state, leave_first=True):
+        assert leave_first is False
+        self.stopped.append(state.task_arn)
+
+    def join(self):
+        return mg.join_meeting(
+            None,
+            self.start,
+            attempts=3,
+            budget_s=600,
+            task_wait_s=300,
+            clock=self.clock,
+            wait=self.wait,
+            stop=self.stop,
+        )
+
+
+def test_join_meeting_returns_the_guest_that_got_in_and_stops_the_ones_turned_away(monkeypatch):
+    guests = _Guests(monkeypatch, [("gave_up", 120), ("in_call", 60)])
+    result = guests.join()
+    assert result.outcome == "in_call"
+    assert result.state is guests.started[1]
+    assert guests.stopped == ["arn:task/0"]
+    assert result.tries == ["turned away", "in the call"]
+
+
+def test_join_meeting_waits_no_longer_than_the_task_wait_or_the_budget_left(monkeypatch):
+    guests = _Guests(monkeypatch, [("timeout", 1e9)] * 3)
+    result = guests.join()
+    assert result.outcome == "not_admitted"
+    assert result.state is None
+    # Each task takes 5 s to start: 300 s for the first, then what is left of 600.
+    assert guests.waits == [300, 290]
+    assert guests.stopped == ["arn:task/0", "arn:task/1"]
+    assert guests.now <= 600
+    assert "not admitted in 300s" in result.describe()
+
+
+def test_no_further_guest_is_started_with_too_little_of_the_budget_left(monkeypatch):
+    guests = _Guests(monkeypatch, [("gave_up", 250), ("gave_up", 250), ("in_call", 1)])
+    result = guests.join()
+    # 510 s gone after two guests: 90 s left is less than a task needs.
+    assert result.outcome == "not_admitted"
+    assert len(guests.started) == 2
+
+
+def test_join_meeting_gives_up_after_its_attempts_when_meet_turns_every_guest_away(monkeypatch):
+    guests = _Guests(monkeypatch, [("gave_up", 30)] * 3)
+    result = guests.join()
+    assert result.outcome == "not_admitted"
+    assert result.tries == ["turned away"] * 3
+    assert len(guests.stopped) == 3
+
+
+def test_a_guest_that_never_reached_meet_fails_rather_than_counting_as_a_refusal(monkeypatch):
+    guests = _Guests(
+        monkeypatch,
+        [("timeout", 1e9)],
+        logs={"arn:task/0": ["[guest] warm-up failed (continuing): x"]},
+    )
+    result = guests.join()
+    assert result.outcome == "no_join_attempt"
+    assert len(guests.started) == 1 and guests.stopped == ["arn:task/0"]
+
+
+def test_a_guest_whose_wait_the_budget_cut_short_counts_as_not_admitted(monkeypatch):
+    # Two refusals use 470 s; the third task gets 125 s and never reaches Meet.
+    guests = _Guests(
+        monkeypatch,
+        [("gave_up", 230), ("gave_up", 230), ("timeout", 1e9)],
+        logs={"arn:task/2": ["[guest] warm-up failed (continuing): x"]},
+    )
+    result = guests.join()
+    assert result.outcome == "not_admitted"
+    assert guests.waits[-1] < 300
+    assert result.tries[-1].endswith("(the budget's last)")
+    assert guests.stopped == ["arn:task/0", "arn:task/1", "arn:task/2"]
+
+
+def test_a_guest_task_that_ended_on_its_own_is_not_retried(monkeypatch):
+    guests = _Guests(monkeypatch, [("stopped", 40)])
+    result = guests.join()
+    assert result.outcome == "stopped"
+    assert result.tries == ["ended without joining (stopped)"]
+    assert len(guests.started) == 1 and guests.stopped == ["arn:task/0"]
+
+
+def test_a_guest_whose_wait_raises_is_stopped_before_the_error_goes_on(monkeypatch):
+    guests = _Guests(monkeypatch, [])
+    with pytest.raises(IndexError):
+        guests.join()
+    assert guests.stopped == ["arn:task/0"]
+
+
+def test_a_guest_whose_log_cannot_be_read_after_a_time_out_is_stopped(monkeypatch):
+    guests = _Guests(monkeypatch, [("timeout", 1e9)])
+
+    def unreadable(_session, _state):
+        raise RuntimeError("throttled")
+
+    monkeypatch.setattr(mg, "guest_log", unreadable)
+    with pytest.raises(RuntimeError):
+        guests.join()
+    assert guests.stopped == ["arn:task/0"]
+
+
+def test_every_line_read_as_reaching_meet_is_one_the_guest_script_logs():
+    script = (ROOT / "scripts" / "meeting_guest" / "guest.mjs").read_text(encoding="utf-8")
+    for mark in mg.REACHED_MEET:
+        assert f"'{mark}'" in script, mark
