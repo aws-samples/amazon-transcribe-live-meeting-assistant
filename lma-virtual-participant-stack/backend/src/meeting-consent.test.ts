@@ -3597,3 +3597,52 @@ test('each participant: a recent consent counts only for its own sender', async 
     assert.equal(h.capture.on, false, 'the second newcomer is still awaited');
     h.flow.stop();
 });
+
+test('each participant: a recent consent vouches at the first rise of the count only', async () => {
+    const h = await harness({ deployment: OPT_IN_EACH });
+    h.flow.noteAttendeeCount(2); // the VP and Bo Chen
+    noteParticipantSeen('Bo Chen');
+    await h.flow.syncRoster();
+    await h.flow.handleChat('Bo Chen', 'I consent');
+    await h.settle();
+    h.advance(5_000);
+    await h.flow.handleChat('Dee Evans', 'I consent');
+    await h.settle();
+    h.flow.noteAttendeeCount(3); // Dee Evans is counted
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(h.capture.on, true);
+    // Dee Evans leaves and Eli Fox, who never consents, joins between two
+    // readings, so the count does not move; then Fay Gold joins, well within
+    // the window, and consents.
+    h.advance(5_000);
+    h.flow.noteAttendeeCount(4);
+    await h.flow.handleChat('Fay Gold', 'I consent');
+    await h.flow.syncRoster();
+    await h.settle();
+    assert.equal(
+        h.capture.on,
+        false,
+        'the earlier replies do not vouch for Bo and Dee again, so Eli Fox is still awaited',
+    );
+    h.flow.stop();
+});
+
+test('each participant: a spoken consent does not vouch for its speaker at a join', async () => {
+    const h = await harness({ deployment: { ...OPT_IN_EACH, readSpokenReplies: true } });
+    h.flow.noteAttendeeCount(2);
+    noteParticipantSeen('Bo Chen');
+    await h.flow.syncRoster();
+    await h.flow.handleChat('Bo Chen', 'I consent');
+    await h.settle();
+    assert.equal(h.flow.handleSpeech('Dee Evans', 'LMA, I consent.'), 'consent');
+    await h.settle();
+    h.advance(5_000);
+    h.flow.noteAttendeeCount(3);
+    await h.flow.syncRoster();
+    await h.settle();
+    // Bo's typed consent counts him again; Dee's spoken one does not, so she
+    // is seen again only when she next speaks or writes.
+    assert.equal(h.capture.on, false, 'a spoken reply is not counted as a sighting at a join');
+    h.flow.stop();
+});

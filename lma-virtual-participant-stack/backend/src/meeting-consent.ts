@@ -514,9 +514,10 @@ const MAX_CONSENT_RECORD_ATTEMPTS = 20;
 const DUPLICATE_REPLY_MS = 5000;
 
 /**
- * A participant whose own consent was read within this long before the
- * attendee count rises is still present then: a newcomer who replies at once
- * is often read before the platform counts them.
+ * A participant whose own consent was read in the meeting chat within this
+ * long before the attendee count rises is still present then: a newcomer who
+ * types a reply at once is often read before the platform counts them. Each
+ * reply counts at the first rise after it only.
  */
 export const RECENT_CONSENT_REPLY_MS = 150_000;
 
@@ -720,9 +721,10 @@ export class MeetingConsentFlow {
     private readonly localDecisions = new Map<string, ConsentDecision>();
 
     /**
-     * When each participant's own consent was last read, by normalized name,
-     * with the name as read. Cleared when the attendee count falls, since who
-     * left is not known.
+     * When each participant's own consent was last read in the meeting chat,
+     * by normalized name, with the sender's name as shown. Each entry is used
+     * at the first rise of the attendee count after it, and all are cleared
+     * when the count falls, since who left is not known.
      */
     private readonly consentReadAt = new Map<string, { name: string; at: number }>();
 
@@ -2138,8 +2140,12 @@ export class MeetingConsentFlow {
             await this.onObjection(name, key, event, message, remember());
             return;
         }
-        // A consent read now is a sign its sender is here (noteAttendeeCount).
-        if (key !== normalizeParticipantName(UNKNOWN_SENDER)) this.consentReadAt.set(key, { name, at: this.clock() });
+        // A consent typed in the chat names its sender as the platform shows
+        // them: a sign they are here (noteAttendeeCount). A spoken one is not
+        // kept, since its speaker can still be corrected from the captions.
+        if (source === 'chat' && key !== normalizeParticipantName(UNKNOWN_SENDER)) {
+            this.consentReadAt.set(key, { name, at: this.clock() });
+        }
         // Once per participant, whichever route it came by.
         if (this.localDecisions.get(key) === 'consent') return;
         this.localDecisions.set(key, 'consent');
@@ -2336,11 +2342,14 @@ export class MeetingConsentFlow {
             // (consent-roster.ts). A participant whose own consent was read just
             // before is seen again: often the newcomer, read before the platform
             // counted them. Only their own name; nobody else is credited.
+            // Each reply vouches at this one rise only.
             const now = this.clock();
             for (const [key, read] of this.consentReadAt) {
-                if (now - read.at > RECENT_CONSENT_REPLY_MS) this.consentReadAt.delete(key);
-                else if (this.localDecisions.get(key) === 'consent') this.roster.noteSeen(read.name);
+                if (now - read.at <= RECENT_CONSENT_REPLY_MS && this.localDecisions.get(key) === 'consent') {
+                    this.roster.noteSeen(read.name);
+                }
             }
+            this.consentReadAt.clear();
         }
         this.scheduleRosterSync();
         if (change === 'joined') this.scheduleNoticeRepost();

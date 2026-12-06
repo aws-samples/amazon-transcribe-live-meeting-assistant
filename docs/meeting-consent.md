@@ -1068,11 +1068,15 @@ rule, so it is never allowed to be shorter than the meeting:
   granted a few seconds after the last consent rather than when each of them
   next speaks or writes; a tile counts for nobody else. On every platform that
   reports an attendee count, a participant whose own consent the VP read in
-  the 150 seconds before the count went up is seen again at once, since that is often the newcomer, whose reply
-  is read before the platform counts them; it counts for that sender only, and
-  no earlier reply counts once the count has gone down, since who left is not
-  known. When it goes
-  down while consent is still awaited, the same applies. While consent is
+  the meeting chat in the 150 seconds before the count went up is seen again
+  at once, since that is often the newcomer, whose typed reply is read before
+  the platform counts them. It counts for that sender only, and at that rise
+  only, so two newcomers who join one at a time are each counted by their own
+  reply or their next sighting. A spoken consent does not count this way,
+  because its speaker can still be corrected from the captions. No earlier
+  reply counts once the count has gone down, since who left is not known.
+  When the count goes down while consent is still awaited, the names seen
+  before stop counting too. While consent is
   granted it does not, because a departure cannot add anybody who has not
   consented.
 - **Where it gives neither** (the Webex browser join), the names seen can never
