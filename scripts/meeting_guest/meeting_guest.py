@@ -512,9 +512,9 @@ class JoinResult:
 
 # join_meeting's defaults, which the integration tests that join through it use
 # as they are: guest tasks to try before reporting that Meet would not admit one,
-# the most one task is waited for, and the most all of them are (without the
-# budget, three tasks at wait_until_joined's own ten-minute timeout would hold a
-# nightly shard for half an hour).
+# the most one task is waited for, and the most all of them are (three five-minute
+# waits would take 15 minutes; the budget holds them to ten). integ-tests/README.md
+# and the test_meet_end_to_end.py docstring repeat the five and ten minutes.
 JOIN_ATTEMPTS = 3
 JOIN_TASK_WAIT_S = 300.0
 JOIN_BUDGET_S = 600.0
