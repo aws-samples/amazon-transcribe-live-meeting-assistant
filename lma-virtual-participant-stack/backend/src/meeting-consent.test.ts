@@ -30,6 +30,7 @@ import {
     MAX_NOTICE_ATTEMPTS,
     MeetingConsentFlow,
     NOTICE_RETRY_MS,
+    COUNT_LAG_MARGIN_MS,
     RECENT_CONSENT_REPLY_MS,
     CHAT_ONLY_REPLY_LINE,
     PARTICIPANT_LIST_LOST_DETAIL,
@@ -3743,4 +3744,34 @@ test('each participant: a newcomer who writes something else before consenting i
     await h.settle();
     assert.equal(h.capture.on, true, 'counted when she next writes');
     h.flow.stop();
+});
+
+test('each participant: where the count is read every few seconds, a newcomer\'s consent counts only for that long plus a margin', async () => {
+    for (const [before, counted] of [
+        [3_000 + COUNT_LAG_MARGIN_MS - 1_000, true],
+        [3_000 + COUNT_LAG_MARGIN_MS + 1_000, false],
+    ] as const) {
+        const h = await harness({ deployment: OPT_IN_EACH });
+        await boHasConsented(h);
+        // The handler reads the count every 3 seconds.
+        for (let n = 0; n < 4; n += 1) {
+            h.advance(3_000);
+            h.flow.noteAttendeeCount(2);
+        }
+        assert.equal(h.flow.creditWindowMs, 3_000 + COUNT_LAG_MARGIN_MS);
+        await h.flow.handleChat('Dee Evans', 'I consent');
+        await h.settle();
+        // Readings go on at the same pace until the count rises, `before` after her reply.
+        for (let waited = 3_000; waited < before; waited += 3_000) {
+            h.advance(3_000);
+            h.flow.noteAttendeeCount(2);
+        }
+        h.advance(before - Math.floor((before - 1) / 3_000) * 3_000);
+        h.flow.noteAttendeeCount(3);
+        h.flow.noteTilePresent('Bo Chen');
+        await h.flow.syncRoster();
+        await h.settle();
+        assert.equal(h.capture.on, counted, `${before} ms after the consent`);
+        h.flow.stop();
+    }
 });

@@ -520,12 +520,19 @@ const DUPLICATE_REPLY_MS = 5000;
  * sender never seen in the meeting before that reply, and at the first rise
  * after it only.
  */
-// The longest default interval between two readings of the count (a minute, on
-// the Teams browser join's People pane; seconds elsewhere), with a margin: the
-// lag this covers. A skipped reading, or a longer attendee poll interval set for
-// the Teams browser join, can make the gap longer; then the consent is not
-// credited, and the newcomer is counted at their next sighting.
+// The longest a newcomer's chat consent is kept for the next rise of the count:
+// the longest default interval between two readings (a minute, on the Teams
+// browser join's People pane), with a margin. Where the handler reads the count
+// more often, the window is that interval plus COUNT_LAG_MARGIN_MS instead
+// (MeetingConsentFlow.creditWindowMs). A reading that comes later only means
+// the consent is not credited, and the newcomer is counted at their next sighting.
 export const RECENT_CONSENT_REPLY_MS = 75_000;
+
+/** Added to the measured interval between readings of the count. */
+export const COUNT_LAG_MARGIN_MS = 10_000;
+
+/** Readings of the count measured to find the handler's interval between them. */
+const COUNT_READINGS_MEASURED = 5;
 
 /**
  * An objection that arrives by the other route (said aloud and typed in the
@@ -733,6 +740,9 @@ export class MeetingConsentFlow {
      * when the count falls, since who left is not known.
      */
     private readonly consentReadAt = new Map<string, { name: string; at: number }>();
+
+    /** When the handler last reported the count, the latest COUNT_READINGS_MEASURED times. */
+    private readonly countReadings: number[] = [];
 
     private readonly recentReplies = new Map<string, number>();
 
@@ -2358,6 +2368,8 @@ export class MeetingConsentFlow {
     /** The attendee count, VP included, from the handler's existing attendee tracking. */
     noteAttendeeCount(count: number): void {
         if (!this.active) return;
+        this.countReadings.push(this.clock());
+        if (this.countReadings.length > COUNT_READINGS_MEASURED) this.countReadings.shift();
         const change = this.roster.noteCount(count, this.record?.Status === 'granted');
         if (!change) return;
         if (change === 'left') {
@@ -2370,8 +2382,9 @@ export class MeetingConsentFlow {
             // counted them. Only their own name; nobody else is credited.
             // Each reply vouches at this one rise only.
             const now = this.clock();
+            const window = this.creditWindowMs;
             for (const [key, read] of this.consentReadAt) {
-                if (now - read.at <= RECENT_CONSENT_REPLY_MS && this.localDecisions.get(key) === 'consent') {
+                if (now - read.at <= window && this.localDecisions.get(key) === 'consent') {
                     this.roster.noteSeen(read.name);
                 }
             }
@@ -2379,6 +2392,22 @@ export class MeetingConsentFlow {
         }
         this.scheduleRosterSync();
         if (change === 'joined') this.scheduleNoticeRepost();
+    }
+
+    /**
+     * How long before a rise of the count a newcomer's chat consent still
+     * counts for them: the longest of the latest intervals between readings,
+     * plus COUNT_LAG_MARGIN_MS, at most RECENT_CONSENT_REPLY_MS. Until three
+     * readings have been seen, or where the handler reports only changes, it is
+     * RECENT_CONSENT_REPLY_MS.
+     */
+    get creditWindowMs(): number {
+        if (this.countReadings.length < 3) return RECENT_CONSENT_REPLY_MS;
+        let longest = 0;
+        for (let i = 1; i < this.countReadings.length; i += 1) {
+            longest = Math.max(longest, this.countReadings[i] - this.countReadings[i - 1]);
+        }
+        return Math.min(RECENT_CONSENT_REPLY_MS, longest + COUNT_LAG_MARGIN_MS);
     }
 
     /** A name the platform shows as speaking (via the transcription service). */

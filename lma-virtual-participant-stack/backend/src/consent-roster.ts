@@ -238,7 +238,7 @@ function dedupe(names: string[]): string[] {
     const seen = new Set<string>();
     const out: string[] = [];
     for (const raw of names) {
-        const name = raw.replace(/\s+/g, ' ').trim().slice(0, 100);
+        const name = cleanDisplayName(raw);
         const key = normalizeParticipantName(name);
         if (!key || seen.has(key)) continue;
         seen.add(key);
