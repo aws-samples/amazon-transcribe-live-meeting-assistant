@@ -240,8 +240,9 @@ def post_token_request(token_url: Any, data: Dict[str, str]) -> Dict[str, Any]:
         raise TokenRequestError(TOKEN_RULES_UNAVAILABLE)
     try:
         lma_token_endpoint.validate_token_url(token_url)
-    except lma_token_endpoint.TokenUrlError:
-        raise TokenRequestError(lma_token_endpoint.TOKEN_URL_HELP) from None
+    except lma_token_endpoint.TokenUrlError as exc:
+        # The rules' fixed text: TOKEN_URL_HELP, or TOKEN_URL_UNRESOLVED.
+        raise TokenRequestError(str(exc)) from None
     try:
         response = TOKEN_SESSION.post(
             token_url,

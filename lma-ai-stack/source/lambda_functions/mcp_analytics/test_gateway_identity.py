@@ -396,6 +396,13 @@ class TestAnAbsentOrUnverifiableIdentityIsRefused(GatewayTestCase):
             result, _ = self.call({"limit": 5}, target_context("list_meetings", access_token()))
         self.assert_refused(result, status=503, message=index.GATEWAY_UNAVAILABLE_MESSAGE)
 
+    def test_a_gateway_call_runs_no_tool_and_gets_a_plain_500_when_the_check_fails_otherwise(self):
+        broken = MagicMock(side_effect=KeyError("value-to-withhold-1541"))
+        with patch.object(gateway_identity, "resolve_caller", broken):
+            result, _ = self.call({"limit": 5}, target_context("list_meetings", access_token()))
+        self.assert_refused(result, status=500, message=index.GATEWAY_CHECK_FAILED_MESSAGE)
+        self.assertNotIn("value-to-withhold-1541", result["body"])
+
     def test_a_token_whose_key_the_user_pool_does_not_publish_is_refused(self):
         unknown = MagicMock()
         unknown.get_signing_key_from_jwt.side_effect = jwt.PyJWKClientError("no matching key")

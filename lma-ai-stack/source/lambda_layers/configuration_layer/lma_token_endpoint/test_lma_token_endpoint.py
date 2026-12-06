@@ -11,6 +11,7 @@ test_mcp_token_requests.py); these check what the layer promises its callers.
 from __future__ import annotations
 
 import ast
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -79,3 +80,38 @@ def test_a_token_url_on_public_addresses_only_is_accepted(monkeypatch: pytest.Mo
     )
     url = "https://login.example.test/oauth/token"
     assert lma_token_endpoint.validate_token_url(url) == url
+
+
+@pytest.mark.parametrize(
+    "failure", [socket.gaierror(socket.EAI_AGAIN, "Temporary failure"), OSError("no route")]
+)
+def test_a_host_that_cannot_be_resolved_is_refused_with_its_own_text(
+    failure: OSError, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unresolved(*_args):
+        raise failure
+
+    monkeypatch.setattr(lma_token_endpoint, "_addresses_of", unresolved)
+    with pytest.raises(lma_token_endpoint.TokenUrlUnresolvedError) as refused:
+        lma_token_endpoint.validate_token_url("https://login.example.test/token")
+    # Callers that catch TokenUrlError catch it too.
+    assert isinstance(refused.value, lma_token_endpoint.TokenUrlError)
+    assert str(refused.value) == lma_token_endpoint.TOKEN_URL_UNRESOLVED
+
+
+def test_a_host_that_resolves_to_no_address_is_refused_as_unresolved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(lma_token_endpoint, "_addresses_of", lambda _h, _p: set())
+    with pytest.raises(lma_token_endpoint.TokenUrlUnresolvedError):
+        lma_token_endpoint.validate_token_url("https://login.example.test/token")
+
+
+def test_a_host_on_a_non_public_address_is_refused_with_the_help_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(lma_token_endpoint, "_addresses_of", lambda _h, _p: {"10.0.0.5"})
+    with pytest.raises(lma_token_endpoint.TokenUrlError) as refused:
+        lma_token_endpoint.validate_token_url("https://login.example.test/token")
+    assert not isinstance(refused.value, lma_token_endpoint.TokenUrlUnresolvedError)
+    assert str(refused.value) == lma_token_endpoint.TOKEN_URL_HELP

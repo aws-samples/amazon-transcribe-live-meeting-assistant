@@ -631,7 +631,10 @@ def start(call_id, identity, self_arn, summary_profile=None):
         return {"Success": False, "Message": str(error)}
     meeting = read_meeting(call_id)
     if meeting is None and caller_may_edit({}, identity):
-        # Only Admins, who may act on any meeting, are told that it does not exist.
+        # Only Admins, who may act on any meeting, are told that it does not
+        # exist. caller_may_edit also admits a call with no identity, the
+        # backend, but the backend never reaches start(): its one invocation,
+        # this function's own second leg, goes to run() in the handler.
         return {"Success": False, "Message": "no such meeting"}
     if meeting is None or not caller_may_edit(meeting, identity):
         # Every other caller gets one answer whether the meeting does not exist

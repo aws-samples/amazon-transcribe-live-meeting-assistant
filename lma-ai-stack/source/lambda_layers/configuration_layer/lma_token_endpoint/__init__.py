@@ -17,13 +17,17 @@ MCP server's token URL:
 ``https://``, no user name or password, at most :data:`MAX_TOKEN_URL_LENGTH`
 characters, and a host that resolves, now, to public internet unicast
 addresses only. It is called where the URL is stored and again just before each
-request. :func:`token_refusal_message` is the fixed text a refusal is reported
+request. A host that cannot be resolved at that moment is refused with
+:class:`TokenUrlUnresolvedError`, whose text (:data:`TOKEN_URL_UNRESOLVED`) asks
+the caller to try again; every other refusal is a :class:`TokenUrlError` with
+:data:`TOKEN_URL_HELP`. :func:`token_refusal_message` is the fixed text a refusal is reported
 in. The request itself is sent with :func:`lma_token_endpoint.session.token_session`,
 which checks the address the connection is actually made to; that module needs
 ``requests``, which this one does not, so a function that only checks URLs
 imports this module alone.
 
-Standard library only, like the rest of this layer.
+This module imports the standard library only, so a function that only checks
+URLs needs nothing bundled.
 """
 
 from __future__ import annotations
@@ -40,6 +44,7 @@ TOKEN_URL_HELP = (
     "tokenUrl must be an https:// URL with no user name or password, whose host resolves "
     "to public internet addresses only"
 )
+TOKEN_URL_UNRESOLVED = "The token URL's host could not be resolved; try again"
 
 # What the caller is told when the token request does not give a token. Fixed
 # texts: the token endpoint's own answer is never passed on, except for the
@@ -64,8 +69,15 @@ _HTTP_ENDPOINT_PATTERN = re.compile(r"https?://[^\s\x00-\x1f\x7f]+")
 class TokenUrlError(ValueError):
     """A token URL the backend may not send a token request to. Its text is TOKEN_URL_HELP."""
 
+    def __init__(self, message: str = TOKEN_URL_HELP) -> None:
+        super().__init__(message)
+
+
+class TokenUrlUnresolvedError(TokenUrlError):
+    """A well-formed token URL whose host could not be resolved. Its text is TOKEN_URL_UNRESOLVED."""
+
     def __init__(self) -> None:
-        super().__init__(TOKEN_URL_HELP)
+        super().__init__(TOKEN_URL_UNRESOLVED)
 
 
 def _addresses_of(host: str, port: int) -> Set[str]:
@@ -89,7 +101,8 @@ def validate_token_url(token_url: Any) -> str:
     """Return ``token_url`` unchanged if the backend may send a token request to it.
 
     TokenUrlError otherwise. The URL is https, names no user name or password,
-    and its host resolves, now, to public internet addresses only.
+    and its host resolves, now, to public internet addresses only. A host that
+    cannot be resolved raises TokenUrlUnresolvedError, a TokenUrlError.
     """
     if (
         not isinstance(token_url, str)
@@ -111,9 +124,14 @@ def validate_token_url(token_url: Any) -> str:
         raise TokenUrlError()
     try:
         addresses = _addresses_of(parts.hostname, port)
-    except (OSError, UnicodeError) as exc:
+    except UnicodeError as exc:
+        # A host name that cannot be encoded is malformed, not unresolved.
         raise TokenUrlError() from exc
-    if not addresses or not all(_is_public(address) for address in addresses):
+    except OSError as exc:
+        raise TokenUrlUnresolvedError() from exc
+    if not addresses:
+        raise TokenUrlUnresolvedError()
+    if not all(_is_public(address) for address in addresses):
         raise TokenUrlError()
     return token_url
 

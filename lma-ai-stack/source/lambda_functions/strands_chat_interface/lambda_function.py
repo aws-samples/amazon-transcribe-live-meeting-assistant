@@ -120,9 +120,9 @@ MAX_ATTACHMENTS = 5
 MAX_FILE_NAME_CHARS = 200
 
 
-#: The longest question, in characters. The chat panel's longest composed
-#: question (a typed question with up to 6,000 characters of quoted page
-#: context, or a chat button's prompt) is well under it.
+#: The longest question, in characters. What the chat panel adds to a question
+#: itself, up to 6,000 characters of quoted page context or a chat button's
+#: prompt, is well under it; typed text has no bound of its own beyond this one.
 MAX_MESSAGE_CHARS = 16000
 #: The most earlier messages a question may carry. The chat panel sends at most
 #: 10, and the meeting assistant reads the last 10.
@@ -137,7 +137,11 @@ def checked_history(message, history):
 
     ValueError, naming the limit, otherwise.
     """
-    if not isinstance(message, str) or len(message) > MAX_MESSAGE_CHARS:
+    if not isinstance(message, str):
+        # AppSync's String! never delivers anything else; answered on its own
+        # rather than as a length.
+        raise ValueError("The question must be text")
+    if len(message) > MAX_MESSAGE_CHARS:
         raise ValueError(f"The question is longer than {MAX_MESSAGE_CHARS} characters")
     if history is None:
         return []

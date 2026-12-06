@@ -80,9 +80,9 @@ the oldest until the rest fit the total, so a conversation in the panel never
 reaches these limits. A question typed into the panel that is too long is
 answered in the panel with the limit and stays in the composer to be shortened;
 it is not sent, and is not kept in the conversation, so it is not sent later as
-history either. The longest question
-the panel composes itself, a typed question with a card's or panel's quoted
-context (up to 6,000 characters), is well under the limit. A question from an
+history either. What the panel adds to a question itself, a card's or panel's
+quoted context (up to 6,000 characters) or a chat button's prompt, is well under
+the limit; the typed text has no bound of its own beyond it. A question from an
 MCP client (`ask_meeting_assistant`) has its own limit of 4,000 characters and
 sends no history.
 

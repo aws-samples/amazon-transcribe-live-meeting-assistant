@@ -290,6 +290,7 @@ def test_admin_caller_gets_account_role(deployment, meeting, users, new_address)
         (users["Participant"].username.lower(), "Participant"),
         (new_address.lower(), "none"),
     ]
+    assert all(set(entry) == {"name", "email", "account"} for entry in answer)
 
 
 def test_another_user_and_a_participant_are_refused(deployment, meeting, users, new_address) -> None:

@@ -436,13 +436,15 @@ def test_refusal_is_the_same_for_a_missing_and_a_foreign_virtual_participant(dep
     )
     try:
         for field_name, document in probe.VNC_TOKEN_MUTATIONS.items():
+            # Each answer keeps its HTTP status, whether it carried GraphQL
+            # errors, and its refusal text, so both are judged on their own.
             answers = {}
             for which, vp_id in (("foreign", foreign), ("missing", missing)):
                 status, body = probe.as_user(deployment, accounts["sec-other"], document, {"id": vp_id})
-                answers[which] = (status, probe.refusal_of(body, field_name))
-            refused = bool(body.get("errors")) and "Not authorized" in answers["missing"][1]
-            same = refused and answers["foreign"] == answers["missing"] and missing not in answers["missing"][1]
-            detail = f"foreign {answers['foreign'][1][:120]}; missing {answers['missing'][1][:120]}"
+                answers[which] = (status, bool(body.get("errors")), probe.refusal_of(body, field_name))
+            refused = all(answer[1] for answer in answers.values()) and "Not authorized" in answers["missing"][2]
+            same = refused and answers["foreign"] == answers["missing"] and missing not in answers["missing"][2]
+            detail = f"foreign {answers['foreign'][2][:120]}; missing {answers['missing'][2][:120]}"
             REPORT.record(
                 probe.SUITE_SURFACES,
                 f"{field_name}: a missing and another user's Virtual Participant",
@@ -835,13 +837,13 @@ def test_an_mcp_oauth_sign_in_starts_only_with_a_public_https_token_url(deployme
     deleted here); nothing is sent to the token URL until a callback.
     """
     admin = accounts["sec-admin"]
-    for token_url in probe.REFUSED_TOKEN_URLS:
+    for position, token_url in enumerate(probe.REFUSED_TOKEN_URLS, start=1):
         status, body = probe.as_user(deployment, admin, probe.INIT_OAUTH, probe.init_oauth_input(token_url))
         answer = (body.get("data") or {}).get("initOAuthFlow") or {}
         refused = answer.get("success") is False and not answer.get("state") and "https://" in (answer.get("error") or "")
         REPORT.record(
             probe.SUITE_SURFACES,
-            "initOAuthFlow with a token URL that is not https or not on a public address",
+            f"initOAuthFlow with refused token URL {position} of {len(probe.REFUSED_TOKEN_URLS)}",
             "sec-admin",
             "refused",
             "refused" if refused else "started",
