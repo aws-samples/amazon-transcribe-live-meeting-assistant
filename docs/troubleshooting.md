@@ -169,11 +169,11 @@ Navigate to the specific failed nested stack and check its Events tab for the ro
 
 ### Update Rolls Back With "MicroVM terminated before it started"
 
-An update that publishes a new ASR MicroVM image can fail in the ASR MicroVM nested stack (`ASRMICROVMSTACK`) while the image is built or validated, with the image reporting that the MicroVM terminated before it started, and the whole update then rolls back. Two forms have been seen: the snapshot step runs out of time while the speech model loads, or the validation step ends after the MicroVMs report ready but before it has checked them. Neither is caused by your parameters, and the next attempt usually succeeds (tracked in [#1119](https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant/issues/1119)).
+An update that publishes a new ASR MicroVM image can fail in the ASR MicroVM nested stack (`ASRMICROVMSTACK`) while the image is built or validated, with the image reporting that the MicroVM terminated before it started, and the whole update then rolls back. A new stack's create fails the same way and rolls back. In the failures recorded so far, the MicroVMs loaded the speech model and reported ready, and the snapshot of one of them was then never validated: the MicroVM restored from it logged nothing more, which points at the restore of the snapshot rather than at the image's own code. It is not caused by your parameters, and the next attempt usually succeeds (tracked in [#1119](https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant/issues/1119)). The image now allows the model load 30 minutes rather than 15 before the snapshot, and the image's log says, for each build, whether the restored MicroVM ran and whether the validation request reached it; see the image build entries under [Troubleshooting in On-demand ASR](microvm-asr.md#troubleshooting).
 
 An update publishes a new image only when it changes the files the image is built from or the model bundle, so most updates do not reach this step.
 
-Wait until the stack is back in `UPDATE_ROLLBACK_COMPLETE`, then run the same update again (`lma-cli deploy ... --wait`, or **Update** in the CloudFormation console with the same template and parameters).
+Wait until the stack is back in `UPDATE_ROLLBACK_COMPLETE`, then run the same update again (`lma-cli deploy ... --wait`, or **Update** in the CloudFormation console with the same template and parameters). For a new stack, wait for `ROLLBACK_COMPLETE`, delete the stack, and create it again with the same parameters.
 
 ### Update Fails Because a Log Group Already Exists
 
