@@ -21,7 +21,7 @@ import boto3
 from appsync_utils import AppsyncRequestsGqlClient
 from boto3.dynamodb.conditions import Attr
 from botocore.config import Config as BotoCoreConfig
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 from gql import gql  # noqa: F401
 from gql.dsl import DSLMutation, DSLQuery, DSLSchema, dsl_gql
 
@@ -176,7 +176,7 @@ def transcript_file_keys(callid: str) -> list[str]:
     which the upload processor names after the CallId as it is. The keys
     transcript_deletion builds, plus the summary's two.
     """
-    name = posixify_filename(f"{callid}")
+    name = posixify_filename(callid)
     keys = [
         f"{S3_TRANSCRIPTS_PREFIX}{name}-{document}.txt{suffix}"
         for document in ("TRANSCRIPT", "SUMMARY")
@@ -196,7 +196,7 @@ def delete_recordings_transcripts(callid):
     whose trailing slash keeps one meeting's folder from matching another whose
     id merely begins the same way.
     """
-    archives_prefix = f"{S3_MEETING_ARCHIVES_PREFIX}{posixify_filename(f'{callid}')}/"
+    archives_prefix = f"{S3_MEETING_ARCHIVES_PREFIX}{posixify_filename(callid)}/"
 
     # They are in different key spaces, so there is no contention.
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -1009,18 +1009,25 @@ def release_storage_name(callid):
     createCall records that row, and a streaming client's START claims it, so
     that the stored files named with one file name belong to one meeting. Once
     the meeting and its files are deleted, the name is free again. A row that
-    names another meeting belongs to that meeting and is left as it is. Returns
-    whether the row was deleted.
+    names another meeting belongs to that meeting and is left as it is. Any
+    other error is logged and the row is left, so that the deletion's steps
+    after this one still run; the row then holds the name until its own
+    ExpiresAfter, set from Days to keep meeting records when it was written,
+    or indefinitely when it has none. Returns whether the row was deleted.
     """
-    key = f"sn#{posixify_filename(f'{callid}')}"
+    key = f"sn#{posixify_filename(callid)}"
     try:
         ddbTable.delete_item(
             Key={"PK": key, "SK": key},
             ConditionExpression=Attr("CallId").eq(callid),
         )
     except ClientError as err:
-        if err.response["Error"]["Code"] != "ConditionalCheckFailedException":
-            raise
+        code = err.response["Error"]["Code"]
+        if code != "ConditionalCheckFailedException":
+            logger.error("Could not free the file name row %s of %s: %s", key, callid, code)
+        return False
+    except BotoCoreError as err:
+        logger.error("Could not free the file name row %s of %s: %s", key, callid, err)
         return False
     return True
 
