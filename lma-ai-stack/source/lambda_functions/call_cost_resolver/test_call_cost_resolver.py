@@ -203,6 +203,37 @@ def test_a_meeting_that_does_not_exist_is_refused_like_one_not_shared(tables) ->
         invoke("getCallCost", OWNER, CallId="Meeting-1")
 
 
+def _asked_by(who: str) -> Dict[str, Any]:
+    return build_item(
+        "Meeting-1",
+        "MeetingAssistant",
+        "bedrock/m",
+        {"inputTokens": 100},
+        source="test",
+        requested_by=who,
+    )
+
+
+@pytest.mark.parametrize(
+    "identity, seen",
+    [
+        (OWNER, ["friend@example.com", "owner@example.com"]),
+        (ADMIN, ["friend@example.com", "owner@example.com"]),
+        (BACKEND, ["friend@example.com", "owner@example.com"]),
+        (FRIEND, ["friend@example.com"]),
+    ],
+    ids=["owner", "admin", "backend", "shared"],
+)
+def test_each_persons_cost_is_shown_in_full_to_the_owner_and_admins_and_to_others_their_own(
+    tables, identity, seen
+) -> None:
+    tables[1].metering += [_asked_by("owner@example.com"), _asked_by("friend@example.com")]
+    result = invoke("getCallCost", identity, CallId="Meeting-1")
+    assert sorted(t["Requester"] for t in result["RequesterTotals"]) == seen
+    # The meeting's total is the same whoever asks.
+    assert result["TotalCost"] == pytest.approx(0.0017)
+
+
 def test_an_admin_is_not_made_to_wait_for_an_ownership_read(tables) -> None:
     invoke("getCallCost", ADMIN, CallId="Meeting-1")
     assert tables[1].gets == 0

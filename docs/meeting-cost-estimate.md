@@ -67,8 +67,9 @@ Below the table, **By person who asked** lists what each signed-in user's
 requests on the meeting cost: their questions to the meeting assistant from the
 meeting page's chat or through the MCP server's `ask_meeting_assistant` tool,
 their summary regenerations, and the agendas they derived with **Derive
-agenda**. Each person is named by their username. It is shown only when at least
-one such request has been recorded. Transcription, the Virtual Participant, the
+agenda**. Each person is named by their username. An Admin and the meeting's
+owner see every person's entry; anyone else the meeting is shared with sees only
+their own. It is shown only when there is an entry to show. Transcription, the Virtual Participant, the
 end-of-meeting summary, wake-phrase requests made in the meeting, live guidance
 and the rest of the meeting's own usage are in no person's total, so the people's
 totals add up to part of the meeting's total, not all of it. A person's total is
@@ -89,7 +90,7 @@ The result has:
 |---|---|
 | `TotalCost` | The sum of every priced line, in `Currency` (USD). |
 | `ContextTotals` | The same total split by what the usage was for (see the contexts below). |
-| `RequesterTotals` | `Requester` (a username), `Cost` and `RecordCount` for each person whose requests are recorded on the meeting, largest cost first; empty when none are. See [Cost by person](#cost-by-person). |
+| `RequesterTotals` | `Requester` (a username), `Cost` and `RecordCount` for each person whose requests are recorded on the meeting, largest cost first; empty when none are. To a caller the meeting is shared with (not its owner or an Admin), only their own entry. See [Cost by person](#cost-by-person). |
 | `Items` | One line per context, service and unit; the line fields are below. |
 | `UnpricedCount` | Lines with no price in the table. They are left out of every total, so a non-zero count means the total is incomplete. |
 | `CustomPriceCount`, `PriceProfile` | How many lines are priced at a price that differs from the shipped one, and the configuration profile in force. |

@@ -328,6 +328,10 @@ def lambda_handler(event, context):
             "Requester": username,
         }
 
+    except lma_request_limits.DailyLimitReached:
+        # A refusal, not a fault: AppSync gives the caller its text.
+        logger.info("STRANDS Chat Interface - question refused: daily request limit")
+        raise
     except Exception as e:
         logger.error(f"Error in STRANDS chat interface: {str(e)}")
         # Re-raise the exception so AppSync can handle it properly

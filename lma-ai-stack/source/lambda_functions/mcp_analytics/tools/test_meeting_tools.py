@@ -585,6 +585,21 @@ def test_the_cost_is_read_for_callers_get_call_answers(calls_table, appsync):
     assert len(appsync.calls) == 1
 
 
+@pytest.mark.parametrize(
+    "who, admin, seen",
+    [(OWNER, False, [OWNER, SHARED]), (ADMIN, True, [OWNER, SHARED]), (SHARED, False, [SHARED])],
+    ids=["owner", "admin", "shared"],
+)
+def test_each_persons_cost_is_given_as_get_call_cost_gives_it(
+    calls_table, appsync, who, admin, seen
+):
+    calls_table.put(meeting_row())
+    totals = [{"Requester": OWNER, "Cost": 0.2}, {"Requester": SHARED, "Cost": 0.1}]
+    appsync.answers["getCallCost"] = {"getCallCost": {"CallId": "m1", "RequesterTotals": totals}}
+    cost = meeting_actions.meeting_cost(caller(who, admin=admin), "m1")
+    assert [t["Requester"] for t in cost["RequesterTotals"]] == seen
+
+
 # ── ask_meeting_assistant ───────────────────────────────────────────────────
 
 

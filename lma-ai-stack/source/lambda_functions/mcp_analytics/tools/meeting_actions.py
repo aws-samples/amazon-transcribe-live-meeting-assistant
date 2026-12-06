@@ -210,4 +210,10 @@ def meeting_cost(caller: Caller, meeting_id: str) -> Dict[str, Any]:
     meeting = require_meeting(meeting_id, caller)
     call_id = meeting.get("CallId") or str(meeting_id).strip()
     cost = graphql(GET_CALL_COST, {"CallId": call_id}).get("getCallCost") or {}
+    # As getCallCost answers a signed-in caller: every person's cost to an Admin
+    # and the meeting's owner, and to anyone it is shared with their own only.
+    if not caller.is_admin and meeting.get("Owner") != caller.user_id:
+        cost["RequesterTotals"] = [
+            t for t in cost.get("RequesterTotals") or [] if t.get("Requester") == caller.user_id
+        ]
     return {"meetingId": call_id, **cost, "note": "An estimate computed from metering records."}

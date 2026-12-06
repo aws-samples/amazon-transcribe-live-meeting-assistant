@@ -116,16 +116,19 @@ panel, the summary and Agenda panels and the MCP client are told the limit and
 when the count starts again (00:00 UTC, with the hours and minutes left). A
 request refused for another reason (the caller may not use the meeting, the
 question is too long, a summary is already being regenerated, nothing has been
-said yet) is not counted, and one that could not be passed on to the meeting
-assistant or the summariser is given back. A saved change applies within about
+said yet) is not counted. A request that could not be handed on is given back:
+a question the orchestrator could not be invoked for, a regeneration whose run
+could not be queued, and an agenda derivation whose model call failed. A
+question or regeneration that was handed on and then failed stays counted. A saved change applies within about
 five minutes; lowering the limit below what someone has already used today
 refuses their next request.
 
 The count is one item per person per UTC day in the meetings table
 (`PK = usr#<username>`, `SK = assistant-requests#<YYYY-MM-DD>`, attribute
 `RequestCount`), written with a conditional update, so requests made at the same
-moment cannot together pass the limit. It expires two days later. The four
-functions that count it may update only the `usr#` items of that table. A count
+moment cannot together pass the limit. It expires two days later. The grant each of
+the four counting functions gains for it is `dynamodb:UpdateItem` held to the
+`usr#` items of that table. A count
 that cannot be written (the table throttled, say) lets the request through and
 is logged as a warning, so a problem with the counter does not stop the
 assistant.
