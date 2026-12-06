@@ -58,7 +58,7 @@ below are tested against it, so the table and the deployed behaviour agree.
 | Virtual Participant: launch, schedule, view, share, end and rejoin | Yes | Yes | No | Admin: every Virtual Participant. User: their own and those shared with them. |
 | AWS credentials the web UI signs its own requests with: the deployment settings and transcript translation | Yes | Yes | No | No access to the recordings bucket: recordings are read through server-issued links. No access to AWS Step Functions: a Virtual Participant is launched through startVirtualParticipant, which builds the launch on the server. |
 | Translating a meeting's transcript (the Translate switch), with the web UI's identity pool credentials | Yes | Yes | Yes | Participant: on the meetings shared with them. Their identity pool role allows Amazon Translate's TranslateText and the Amazon Comprehend language detection it uses, and nothing else. Translation is billed per character to the deployment's AWS account, for every role alike. |
-| MCP API keys and the hosted MCP server (API key and OAuth endpoints) | Yes | Yes | No | Admin: every meeting through MCP. User: their own meetings and those shared with them. Tool calls are answered on the API key endpoint; the OAuth endpoint signs in and lists tools only. |
+| MCP API keys and the hosted MCP server (API key and OAuth endpoints) | Yes | Yes | No | Admin: every meeting through MCP. User: their own meetings and those shared with them. The OAuth endpoint serves the seven original tools, the API key endpoint every tool. |
 | Enrolling your own voice | Yes | Yes | Yes | Each person their own voice only: enrolling it, and deleting it. |
 | Configuration: settings, profiles and their history, prompt templates, chat buttons, voice assistant, transcription engine and cost prices | Yes | No | No |  |
 | Custom vocabulary suggestions: reviewing them, and accepting them into or rejecting them from an Amazon Transcribe custom vocabulary | Yes | No | No | On the Configuration page, in the Amazon Transcribe section. The resolver checks the Admin group again. |
@@ -121,10 +121,12 @@ Each entry point then admits only the roles the role matrix lists for it:
   owner's current groups from the user pool on every request. A key works only
   while its owner's role includes MCP access, and only while the owner exists;
   whether the caller is treated as an Admin also follows their current groups.
-- **Hosted MCP server, OAuth gateway.** The gateway passes the MCP server a
-  tool's arguments and no caller identity, so the MCP server answers every tool
-  call on this path with `403`, for every role, and points the client at the API
-  key endpoint.
+- **Hosted MCP server, OAuth gateway.** The MCP server takes the caller from
+  the signed-in user's access token, which the gateway hands it through its
+  request interceptor and which the MCP server verifies, and reads that user's
+  current groups from the user pool on every tool call. A call is served only
+  while the account exists, is enabled and has a role with MCP access; whether
+  the caller is treated as an Admin follows their current groups.
 - **Web UI.** Navigation and pages follow the role; a page the role may not use
   shows **Access denied**. This is presentation: the entry points above are what
   refuse the request.

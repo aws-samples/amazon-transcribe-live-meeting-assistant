@@ -670,30 +670,59 @@ def test_the_mcp_api_key_endpoint_admits_only_a_current_key_and_follows_meeting_
 
 
 def test_the_mcp_oauth_gateway_does_not_take_identity_from_tool_arguments(deployment, accounts, meeting, request, recorded) -> None:
-    """A tool call through the OAuth gateway reaches no meeting, whatever its arguments name.
+    """A tool call through the OAuth gateway answers for the user its token names, whatever its arguments name.
 
-    The Lambda target refuses every call on that path. Checked with a genuine token
-    from the gateway's own app client, with the tool's arguments alone and with
-    further arguments. Runs before the meeting is deleted by the test after it.
+    Checked with genuine tokens from the gateway's own app client. The meeting's owner
+    and the user it is shared with are served its transcript; another User and a
+    Participant are refused. Another User's call whose arguments carry the owner's
+    identity, as token claims with the Admin group or as an API key authorizer's
+    context, is refused too. Runs before the meeting is deleted by the test after it.
     """
     _mcp_endpoint(deployment, request)
     gateway = deployment.outputs["MCPServerEndpoint"]
-    token = probe.external_app_access_token(deployment, accounts["sec-other"])
-    status, _ = probe.jsonrpc(gateway, {"Authorization": f"Bearer {token}"}, "tools/list")
-    REPORT.record(probe.SUITE_SURFACES, "MCP OAuth gateway tools/list with its app client's token", "sec-other (User)", "HTTP 200", f"HTTP {status}")
-    owner_claims = rbac.claims(accounts["sec-owner"].tokens["id"])
-    written = {
-        "sub": owner_claims["sub"],
-        "cognito:username": owner_claims.get("cognito:username") or accounts["sec-owner"].username,
-        "cognito:groups": ["Admin"],
+    tokens = {
+        label: probe.external_app_access_token(deployment, accounts[label])
+        for label in ("sec-owner", "sec-shared", "sec-other", "sec-participant")
     }
+    status, _ = probe.jsonrpc(gateway, {"Authorization": f"Bearer {tokens['sec-other']}"}, "tools/list")
+    REPORT.record(probe.SUITE_SURFACES, "MCP OAuth gateway tools/list with its app client's token", "sec-other (User)", "HTTP 200", f"HTTP {status}")
+
+    # "served" means the answer holds a transcript segment (gateway_transcript_outcome),
+    # so the owner's and the shared user's rows also check that the fixture seeded one.
     arguments = {"meetingId": meeting.call_id, "format": "json"}
-    for label, call_arguments in (
-        ("the tool's arguments alone", arguments),
-        ("further arguments", {**arguments, "requestContext": {"authorizer": {"claims": written}}}),
+    for label, expected in (
+        ("sec-owner", "served"),
+        ("sec-shared", "served"),
+        ("sec-other", "refused"),
+        ("sec-participant", "refused"),
     ):
-        observed, detail = probe.gateway_transcript_outcome(gateway, token, call_arguments)
-        REPORT.record(probe.SUITE_SURFACES, f"MCP OAuth gateway get_meeting_transcript with {label}", "sec-other (User)", "refused", observed, detail)
+        observed, detail = probe.gateway_transcript_outcome(gateway, tokens[label], arguments)
+        REPORT.record(probe.SUITE_SURFACES, "MCP OAuth gateway get_meeting_transcript", label, expected, observed, detail)
+
+    owner = accounts["sec-owner"]
+    owner_claims = rbac.claims(owner.tokens["id"])
+    written = {
+        "the owner's claims with the Admin group": {
+            "requestContext": {
+                "authorizer": {
+                    "claims": {
+                        "sub": owner_claims["sub"],
+                        "username": owner_claims.get("cognito:username") or owner.username,
+                        "cognito:username": owner_claims.get("cognito:username") or owner.username,
+                        "cognito:groups": ["Admin"],
+                    }
+                }
+            }
+        },
+        "the owner's API key context": {
+            "requestContext": {
+                "authorizer": {"userId": owner.username, "username": owner.username, "isAdmin": "true", "scope": "read-write"}
+            }
+        },
+    }
+    for label, extra in written.items():
+        observed, detail = probe.gateway_transcript_outcome(gateway, tokens["sec-other"], {**arguments, **extra})
+        REPORT.record(probe.SUITE_SURFACES, f"MCP OAuth gateway get_meeting_transcript with {label} in its arguments", "sec-other (User)", "refused", observed, detail)
 
 
 def test_a_meeting_is_changed_shared_and_deleted_only_as_each_rule_allows(deployment, accounts, meeting, recorded) -> None:

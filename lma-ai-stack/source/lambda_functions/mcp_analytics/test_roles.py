@@ -6,9 +6,10 @@
 The API key endpoint's authorizer reads the key owner's role and passes it in
 its context; the server refuses a role the role matrix does not list for MCP
 access before any tool runs, and still answers an Admin or a User (including a
-context from an authorizer that names no role). The OAuth gateway path passes no
-caller identity, so it answers no role: a group list among a call's arguments
-is not read.
+context from an authorizer that names no role). On the OAuth gateway path the
+role comes from the user pool's groups for the user the propagated token names
+(test_gateway_identity.py); a group list among a call's arguments is not read, so
+a call without a token is refused whatever role its arguments name.
 """
 
 import importlib.util

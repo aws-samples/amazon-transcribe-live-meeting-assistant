@@ -244,6 +244,8 @@ setup-python: ## Create .venv and install Python dev/lint dependencies
 # release workflow installs, so a passing `make solution-profile-check` predicts
 # the release build; test_solution_profile.py holds the three to the same pins.
 # Both satisfy cfn-lint (pyyaml>=6.0.3) and aws-sam-translator (jsonschema>=4.23,<5).
+# pyjwt[crypto]: mcp_analytics verifies the OAuth endpoint's access tokens with it
+# (gateway_identity.py), and its tests sign tokens with a key they generate.
 	@test -n "$(RUFF_VERSION)" || { echo -e "$(RED)ERROR: no ruff==<version> pin in $(ASR_SOURCE_DIR)/requirements-dev.txt, which is where RUFF_VERSION is read from.$(NC)"; exit 1; }
 	$(VENV_DIR)/bin/pip install \
 		aws-sam-translator \
@@ -253,6 +255,7 @@ setup-python: ## Create .venv and install Python dev/lint dependencies
 		flake8 \
 		jsonschema==4.25.1 \
 		mypy \
+		pyjwt[crypto] \
 		pylint \
 		pyyaml==6.0.3 \
 		ruff==$(RUFF_VERSION) \

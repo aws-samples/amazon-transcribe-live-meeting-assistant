@@ -252,7 +252,7 @@
       "id": "mcp-access",
       "title": "MCP API keys and the hosted MCP server (API key and OAuth endpoints)",
       "roles": ["Admin", "User"],
-      "notes": "Admin: every meeting through MCP. User: their own meetings and those shared with them. Tool calls are answered on the API key endpoint; the OAuth endpoint signs in and lists tools only.",
+      "notes": "Admin: every meeting through MCP. User: their own meetings and those shared with them. The OAuth endpoint serves the seven original tools, the API key endpoint every tool.",
       "appsync": ["Mutation.generateMCPApiKey", "Mutation.revokeMCPApiKey", "Query.listMCPApiKeys"],
       "surfaces": ["mcp-api-key-endpoint", "mcp-oauth-gateway"],
       "uiRoutes": ["/configuration/mcp-servers"]
@@ -552,9 +552,9 @@
     },
     "mcp-oauth-gateway": {
       "title": "Hosted MCP server, OAuth gateway",
-      "control": "The gateway passes the MCP server a tool's arguments and no caller identity, so the MCP server refuses every tool call on this path, for every role, before any tool runs.",
-      "enforcedIn": "lma-ai-stack/source/lambda_functions/mcp_analytics/index.py",
-      "tests": ["lma-ai-stack/source/lambda_functions/mcp_analytics/test_roles.py", "lma-ai-stack/source/lambda_functions/mcp_analytics/test_jsonrpc.py", "integ-tests/test_security_access.py"]
+      "control": "The MCP server takes the caller from the access token the gateway's request interceptor hands it, verifies the token, reads the user's current groups from the user pool on every tool call and refuses an unlisted role, a disabled account and a token that does not verify, before any tool runs.",
+      "enforcedIn": "lma-ai-stack/source/lambda_functions/mcp_analytics/gateway_identity.py",
+      "tests": ["lma-ai-stack/source/lambda_functions/mcp_analytics/test_gateway_identity.py", "lma-ai-stack/source/lambda_functions/mcp_analytics/test_roles.py", "lma-ai-stack/source/lambda_functions/mcp_analytics/test_jsonrpc.py", "integ-tests/test_security_access.py"]
     }
   },
   "probe": {

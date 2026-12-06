@@ -50,7 +50,7 @@ ReadOnlyField.propTypes = {
   description: PropTypes.string,
 };
 
-export const OAUTH_NO_TOOL_CALLS_HEADER = 'Tool calls are answered on the API key endpoint only';
+export const OAUTH_TOOLS_HEADER = 'Serves the seven original MCP tools for the signed-in user';
 
 /**
  * "Hosted MCP Access" tab — shows everything an external MCP client
@@ -118,19 +118,25 @@ const HostedMcpAccessTab = () => {
         </SpaceBetween>
       </Container>
 
-      {/* Section 2 — OAuth (external app) flow. Signs in and lists tools; answers no tool call. */}
+      {/* Section 2 — OAuth (external app) flow. Serves the seven original tools for the signed-in user. */}
       <Container
         header={
-          <Header variant="h2" description="OAuth 2.0 Authorization Code flow for registered external applications.">
+          <Header
+            variant="h2"
+            description={
+              'OAuth 2.0 Authorization Code flow for registered external applications. ' +
+              'Use when your MCP client supports OAuth and you want per-user authentication.'
+            }
+          >
             OAuth (External Application)
           </Header>
         }
       >
         <SpaceBetween size="l">
-          <Alert type="warning" header={OAUTH_NO_TOOL_CALLS_HEADER}>
-            This endpoint signs users in and lists the MCP tools, but it does not pass LMA the caller&apos;s identity,
-            so LMA answers every tool call on it with an error. Connect MCP clients to the API key endpoint above, with
-            a personal API key.
+          <Alert type="info" header={OAUTH_TOOLS_HEADER}>
+            Each tool call is answered for the user who signed in, with that user&apos;s current role: their own
+            meetings and those shared with them, or every meeting for an Admin. The API key endpoint above serves every
+            tool.
           </Alert>
           <ReadOnlyField
             label="MCP Server URL (OAuth)"

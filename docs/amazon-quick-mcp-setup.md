@@ -9,14 +9,14 @@ Quick products:
 
 | Product | Type | Auth path | Best for |
 |---|---|---|---|
-| **Amazon Quick Suite** | Web app (Enterprise tier) | OAuth 3LO via Cognito signs in and lists tools only; tool calls need the API key endpoint | Multi-user organizations using Quick Suite for chat, dashboards, and connectors |
+| **Amazon Quick Suite** | Web app (Enterprise tier) | OAuth 3LO via Cognito | Multi-user organizations using Quick Suite for chat, dashboards, and connectors |
 | **Amazon Quick Desktop** | Native macOS / Windows app | API key (Bearer) | Individual users wanting scheduled agents and a personal knowledge graph |
 
 The API key path (Quick Desktop) exposes 29 LMA tools (search, transcript,
 summary, list, schedule, start-now, VP status, and the tools that prepare,
-follow and close a meeting). The OAuth path (Quick Suite) lists the seven
-original ones but answers no tool call: see the note under
-[Path A](#path-a-quick-suite-oauth). Pick the path below that matches the product you're connecting.
+follow and close a meeting). The OAuth path (Quick Suite) serves the seven
+original ones for the signed-in user (see the note under
+[Path A](#path-a-quick-suite-oauth)). Pick the path below that matches the product you're connecting.
 
 > **Looking for ways to use LMA from Quick Desktop?** Once you've completed
 > the Quick Desktop setup below, see
@@ -66,8 +66,8 @@ auth path Quick uses.
 
 ## Available LMA Tools
 
-The API key path exposes all 29 tools below; the OAuth path lists the seven
-original ones and answers no tool call (the first seven rows, without the meeting preparation
+The API key path exposes all 29 tools below; the OAuth path serves the seven
+original ones (the first seven rows, without the meeting preparation
 arguments of `schedule_meeting` and `start_meeting_now`; its `list_meetings`
 has no `labels` or `audience` filter either). Read-only tools are
 annotated with `readOnlyHint: true` so MCP clients (including Quick
@@ -128,9 +128,8 @@ into the full transcript, recording, or VP viewer.
 
 Use this path when connecting LMA to **Amazon Quick Suite** (the web product).
 Quick Suite uses three-legged OAuth (3LO) so each user authenticates with
-their own LMA Cognito credentials. On this path Quick Suite can sign the user
-in and discover LMA's tools, but LMA answers no tool call (see the note
-below).
+their own LMA Cognito credentials, and LMA serves each tool call for the user
+who signed in (see the note below).
 
 ## Path A Prerequisites
 
@@ -149,16 +148,16 @@ Cognito as the identity provider:
 4. Quick Suite exchanges the code for access and refresh tokens
 5. Quick Suite uses the access token to call LMA's MCP tools
 
-> **The OAuth endpoint answers no tool call.** LMA scopes every tool result to
-> the calling user. The BedrockAgentCore Gateway behind `MCPServerEndpoint`
-> passes LMA a tool's arguments and no caller identity, so LMA refuses every
-> tool call on this path with `403` and a message naming the API key endpoint.
-> The steps below still complete — Quick Suite signs the user in and discovers
-> the seven tools — but the tools do not answer. To use LMA's tools, connect to
-> the per-user API key endpoint described in
-> [Path B](#path-b-quick-desktop-api-key), which carries the user's identity on
-> every request and exposes the full tool set, from Quick Suite if your version
-> accepts a static key (see the caveat under Step 1) or from Quick Desktop. See
+> **Each tool call is served for the user who signed in.** LMA scopes every tool
+> result to the calling user. The BedrockAgentCore Gateway behind
+> `MCPServerEndpoint` hands LMA the user's access token with each tool call,
+> and LMA checks the token and reads the user's account and groups from the
+> LMA user pool before any tool runs. A user sees their own meetings and those
+> shared with them; an Admin sees every meeting. A call is answered with `403`
+> when the token cannot be checked, when the account is disabled or no longer
+> exists, or when the user's role has no MCP access (Participant). The OAuth
+> path serves the seven original tools; the per-user API key endpoint described in
+> [Path B](#path-b-quick-desktop-api-key) serves all 29. See
 > [MCP API Key Authentication › Connecting with a User Identity](mcp-api-key-auth.md#connecting-with-a-user-identity).
 
 ## Step 1: Gather LMA MCP Server Configuration
@@ -196,10 +195,8 @@ Cognito as the identity provider:
    Treat the secret as sensitive: paste it into Quick Suite and do not store it
    anywhere else.
 
-Also copy `MCPServerApiKeyEndpoint` while you are on this tab. That is the
-per-user API key endpoint, and it is the route that answers tool calls (see
-[Path B](#path-b-quick-desktop-api-key)); tool calls through `MCPServerEndpoint`
-come back with `403`.
+`MCPServerApiKeyEndpoint` on the same tab is the per-user API key endpoint,
+which serves the full tool set (see [Path B](#path-b-quick-desktop-api-key)).
 
 > **To confirm on a deployed stack:** whether Quick Suite can send a static LMA
 > API key as `Authorization: Bearer <key>` has not been verified against a live
@@ -223,11 +220,6 @@ come back with `403`.
 1. **Name**: `LMA Meeting Assistant`
 2. **Description**: `Access Live Meeting Assistant transcripts, summaries, and meeting data`
 3. **MCP server endpoint**: paste the `MCPServerEndpoint` value from Step 1
-   > Tool calls through this endpoint return `403`. To use the tools, change
-   > this to the `MCPServerApiKeyEndpoint` value and authenticate with a personal
-   > LMA API key instead ([Path B, Step 1](#step-1-generate-an-lma-api-key)) — if
-   > your Quick Suite version offers a bearer-token / API-key field for a remote
-   > MCP server. See the caveat under Step 1.
 4. Click **Next**
 
 ### 2.3 Configure authentication
@@ -282,10 +274,8 @@ In the Quick Suite **Chat** interface, try natural language queries:
   (calls `list_meetings`)
 
 The first time any user invokes the connector, they'll see a **Sign in**
-button to start their personal OAuth flow. Through `MCPServerEndpoint` each of
-these calls then returns `403` with a message naming the API key endpoint (see
-the note under [Path A](#path-a-quick-suite-oauth)); through
-`MCPServerApiKeyEndpoint` they return your meetings.
+button to start their personal OAuth flow. Each call then returns that user's
+meetings: their own and those shared with them, or every meeting for an Admin.
 
 ---
 
@@ -508,15 +498,21 @@ more than one applies. `truncated` and `note` are absent otherwise.
 - Check that `MCPServerTokenURL` and `MCPServerAuthorizationURL` match your
   AWS region
 
-### Tool calls return `403` naming the API key endpoint
+### Tool calls return `403 Unable to determine the calling user`
 
 LMA scopes every tool result to the calling user, so it answers a request that
-does not resolve to a user with `403` rather than serving it. Every tool call
-through the OAuth endpoint (`MCPServerEndpoint`) gets this answer, because the
-gateway passes no caller identity; on the API key endpoint a request gets it
-when it carries no key the authorizer resolved to a user.
+does not resolve to a user with `403` rather than serving it. On the OAuth
+endpoint (`MCPServerEndpoint`) a call gets this answer when the user's access
+token cannot be checked (it has expired, or was not issued to the
+`MCPServerClientId` app client) or when the user's account is disabled or no
+longer exists; signing in again from the client gets a fresh token. A user whose
+role has no MCP access (Participant) gets `403` with a message about the role
+instead, and a call LMA could not check at that moment (the user pool could not
+be read) gets `503` with a message to try again. On the API key endpoint a request gets it when it carries no key the
+authorizer resolved to a user.
 
-Switch the client to the per-user API key endpoint: take
+If the OAuth path keeps refusing, the per-user API key endpoint is an
+alternative: take
 `MCPServerApiKeyEndpoint` from the stack outputs, generate a personal key on the
 **MCP Servers Configuration** page in the LMA UI (Hosted MCP Access tab), and
 supply it as `Authorization: Bearer <key>` or `x-api-key: <key>`. The tools and
@@ -602,11 +598,9 @@ Zoom it may also be the meeting's full join link.
 
 ### Custom HTTP headers not supported (Quick Suite)
 
-Quick Suite does not support arbitrary custom headers. Tool calls are answered
-on the API key endpoint only, which takes the key as `Authorization: Bearer
-<key>` as well as `x-api-key`; whether Quick Suite offers a field for a static
-key is the unverified point noted under
-[Step 1](#step-1-gather-lma-mcp-server-configuration).
+Quick Suite does not support arbitrary custom headers. LMA's OAuth endpoint
+uses standard OAuth bearer tokens, which are supported, so no custom-header
+configuration is required.
 
 ---
 
@@ -638,9 +632,16 @@ curl -X POST https://<gateway-id>.bedrock-agentcore.<region>.amazonaws.com/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-`tools/list` answers with the seven tools. A `tools/call` through this
-endpoint returns the `403` described under
-[Path A](#path-a-quick-suite-oauth); that is the expected answer, not a fault.
+`tools/list` answers with the seven tools. A `tools/call` names a tool as
+`LMAAnalyticsTarget___<tool name>` and is answered for the user the access token
+was issued to:
+
+```bash
+curl -X POST https://<gateway-id>.bedrock-agentcore.<region>.amazonaws.com/mcp \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"LMAAnalyticsTarget___list_meetings","arguments":{"limit":5}}}'
+```
 
 ---
 
