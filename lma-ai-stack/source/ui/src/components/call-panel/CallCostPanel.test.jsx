@@ -211,6 +211,24 @@ describe('CallCostBreakdown, compact', () => {
     expect(screen.getByTitle('1,480 seconds × $0.0001667 = $0.2468')).toBeTruthy();
   });
 
+  it('lists the cost of each person’s requests, and says nothing of people when none are named', () => {
+    const { unmount } = render(<CallCostBreakdown estimate={ESTIMATE} />);
+    expect(screen.queryByText('By person who asked')).toBeNull();
+    unmount();
+    const named = {
+      ...ESTIMATE,
+      RequesterTotals: [
+        { Requester: 'ann@example.com', Cost: 0.0123, RecordCount: 3 },
+        { Requester: 'bob@example.com', Cost: 0.001, RecordCount: 1 },
+      ],
+    };
+    render(<CallCostBreakdown estimate={named} />);
+    fireEvent.click(screen.getByText('By person who asked'));
+    expect(screen.getByText('ann@example.com')).toBeTruthy();
+    expect(screen.getByText('$0.0123')).toBeTruthy();
+    expect(screen.getByText('bob@example.com')).toBeTruthy();
+  });
+
   it('keeps the five columns, price source included, when not compact', () => {
     render(<CallCostBreakdown estimate={ESTIMATE} />);
     expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual([

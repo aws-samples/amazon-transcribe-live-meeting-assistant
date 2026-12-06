@@ -33,6 +33,13 @@ in the Bedrock summariser -- skip the snapshot of the transcript and summary
 written to S3 for the Bedrock Knowledge Base. Refreshing that snapshot is one of
 the reasons to regenerate, so no override is ever passed.
 
+A run started for a signed-in caller is counted against their daily limit of
+meeting assistant, summary and agenda requests (the configuration layer's
+lma_request_limits) once every other check has passed; a run over the limit is
+refused with the time the count starts again. The caller is passed on to the
+summariser as ``RequestedBy``, which the Bedrock summariser names on the run's
+metering records.
+
 A failed run must leave the previous summary standing: a summary that was there
 and is now "An error occurred." is worse than a stale one. So the text is
 written only once a usable result is in hand, and the failure is recorded in the
@@ -55,6 +62,7 @@ import boto3
 # From the configuration layer: Summary Ready on the stack's meeting event bus,
 # and the in-app notification beside it (docs/meeting-events.md).
 import lma_events  # pylint: disable=import-error
+import lma_request_limits  # pylint: disable=import-error
 import requests
 from boto3.dynamodb.types import TypeDeserializer
 from botocore.auth import SigV4Auth
@@ -514,7 +522,7 @@ def write_summary(call_id, text=None, state=None, action_items=None):
     raise RuntimeError(f"updateCallSummaryText could not be reached: {last_error}")
 
 
-def invoke_summary_function(call_id, summary_profile=None):
+def invoke_summary_function(call_id, summary_profile=None, requested_by=None):
     """Run the configured summariser over the meeting's current transcript.
 
     A CallId and a request to re-read configuration, and nothing else. That is
@@ -530,12 +538,16 @@ def invoke_summary_function(call_id, summary_profile=None):
     does unattended, and wrong for a button somebody pressed on purpose. A
     customer's own function under the LAMBDA option that does not recognise the
     field can ignore it; one that validates its input against a fixed schema has
-    to allow it, which docs/transcript-summarization.md says.
+    to allow it, which docs/transcript-summarization.md says. The same goes for
+    `RequestedBy`, the signed-in user who started the run, which the Bedrock
+    summariser names on the run's metering records.
     """
     payload = {"CallId": call_id, "RefreshConfiguration": True}
     if summary_profile:
         # A choice made for this run; the meeting's own SummaryProfile otherwise.
         payload["SummaryProfile"] = summary_profile
+    if requested_by:
+        payload["RequestedBy"] = requested_by
     response = lambda_client.invoke(
         FunctionName=TRANSCRIPT_SUMMARY_FUNCTION_ARN,
         InvocationType="RequestResponse",
@@ -660,6 +672,18 @@ def start(call_id, identity, self_arn, summary_profile=None):
             return {"Success": False, "Message": "the meeting's summary is still being generated"}
         return {"Success": False, "Message": "a summary is already being regenerated"}
 
+    # Counted against the caller's day last, so a run refused above is not.
+    username = (identity or {}).get("username") or (identity or {}).get("sub")
+    try:
+        reservation = lma_request_limits.reserve(
+            dynamodb,
+            EVENT_SOURCING_TABLE,
+            username,
+            "Admin" in ((identity or {}).get("groups") or []),
+        )
+    except lma_request_limits.DailyLimitReached as refused:
+        return {"Success": False, "Message": str(refused)}
+
     # Queue the work BEFORE marking the meeting as regenerating. Marking first
     # and failing to queue would leave the meeting looking busy, and the button
     # disabled everywhere, until the mark went stale.
@@ -672,17 +696,22 @@ def start(call_id, identity, self_arn, summary_profile=None):
     # the same machinery `is_running` deliberately goes without; the two
     # outcomes are a hidden failure for twenty minutes against a button disabled
     # for twenty minutes, and neither loses the stored summary.
-    starter_client.invoke(
-        FunctionName=self_arn,
-        InvocationType="Event",
-        Payload=json.dumps(
-            {
-                "CallId": call_id,
-                "Trigger": "regenerate",
-                **({"SummaryProfile": summary_profile} if summary_profile else {}),
-            }
-        ),
-    )
+    try:
+        starter_client.invoke(
+            FunctionName=self_arn,
+            InvocationType="Event",
+            Payload=json.dumps(
+                {
+                    "CallId": call_id,
+                    "Trigger": "regenerate",
+                    **({"SummaryProfile": summary_profile} if summary_profile else {}),
+                    **({"RequestedBy": username} if username else {}),
+                }
+            ),
+        )
+    except Exception:
+        lma_request_limits.release(dynamodb, EVENT_SOURCING_TABLE, reservation)
+        raise
     try:
         # The previous source is carried through so that, if the run fails, the
         # meeting still reads as hand-edited where it was hand-edited.
@@ -703,7 +732,7 @@ def start(call_id, identity, self_arn, summary_profile=None):
     return {"Success": True, "Message": "regenerating the summary"}
 
 
-def run(call_id, summary_profile=None):
+def run(call_id, summary_profile=None, requested_by=None):
     """Do the summarisation and write whatever came of it."""
     now = datetime.now(timezone.utc).isoformat()
     # Re-read rather than trusting what the first leg saw: the two legs are
@@ -719,7 +748,7 @@ def run(call_id, summary_profile=None):
 
     body = {}
     try:
-        body = invoke_summary_function(call_id, summary_profile)
+        body = invoke_summary_function(call_id, summary_profile, requested_by)
         summary = body.get("summary")
     except Exception:  # noqa: BLE001 - recorded for the user, see below
         # Logged in full here; what reaches the browser is the sentence written
@@ -849,7 +878,12 @@ def handler(event, context):
         # function's EventInvokeConfig sets MaximumRetryAttempts to 0, because
         # re-entering here would pay for another set of model calls for a
         # summary this frame had already computed.
-        return run(call_id, event.get("SummaryProfile"))
+        requested_by = event.get("RequestedBy")
+        return run(
+            call_id,
+            event.get("SummaryProfile"),
+            requested_by if isinstance(requested_by, str) else None,
+        )
 
     try:
         return start(

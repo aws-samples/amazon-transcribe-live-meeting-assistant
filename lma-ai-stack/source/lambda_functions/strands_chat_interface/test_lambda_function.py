@@ -12,15 +12,21 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import sys
 from pathlib import Path
 
 import pytest
+from botocore.exceptions import ClientError
 
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")
 os.environ["ASYNC_AGENT_ASSIST_ORCHESTRATOR_ARN"] = "orchestrator-function"
 os.environ["EVENT_SOURCING_TABLE_NAME"] = "lma-call-events"
 
 HERE = Path(__file__).resolve().parent
+# lma_request_limits and lma_config, from the configuration layer.
+LAYER = HERE.parents[1] / "lambda_layers" / "configuration_layer"
+if str(LAYER) not in sys.path:
+    sys.path.insert(0, str(LAYER))
 _SPEC = importlib.util.spec_from_file_location(
     "strands_chat_interface_fn", HERE / "lambda_function.py"
 )
@@ -30,6 +36,37 @@ _SPEC.loader.exec_module(chat)
 OWNER = "owner@example.com"
 PAT = "pat@example.com"
 SHARED_USER = "sam@example.com"
+
+
+class Counter:
+    """The daily request count's conditional update, as DynamoDB applies it."""
+
+    def __init__(self):
+        self.counts = {}
+
+    def update_item(self, **kwargs):
+        key = (kwargs["Key"]["PK"]["S"], kwargs["Key"]["SK"]["S"])
+        values = kwargs["ExpressionAttributeValues"]
+        count = self.counts.get(key, 0)
+        if ":limit" in values:
+            if count >= int(values[":limit"]["N"]):
+                raise ClientError({"Error": {"Code": "ConditionalCheckFailedException"}}, "Update")
+            self.counts[key] = count + 1
+        else:
+            self.counts[key] = count - 1
+        return {}
+
+
+@pytest.fixture(autouse=True)
+def counter(monkeypatch):
+    """Every question is counted here rather than in DynamoDB."""
+    made = Counter()
+    monkeypatch.setattr(chat, "counter_client", lambda: made)
+    return made
+
+
+def limited_to(monkeypatch, limit):
+    monkeypatch.setattr(chat.lma_request_limits, "daily_limit", lambda is_admin, read=None: limit)
 
 
 class Table:
@@ -272,3 +309,48 @@ def test_chat_refuses_a_question_over_the_length_limit(monkeypatch, groups) -> N
 def test_a_question_that_is_not_text_is_refused_as_such(message) -> None:
     with pytest.raises(ValueError, match="must be text"):
         chat.checked_history(message, None)
+
+
+# ── the daily request limit ─────────────────────────────────────────────────
+
+
+def test_each_question_is_counted_against_the_askers_day(ask, counter) -> None:
+    ask(SHARED_USER, ["User"], MEETING)
+    ask(SHARED_USER, ["User"], MEETING)
+    ask(OWNER, ["User"], MEETING)
+    by_user = {
+        pk: n for (pk, sk), n in counter.counts.items() if sk.startswith("assistant-requests#")
+    }
+    assert by_user == {f"usr#{SHARED_USER}": 2, f"usr#{OWNER}": 1}
+
+
+def test_a_question_over_the_daily_limit_is_refused_and_not_passed_on(ask, monkeypatch) -> None:
+    limited_to(monkeypatch, 1)
+    ask(PAT, ["Participant"], MEETING)
+    with pytest.raises(chat.lma_request_limits.DailyLimitReached, match="00:00 UTC"):
+        ask(PAT, ["Participant"], MEETING)
+
+
+def test_a_question_refused_for_another_reason_is_not_counted(ask, counter) -> None:
+    with pytest.raises(PermissionError):
+        ask("stranger@example.com", ["User"], MEETING)
+    assert counter.counts == {}
+
+
+def test_a_question_that_could_not_be_passed_on_is_given_back(ask, counter, monkeypatch) -> None:
+    def fails(**_kwargs):
+        raise RuntimeError("throttled")
+
+    monkeypatch.setattr(
+        chat, "lambda_client", type("L", (), {"invoke": lambda self, **kw: fails()})()
+    )
+    with pytest.raises(RuntimeError):
+        ask(OWNER, ["User"], MEETING)
+    assert set(counter.counts.values()) == {0}
+
+
+@pytest.mark.parametrize(
+    "username,groups", [(OWNER, ["User"]), (PAT, ["Participant"]), ("admin@example.com", ["Admin"])]
+)
+def test_the_orchestrator_is_told_who_asked(ask, username, groups) -> None:
+    assert ask(username, groups, MEETING)["RequestedBy"] == username

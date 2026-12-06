@@ -65,6 +65,14 @@ def test_the_vendored_python_writer_builds_the_same_item() -> None:
     )
 
 
+def test_the_vendored_python_writer_names_who_asked_the_same_way() -> None:
+    usage = {"inputTokens": 10, "requests": 1}
+    kwargs = dict(source="s", expiration_days=90, record_id="r", now=NOW, requested_by="ann")
+    built = records.build_item("m-1", "MeetingAssistant", "bedrock/x", usage, **kwargs)
+    assert built["RequestedBy"] == {"S": "ann"}
+    assert vendored.build_item("m-1", "MeetingAssistant", "bedrock/x", usage, **kwargs) == built
+
+
 def test_the_vendored_python_writer_reads_bedrock_usage_the_same_way() -> None:
     usage = {"inputTokens": 5, "outputTokens": 2, "totalTokens": 7, "cacheReadInputTokens": 0}
     assert vendored.bedrock_usage(usage, requests=3) == records.bedrock_usage(usage, requests=3)

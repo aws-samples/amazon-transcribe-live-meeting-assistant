@@ -52,6 +52,8 @@ Regenerating goes through the same summarizer the end-of-meeting summary uses --
 
 Under the BEDROCK option it also **refreshes the Bedrock Knowledge Base snapshot**. The copy of the transcript and summary written to S3 for the Knowledge Base to ingest is taken when the summary runs, and the Meeting Assistant's meeting-history search reads that copy; regenerating writes it again with whatever speaker names are stored now. It is the summarizer that writes that copy, so under the LAMBDA option the snapshot is refreshed only if your own function writes it. Ingestion into the Knowledge Base itself runs on a schedule the stack fixes at every 15 minutes, so the refreshed copy becomes searchable at the next sync rather than immediately.
 
+Each run started counts against the presser's [daily request limit](meeting-assistant.md#daily-request-limit), shared with the meeting assistant and **Derive agenda**; over the limit the panel says when the count starts again and nothing is run. The end-of-meeting summary is not counted.
+
 Four things are worth knowing about how it behaves:
 
 - **It is not instant.** Summarization calls the model once per prompt template, which routinely takes longer than a web request allows, so pressing the button starts a run in the background and the panel shows **Regenerating** until the new summary arrives. The new summary appears by itself -- there is nothing to reload.
@@ -346,7 +348,7 @@ The LAMBDA option lets you provide your own Lambda function to generate meeting 
 Configure the LAMBDA option by setting the **EndOfCallLambdaHookFunctionArn** CloudFormation parameter to the ARN of your Lambda function.
 
 Your Lambda function:
-- Receives the `CallId` in the event payload. When the run comes from the **Regenerate** button, the payload also carries `"RefreshConfiguration": true`, which asks the function to re-read any configuration it caches rather than use a cached copy. A function that caches nothing can ignore it, but one that validates its input against a fixed schema must allow the extra field, or every Regenerate will fail.
+- Receives the `CallId` in the event payload. When the run comes from the **Regenerate** button, the payload also carries `"RefreshConfiguration": true`, which asks the function to re-read any configuration it caches rather than use a cached copy. A function that caches nothing can ignore it, but one that validates its input against a fixed schema must allow the extra field, or every Regenerate will fail. The same payload carries `"RequestedBy"`, the username of the signed-in user who started the regeneration; the Bedrock summariser names them on the run's [metering records](meeting-cost-estimate.md#cost-by-person), and your function may ignore it.
 - Must return a JSON object with a `summary` key: `{"summary": "..."}`.
 - Receives `"SummaryProfile"` when a regeneration chose a
   [summary profile](#summary-profiles); the meeting's own is on the meeting

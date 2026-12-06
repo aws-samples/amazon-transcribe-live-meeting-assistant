@@ -430,6 +430,13 @@ a few seconds to a few minutes, and API Gateway ends a request after 29 seconds.
 few seconds until its `status` is `answered`, or `failed` when no answer came (an
 answer takes at most about six minutes). Asking needs a read-write key.
 
+Each question counts against the caller's
+[daily request limit](meeting-assistant.md#daily-request-limit), which the
+meeting page's chat, summary regenerations (including `regenerate_meeting_summary`)
+and agenda derivations share; a question over the limit is refused with an error
+that names the limit and when the count starts again (00:00 UTC). Fetching an
+answer with `get_meeting_assistant_answer` is not counted.
+
 ```json
 {"meetingId": "e3b9…", "question": "Make a Gantt chart of the launch plan."}
 ```

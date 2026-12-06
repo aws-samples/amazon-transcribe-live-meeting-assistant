@@ -27,6 +27,14 @@ A question and the conversation history sent with it are held to fixed sizes
 ``MAX_HISTORY_CHARS``), checked before the meeting is read; a question over any
 of them is refused and nothing is passed on. The chat panel fits the history it
 sends to the same sizes and does not send a question that is too long.
+
+A question is counted against the asker's daily limit of meeting assistant,
+summary and agenda requests (the configuration layer's lma_request_limits: the
+Meeting Assistant section's dailyRequestsPerUser, or dailyRequestsPerAdmin for
+an Admin), once every other check has passed and just before it is passed on.
+A question over the limit is refused with the time the count starts again, and
+a question that could not be passed on is given back. The orchestrator is told
+who asked (``RequestedBy``), and the answer's metering records name them.
 """
 
 import json
@@ -37,6 +45,7 @@ import uuid
 from datetime import datetime
 
 import boto3
+import lma_request_limits  # configuration layer
 
 # Configure logging
 logger = logging.getLogger()
@@ -47,6 +56,17 @@ lambda_client = boto3.client("lambda")
 dynamodb = boto3.resource("dynamodb")
 
 EVENT_SOURCING_TABLE_NAME = os.environ.get("EVENT_SOURCING_TABLE_NAME", "")
+
+_counter_client = None
+
+
+def counter_client():
+    """The low-level DynamoDB client the daily request count is written with."""
+    global _counter_client  # pylint: disable=global-statement
+    if _counter_client is None:
+        _counter_client = boto3.client("dynamodb")
+    return _counter_client
+
 
 ADMIN = "Admin"
 PARTICIPANT = "Participant"
@@ -258,6 +278,8 @@ def lambda_handler(event, context):
             # The answer's tokens are published for, and delivered to, the
             # person who asked only (onAddChatToken filters on it).
             "Requester": username,
+            # Named on the answer's metering records.
+            "RequestedBy": username,
         }
         if role == PARTICIPANT:
             # Answered under Participant use, for the meeting's owner as a
@@ -273,13 +295,23 @@ def lambda_handler(event, context):
             f"STRANDS Chat Interface - Invoking AsyncAgentAssistOrchestrator: {orchestrator_arn}"
         )
 
+        # Counted against the asker's day last, so a question refused for any
+        # other reason is not; DailyLimitReached carries the refusal.
+        reservation = lma_request_limits.reserve(
+            counter_client(), EVENT_SOURCING_TABLE_NAME, username, role == ADMIN
+        )
+
         # Invoke AsyncAgentAssistOrchestrator asynchronously
         # The response will be streamed via addChatToken mutations
-        lambda_client.invoke(
-            FunctionName=orchestrator_arn,
-            InvocationType="Event",  # Asynchronous invocation - don't wait for response
-            Payload=json.dumps(orchestrator_payload),
-        )
+        try:
+            lambda_client.invoke(
+                FunctionName=orchestrator_arn,
+                InvocationType="Event",  # Asynchronous invocation - don't wait for response
+                Payload=json.dumps(orchestrator_payload),
+            )
+        except Exception:
+            lma_request_limits.release(counter_client(), EVENT_SOURCING_TABLE_NAME, reservation)
+            raise
 
         logger.info(
             "STRANDS Chat Interface - AsyncAgentAssistOrchestrator invoked successfully (async)"
@@ -296,6 +328,10 @@ def lambda_handler(event, context):
             "Requester": username,
         }
 
+    except lma_request_limits.DailyLimitReached:
+        # A refusal, not a fault: AppSync gives the caller its text.
+        logger.info("STRANDS Chat Interface - question refused: daily request limit")
+        raise
     except Exception as e:
         logger.error(f"Error in STRANDS chat interface: {str(e)}")
         # Re-raise the exception so AppSync can handle it properly

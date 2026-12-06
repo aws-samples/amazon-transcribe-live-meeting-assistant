@@ -301,6 +301,21 @@ def test_a_spoken_request_names_nobody_to_stream_its_answer_to(written):
     assert "requester" not in REQUESTS[0]
 
 
+def test_the_person_who_asked_is_passed_on_for_the_metering_records(written):
+    written({**CHAT_QUESTION, "RequestedBy": "sam@example.com"}, _meeting(0))
+    (request,) = REQUESTS
+    assert request["requested_by"] == "sam@example.com"
+    # An MCP question names nobody to stream to, only who asked.
+    assert "requester" not in request
+    assert "RequestedBy" not in request["transcript_segment_args"]
+
+
+def test_a_spoken_request_is_metered_for_nobody(written):
+    spoken = {"Channel": "AGENT_ASSISTANT", "StartTime": 1.0, "EndTime": 2.0}
+    written({**spoken, "RequestedBy": "sam@example.com"}, _meeting(0))
+    assert "requested_by" not in REQUESTS[0]
+
+
 NAMED_ID = "mcp-1794240852-" + "0123456789abcdef" * 2
 
 

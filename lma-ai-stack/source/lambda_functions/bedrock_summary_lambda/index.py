@@ -212,6 +212,11 @@ CONFIG_STORE = ConfigurationStore()
 # estimate. Inert when METERING_TABLE_NAME is unset.
 METERING = MeteringWriter(source="bedrock-summary")
 
+# The signed-in user who started this run (a regeneration's RequestedBy), named
+# on its metering records; None for the end-of-meeting summary. Set by the
+# handler at the start of every invocation, so nothing carries over.
+REQUESTED_BY = None
+
 bedrock = boto3.client(
     service_name="bedrock-runtime",
     region_name=BEDROCK_REGION,
@@ -492,6 +497,7 @@ def call_bedrock(prompt_data, call_id=None, model_id=None):
         bedrock_service(modelId),
         bedrock_usage(response.get("usage")),
         region=BEDROCK_REGION if BEDROCK_REGION != os.environ.get("AWS_REGION") else None,
+        requested_by=REQUESTED_BY,
     )
     generated_text = get_generated_text(response)
     logger.debug("Bedrock response: %s", json.dumps(generated_text))
@@ -1203,8 +1209,11 @@ def requested_profile(event, metadata):
 
 
 def handler(event, context):
+    global REQUESTED_BY  # pylint: disable=global-statement -- see its definition
     print("Received event: ", json.dumps(event))
     callId = event["CallId"]
+    requested_by = event.get("RequestedBy")
+    REQUESTED_BY = requested_by if isinstance(requested_by, str) and requested_by else None
     result = {}
     try:
         transcript_json = get_transcripts(callId)

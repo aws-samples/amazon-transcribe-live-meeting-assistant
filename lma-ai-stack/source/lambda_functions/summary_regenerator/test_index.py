@@ -25,6 +25,7 @@ from pathlib import Path
 
 import pytest
 from botocore.credentials import Credentials
+from botocore.exceptions import ClientError
 
 TABLE = "lma-call-events"
 APPSYNC_URL = "https://example.appsync-api.us-east-1.amazonaws.com/graphql"
@@ -88,11 +89,26 @@ class FakeDynamo:
         # meeting changes while a run is going. None means it does not change.
         self.then = then
         self.reads = 0
+        # The daily request counts (lma_request_limits), by (PK, SK).
+        self.counts = {}
 
     def get_item(self, **kwargs):  # noqa: D102
         self.reads += 1
         row = self.then if self.then is not None and self.reads > 1 else self.meeting
         return {"Item": row} if row else {}
+
+    def update_item(self, **kwargs):  # noqa: D102
+        key = (kwargs["Key"]["PK"]["S"], kwargs["Key"]["SK"]["S"])
+        assert key[0].startswith("usr#") and key[1].startswith("assistant-requests#")
+        values = kwargs["ExpressionAttributeValues"]
+        count = self.counts.get(key, 0)
+        if ":limit" in values:
+            if count >= int(values[":limit"]["N"]):
+                raise ClientError({"Error": {"Code": "ConditionalCheckFailedException"}}, "Update")
+            self.counts[key] = count + 1
+        else:
+            self.counts[key] = count - 1
+        return {}
 
 
 class FakeLambda:
@@ -457,6 +473,7 @@ def test_starting_a_run_queues_the_work_and_marks_the_meeting(
     assert json.loads(starter.calls[0]["Payload"]) == {
         "CallId": CALL_ID,
         "Trigger": "regenerate",
+        "RequestedBy": OWNER,
     }
     assert written[0]["text"] is None
     assert written[0]["state"]["status"] == index.STATUS_RUNNING
@@ -1297,3 +1314,64 @@ def test_without_a_bus_a_regeneration_publishes_no_event(monkeypatch, events) ->
     assert events.entries == []
     # The in-app notification is a separate mechanism and still goes.
     assert events.notified == [(CALL_ID, True)]
+
+
+# ── the daily request limit and who started the run ─────────────────────────
+
+
+def _limited_to(monkeypatch, limit):
+    monkeypatch.setattr(index.lma_request_limits, "daily_limit", lambda is_admin, read=None: limit)
+
+
+def test_a_run_is_counted_against_the_callers_day(monkeypatch) -> None:
+    ddb, _, _, _ = install(monkeypatch)
+    assert index.handler(start_event({"username": OWNER}), FakeContext())["Success"] is True
+    assert list(ddb.counts.values()) == [1]
+    ((pk, sk),) = ddb.counts
+    assert pk == f"usr#{OWNER}" and sk.startswith("assistant-requests#")
+
+
+def test_a_run_over_the_daily_limit_is_refused_with_when_the_count_starts_again(
+    monkeypatch,
+) -> None:
+    _limited_to(monkeypatch, 1)
+    _, _, starter, written = install(monkeypatch)
+    index.handler(start_event({"username": OWNER}), FakeContext())
+    starter.calls.clear()
+    written.clear()
+    result = index.handler(start_event({"username": OWNER}), FakeContext())
+    assert result["Success"] is False
+    assert "00:00 UTC" in result["Message"]
+    assert not starter.calls and not written
+
+
+def test_a_run_refused_for_another_reason_is_not_counted(monkeypatch) -> None:
+    ddb, _, _, _ = install(monkeypatch)
+    result = index.handler(start_event({"username": "someone-else"}), FakeContext())
+    assert result["Success"] is False
+    assert ddb.counts == {}
+
+
+def test_a_run_that_could_not_be_queued_is_given_back(monkeypatch) -> None:
+    ddb, _, _, _ = install(monkeypatch, starter=FakeStarter(error=RuntimeError("throttled")))
+    assert index.handler(start_event({"username": OWNER}), FakeContext())["Success"] is False
+    assert list(ddb.counts.values()) == [0]
+
+
+def test_the_second_legs_own_invoke_is_not_counted(monkeypatch) -> None:
+    ddb, _, _, _ = install(monkeypatch)
+    index.handler({**RUN_EVENT, "RequestedBy": OWNER}, FakeContext())
+    assert ddb.counts == {}
+
+
+def test_the_summariser_is_told_who_started_the_run(monkeypatch) -> None:
+    _, fake_lambda, starter, _ = install(monkeypatch)
+    index.handler(start_event({"username": OWNER}), FakeContext())
+    index.handler(json.loads(starter.calls[0]["Payload"]), FakeContext())
+    assert fake_lambda.payloads[-1]["RequestedBy"] == OWNER
+
+
+def test_a_run_with_no_caller_named_tells_the_summariser_nobody(monkeypatch) -> None:
+    _, fake_lambda, _, _ = install(monkeypatch)
+    index.handler(RUN_EVENT, FakeContext())
+    assert "RequestedBy" not in fake_lambda.payloads[-1]

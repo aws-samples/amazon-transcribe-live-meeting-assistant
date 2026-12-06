@@ -200,3 +200,12 @@ def test_a_record_without_a_meeting_is_not_written() -> None:
     writer = records.MeteringWriter("calls", source="summary", client=dynamo)
     assert writer.record("", "Summary", "bedrock/m", {"inputTokens": 3}) is False
     assert dynamo.items == []
+
+
+def test_a_record_names_the_person_whose_request_incurred_it_only_when_given() -> None:
+    dynamo = FakeDynamo()
+    writer = records.MeteringWriter("calls", source="summary", client=dynamo)
+    writer.record("c", "Summary", "bedrock/m", {"inputTokens": 3}, requested_by="ann@example.com")
+    writer.record("c", "Summary", "bedrock/m", {"inputTokens": 3})
+    named = [put["Item"].get("RequestedBy") for put in dynamo.items]
+    assert named == [{"S": "ann@example.com"}, None]

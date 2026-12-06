@@ -171,6 +171,12 @@ Resources:
           LOG_LEVEL: !Ref LogLevel
           ASYNC_AGENT_ASSIST_ORCHESTRATOR_ARN: !Ref AsyncAgentAssistOrchestratorArn
           EVENT_SOURCING_TABLE_NAME: !Ref EventSourcingTable
+          # The Meeting Assistant section's daily request limits.
+          CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
+      # lma_request_limits and lma_config. Pure Python, so it does not pin this
+      # function to an architecture.
+      Layers:
+        - !Ref ConfigurationPythonLayer
       Timeout: 30
       MemorySize: 128
       Handler: lambda_function.lambda_handler
@@ -236,9 +242,27 @@ Resources:
                   ForAllValues:StringLike:
                     "dynamodb:LeadingKeys":
                       - "c#*"
+              # The asker's daily count of meeting assistant, summary and
+              # agenda requests (lma_request_limits), only under usr#.
+              - Effect: Allow
+                Action:
+                  - dynamodb:UpdateItem
+                Resource: !Ref EventSourcingTableArn
+                Condition:
+                  ForAllValues:StringLike:
+                    "dynamodb:LeadingKeys":
+                      - "usr#*"
+              # Read-only, on the shared configuration table: the daily limits
+              # are read from its Meeting Assistant section.
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                Resource: !Ref ConfigurationTableArn
               - Effect: Allow
                 Action:
                   - kms:Decrypt
+                  - kms:Encrypt
+                  - kms:GenerateDataKey
                   - kms:DescribeKey
                 Resource: !Ref CustomerManagedEncryptionKeyArn
                 Condition:
@@ -1068,7 +1092,9 @@ Resources:
                   - dynamodb:Query
                 Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${EventSourcingTable}"
               # The automatic pass's once-per-meeting claim, a conditional write
-              # on the meeting record, and only under the c# partitions.
+              # on the meeting record, and only under the c# partitions; and the
+              # caller's daily count of meeting assistant, summary and agenda
+              # requests (lma_request_limits), only under usr#.
               - Effect: Allow
                 Action:
                   - dynamodb:UpdateItem
@@ -1077,6 +1103,7 @@ Resources:
                   ForAllValues:StringLike:
                     "dynamodb:LeadingKeys":
                       - "c#*"
+                      - "usr#*"
               # Metering records for the meeting cost estimate, only under mtr#.
               - Effect: Allow
                 Action:

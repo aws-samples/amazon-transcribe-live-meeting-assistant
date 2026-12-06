@@ -194,13 +194,23 @@ def test_the_regenerator_may_publish_only_lma_events_to_the_meeting_event_bus(
     assert statement["Condition"] == {"StringEquals": {"events:source": "lma"}}
 
 
-def test_the_regenerator_cannot_write_to_the_table(resources: dict) -> None:
-    """Its reach into the table is a single read. Every write goes through the
-    AppSync mutation instead, which is both where the access rule is applied and
-    what makes open meeting pages show a new summary without being reloaded."""
+def test_the_regenerator_writes_to_the_table_only_its_callers_daily_count(resources: dict) -> None:
+    """Its reach into the meeting records is a single read. Every write of a
+    summary goes through the AppSync mutation instead, which is both where the
+    access rule is applied and what makes open meeting pages show a new summary
+    without being reloaded. Its one write is the caller's daily request count,
+    held to the usr# partitions."""
     role = resources["SummaryRegeneratorFunctionExecutionRole"]
-    dynamo = [a for s in _statements(role) for a in _actions(s) if a.startswith("dynamodb:")]
-    assert dynamo == ["dynamodb:GetItem"], dynamo
+    dynamo = [
+        (a, s.get("Condition"))
+        for s in _statements(role)
+        for a in _actions(s)
+        if a.startswith("dynamodb:")
+    ]
+    writes = [(a, c) for a, c in dynamo if a != "dynamodb:GetItem"]
+    assert writes == [
+        ("dynamodb:UpdateItem", {"ForAllValues:StringLike": {"dynamodb:LeadingKeys": ["usr#*"]}})
+    ], writes
 
 
 def test_the_regenerator_has_no_model_access_of_its_own(resources: dict) -> None:

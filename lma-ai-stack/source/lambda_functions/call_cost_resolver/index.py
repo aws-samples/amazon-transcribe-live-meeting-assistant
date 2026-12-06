@@ -135,8 +135,12 @@ def shared_with_entries(value: object) -> list:
 # END shared_with_entries
 
 
-def _require_call_access(caller: Mapping[str, Any], call_id: str) -> None:
+def _require_call_access(caller: Mapping[str, Any], call_id: str) -> bool:
     """The ``getCall`` rule: Admin, owner, shared-with, or the backend.
+
+    Returns whether the caller sees every person's entry in the estimate's
+    ``RequesterTotals`` (an Admin, the backend, the meeting's owner); a user the
+    meeting is shared with sees their own entry only.
 
     An identical copy of ``require_call_access`` in video_keyframes_resolver
     (each function is packaged on its own); keep the two the same, so the
@@ -146,7 +150,7 @@ def _require_call_access(caller: Mapping[str, Any], call_id: str) -> None:
     created-shared meetings. Entries are compared whole.
     """
     if caller["is_admin"] or caller["is_backend"]:
-        return
+        return True
     response = DYNAMODB.get_item(
         TableName=EVENT_SOURCING_TABLE,
         Key={"PK": {"S": f"c#{call_id}"}, "SK": {"S": f"c#{call_id}"}},
@@ -161,7 +165,7 @@ def _require_call_access(caller: Mapping[str, Any], call_id: str) -> None:
     )
     username = caller["username"]
     if username and (owner == username or username in shared):
-        return
+        return owner == username
     # The same answer for a meeting that does not exist as for one the caller
     # may not see, so the field cannot be used to test which meetings exist.
     LOGGER.info("refused a cost estimate for %s to %s", call_id, caller["subject"] or "(none)")
@@ -197,6 +201,21 @@ def get_call_cost(call_id: str) -> Dict[str, Any]:
         result["TotalCost"],
     )
     return result
+
+
+def own_entries_only(result: Dict[str, Any], caller: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    """The estimate with ``RequesterTotals`` held to the caller's own entry.
+
+    ``caller`` None leaves every entry (an Admin, the backend, the meeting's
+    owner). A user the meeting is shared with sees what their own requests
+    cost, and nobody else's.
+    """
+    if caller is None:
+        return result
+    mine = [
+        t for t in result.get("RequesterTotals") or [] if t.get("Requester") == caller["username"]
+    ]
+    return {**result, "RequesterTotals": mine}
 
 
 def get_call_pricing() -> Dict[str, Any]:
@@ -286,8 +305,8 @@ def handler(event: Dict[str, Any], context: Any) -> Optional[Dict[str, Any]]:
         call_id = str(arguments.get("CallId") or "")
         if not call_id:
             raise ValueError("CallId is required")
-        _require_call_access(caller, call_id)
-        return get_call_cost(call_id)
+        sees_everyone = _require_call_access(caller, call_id)
+        return own_entries_only(get_call_cost(call_id), None if sees_everyone else caller)
 
     _require_admin(caller)
     if field == GET_PRICING_FIELD:

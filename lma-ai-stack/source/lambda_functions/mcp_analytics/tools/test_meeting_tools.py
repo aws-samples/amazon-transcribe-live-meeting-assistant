@@ -585,6 +585,21 @@ def test_the_cost_is_read_for_callers_get_call_answers(calls_table, appsync):
     assert len(appsync.calls) == 1
 
 
+@pytest.mark.parametrize(
+    "who, admin, seen",
+    [(OWNER, False, [OWNER, SHARED]), (ADMIN, True, [OWNER, SHARED]), (SHARED, False, [SHARED])],
+    ids=["owner", "admin", "shared"],
+)
+def test_each_persons_cost_is_given_as_get_call_cost_gives_it(
+    calls_table, appsync, who, admin, seen
+):
+    calls_table.put(meeting_row())
+    totals = [{"Requester": OWNER, "Cost": 0.2}, {"Requester": SHARED, "Cost": 0.1}]
+    appsync.answers["getCallCost"] = {"getCallCost": {"CallId": "m1", "RequesterTotals": totals}}
+    cost = meeting_actions.meeting_cost(caller(who, admin=admin), "m1")
+    assert [t["Requester"] for t in cost["RequesterTotals"]] == seen
+
+
 # ── ask_meeting_assistant ───────────────────────────────────────────────────
 
 
@@ -619,6 +634,40 @@ def test_the_assistant_is_asked_as_the_meeting_page_chat_asks_it(calls_table, la
     assert payload["Owner"] == SHARED and payload["IsPartial"] is False
     assert payload["AnswerSegmentId"] == answer["answerId"]
     assert ask_assistant.ANSWER_ID.match(answer["answerId"])
+    # Named on the answer's metering records, and counted against the asker's day.
+    assert payload["RequestedBy"] == SHARED and "Requester" not in payload
+    assert {pk: n for (pk, _), n in calls_table.requests.counts.items()} == {f"usr#{SHARED}": 1}
+
+
+def test_a_question_over_the_daily_limit_is_refused_and_not_sent(calls_table, lambdas, monkeypatch):
+    calls_table.put(meeting_row())
+    _answers_with(calls_table, lambdas, monkeypatch, "Yes.")
+    monkeypatch.setattr(
+        ask_assistant.lma_request_limits, "daily_limit", lambda is_admin, read=None: 1
+    )
+    ask_assistant.execute(caller(SHARED), "m1", "first")
+    with pytest.raises(ValueError, match="00:00 UTC"):
+        ask_assistant.execute(caller(SHARED), "m1", "second")
+    assert len(lambdas.calls) == 1
+
+
+def test_an_admins_question_is_not_counted_by_default(calls_table, lambdas, monkeypatch):
+    calls_table.put(meeting_row())
+    _answers_with(calls_table, lambdas, monkeypatch, "Yes.")
+    ask_assistant.execute(caller(ADMIN, admin=True), "m1", "anything")
+    assert calls_table.requests.counts == {}
+
+
+def test_a_question_that_could_not_be_sent_is_given_back(calls_table, lambdas, monkeypatch):
+    calls_table.put(meeting_row())
+
+    def fails(*_args, **_kwargs):
+        raise RuntimeError("throttled")
+
+    monkeypatch.setattr(ask_assistant, "invoke_function_async", fails)
+    with pytest.raises(RuntimeError):
+        ask_assistant.execute(caller(SHARED), "m1", "anything")
+    assert list(calls_table.requests.counts.values()) == [0]
 
 
 def test_a_slow_answer_is_returned_by_its_id_once_it_is_stored(calls_table, lambdas, monkeypatch):
