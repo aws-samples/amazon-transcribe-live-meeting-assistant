@@ -645,7 +645,7 @@ For issues specific to:
 
 ✅ **What You Need:**
 - AWS account with Bedrock access
-- AWS Nova Sonic 2 model enabled
+- Model access to Amazon Nova 2.5 Sonic (the default), or to Nova 2 Sonic if Model ID is `amazon.nova-2-sonic-v1:0`
 - 2 CloudFormation parameters (`amazon_nova_sonic` + activation mode)
 - No external API keys
 

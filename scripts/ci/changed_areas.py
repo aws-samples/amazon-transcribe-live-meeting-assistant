@@ -477,6 +477,10 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     (f"{FUNCTIONS}/vnc_edge_token/**", "vp_template"),
     (f"{FUNCTIONS}/edge_auth_deployer/**", "vp_template"),
     ("lma-ai-stack/source/appsync/schema.graphql", "vp_template"),
+    # ...and hold the voice assistant's default model, wherever it is written out,
+    # to the shipped Nova Sonic settings (test_nova_sonic_default_model.py).
+    (f"{FUNCTIONS}/configuration_seeder/defaults/NovaSonicConfig.json", "vp_template"),
+    ("lma-nova-sonic-config-stack/source/lambda_functions/**", "vp_template"),
     # The role matrix: the UI, transcriber and Lambda tests hold their copies of the
     # role rule and their admitted roles to it, and the integration plumbing tests
     # build the role access probe's calls from it and from the schema.

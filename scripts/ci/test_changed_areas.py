@@ -406,6 +406,16 @@ def test_docs_only_refuses_an_instruction_path_whatever_its_rule() -> None:
         ("lma-ai-stack/source/lambda_layers/configuration_layer/lma_whiteboards/rules.py", "ui"),
         # The VP's inference catalogue copy, compared with the layer's.
         ("lma-virtual-participant-stack/backend/src/bedrock-inference-catalog.json", "ai_stack"),
+        # The VP static tests hold every written-out default voice assistant model to
+        # the shipped one.
+        (
+            "lma-ai-stack/source/lambda_functions/configuration_seeder/defaults/NovaSonicConfig.json",
+            "vp_template",
+        ),
+        (
+            "lma-nova-sonic-config-stack/source/lambda_functions/nova_sonic_config_upload.py",
+            "vp_template",
+        ),
         # The VP unit tests read these.
         ("docs/virtual-participant.md", "vp"),
         (
