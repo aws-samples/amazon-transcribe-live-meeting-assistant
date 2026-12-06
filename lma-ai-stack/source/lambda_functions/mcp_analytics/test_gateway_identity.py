@@ -136,9 +136,16 @@ class FakeUserPool:
         }
 
     def admin_list_groups_for_user(self, UserPoolId, Username, Limit, NextToken=None):  # noqa: N803
+        """One group per page when the user has page_size 1, as a paged answer would come."""
         assert UserPoolId == POOL_ID
         user = self._user(Username, "AdminListGroupsForUser")
-        return {"Groups": [{"GroupName": g} for g in user.get("groups", [])]}
+        groups = user.get("groups", [])
+        size = user.get("page_size") or max(len(groups), 1)
+        start = int(NextToken or 0)
+        page = {"Groups": [{"GroupName": g} for g in groups[start : start + size]]}
+        if start + size < len(groups):
+            page["NextToken"] = str(start + size)
+        return page
 
 
 def target_context(tool, token=None, encoding="nested", headers=None):
@@ -164,12 +171,8 @@ class GatewayTestCase(unittest.TestCase):
     """Each test runs with the test's signing keys, a fake user pool and mocked tools."""
 
     def setUp(self):
-        self.pool = FakeUserPool(
-            {
-                OWNER["username"]: {"sub": OWNER["sub"], "groups": []},
-                OTHER["username"]: {"sub": OTHER["sub"], "groups": []},
-            }
-        )
+        self.pool = FakeUserPool({})
+        self.reset_pool()
         self.handlers = {name: MagicMock(return_value={"ok": True}) for name in index.TOOL_HANDLERS}
         for patcher in (
             patch.dict(os.environ, ENVIRONMENT),
@@ -179,6 +182,12 @@ class GatewayTestCase(unittest.TestCase):
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    def reset_pool(self):
+        """The owner and the other user, each a User (no groups)."""
+        self.pool.users.clear()
+        self.pool.users[OWNER["username"]] = {"sub": OWNER["sub"], "groups": []}
+        self.pool.users[OTHER["username"]] = {"sub": OTHER["sub"], "groups": []}
 
     def call(self, arguments, context, tool="list_meetings"):
         result = index.lambda_handler(dict(arguments), context)
@@ -268,6 +277,16 @@ class TestGroupsComeFromTheUserPool(GatewayTestCase):
         self.assertTrue(caller.is_admin)
         self.assertIn(("AdminListGroupsForUser", OWNER["username"]), self.pool.calls)
 
+    def test_every_page_of_the_users_groups_is_read(self):
+        """An Admin group on a later page of AdminListGroupsForUser still makes an Admin."""
+        self.pool.users[OWNER["username"]].update(groups=["Team", "Other", "Admin"], page_size=1)
+        caller = self.served_caller(
+            *self.call({"limit": 5}, target_context("list_meetings", access_token()))
+        )
+        self.assertTrue(caller.is_admin)
+        pages = [c for c in self.pool.calls if c[0] == "AdminListGroupsForUser"]
+        self.assertEqual(len(pages), 3)
+
     def test_a_gateway_caller_whose_role_has_no_mcp_access_is_refused(self):
         for groups in (["Participant"], ["Participant", "User"]):
             with self.subTest(groups=groups):
@@ -351,16 +370,37 @@ class TestAnAbsentOrUnverifiableIdentityIsRefused(GatewayTestCase):
         }
         for label, change in cases.items():
             with self.subTest(label):
-                self.setUp()
+                self.reset_pool()
                 change()
                 result, _ = self.call({"limit": 5}, target_context("list_meetings", access_token()))
                 self.assert_refused(result, message=index.GATEWAY_IDENTITY_MESSAGE)
 
-    def test_a_gateway_call_is_refused_when_the_user_pool_cannot_be_read(self):
-        self.pool.admin_get_user = MagicMock(
-            side_effect=ClientError({"Error": {"Code": "TooManyRequestsException"}}, "AdminGetUser")
+    def test_a_gateway_call_runs_no_tool_and_may_be_retried_when_the_user_pool_cannot_be_read(self):
+        throttled = ClientError({"Error": {"Code": "TooManyRequestsException"}}, "Admin")
+        for operation in ("admin_get_user", "admin_list_groups_for_user"):
+            with self.subTest(operation):
+                with patch.object(self.pool, operation, MagicMock(side_effect=throttled)):
+                    result, _ = self.call(
+                        {"limit": 5}, target_context("list_meetings", access_token())
+                    )
+                self.assert_refused(result, status=503, message=index.GATEWAY_UNAVAILABLE_MESSAGE)
+
+    def test_a_gateway_call_runs_no_tool_and_may_be_retried_when_the_signing_keys_cannot_be_read(
+        self,
+    ):
+        unreachable = MagicMock()
+        unreachable.get_signing_key_from_jwt.side_effect = jwt.PyJWKClientConnectionError(
+            "timed out"
         )
-        result, _ = self.call({"limit": 5}, target_context("list_meetings", access_token()))
+        with patch.object(gateway_identity, "_jwks_client", unreachable):
+            result, _ = self.call({"limit": 5}, target_context("list_meetings", access_token()))
+        self.assert_refused(result, status=503, message=index.GATEWAY_UNAVAILABLE_MESSAGE)
+
+    def test_a_token_whose_key_the_user_pool_does_not_publish_is_refused(self):
+        unknown = MagicMock()
+        unknown.get_signing_key_from_jwt.side_effect = jwt.PyJWKClientError("no matching key")
+        with patch.object(gateway_identity, "_jwks_client", unknown):
+            result, _ = self.call({"limit": 5}, target_context("list_meetings", access_token()))
         self.assert_refused(result, message=index.GATEWAY_IDENTITY_MESSAGE)
 
     def test_a_gateway_call_is_refused_when_the_app_client_is_not_configured(self):

@@ -27,7 +27,9 @@ token and that it was issued to the MCP server's app client -- and then reads th
 user from the user pool: the user must exist, be enabled and have the token's
 ``sub``, and the role comes from the user's groups as the pool holds them now.
 Anything missing or not matching raises ``GatewayIdentityError``, and the call is
-refused before any tool runs.
+refused before any tool runs. When the signing keys or the user pool cannot be
+read, ``GatewayUnavailableError`` is raised instead: the call is refused as well,
+but the client is told to try again rather than to sign in again.
 """
 
 import json
@@ -39,11 +41,12 @@ from typing import Any, Dict, List, Optional
 import boto3
 import jwt
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 logger = logging.getLogger()
 
-ADMIN = "Admin"
+# The group whose members see every meeting; the template sets it, as tools/access.py reads it.
+ADMIN = os.environ.get("ADMIN_GROUP", "Admin")
 PARTICIPANT = "Participant"
 USER = "User"
 
@@ -65,6 +68,10 @@ _cognito = None
 
 class GatewayIdentityError(Exception):
     """The gateway call does not resolve to a caller; the message says why, for the log."""
+
+
+class GatewayUnavailableError(Exception):
+    """The signing keys or the user pool could not be read, so the caller is not known yet."""
 
 
 @dataclass(frozen=True)
@@ -189,6 +196,8 @@ def verify_access_token(token: str) -> Dict[str, Any]:
             # A user pool access token carries client_id instead of aud.
             options={"require": ["exp", "iat", "iss", "sub"], "verify_aud": False},
         )
+    except jwt.PyJWKClientConnectionError as error:
+        raise GatewayUnavailableError("the user pool's signing keys could not be read") from error
     except (jwt.PyJWTError, ValueError) as error:
         raise GatewayIdentityError(f"the token does not verify ({type(error).__name__})") from error
     if claims.get("token_use") != "access":
@@ -227,7 +236,9 @@ def pool_user(username: str, sub: str) -> GatewayCaller:
     except ClientError as error:
         if error.response.get("Error", {}).get("Code") == "UserNotFoundException":
             raise GatewayIdentityError("the user pool has no such user") from error
-        raise
+        raise GatewayUnavailableError("the user pool could not be read") from error
+    except BotoCoreError as error:
+        raise GatewayUnavailableError("the user pool could not be read") from error
     if not user.get("Enabled"):
         raise GatewayIdentityError("the user is disabled")
     pool_sub = next(
@@ -239,7 +250,10 @@ def pool_user(username: str, sub: str) -> GatewayCaller:
     groups: List[str] = []
     kwargs: Dict[str, Any] = {"UserPoolId": pool_id, "Username": username, "Limit": 60}
     while True:
-        page = cognito.admin_list_groups_for_user(**kwargs)
+        try:
+            page = cognito.admin_list_groups_for_user(**kwargs)
+        except (ClientError, BotoCoreError) as error:
+            raise GatewayUnavailableError("the user's groups could not be read") from error
         groups.extend(group.get("GroupName") for group in page.get("Groups", []))
         if not page.get("NextToken"):
             break

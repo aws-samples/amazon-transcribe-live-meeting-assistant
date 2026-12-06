@@ -507,7 +507,8 @@ token cannot be checked (it has expired, or was not issued to the
 `MCPServerClientId` app client) or when the user's account is disabled or no
 longer exists; signing in again from the client gets a fresh token. A user whose
 role has no MCP access (Participant) gets `403` with a message about the role
-instead. On the API key endpoint a request gets it when it carries no key the
+instead, and a call LMA could not check at that moment (the user pool could not
+be read) gets `503` with a message to try again. On the API key endpoint a request gets it when it carries no key the
 authorizer resolved to a user.
 
 If the OAuth path keeps refusing, the per-user API key endpoint is an

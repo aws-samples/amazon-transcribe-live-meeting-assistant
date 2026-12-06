@@ -118,6 +118,13 @@ GATEWAY_IDENTITY_MESSAGE = (
     "(MCPServerApiKeyEndpoint; see docs/mcp-api-key-auth.md)."
 )
 
+# The answer to a gateway call whose caller could not be checked yet, because the
+# user pool or its signing keys could not be read. No tool runs; it can be retried.
+GATEWAY_UNAVAILABLE_MESSAGE = (
+    "LMA could not check the OAuth sign-in just now, so the tool did not run. Try again "
+    "in a moment."
+)
+
 
 def infer_tool(tool_input: Dict[str, Any]) -> str:
     """One of the seven original tools, guessed from the arguments of an unnamed call."""
@@ -240,9 +247,12 @@ def handle_gateway_call(event: Dict[str, Any], gateway: Dict[str, Any]) -> Dict[
         logger.warning(f"Refused a gateway call to {tool_name}: {error}")
         return error_response(403, GATEWAY_IDENTITY_MESSAGE)
     except Exception as error:  # pylint: disable=broad-except
-        # A failure to read the user pool leaves no caller, so the call is refused.
-        logger.error(f"Refused a gateway call to {tool_name}: {type(error).__name__}")
-        return error_response(403, GATEWAY_IDENTITY_MESSAGE)
+        # The user pool or its signing keys could not be read (GatewayUnavailableError),
+        # or the check failed unexpectedly: there is no caller yet, so no tool runs.
+        logger.error(
+            f"Could not check the caller of a gateway call to {tool_name}: {error}", exc_info=True
+        )
+        return error_response(503, GATEWAY_UNAVAILABLE_MESSAGE)
     if caller.role not in MCP_ROLES:
         logger.warning(f"Refused a gateway call for role {caller.role}")
         return error_response(403, ROLE_REFUSAL_MESSAGE)
