@@ -299,7 +299,8 @@ final class MenuBarAppState: ObservableObject {
         guard let settings = consentSettings, settings.required else { return "" }
         let notice = Consent.renderNotice(settings.noticeTemplate, lmaUser: effectiveMicLabel,
                                           meeting: meetingName, consentPhrase: settings.consentPhrase,
-                                          objectionPhrase: settings.objectionPhrase)
+                                          objectionPhrase: settings.objectionPhrase,
+                                          retention: settings.retentionText)
         // With screen video on, the notice ends with the deployment's video sentence.
         return Consent.noticeWithVideo(notice, settings: settings, videoEnabled: videoEnabled)
     }

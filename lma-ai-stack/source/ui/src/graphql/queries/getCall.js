@@ -95,6 +95,7 @@ export default /* GraphQL */ `
       PlaybookUpdatedAt
       TranscriptDeletionScheduledFor
       TranscriptDeletedAt
+      TranscriptDeletionScope
       TranscriptSegmentsDeleted
       TranscriptFilesDeleted
       RecordingDeletionScheduledFor

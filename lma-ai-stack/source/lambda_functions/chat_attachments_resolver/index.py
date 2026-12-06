@@ -52,12 +52,15 @@ their username, never the name itself), the conversation and the attachment id:
 person part comes from the verified identity on upload and from the requester
 the backend names on read, never from an argument a signed-in caller supplies,
 so a file is found only for the person who attached it. A file older than
-``ASSISTANT_ATTACHMENT_LIFETIME_SECONDS`` is not answered, nor is any file once
-the meeting's transcript is deleted, and the bucket's lifecycle rule deletes the
-folder's files a day after they are written; meeting and transcript deletion
-remove the meeting's folder with the rest, and transcript deletion removes it
-again when it checks the meeting once more, after any upload link signed before
-the deletion has expired.
+``ASSISTANT_ATTACHMENT_LIFETIME_SECONDS`` is not answered, and the bucket's
+lifecycle rule deletes the folder's files a day after they are written. No file
+is taken once the meeting's transcript is deleted. A transcript deletion with
+everything drawn from it (the Retention section's shipped scope) removes the
+meeting's folder, and again when it checks the meeting once more, after any
+upload link signed before the deletion has expired, and no file is answered
+after it; one with the ``raw_content`` scope keeps the folder, whose files are
+still answered until their lifetime ends. Meeting deletion removes the folder
+with the rest.
 """
 
 from __future__ import annotations
@@ -492,17 +495,34 @@ def assistant_key(call_id: str, username: str, conversation_id: Any, attachment_
     return f"{ASSISTANT_PREFIX}{folder}/{person_folder(username)}/{conversation_id}/{attachment_id}"
 
 
-def transcript_deleted(call_id: str) -> bool:
-    """Whether the meeting record carries TranscriptDeletedAt (transcript_deletion stamps it)."""
+#: The scope of a transcript deletion that keeps the meeting's attached files
+#: (lma_config.transcript_deletion.SCOPE_RAW_CONTENT).
+SCOPE_RAW_CONTENT = "raw_content"
+
+
+def transcript_deletion(call_id: str) -> Optional[str]:
+    """The scope the meeting's transcript was deleted with, or None while it is kept.
+
+    transcript_deletion stamps TranscriptDeletedAt and TranscriptDeletionScope;
+    a deletion that recorded no scope removed everything.
+    """
     item = (
         DYNAMODB.get_item(
             TableName=EVENT_SOURCING_TABLE,
             Key={"PK": {"S": f"c#{call_id}"}, "SK": {"S": f"c#{call_id}"}},
-            ProjectionExpression="TranscriptDeletedAt",
+            ProjectionExpression="TranscriptDeletedAt, TranscriptDeletionScope",
         ).get("Item")
         or {}
     )
-    return "TranscriptDeletedAt" in item
+    if "TranscriptDeletedAt" not in item:
+        return None
+    scope = (item.get("TranscriptDeletionScope") or {}).get("S")
+    return SCOPE_RAW_CONTENT if scope == SCOPE_RAW_CONTENT else "everything"
+
+
+def transcript_deleted(call_id: str) -> bool:
+    """Whether the meeting record carries TranscriptDeletedAt (transcript_deletion stamps it)."""
+    return transcript_deletion(call_id) is not None
 
 
 def _iso(moment: datetime) -> str:
@@ -535,8 +555,9 @@ def create_assistant_attachment_upload(
         raise BadRequestError("Size must be the file's size in bytes")
     if size > limit:
         raise BadRequestError(f"The file is larger than {limit:,} bytes, the limit for its type")
-    # Transcript deletion removes the meeting's attached files once, so none is
-    # taken after it: the meeting's files go with its transcript.
+    # Transcript deletion removes the meeting's attached files once, or keeps
+    # them, by its scope; none is taken after it either way, since the
+    # assistant no longer has the transcript the file would be read with.
     if transcript_deleted(data["CallId"]):
         raise ForbiddenError(
             "This meeting's transcript has been deleted, so files can no longer be attached to it"
@@ -586,8 +607,8 @@ def get_assistant_attachment(
     Backend roles only. The key is built from the requester the backend names,
     so only that person's own files are ever found. None for a file that is
     not there or is older than the attachment lifetime, and for every file once
-    the meeting's transcript is deleted; a file of a type or size the assistant
-    does not read is answered without a link.
+    the meeting's transcript is deleted with everything drawn from it; a file
+    of a type or size the assistant does not read is answered without a link.
     """
     if not caller.get("is_backend"):
         raise ForbiddenError("Unauthorized: backend roles only")
@@ -598,9 +619,10 @@ def get_assistant_attachment(
     if not isinstance(requester, str) or not requester.strip():
         raise BadRequestError("requester is required")
     key = assistant_key(call_id, requester.strip(), conversation_id, attachment_id)
-    # The meeting's files go with its transcript, so none is answered after it,
-    # including one stored through an upload link signed just before.
-    if transcript_deleted(call_id):
+    # The meeting's files go with its transcript when it is deleted with
+    # everything, so none is answered after it, including one stored through
+    # an upload link signed just before. A raw_content deletion keeps them.
+    if transcript_deletion(call_id) not in (None, SCOPE_RAW_CONTENT):
         LOGGER.info("no assistant attachment answered: the transcript has been deleted")
         return None
     try:

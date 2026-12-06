@@ -68,6 +68,7 @@ const mapCallsAttributes = (calls) => {
       PlaybookUpdatedAt: playbookUpdatedAt,
       TranscriptDeletionScheduledFor: transcriptDeletionScheduledFor,
       TranscriptDeletedAt: transcriptDeletedAt,
+      TranscriptDeletionScope: transcriptDeletionScope,
       TranscriptSegmentsDeleted: transcriptSegmentsDeleted,
       TranscriptFilesDeleted: transcriptFilesDeleted,
       // The same for the recordings, under their own Retention setting.
@@ -172,6 +173,7 @@ const mapCallsAttributes = (calls) => {
       playbookUpdatedAt,
       transcriptDeletionScheduledFor,
       transcriptDeletedAt,
+      transcriptDeletionScope,
       transcriptSegmentsDeleted,
       transcriptFilesDeleted,
       recordingDeletionScheduledFor,
@@ -274,6 +276,7 @@ export const adoptMeetingCopy = (current, incoming) => {
     speakerSeparation: keep('speakerSeparation'),
     transcriptDeletionScheduledFor: keep('transcriptDeletionScheduledFor'),
     transcriptDeletedAt: keep('transcriptDeletedAt'),
+    transcriptDeletionScope: keep('transcriptDeletionScope'),
     transcriptSegmentsDeleted: keep('transcriptSegmentsDeleted'),
     transcriptFilesDeleted: keep('transcriptFilesDeleted'),
     recordingDeletionScheduledFor: keep('recordingDeletionScheduledFor'),

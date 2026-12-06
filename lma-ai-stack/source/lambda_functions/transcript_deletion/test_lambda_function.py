@@ -13,6 +13,7 @@ import json
 import re
 import sys
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -107,8 +108,12 @@ class FakeTable:
         if UpdateExpression.startswith("SET TranscriptDeletionScheduledFor"):
             item["TranscriptDeletionScheduledFor"] = values[":at"]
             return
+        if UpdateExpression == "SET #links = :links":
+            item[kwargs["ExpressionAttributeNames"]["#links"]] = values[":links"]
+            return
         item.setdefault("TranscriptDeletedAt", values[":now"])
         item.setdefault("TranscriptDeletionTrigger", values[":trigger"])
+        item.setdefault("TranscriptDeletionScope", values[":scope"])
         item["TranscriptDeletionLastRunAt"] = values[":now"]
         item["TranscriptSegmentsDeleted"] = (
             item.get("TranscriptSegmentsDeleted", 0) + values[":segments"]
@@ -1055,3 +1060,211 @@ def test_the_sweep_runs_after_every_assistant_attachment_upload_link_has_expired
     source = (FUNCTION_DIR.parent / "chat_attachments_resolver" / "index.py").read_text()
     (seconds,) = re.findall(r"^UPLOAD_LINK_SECONDS = (\d+)$", source, re.MULTILINE)
     assert lf.SWEEP_MINUTES * 60 >= int(seconds) + 60
+
+
+# ── the scope: what the deletion removes ────────────────────────────────────
+
+
+def _set_scope(monkeypatch, scope):
+    monkeypatch.setattr(lf, "current_scope", lambda: scope)
+
+
+def _with_drawn_content(aws):
+    """A whiteboard, a chat attachment, an assistant attachment and a chat line with links."""
+    name = _with_attachments(aws)
+    aws.table.put(PK=f"wb#{CALL_ID}", SK="b#wb1", Title="Plan", Panels=[{"Source": "user"}])
+    aws.table.put(PK=f"wb#{CALL_ID}", SK="v#wb1#000001", Title="Plan")
+    assistant = f"lma-assistant-attachments/{name}/{'a' * 32}/conversation-1/f1"
+    aws.s3.put(assistant)
+    trs = f"trs#{CALL_ID}"
+    aws.table.put(
+        PK=trs,
+        SK="c#1",
+        Channel="MEETING_CHAT",
+        Speaker="Ana (chat)",
+        StartTime=12.5,
+        SegmentId="c1",
+        Transcript="Deck: https://example.com/deck and www.example.org",
+    )
+    aws.table.put(
+        PK=trs,
+        SK="c#2",
+        Channel="MEETING_CHAT",
+        Speaker="Ben (chat)",
+        StartTime=40,
+        SegmentId="c2",
+        Transcript="Same deck https://example.com/deck",
+    )
+    # A partial line is not the chat's final word, so its link is not kept.
+    aws.table.put(
+        PK=trs,
+        SK="c#3",
+        Channel="MEETING_CHAT",
+        Speaker="Ben (chat)",
+        StartTime=41,
+        SegmentId="c3",
+        IsPartial=True,
+        Transcript="https://example.com/draft",
+    )
+    return name, assistant
+
+
+def test_the_shipped_scope_deletes_everything_and_records_it(aws, monkeypatch):
+    _set_scope(monkeypatch, "everything")
+    name, assistant = _with_drawn_content(aws)
+    outcome = lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert outcome["scope"] == "everything"
+    assert _meeting(aws)["TranscriptDeletionScope"] == "everything"
+    assert [k for k in aws.table.items if k[0] in (f"wb#{CALL_ID}", f"att#{CALL_ID}")] == []
+    assert assistant not in aws.s3.versions
+    assert not [k for k in aws.s3.versions if k.startswith(f"lma-chat-attachments/{name}/")]
+    assert "ChatLinks" not in _meeting(aws)
+
+
+def test_the_raw_content_scope_deletes_the_transcript_and_keeps_what_is_drawn_from_it(
+    aws, monkeypatch
+):
+    _set_scope(monkeypatch, "raw_content")
+    _with_notifications(aws)
+    archives = _with_archives(aws)
+    _meeting(aws).update(Checklist=CHECKLIST, ChecklistVersion=3)
+    name, assistant = _with_drawn_content(aws)
+    outcome = lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    meeting = _meeting(aws)
+    assert outcome["scope"] == "raw_content"
+    assert meeting["TranscriptDeletionScope"] == "raw_content"
+    # Deleted: the segments, chat lines included, the transcript files, live
+    # guidance, the archives and the checklist's quotes.
+    assert [k for k in aws.table.items if k[0] == f"trs#{CALL_ID}"] == []
+    assert [k for k in aws.table.items if k[0] == f"gd#{CALL_ID}"] == []
+    assert not [k for k in aws.s3.versions if k.startswith(archives)]
+    transcripts = [k for k in aws.s3.versions if k.startswith("lma-transcripts/")]
+    assert transcripts == [f"lma-transcripts/{name}-SUMMARY.txt"]
+    assert meeting["Checklist"][0]["Evidence"][0]["Quote"] is None
+    # Kept: the whiteboards, the chat attachments and the assistant attachments.
+    assert (f"wb#{CALL_ID}", "b#wb1") in aws.table.items
+    assert (f"wb#{CALL_ID}", "v#wb1#000001") in aws.table.items
+    assert len([k for k in aws.table.items if k[0] == f"att#{CALL_ID}"]) == 3
+    assert [k for k in aws.s3.versions if k.startswith(f"lma-chat-attachments/{name}/")]
+    assert assistant in aws.s3.versions
+    # The transcript's three files alone are counted.
+    assert outcome["filesDeleted"] == 3
+
+
+def test_the_raw_content_scope_keeps_the_chat_links_as_data_before_the_lines_go(aws, monkeypatch):
+    _set_scope(monkeypatch, "raw_content")
+    _with_drawn_content(aws)
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert _meeting(aws)["ChatLinks"] == [
+        {"Url": "https://example.com/deck", "StartTime": Decimal("12.5"), "SharedBy": "Ana (chat)"},
+        {"Url": "https://www.example.org", "StartTime": Decimal("12.5"), "SharedBy": "Ana (chat)"},
+    ]
+
+
+def test_a_failure_to_keep_the_chat_links_still_deletes_the_transcript(aws, monkeypatch):
+    _set_scope(monkeypatch, "raw_content")
+    _with_drawn_content(aws)
+    table = lf._table()
+
+    class RefusesLinks:
+        def __getattr__(self, name):
+            return getattr(table, name)
+
+        def update_item(self, **kwargs):
+            if kwargs.get("UpdateExpression") == "SET #links = :links":
+                raise ClientError(
+                    {"Error": {"Code": "ValidationException", "Message": "too large"}}, "UpdateItem"
+                )
+            return table.update_item(**kwargs)
+
+    monkeypatch.setattr(lf, "_table", RefusesLinks)
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert [k for k in aws.table.items if k[0] == f"trs#{CALL_ID}"] == []
+    assert "ChatLinks" not in _meeting(aws)
+    assert _meeting(aws)["TranscriptDeletedAt"]
+
+
+def test_a_failure_to_read_the_chat_lines_still_deletes_the_transcript(aws, monkeypatch):
+    _set_scope(monkeypatch, "raw_content")
+    _with_drawn_content(aws)
+
+    def refuse(call_id):
+        raise ClientError({"Error": {"Code": "ThrottlingException", "Message": "slow"}}, "Query")
+
+    monkeypatch.setattr(lf, "_chat_lines", refuse)
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert [k for k in aws.table.items if k[0] == f"trs#{CALL_ID}"] == []
+    assert "ChatLinks" not in _meeting(aws)
+
+
+def test_a_scope_that_cannot_be_read_deletes_nothing_and_fails_the_run(aws, monkeypatch):
+    _with_drawn_content(aws)
+
+    def refuse():
+        raise ClientError({"Error": {"Code": "ThrottlingException", "Message": "slow"}}, "GetItem")
+
+    monkeypatch.setattr(lf, "current_scope", refuse)
+    with pytest.raises(ClientError):
+        lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert [k for k in aws.table.items if k[0] == f"trs#{CALL_ID}"]
+    assert "TranscriptDeletedAt" not in _meeting(aws)
+    assert (f"wb#{CALL_ID}", "b#wb1") in aws.table.items
+
+
+def test_a_chat_without_links_keeps_no_links(aws, monkeypatch):
+    _set_scope(monkeypatch, "raw_content")
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert "ChatLinks" not in _meeting(aws)
+    assert _meeting(aws)["TranscriptDeletionScope"] == "raw_content"
+
+
+def test_the_sweep_follows_the_scope_the_first_run_recorded(aws, monkeypatch):
+    """A setting changed between the deletion and its sweep does not change what is removed."""
+    _set_scope(monkeypatch, "raw_content")
+    name, assistant = _with_drawn_content(aws)
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    _set_scope(monkeypatch, "everything")
+    # A chat line written since, with a link of its own, and one already kept.
+    aws.table.put(
+        PK=f"trs#{CALL_ID}",
+        SK="c#9",
+        Channel="MEETING_CHAT",
+        Speaker="Cy (chat)",
+        StartTime=99,
+        SegmentId="c9",
+        Transcript="https://example.com/deck https://example.com/late",
+    )
+    outcome = _run_schedule(aws, lf.sweep_schedule_name(CALL_ID))
+    assert outcome["scope"] == "raw_content"
+    assert (f"wb#{CALL_ID}", "b#wb1") in aws.table.items
+    assert assistant in aws.s3.versions
+    assert [k for k in aws.table.items if k[0] == f"trs#{CALL_ID}"] == []
+    assert [(link["Url"], link.get("SharedBy")) for link in _meeting(aws)["ChatLinks"]] == [
+        ("https://example.com/deck", "Ana (chat)"),
+        ("https://www.example.org", "Ana (chat)"),
+        ("https://example.com/late", "Cy (chat)"),
+    ]
+
+
+def test_a_meeting_deleted_before_scopes_were_recorded_is_swept_with_everything(aws, monkeypatch):
+    _set_scope(monkeypatch, "raw_content")
+    _with_drawn_content(aws)
+    _meeting(aws)["TranscriptDeletedAt"] = "2026-11-02T10:00:00.000Z"
+    outcome = lf.handler({"CallId": CALL_ID, "Trigger": "scheduled", "Sweep": True}, CONTEXT)
+    assert outcome["scope"] == "everything"
+    assert [k for k in aws.table.items if k[0] == f"wb#{CALL_ID}"] == []
+    # The record keeps no scope it did not run with: readers take none as everything.
+    assert _meeting(aws)["TranscriptDeletionScope"] == "everything"
+
+
+def test_the_scope_is_read_past_the_cache(monkeypatch):
+    seen = []
+
+    class Store:
+        def get_section(self, name):
+            seen.append(name)
+            return SimpleNamespace(values={"transcriptDeletionScope": "raw_content"})
+
+    monkeypatch.setattr(lf, "_fresh_store", Store)
+    assert lf.current_scope() == "raw_content"
+    assert seen == ["retention"]

@@ -827,6 +827,44 @@ def test_the_transcript_and_chat_links_are_read_from_the_stored_segments(calls_t
     assert "linksExpireAt" not in record
 
 
+def test_after_a_deletion_of_the_transcript_alone_the_kept_links_and_attachments_are_given(
+    calls_table, appsync
+):
+    row = meeting_row()
+    row.update(
+        TranscriptDeletedAt="2026-11-04T00:00:00.000Z",
+        TranscriptDeletionScope="raw_content",
+        ChatLinks=[
+            {"Url": "https://example.com/d", "StartTime": 5, "SharedBy": "Bo"},
+            {"Url": "https://example.com/e", "StartTime": 9.5},
+        ],
+    )
+    calls_table.put(row)
+    appsync.answers["getChatAttachments"] = {
+        "getChatAttachments": {
+            "ChatAttachments": [{"AttachmentId": "a1", "Title": "Deck"}],
+            "nextToken": None,
+        }
+    }
+    record = meeting_record.execute(
+        caller(), "m1", include=["transcript", "chat_links", "chat_attachments"]
+    )
+    assert record["transcript"] == []
+    assert record["chatLinks"] == [
+        {"url": "https://example.com/d", "sharedBy": "Bo", "time": 5.0},
+        {"url": "https://example.com/e", "sharedBy": None, "time": 9.5},
+    ]
+    assert record["chatAttachments"] == [{"AttachmentId": "a1", "Title": "Deck"}]
+
+
+def test_after_a_deletion_of_everything_there_are_no_chat_links(calls_table):
+    row = meeting_row()
+    row.update(TranscriptDeletedAt="2026-11-04T00:00:00.000Z")
+    calls_table.put(row)
+    record = meeting_record.execute(caller(), "m1", include=["chat_links"])
+    assert record["chatLinks"] == []
+
+
 def test_an_unknown_section_or_a_hidden_meeting_is_refused(calls_table, appsync):
     calls_table.put(meeting_row())
     with pytest.raises(ValueError, match="unknown section"):

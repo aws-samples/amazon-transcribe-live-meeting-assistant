@@ -23,6 +23,7 @@ import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Dict, List
 
 import pytest
@@ -445,6 +446,66 @@ def test_consent_is_given_only_for_the_text_the_page_showed(aws):
     with pytest.raises(index.BadRequest, match="changed"):
         give(ANA, NoticeHash=shown)
     assert stored(aws, ANA) == []
+
+
+RETENTION_SENTENCES = (
+    "The transcript and the chat lines in it are deleted 15 minutes after the summary is written. "
+    "The summary, the notes, the recordings, the shared files and the links shared in the chat are kept for 90 days, unless the meeting is deleted sooner."
+)
+
+
+class _RetentionStore:
+    def __init__(self, fails=False, attachments=True):
+        self.fails = fails
+        self.attachments = attachments
+
+    def get_section(self, name):
+        if name == "virtual_participant":
+            return SimpleNamespace(values={"captureChatAttachments": self.attachments})
+        assert name == "retention"
+        if self.fails:
+            raise index.ClientError({"Error": {"Code": "Throttling", "Message": "x"}}, "GetItem")
+        return SimpleNamespace(
+            values={
+                "transcriptDeletionAfterSummary": "after_15_minutes",
+                "transcriptDeletionScope": "raw_content",
+                "recordingDeletionAfterSummary": "off",
+                "meetingRecordExpirationInDays": 90,
+                "transcriptionExpirationInDays": 90,
+            }
+        )
+
+
+def test_the_text_agreed_to_fills_its_retention_placeholder(aws, monkeypatch):
+    monkeypatch.setenv("AUDIO_RECORDING_EXPIRATION_IN_DAYS", "90")
+    monkeypatch.setattr(index, "_STORE", _RetentionStore())
+    aws["settings"]["advanceConsentText"] = "{organizer} may record {scope}. {retention} I agree."
+    shown = invitation(ANA)
+    assert shown["NoticeText"].startswith(f"{OWNER} may record ")
+    assert shown["NoticeText"].endswith(f". {RETENTION_SENTENCES} I agree.")
+    # The same text is the one consent is given for.
+    answer = give(ANA, NoticeHash=shown["NoticeHash"])
+    assert RETENTION_SENTENCES in answer["NoticeText"]
+
+
+def test_a_retention_that_cannot_be_read_leaves_no_placeholder(aws, monkeypatch):
+    monkeypatch.setattr(index, "_STORE", _RetentionStore(fails=True))
+    aws["settings"]["advanceConsentText"] = "{organizer} may record {scope}. {retention} I agree."
+    text = invitation(ANA)["NoticeText"]
+    assert "{retention}" not in text and text.endswith(". I agree.")
+
+
+def test_a_standing_consent_text_fills_its_retention_placeholder(aws, monkeypatch):
+    monkeypatch.setenv("AUDIO_RECORDING_EXPIRATION_IN_DAYS", "90")
+    monkeypatch.setattr(index, "_STORE", _RetentionStore())
+    aws["settings"]["advanceConsentText"] = "I agree to {scope}. {retention}"
+    until = (datetime.now(timezone.utc) + timedelta(days=30)).strftime("%Y-%m-%d")
+    proposal = index.proposed_standing(
+        {"Scope": "deployment", "ValidUntil": until},
+        rules.effective_settings(aws["settings"]),
+        datetime.now(timezone.utc),
+    )
+    assert proposal["NoticeText"].endswith(RETENTION_SENTENCES)
 
 
 def test_a_standing_consent_runs_to_a_date_at_most_a_year_ahead(aws):

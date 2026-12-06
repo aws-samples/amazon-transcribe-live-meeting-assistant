@@ -164,6 +164,11 @@ export interface ConsentApi {
     addEvidence(input: AddEvidenceInput): Promise<ConsentRecord | null>;
     /** Asks for the vision-model check of one image; see docs/meeting-consent.md. */
     verifyEvidence(evidenceId: string): Promise<void>;
+    /**
+     * The sentences a notice's {retention} is filled with (getMeetingConsentDefaults'
+     * RetentionText), or empty when the API gives none.
+     */
+    retentionText?(): Promise<string>;
 }
 
 /** A GraphQL error the resolver answered with: the request was understood and refused. */
@@ -260,6 +265,16 @@ export function createConsentApi(callId: string, send: GraphqlSender, options: C
     };
     return {
         start: (input) => mutate('startMeetingConsent', 'StartMeetingConsentInput', { ...input }),
+        retentionText: async () => {
+            try {
+                const data = await send('query Retention { getMeetingConsentDefaults { RetentionText } }', {});
+                const text = (data.getMeetingConsentDefaults as { RetentionText?: unknown } | null | undefined)?.RetentionText;
+                return typeof text === 'string' ? text : '';
+            } catch (error) {
+                log.warn(`could not read the retention sentences; {retention} is left empty: ${String(error)}`);
+                return '';
+            }
+        },
         get: async () => {
             const query = `query Consent($CallId: ID!) { getMeetingConsent(CallId: $CallId) {
                 CallId CaptureAllowed Consent { ${CONSENT_RECORD_FIELDS} }

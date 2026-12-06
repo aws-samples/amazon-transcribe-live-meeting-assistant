@@ -389,7 +389,7 @@ so a release cannot ship a default its own save would refuse.
 | `meeting_processing` | `transcriptHookNonPartialOnly`, `true` or `false`; `inactiveMeetingLookbackDays`, a whole number from 1 to 90, and `inactiveMeetingTimeoutMinutes`, a whole number from 0 to 10080, their parameters' ranges |
 | `meeting_agenda` | `autoDeriveAfterSeconds`, a whole number from 0 to 3600, the parameter's range |
 | `meeting_sharing` | `shareWithListedParticipants`, `true` or `false`; nothing else |
-| `retention` | `meetingRecordExpirationInDays` and `transcriptionExpirationInDays`, numbers of days of at least 0.1, each at most the baseline's value (`maximumIsDefault`, below); `transcriptDeletionAfterSummary` and `recordingDeletionAfterSummary`, each one of `off`, `immediately`, `after_15_minutes`, `after_30_minutes` and `after_60_minutes` (see [Transcript and Recording Deletion After the Summary](transcript-deletion.md)) |
+| `retention` | `meetingRecordExpirationInDays` and `transcriptionExpirationInDays`, numbers of days of at least 0.1, each at most the baseline's value (`maximumIsDefault`, below); `transcriptDeletionAfterSummary` and `recordingDeletionAfterSummary`, each one of `off`, `immediately`, `after_15_minutes`, `after_30_minutes` and `after_60_minutes`; `transcriptDeletionScope`, `everything` or `raw_content` (see [Transcript and Recording Deletion After the Summary](transcript-deletion.md)) |
 | `meeting_consent` | `mode` and `consentRule` from their fixed lists; the two notice texts of 1 to 2,000 characters; the two phrase lists of 1 to 1,000 characters; `allowPerMeetingOverride`, `keepEvidenceScreenshots`, `leaveOnObjection`, `readSpokenReplies`, `advanceConsentEnabled` and `keepAdvanceConsentDeviceDetails`, `true` or `false`; `advanceConsentMaxDays`, a whole number from 1 to 365; `advanceConsentText`, text of 1 to 2,000 characters; `verifierModelId`, one of the image-capable models the Key frame text setting offers; `clientsWithoutConsent`, `accept_with_warning` or `reject`; nothing else |
 | `virtual_participant` | The display name as text of 1 to 128 characters, not blank; the provider from its parameter's list; wake phrases as text; the activation duration, poll interval and poll counts as whole numbers in their parameters' ranges; the ElevenLabs agent and Simli face ids in the characters their services use, empty for none |
 | `call_pricing` | Prices that are finite and not negative, under `regions › <region or default> › <service>/<api-or-model> › <unit>`; region codes in the form `us-east-1`; each price's source under `sources`, laid out the same way, with a `basis` of `price-list-api`, `pricing-page` or `estimate`, a `retrieved` date written `YYYY-MM-DD`, an `https://` `url` and text fields of bounded length; the lists and notes as lists and objects of text; `currency` `USD`; no keys the estimator does not read |
@@ -935,7 +935,8 @@ Two stack parameters decide what `Config#default` holds, as IDP's
   defaults: `standard` (the default, which is the shipped defaults),
   `internal-meetings-notify`, `regulated-consent-required`,
   `regulated-notify`, `team-hosted-external`, `customer-account`,
-  `minimised-content` or `engagement-full-record`; see
+  `minimised-content`, `engagement-full-record` or
+  `engagement-full-record-transcript-deleted`; see
   [Configuration presets](configuration-guide.md#configuration-presets). `none`,
   the parameter's value in earlier 0.4.0 pre-releases, is also accepted and read
   as `standard`, so a stack deployed with it can be updated without choosing

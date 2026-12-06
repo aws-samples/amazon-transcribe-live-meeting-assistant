@@ -1806,6 +1806,57 @@ test('a notice posted at once that matches the record is posted once', async () 
     h.flow.stop();
 });
 
+/** The API as the resolver answers a notice that names {retention}: rendered with its sentences. */
+class RetentionApi extends FakeApi {
+    retentionReads = 0;
+
+    constructor(
+        private readonly sentences: string | Error,
+        notice: string,
+    ) {
+        super({ mode: 'notify', rule: 'each_participant' });
+        this.customNotice = notice;
+    }
+
+    async retentionText(): Promise<string> {
+        this.retentionReads += 1;
+        if (this.sentences instanceof Error) throw this.sentences;
+        return this.sentences;
+    }
+}
+
+const RETENTION_NOTICE = '{LMA_USER} records this meeting ({meeting}). {retention} Object to stop it.';
+const SENTENCES = 'The transcript is deleted 15 minutes after the summary is written.';
+
+test("a notice naming {retention} is posted at once with the API's sentences, and once", async () => {
+    const api = new RetentionApi(SENTENCES, `Ana Silva records this meeting (Weekly sync). ${SENTENCES} Object to stop it.`);
+    const h = await harness({ deployment: { mode: 'notify', notifyNoticeText: RETENTION_NOTICE }, api });
+    const posted = h.chat.filter((m) => m.includes('Ana Silva records this meeting'));
+    assert.equal(posted.length, 1, h.chat.join('\n'));
+    assert.ok(posted[0].includes(SENTENCES), posted[0]);
+    assert.ok(!h.chat.some((m) => m.includes('{retention}')), 'the placeholder is never posted as written');
+    assert.equal(api.retentionReads, 1);
+    assert.equal(h.api.noticeTexts.length, 1);
+    assert.ok(h.api.noticeTexts[0].includes(SENTENCES));
+    h.flow.stop();
+});
+
+test("a notice naming {retention} whose sentences cannot be read is posted without them, then as the record's", async () => {
+    const api = new RetentionApi(new Error('unreachable'), `Ana Silva records this meeting (Weekly sync). ${SENTENCES} Object to stop it.`);
+    const h = await harness({ deployment: { mode: 'notify', notifyNoticeText: RETENTION_NOTICE }, api });
+    assert.ok(h.chat.includes('Ana Silva records this meeting (Weekly sync). Object to stop it.'), h.chat.join('\n'));
+    assert.ok(!h.chat.some((m) => m.includes('{retention}')), 'the placeholder is never posted as written');
+    assert.ok(h.chat.some((m) => m.includes(SENTENCES)), "the record's notice, with the sentences, follows");
+    h.flow.stop();
+});
+
+test('a notice without {retention} does not ask for the sentences', async () => {
+    const api = new RetentionApi(SENTENCES, 'unused');
+    api.customNotice = undefined;
+    await harness({ deployment: { mode: 'notify' }, api });
+    assert.equal(api.retentionReads, 0);
+});
+
 test('a chat the platform shows as turned off stops the notice retries, and the detail line says the meeting is not recorded without its notice', async () => {
     let attempts = 0;
     const h = await harness({

@@ -187,12 +187,15 @@ the `ConfigurationPreset` stack parameter; see
 | Read spoken replies from the meeting's captions | With **Read spoken replies** on: whether a Virtual Participant on Google Meet or Teams in the browser also turns the meeting's live captions on for itself, hidden, and reads spoken replies there as a second signal, keeping an image of the matched caption line as the reply's evidence. Off: spoken replies are read by its own listening only. See [Replies read from the meeting's captions](#replies-read-from-the-meetings-captions) | On |
 | Allow consent given in advance | Whether a person on a meeting's participant list can consent before the meeting from its consent link, and manage it on My consents, and whether a Virtual Participant's meeting counts it for an attendee matched to the list. Off: no new one can be given and none is counted in a meeting; each person can still read and withdraw their own. See [Consent given in advance](#consent-given-in-advance) | On |
 | Longest consent given in advance, in days | How far ahead a consent for an organizer's meetings may run, and how long a consent for one meeting counts: 1 to 365 | 365 |
-| Consent text (given in advance) | The text a person agrees to, kept exactly with each consent; `{organizer}`, `{meeting}` and `{scope}` are filled in | "I agree that {organizer} may record and transcribe {scope} with Live Meeting Assistant, including what I say, what I type in the meeting chat and, where the meeting's video is recorded, my camera feed and any screen I share. I can withdraw this consent at any time on the My consents page, and I can still object during any meeting." |
+| Consent text (given in advance) | The text a person agrees to, kept exactly with each consent; `{organizer}`, `{meeting}`, `{scope}` and `{retention}` are filled in | "I agree that {organizer} may record and transcribe {scope} with Live Meeting Assistant, including what I say, what I type in the meeting chat and, where the meeting's video is recorded, my camera feed and any screen I share. I can withdraw this consent at any time on the My consents page, and I can still object during any meeting." |
 | Keep sign-in device details with consents given in advance | Whether a consent given in advance also keeps the request's IP address and the browser's user agent | Off |
 
 In the two texts, `{LMA_USER}` is the person using LMA in the meeting,
 `{meeting}` the meeting's name, and `{consent_phrase}` and `{objection_phrase}`
-the first phrase of each list. Any other text in braces is posted as written.
+the first phrase of each list. `{retention}`, in these two texts and in the
+consent text given in advance, says what is kept, for how long, and what is
+deleted after the summary; see [The retention placeholder](#the-retention-placeholder).
+Any other text in braces is posted as written.
 The shipped texts say nothing about how to reply, because each capture method
 reads replies in its own way: a Virtual Participant posts one line after the
 notice that gives the reply in the form it reads (see
@@ -216,6 +219,54 @@ settings, since its record decides its own gate. A streaming client that sends
 no consent step is refused while they cannot be read; see
 [Clients without a consent step](#clients-without-a-consent-step).
 
+### The retention placeholder
+
+`{retention}` is filled with sentences LMA writes from the **Retention**
+settings and the stack's retention periods, so a notice or a consent text does
+not have to repeat them, and stays right when they change. It names what a
+meeting keeps as a participant knows it: the summary, the notes (the
+whiteboards), the transcript, the recordings and the shared files (the chat
+attachments). It names the shared files only when **Virtual Participant ›
+Capture chat attachments** is on, since otherwise a meeting keeps none. When
+only the transcript itself is deleted, it also names the links shared in the
+chat, which the deletion keeps on the meeting record for the meeting record's
+period. It says first what is deleted after the summary, and when, then what
+is kept, and for how long:
+
+- **Delete the transcript after the summary** and **Delete the recordings
+  after the summary** give the deletions. With **What the transcript deletion
+  removes** at **The transcript and everything drawn from it**, the notes and
+  the shared files are deleted with the transcript.
+- **Days to keep meeting records** gives the summary's period, and **Days to
+  keep transcript segments** that of the transcript, the notes and the shared
+  files, at most the meeting record's. Each is at most its stack parameter.
+- `AudioRecordingExpirationInDays` gives the recordings' period.
+
+For example, with the transcript deleted 15 minutes after the summary,
+**Only the transcript itself** kept, the recordings kept, chat attachments
+captured and every period at 90 days:
+
+> The transcript and the chat lines in it are deleted 15 minutes after the
+> summary is written. The summary, the notes, the recordings, the shared files
+> and the links shared in the chat are kept for 90 days, unless the meeting is
+> deleted sooner.
+
+With nothing deleted after the summary, chat attachments captured and every
+period at 90 days:
+
+> The summary, the notes, the transcript, the recordings and the shared files
+> are kept for 90 days, unless the meeting is deleted sooner.
+
+The meeting consent resolver fills the placeholder in the notice it records
+for a meeting, and the advance consent resolver in the text a person agrees
+to. A capture client that shows the notice itself (Stream Audio/Video, the
+browser extension and the Desktop Capture App) is given the sentences with the
+notice by the WebSocket transcriber (`retentionText`), which reads them from
+`getMeetingConsentDefaults`; a Virtual Participant reads them there too before
+it posts the notice. When the sentences cannot be read, the placeholder and
+the space before it are left out, and the rest of the text is shown or posted
+as written. The sentences are read when the text is shown, so a meeting, or a
+consent given in advance, keeps the sentences it was given with.
 ### When video is recorded
 
 Whenever a meeting's video is recorded, the notice (or the consent request in
@@ -2580,7 +2631,7 @@ result is seen on the next read of the record.
 | Operation | Who |
 |---|---|
 | Read the record (`getMeetingConsent`, `Call.Consent`, `onUpdateMeetingConsent`) | The meeting's owner, the Users and Admins it is shared with, Admins, and LMA's backend roles. A Participant it is shared with reads the mode, rule, status, notice and replies through `getParticipantMeeting`, without the attestation statement, the evidence or the status history (see [What a Participant sees of a shared meeting](user-based-access-control.md#what-a-participant-sees-of-a-shared-meeting)) |
-| Read the deployment's mode, rule and **Allow a different choice per meeting** (`getMeetingConsentDefaults`) | Any signed-in user (Cognito user pool); it returns those three values only |
+| Read the deployment's mode, rule and **Allow a different choice per meeting**, and the retention sentences (`getMeetingConsentDefaults`) | Any signed-in user (Cognito user pool), and a backend role (IAM), which the WebSocket transcriber and the Virtual Participant read the retention sentences with; it returns those four values only |
 | Start consent (`startMeetingConsent`) | The owner, an Admin, or a backend role |
 | Record that the notice was posted (`recordMeetingConsentNotice`) | A backend role only: the Virtual Participant, and the WebSocket transcriber for the streaming client whose capture session is starting. The notice is recorded at the time of the request; a `PostedAt` in the input is not used |
 | List the participants present (`setMeetingConsentParticipants`) | The owner, an Admin, or a backend role |
@@ -2664,7 +2715,7 @@ query {
 
 # Before any meeting exists, as the Create Virtual Participant form reads it.
 query {
-  getMeetingConsentDefaults { Mode Rule AllowPerMeetingOverride }
+  getMeetingConsentDefaults { Mode Rule AllowPerMeetingOverride RetentionText }
 }
 
 mutation {

@@ -97,6 +97,7 @@ function Capture() {
       meeting: consentMeetingName,
       consentPhrase: consentSettings?.consentPhrase,
       objectionPhrase: consentSettings?.objectionPhrase,
+      retention: consentSettings?.retentionText,
     }), consentSettings, videoOn)
     : '';
   const videoSwitchLocked = consentRequired(consentSettings) && noticeShared(consentStep);

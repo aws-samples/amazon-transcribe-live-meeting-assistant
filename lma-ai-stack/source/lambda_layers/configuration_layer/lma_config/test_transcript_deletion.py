@@ -67,3 +67,60 @@ def test_the_schema_offers_exactly_the_choices_the_reader_knows():
 
     offered = section_schema("retention")["properties"]["transcriptDeletionAfterSummary"]["enum"]
     assert offered == list(transcript_deletion.DELAY_MINUTES)
+
+
+@pytest.mark.parametrize("choice", ["everything", "raw_content"])
+def test_each_scope_is_read_as_saved(choice):
+    store = _Store({"transcriptDeletionScope": choice})
+    assert transcript_deletion.deletion_scope(store=store) == choice
+
+
+def test_no_scope_saved_is_everything():
+    assert transcript_deletion.deletion_scope(store=_Store({})) == "everything"
+
+
+def test_a_scope_that_is_not_a_choice_is_everything():
+    store = _Store({"transcriptDeletionScope": "some_of_it"})
+    assert transcript_deletion.deletion_scope(store=store) == "everything"
+
+
+def test_no_configuration_table_deletes_everything(monkeypatch):
+    monkeypatch.setattr(parameters, "_SHARED_STORE", None)
+    monkeypatch.delenv("CONFIGURATION_TABLE_NAME", raising=False)
+    assert transcript_deletion.deletion_scope() == "everything"
+
+
+def test_the_schema_offers_exactly_the_scopes_the_reader_knows():
+    from lma_config import section_schema
+
+    offered = section_schema("retention")["properties"]["transcriptDeletionScope"]["enum"]
+    assert offered == list(transcript_deletion.SCOPES)
+    assert offered[0] == "everything"
+
+
+DELETED_AT = "2026-12-01T10:00:00.000Z"
+
+
+@pytest.mark.parametrize(
+    "meeting, scope, drawn_deleted",
+    [
+        (None, None, False),
+        ({}, None, False),
+        ({"TranscriptDeletionScope": "raw_content"}, None, False),
+        ({"TranscriptDeletedAt": DELETED_AT}, "everything", True),
+        ({"TranscriptDeletedAt": DELETED_AT, "TranscriptDeletionScope": "x"}, "everything", True),
+        (
+            {"TranscriptDeletedAt": DELETED_AT, "TranscriptDeletionScope": "everything"},
+            "everything",
+            True,
+        ),
+        (
+            {"TranscriptDeletedAt": DELETED_AT, "TranscriptDeletionScope": "raw_content"},
+            "raw_content",
+            False,
+        ),
+    ],
+)
+def test_the_recorded_scope_says_what_a_deletion_kept(meeting, scope, drawn_deleted):
+    assert transcript_deletion.recorded_scope(meeting) == scope
+    assert transcript_deletion.drawn_content_deleted(meeting) is drawn_deleted

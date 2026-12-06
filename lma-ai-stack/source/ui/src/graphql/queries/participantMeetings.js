@@ -75,6 +75,7 @@ export const getParticipantMeeting = /* GraphQL */ `
         StartedAt
       }
       TranscriptDeletedAt
+      TranscriptDeletionScope
       RecordingsDeletedAt
     }
   }

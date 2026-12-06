@@ -238,7 +238,7 @@ public static class Program
         {
             var notice = Consent.NoticeWithVideo(
                 Consent.RenderNotice(consentSettings.NoticeTemplate, config.AgentId, config.CallId,
-                    consentSettings.ConsentPhrase, consentSettings.ObjectionPhrase),
+                    consentSettings.ConsentPhrase, consentSettings.ObjectionPhrase, consentSettings.RetentionText),
                 consentSettings, config.VideoEnabled);
             Console.WriteLine($"  consent  : {Consent.Wire(consentSettings.Mode)} — share this notice in the meeting:");
             Console.WriteLine($"             {notice}");

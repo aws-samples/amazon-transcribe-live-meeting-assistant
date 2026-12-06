@@ -244,7 +244,9 @@ ADMIN_ONLY_FIELDS = [
 #   group. test_skills_manager.py pins the open read.
 # * getMeetingConsentDefaults -- the Create Virtual Participant form reads the
 #   deployment's consent mode, rule and per-meeting-choice switch to show which
-#   consent choices apply. It returns those three values only.
+#   consent choices apply. It returns those three values and the retention
+#   sentences a consent notice's {retention} is filled with, which describe the
+#   deployment's Retention settings and no meeting.
 # * listSummaryProfiles -- the forms that choose a meeting's summary profile list
 #   the profiles a meeting may name: each one's name, label, description and
 #   whether it lists structured action items. Never its prompts.

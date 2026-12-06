@@ -15,10 +15,13 @@ Who may do what:
 =============================== ==================================================
 ``getMeetingConsent``           The ``getCall`` rule: an Admin, the meeting's owner,
                                 somebody it is shared with, or a backend role.
-``getMeetingConsentDefaults``   Any signed-in user. Only the deployment's mode and
-                                rule and whether a meeting may choose a less
-                                strict one, which the Create Virtual Participant
-                                form reads to show which choices apply.
+``getMeetingConsentDefaults``   Any signed-in user, or a backend role. Only the
+                                deployment's mode and rule, whether a meeting may
+                                choose a less strict one, which the Create Virtual
+                                Participant form reads to show which choices
+                                apply, and the retention sentences
+                                (``RetentionText``) a capture client fills a
+                                notice's ``{retention}`` with.
 ``startMeetingConsent``         The owner, an Admin or a backend role.
 ``recordMeetingConsentNotice``  A backend role only: the Virtual Participant, once
                                 it has posted the notice in the meeting, and the
@@ -80,12 +83,15 @@ from botocore.exceptions import BotoCoreError, ClientError
 # pylint: disable=import-error
 from lma_config import (  # configuration layer
     MEETING_CONSENT,
+    RETENTION,
+    VIRTUAL_PARTICIPANT,
     ConfigurationError,
     ConfigurationStore,
     ConfigurationTableNotConfigured,
     offered_settings,
 )
 from lma_consent import account_names, advance  # configuration layer
+from lma_consent import retention as retention_rules  # configuration layer
 from lma_consent import rules as consent  # configuration layer
 
 # pylint: enable=import-error
@@ -242,6 +248,40 @@ def consent_settings() -> Dict[str, Any]:
     return consent.effective_settings(offered_settings(MEETING_CONSENT.name, values))
 
 
+def chat_attachments_captured() -> bool:
+    """Virtual Participant › Capture chat attachments: whether shared files are kept at all.
+
+    Not known (the section cannot be read) reads as off, so the consent texts
+    never promise files that may not be captured.
+    """
+    try:
+        store = _STORE if _STORE is not None else ConfigurationStore()
+        values = store.get_section(VIRTUAL_PARTICIPANT.name).values
+    except (ConfigurationTableNotConfigured, ClientError, BotoCoreError, ConfigurationError):
+        return False
+    return values.get("captureChatAttachments") is True
+
+
+def retention_text() -> str:
+    """The sentences a consent text's ``{retention}`` is filled with (lma_consent.retention).
+
+    From the Retention section and the stack's retention periods. Empty when the
+    section cannot be read: the placeholder is then removed rather than a
+    meeting's consent refused over it.
+    """
+    global _STORE  # pylint: disable=global-statement
+    try:
+        if _STORE is None:
+            _STORE = ConfigurationStore()
+        values = _STORE.get_section(RETENTION.name).values
+    except ConfigurationTableNotConfigured:
+        values = {}
+    except (ClientError, BotoCoreError, ConfigurationError):
+        LOGGER.warning("could not read the retention settings; {retention} is left empty")
+        return ""
+    return retention_rules.retention_text_from(values, shared_files=chat_attachments_captured())
+
+
 def with_video_sentence(notice: str, settings: Mapping[str, Any], includes_video: bool) -> str:
     """The notice, ending with the Meeting Consent video sentence when the meeting's video is recorded.
 
@@ -264,6 +304,7 @@ def with_video_sentence(notice: str, settings: Mapping[str, Any], includes_video
 def settings_out(settings: Mapping[str, Any]) -> Dict[str, Any]:
     """The ``MeetingConsentSettings`` GraphQL shape."""
     return {
+        "RetentionText": retention_text(),
         "Mode": settings["mode"],
         "Rule": settings["consentRule"],
         "NotifyNoticeText": settings["notifyNoticeText"],
@@ -278,8 +319,13 @@ def settings_out(settings: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def defaults_out(settings: Mapping[str, Any]) -> Dict[str, Any]:
-    """The ``MeetingConsentDefaults`` GraphQL shape: no notice texts or phrases."""
+    """The ``MeetingConsentDefaults`` GraphQL shape: no notice texts or phrases.
+
+    With the retention sentences, which say nothing of any one meeting, for a
+    capture client that fills a notice's ``{retention}`` itself.
+    """
     return {
+        "RetentionText": retention_text(),
         "Mode": settings["mode"],
         "Rule": settings["consentRule"],
         "AllowPerMeetingOverride": bool(settings["allowPerMeetingOverride"]),
@@ -638,6 +684,8 @@ def start_meeting_consent(caller: Mapping[str, Any], data: Mapping[str, Any]) ->
     custom_notice = consent.clip(data.get("NoticeText"), consent.MAX_NOTICE_LENGTH)
     if custom_notice and not settings["allowPerMeetingOverride"]:
         raise BadRequestError("this deployment does not allow a meeting to use its own notice")
+    # Read once, outside the write's retries.
+    retention = retention_text()
 
     def change(record, _meeting, access, now):
         if not (access["owner"] or access["admin"] or access["backend"]):
@@ -669,6 +717,7 @@ def start_meeting_consent(caller: Mapping[str, Any], data: Mapping[str, Any]) ->
                     meeting=consent.clip(data.get("MeetingName"), consent.MAX_NAME_LENGTH) or "",
                     consent_phrase=(settings["consentPhrases"] or [""])[0],
                     objection_phrase=(settings["objectionPhrases"] or [""])[0],
+                    retention=retention if retention_rules.PLACEHOLDER in template else "",
                 ),
                 settings,
                 data.get("IncludesVideo") is True,

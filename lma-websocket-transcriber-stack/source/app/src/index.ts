@@ -109,7 +109,13 @@ import {
 } from './video-admission';
 
 import { ConsentApi, createSignedGraphqlCaller } from './consent/appsync';
-import { decideAtStart, parseClientConsent, settingsFrame } from './consent/rules';
+import {
+    RETENTION_PLACEHOLDER,
+    decideAtStart,
+    noticeTemplateOf,
+    parseClientConsent,
+    settingsFrame,
+} from './consent/rules';
 import { ConsentSession } from './consent/session';
 import { PendingConsentFrames } from './consent/pending-frames';
 import { readConsentSettings } from './consent/settings';
@@ -1185,10 +1191,15 @@ const onConsentFrame = async (
             stackRecordsVideo: videoRecordingEnabled(),
             recordScreenVideo: sessionSettings.recording.recordScreenVideo,
         });
+        // Asked for only when the notice names it; without the API, nothing.
+        const retentionText =
+            settings && consentApi && noticeTemplateOf(settings).includes(RETENTION_PLACEHOLDER)
+                ? await consentApi.retentionText()
+                : '';
         sendFrame(
             ws,
             settings
-                ? { ...settingsFrame(settings), videoAllowed: videoOffered }
+                ? { ...settingsFrame(settings, retentionText), videoAllowed: videoOffered }
                 : {
                     event: 'CONSENT_SETTINGS',
                     available: false,

@@ -9,7 +9,10 @@
  * delete it after the summary: when it is due to be deleted, or when it was.
  * The transcript deletion function writes both times onto the meeting record
  * (TranscriptDeletionScheduledFor, TranscriptDeletedAt); a meeting with
- * neither shows nothing. See docs/transcript-deletion.md.
+ * neither shows nothing. Once deleted, it says what was kept: the deletion
+ * records what it removed (TranscriptDeletionScope), and "raw_content" keeps
+ * the whiteboards, the files shared in the meeting and the links shared in its
+ * chat. See docs/transcript-deletion.md.
  */
 import React from 'react';
 import { Alert } from '@cloudscape-design/components';
@@ -21,12 +24,21 @@ const formatTime = (iso) => {
   return Number.isNaN(when.getTime()) ? iso : when.toLocaleString();
 };
 
-const TranscriptDeletionNotice = ({ deletedAt, scheduledFor }) => {
+/** The scope of a deletion that removed the transcript alone (lma_config.transcript_deletion). */
+export const RAW_CONTENT_SCOPE = 'raw_content';
+
+/** What a deletion kept, in words, by the scope it recorded. */
+export const keptSentence = (scope) =>
+  scope === RAW_CONTENT_SCOPE
+    ? 'The summary, the whiteboards, the files shared in the meeting and the links shared in its chat are kept.'
+    : 'The summary is kept.';
+
+const TranscriptDeletionNotice = ({ deletedAt, scheduledFor, scope }) => {
   if (deletedAt) {
     return (
       <Alert type="info" header="Transcript deleted">
         {`This meeting's transcript was deleted on ${formatTime(deletedAt)}, as this deployment's ` +
-          'Retention settings require once a meeting is summarized. The summary is kept.'}
+          `Retention settings require once a meeting is summarized. ${keptSentence(scope)}`}
       </Alert>
     );
   }

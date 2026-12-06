@@ -48,6 +48,8 @@ export type ConsentSettings = {
   supported?: boolean,
   reason?: string,
   noticeTemplate?: string,
+  /** What the notice's {retention} is filled with: the deployment's retention, in sentences. */
+  retentionText?: string,
   consentPhrase?: string,
   objectionPhrase?: string,
   clientsWithoutConsent?: string,
@@ -96,19 +98,27 @@ export const OBJECTION_NOT_SENT =
   + "Record the objection in the Consent section of the meeting's page in LMA.";
 
 
-/** The notice with its placeholders filled as the server fills them. */
+/**
+ * The notice with its placeholders filled as the server fills them. {retention}
+ * is the settings' retentionText; with none, it is removed with the space before it.
+ */
 export const renderNotice = (
   template: string | undefined,
-  { lmaUser, meeting, consentPhrase, objectionPhrase }: { lmaUser?: string, meeting?: string, consentPhrase?: string, objectionPhrase?: string },
+  { lmaUser, meeting, consentPhrase, objectionPhrase, retention }: {
+    lmaUser?: string, meeting?: string, consentPhrase?: string, objectionPhrase?: string, retention?: string,
+  },
 ): string => {
   const values: Record<string, string> = {
     '{LMA_USER}': lmaUser || 'The meeting organizer',
     '{meeting}': meeting || 'this meeting',
     '{consent_phrase}': consentPhrase || '',
     '{objection_phrase}': objectionPhrase || '',
+    '{retention}': retention || '',
   };
-  return (template || '')
-    .replace(/\{LMA_USER\}|\{meeting\}|\{consent_phrase\}|\{objection_phrase\}/g, (key) => values[key])
+  // Removed first when empty, so a name holding the placeholder's text is kept as written.
+  const text = retention ? template || '' : (template || '').replace(/ ?\{retention\}/g, '');
+  return text
+    .replace(/\{LMA_USER\}|\{meeting\}|\{consent_phrase\}|\{objection_phrase\}|\{retention\}/g, (key) => values[key])
     .slice(0, 2000);
 };
 

@@ -123,25 +123,41 @@ export const effectiveSettings = (values: Record<string, unknown> | undefined): 
     };
 };
 
+/** The placeholder a notice names the deployment's retention with (lma_consent.retention). */
+export const RETENTION_PLACEHOLDER = '{retention}';
+
 /**
  * The notice with its placeholders filled, as lma_consent.render_notice fills
- * them: {LMA_USER}, {meeting}, {consent_phrase} and {objection_phrase}; any other
- * text in braces is left as written.
+ * them: {LMA_USER}, {meeting}, {consent_phrase}, {objection_phrase} and
+ * {retention}, the retention sentences the meeting consent API gives
+ * (RetentionText). With none, {retention} is removed with the space before it.
+ * Any other text in braces is left as written.
  */
 export const renderNotice = (
     template: string,
-    values: { lmaUser?: string; meeting?: string; consentPhrase?: string; objectionPhrase?: string }
+    values: { lmaUser?: string; meeting?: string; consentPhrase?: string; objectionPhrase?: string; retention?: string }
 ): string => {
     const replacements: Record<string, string> = {
         '{LMA_USER}': values.lmaUser || 'The meeting organizer',
         '{meeting}': values.meeting || 'this meeting',
         '{consent_phrase}': values.consentPhrase ?? '',
         '{objection_phrase}': values.objectionPhrase ?? '',
+        '{retention}': values.retention ?? '',
     };
-    return (template || '')
-        .replace(/\{LMA_USER\}|\{meeting\}|\{consent_phrase\}|\{objection_phrase\}/g, (key) => replacements[key] ?? key)
+    // Removed first when empty, so a name holding the placeholder's text is kept as written.
+    const text = values.retention ? template || '' : (template || '').replace(/ ?\{retention\}/g, '');
+    return text
+        .replace(/\{LMA_USER\}|\{meeting\}|\{consent_phrase\}|\{objection_phrase\}|\{retention\}/g, (key) => replacements[key] ?? key)
         .slice(0, MAX_NOTICE_LENGTH);
 };
+
+/** The notice template the settings give a client, for the mode in force; empty in off. */
+export const noticeTemplateOf = (settings: ConsentSettings): string =>
+    settings.mode === MODE_OPT_IN
+        ? settings.optInNoticeText
+        : settings.mode === MODE_NOTIFY
+            ? settings.notifyNoticeText
+            : '';
 
 /**
  * The rule a meeting from this transcriber's clients runs under, or why it
@@ -169,8 +185,12 @@ export const ruleForCaptureClients = (
     };
 };
 
-/** What the Meeting Consent settings say to a client's CONSENT_SETTINGS request. */
-export const settingsFrame = (settings: ConsentSettings): Record<string, unknown> => {
+/**
+ * What the Meeting Consent settings say to a client's CONSENT_SETTINGS request.
+ * `retentionText` is what the client fills the notice's {retention} with: the
+ * meeting consent API's RetentionText, or empty when the API gave none.
+ */
+export const settingsFrame = (settings: ConsentSettings, retentionText = ''): Record<string, unknown> => {
     const rule = ruleForCaptureClients(settings);
     return {
         event: 'CONSENT_SETTINGS',
@@ -179,12 +199,8 @@ export const settingsFrame = (settings: ConsentSettings): Record<string, unknown
         rule: rule.rule,
         supported: rule.supported,
         ...(rule.reason ? { reason: rule.reason } : {}),
-        noticeTemplate:
-            settings.mode === MODE_OPT_IN
-                ? settings.optInNoticeText
-                : settings.mode === MODE_NOTIFY
-                    ? settings.notifyNoticeText
-                    : '',
+        noticeTemplate: noticeTemplateOf(settings),
+        retentionText,
         consentPhrase: settings.consentPhrases[0] ?? '',
         objectionPhrase: settings.objectionPhrases[0] ?? '',
         // The sentence a client adds to the notice it shows and records when

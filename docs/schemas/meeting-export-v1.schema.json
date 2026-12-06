@@ -40,7 +40,11 @@
       "type": "array",
       "items": { "$ref": "#/$defs/segment" }
     },
-    "links": { "type": "array", "items": { "$ref": "#/$defs/link" } },
+    "links": {
+      "description": "Every address typed in the meeting chat, once, with when it was first shared. Absent when the chat was not included, and when the transcript was deleted with everything drawn from it. After a deletion of the transcript alone, the links it kept, each with sharedBy null.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/link" }
+    },
     "keyframes": { "type": "array", "items": { "$ref": "#/$defs/keyframe" } },
     "summary": { "$ref": "#/$defs/summary" },
     "actionItems": { "type": "array", "items": { "$ref": "#/$defs/actionItem" } },
@@ -56,7 +60,7 @@
     },
     "guidance": { "type": "array", "items": { "$ref": "#/$defs/guidanceItem" } },
     "whiteboards": {
-      "description": "The meeting's whiteboards as they are now, in the order they were made; earlier versions are not included. Empty when the transcript was deleted under the Retention settings, as whiteboards are deleted with it. Absent from exports made by a version of LMA without whiteboards.",
+      "description": "The meeting's whiteboards as they are now, in the order they were made; earlier versions are not included. Empty when the transcript was deleted under the Retention settings with everything drawn from it, as whiteboards are deleted with it; kept when only the transcript itself was deleted. Absent from exports made by a version of LMA without whiteboards.",
       "type": "array",
       "items": { "$ref": "#/$defs/whiteboard" }
     }
@@ -82,7 +86,11 @@
         "audience": { "enum": ["internal", "external", null] },
         "summaryProfile": { "type": "string", "description": "The meeting's summary profile; default when it has none." },
         "transcriptRetained": { "type": "boolean" },
-        "transcriptDeletedAt": { "type": "string", "format": "date-time" }
+        "transcriptDeletedAt": { "type": "string", "format": "date-time" },
+        "transcriptDeletionScope": {
+          "enum": ["everything", "raw_content"],
+          "description": "What the transcript deletion removed, present when transcriptDeletedAt is: everything (the transcript and everything drawn from it) or raw_content (the transcript itself; whiteboards, attachments and links are kept)."
+        }
       }
     },
     "participant": {

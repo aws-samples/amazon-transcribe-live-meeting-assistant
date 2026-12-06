@@ -39,6 +39,12 @@ of its versions (``v#<id>#<version>``), a count of the meeting's whiteboards
 drawn from the transcript, and the partition is deleted when the transcript is
 deleted after the summary and when the meeting is deleted. See
 docs/meeting-whiteboards.md.
+
+A transcript deleted with the Retention section's ``raw_content`` scope keeps the
+whiteboards (lma_config.drawn_content_deleted): they are still read, and people
+may still create, change and delete them. The assistant, which writes from the
+transcript, writes nothing more, and the assistant's updates can no longer be
+turned on, run on request or set up by a playbook.
 """
 
 from __future__ import annotations
@@ -68,7 +74,15 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 
 # pylint: disable=import-error
-from lma_config import LANGUAGE_MODELS, MEETING_ASSIST, read_setting, resolve_model_id
+from lma_config import (
+    LANGUAGE_MODELS,
+    MEETING_ASSIST,
+    TRANSCRIPT_SCOPE_RAW_CONTENT,
+    drawn_content_deleted,
+    read_setting,
+    recorded_scope,
+    resolve_model_id,
+)
 from lma_live_pass import LivePass
 from lma_live_pass import segments as live_pass
 from lma_metering import MeteringWriter, bedrock_service, bedrock_usage
@@ -306,7 +320,8 @@ def read_meeting(call_id: str, *, full: bool = False) -> Optional[Dict[str, Any]
     }
     if not full:
         kwargs["ProjectionExpression"] = (
-            "CallId, #o, SharedWith, TranscriptDeletedAt, ExpiresAfter, WhiteboardsEnabled, #s"
+            "CallId, #o, SharedWith, TranscriptDeletedAt, TranscriptDeletionScope, "
+            "ExpiresAfter, WhiteboardsEnabled, #s"
         )
         kwargs["ExpressionAttributeNames"] = {"#o": "Owner", "#s": "Status"}
     return _from_item(DYNAMODB.get_item(**kwargs).get("Item"))
@@ -378,10 +393,48 @@ def load_for_read(caller: Mapping[str, Any], call_id: Any) -> Dict[str, Any]:
     return meeting
 
 
+def by_assistant(caller: Mapping[str, Any], data: Optional[Mapping[str, Any]]) -> bool:
+    """Whether a write is the assistant's: a backend role naming the assistant as its Source."""
+    return bool(caller["is_backend"]) and (
+        rules.check_source((data or {}).get("Source")) == rules.SOURCE_ASSISTANT
+    )
+
+
+def transcript_refusal(meeting: Mapping[str, Any], kept_for_people: bool) -> Optional[ApiError]:
+    """Why a write is refused because the meeting's transcript is deleted, or None.
+
+    ``kept_for_people`` is a person's create, change or delete of a whiteboard,
+    which a deletion with the raw_content scope still takes; it kept them.
+    """
+    if not meeting.get("TranscriptDeletedAt"):
+        return None
+    if drawn_content_deleted(meeting):
+        return refuse(
+            "WhiteboardTranscriptDeleted",
+            "The meeting's transcript is deleted, and its whiteboards with it",
+        )
+    if kept_for_people:
+        return None
+    return refuse(
+        "WhiteboardTranscriptDeleted",
+        "The meeting's transcript is deleted. Its whiteboards are kept, and only people change them.",
+    )
+
+
 def load_for_write(
-    caller: Mapping[str, Any], call_id: Any
+    caller: Mapping[str, Any],
+    call_id: Any,
+    data: Optional[Mapping[str, Any]] = None,
+    *,
+    whiteboard_change: bool = False,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """The meeting, and the ConditionCheck that restates what a write depends on."""
+    """The meeting, and the ConditionCheck that restates what a write depends on.
+
+    ``whiteboard_change`` is a create, change or delete of one whiteboard, with
+    the mutation's ``data``: by a person, it is taken after a transcript
+    deletion with the raw_content scope too. Every other write, and the
+    assistant's, is refused once the transcript is deleted.
+    """
     if not isinstance(call_id, str) or not call_id:
         raise refuse("BadRequest", "CallId is required")
     meeting = read_meeting(call_id)
@@ -390,13 +443,20 @@ def load_for_write(
             raise refuse("WhiteboardNotFound", f"There is no meeting {call_id}")
         raise refuse("Unauthorized", "Unauthorized: you may not change this meeting")
     condition, names, values = access_condition(caller, meeting)
-    if meeting.get("TranscriptDeletedAt"):
-        raise refuse(
-            "WhiteboardTranscriptDeleted",
-            "The meeting's transcript is deleted, and its whiteboards with it",
-        )
-    clauses = ["attribute_exists(PK)", "attribute_not_exists(#accessDeleted)"]
+    kept_for_people = whiteboard_change and not by_assistant(caller, data)
+    refusal = transcript_refusal(meeting, kept_for_people)
+    if refusal is not None:
+        raise refusal
     names = {**names, "#accessDeleted": "TranscriptDeletedAt"}
+    if kept_for_people:
+        # Written while the transcript is kept, or after it was deleted with
+        # the raw_content scope, which keeps the whiteboards.
+        names["#accessScope"] = "TranscriptDeletionScope"
+        values = {**(values or {}), ":keptScope": {"S": TRANSCRIPT_SCOPE_RAW_CONTENT}}
+        deleted_clause = "(attribute_not_exists(#accessDeleted) OR #accessScope = :keptScope)"
+    else:
+        deleted_clause = "attribute_not_exists(#accessDeleted)"
+    clauses = ["attribute_exists(PK)", deleted_clause]
     if condition:
         clauses.append(condition)
     check = {
@@ -429,7 +489,10 @@ def actor_and_source(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Tupl
 
 def expiry(meeting: Mapping[str, Any]) -> Optional[int]:
     """The transcript's expiry, capped at the meeting's: whiteboards follow the transcript."""
-    expires = transcript_expires_after()
+    # A transcript deletion with the raw_content scope keeps the whiteboards.
+    # Once the meeting's transcript was deleted, its recorded scope decides,
+    # not the setting as it is now.
+    expires = transcript_expires_after(drawn_content=True, scope=recorded_scope(meeting))
     meeting_expiry = meeting.get("ExpiresAfter")
     if isinstance(meeting_expiry, (int, float)) and meeting_expiry > 0:
         expires = min(expires, int(meeting_expiry)) if expires else int(meeting_expiry)
@@ -562,16 +625,16 @@ def _transact(items: List[Dict[str, Any]]) -> Optional[List[str]]:
     return None
 
 
-def _meeting_refusal(caller: Mapping[str, Any], call_id: str) -> ApiError:
+def _meeting_refusal(
+    caller: Mapping[str, Any], call_id: str, kept_for_people: bool = False
+) -> ApiError:
     """Why the meeting's condition failed, from the meeting as it is now."""
     meeting = read_meeting(call_id)
     if meeting is None:
         return refuse("WhiteboardNotFound", f"There is no meeting {call_id}")
-    if meeting.get("TranscriptDeletedAt"):
-        return refuse(
-            "WhiteboardTranscriptDeleted",
-            "The meeting's transcript is deleted, and its whiteboards with it",
-        )
+    refusal = transcript_refusal(meeting, kept_for_people)
+    if refusal is not None:
+        return refusal
     return refuse("Unauthorized", "Unauthorized: you may not change this meeting")
 
 
@@ -593,14 +656,14 @@ def list_whiteboards(caller: Mapping[str, Any], arguments: Mapping[str, Any]) ->
     call_id = required_call_id(arguments)
     meeting = load_for_read(caller, call_id)
     settings = load_settings()
-    items = [] if meeting.get("TranscriptDeletedAt") else read_boards(call_id)
+    items = [] if drawn_content_deleted(meeting) else read_boards(call_id)
     return {
         "CallId": call_id,
         "Items": [_answer(call_id, b, meeting) for b in items],
         "WhiteboardsEnabled": meeting.get("WhiteboardsEnabled") is True,
         "AssistantAvailable": settings.assistant_available,
         "MaxWhiteboards": settings.max_whiteboards,
-        "Writable": not meeting.get("TranscriptDeletedAt"),
+        "Writable": not drawn_content_deleted(meeting),
     }
 
 
@@ -610,9 +673,10 @@ def get_whiteboard(
     call_id = required_call_id(arguments)
     meeting = load_for_read(caller, call_id)
     whiteboard_id = rules_id(arguments.get("WhiteboardId"))
-    # A meeting whose transcript is deleted has no whiteboards, as in
-    # list_whiteboards, also before the sweep of its rows has reached them.
-    if meeting.get("TranscriptDeletedAt"):
+    # A meeting whose transcript is deleted with everything has no
+    # whiteboards, as in list_whiteboards, also before the sweep of its rows
+    # has reached them.
+    if drawn_content_deleted(meeting):
         return None
     version = arguments.get("Version")
     if version is None:
@@ -668,8 +732,9 @@ def list_versions(caller: Mapping[str, Any], arguments: Mapping[str, Any]) -> Di
         "ProjectionExpression": "PK, SK, WhiteboardId, #v, Title, #s, ChangedPanels, UpdatedBy, UpdatedAt",
         "ExpressionAttributeNames": {"#s": "Source", "#v": "Version"},
     }
-    # No versions once the meeting's transcript is deleted, as in get_whiteboard.
-    if meeting.get("TranscriptDeletedAt"):
+    # No versions once the meeting's transcript is deleted with everything, as
+    # in get_whiteboard.
+    if drawn_content_deleted(meeting):
         return {"Items": [], "NextToken": None}
     start = _decode_token(arguments.get("NextToken"), call_id, whiteboard_id)
     if start:
@@ -691,7 +756,7 @@ def rules_id(value: Any) -> str:
 
 def create_whiteboard(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
     call_id = required_call_id(data)
-    meeting, check = load_for_write(caller, call_id)
+    meeting, check = load_for_write(caller, call_id, data, whiteboard_change=True)
     actor, source = actor_and_source(caller, data)
     settings = load_settings()
     try:
@@ -760,7 +825,7 @@ def create_whiteboard(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dic
     )
     if reasons:
         if reasons[0] == "ConditionalCheckFailed":
-            raise _meeting_refusal(caller, call_id)
+            raise _meeting_refusal(caller, call_id, not by_assistant(caller, data))
         if reasons[1] == "ConditionalCheckFailed":
             raise refuse(
                 "WhiteboardLimit", f"A meeting has at most {settings.max_whiteboards} whiteboards"
@@ -842,7 +907,7 @@ def _append_input(data: Mapping[str, Any]) -> Optional[Tuple[str, str, bool, str
 
 def update_whiteboard(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
     call_id = required_call_id(data)
-    meeting, check = load_for_write(caller, call_id)
+    meeting, check = load_for_write(caller, call_id, data, whiteboard_change=True)
     actor, source = actor_and_source(caller, data)
     whiteboard_id = rules_id(data.get("WhiteboardId"))
     board = read_board(call_id, whiteboard_id)
@@ -960,7 +1025,7 @@ def _write_update(  # pylint: disable=too-many-arguments
     )
     if reasons:
         if reasons[0] == "ConditionalCheckFailed":
-            raise _meeting_refusal(caller, call_id)
+            raise _meeting_refusal(caller, call_id, not by_assistant(caller, data))
         if read_board(call_id, whiteboard_id) is None:
             raise refuse("WhiteboardNotFound", "The whiteboard was deleted")
         raise refuse("WhiteboardConflict", "The whiteboard changed while this change was made")
@@ -969,7 +1034,7 @@ def _write_update(  # pylint: disable=too-many-arguments
 
 def delete_whiteboard(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
     call_id = required_call_id(data)
-    meeting, check = load_for_write(caller, call_id)
+    meeting, check = load_for_write(caller, call_id, data, whiteboard_change=True)
     whiteboard_id = rules_id(data.get("WhiteboardId"))
     board = read_board(call_id, whiteboard_id)
     if board is None:
@@ -998,7 +1063,7 @@ def delete_whiteboard(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dic
     )
     if reasons:
         if reasons[0] == "ConditionalCheckFailed":
-            raise _meeting_refusal(caller, call_id)
+            raise _meeting_refusal(caller, call_id, not by_assistant(caller, data))
         raise refuse("WhiteboardNotFound", "The whiteboard was already deleted")
     delete_rows(call_id, f"v#{whiteboard_id}#")
     LOGGER.info("Whiteboard %s deleted from %s", whiteboard_id, call_id)

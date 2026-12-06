@@ -165,6 +165,16 @@ export const VERIFY_EVIDENCE = mutation(
     RECORD_FIELDS.replace(/\n\s*Evidence \{[^}]*\}/, VERIFICATION_FIELDS)
 );
 
+/**
+ * The retention sentences a notice's {retention} is filled with, which the
+ * meeting consent resolver builds from the Retention settings and the stack's
+ * retention periods (lma_consent.retention).
+ */
+export const RETENTION_TEXT = `
+query {
+  getMeetingConsentDefaults { RetentionText }
+}`;
+
 /** The parts of a consent record this transcriber acts on. */
 export interface ConsentRecordView {
     /** The meeting's Owner, as the mutation answered it. */
@@ -272,6 +282,24 @@ export class ConsentApi {
             return null;
         }
         return typeof call['Owner'] === 'string' ? call['Owner'] : '';
+    }
+
+    /**
+     * The retention sentences for a notice's {retention}, or empty when the
+     * API cannot give them: the client then fills {retention} with nothing,
+     * and a consent step is never held up by them.
+     */
+    async retentionText(): Promise<string> {
+        try {
+            const response = await this.call(RETENTION_TEXT, {});
+            if ((response.errors ?? []).length > 0) {
+                return '';
+            }
+            const text = asRecord(asRecord(response.data)?.['getMeetingConsentDefaults'])?.['RetentionText'];
+            return typeof text === 'string' ? text : '';
+        } catch {
+            return '';
+        }
     }
 
     start(input: Record<string, unknown>): Promise<ConsentRecordView> {

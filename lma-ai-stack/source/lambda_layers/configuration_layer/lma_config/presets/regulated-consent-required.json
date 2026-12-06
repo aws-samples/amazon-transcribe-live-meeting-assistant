@@ -24,6 +24,7 @@
       "mode": "merge",
       "values": {
         "transcriptDeletionAfterSummary": "after_15_minutes",
+        "transcriptDeletionScope": "everything",
         "recordingDeletionAfterSummary": "immediately"
       }
     },
@@ -38,7 +39,8 @@
     "virtual_participant": {
       "mode": "merge",
       "values": {
-        "captureMeetingChat": false
+        "captureMeetingChat": false,
+        "captureChatAttachments": false
       }
     },
     "transcription": {

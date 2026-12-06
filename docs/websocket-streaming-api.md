@@ -577,6 +577,7 @@ The server answers:
   "rule": "owner_attests",
   "supported": true,
   "noticeTemplate": "{LMA_USER} would like to record and transcribe this meeting ({meeting}) ...",
+  "retentionText": "",
   "consentPhrase": "I consent",
   "objectionPhrase": "I object",
   "clientsWithoutConsent": "accept_with_warning"
@@ -589,7 +590,8 @@ The server answers:
 | `mode` | `off`, `notify` or `opt_in`. With `off` no consent step is needed |
 | `rule` | For `opt_in`, `owner_attests`: the rule a streaming client's meeting runs under, met by the user's confirmation. `null` otherwise |
 | `supported` | `false` when the deployment's opt-in rule cannot be met by a streaming client, with the `reason`; the server refuses such a meeting |
-| `noticeTemplate` | The notice (notify) or consent request (opt-in) to show. Fill `{LMA_USER}` (the user, or "The meeting organizer"), `{meeting}` (the meeting's name, or "this meeting"), `{consent_phrase}` and `{objection_phrase}` (the two phrases below); leave other text in braces as written |
+| `noticeTemplate` | The notice (notify) or consent request (opt-in) to show. Fill `{LMA_USER}` (the user, or "The meeting organizer"), `{meeting}` (the meeting's name, or "this meeting"), `{consent_phrase}` and `{objection_phrase}` (the two phrases below), and `{retention}` with `retentionText`; leave other text in braces as written |
+| `retentionText` | What a notice's `{retention}` is filled with: what is kept, for how long, and what is deleted after the summary (see [The retention placeholder](meeting-consent.md#the-retention-placeholder)). Empty when the notice does not name it or the sentences could not be read; `{retention}` and the space before it are then left out |
 | `clientsWithoutConsent` | What the server does with a `START` that has no `consent` field: `accept_with_warning` or `reject` |
 | `videoAllowed` | Whether the client named by the request's `clientType` may send screen video; see [Screen Video](#616-screen-video) |
 

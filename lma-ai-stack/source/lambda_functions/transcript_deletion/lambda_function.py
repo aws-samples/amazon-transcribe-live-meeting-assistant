@@ -84,9 +84,21 @@ What is deleted, for the meeting:
   and guidance rows a development build kept there. The meeting's other
   notifications are kept.
 
-The meeting record is then stamped with when its transcript was deleted, and
-how many segments and files were removed, which the meeting page shows. The
-summary, the meeting record, the recordings and the consent record are kept.
+That is the ``everything`` scope, the shipped choice of the Retention
+section's "What the transcript deletion removes" (``lma_config.deletion_scope``).
+With ``raw_content`` the chat attachments, the files attached to assistant
+conversations and the whiteboards are kept, and the links shared in the
+meeting chat are first kept as data on the meeting record (``ChatLinks``,
+lma_chat_links.kept_links), since the chat lines that held them are deleted
+with the transcript. The scope is read when a meeting's transcript is first
+deleted and recorded on the meeting (``TranscriptDeletionScope``), and every
+later run for the meeting, the check once more among them, follows it; a
+meeting deleted before the scope was recorded was deleted with everything.
+
+The meeting record is then stamped with when its transcript was deleted, with
+which scope, and how many segments and files were removed, which the meeting
+page shows. The summary, the meeting record, the recordings and the consent
+record are kept.
 
 The recordings, when their own setting says so (delete_recordings): every
 version of every audio and video recording file the meeting record links to,
@@ -108,6 +120,7 @@ import logging
 import os
 import re
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any, Dict, Iterable, List, Optional
 from urllib.parse import unquote, urlparse
 
@@ -117,11 +130,16 @@ from botocore.config import Config as BotoCoreConfig
 from botocore.exceptions import BotoCoreError, ClientError
 
 # pylint: disable=import-error
+from lma_chat_links import KEPT_LINKS_FIELD, kept_links  # configuration layer
 from lma_config import (  # configuration layer
     SUMMARY_WAIT_MINUTES,
     TABLE_NAME_ENV_VAR,
+    TRANSCRIPT_SCOPE_EVERYTHING,
+    TRANSCRIPT_SCOPE_RAW_CONTENT,
     ConfigurationStore,
     deletion_delay_minutes,
+    deletion_scope,
+    recorded_scope,
     recording_deletion_delay_minutes,
 )
 from lma_consent import (  # configuration layer
@@ -131,6 +149,7 @@ from lma_consent import (  # configuration layer
 )
 from lma_meeting_preparation.rules import strip_quotes  # configuration layer
 from lma_notifications import TRANSCRIPT_BOUND_CATEGORIES  # configuration layer
+from lma_speakers.participants import final_segments, segment_kind  # configuration layer
 
 # pylint: enable=import-error
 
@@ -247,6 +266,16 @@ def current_recording_delay() -> Optional[int]:
     return recording_deletion_delay_minutes(store=_fresh_store())
 
 
+def current_scope() -> str:
+    """What a transcript deletion removes, as saved now: ``everything`` or ``raw_content``.
+
+    Read when a meeting's transcript is first deleted, and recorded on the
+    meeting, which every later run for it follows. Without the table named,
+    everything.
+    """
+    return deletion_scope(store=_fresh_store())
+
+
 def delay_of(kind: str) -> Optional[int]:
     return current_recording_delay() if kind == RECORDINGS else current_delay()
 
@@ -318,7 +347,7 @@ def read_meeting(call_id: str) -> Optional[Dict[str, Any]]:
         Key=meeting_key(call_id),
         ProjectionExpression=(
             "PK, #status, TranscriptDeletionScheduledFor, TranscriptDeletedAt, "
-            "RecordingDeletionScheduledFor, RecordingsDeletedAt"
+            "TranscriptDeletionScope, RecordingDeletionScheduledFor, RecordingsDeletedAt"
         ),
         ExpressionAttributeNames={"#status": "Status"},
         ConsistentRead=True,
@@ -340,14 +369,24 @@ def record_schedule(call_id: str, moment: datetime, kind: str = TRANSCRIPT) -> N
         LOGGER.info("meeting %s has no record; not recording its deletion time", call_id)
 
 
-def record_deletion(call_id: str, trigger: str, segments: int, files: int) -> None:
-    """Stamp the meeting with its deletion. The first time and trigger are kept; counts add up."""
+def record_deletion(
+    call_id: str,
+    trigger: str,
+    segments: int,
+    files: int,
+    scope: str = TRANSCRIPT_SCOPE_EVERYTHING,
+) -> None:
+    """Stamp the meeting with its deletion and its scope.
+
+    The first time, trigger and scope are kept; counts add up.
+    """
     try:
         _table().update_item(
             Key=meeting_key(call_id),
             UpdateExpression=(
                 "SET TranscriptDeletedAt = if_not_exists(TranscriptDeletedAt, :now), "
                 "TranscriptDeletionTrigger = if_not_exists(TranscriptDeletionTrigger, :trigger), "
+                "TranscriptDeletionScope = if_not_exists(TranscriptDeletionScope, :scope), "
                 "TranscriptDeletionLastRunAt = :now "
                 "ADD TranscriptSegmentsDeleted :segments, TranscriptFilesDeleted :files "
                 "REMOVE IssuesDetected, TranscriptDeletionScheduledFor"
@@ -356,6 +395,7 @@ def record_deletion(call_id: str, trigger: str, segments: int, files: int) -> No
             ExpressionAttributeValues={
                 ":now": _iso(_now()),
                 ":trigger": trigger,
+                ":scope": scope,
                 ":segments": segments,
                 ":files": files,
             },
@@ -543,6 +583,92 @@ def _transcript_items(call_id: str) -> Iterable[Dict[str, Any]]:
         if not page.get("LastEvaluatedKey"):
             return
         query["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+def _chat_lines(call_id: str) -> List[Dict[str, Any]]:
+    """The meeting chat's final lines, in time order, with what the kept links need."""
+    query: Dict[str, Any] = {
+        "KeyConditionExpression": Key("PK").eq(f"trs#{call_id}"),
+        "ProjectionExpression": (
+            "PK, SK, Channel, Transcript, StartTime, Speaker, SegmentId, IsPartial"
+        ),
+        "ConsistentRead": True,
+    }
+    rows: List[Dict[str, Any]] = []
+    while True:
+        page = _table().query(**query)
+        rows.extend(page.get("Items", []))
+        if not page.get("LastEvaluatedKey"):
+            break
+        query["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+    return [dict(row) for row in final_segments(rows) if segment_kind(row) == "chat"]
+
+
+def _stored_number(value: float) -> Decimal:
+    return Decimal(str(round(float(value), 3)))
+
+
+def keep_chat_links(call_id: str) -> int:
+    """Keep the links shared in the meeting chat on the meeting record; how many it holds.
+
+    For a deletion with the ``raw_content`` scope, before the chat lines are
+    deleted: each address once, where it was first shared, with when and by
+    whom (lma_chat_links.kept_links). The links already kept come first, so a
+    run that follows one keeps them and adds what was written since. Nothing
+    is written when the chat shared no new link. A failure to keep them is
+    logged and does not stop the deletion: it keeps nothing, and the
+    transcript is deleted all the same.
+    """
+    try:
+        rows = _chat_lines(call_id)
+        meeting = (
+            _table()
+            .get_item(
+                Key=meeting_key(call_id),
+                ProjectionExpression="#links",
+                ExpressionAttributeNames={"#links": KEPT_LINKS_FIELD},
+                ConsistentRead=True,
+            )
+            .get("Item")
+            or {}
+        )
+        existing = meeting.get(KEPT_LINKS_FIELD) or []
+        links = kept_links(rows, existing)
+        if not links or len(links) == len(existing):
+            return len(links)
+        stored = [
+            {
+                "Url": link["Url"],
+                "StartTime": _stored_number(link["StartTime"]),
+                **({"SharedBy": link["SharedBy"]} if link["SharedBy"] else {}),
+            }
+            for link in links
+        ]
+        _table().update_item(
+            Key=meeting_key(call_id),
+            UpdateExpression="SET #links = :links",
+            ConditionExpression="attribute_exists(PK)",
+            ExpressionAttributeNames={"#links": KEPT_LINKS_FIELD},
+            ExpressionAttributeValues={":links": stored},
+        )
+    except ClientError as error:
+        if _error_code(error) == "ConditionalCheckFailedException":
+            LOGGER.info("meeting %s has no record; its chat links are not kept", call_id)
+        else:
+            LOGGER.warning(
+                "could not keep the chat links of meeting %s; deleting the transcript anyway: %s",
+                call_id,
+                _error_code(error),
+            )
+        return 0
+    except BotoCoreError as error:
+        LOGGER.warning(
+            "could not keep the chat links of meeting %s; deleting the transcript anyway: %s",
+            call_id,
+            type(error).__name__,
+        )
+        return 0
+    return len(links)
 
 
 def delete_segments(call_id: str) -> int:
@@ -788,18 +914,40 @@ def remove_from_knowledge_base(keys: List[str]) -> None:
         )
 
 
+def scope_for(call_id: str) -> str:
+    """The scope this run deletes with: the one recorded on the meeting, else the setting's.
+
+    A meeting whose transcript an earlier run deleted keeps that run's scope, so
+    the check once more after it removes what it removed and keeps what it
+    kept; one deleted before scopes were recorded was deleted with everything.
+
+    A scope that cannot be read is never guessed: the error is raised, as any
+    other failure of the run is, so the run deletes nothing and is tried again
+    (Lambda's retries of the invocation, then the dead-letter queue), and the
+    transcript segments' own expiry still applies. Guessing ``everything``
+    would delete what an Admin chose to keep, and guessing ``raw_content``
+    would keep what they chose to delete.
+    """
+    return recorded_scope(read_meeting(call_id)) or current_scope()
+
+
 def delete_transcript(call_id: str, trigger: str) -> Dict[str, Any]:
+    scope = scope_for(call_id)
+    everything = scope != TRANSCRIPT_SCOPE_RAW_CONTENT
+    # Before the chat lines go: the links shared in them are kept as data.
+    links = 0 if everything else keep_chat_links(call_id)
     segments = delete_segments(call_id)
     keys = delete_files(call_id)
     remove_from_knowledge_base(keys)
-    attachments = delete_attachments(call_id)
-    assistant_files = delete_assistant_attachments(call_id)
+    attachments = delete_attachments(call_id) if everything else 0
+    assistant_files = delete_assistant_attachments(call_id) if everything else 0
     notifications = delete_transcript_bound_notifications(call_id)
-    record_deletion(call_id, trigger, segments, len(keys) + attachments + assistant_files)
+    record_deletion(call_id, trigger, segments, len(keys) + attachments + assistant_files, scope)
     # After the record: the whiteboard resolver refuses every write once the
-    # meeting carries TranscriptDeletedAt, so nothing written to them can
-    # outlast this sweep, as for the checklist quotes below.
-    whiteboards = delete_whiteboards(call_id)
+    # meeting carries TranscriptDeletedAt with the everything scope, so nothing
+    # written to them can outlast this sweep, as for the checklist quotes
+    # below. The raw_content scope keeps them.
+    whiteboards = delete_whiteboards(call_id) if everything else 0
     # After the record too: an archive build still running when the transcript
     # is deleted reads the record again once its archive is written, finds
     # TranscriptDeletedAt and removes the archive itself, so one written either
@@ -813,6 +961,8 @@ def delete_transcript(call_id: str, trigger: str) -> Dict[str, Any]:
                 "msg": "deleted the meeting's transcript",
                 "callId": call_id,
                 "trigger": trigger,
+                "scope": scope,
+                "chatLinksKept": links,
                 "segmentsDeleted": segments,
                 "filesDeleted": len(keys),
                 "attachmentFilesDeleted": attachments,
@@ -827,6 +977,7 @@ def delete_transcript(call_id: str, trigger: str) -> Dict[str, Any]:
     )
     return {
         "action": "deleted",
+        "scope": scope,
         "segmentsDeleted": segments,
         "filesDeleted": len(keys) + attachments + assistant_files,
     }

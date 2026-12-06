@@ -74,8 +74,11 @@ from boto3.dynamodb.types import TypeDeserializer
 from botocore.config import Config as BotoCoreConfig
 from botocore.exceptions import ClientError
 
-# pylint: disable-next=import-error
+# pylint: disable=import-error
+from lma_config.transcript_deletion import drawn_content_deleted  # configuration layer
 from lma_consent.summary import has_speaker_links  # configuration layer
+
+# pylint: enable=import-error
 
 # Stdlib logging rather than aws_lambda_powertools, which the configuration
 # layer does not provide.
@@ -821,6 +824,7 @@ DETAILS_FIELDS = (
     "DetectedLanguages",
     "TranscriptDeletionScheduledFor",
     "TranscriptDeletedAt",
+    "TranscriptDeletionScope",
     "TranscriptSegmentsDeleted",
     "TranscriptFilesDeleted",
     "RecordingDeletionScheduledFor",
@@ -977,8 +981,9 @@ def plan_archive(
         plan.add_text("meeting-export.json", exported, "Meeting export (docs/meeting-export.md)")
 
     # Each whiteboard as it is now, one Markdown file each, diagrams as mermaid
-    # code blocks. Deleted with the transcript, as they are drawn from it.
-    if meeting.get("TranscriptDeletedAt"):
+    # code blocks. Deleted with the transcript, as they are drawn from it,
+    # unless the deletion removed the transcript alone.
+    if drawn_content_deleted(meeting):
         plan.leave_out("Whiteboards", "deleted with the transcript under the Retention settings")
     else:
         boards = [
@@ -1109,7 +1114,11 @@ def meeting_export(
             query_items(f"kf#{call_id}") if {"keyframes", "transcript"} & set(wanted) else []
         )
     notifications = query_items(f"nt#{call_id}") if "guidance" in wanted else []
-    whiteboards = query_items(f"wb#{call_id}", "b#") if retained and "whiteboards" in wanted else []
+    whiteboards = (
+        query_items(f"wb#{call_id}", "b#")
+        if "whiteboards" in wanted and not drawn_content_deleted(meeting)
+        else []
+    )
     try:
         state = json.loads(meeting.get("CallSummaryState") or "{}")
     except (TypeError, ValueError):

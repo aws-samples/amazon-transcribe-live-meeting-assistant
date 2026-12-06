@@ -958,6 +958,110 @@ def test_a_meeting_whose_transcript_was_deleted_matches_the_schema_without_it(fa
     assert document["whiteboards"] == []
 
 
+def _kept_links():
+    return {
+        "L": [
+            {
+                "M": {
+                    "Url": s("https://docs.example.com/spec"),
+                    "StartTime": n(12),
+                    "SharedBy": s("Priya Shah"),
+                }
+            },
+            {"M": {"Url": s("https://example.com/b"), "StartTime": n(20.5)}},
+        ]
+    }
+
+
+def test_a_deletion_that_recorded_everything_reads_as_before(fakes) -> None:
+    document = export_of(
+        fakes,
+        meeting=full_meeting(
+            TranscriptDeletedAt=s("2026-11-04T00:00:00Z"),
+            TranscriptDeletionScope=s("everything"),
+            ChatLinks=_kept_links(),
+        ),
+    )
+    valid(document)
+    assert document["meeting"]["transcriptDeletionScope"] == "everything"
+    assert "links" not in document and "participants" not in document
+    assert document["whiteboards"] == []
+
+
+def test_a_deletion_before_scopes_were_recorded_reads_as_everything(fakes) -> None:
+    document = export_of(fakes, meeting=full_meeting(TranscriptDeletedAt=s("2026-11-04T00:00:00Z")))
+    assert document["meeting"]["transcriptDeletionScope"] == "everything"
+    assert "transcriptDeletionScope" not in export_of(fakes)["meeting"]
+
+
+def test_a_transcript_deleted_alone_keeps_the_whiteboards_and_links_in_the_export(fakes) -> None:
+    document = export_of(
+        fakes,
+        meeting=full_meeting(
+            TranscriptDeletedAt=s("2026-11-04T00:00:00Z"),
+            TranscriptDeletionScope=s("raw_content"),
+            ChatLinks=_kept_links(),
+        ),
+    )
+    valid(document)
+    assert document["meeting"]["transcriptRetained"] is False
+    assert document["meeting"]["transcriptDeletionScope"] == "raw_content"
+    # The transcript and the participants drawn from it are gone.
+    assert "transcript" not in document and "participants" not in document
+    assert document["checklist"][0]["evidence"][0]["quote"] is None
+    # The links, as the deletion kept them, with no participant to name.
+    assert document["links"] == [
+        {"url": "https://docs.example.com/spec", "startTime": 12.0, "sharedBy": None},
+        {"url": "https://example.com/b", "startTime": 20.5, "sharedBy": None},
+    ]
+    # The whiteboards, as they are now.
+    assert [board["title"] for board in document["whiteboards"]] == ["Plan"]
+
+
+def test_a_transcript_deleted_alone_gives_no_links_when_the_chat_is_not_asked_for(fakes) -> None:
+    document = export_of(
+        fakes,
+        meeting=full_meeting(
+            TranscriptDeletedAt=s("2026-11-04T00:00:00Z"),
+            TranscriptDeletionScope=s("raw_content"),
+            ChatLinks=_kept_links(),
+        ),
+        include=["summary", "whiteboards"],
+    )
+    assert "links" not in document
+    assert len(document["whiteboards"]) == 1
+
+
+def test_a_transcript_deleted_alone_with_no_links_kept_gives_an_empty_list(fakes) -> None:
+    document = export_of(
+        fakes,
+        meeting=full_meeting(
+            TranscriptDeletedAt=s("2026-11-04T00:00:00Z"),
+            TranscriptDeletionScope=s("raw_content"),
+        ),
+    )
+    valid(document)
+    assert document["links"] == []
+
+
+def test_the_everything_archive_of_a_transcript_deleted_alone_holds_its_whiteboards(
+    fakes,
+) -> None:
+    meeting = full_meeting(
+        TranscriptDeletedAt=s("2026-11-04T00:00:00Z"), TranscriptDeletionScope=s("raw_content")
+    )
+    _dynamo, s3, lam = fakes(meeting=meeting, parts=full_partitions())
+    prepare(OWNER)
+    index.handler(json.loads(lam.invocations[0]["Payload"]), Context())
+    archive = next(v for k, v in s3.stored.items() if k.endswith(".zip"))
+    with zipfile.ZipFile(io.BytesIO(archive)) as opened:
+        names = opened.namelist()
+        assert "whiteboards/1-Plan.md" in names
+        assert not [name for name in names if name.startswith("transcript/")]
+        details = json.loads(opened.read("meeting.json"))
+        assert details["TranscriptDeletionScope"] == "raw_content"
+
+
 def test_a_meeting_with_nothing_but_its_record_matches_the_schema(fakes) -> None:
     bare = meeting_item(CallSummaryText={"NULL": True}, Consent={"NULL": True})
     document = export_of(fakes, meeting=bare, parts={})
