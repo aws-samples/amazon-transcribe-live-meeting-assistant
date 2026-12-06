@@ -528,9 +528,12 @@ def join_meeting(
     about what a task needs to start and reach Meet's page.
     A guest Meet turns away, or does not let in within its wait, is stopped and
     a fresh task tried: a new address and browser fingerprint, which Meet often
-    admits when it turned the previous one away. A guest that ended on its own,
-    or that never reached Meet's page, is not retried, because that is the
-    guest's own failure rather than Meet's decision.
+    admits when it turned the previous one away. A task's wait usually ends
+    before guest.mjs has run all its own retries, so a fresh task, not those
+    retries, is the usual second chance. A guest that ended on its own, or that
+    never reached Meet's page in a full ``task_wait_s``, is not retried, because
+    that is the guest's own failure rather than Meet's decision; one whose wait
+    the budget cut short counts as not admitted.
     """
     deadline = clock() + budget_s
     tries: list[str] = []
@@ -552,14 +555,15 @@ def join_meeting(
         if outcome == "in_call":
             tries.append("in the call")
             return JoinResult("in_call", state, tries)
-        if not reached:
+        if not reached and waited >= task_wait_s:
             tries.append(f"no sign of reaching Meet's page in {waited:.0f}s")
             stop(session, state, leave_first=False)
             return JoinResult("no_join_attempt", None, tries)
         tries.append(
             {
                 "gave_up": "turned away",
-                "timeout": f"not admitted in {waited:.0f}s",
+                "timeout": f"not admitted in {waited:.0f}s"
+                + ("" if waited >= task_wait_s else " (the budget's last)"),
             }.get(outcome, f"ended without joining ({outcome})")
         )
         stop(session, state, leave_first=False)

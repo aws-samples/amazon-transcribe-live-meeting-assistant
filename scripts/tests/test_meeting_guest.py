@@ -367,6 +367,20 @@ def test_a_guest_that_never_reached_meet_fails_rather_than_counting_as_a_refusal
     assert len(guests.started) == 1 and guests.stopped == ["arn:task/0"]
 
 
+def test_a_guest_whose_wait_the_budget_cut_short_counts_as_not_admitted(monkeypatch):
+    # Two refusals use 470 s; the third task gets 125 s and never reaches Meet.
+    guests = _Guests(
+        monkeypatch,
+        [("gave_up", 230), ("gave_up", 230), ("timeout", 1e9)],
+        logs={"arn:task/2": ["[guest] warm-up failed (continuing): x"]},
+    )
+    result = guests.join()
+    assert result.outcome == "not_admitted"
+    assert guests.waits[-1] < 300
+    assert result.tries[-1].endswith("(the budget's last)")
+    assert guests.stopped == ["arn:task/0", "arn:task/1", "arn:task/2"]
+
+
 def test_a_guest_task_that_ended_on_its_own_is_not_retried(monkeypatch):
     guests = _Guests(monkeypatch, [("stopped", 40)])
     result = guests.join()
