@@ -35,7 +35,7 @@
       "type": "string",
       "title": "Model ID",
       "description": "The Amazon Bedrock speech-to-speech model.",
-      "examples": ["amazon.nova-2-sonic-v1:0", "amazon.nova-sonic-v1:0"],
+      "examples": ["amazon.nova-2-5-sonic", "amazon.nova-2-sonic-v1:0"],
       "minLength": 1,
       "maxLength": 256
     },

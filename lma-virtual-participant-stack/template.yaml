@@ -406,7 +406,7 @@ Parameters:
 
   NovaModelId:
     Type: String
-    Default: "amazon.nova-2-sonic-v1:0"
+    Default: "amazon.nova-2-5-sonic"
     Description: >-
       (Optional) AWS Bedrock Nova model ID for voice assistant.
       Used when VoiceAssistantProvider is set to 'amazon_nova_sonic'.
