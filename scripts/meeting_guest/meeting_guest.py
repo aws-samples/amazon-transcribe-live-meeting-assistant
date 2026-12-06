@@ -486,6 +486,7 @@ REACHED_MEET = (
     "continued as guest",
     "no name field",
     "join clicked",
+    "no join button",
     "not admitted",
 )
 
@@ -541,6 +542,9 @@ def join_meeting(
         waited = min(task_wait_s, max(0.0, deadline - clock()))
         try:
             outcome = wait(session, state, timeout_s=waited)
+            reached = outcome != "timeout" or any(
+                mark in line for line in guest_log(session, state) for mark in REACHED_MEET
+            )
         except BaseException:
             # The caller never sees this guest, so it cannot stop it.
             stop(session, state, leave_first=False)
@@ -548,9 +552,7 @@ def join_meeting(
         if outcome == "in_call":
             tries.append("in the call")
             return JoinResult("in_call", state, tries)
-        if outcome == "timeout" and not any(
-            mark in line for line in guest_log(session, state) for mark in REACHED_MEET
-        ):
+        if not reached:
             tries.append(f"no sign of reaching Meet's page in {waited:.0f}s")
             stop(session, state, leave_first=False)
             return JoinResult("no_join_attempt", None, tries)

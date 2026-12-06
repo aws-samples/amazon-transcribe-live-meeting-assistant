@@ -382,6 +382,18 @@ def test_a_guest_whose_wait_raises_is_stopped_before_the_error_goes_on(monkeypat
     assert guests.stopped == ["arn:task/0"]
 
 
+def test_a_guest_whose_log_cannot_be_read_after_a_time_out_is_stopped(monkeypatch):
+    guests = _Guests(monkeypatch, [("timeout", 1e9)])
+
+    def unreadable(_session, _state):
+        raise RuntimeError("throttled")
+
+    monkeypatch.setattr(mg, "guest_log", unreadable)
+    with pytest.raises(RuntimeError):
+        guests.join()
+    assert guests.stopped == ["arn:task/0"]
+
+
 def test_every_line_read_as_reaching_meet_is_one_the_guest_script_logs():
     script = (ROOT / "scripts" / "meeting_guest" / "guest.mjs").read_text(encoding="utf-8")
     for mark in mg.REACHED_MEET:

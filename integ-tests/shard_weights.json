@@ -70,7 +70,7 @@
   "test_upload_meeting_id.py": 11,
   "test_user_last_active.py": 12,
   "test_user_last_sign_in.py": 14,
-  "test_vocabulary_suggestions.py": 0.0,
+  "test_vocabulary_suggestions.py": 0,
   "test_vp_consent_objection_leave.py": 0,
   "test_vp_join_method.py": 4,
   "test_vp_launch_access.py": 27,

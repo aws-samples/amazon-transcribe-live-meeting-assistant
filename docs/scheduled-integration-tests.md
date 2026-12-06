@@ -469,8 +469,8 @@ presigned URLs under `meeting-guest/` in the recordings bucket, which are
 deleted when it leaves. Google Meet sometimes turns an anonymous guest away
 whatever it does, or leaves it waiting. The guest retries, then a fresh guest
 task is tried, and when Meet has not let one in after three tasks or ten
-minutes in all, the test skips rather than failing the run (it carries the `external_meeting` marker,
-which `--no-skips` leaves alone). A Virtual Participant that cannot join is a
+minutes in all, the test skips rather than failing the run (it carries the
+`external_meeting` marker, which `--no-skips` leaves alone). A Virtual Participant that cannot join is a
 failure.
 
 ### Optional: a Virtual Participant in a live meeting

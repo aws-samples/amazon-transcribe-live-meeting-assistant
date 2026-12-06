@@ -32,10 +32,10 @@ has not let a scripted guest in after three tasks or ten minutes, whichever
 comes first, the test skips (``external_meeting``) rather than failing the run,
 because that says nothing about LMA. A guest that never reached Meet's page, or
 whose task ended on its own, fails the test: that is the guest tool's doing.
-The Virtual Participant's own join is LMA's code path and is asserted. Its failure is listed apart, as the
-meeting platform's likely doing, only when every attempt ended ENDED or
-COMPLETED without joining; a FAILED row or an attempt that never reached ACTIVE
-stays LMA's.
+The Virtual Participant's own join is LMA's code path and is asserted. Its
+failure is listed apart, as the meeting platform's likely doing, only when every
+attempt ended ENDED or COMPLETED without joining; a FAILED row or an attempt
+that never reached ACTIVE stays LMA's.
 """
 
 from __future__ import annotations
