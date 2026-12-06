@@ -17,7 +17,9 @@ Read-only, seconds:
     stack's AllowedEmbedOrigins parameter.
 ``test_served_ui_is_built_with_the_embed_origins``
     With the parameter set, the entry script the web UI serves contains its
-    value. With it empty there is no value to look for, and the test skips.
+    value. With it empty (the default) there is no value to look for, and the
+    test skips as an ``optional_feature``, which the scheduled run's
+    ``--no-skips`` leaves a skip.
 
 Neither drives an embed in a browser.
 
@@ -76,8 +78,11 @@ def test_ui_build_project_carries_the_embed_origins(client, cloudformation, embe
     assert by_name["VITE_ALLOWED_EMBED_ORIGINS"] == embed_origins
 
 
-def test_served_ui_is_built_with_the_embed_origins(outputs, embed_origins) -> None:
+def test_served_ui_is_built_with_the_embed_origins(outputs, embed_origins, request) -> None:
     if not embed_origins:
+        # Embedding is off by default, so this skip is not a gap in the run:
+        # optional_feature keeps it a skip under --no-skips (conftest.py).
+        request.node.add_marker(pytest.mark.optional_feature)
         pytest.skip("AllowedEmbedOrigins is empty, so the served UI holds no list to look for")
     web_url = (outputs.get("ApplicationCloudfrontEndpoint") or outputs.get("CloudfrontEndpoint") or "").rstrip("/")
     assert web_url, "stack has no ApplicationCloudfrontEndpoint output"

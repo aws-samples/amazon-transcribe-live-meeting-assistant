@@ -291,8 +291,8 @@ AWS_PROFILE=default AWS_DEFAULT_REGION=us-east-1 PYTHONUNBUFFERED=1 \
 rule on the stack's meeting event bus, with its target and an SQS queue; add them to
 the state file when tier C starts, and remove them in teardown (below).
 `make integ-tests-nightly` fails a skipped test (`--no-skips`), so a pass cannot hide
-a lapsed credential. Each of the nightly's three shards takes about 22 minutes in CI,
-so expect a bit over an hour for the whole set; `SHARD=1/3` to `3/3` split it, but
+a lapsed credential. Each of the nightly's three shards takes about 28 minutes in CI,
+so expect about an hour and a half for the whole set; `SHARD=1/3` to `3/3` split it, but
 run the shards one after another on one stack, never at once (the nightly's own
 `resource_group` exists because two runs on one stack race). Pass: exit 0. Record
 passed, failed and skipped counts from the JUnit file, and compare the passed count

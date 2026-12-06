@@ -92,6 +92,9 @@ pytestmark = [
 
 GUEST_NAME = "Integ Spoken Consent Guest"
 GUEST_ATTEMPTS = 3
+# The most one guest task, and all of them, are waited for (test_meet_end_to_end.py).
+GUEST_TASK_WAIT_S = 300.0
+GUEST_JOIN_BUDGET_S = 600.0
 # Silence before the guest speaks: its own join, then the VP's launch and join.
 GUEST_LEAD_IN_S = 540.0
 REPLY = "LMA, I consent."
@@ -200,19 +203,24 @@ def test_a_spoken_consent_starts_an_opt_in_meeting(
     guest = None
     vp_id: str | None = None
     try:
-        outcome = "not started"
-        for _ in range(GUEST_ATTEMPTS):
-            guest = guest_tool.start_guest(
+        joined = guest_tool.join_meeting(
+            session,
+            lambda: guest_tool.start_guest(
                 session, stack_name, MEET_URL, name=GUEST_NAME, audio=audio, max_minutes=30
+            ),
+            attempts=GUEST_ATTEMPTS,
+            budget_s=GUEST_JOIN_BUDGET_S,
+            task_wait_s=GUEST_TASK_WAIT_S,
+        )
+        guest = joined.state
+        if joined.outcome == "not_admitted":
+            pytest.skip(
+                f"Google Meet did not admit the scripted guest within "
+                f"{GUEST_JOIN_BUDGET_S / 60:.0f} minutes ({joined.describe()})"
             )
-            outcome = guest_tool.wait_until_joined(session, guest, timeout_s=600)
-            if outcome != "gave_up":
-                break
-            guest_tool.stop_guest(session, guest, leave_first=False)
-            guest = None
-        if outcome == "gave_up":
-            pytest.skip(f"Google Meet turned the scripted guest away {GUEST_ATTEMPTS} times")
-        assert outcome == "in_call", f"the scripted guest did not join the meeting ({outcome})"
+        assert joined.outcome == "in_call", (
+            f"the scripted guest did not join the meeting ({joined.describe()})"
+        )
         # The guest starts its audio before it logs IN CALL, so its speech has
         # begun by this time at the latest.
         speech_by = time.monotonic() + GUEST_LEAD_IN_S
