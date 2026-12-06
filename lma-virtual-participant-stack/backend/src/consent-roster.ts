@@ -89,6 +89,12 @@ export class ConsentRoster {
         return key.length === 0 || this.own.has(key) || key === 'none' || key === 'unknown';
     }
 
+    /** Whether the name has been seen at any time in this meeting, before or since the count last changed. */
+    hasEverSeen(name: string | null | undefined): boolean {
+        if (!name) return false;
+        return this.sightings.has(normalizeParticipantName(name.replace(/\s+/g, ' ').trim().slice(0, 100)));
+    }
+
     /**
      * A name shown as speaking or sending a chat message. Answers whether that
      * changes who is listed as present: a name not seen before, or not seen
