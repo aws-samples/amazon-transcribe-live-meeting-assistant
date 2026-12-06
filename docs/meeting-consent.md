@@ -1068,7 +1068,7 @@ rule, so it is never allowed to be shorter than the meeting:
   granted a few seconds after the last consent rather than when each of them
   next speaks or writes; a tile counts for nobody else. On every platform that
   reports an attendee count, a newcomer whose own consent the VP read in the
-  meeting chat in the 150 seconds before the count went up is seen again at
+  meeting chat in the 75 seconds before the count went up is seen again at
   once: somebody the VP had not seen anywhere in the meeting before that
   reply, at a moment when every seat already counted had a name, whose typed
   reply is often read before the platform counts them. It counts for
@@ -1145,7 +1145,12 @@ and every 20 seconds on the Google Meet join. On the Teams browser join the
 People pane's count is read at most once a minute. One person leaving and
 another joining between two readings leaves the count unchanged, which the VP
 cannot see; the window is as long as the interval between readings, so up to
-about a minute on the Teams browser join when the badge is not shown.
+about a minute on the Teams browser join when the badge is not shown. A newcomer's chat consent
+read up to 75 seconds before the count rises also stands for the seat counted
+at that rise (see the each-participant rule above), so a newcomer who consents
+and leaves before any reading counts them, followed by somebody else joining
+within those 75 seconds, is not seen either: 75 seconds is the longest
+interval between readings, plus a margin.
 
 The names are display names, as everywhere in the record. The VP's own
 identities are never listed.

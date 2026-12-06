@@ -3702,3 +3702,25 @@ test('each participant: the first consent of somebody silent from the start does
     assert.equal(h.capture.on, false, "Xan Yu's reply does not count them again, so Eli Fox is still awaited");
     h.flow.stop();
 });
+
+test('each participant: a newcomer\'s consent stands for the seat counted at the next rise within the window only', async () => {
+    for (const [gap, counted] of [
+        [RECENT_CONSENT_REPLY_MS - 5_000, true],
+        [RECENT_CONSENT_REPLY_MS + 5_000, false],
+    ] as const) {
+        const h = await harness({ deployment: OPT_IN_EACH });
+        await boHasConsented(h);
+        // Dee Evans consents, then leaves before any reading counts her; the
+        // count rises only when somebody else joins, `gap` later.
+        h.advance(1_000);
+        await h.flow.handleChat('Dee Evans', 'I consent');
+        await h.settle();
+        h.advance(gap);
+        h.flow.noteAttendeeCount(3);
+        h.flow.noteTilePresent('Bo Chen');
+        await h.flow.syncRoster();
+        await h.settle();
+        assert.equal(h.capture.on, counted, `${gap} ms after the consent`);
+        h.flow.stop();
+    }
+});

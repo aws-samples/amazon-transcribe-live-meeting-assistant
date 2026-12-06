@@ -520,7 +520,9 @@ const DUPLICATE_REPLY_MS = 5000;
  * sender never seen in the meeting before that reply, and at the first rise
  * after it only.
  */
-export const RECENT_CONSENT_REPLY_MS = 150_000;
+// The longest interval between two readings of the count (a minute, on the
+// Teams browser join's People pane), with a margin: the lag this covers.
+export const RECENT_CONSENT_REPLY_MS = 75_000;
 
 /**
  * An objection that arrives by the other route (said aloud and typed in the

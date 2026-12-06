@@ -102,6 +102,8 @@ export class ConsentRoster {
     get hasUnaccountedSeat(): boolean {
         if (this.rosterIsComplete) return false;
         const seats = this.seats;
+        // More names than seats means names gone stale (sightings are not reset
+        // by a departure while consent is granted), never a seat with no name.
         return seats === null || this.present(false).length < seats;
     }
 
