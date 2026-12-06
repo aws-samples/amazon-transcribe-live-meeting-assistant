@@ -15,7 +15,7 @@
 # release has been public for 7 days (14 for a semver-major release), so a
 # release that is withdrawn or re-cut within that window never reaches a PR.
 # With the weekly schedule a release reaches a PR one to two weeks after it is
-# published. GitHub Actions takes `default-days` only (GitHub documents no
+# published (two to three for a semver-major release). GitHub Actions takes `default-days` only (GitHub documents no
 # semver-specific days for that ecosystem). The cooldown applies to version
 # updates only: Dependabot security updates are raised without it.
 #
