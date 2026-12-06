@@ -613,7 +613,7 @@ def _version_row(  # pylint: disable=too-many-arguments
     )
 
 
-#: Attempts at a transaction another write to the same items cancelled
+#: Attempts in all at a transaction another write to the same items cancelled
 #: (TransactionConflict), and the pause before attempt n: n times this, in seconds.
 TRANSACTION_ATTEMPTS = 4
 TRANSACTION_BACKOFF_SECONDS = 0.15
@@ -625,7 +625,7 @@ def _transact(items: List[Dict[str, Any]]) -> Optional[List[str]]:
     A transaction cancelled only because another write to the same items was in
     progress (TransactionConflict, as when a playbook's whiteboards are made while
     another call counts the meeting's whiteboards) wrote nothing, so it is tried
-    again, up to TRANSACTION_ATTEMPTS times. Any other reason is answered at once.
+    up to TRANSACTION_ATTEMPTS times in all. Any other reason is answered at once.
     """
     reasons: List[str] = []
     for attempt in range(TRANSACTION_ATTEMPTS):
