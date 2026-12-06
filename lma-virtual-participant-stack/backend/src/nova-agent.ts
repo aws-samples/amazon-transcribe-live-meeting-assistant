@@ -3688,13 +3688,14 @@ export class NovaAgent implements VoiceAssistantProvider {
       this.session.withheldOutput = false;
     }
 
-    // Handle initial context by sending as text message
+    // Handle initial context by sending as text message, wake phrase included
+    // so that the model reads it as addressed (see wakeRequest).
     if (initialContext) {
-      const question = this.extractQuestion(initialContext);
-      if (question && question.length > 5) {
-        log.info(`📝 Sending initial question to Nova (${question.length} characters)`);
-        log.debug('📝 Initial question to Nova:', question);
-        this.sendUserMessage(question);
+      const { request, question } = this.wakeRequest(initialContext);
+      if (question.length > 5) {
+        log.info(`📝 Sending initial question to Nova (${request.length} characters)`);
+        log.debug('📝 Initial question to Nova:', request);
+        this.sendUserMessage(request);
       }
     }
 
@@ -3780,22 +3781,31 @@ export class NovaAgent implements VoiceAssistantProvider {
     }
   }
 
-  private extractQuestion(context: string): string {
-    // Remove all punctuation first, then remove wake phrases
-    let cleaned = context.toLowerCase()
+  /**
+   * A wake-phrase utterance as it is handed to Nova as a text message.
+   *
+   * `request` is the utterance lower-cased and without punctuation, with its
+   * wake phrase kept. The system prompt tells the model to answer only what is
+   * addressed to it by wake phrase or by name (WAKE_PHRASE_MODE_PROMPT), and
+   * the model applies that to this message too: given the request without its
+   * wake phrase, Amazon Nova 2.5 Sonic declines it as unaddressed ("I am sorry,
+   * but I only respond when addressed by my name or wake phrase.") or speaks a
+   * placeholder such as "(Silence)". `question` is what is left once the wake
+   * phrases are removed, and says whether there is a request at all: "Hey
+   * Alex." on its own has none. The always-listening route that passes on a
+   * wake phrase heard while the translator is paused sends the same form, so
+   * both routes hand the model what the participant said.
+   */
+  private wakeRequest(context: string): { request: string; question: string } {
+    const request = context.toLowerCase()
       .replace(/[,.\?!;:]/g, ' ')  // Replace punctuation with spaces
       .replace(/\s+/g, ' ')         // Normalize multiple spaces
       .trim();
-    
-    // Remove wake phrases dynamically from environment
+    let question = request;
     for (const phrase of configuredWakePhrases()) {
-      cleaned = cleaned.replace(phrase, '').trim();
+      question = question.replace(phrase, '').trim();
     }
-    
-    // Clean up any remaining leading/trailing spaces
-    cleaned = cleaned.trim();
-    
-    return cleaned;
+    return { request, question };
   }
 
   deactivate(): void {
@@ -5329,9 +5339,9 @@ export class NovaAgent implements VoiceAssistantProvider {
    *  always listening and so never activated, the question as a message. */
   private passRequestToAssistant(request: string): void {
     if (this.activationMode === 'always_active') {
-      const question = this.extractQuestion(request);
-      if (question && this.session?.isActive) {
-        this.sendUserMessage(question);
+      const addressed = this.wakeRequest(request);
+      if (addressed.question && this.session?.isActive) {
+        this.sendUserMessage(addressed.request);
       }
       return;
     }
