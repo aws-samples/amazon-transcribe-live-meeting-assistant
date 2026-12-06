@@ -361,9 +361,9 @@ Sent once at the beginning of a session to initialize the transcription.
 
 A START whose `callId` names no meeting creates one, owned by the caller: the
 user the verified access token names. The meeting's files are stored under a
-file name made from its `callId`: every character other than a letter, a digit,
-`_` or `.` becomes `_`, and leading and trailing `_` are dropped, so two
-`callId` values can give the same file name. One meeting at a time holds each
+file name made from its `callId`: every character other than an ASCII letter
+(A-Z, a-z), a digit (0-9), `_` or `.` becomes `_`, and leading and trailing
+`_` are dropped, so two `callId` values can give the same file name. One meeting at a time holds each
 file name. A START that would create a meeting whose file name another meeting
 holds is refused with `MEETING_NOT_OWNED`, the code a START naming another
 user's meeting gets, and a message saying that another meeting already uses

@@ -17,7 +17,6 @@ import sys
 import types
 from pathlib import Path
 
-import pytest
 from boto3.dynamodb.conditions import ConditionExpressionBuilder
 from botocore.exceptions import ClientError
 
@@ -90,10 +89,11 @@ def test_a_meeting_without_a_file_name_row_is_deleted_as_before(monkeypatch) -> 
     assert index.release_storage_name("m 1") is False
 
 
-def test_an_error_other_than_the_condition_is_raised(monkeypatch) -> None:
+def test_an_error_other_than_the_condition_is_logged_and_the_row_left(monkeypatch, caplog) -> None:
     monkeypatch.setattr(index, "ddbTable", NameTable({}, error=_failed("ThrottlingException")))
-    with pytest.raises(ClientError):
-        index.release_storage_name("m 1")
+    with caplog.at_level("ERROR"):
+        assert index.release_storage_name("m 1") is False
+    assert "ThrottlingException" in caplog.text
 
 
 def test_meeting_deletion_frees_the_file_name_after_the_record_is_deleted() -> None:

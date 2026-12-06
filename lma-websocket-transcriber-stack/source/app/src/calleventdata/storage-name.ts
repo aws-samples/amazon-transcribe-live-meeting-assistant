@@ -10,10 +10,10 @@
  *
  * A meeting's files in S3 (its transcript and summary documents, and its key
  * frame, attachment, consent evidence and archive folders) are named from its
- * CallId by the rule below: every character other than a letter, a digit, `_`
- * or `.` becomes `_`, and leading and trailing `_` are dropped. Two CallIds can
- * have the same file name, so each file name is held by one meeting in the
- * meeting table, under `PK = SK = sn#<file name>` with the meeting's CallId:
+ * CallId by the rule below: every character other than an ASCII letter (A-Z,
+ * a-z), a digit (0-9), `_` or `.` becomes `_`, and leading and trailing `_`
+ * are dropped. Two CallIds can have the same file name, so each file name is
+ * held by one meeting in the meeting table, under `PK = SK = sn#<file name>` with the meeting's CallId:
  *
  *  - createCall records it for every new meeting, whatever the meeting source,
  *    and leaves a row that names another meeting as it is;
@@ -70,7 +70,10 @@ export const claimStorageName = async (callId: string, put: ConditionalPut): Pro
  * meeting's start, or the stack parameter (metering.ts expirationDays). So a
  * claim whose meeting is never created (the START event is lost, say) does not
  * hold the name longer than the meeting would have; createCall keeps this
- * expiry. No expiry when the retention is not a positive number of days.
+ * expiry, so the row expires about when the meeting record does (the record's
+ * own expiry is worked out when it is created, and differs when this read
+ * fell back to the stack parameter). No expiry when the retention is not a
+ * positive number of days.
  */
 export const storageNameItem = (
     key: { PK: string; SK: string },
