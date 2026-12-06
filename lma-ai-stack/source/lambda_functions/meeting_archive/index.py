@@ -949,7 +949,8 @@ def plan_archive(
         deleted = f"deleted under the Retention settings on {deleted_at}"
     # A deletion that removed no file says nothing of a recording that never
     # existed: a kind the meeting has no link for is one it has none of, as
-    # the meeting page says (RecordingDeletionNotice).
+    # the meeting page says (RecordingDeletionNotice, and recordingsDeleted and
+    # recordingRetentionValue in CaptureContextPanel.jsx).
     nothing_deleted = meeting.get("RecordingFilesDeleted") == 0
     for kind, single, many, prefix in (
         ("audio", "RecordingUrl", "RecordingUrls", AUDIO_PREFIX),

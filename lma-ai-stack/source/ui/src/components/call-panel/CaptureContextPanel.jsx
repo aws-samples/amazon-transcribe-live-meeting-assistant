@@ -201,8 +201,8 @@ const recordingRetentionValue = (retention) => {
       <>
         <div>No recording to delete</div>
         <Note>
-          The meeting was deleted, and no recording was stored for it. The rest of the meeting was not deleted; delete
-          the meeting again to remove it.
+          A deletion of this meeting found no recording stored for it. The deletion did not finish; delete the meeting
+          again to remove the rest of it.
         </Note>
       </>
     );

@@ -194,7 +194,7 @@ describe('CaptureContextPanel', () => {
     unmount();
     renderPanel({ item: { ...deleted, recordingFilesDeleted: 0 } });
     expect(screen.getByText('No recording to delete')).toBeTruthy();
-    expect(screen.getByText(/The meeting was deleted, and no recording was stored for it/)).toBeTruthy();
+    expect(screen.getByText(/A deletion of this meeting found no recording stored for it/)).toBeTruthy();
     expect(screen.queryByText(/Retention setting "Delete the recordings/)).toBeNull();
     expect(screen.getAllByText('Not recorded')).toHaveLength(2);
   });

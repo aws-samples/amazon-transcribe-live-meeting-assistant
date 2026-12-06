@@ -252,7 +252,7 @@ def _transcript_deletion_module():
     functions = Path(__file__).resolve().parents[1]
     layer = functions.parent / "lambda_layers" / "configuration_layer"
     if str(layer) not in sys.path:
-        sys.path.append(str(layer))
+        sys.path.insert(0, str(layer))
     spec = importlib.util.spec_from_file_location(
         "transcript_deletion_function", functions / "transcript_deletion" / "lambda_function.py"
     )
