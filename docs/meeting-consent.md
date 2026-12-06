@@ -1149,9 +1149,10 @@ about a minute on the Teams browser join when the badge is not shown. A newcomer
 read up to 75 seconds before the count rises also stands for the seat counted
 at that rise (see the each-participant rule above). So if a newcomer consents
 and leaves before any reading counts them, and somebody else joins within those
-75 seconds, the VP does not see the one who joined. 75 seconds is the usual
-interval between readings, plus a margin; when a reading comes later, the
-consent is not credited and the newcomer is counted at their next sighting.
+75 seconds, the VP does not see the one who joined. 75 seconds is the longest
+regular interval between readings (the Teams People pane's minute), plus a
+margin; when a skipped reading makes the gap longer, the consent is not
+credited and the newcomer is counted at their next sighting.
 
 The names are display names, as everywhere in the record. The VP's own
 identities are never listed.

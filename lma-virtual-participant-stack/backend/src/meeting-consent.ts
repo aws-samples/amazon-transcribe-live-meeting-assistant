@@ -520,10 +520,10 @@ const DUPLICATE_REPLY_MS = 5000;
  * sender never seen in the meeting before that reply, and at the first rise
  * after it only.
  */
-// The usual interval between two readings of the count (up to a minute, on the
-// Teams browser join's People pane), with a margin: the lag this covers. A
-// reading that comes later only means the consent is not credited, and the
-// newcomer is counted at their next sighting.
+// The longest regular interval between two readings of the count (a minute, on
+// the Teams browser join's People pane; seconds elsewhere), with a margin: the
+// lag this covers. A skipped reading can make the gap longer; then the consent
+// is not credited, and the newcomer is counted at their next sighting.
 export const RECENT_CONSENT_REPLY_MS = 75_000;
 
 /**
