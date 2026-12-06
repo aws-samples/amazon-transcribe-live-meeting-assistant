@@ -429,8 +429,9 @@ admits guests with nobody hosting it (see
 [Scheduled Integration Tests](../docs/scheduled-integration-tests.md#optional-a-google-meet-meeting)).
 Without it the test skips. It also skips when Google Meet has not let a guest
 in after three guest tasks or ten minutes in all, whichever comes first (each
-task is waited for at most five minutes); a guest that never reaches Meet's page
-fails it.
+task is waited for at most five minutes, and a task whose wait the ten minutes
+cut short counts as not admitted). A guest that never reaches Meet's page within
+a full five-minute wait, or whose task ends on its own, fails it.
 
 ```bash
 AWS_PROFILE=default LMA_TEST_MEET_URL=https://meet.google.com/abc-defg-hij \

@@ -510,12 +510,21 @@ class JoinResult:
         return f"{self.outcome} after {len(self.tries)} guest(s): " + "; ".join(self.tries)
 
 
+# join_meeting's defaults, which the integration tests that join a Meet use as
+# they are: guest tasks to try before reporting that Meet would not admit one,
+# the most one task is waited for, and the most all of them are (a guest Meet
+# leaves waiting would otherwise hold a nightly shard for half an hour).
+JOIN_ATTEMPTS = 3
+JOIN_TASK_WAIT_S = 300.0
+JOIN_BUDGET_S = 600.0
+
+
 def join_meeting(
     session: boto3.session.Session,
     start: Callable[[], GuestState],
-    attempts: int = 3,
-    budget_s: float = 600,
-    task_wait_s: float = 300,
+    attempts: int = JOIN_ATTEMPTS,
+    budget_s: float = JOIN_BUDGET_S,
+    task_wait_s: float = JOIN_TASK_WAIT_S,
     min_task_wait_s: float = 120,
     clock: Callable[[], float] = time.monotonic,
     wait: Callable[..., str] = wait_until_joined,
