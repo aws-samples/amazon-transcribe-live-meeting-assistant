@@ -510,10 +510,11 @@ class JoinResult:
         return f"{self.outcome} after {len(self.tries)} guest(s): " + "; ".join(self.tries)
 
 
-# join_meeting's defaults, which the integration tests that join a Meet use as
-# they are: guest tasks to try before reporting that Meet would not admit one,
-# the most one task is waited for, and the most all of them are (a guest Meet
-# leaves waiting would otherwise hold a nightly shard for half an hour).
+# join_meeting's defaults, which the integration tests that join through it use
+# as they are: guest tasks to try before reporting that Meet would not admit one,
+# the most one task is waited for, and the most all of them are (without the
+# budget, three tasks at wait_until_joined's own ten-minute timeout would hold a
+# nightly shard for half an hour).
 JOIN_ATTEMPTS = 3
 JOIN_TASK_WAIT_S = 300.0
 JOIN_BUDGET_S = 600.0
