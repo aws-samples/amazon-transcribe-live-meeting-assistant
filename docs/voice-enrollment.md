@@ -235,7 +235,7 @@ neither.
 | `qwen3-asr-titanet-small` | `fastconformer-transcription-only` |
 | `cohere-transcribe-titanet-small` | `qwen3-asr-transcription-only` |
 | `parakeet-tdt-v3-live-titanet-small` | |
-| `parakeet-tdt-v3-live-nemotron35-titanet-small` | |
+| `parakeet-tdt-v3-live-nemotron35-titanet-small` | `parakeet-unified-en-sortformer` |
 
 The `-sortformer` bundles, the default among them, label speakers with an
 end-to-end diarizer that works frame by frame and produces no per-utterance

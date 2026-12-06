@@ -1331,7 +1331,7 @@ complying with their licences.**
 | NVIDIA Nemotron speech streaming EN 0.6B (ASR, `nemotron-titanet-small`) | NVIDIA Open Model License, not redistributable |
 | Kroko ASR streaming zipformer, English (live preview in `parakeet-tdt-v3-live-kroko-sortformer`; ONNX export by the sherpa-onnx maintainer) | CC-BY-SA (version not stated by the publisher), not redistributable |
 | NVIDIA Parakeet TDT 0.6B v3 and v2 (ASR, offline bundles) | CC-BY-4.0 |
-| NVIDIA Parakeet Unified English 0.6B (ASR, `parakeet-unified-en-sortformer`; int8 ONNX export by the sherpa-onnx maintainer) | NVIDIA Open Model License, not redistributable |
+| NVIDIA Parakeet Unified English 0.6B (ASR, `parakeet-unified-en-sortformer`; int8 ONNX export by the sherpa-onnx project) | NVIDIA Open Model License, not redistributable |
 | Qwen3-ASR 0.6B (ASR, offline Qwen bundles; third-party ONNX export re-hosted by k2-fsa) | Apache-2.0 |
 | Cohere Transcribe 03-2026 2B (ASR, `cohere-transcribe-titanet-small`) | Apache-2.0 |
 | NVIDIA Nemotron 3 Diarization (diarization, `-sortformer` bundles; third-party ONNX export by onnx-community) | OpenMDW-1.1 |
