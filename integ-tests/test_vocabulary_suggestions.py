@@ -33,9 +33,14 @@ on a deployment that identifies the language, where LMA uses no vocabulary.
 ``test_a_user_is_refused_the_suggestions``
     The same three operations, as a throwaway User, are refused at the field.
 
+The test accepts or rejects only suggestions whose meetings are exactly this
+run's meeting, so on a stack with other pending suggestions it decides none of
+them; a term this meeting merged into one already pending is left undecided.
+
 Teardown puts the configuration back, then deletes the users, the meeting (as
-the product deletes one), the vocabulary, its file in the configuration bucket, and any suggestion or
-rejection this meeting left.
+the product deletes one), the vocabulary, its file in the configuration bucket,
+any suggestion only this meeting made and any rejection it left, and puts back
+as they were the pending suggestions this meeting added to.
 """
 
 from __future__ import annotations
@@ -175,6 +180,35 @@ def _partition(ddb, table: str, pk: str) -> list[dict]:
     return [{k: des.deserialize(v) for k, v in item.items()} for item in items]
 
 
+def _put_back_pending(ddb, table: str, call_id: str, before: dict[str, dict]) -> None:
+    """Leave the pending suggestions as this run found them.
+
+    A suggestion only this meeting made is removed. One that was already pending
+    and that this meeting added to is put back as it was, unless another meeting
+    has added to it meanwhile, in which case it is left alone.
+    """
+    from boto3.dynamodb.types import TypeSerializer  # pylint: disable=import-outside-toplevel
+
+    ser = TypeSerializer()
+    for item in _partition(ddb, table, PENDING_PK):
+        meetings = list(item.get("Meetings") or [])
+        if call_id not in meetings:
+            continue
+        key = {"PK": {"S": PENDING_PK}, "SK": {"S": item["SK"]}}
+        earlier = before.get(item["SK"])
+        if earlier is None:
+            if meetings == [call_id]:
+                ddb.delete_item(TableName=table, Key=key)
+            continue
+        if [m for m in meetings if m != call_id] == list(earlier.get("Meetings") or []):
+            ddb.put_item(TableName=table, Item={k: ser.serialize(v) for k, v in earlier.items()})
+
+
+def _only_ours(suggestions: list[dict], call_id: str) -> list[dict]:
+    """The suggestions this run's meeting made on its own: no other meeting's are acted on."""
+    return [s for s in suggestions if list(s.get("Meetings") or []) == [call_id]]
+
+
 @pytest.fixture(scope="module")
 def deployment(client) -> probe.Deployment:
     return probe.Deployment.find(client.stack_name, client.region)
@@ -192,6 +226,16 @@ def run(deployment, client):
     call_id = f"integ-test-vocabulary-{stamp}"
     vocabulary = f"lma-integ-vocabulary-{stamp}"
     created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    # Everything that can fail on a stack without the feature comes before the
+    # throwaway users, so such a stack is left with nothing to clean up.
+    function = _function_name(deployment)
+    from meeting_consent_probe import ConsentSettingsOverride, Stack  # pylint: disable=import-outside-toplevel
+
+    override = ConsentSettingsOverride(
+        Stack.find(client.stack_name, client.region),
+        section="transcription",
+        updated_by="integ-tests/test_vocabulary_suggestions.py",
+    )
     accounts = (("admin", "Admin"), ("user", "User"))
     made = probe.create_role_users(deployment, f"vsg-{stamp}", accounts)
     users = dict(zip((label for label, _ in accounts), made))
@@ -202,17 +246,11 @@ def run(deployment, client):
         "table": table,
         "ddb": ddb,
         "transcribe": transcribe,
-        "function": _function_name(deployment),
+        "function": function,
         "lambda": session.client("lambda"),
+        "pending_before": {},
     }
     meeting_cleanup.track(call_id)
-    from meeting_consent_probe import ConsentSettingsOverride, Stack  # pylint: disable=import-outside-toplevel
-
-    override = ConsentSettingsOverride(
-        Stack.find(client.stack_name, client.region),
-        section="transcription",
-        updated_by="integ-tests/test_vocabulary_suggestions.py",
-    )
     try:
         for user in made:
             probe.sign_in(deployment, user)
@@ -258,12 +296,13 @@ def run(deployment, client):
         override.save()
         # Immediate tier: the function reads the change on its next invocation.
         override.apply(customVocabularyName=vocabulary)
+        # The suggestions already pending, as they are before this run's pass,
+        # so teardown can put back any this meeting's terms were merged into.
+        state["pending_before"] = {item["SK"]: item for item in _partition(ddb, table, PENDING_PK)}
         yield state
     finally:
         override.restore()
-        for item in _partition(ddb, table, PENDING_PK):
-            if call_id in (item.get("Meetings") or []):
-                ddb.delete_item(TableName=table, Key={"PK": {"S": PENDING_PK}, "SK": {"S": item["SK"]}})
+        _put_back_pending(ddb, table, call_id, state["pending_before"])
         for sk in state.get("rejected", []):
             ddb.delete_item(TableName=table, Key={"PK": {"S": REJECTED_PK}, "SK": {"S": sk}})
         meeting_cleanup.delete_meeting(client.stack_name, call_id, region=client.region, created_at=created_at)
@@ -290,13 +329,18 @@ def test_a_meetings_suggestion_is_accepted_into_a_throwaway_vocabulary(deploymen
     assert result.get("Success") is True, result
 
     listing = _data(probe.call(deployment, admin, LIST, {}), "listVocabularySuggestions")
-    ours = [s for s in listing["Suggestions"] if run["call_id"] in (s.get("Meetings") or [])]
-    for suggestion in ours:
+    mentioning = [s for s in listing["Suggestions"] if run["call_id"] in (s.get("Meetings") or [])]
+    for suggestion in mentioning:
         print(f"suggested: {suggestion['HeardAs']} -> {suggestion['Term']} ({suggestion['Phrase']})")
     assert listing["ConfiguredVocabulary"] == run["vocabulary"]
     assert listing["Vocabulary"]["State"] == "READY"
+    # Only suggestions this meeting made alone are accepted or rejected: one it
+    # was merged into belongs to other meetings too, and is left pending.
+    ours = _only_ours(mentioning, run["call_id"])
     kube = [s for s in ours if s["Term"].casefold() == "kubernetes"]
-    assert kube, f"no Kubernetes suggestion from the meeting (model-dependent); got {[s['Term'] for s in ours]}"
+    if not kube and any(s["Term"].casefold() == "kubernetes" for s in mentioning):
+        pytest.skip("Kubernetes was already pending from other meetings on this stack; this test acts only on its own")
+    assert kube, f"no Kubernetes suggestion from the meeting (model-dependent); got {[s['Term'] for s in mentioning]}"
     assert kube[0]["LanguageCode"] == LANGUAGE
 
     decided = _data(

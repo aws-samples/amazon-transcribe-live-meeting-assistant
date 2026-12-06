@@ -324,6 +324,80 @@ def _expiry(meeting: Mapping[str, Any], now: float) -> int:
     return int(expiry)
 
 
+#: How many times one suggestion is read and written again when another pass
+#: changed the same pending row between the read and the write.
+STORE_ATTEMPTS = 4
+
+
+class _RowChanged(Exception):
+    """The pending row changed between this pass's read and its write."""
+
+
+def _merged_item(  # pylint: disable=too-many-arguments
+    suggestion: pure.Suggestion,
+    suggestion_id: str,
+    language_code: str,
+    call_id: str,
+    meeting: Mapping[str, Any],
+    existing: Optional[Mapping[str, Any]],
+    now: float,
+) -> Dict[str, Any]:
+    """The pending row with this suggestion merged in."""
+    stamp = _iso(datetime.fromtimestamp(now, timezone.utc))
+    heard = list(existing.get("HeardAs") or []) if existing else []
+    if suggestion.heard not in heard:
+        heard.append(suggestion.heard)
+    meetings = list(existing.get("Meetings") or []) if existing else []
+    new_meeting = call_id not in meetings
+    if new_meeting:
+        meetings.append(call_id)
+    times = int(existing.get("SuggestedCount") or 1) if existing else 0
+    return {
+        "PK": PENDING_PK,
+        "SK": suggestion_id,
+        "SuggestionId": suggestion_id,
+        "LanguageCode": language_code,
+        "Term": existing.get("Term") if existing else suggestion.term,
+        "Phrase": existing.get("Phrase") if existing else suggestion.phrase,
+        "DisplayAs": (existing.get("DisplayAs") if existing else suggestion.display_as) or None,
+        "Reason": (existing.get("Reason") if existing else suggestion.reason) or None,
+        "HeardAs": heard[-MAX_HEARD:],
+        "Meetings": meetings[-MAX_MEETINGS:],
+        "SuggestedCount": times + 1 if new_meeting else max(times, 1),
+        "FirstSuggestedAt": existing.get("FirstSuggestedAt") if existing else stamp,
+        "LastSuggestedAt": stamp,
+        "ExpiresAfter": _expiry(meeting, now),
+        # Bumped on every write, so a write can require the row it read.
+        "Revision": int(existing.get("Revision") or 0) + 1 if existing else 1,
+    }
+
+
+def write_pending(item: Mapping[str, Any], existing: Optional[Mapping[str, Any]]) -> None:
+    """Write a pending row only if it is still the one ``existing`` was read from.
+
+    Raises _RowChanged when another pass (or an Admin's decision) wrote or
+    removed the row since, so the caller reads it again rather than overwriting
+    the other writer's additions.
+    """
+    kwargs: Dict[str, Any] = {"TableName": EVENT_SOURCING_TABLE, "Item": _typed(item)}
+    if existing is None:
+        # A row past its expiry is read as absent and may be replaced.
+        kwargs["ConditionExpression"] = "attribute_not_exists(PK) OR ExpiresAfter < :now"
+        kwargs["ExpressionAttributeValues"] = {":now": {"N": str(int(time.time()))}}
+    elif existing.get("Revision") is not None:
+        kwargs["ConditionExpression"] = "Revision = :revision"
+        kwargs["ExpressionAttributeValues"] = {":revision": {"N": str(int(existing["Revision"]))}}
+    else:
+        # A row written before rows carried a revision.
+        kwargs["ConditionExpression"] = "attribute_exists(PK) AND attribute_not_exists(Revision)"
+    try:
+        dynamodb.put_item(**kwargs)
+    except ClientError as error:
+        if error.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            raise _RowChanged() from error
+        raise
+
+
 def store_suggestions(  # pylint: disable=too-many-arguments
     suggestions: List[pure.Suggestion],
     language_code: str,
@@ -339,49 +413,40 @@ def store_suggestions(  # pylint: disable=too-many-arguments
     again over the same meeting does not raise the count; a new term is added
     while the language has fewer than MAX_PENDING. Each suggestion is read again
     just before it is written, and dropped if its pair was rejected meanwhile,
-    so a decision an Admin made while the model call ran is not undone.
+    so a decision an Admin made while the model call ran is not undone. The
+    write is conditional on the row being the one just read: when two passes
+    finish at once for the same term, the second reads the first's row again
+    and adds to it, so both meetings' additions are kept.
     """
     now = time.time() if now is None else now
-    stamp = _iso(datetime.fromtimestamp(now, timezone.utc))
     added = merged = 0
     count = len(pending)
     for suggestion in suggestions:
         suggestion_id = f"{language_code}#{pure.term_key(suggestion.term)}"
-        if is_rejected(language_code, suggestion.heard, suggestion.term):
-            continue
-        existing = read_pending(suggestion_id)
-        if existing is None and count >= MAX_PENDING:
-            continue
-        heard = list(existing.get("HeardAs") or []) if existing else []
-        if suggestion.heard not in heard:
-            heard.append(suggestion.heard)
-        meetings = list(existing.get("Meetings") or []) if existing else []
-        new_meeting = call_id not in meetings
-        if new_meeting:
-            meetings.append(call_id)
-        times = int(existing.get("SuggestedCount") or 1) if existing else 0
-        item = {
-            "PK": PENDING_PK,
-            "SK": suggestion_id,
-            "SuggestionId": suggestion_id,
-            "LanguageCode": language_code,
-            "Term": existing.get("Term") if existing else suggestion.term,
-            "Phrase": existing.get("Phrase") if existing else suggestion.phrase,
-            "DisplayAs": (existing.get("DisplayAs") if existing else suggestion.display_as) or None,
-            "Reason": (existing.get("Reason") if existing else suggestion.reason) or None,
-            "HeardAs": heard[-MAX_HEARD:],
-            "Meetings": meetings[-MAX_MEETINGS:],
-            "SuggestedCount": times + 1 if new_meeting else max(times, 1),
-            "FirstSuggestedAt": existing.get("FirstSuggestedAt") if existing else stamp,
-            "LastSuggestedAt": stamp,
-            "ExpiresAfter": _expiry(meeting, now),
-        }
-        dynamodb.put_item(TableName=EVENT_SOURCING_TABLE, Item=_typed(item))
-        if existing is None:
-            added += 1
-            count += 1
+        for _attempt in range(STORE_ATTEMPTS):
+            if is_rejected(language_code, suggestion.heard, suggestion.term):
+                break
+            existing = read_pending(suggestion_id)
+            if existing is None and count >= MAX_PENDING:
+                break
+            item = _merged_item(
+                suggestion, suggestion_id, language_code, call_id, meeting, existing, now
+            )
+            try:
+                write_pending(item, existing)
+            except _RowChanged:
+                continue
+            if existing is None:
+                added += 1
+                count += 1
+            else:
+                merged += 1
+            break
         else:
-            merged += 1
+            LOGGER.warning(
+                "Pending suggestion %s kept changing; this meeting's addition was not stored",
+                suggestion_id,
+            )
     return added, merged
 
 

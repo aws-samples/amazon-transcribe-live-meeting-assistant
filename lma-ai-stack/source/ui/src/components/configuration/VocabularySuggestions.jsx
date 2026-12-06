@@ -48,6 +48,11 @@ const client = generateClient();
 
 const errorMessage = (error) => error?.errors?.[0]?.message || error?.message || 'The request failed.';
 
+// Shown beside the Accept button, before an accept rather than only after one.
+const ACCEPT_TIMING_NOTE =
+  'Accept between meetings: Amazon Transcribe takes a few minutes to update the vocabulary, ' +
+  'and a meeting that starts meanwhile may not be able to use it.';
+
 const STATE_INDICATOR = { READY: 'success', PENDING: 'in-progress', FAILED: 'error' };
 
 const VocabularyState = ({ vocabulary = null }) => {
@@ -225,7 +230,12 @@ const VocabularySuggestions = () => {
             wrapLines
             header={
               <Box float="right">
-                <SpaceBetween direction="horizontal" size="xs">
+                <SpaceBetween direction="horizontal" size="xs" alignItems="center">
+                  {vocabulary && (
+                    <Box variant="small" color="text-body-secondary">
+                      {ACCEPT_TIMING_NOTE}
+                    </Box>
+                  )}
                   <Button iconName="refresh" ariaLabel="Refresh suggestions" onClick={load} disabled={busy} />
                   <Button onClick={reject} disabled={busy || selected.length === 0}>
                     Reject
