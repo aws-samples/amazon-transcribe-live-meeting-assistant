@@ -29,6 +29,11 @@ from __future__ import annotations
 import boto3
 import pytest
 
+# The ASR MicroVM stack is a per-stack choice (EnableMicrovmAsr) and is absent
+# in Regions without Lambda MicroVMs, so a stack without it keeps this a skip
+# under --no-skips rather than a failure (see conftest._is_deselected_by_marker).
+pytestmark = pytest.mark.optional_feature
+
 READY = "ready warm=True"
 RESUMED = "resumed after about"
 VALIDATE_REQUESTED = "validate requested (request 1)"
