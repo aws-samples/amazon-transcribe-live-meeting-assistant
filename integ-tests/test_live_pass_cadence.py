@@ -122,8 +122,11 @@ def observed(client):
         follow_up_due = first_sent + settings["interval"] + FOLLOW_UP_SLACK_SECONDS
         # The first run to finish, whatever it read: a run whose model call
         # failed counts, and records when it started, without moving the marker.
-        state = _wait(meeting, 1, 0.0, follow_up_due - time.time())
+        # It may finish after the follow-up was due, as long as it started
+        # before: the assertion is on its start, which a follow-up's would not be.
+        state = _wait(meeting, 1, 0.0, follow_up_due + RUN_SLACK_SECONDS - time.time())
         run_at = state.get("LastRunAt")
+        second_end = max(float(s["EndTime"]) for s in second)
         result["first_run"] = {
             "after_seconds": round(time.time() - sent, 1),
             "before_follow_up_seconds": round(follow_up_due - sent, 1),
@@ -131,7 +134,9 @@ def observed(client):
             "started_seconds": round(float(run_at) - sent, 1) if run_at is not None else None,
             "runs": int(state.get("RunCount") or 0),
             "read_to": float(state.get("LastSegmentEndTime") or 0),
-            "second_end": max(float(s["EndTime"]) for s in second),
+            "second_end": second_end,
+            # Whether that run read the segments; False when its model call failed.
+            "read": float(state.get("LastSegmentEndTime") or 0) >= second_end,
         }
         if result["first_run"]["runs"] < 1:
             # Wait out the follow-up, so the next burst finds the interval
@@ -139,11 +144,11 @@ def observed(client):
             _wait(meeting, 1, 0.0, RUN_SLACK_SECONDS)
         # After the first run, so the follow-up's interval is counted from it.
         meeting.send_segments(third)
-        sent = time.monotonic()
+        sent = time.time()
         last_end = max(float(s["EndTime"]) for s in third)
         state = _wait(meeting, 2, last_end, settings["interval"] + RUN_SLACK_SECONDS)
         result["after_pause"] = {
-            "after_seconds": round(time.monotonic() - sent, 1),
+            "after_seconds": round(time.time() - sent, 1),
             "runs": int(state.get("RunCount") or 0),
             "read_to": float(state.get("LastSegmentEndTime") or 0),
             "last_end": last_end,
@@ -171,7 +176,7 @@ def observed(client):
             }
             _sleep_until(follow_up_at + settings["interval"] + FOLLOW_UP_SLACK_SECONDS)
             meeting.send_segments(topped_up)
-            sent = time.monotonic()
+            sent = time.time()
             last_end = max(float(s["EndTime"]) for s in topped_up)
             # A run queued, and skipped, when speech resumed would hold the next
             # until an interval after it.
@@ -179,7 +184,7 @@ def observed(client):
                 meeting, result["resumed"]["runs_before"] + 1, last_end, resumed_at + settings["interval"] - time.time()
             )
             result["topped_up"] = {
-                "after_seconds": round(time.monotonic() - sent, 1),
+                "after_seconds": round(time.time() - sent, 1),
                 "runs": int(state.get("RunCount") or 0),
                 "read_to": float(state.get("LastSegmentEndTime") or 0),
                 "last_end": last_end,
@@ -204,7 +209,7 @@ def test_the_first_run_starts_once_enough_has_been_said(observed) -> None:
     """
     first = observed["first_run"]
     assert first["runs"] >= 1, (
-        f"no run finished before the first segment's follow-up was due "
+        f"no run finished within {RUN_SLACK_SECONDS} s of the first segment's follow-up being due "
         f"({first['before_follow_up_seconds']} s after the {observed['settings']['needed']}th "
         f"segment was sent): {observed}"
     )
@@ -212,10 +217,11 @@ def test_the_first_run_starts_once_enough_has_been_said(observed) -> None:
     assert first["started_seconds"] < first["before_follow_up_seconds"], (
         f"the first run started when the first segment's follow-up could have: {observed}"
     )
-    if first["read_to"] < first["second_end"]:
+    if not first["read"]:
         warnings.warn(
-            f"the first run of {observed['call_id']} started on time but read none of the segments "
-            f"(read_to {first['read_to']}): its model call failed or its answer was malformed; "
+            f"the first run of {observed['call_id']} started on time but did not read all the "
+            f"segments (read_to {first['read_to']}, last segment ending at {first['second_end']}); "
+            "a run moves no read marker when its model call fails or its answer is malformed, and "
             "the live guidance analyzer's log for the CallId says which",
             stacklevel=1,
         )
