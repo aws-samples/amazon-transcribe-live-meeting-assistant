@@ -209,8 +209,8 @@ the tabs, on every tab; see [The Live panel](#the-live-panel).
     (.docx)**, **PDF (.pdf)**, **Web page (.html)**, **Markdown (.md)** and
     **Plain text (.txt)**, the transcript also as **Excel (.xlsx)**, and each
     copied to the clipboard as Markdown (**Copy to clipboard (Markdown)**; the
-    header confirms the copy). The transcript's entries are disabled, with the reason,
-    once the Retention settings have deleted it.
+    header confirms the copy). The transcript's entries are disabled, with the
+    reason, once the Retention settings have deleted it.
   - **Recordings** — the **Audio** and **Video** recordings, one entry per
     session for a meeting the Virtual Participant joined again
     ([Join again](virtual-participant.md#join-again)). Each opens through a link the server issues when it is chosen, as
@@ -1033,8 +1033,8 @@ in the browser; use **Download › Meeting pack (PDF files)…**.
 ### Meeting pack and Email participants
 
 **Download › Meeting pack (PDF files)…** and **Download › Email
-participants…**, directly below it, put the meeting's PDF files together, built in your browser from
-what the meeting page shows:
+participants…**, directly below it, put the meeting's PDF files together, built
+in your browser from what the meeting page shows:
 
 | File | What it is |
 |---|---|

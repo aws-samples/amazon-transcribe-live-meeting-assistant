@@ -5,8 +5,8 @@
  */
 
 /**
- * Download › Whiteboards (PDF), Meeting pack… and Summary › Email
- * participants…, through the Download menu: what is ticked, what is disabled
+ * Download › Whiteboards (PDF), Meeting pack… and Email participants…,
+ * through the Download menu: what is ticked, what is disabled
  * and why, progress and sizes, the size warning, the .eml draft, and the
  * mailto fallback.
  */
