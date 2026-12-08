@@ -97,3 +97,15 @@ export const tokenRequestBody = (grant: TokenGrant, clientId: string, redirectUr
   params.append('redirect_uri', redirectUri);
   return params;
 };
+
+/**
+ * The form body of a request to the revocation endpoint (`/oauth2/revoke`),
+ * which ends a refresh token and the tokens issued from it. The web app client
+ * has no secret, so the client id is enough.
+ */
+export const revokeRequestBody = (refreshToken: string, clientId: string): URLSearchParams => {
+  const params = new URLSearchParams();
+  params.append('token', refreshToken);
+  params.append('client_id', clientId);
+  return params;
+};

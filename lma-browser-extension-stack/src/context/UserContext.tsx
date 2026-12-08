@@ -13,6 +13,7 @@ import {
   codeChallengeFor,
   createCodeVerifier,
   extensionRedirectUri,
+  revokeRequestBody,
   tokenRequestBody,
 } from '../lib/oauth';
 
@@ -180,11 +181,27 @@ function UserProvider({ children }: any) {
     }
   }, [settings, exchangeCodeForToken]);
 
+  // Signing out removes the stored tokens wherever they are kept: in the
+  // extension's storage (chrome.storage.local) or, with the panel run as a web
+  // page, in localStorage. The refresh token is then revoked, so a copy of it
+  // can no longer get new tokens; that is best effort, since the stored tokens
+  // are already gone.
   const logout = useCallback(() => {
+    const refreshToken = user.refresh_token;
+    if (typeof chrome !== 'undefined' && chrome.storage) {
+      chrome.storage.local.remove('authTokens');
+    }
     localStorage.removeItem('authTokens');
     setUser({});
     setLoggedIn(false);
-  }, []);
+    if (refreshToken && settings.cognitoDomain && settings.clientId) {
+      fetch(`${settings.cognitoDomain}/oauth2/revoke`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: revokeRequestBody(refreshToken, `${settings.clientId}`),
+      }).catch((error) => console.error('error revoking the refresh token', error));
+    }
+  }, [user, settings]);
 
   return (
     <UserContext.Provider value={{ user, login, logout, exchangeCodeForToken, loggedIn, checkTokenExpired }}>

@@ -26,13 +26,20 @@ function Probe() {
 }
 
 const tokenRequests: URLSearchParams[] = [];
+const revokeRequests: URLSearchParams[] = [];
 
 beforeEach(() => {
   tokenRequests.length = 0;
+  revokeRequests.length = 0;
   sessionStorage.clear();
+  localStorage.clear();
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (_url: string, init: { body: URLSearchParams }) => {
+    vi.fn(async (url: string, init: { body: URLSearchParams }) => {
+      if (url.endsWith('/oauth2/revoke')) {
+        revokeRequests.push(new URLSearchParams(init.body));
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
       tokenRequests.push(new URLSearchParams(init.body));
       return { ok: true, status: 200, json: async () => TOKENS };
     }),
@@ -108,5 +115,56 @@ describe('sign-in with the panel run as a web page', () => {
     });
     expect(redeemed).toBe(false);
     expect(tokenRequests).toHaveLength(0);
+  });
+});
+
+describe('signing out', () => {
+  // A token that expires in an hour, so the stored tokens are restored on load.
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const live = { ...TOKENS, access_token: `h.${btoa(JSON.stringify({ exp }))}.s` };
+
+  it('removes the tokens from the extension storage, so a reload is signed out, and revokes the refresh token', async () => {
+    const stored: { authTokens?: object } = { authTokens: live };
+    (global as any).chrome = {
+      runtime: { id: 'extid' },
+      storage: {
+        local: {
+          get: (_key: string, callback: (r: object) => void) => callback({ ...stored }),
+          set: vi.fn((value: object) => Object.assign(stored, value)),
+          remove: vi.fn((key: string) => {
+            delete (stored as any)[key];
+          }),
+        },
+      },
+    };
+    const first = render(<UserProvider><Probe /></UserProvider>);
+    await waitFor(() => expect(context.loggedIn).toBe(true));
+
+    act(() => context.logout());
+
+    expect(context.loggedIn).toBe(false);
+    expect(stored.authTokens).toBeUndefined();
+    await waitFor(() => expect(revokeRequests).toHaveLength(1));
+    expect(revokeRequests[0].get('token')).toBe('r');
+    expect(revokeRequests[0].get('client_id')).toBe(CLIENT);
+
+    // Reopening the panel reads the storage again and stays signed out.
+    first.unmount();
+    render(<UserProvider><Probe /></UserProvider>);
+    await act(async () => {});
+    expect(context.loggedIn).toBe(false);
+  });
+
+  it('removes the tokens kept by the panel run as a web page', async () => {
+    (global as any).chrome = {};
+    localStorage.setItem('authTokens', JSON.stringify(live));
+    render(<UserProvider><Probe /></UserProvider>);
+    await waitFor(() => expect(context.loggedIn).toBe(true));
+
+    act(() => context.logout());
+
+    expect(context.loggedIn).toBe(false);
+    expect(localStorage.getItem('authTokens')).toBeNull();
+    await waitFor(() => expect(revokeRequests).toHaveLength(1));
   });
 });
