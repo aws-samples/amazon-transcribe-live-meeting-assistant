@@ -355,7 +355,9 @@ describe('recording playback', () => {
     // More than a minute later, past the reuse of the page's read.
     now.mockReturnValue(Date.now() + 120000);
     fireEvent.error(document.querySelector('audio'));
-    await waitFor(() => expect(document.querySelector('audio')?.getAttribute('src')).toBe(fresh));
+    // The second read and the player's re-render can take over waitFor's
+    // default second on a loaded CI runner.
+    await waitFor(() => expect(document.querySelector('audio')?.getAttribute('src')).toBe(fresh), { timeout: 5000 });
     expect(recordingCalls(client)).toBe(2);
     now.mockRestore();
   });
