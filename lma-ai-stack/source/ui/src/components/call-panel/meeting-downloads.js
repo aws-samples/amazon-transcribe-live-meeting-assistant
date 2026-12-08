@@ -176,14 +176,14 @@ const recordingLabels = (label, entries) => {
   if (entries.some((entry) => entry.session === null)) {
     return entries.map((_entry, index) => `${label}, session ${index + 1}`);
   }
-  const distinct = new Set(entries.map((entry) => entry.session));
+  const counts = new Map();
+  entries.forEach(({ session }) => counts.set(session, (counts.get(session) || 0) + 1));
   const seen = new Map();
   return entries.map(({ session }) => {
     const part = (seen.get(session) || 0) + 1;
     seen.set(session, part);
-    const several = entries.filter((entry) => entry.session === session).length > 1;
-    if (distinct.size === 1) return `${label}, part ${part}`;
-    return several ? `${label}, session ${session}, part ${part}` : `${label}, session ${session}`;
+    if (counts.size === 1) return `${label}, part ${part}`;
+    return counts.get(session) > 1 ? `${label}, session ${session}, part ${part}` : `${label}, session ${session}`;
   });
 };
 

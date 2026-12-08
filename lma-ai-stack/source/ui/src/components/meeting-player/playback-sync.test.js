@@ -416,6 +416,19 @@ describe("a meeting's capture sessions", () => {
     expect(playbackSessions(late).at(-1).recordingUrl).toBe('https://b/a3.wav');
   });
 
+  it("play a past session's latest video, as each video upload replaces the current one", () => {
+    const meeting = {
+      ...CONTINUED,
+      videoRecordingUrls: ['https://b/v1.mp4', 'https://b/v1b.mp4', 'https://b/v3.mp4'],
+      videoRecordingUrlSessions: [1, 1, 3],
+    };
+    expect(playbackSessions(meeting).map((s) => [s.number, s.videoRecordingUrl])).toEqual([
+      [1, 'https://b/v1b.mp4'],
+      [2, null],
+      [3, 'https://b/v3.mp4'],
+    ]);
+  });
+
   it('pair links stored without their sessions in order, when there is one per session', () => {
     const meeting = { ...CONTINUED, recordingUrlSessions: undefined, videoRecordingUrls: undefined };
     expect(playbackSessions(meeting).map((s) => s.recordingUrl)).toEqual([

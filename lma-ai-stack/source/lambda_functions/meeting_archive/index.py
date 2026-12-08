@@ -986,7 +986,10 @@ def plan_archive(
         ("video", "VideoRecordingUrl", "VideoRecordingUrls", VIDEO_PREFIX),
     ):
         urls = session_urls(meeting, single, many)
-        for url, (number, part) in zip(urls, session_parts(meeting, many, urls)):
+        # In session order, each session's parts in the order they were
+        # stored, as the meeting page's Download menu lists them.
+        ordered = sorted(zip(urls, session_parts(meeting, many, urls)), key=lambda e: e[1])
+        for url, (number, part) in ordered:
             key = recording_key(url, prefix)
             size = object_size(key) if key else None
             label = f"{kind.capitalize()} recording, session {number}"

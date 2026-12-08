@@ -565,8 +565,8 @@ def test_a_further_recording_of_a_session_is_included_as_a_part_of_it(fakes):
     audio = [entry for entry in details["Sessions"] if entry["Kind"] == "audio"]
     assert audio == [
         {"Kind": "audio", "Session": 1, "File": "recordings/audio-session-1.wav"},
-        {"Kind": "audio", "Session": 2, "File": "recordings/audio-session-2.wav"},
         {"Kind": "audio", "Session": 1, "Part": 2, "File": "recordings/audio-session-1-part-2.wav"},
+        {"Kind": "audio", "Session": 2, "File": "recordings/audio-session-2.wav"},
     ]
     assert "Audio recording, session 1, part 2" in archive.read("README.md").decode()
 
