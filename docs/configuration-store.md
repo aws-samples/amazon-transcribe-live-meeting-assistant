@@ -391,7 +391,7 @@ so a release cannot ship a default its own save would refuse.
 | `meeting_sharing` | `shareWithListedParticipants`, `true` or `false`; nothing else |
 | `retention` | `meetingRecordExpirationInDays` and `transcriptionExpirationInDays`, numbers of days of at least 0.1, each at most the baseline's value (`maximumIsDefault`, below); `transcriptDeletionAfterSummary` and `recordingDeletionAfterSummary`, each one of `off`, `immediately`, `after_15_minutes`, `after_30_minutes` and `after_60_minutes`; `transcriptDeletionScope`, `everything` or `raw_content` (see [Transcript and Recording Deletion After the Summary](transcript-deletion.md)) |
 | `meeting_consent` | `mode` and `consentRule` from their fixed lists; the two notice texts of 1 to 2,000 characters; the two phrase lists of 1 to 1,000 characters; `allowPerMeetingOverride`, `keepEvidenceScreenshots`, `leaveOnObjection`, `readSpokenReplies`, `advanceConsentEnabled` and `keepAdvanceConsentDeviceDetails`, `true` or `false`; `advanceConsentMaxDays`, a whole number from 1 to 365; `advanceConsentText`, text of 1 to 2,000 characters; `verifierModelId`, one of the image-capable models the Key frame text setting offers; `clientsWithoutConsent`, `accept_with_warning` or `reject`; nothing else |
-| `virtual_participant` | The display name as text of 1 to 128 characters, not blank; the provider from its parameter's list; wake phrases as text; the activation duration, poll interval and poll counts as whole numbers in their parameters' ranges; the ElevenLabs agent and Simli face ids in the characters their services use, empty for none |
+| `virtual_participant` | The display name as text of 1 to 128 characters, not blank; the introduction message as one line of at most 400 characters, empty for the `IntroMessage` parameter's message; the provider from its parameter's list; wake phrases as text; the activation duration, poll interval and poll counts as whole numbers in their parameters' ranges; the ElevenLabs agent and Simli face ids in the characters their services use, empty for none |
 | `call_pricing` | Prices that are finite and not negative, under `regions › <region or default> › <service>/<api-or-model> › <unit>`; region codes in the form `us-east-1`; each price's source under `sources`, laid out the same way, with a `basis` of `price-list-api`, `pricing-page` or `estimate`, a `retrieved` date written `YYYY-MM-DD`, an `https://` `url` and text fields of bounded length; the lists and notes as lists and objects of text; `currency` `USD`; no keys the estimator does not read |
 
 ### The validator
@@ -1374,7 +1374,10 @@ timing) are listed there too, though no release had them as parameters.
 - `lma_config/setting_defaults.json` holds each setting's shipped default and
   type, by section and setting, and, for each one that was a stack
   parameter in a release, the parameter it replaced
-  (`formerParameter`). The seeder writes the defaults into `Config#default`,
+  (`formerParameter`). A former parameter can stay in a nested stack as the
+  task's fallback with a default of its own: Virtual Participant › Introduction
+  message ships empty, and while it is empty the Virtual Participant stack's
+  `IntroMessage` parameter, at the built-in message, is posted. The seeder writes the defaults into `Config#default`,
   under the content of the other default files and the `ConfigurationPreset` and
   `CustomConfigPath` stack parameters.
 - `read_setting(section, setting)` is how a Python reader gets a value: the

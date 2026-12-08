@@ -900,6 +900,20 @@ def test_the_display_name_is_a_setting_with_the_parameter_as_its_fallback(templa
     assert f"process.env.LMA_IDENTITY || '{shipped['default']}'" in details
 
 
+def test_the_intro_message_parameter_is_only_the_settings_fallback(template: dict) -> None:
+    """lma-main.yaml neither declares nor passes IntroMessage.
+
+    docs/virtual-participant.md says so: the Configuration page setting is
+    where the message is set, and the nested stack's parameter keeps its
+    default as the fallback.
+    """
+    main = yaml.load((TEMPLATE.parents[1] / "lma-main.yaml").read_text(), Loader=_CfnLoader)
+    passed = main["Resources"]["VIRTUALPARTICIPANTSTACK"]["Properties"]["Parameters"]
+    assert "IntroMessage" not in main["Parameters"]
+    assert "IntroMessage" not in passed
+    assert "IntroMessage" in template["Parameters"]
+
+
 def test_launcher_passes_the_watchdog_tunables_as_static_config(launcher: str) -> None:
     """The MicroVM path must inherit these, and MICROVM is the default launch type.
 
