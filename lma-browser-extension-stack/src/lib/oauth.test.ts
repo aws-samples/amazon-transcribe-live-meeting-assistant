@@ -13,6 +13,7 @@ import {
   codeChallengeFor,
   createCodeVerifier,
   extensionRedirectUri,
+  revokeRequestBody,
   takeAuthorizationCode,
   tokenRequestBody,
 } from './oauth';
@@ -102,5 +103,14 @@ describe('the authorization code in the address', () => {
     expect(takeAuthorizationCode(window.location, window.history)).toBeNull();
     expect(replaceState).not.toHaveBeenCalled();
     replaceState.mockRestore();
+  });
+});
+
+describe('revokeRequestBody', () => {
+  it('names the refresh token and the client, and nothing else', () => {
+    const body = revokeRequestBody('the-refresh-token', 'client123');
+    expect([...body.keys()].sort()).toEqual(['client_id', 'token']);
+    expect(body.get('token')).toBe('the-refresh-token');
+    expect(body.get('client_id')).toBe('client123');
   });
 });
