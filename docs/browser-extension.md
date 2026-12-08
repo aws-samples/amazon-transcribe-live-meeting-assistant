@@ -69,6 +69,11 @@ Navigate to your meeting platform's page. If you already have it loaded, please 
   
 Select the `Start Listening` button.  
 Choose `Allow` on the popup asking you to share the browser tab.
+Until the tab is shared, the panel shows *Starting…* with a **Cancel** button.
+
+The extension runs one capture at a time. **Stop Listening**, closing the side
+panel, and **Log out** each end the capture and the meeting's stream. A capture
+whose side panel was closed while it ran stops on its own within 30 seconds.
   
    <p align="center"><img src="../images/readme-browser-extension-listening.png" alt="Browser Extension Listening" width="350"/></p>
 

@@ -38,7 +38,7 @@ function Capture() {
   const { navigate } = useNavigation();
   const { user, logout } = useUserContext();
   const settings = useSettings();
-  const { currentCall, muted, setMuted, paused, setPaused, activeSpeaker, metadata, fetchMetadata, isTranscribing, startTranscription, stopTranscription, platform, startError, setStartError, consentFrame, postInMeetingChat, reportObjection, videoState, stopVideo } = useIntegration();
+  const { currentCall, muted, setMuted, paused, setPaused, activeSpeaker, metadata, fetchMetadata, isTranscribing, isStarting, startTranscription, stopTranscription, platform, startError, setStartError, consentFrame, postInMeetingChat, reportObjection, videoState, stopVideo } = useIntegration();
   // "Also record screen video" (lib/panel-video.ts): offered when the transcriber allows video
   // from the extension, and off at the start of every meeting.
   const [videoEnabled, setVideoEnabled] = React.useState(false);
@@ -326,6 +326,15 @@ function Capture() {
               <Button fullWidth={true} variant='primary' onClick={() => stopListening()}>Stop Listening</Button>
               {videoPanel}
               {consentPanel}
+            </>
+            : isStarting === true ?
+            // Until the recorder reports that its audio runs: Start again would
+            // start nothing, and Cancel ends what has been started.
+            <>
+              <Alert type="info" header="Starting…">
+                Choose the tab to share in the browser&apos;s prompt. Listening starts once it is shared.
+              </Alert>
+              <Button fullWidth={true} onClick={() => stopListening()}>Cancel</Button>
             </>
             :
             <>
