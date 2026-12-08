@@ -20,7 +20,7 @@
  * back to the attendee count and the names it has seen, and the pane is tried
  * again a minute later.
  *
- * NOT YET MEASURED IN A LIVE MEETING. Unlike the Teams pane, whose DOM was
+ * ONLY PARTLY SEEN IN A LIVE MEETING. Unlike the Teams pane, whose DOM was
  * measured in live meetings, the shapes below are assumptions about the Zoom
  * web client, written from the class names the evidence screenshots already
  * rely on and from the web client's published markup:
@@ -35,7 +35,11 @@
  *   "(Host, me)", in `.participants-item__name-label`, both inside a
  *   `.participants-li` row;
  * - attendees waiting to be admitted, which a host's pane lists too, are
- *   inside an element whose class contains "waiting-room";
+ *   inside an element whose class contains "waiting-room". In one live
+ *   meeting (2026-12-08) the reader found every row, the VP's own included,
+ *   marked so, and no title: a marker that also covers the VP's row is taken
+ *   as a class around the whole list, not the waiting room
+ *   (parseZoomParticipants), and the log names the marker's class;
  * - the list is virtualised: in a long meeting only the rows in view are
  *   drawn, so the rows read can be fewer than N. They are not scrolled; the
  *   seats no name accounts for stay unidentified (consent-roster.ts).
@@ -136,7 +140,7 @@ export function readZoomParticipantsInPage(sel: ZoomParticipantsSelectors): Zoom
             name: (el.textContent || '').slice(0, 200),
             label: (labelEl?.textContent || '').slice(0, 100),
             waiting: !!waitingEl,
-            ...(waitingEl ? { waitingClass: String((waitingEl as any).className || '').slice(0, 120) } : {}),
+            ...(waitingEl ? { waitingClass: (waitingEl.getAttribute('class') ?? '').slice(0, 120) } : {}),
         });
     }
     return { found: true, title: titleEl ? (titleEl.textContent || '').slice(0, 100) : null, rows };
@@ -226,11 +230,14 @@ export function parseZoomParticipants(dom: ZoomParticipantsDom, ownNames: string
         return roles.includes('me') || rolesOf(row.label).includes('me') || own.has(normalizeParticipantName(name));
     };
     // The VP reads the pane from inside the meeting, so its own row is never in
-    // the waiting room. When the waiting-room marker covers that row too, it is
-    // a class on something around the whole list rather than the waiting room,
-    // and no row is taken as waiting.
-    const markerCoversList = dom.rows.some((row) => row.waiting && isOwnRow(row));
-    const inMeeting = markerCoversList ? dom.rows : dom.rows.filter((row) => !row.waiting);
+    // the waiting room. When the element that marks a row as waiting is the one
+    // that also marks the VP's row, it is a class on something around the whole
+    // list rather than the waiting room, and rows it marks are not taken as
+    // waiting; a row marked by another, nearer, waiting-room element still is.
+    const ownMarker = dom.rows.find((row) => row.waiting && isOwnRow(row))?.waitingClass;
+    const isWaiting = (row: ZoomParticipantRow): boolean =>
+        row.waiting && !(ownMarker !== undefined && row.waitingClass === ownMarker);
+    const inMeeting = dom.rows.filter((row) => !isWaiting(row));
     if (inMeeting.length === 0) return { ok: false, why: 'no participant rows' };
     if (count !== null && inMeeting.length > count) return { ok: false, why: 'more rows than the title counts' };
     const seen = new Set<string>();
@@ -443,8 +450,11 @@ export class ZoomParticipantsPane {
             this.guard.noteRead(names);
             if (this.guard.disabled) return null;
             if (reading?.ok) {
+                const marked = dom?.rows.filter((row) => row.waiting).length ?? 0;
+                const markers = [...new Set((dom?.rows ?? []).map((row) => row.waitingClass).filter(Boolean))].join(' | ');
                 this.log.info(
                     `[zoom-participants] participants pane read: ${reading.rows} row(s) drawn` +
+                        `${marked ? ` (${marked} marked waiting by class "${markers}")` : ''}` +
                         `${reading.count === null ? '' : ` of ${reading.count} in the meeting, the VP included`}; ${reading.names.length} other name(s).`,
                 );
             } else {

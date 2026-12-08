@@ -9,7 +9,8 @@
  * and the Zoom Meeting SDK's attendee list (zoom-participants-pane.ts).
  *
  * The fixture DOM below is shaped like the Zoom web client's participants
- * pane AS ASSUMED, not as measured: `.participants-section-container` around
+ * pane AS ASSUMED, not as measured (one live meeting showed every row marked
+ * as waiting and no title; see the wrapper tests): `.participants-section-container` around
  * the list, a `.participants-header__title` reading "Participants (N)", and
  * one `.participants-li` row per participant holding
  * `.participants-item__display-name` and `.participants-item__name-label`
@@ -60,8 +61,8 @@ class FakeElement {
         }
     }
 
-    get className(): string {
-        return this.classes.join(' ');
+    getAttribute(name: string): string | null {
+        return name === 'class' ? this.classes.join(' ') : null;
     }
 
     get textContent(): string {
@@ -147,8 +148,9 @@ test('no pane on screen reads as not found', () => {
 });
 
 test('a waiting-room class around the whole list does not take the attendees out of the meeting', () => {
-    // As a live Zoom web client drew it: both rows, the VP's included, sat inside
-    // an element whose class named the waiting room, and no title was found.
+    // What a live Zoom web client's pane read as: both rows, the VP's included,
+    // marked as in the waiting room, and no title. The wrapper is how that
+    // reading is explained (inferred from the log, not seen in the markup).
     const dom = inPage(
         el(
             'participants-waiting-room-wrapper',
@@ -157,6 +159,25 @@ test('a waiting-room class around the whole list does not take the attendees out
     );
     assert.equal(dom.rows.length, 2);
     assert.ok(dom.rows.every((r) => r.waiting && r.waitingClass === 'participants-waiting-room-wrapper'));
+    assert.deepEqual(parseZoomParticipants(dom, ['LMA - strahanr@example.com']), {
+        ok: true,
+        count: null,
+        names: ['Bob Example'],
+        rows: 2,
+    });
+});
+
+test('inside such a wrapper, attendees in a real waiting-room section are still not listed', () => {
+    const dom = inPage(
+        el(
+            'participants-waiting-room-wrapper',
+            el(
+                'participants-section-container',
+                el('waiting-room-list-container', row('Waiting Wendy')),
+                el('participants-ul', row('LMA - strahanr@example.com(Me)'), row('Bob Example(Host)')),
+            ),
+        ),
+    );
     assert.deepEqual(parseZoomParticipants(dom, ['LMA - strahanr@example.com']), {
         ok: true,
         count: null,
