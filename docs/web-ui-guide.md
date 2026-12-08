@@ -355,7 +355,13 @@ Once a meeting has ended and its recording has been stored, a player sits above
 the transcript. It plays the video recording when the meeting has one (the video
 file carries the meeting's audio as well) and otherwise the audio recording; a
 meeting with both has a **Video** / **Audio only** switch, which keeps the
-place. During a live meeting there is no player, because neither recording
+place. When the browser cannot decode a video recording, which happens with
+some screen recordings made by the browser extension in Chrome on macOS, the
+player switches to that capture session's audio recording at the same place,
+playing if the video was, and says *"The video could not be played, so the audio
+recording is playing instead."* **Video** can still be chosen again. A video
+with no audio recording beside it says the recording could not be loaded.
+During a live meeting there is no player, because neither recording
 exists until the meeting ends. The player stays at the top of the window when
 the page is scrolled.
 

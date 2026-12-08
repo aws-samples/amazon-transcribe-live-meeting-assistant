@@ -142,6 +142,7 @@ import { formatDurationClock, meetingDurationMillis, platformLabel } from '../co
 import { frameIdSeconds, scrollTranscriptToTime } from '../common/video-keyframes';
 import {
   SEEK_STEP_SECONDS,
+  VIDEO_FALLBACK_NOTICE,
   chooseMeetingMedia,
   defaultMediaPreference,
   currentSegmentId,
@@ -155,6 +156,7 @@ import {
   sessionClock,
   sessionLabel,
   toRecordingSeconds,
+  toTranscriptSeconds,
   withinSession,
 } from '../meeting-player/playback-sync';
 import { usePlaybackSelector, usePlaybackStore } from '../meeting-player/playback-store';
@@ -2526,10 +2528,15 @@ export const CallPanel = ({
   // viewer chooses another or plays on, or a seek lands in another session.
   // A meeting never continued is one session at 0.
   const [chosenSession, setChosenSession] = useState(null);
+  // The video recordings the browser could not decode (onUndecodable): their
+  // sessions play the audio recording instead, unless the viewer chooses the
+  // video again.
+  const [undecodableVideos, setUndecodableVideos] = useState([]);
   useEffect(() => {
     setClockAnchors([]);
     setChosenMedia(null);
     setChosenSession(null);
+    setUndecodableVideos([]);
   }, [item.callId]);
   const sessions = useMemo(
     () => playbackSessions(item),
@@ -2560,13 +2567,16 @@ export const CallPanel = ({
     framesLoaded: keyframes.loaded,
     hasAnchors: anchorsOfSession.length > 0,
   });
+  const videoUndecodable = Boolean(session?.videoRecordingUrl && undecodableVideos.includes(session.videoRecordingUrl));
   const media = chooseMeetingMedia({
     recordingUrl: session?.recordingUrl,
     videoRecordingUrl: session?.videoRecordingUrl,
     isLive,
-    prefer: chosenMedia || mediaDefault.prefer,
+    prefer: chosenMedia || (videoUndecodable ? 'audio' : mediaDefault.prefer),
   });
-  const audioDefaultReason = !chosenMedia && media?.kind === 'audio' ? mediaDefault.reason : null;
+  let audioDefaultReason = null;
+  if (media?.kind === 'audio' && videoUndecodable) audioDefaultReason = VIDEO_FALLBACK_NOTICE;
+  else if (!chosenMedia && media?.kind === 'audio') audioDefaultReason = mediaDefault.reason;
   const mediaKind = media?.kind || null;
   const canPlayRecording = Boolean(media);
   const playerRef = useRef(null);
@@ -2746,6 +2756,19 @@ export const CallPanel = ({
     pendingSwitchRef.current = null;
     if (pending) seekPlayer({ transcriptSeconds: pending.seconds, frame: pending.frame, play: pending.playing });
   }, [media?.url]);
+
+  // The session's video could not be decoded: its audio recording, from the
+  // same place on the transcript, playing if the video was. A viewer's choice
+  // of the video gives way, and can be made again.
+  const playAudioInstead = useCallback((at) => {
+    const url = sessionRef.current?.videoRecordingUrl;
+    if (!url) return;
+    pendingSwitchRef.current = at
+      ? { seconds: toTranscriptSeconds(clockRef.current, at.seconds), playing: at.playing }
+      : null;
+    setUndecodableVideos((previous) => (previous.includes(url) ? previous : [...previous, url]));
+    setChosenMedia((previous) => (previous === 'video' ? null : previous));
+  }, []);
 
   // The session selector: that session's recording, from its start, playing
   // if the player was.
@@ -3357,6 +3380,7 @@ export const CallPanel = ({
               sessionId={session ? String(session.number) : null}
               onSessionChange={selectSession}
               onEnded={playNextSession}
+              onUndecodable={playAudioInstead}
               sign={signRecording}
             />
           ) : null
