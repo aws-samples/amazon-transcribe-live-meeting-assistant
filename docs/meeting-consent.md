@@ -1144,7 +1144,8 @@ name, such as *(Host)*, *(Co-host)*, *(Guest)* or *(Host, me)*, and closes the
 pane again at once, normally within a few seconds. A parenthesis that is not a
 list of roles, such as *"Dan (Sales)"*, stays part of the name. Attendees
 still in the waiting room, which Zoom shows in the same pane when the VP is a
-host, are not listed. As on Teams, the pane is opened when the consent flow
+host, are not listed; a waiting-room marker that also covers the VP's own row
+is taken as part of the pane around the whole list, not as the waiting room. As on Teams, the pane is opened when the consent flow
 asks for the list, at most once a minute, with the last list read used in
 between; it is never opened while a message is being posted or an evidence
 screenshot taken, and posts wait for it to close. The attendee count is still
@@ -1180,9 +1181,10 @@ about 3 seconds, the VP falls back to the count and the names it has seen.
 The Zoom participants pane's markup (its class names, the *"Participants (N)"*
 title, the *me* badge and the waiting-room list) and the SDK attendee list's
 fields were written from the Zoom web client's and the SDK's published markup
-and typings and have not yet been checked in a live Zoom meeting. Until they
-are, a Zoom meeting whose pane is not in that shape behaves as before: count
-and names seen.
+and typings. One live Zoom meeting has been read so far: there the pane showed
+no title the VP could find, and every row, the VP's own included, was marked as
+in the waiting room, which the rule above handles. A Zoom meeting whose pane is
+in neither shape behaves as before: count and names seen.
 
 The count is the one each platform handler already reads to leave a meeting it
 is alone in: whenever the count on the page changes on the Chime and Zoom
