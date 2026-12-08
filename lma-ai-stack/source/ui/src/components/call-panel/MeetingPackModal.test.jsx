@@ -57,13 +57,6 @@ const renderMenu = (props = {}) =>
   );
 
 const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Download' }));
-const expandGroup = (name) => {
-  [...document.body.children].forEach((child) => {
-    // eslint-disable-next-line no-param-reassign -- the test's own render container
-    child.style.overflow = 'hidden';
-  });
-  fireEvent.click(screen.getByRole('menuitem', { name }));
-};
 const choose = (name) => fireEvent.click(screen.getByRole('menuitem', { name }));
 const dialog = () => screen.getByRole('dialog');
 const part = (id) => screen.getByTestId(`pack-part-${id}`);
@@ -217,9 +210,13 @@ describe('Email participants', () => {
   const openEmail = (props) => {
     renderMenu(props);
     openMenu();
-    expandGroup('Summary');
-    choose('Summary: Email participants…');
+    choose('Email participants…');
   };
+
+  it('is a top-level entry that opens the dialog in email mode', () => {
+    openEmail();
+    expect(within(dialog()).getByRole('heading', { name: 'Email participants' })).toBeTruthy();
+  });
 
   it("lists the meeting's participants and ticks every file to attach", async () => {
     openEmail();

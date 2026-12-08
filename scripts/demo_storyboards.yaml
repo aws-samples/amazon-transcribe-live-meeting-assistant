@@ -784,7 +784,7 @@ storyboards:
           email addresses, optionally the people the meeting is shared with, and the PDFs
           to attach. Nothing is sent from LMA; he gets a draft to send himself.'
         do:
-          - Download > Summary > Email participants…; Create email draft (.eml)
+          - Download > Email participants…; Create email draft (.eml)
       - label: The draft, ready to send
         say: The draft opens in a mail app ready to send, with the summary in the body and
           the PDFs attached. Outlook opens it as a draft.

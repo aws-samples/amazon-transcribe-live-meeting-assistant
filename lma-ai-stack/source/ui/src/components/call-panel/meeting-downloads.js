@@ -12,17 +12,17 @@
  * clipboard as Markdown. The summary's Word, PDF and web page files hold
  * thumbnails of the key frames it names. Every summary format holds every
  * section of the summary, in one reading order (downloadSummarySections).
- * Email participants… (in the Summary group) opens the dialog that makes an
- * email draft with the meeting's PDF files attached (MeetingPackModal.jsx).
  *
  * The menu (downloadMenuItems) has a group for each kind of file: Summary,
  * Transcript, Recordings (each session's audio and video), Screen share (the
  * slide deck, printed by the browser, and the key frames as a .zip),
  * Whiteboards (PDF), Chat attachments (each file, and all of them as a .zip),
  * Meeting pack… (the Summary, Slides and Whiteboards PDFs together, built in
- * the browser; meeting-pack.js), the meeting export (one structured JSON
- * record of the meeting, docs/meeting-export.md), and Everything (.zip),
- * which holds the export too.
+ * the browser; meeting-pack.js), Email participants… below it (the same
+ * dialog, MeetingPackModal.jsx, making an email draft with those PDF files
+ * attached; offered once the meeting has a summary, the draft's body), the
+ * meeting export (one structured JSON record of the meeting,
+ * docs/meeting-export.md), and Everything (.zip), which holds the export too.
  * An entry with nothing behind it is disabled with the reason. The .zip
  * archives other than the meeting pack are built on the server
  * (use-meeting-archive.js); every file is fetched through a time-limited
@@ -59,11 +59,7 @@ const FORMAT_ITEMS = [
 ];
 const COPY_ITEM = { text: 'Copy to clipboard (Markdown)', id: 'copy', iconName: 'copy' };
 
-export const SUMMARY_ACTION_ITEMS = [
-  ...FORMAT_ITEMS,
-  COPY_ITEM,
-  { text: 'Email participants…', id: 'email', iconName: 'envelope' },
-];
+export const SUMMARY_ACTION_ITEMS = [...FORMAT_ITEMS, COPY_ITEM];
 
 export const TRANSCRIPT_DOWNLOAD_ITEMS = [
   ...FORMAT_ITEMS,
@@ -98,7 +94,7 @@ export const copyText = async (text) => {
  * Runs one of SUMMARY_ACTION_ITEMS for a meeting; `consent` is its consent
  * record, when it has one, and `participants` the names the page's header
  * lists, which the downloads write with the meeting's date and duration.
- * ('email' opens a dialog, which the menu itself does.) Resolves to whether a
+ * Resolves to whether a
  * copy reached the clipboard, for 'copy', and to true otherwise.
  */
 export const runSummaryAction = async (id, item, consent = null, { participants = [] } = {}) => {
@@ -296,6 +292,13 @@ export const downloadMenuItems = ({
       iconName: 'download',
       disabled: !(hasSummary || keyframeCount || whiteboardCount),
       disabledReason: hasSummary || keyframeCount || whiteboardCount ? undefined : NO_PACK,
+    },
+    {
+      id: 'pack:email',
+      text: 'Email participants…',
+      iconName: 'envelope',
+      disabled: !hasSummary,
+      disabledReason: hasSummary ? undefined : summaryReason,
     },
     { id: 'archive:EXPORT', text: 'Meeting export (.json)', iconName: 'download' },
     { id: 'archive:EVERYTHING', text: 'Everything (.zip)', iconName: 'download' },
