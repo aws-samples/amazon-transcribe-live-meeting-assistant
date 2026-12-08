@@ -307,11 +307,12 @@ export const sessionEventFields = (session: SessionFields): { SessionNumber?: nu
  * meeting's file name for its first session, and the meeting's file name with
  * the session (`<name>_s2`, ...) for a later session of a continued meeting.
  * The upload is conditional on the name being free (utils/recording-upload.ts),
- * and only an upload that gets that name is linked on the meeting record. So
+ * and an upload that gets that name is linked as the session's recording. So
  * each session links its own first recording, which replaces the earlier
  * session's link and joins the meeting's list of every session's recordings
  * (RecordingUrls); a reconnect within the session that reaches another task
- * stores its audio beside it, unlinked, as a first session's does.
+ * stores its audio beside it, as a first session's does, and links it as a
+ * further recording of the session, which joins RecordingUrls only.
  */
 export const recordingBaseName = (meetingFileName: string, session: SessionFields): string =>
     (session.sessionNumber ?? 1) >= 2 ? `${meetingFileName}_s${session.sessionNumber}` : meetingFileName;

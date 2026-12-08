@@ -180,8 +180,8 @@ const MeetingDownloadMenu = ({
   let transcriptReason;
   if (item.transcriptDeletedAt) transcriptReason = 'The transcript was deleted.';
   else if (!canDownloadTranscript) transcriptReason = 'Available once the meeting has ended.';
-  const audioUrls = recordingSessions(item.recordingUrl, item.recordingUrls);
-  const videoUrls = recordingSessions(item.videoRecordingUrl, item.videoRecordingUrls);
+  const audioUrls = recordingSessions(item.recordingUrl, item.recordingUrls, item.recordingUrlSessions);
+  const videoUrls = recordingSessions(item.videoRecordingUrl, item.videoRecordingUrls, item.videoRecordingUrlSessions);
 
   const items = downloadMenuItems({
     hasSummary,
@@ -270,7 +270,7 @@ const MeetingDownloadMenu = ({
       }
     } else if (kind === 'recording') {
       const [type, index] = rest.split(':');
-      const url = (type === 'video' ? videoUrls : audioUrls)[Number(index)];
+      const url = (type === 'video' ? videoUrls : audioUrls)[Number(index)]?.url;
       if (url && !(await openFile(() => signRecording(url)))) {
         setNotice({ type: 'error', text: 'The recording could not be opened.' });
       }

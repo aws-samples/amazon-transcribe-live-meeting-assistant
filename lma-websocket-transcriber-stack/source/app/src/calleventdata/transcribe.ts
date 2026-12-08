@@ -257,7 +257,8 @@ export const writeCallEndEvent = async (
 export const writeCallRecordingEvent = async (
     callMetaData: CallMetaData,
     recordingUrl: string,
-    server: FastifyInstance
+    server: FastifyInstance,
+    options: { additional?: boolean } = {}
 ): Promise<void> => {
     const callRecordingEvent: CallRecordingEvent = {
         EventType: 'ADD_S3_RECORDING_URL',
@@ -266,6 +267,9 @@ export const writeCallRecordingEvent = async (
         // The session the recording belongs to: the link is written after the
         // session's END, when the meeting may already be in a later session.
         ...sessionEventFields(callMetaData),
+        // A further recording of the session: listed beside its first, which
+        // stays the meeting's RecordingUrl.
+        ...(options.additional ? { AdditionalRecording: true } : {}),
         AccessToken: callMetaData.accessToken,
         IdToken: callMetaData.idToken,
         RefreshToken: callMetaData.refreshToken,

@@ -6,12 +6,25 @@ $util.qr( $ctx.args.input.put("UpdatedAt", $UpdatedAt ) )
 ## Kept in the session lists below, beside the link, and not written as an
 ## attribute of its own. Read only for the link field the input carries.
 #set( $linkSessions = {} )
+#set( $links = {} )
 #foreach( $field in ["RecordingUrl", "VideoRecordingUrl"] )
-    #if( !$util.isNullOrBlank($ctx.args.input.get($field)) && $util.isNumber($ctx.args.input.get("${field}Session")) )
-        $util.qr( $linkSessions.put($field, $ctx.args.input.get("${field}Session")) )
+    #if( !$util.isNullOrBlank($ctx.args.input.get($field)) )
+        $util.qr( $links.put($field, $ctx.args.input.get($field)) )
+        #if( $util.isNumber($ctx.args.input.get("${field}Session")) )
+            $util.qr( $linkSessions.put($field, $ctx.args.input.get("${field}Session")) )
+        #end
     #end
     $util.qr( $ctx.args.input.remove("${field}Session") )
 #end
+## AdditionalRecording on updateRecordingUrl: the link is a further recording
+## of a session that already has one (a reconnect within the session, stored
+## under a name of its own by the transcriber). It joins the lists below, with
+## its session, and RecordingUrl is left naming the recording it names (the
+## session's first). Not written as an attribute of its own.
+#if( $ctx.args.input.get("AdditionalRecording") == true )
+    $util.qr( $ctx.args.input.remove("RecordingUrl") )
+#end
+$util.qr( $ctx.args.input.remove("AdditionalRecording") )
 ## Set up some space to keep track of things we're updating **
 #set( $expNames = {} )
 #set( $expValues = {} )
@@ -38,8 +51,10 @@ $util.qr( $ctx.args.input.put("UpdatedAt", $UpdatedAt ) )
 #end
 ## Every recording link a meeting has been given, kept beside the current one:
 ## a meeting continued by a Virtual Participant rejoin is recorded in one file
-## per session, and the link above names the latest only. Deleting the meeting
-## reads these lists to delete every session's files. A redelivered update can
+## per session, and the link above names the latest only. A session whose
+## stream reconnected to another task can have a further recording
+## (AdditionalRecording), which is listed here and not set above. Deleting the
+## meeting reads these lists to delete every session's files. A redelivered update can
 ## append a link twice; the deletion reads each link once.
 ##
 ## Beside each list, in the same update so the two stay in step, the session
@@ -47,14 +62,14 @@ $util.qr( $ctx.args.input.put("UpdatedAt", $UpdatedAt ) )
 ## page's player plays each session's file at its place on the transcript
 ## timeline (Call.Sessions).
 #foreach( $field in ["RecordingUrl", "VideoRecordingUrl"] )
-    #if( !$util.isNullOrBlank($ctx.args.input.get($field)) && !${expSet.isEmpty()} )
+    #if( $links.containsKey($field) && !${expSet.isEmpty()} )
         #set( $listName = "${field}s" )
         #set( $sessionsName = "${field}Sessions" )
         #set( $expression = "${expression}, #${listName} = list_append(if_not_exists(#${listName}, :emptyList), :${listName})" )
         #set( $expression = "${expression}, #${sessionsName} = list_append(if_not_exists(#${sessionsName}, :emptyList), :${sessionsName})" )
         $util.qr( $expNames.put("#${listName}", "${listName}") )
         $util.qr( $expNames.put("#${sessionsName}", "${sessionsName}") )
-        $util.qr( $expValues.put(":${listName}", $util.dynamodb.toDynamoDB([$ctx.args.input.get($field)])) )
+        $util.qr( $expValues.put(":${listName}", $util.dynamodb.toDynamoDB([$links.get($field)])) )
         #if( $linkSessions.containsKey($field) )
             $util.qr( $expValues.put(":${sessionsName}", $util.dynamodb.toDynamoDB([$linkSessions.get($field)])) )
         #else

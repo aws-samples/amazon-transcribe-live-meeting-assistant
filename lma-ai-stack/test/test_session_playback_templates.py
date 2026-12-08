@@ -144,3 +144,50 @@ def test_evaluated_a_started_session_is_listed_with_its_offset(client, offset):
     assert entry["M"]["SessionNumber"] == {"N": 2}
     assert entry["M"]["OffsetSeconds"] == {"N": offset}
     assert "S" in entry["M"]["StartedAt"]
+
+
+def test_an_additional_recording_is_declared_on_the_audio_link_input():
+    text = (APPSYNC / "schema.graphql").read_text(encoding="utf-8")
+    block = text[text.index("input UpdateRecordingUrlInput {") :]
+    block = block[: block.index("}")]
+    assert "\tAdditionalRecording: Boolean\n" in block
+
+
+def test_an_additional_recording_keeps_its_link_for_the_lists_but_not_for_the_set():
+    """The link is read for the lists before RecordingUrl is taken out of the
+    input, and the flag is taken out before the generic SET, so neither
+    RecordingUrl nor AdditionalRecording is written as an attribute."""
+    text = UPDATE_CALL.read_text(encoding="utf-8")
+    kept = text.index("$util.qr( $links.put($field, $ctx.args.input.get($field)) )")
+    flag = text.index('#if( $ctx.args.input.get("AdditionalRecording") == true )')
+    removed = text.index('$util.qr( $ctx.args.input.remove("RecordingUrl") )', flag)
+    dropped = text.index('$util.qr( $ctx.args.input.remove("AdditionalRecording") )')
+    generic = text.index("#foreach( $entry in $ctx.args.input.entrySet() )")
+    assert kept < flag < removed < dropped < generic
+    assert "$util.dynamodb.toDynamoDB([$links.get($field)])" in text
+
+
+@evaluated
+def test_evaluated_an_additional_recording_is_listed_without_replacing_the_current_link(client):
+    given = {
+        "CallId": "c1",
+        "RecordingUrl": "https://bucket/key_stamp.wav",
+        "RecordingUrlSession": 1,
+        "AdditionalRecording": True,
+    }
+    update = _update(client, UPDATE_CALL, {"input": given})
+    values = update["expressionValues"]
+    assert values[":RecordingUrls"] == {"L": [{"S": "https://bucket/key_stamp.wav"}]}
+    assert values[":RecordingUrlSessions"] == {"L": [{"N": 1}]}
+    assert "#RecordingUrl" not in update["expressionNames"]
+    assert ":RecordingUrl" not in values
+    assert "#AdditionalRecording" not in update["expressionNames"]
+
+
+@evaluated
+def test_evaluated_a_sessions_own_recording_replaces_the_current_link(client):
+    given = {"CallId": "c1", "RecordingUrl": "https://bucket/key.wav", "AdditionalRecording": False}
+    update = _update(client, UPDATE_CALL, {"input": given})
+    assert update["expressionNames"]["#RecordingUrl"] == "RecordingUrl"
+    assert update["expressionValues"][":RecordingUrls"] == {"L": [{"S": "https://bucket/key.wav"}]}
+    assert "#AdditionalRecording" not in update["expressionNames"]

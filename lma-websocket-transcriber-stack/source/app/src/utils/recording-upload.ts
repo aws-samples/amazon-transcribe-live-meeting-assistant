@@ -15,6 +15,9 @@
  * therefore conditional on the name being free; a later session that finds the
  * meeting's recording already stored keeps its own audio under a name of its
  * own, `<callId>_<timestamp>.wav`, and the meeting keeps the recording it has.
+ * That file is linked on the meeting as a further recording of its session
+ * (see recordingLink), so the meeting page lists it and deleting the meeting
+ * deletes it.
  */
 import fs from 'fs';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
@@ -77,6 +80,21 @@ export interface RecordingUpload {
      */
     storedSeparately: boolean;
 }
+
+/**
+ * How the meeting record links an upload (the ADD_S3_RECORDING_URL event):
+ * `'session'` for the session's own recording, which becomes the meeting's
+ * RecordingUrl; `'additional'` for one stored separately, which joins the
+ * meeting's RecordingUrls under its session and leaves RecordingUrl as it is;
+ * `undefined` for a separately stored one whose upload failed, as there is no
+ * file to link.
+ */
+export const recordingLink = (upload: RecordingUpload): 'session' | 'additional' | undefined => {
+    if (!upload.storedSeparately) {
+        return 'session';
+    }
+    return upload.outcome === 'failed' ? undefined : 'additional';
+};
 
 /** `2026-11-03T10-15-30-123Z`, the stamp the muxed video recordings carry too. */
 export const recordingStamp = (now: Date = new Date()): string => now.toISOString().replace(/[:.]/g, '-');

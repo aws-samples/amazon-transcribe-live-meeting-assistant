@@ -69,6 +69,12 @@ export type CallRecordingEvent = CallEventBase<'ADD_S3_RECORDING_URL'> & {
     RecordingUrl: string,
     /** The capture session the recording belongs to, when one is named. */
     SessionNumber?: number,
+    /**
+     * A further recording of a session that already has one: added to the
+     * meeting's RecordingUrls under its session, without replacing RecordingUrl
+     * (UpdateRecordingUrlInput.AdditionalRecording).
+     */
+    AdditionalRecording?: boolean,
     AccessToken?: string,
     IdToken?: string,
     RefreshToken?: string,

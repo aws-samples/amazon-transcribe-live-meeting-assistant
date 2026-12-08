@@ -61,8 +61,10 @@ type Call implements DynamoDbBase @aws_cognito_user_pools
 	# Every recording link the meeting has been given, oldest first, written
 	# beside RecordingUrl and VideoRecordingUrl (which name the latest). A
 	# meeting continued by a Virtual Participant rejoin has one file per
-	# session; deleting the meeting deletes every one. Absent on a meeting
-	# recorded before they were kept.
+	# session, and a session whose stream reconnected to another task can
+	# have a further audio file (UpdateRecordingUrlInput.AdditionalRecording);
+	# deleting the meeting deletes every one. Absent on a meeting recorded
+	# before they were kept.
 	RecordingUrls: [String]
 	VideoRecordingUrls: [String]
 	# The capture session each link in RecordingUrls and VideoRecordingUrls was
@@ -1878,6 +1880,11 @@ input UpdateRecordingUrlInput {
 	# The capture session the recording belongs to, appended to
 	# Call.RecordingUrlSessions beside the link.
 	RecordingUrlSession: Int
+	# True for a further recording of a session that already has one (the
+	# transcriber stores a later connection's audio under a name of its own):
+	# the link is appended to Call.RecordingUrls and Call.RecordingUrlSessions,
+	# and Call.RecordingUrl is left as it is.
+	AdditionalRecording: Boolean
 }
 
 input UpdateVideoRecordingUrlInput {
