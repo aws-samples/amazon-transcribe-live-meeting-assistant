@@ -60,6 +60,10 @@ class FakeElement {
         }
     }
 
+    get className(): string {
+        return this.classes.join(' ');
+    }
+
     get textContent(): string {
         return this.ownText + this.children.map((c) => c.textContent).join('');
     }
@@ -140,6 +144,25 @@ test('the in-page reader takes each row with its badge and the title, from the f
 test('no pane on screen reads as not found', () => {
     assert.deepEqual(inPage(null), { found: false, title: null, rows: [] });
     assert.deepEqual(parseZoomParticipants(inPage(null)), { ok: false, why: 'no participants list on screen' });
+});
+
+test('a waiting-room class around the whole list does not take the attendees out of the meeting', () => {
+    // As a live Zoom web client drew it: both rows, the VP's included, sat inside
+    // an element whose class named the waiting room, and no title was found.
+    const dom = inPage(
+        el(
+            'participants-waiting-room-wrapper',
+            zoomPane(null, row('LMA - strahanr@example.com(Me)'), row('Bob Example(Host)')),
+        ),
+    );
+    assert.equal(dom.rows.length, 2);
+    assert.ok(dom.rows.every((r) => r.waiting && r.waitingClass === 'participants-waiting-room-wrapper'));
+    assert.deepEqual(parseZoomParticipants(dom, ['LMA - strahanr@example.com']), {
+        ok: true,
+        count: null,
+        names: ['Bob Example'],
+        rows: 2,
+    });
 });
 
 test('attendees in the waiting room are not listed as present', () => {

@@ -98,6 +98,11 @@ export interface ZoomParticipantRow {
     label: string;
     /** The row is in the waiting room, not in the meeting. */
     waiting: boolean;
+    /**
+     * The class names of the element that marked the row as waiting, for the
+     * log when a reading is refused (class names only, never text).
+     */
+    waitingClass?: string;
 }
 
 /** What the page script read. */
@@ -126,10 +131,12 @@ export function readZoomParticipantsInPage(sel: ZoomParticipantsSelectors): Zoom
     for (const el of names) {
         const item = el.closest(sel.item) ?? el.parentElement;
         const labelEl = item ? item.querySelector(sel.label) : null;
+        const waitingEl = el.closest(sel.waiting);
         rows.push({
             name: (el.textContent || '').slice(0, 200),
             label: (labelEl?.textContent || '').slice(0, 100),
-            waiting: !!el.closest(sel.waiting),
+            waiting: !!waitingEl,
+            ...(waitingEl ? { waitingClass: String((waitingEl as any).className || '').slice(0, 120) } : {}),
         });
     }
     return { found: true, title: titleEl ? (titleEl.textContent || '').slice(0, 100) : null, rows };
@@ -213,10 +220,19 @@ export function parseZoomParticipants(dom: ZoomParticipantsDom, ownNames: string
         count = Number(m[1]);
         if (count < 1) return { ok: false, why: 'a count below one' };
     }
-    const inMeeting = dom.rows.filter((row) => !row.waiting);
+    const own = new Set(ownNames.map(normalizeParticipantName).filter((name) => name.length > 0));
+    const isOwnRow = (row: ZoomParticipantRow): boolean => {
+        const { name, roles } = stripZoomRoleBadges(row.name);
+        return roles.includes('me') || rolesOf(row.label).includes('me') || own.has(normalizeParticipantName(name));
+    };
+    // The VP reads the pane from inside the meeting, so its own row is never in
+    // the waiting room. When the waiting-room marker covers that row too, it is
+    // a class on something around the whole list rather than the waiting room,
+    // and no row is taken as waiting.
+    const markerCoversList = dom.rows.some((row) => row.waiting && isOwnRow(row));
+    const inMeeting = markerCoversList ? dom.rows : dom.rows.filter((row) => !row.waiting);
     if (inMeeting.length === 0) return { ok: false, why: 'no participant rows' };
     if (count !== null && inMeeting.length > count) return { ok: false, why: 'more rows than the title counts' };
-    const own = new Set(ownNames.map(normalizeParticipantName).filter((name) => name.length > 0));
     const seen = new Set<string>();
     const names: string[] = [];
     for (const row of inMeeting) {
@@ -417,8 +433,10 @@ export class ZoomParticipantsPane {
                 this.shapeReported = true;
                 const rows = dom?.rows.length ?? 0;
                 const title = (dom?.title ?? '').replace(/[^\p{L}\s()]/gu, '').trim().slice(0, 40);
+                const waiting = dom?.rows.filter((row) => row.waiting).length ?? 0;
+                const markers = [...new Set((dom?.rows ?? []).map((row) => row.waitingClass).filter(Boolean))].join(' | ');
                 this.log.always(
-                    `[zoom-participants] the participants pane is not in the shape this VP reads (${reading.why}; ${rows} row(s); title: ${title || 'none'}); its names are not used.`,
+                    `[zoom-participants] the participants pane is not in the shape this VP reads (${reading.why}; ${rows} row(s), ${waiting} marked waiting${markers ? ` by class "${markers}"` : ''}; title: ${title || 'none'}); its names are not used.`,
                 );
             }
             const names = reading?.ok ? reading.names : null;
