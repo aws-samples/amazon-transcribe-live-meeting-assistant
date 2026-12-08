@@ -1546,6 +1546,7 @@ describe('the Download menu', () => {
     'Whiteboards (PDF)',
     'Chat attachments',
     'Meeting pack (PDF files)…',
+    'Email participants…',
     'Meeting export (.json)',
     'Everything (.zip)',
   ];
@@ -1561,13 +1562,7 @@ describe('the Download menu', () => {
     renderPage();
     openMenu();
     expandGroup('Summary');
-    expect(menuItems()).toEqual([
-      'Summary',
-      ...FORMATS,
-      'Copy to clipboard (Markdown)',
-      'Email participants…',
-      ...GROUPS.slice(1),
-    ]);
+    expect(menuItems()).toEqual(['Summary', ...FORMATS, 'Copy to clipboard (Markdown)', ...GROUPS.slice(1)]);
     expandGroup('Transcript');
     const shown = menuItems();
     const transcript = shown.slice(shown.indexOf('Transcript') + 1, shown.indexOf('Recordings'));

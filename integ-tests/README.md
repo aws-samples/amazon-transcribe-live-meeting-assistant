@@ -406,7 +406,7 @@ signed in as the test user, it opens **Download › Meeting pack (PDF files)…*
 checks every file is ticked and shows its size, and downloads the .zip: three
 PDF files, the slides with a page per key frame and the whiteboards with the
 flowchart drawn. It downloads **Whiteboards (PDF)** alone, then saves an email
-draft from **Summary › Email participants…** and reads it with Python's `email`
+draft from **Download › Email participants…** and reads it with Python's `email`
 package (`X-Unsent: 1`, both participants in To:, the summary as text and HTML,
 the three PDFs attached). A second meeting, named mostly in Japanese and long
 enough that its file names are folded, gets the same draft, whose attachment

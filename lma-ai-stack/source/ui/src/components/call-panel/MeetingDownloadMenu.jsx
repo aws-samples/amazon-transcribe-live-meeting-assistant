@@ -19,7 +19,7 @@
  * after it was signed; ten minutes for the meeting export), and the page says
  * to choose the download again for a new link.
  *
- * Whiteboards (PDF), Meeting pack… and Summary › Email participants… build
+ * Whiteboards (PDF), Meeting pack… and Email participants… build
  * their PDF files in the browser (meeting-pack.js, use-meeting-pack.js): the
  * first saves the Whiteboards PDF, the other two open MeetingPackModal. What
  * has been built is kept while the page is open, for either dialog.
@@ -250,10 +250,9 @@ const MeetingDownloadMenu = ({
 
   const onItemClick = async ({ detail }) => {
     const [kind, rest] = parseMenuId(detail.id);
-    if (kind === 'summary' && rest === 'email') {
-      setPackDialog('email');
-    } else if (kind === 'pack') {
+    if (kind === 'pack') {
       if (rest === 'whiteboards') await saveWhiteboardsPdf();
+      else if (rest === 'email') setPackDialog('email');
       else setPackDialog('pack');
     } else if (kind === 'summary' || kind === 'transcript') {
       const done =

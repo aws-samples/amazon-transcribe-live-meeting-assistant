@@ -21,7 +21,7 @@ page:
 ``test_whiteboards_pdf_is_its_own_download``
     Download › Whiteboards (PDF) saves the Whiteboards PDF alone.
 ``test_email_participants_saves_an_eml_draft``
-    Summary › Email participants… lists both participants and Create email
+    Download › Email participants… lists both participants and Create email
     draft (.eml) saves a message Python's ``email`` package reads without a
     defect: ``X-Unsent: 1``, both addresses in To: (the Japanese name encoded),
     the subject "<meeting> summary", the summary as text and as HTML in
@@ -475,7 +475,7 @@ def test_whiteboards_pdf_is_its_own_download(page):
 
 
 def test_email_participants_saves_an_eml_draft(page, meeting):
-    _open(page, "Summary", "Summary: Email participants…")
+    _open(page, "Email participants…")
     dialog = _dialog(page)
     assert dialog.get_by_text("Integ Ana").is_visible()
     assert dialog.get_by_text("山田 太郎").is_visible()
@@ -584,7 +584,7 @@ def _check_non_ascii_draft(raw: bytes, call_id: str) -> None:
 
 def test_email_draft_names_files_of_a_meeting_named_in_another_script(browser, stack, japanese_meeting):
     with _signed_in(browser, stack, japanese_meeting) as tab:
-        _open(tab, "Summary", "Summary: Email participants…")
+        _open(tab, "Email participants…")
         dialog = _dialog(tab)
         _wait_ready(tab)
         with tab.expect_download(timeout=UI_TIMEOUT_MS) as download:

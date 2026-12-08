@@ -55,15 +55,7 @@ beforeEach(() => {
 
 describe('the Download menu entries', () => {
   it('offer Word, PDF, the web page, Markdown and text, in that order, for the summary and the transcript', () => {
-    expect(SUMMARY_ACTION_ITEMS.map((entry) => entry.id)).toEqual([
-      'docx',
-      'pdf',
-      'html',
-      'markdown',
-      'text',
-      'copy',
-      'email',
-    ]);
+    expect(SUMMARY_ACTION_ITEMS.map((entry) => entry.id)).toEqual(['docx', 'pdf', 'html', 'markdown', 'text', 'copy']);
     expect(TRANSCRIPT_DOWNLOAD_ITEMS.map((entry) => entry.id)).toEqual([
       'docx',
       'pdf',
@@ -164,13 +156,14 @@ describe('downloadMenuItems', () => {
       'Whiteboards (PDF)',
       'Chat attachments',
       'Meeting pack (PDF files)…',
+      'Email participants…',
       'Meeting export (.json)',
       'Everything (.zip)',
     ]);
-    expect(items[7]).toMatchObject({ id: 'archive:EXPORT' });
-    expect(items[7].disabled).toBeFalsy();
-    expect(items[8]).toMatchObject({ id: 'archive:EVERYTHING' });
+    expect(items[8]).toMatchObject({ id: 'archive:EXPORT' });
     expect(items[8].disabled).toBeFalsy();
+    expect(items[9]).toMatchObject({ id: 'archive:EVERYTHING' });
+    expect(items[9].disabled).toBeFalsy();
   });
 
   it('offers the whiteboards as a PDF only when the meeting has one, and says why not', () => {
@@ -193,9 +186,18 @@ describe('downloadMenuItems', () => {
     expect(entry({ ...BASE, hasSummary: false, whiteboardCount: 1 }).disabled).toBe(false);
   });
 
-  it('names the summary email entry Email participants…', () => {
-    const summary = group(downloadMenuItems(BASE), 'Summary').items;
-    expect(summary.at(-1)).toMatchObject({ id: 'summary:email', text: 'Email participants…' });
+  it('offers Email participants… at the top level, directly below Meeting pack…', () => {
+    const items = downloadMenuItems(BASE);
+    const pack = items.findIndex((item) => item.id === 'pack:dialog');
+    expect(items[pack + 1]).toMatchObject({ id: 'pack:email', text: 'Email participants…', disabled: false });
+    expect(group(items, 'Summary').items.map((entry) => entry.id)).not.toContain('summary:email');
+  });
+
+  it('disables Email participants…, with the summary reason, for a meeting without a summary', () => {
+    const entry = downloadMenuItems({ ...BASE, hasSummary: false, summaryReason: 'Summary not ready.' }).find(
+      (item) => item.id === 'pack:email',
+    );
+    expect(entry).toMatchObject({ disabled: true, disabledReason: 'Summary not ready.' });
   });
 
   it('disables the transcript, with the reason, once it was deleted', () => {

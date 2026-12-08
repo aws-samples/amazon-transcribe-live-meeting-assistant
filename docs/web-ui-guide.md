@@ -209,13 +209,8 @@ the tabs, on every tab; see [The Live panel](#the-live-panel).
     (.docx)**, **PDF (.pdf)**, **Web page (.html)**, **Markdown (.md)** and
     **Plain text (.txt)**, the transcript also as **Excel (.xlsx)**, and each
     copied to the clipboard as Markdown (**Copy to clipboard (Markdown)**; the
-    header confirms the copy). **Summary › Email participants…** prepares an
-    email to the addresses on the meeting's
-    [participant list](virtual-participant.md#participant-list), with the
-    meeting's PDF files attached; see
-    [Meeting pack and Email participants](#meeting-pack-and-email-participants).
-    The transcript's entries are disabled, with the reason,
-    once the Retention settings have deleted it.
+    header confirms the copy). The transcript's entries are disabled, with the
+    reason, once the Retention settings have deleted it.
   - **Recordings** — the **Audio** and **Video** recordings, one entry per
     session for a meeting the Virtual Participant joined again
     ([Join again](virtual-participant.md#join-again)). Each opens through a link the server issues when it is chosen, as
@@ -231,6 +226,12 @@ the tabs, on every tab; see [The Live panel](#the-live-panel).
   - **Meeting pack (PDF files)…** — the Summary, Slides and Whiteboards PDFs
     together, as one .zip or as separate files; see
     [Meeting pack and Email participants](#meeting-pack-and-email-participants).
+  - **Email participants…** — the same dialog, which prepares an email to the
+    addresses on the meeting's
+    [participant list](virtual-participant.md#participant-list), with those PDF
+    files attached and the summary as its text; see
+    [Meeting pack and Email participants](#meeting-pack-and-email-participants).
+    It is disabled, with the reason, until the meeting has a summary.
   - **Meeting export (.json)** — the [meeting export](meeting-export.md), one
     structured record of the meeting, prepared on the server like the archives
     and offered as a link valid for ten minutes.
@@ -1031,9 +1032,9 @@ in the browser; use **Download › Meeting pack (PDF files)…**.
 
 ### Meeting pack and Email participants
 
-**Download › Meeting pack (PDF files)…** and **Download › Summary › Email
-participants…** put the meeting's PDF files together, built in your browser from
-what the meeting page shows:
+**Download › Meeting pack (PDF files)…** and **Download › Email
+participants…**, directly below it, put the meeting's PDF files together, built
+in your browser from what the meeting page shows:
 
 | File | What it is |
 |---|---|
