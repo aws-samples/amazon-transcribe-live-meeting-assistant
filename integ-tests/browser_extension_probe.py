@@ -294,6 +294,13 @@ class Result:
     call_id: str = ""
     start_frame: dict[str, Any] = field(default_factory=dict)
     audio_frames: int = 0
+    # Bytes of audio sent between START and END, and when each was sent
+    # (time.monotonic()), to compare the audio's length with the capture's.
+    audio_bytes: int = 0
+    start_frames: int = 0
+    end_frames: int = 0
+    started_at: float | None = None
+    ended_at: float | None = None
     transcribing: bool = False
     meeting: dict[str, Any] | None = field(default=None, repr=False)
     segments: list[dict[str, Any]] = field(default_factory=list, repr=False)
@@ -350,7 +357,10 @@ def stream_from_extension(
                     # Counted as each frame is sent, so a run that fails part-way still reports its audio.
                     if not isinstance(payload, str):
                         result.audio_frames += 1
+                        if result.started_at is not None and result.ended_at is None:
+                            result.audio_bytes += len(payload)
                     record_start(result, payload)
+                    record_capture_frame(result, payload, time.monotonic())
 
                 def on_socket(ws: Any) -> None:
                     ws.on("framesent", on_frame)
@@ -426,6 +436,37 @@ def record_start(result: Result, payload: Any) -> None:
     if isinstance(message, dict) and message.get("callEvent") == "START":
         result.start_frame = message
         result.call_id = str(message.get("callId") or "")
+
+
+def record_capture_frame(result: Result, payload: Any, at: float) -> None:
+    """Count the START and END frames the panel sent, and note when the first of each was."""
+    if not isinstance(payload, str):
+        return
+    try:
+        message = json.loads(payload)
+    except ValueError:
+        return
+    if not isinstance(message, dict):
+        return
+    if message.get("callEvent") == "START":
+        result.start_frames += 1
+        if result.started_at is None:
+            result.started_at = at
+    elif message.get("callEvent") == "END":
+        result.end_frames += 1
+        if result.ended_at is None:
+            result.ended_at = at
+
+
+#: Bytes a second of the extension's audio: 8 kHz, two channels of 16-bit samples.
+AUDIO_BYTES_PER_SECOND = 8000 * 2 * 2
+
+
+def audio_seconds_per_capture_second(result: Result) -> float | None:
+    """How many seconds of audio the panel sent per second of capture; 1.0 for one capture."""
+    if result.started_at is None or result.ended_at is None or result.ended_at <= result.started_at:
+        return None
+    return result.audio_bytes / AUDIO_BYTES_PER_SECOND / (result.ended_at - result.started_at)
 
 
 def wait_for_transcript(

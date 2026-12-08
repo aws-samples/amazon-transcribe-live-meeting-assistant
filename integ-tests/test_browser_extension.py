@@ -149,6 +149,22 @@ def test_extension_streams_the_tab_and_the_microphone(run, user) -> None:
     )
 
 
+def test_extension_sends_one_capture_of_audio_with_one_start_and_end(run) -> None:
+    import browser_extension_probe as probe
+
+    assert run.transcribing, f"capture did not start: {run.notes}"
+    assert run.start_frames == 1, f"the panel sent {run.start_frames} START frames"
+    assert run.end_frames == 1, f"the panel sent {run.end_frames} END frames"
+    ratio = probe.audio_seconds_per_capture_second(run)
+    assert ratio is not None, (run.started_at, run.ended_at)
+    # One capture sends one second of audio a second. A second capture pipeline
+    # sending on the same connection doubles it.
+    assert 0.8 <= ratio <= 1.15, (
+        f"the panel sent {run.audio_bytes} bytes of audio over "
+        f"{run.ended_at - run.started_at:.1f}s of capture: {ratio:.2f}s of audio a second"
+    )
+
+
 def test_owner_continues_the_extension_meeting_through_the_api(run, user, stack) -> None:
     import browser_extension_probe as probe
 

@@ -293,3 +293,22 @@ export function formatTimestamp(now: Date): string {
   const millisecond = String(now.getMilliseconds()).padStart(3, '0');
   return `${year}-${month}-${day}-${hour}:${minute}:${second}.${millisecond}`;
 }
+
+/**
+ * How long the recorder in the captured tab keeps a capture running without
+ * hearing from the side panel that started it. The panel renews it every
+ * `CAPTURE_KEEP_ALIVE_MS` (CaptureKeepAlive) while the capture is starting or
+ * running, and with the audio it receives, so a capture outlives a side panel
+ * that was closed or reloaded by at most this long.
+ */
+export const CAPTURE_LEASE_MS = 30000;
+export const CAPTURE_KEEP_ALIVE_MS = 5000;
+
+/**
+ * A new id for one capture. It goes to the recorder with StartTranscription and
+ * comes back on everything the recorder sends for that capture, which is how
+ * the panel takes audio and video only from the capture it started.
+ */
+export function newCaptureId(random: () => string = () => globalThis.crypto.randomUUID()): string {
+  return `capture-${random()}`;
+}

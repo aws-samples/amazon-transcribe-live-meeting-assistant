@@ -13,20 +13,26 @@ import { act, render, waitFor } from '@testing-library/react';
 import IntegrationProvider, { useIntegration } from './ProviderIntegrationContext';
 import { resetTokenProtocolSupport } from '../lib/transcriber-connection';
 
-const socket: { sent: any[], options: any, url: any } = { sent: [], options: null, url: null };
+// The audio connection: `connect` is the hook's third argument, and each time
+// it turns on stands for a new socket (`lastSocket`, what getWebSocket returns).
+const socket: { sent: any[], options: any, url: any, closed: number, connect: boolean, lastSocket: any } = {
+  sent: [], options: null, url: null, closed: 0, connect: false, lastSocket: null,
+};
 const capabilities: { status: number, requests: string[] } = { status: 200, requests: [] };
 
 vi.mock('react-use-websocket', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-use-websocket')>();
   return {
     ...actual,
-    default: (url: any, options: any) => {
+    default: (url: any, options: any, connect: boolean) => {
       socket.url = url;
       socket.options = options;
+      if (connect && !socket.connect) socket.lastSocket = { close: () => { socket.closed += 1; } };
+      socket.connect = connect;
       return {
         sendMessage: (message: any) => socket.sent.push(message),
         readyState: actual.ReadyState.OPEN,
-        getWebSocket: () => ({ close: () => undefined }),
+        getWebSocket: () => socket.lastSocket,
       };
     },
   };
@@ -42,8 +48,10 @@ vi.mock('./SettingsContext', () => ({
 }));
 
 const USER = { access_token: 'access', id_token: 'id', refresh_token: 'refresh' };
+// Who is signed in; a test that signs out replaces it and renders again.
+const signedIn: { user: Record<string, string> } = { user: USER };
 vi.mock('./UserContext', () => ({
-  useUserContext: () => ({ user: USER, checkTokenExpired: async () => false, login: () => undefined }),
+  useUserContext: () => ({ user: signedIn.user, checkTokenExpired: async () => false, login: () => undefined }),
 }));
 
 type Listener = (request: any, sender: any, sendResponse: any) => unknown;
@@ -75,7 +83,11 @@ class FakeVideoSocket {
 }
 
 beforeEach(() => {
+  signedIn.user = USER;
   socket.sent = [];
+  socket.closed = 0;
+  socket.connect = false;
+  socket.lastSocket = null;
   socket.options = null;
   socket.url = null;
   resetTokenProtocolSupport();
@@ -83,6 +95,8 @@ beforeEach(() => {
   capabilities.status = 200;
   capabilities.requests = [];
   (global as any).fetch = async (url: string) => {
+    // The recorder's audio blocks arrive as data URLs, which the provider decodes with fetch.
+    if (url.startsWith('data:')) return { arrayBuffer: async () => new Uint8Array([0, 1, 2, 3]).buffer };
     capabilities.requests.push(url);
     return { status: capabilities.status, json: async () => ({ tokenProtocol: 'lma-transcriber' }) };
   };
@@ -111,13 +125,26 @@ beforeEach(() => {
 const frames = () => socket.sent.filter((m) => typeof m === 'string').map((m) => JSON.parse(m));
 const ofEvent = (event: string) => frames().filter((f) => f.callEvent === event);
 
-// The recorder in the captured tab reports its sampling rate once capture runs;
-// the provider sends START then.
-const fromRecorder = async (request: any) => {
+// What the provider asked the recorder to start, newest last.
+const starts = () => tabMessages.filter(([, m]) => m.action === 'StartTranscription').map(([, m]) => m);
+// The capture the recorder was last asked to start.
+const captureId = () => starts().at(-1)?.captureId;
+
+// A message from the recorder in tab 7, for the capture it was last asked to
+// start unless the request names another (or `captureId: undefined`).
+const fromRecorder = async (request: any, tabId = 7) => {
+  const message = 'captureId' in request ? request : { ...request, captureId: captureId() };
   await act(async () => {
-    await Promise.all(listeners.map((listener) => listener(request, { tab: { id: 7, url: 'https://zoom.us/wc/1' } }, () => undefined)));
+    await Promise.all(listeners.map((listener) => listener(message, { tab: { id: tabId, url: 'https://zoom.us/wc/1' } }, () => undefined)));
   });
 };
+
+// The recorder in the captured tab reports its sampling rate once its audio
+// runs; the provider sends START then.
+const audioBlock = (captureIdOf?: string) => ({
+  action: 'AudioData', audio: 'data:application/octet-stream;base64,AAECAw==', captureId: captureIdOf,
+});
+const audioFrames = () => socket.sent.filter((m) => typeof m !== 'string');
 
 let integration: ReturnType<typeof useIntegration>;
 const Probe = () => {
@@ -171,7 +198,7 @@ test('Participant objected sends CONSENT_OBJECTION and no END', async () => {
   act(() => integration.reportObjection('Bo'));
   expect(ofEvent('CONSENT_OBJECTION')).toEqual([{ callEvent: 'CONSENT_OBJECTION', participantName: 'Bo', source: 'voice' }]);
   expect(ofEvent('END')).toHaveLength(0);
-  expect(runtimeMessages).toContainEqual({ action: 'StopTranscription' });
+  expect(runtimeMessages).toContainEqual(expect.objectContaining({ action: 'StopTranscription', captureId: captureId() }));
   await waitFor(() => expect(integration.isTranscribing).toBe(false));
   expect(integration.consentFrame).toMatchObject({ status: 'objected', captureAllowed: false });
 });
@@ -200,6 +227,156 @@ test('a capture that ends normally sends END once', async () => {
   expect(ofEvent('END')).toHaveLength(1);
 });
 
+// ── one capture at a time ──────────────────────────────────────────────────
+
+const stopsSent = () => runtimeMessages.filter((m) => m.action === 'StopTranscription');
+
+test('a second Start while the first is still starting asks the recorder to start once', async () => {
+  renderProvider();
+  await act(async () => {
+    await Promise.all([
+      integration.startTranscription(USER, 'Ana', 'Weekly', undefined, NOTIFY_CONSENT),
+      integration.startTranscription(USER, 'Ana', 'Weekly', undefined, NOTIFY_CONSENT),
+    ]);
+  });
+  expect(starts()).toHaveLength(1);
+  expect(integration.isStarting).toBe(true);
+  expect(integration.isTranscribing).toBe(false);
+  // Start again while the browser is still asking which tab to share.
+  await act(async () => {
+    await integration.startTranscription(USER, 'Ana', 'Weekly', undefined, NOTIFY_CONSENT);
+  });
+  expect(starts()).toHaveLength(1);
+  expect(starts()[0]).toMatchObject({ captureId: expect.stringMatching(/^capture-/), leaseMs: 30000 });
+});
+
+test('the recorder reporting twice that its audio runs sends one START', async () => {
+  renderProvider();
+  await startCapture(NOTIFY_CONSENT);
+  await fromRecorder({ action: 'SamplingRate', samplingRate: 16000 });
+  expect(ofEvent('START')).toHaveLength(1);
+});
+
+test('only the audio of the capture this panel started is sent', async () => {
+  renderProvider();
+  await startCapture(NOTIFY_CONSENT);
+  await fromRecorder(audioBlock(captureId()));
+  expect(audioFrames()).toHaveLength(1);
+  // A capture a closed panel left running, in this tab or another, and a
+  // recorder that names no capture.
+  await fromRecorder(audioBlock('capture-left-running'));
+  await fromRecorder(audioBlock('capture-left-running'), 9);
+  await fromRecorder(audioBlock(undefined));
+  // This capture's id from another tab.
+  await fromRecorder(audioBlock(captureId()), 9);
+  expect(audioFrames()).toHaveLength(1);
+});
+
+test('a SamplingRate from another capture neither starts nor shows a capture', async () => {
+  renderProvider();
+  await fromRecorder({ action: 'SamplingRate', samplingRate: 8000, captureId: 'capture-left-running' });
+  expect(ofEvent('START')).toHaveLength(0);
+  expect(integration.isTranscribing).toBe(false);
+});
+
+test('another capture stopping does not stop this one', async () => {
+  renderProvider();
+  await startCapture(NOTIFY_CONSENT);
+  await fromRecorder({ action: 'TranscriptionStopped', captureId: 'capture-left-running' });
+  expect(integration.isTranscribing).toBe(true);
+  await fromRecorder({ action: 'TranscriptionStopped', reason: 'ended' });
+  await waitFor(() => expect(integration.isTranscribing).toBe(false));
+  expect(ofEvent('END')).toHaveLength(1);
+});
+
+test('Stop while the capture is starting tells the recorder, closes the connection and allows a new Start', async () => {
+  renderProvider();
+  await act(async () => {
+    await integration.startTranscription(USER, 'Ana', 'Weekly', undefined, NOTIFY_CONSENT);
+  });
+  const first = captureId();
+  expect(socket.connect).toBe(true);
+  act(() => integration.stopTranscription());
+  expect(stopsSent()).toEqual([{ action: 'StopTranscription', captureId: first }]);
+  expect(tabMessages).toContainEqual([7, { action: 'StopTranscription', captureId: first }]);
+  expect(socket.connect).toBe(false);
+  expect(integration.isStarting).toBe(false);
+  // No START was sent, so no END either.
+  expect(ofEvent('END')).toHaveLength(0);
+  // The cancelled capture reporting late is not taken for the next one.
+  await fromRecorder({ action: 'SamplingRate', samplingRate: 8000, captureId: first });
+  expect(ofEvent('START')).toHaveLength(0);
+  await startCapture(NOTIFY_CONSENT);
+  expect(captureId()).not.toBe(first);
+  expect(ofEvent('START')).toHaveLength(1);
+});
+
+test('a recorder that cannot start the capture ends it in the panel', async () => {
+  renderProvider();
+  await act(async () => {
+    await integration.startTranscription(USER, 'Ana', 'Weekly', undefined, NOTIFY_CONSENT);
+  });
+  // The user cancelled the browser's share prompt.
+  await fromRecorder({ action: 'TranscriptionStopped', reason: 'failed' });
+  await waitFor(() => expect(integration.isStarting).toBe(false));
+  expect(socket.connect).toBe(false);
+  expect(ofEvent('END')).toHaveLength(0);
+});
+
+test('a tab with no recorder to answer leaves nothing starting or connected', async () => {
+  (global as any).chrome.tabs.sendMessage = async () => { throw new Error('Receiving end does not exist.'); };
+  renderProvider();
+  await act(async () => {
+    await integration.startTranscription(USER, 'Ana', 'Weekly', undefined, NOTIFY_CONSENT);
+  });
+  expect(integration.isStarting).toBe(false);
+  expect(socket.connect).toBe(false);
+  expect(window.alert).toHaveBeenCalled();
+});
+
+test('the recorder lease is renewed while the capture starts and runs', async () => {
+  renderProvider();
+  await act(async () => {
+    await integration.startTranscription(USER, 'Ana', 'Weekly', undefined, NOTIFY_CONSENT);
+  });
+  const keepAlives = () => tabMessages.filter(([, m]) => m.action === 'CaptureKeepAlive');
+  await waitFor(() => expect(keepAlives().length).toBeGreaterThan(0));
+  expect(keepAlives()[0]).toEqual([7, { action: 'CaptureKeepAlive', captureId: captureId() }]);
+});
+
+test('closing the side panel ends the capture, with END', async () => {
+  renderProvider();
+  await startCapture(NOTIFY_CONSENT);
+  const id = captureId();
+  act(() => { window.dispatchEvent(new Event('pagehide')); });
+  expect(ofEvent('END')).toHaveLength(1);
+  expect(stopsSent()).toEqual([{ action: 'StopTranscription', captureId: id }]);
+  expect(socket.closed).toBeGreaterThan(0);
+});
+
+test('signing out ends the capture, with END', async () => {
+  const view = renderProvider();
+  await startCapture(NOTIFY_CONSENT);
+  signedIn.user = {};
+  view.rerender(<IntegrationProvider><Probe /></IntegrationProvider>);
+  await waitFor(() => expect(integration.isTranscribing).toBe(false));
+  expect(ofEvent('END')).toHaveLength(1);
+  expect(stopsSent()).toHaveLength(1);
+});
+
+test('the connection a Stop closed does not stop the next capture when its close arrives', async () => {
+  renderProvider();
+  await startCapture(NOTIFY_CONSENT);
+  const stopped = socket.lastSocket;
+  act(() => integration.stopTranscription());
+  await startCapture(NOTIFY_CONSENT);
+  act(() => socket.options.onClose({ code: 1000, target: stopped }));
+  expect(integration.isTranscribing).toBe(true);
+  // A close of the connection in use stops the capture.
+  act(() => socket.options.onClose({ code: 1006, target: { close: () => undefined } }));
+  await waitFor(() => expect(integration.isTranscribing).toBe(false));
+});
+
 // ── screen video ───────────────────────────────────────────────────────────
 
 const videoJson = (ws: FakeVideoSocket) => ws.sent.filter((m) => typeof m === 'string').map((m) => JSON.parse(m));
@@ -211,7 +388,7 @@ test('screen video: START_VIDEO with the chunks, VIDEO_STARTED, a resumed connec
   await startCapture(NOTIFY_CONSENT, true);
   const [start] = ofEvent('START');
   // Outside opt-in the video starts with START: the captured tab's recorder is told.
-  expect(tabMessages).toContainEqual([7, { action: 'StartVideo' }]);
+  expect(tabMessages).toContainEqual([7, { action: 'StartVideo', captureId: captureId() }]);
 
   await fromRecorder({ action: 'VideoStarted' });
   await waitFor(() => expect(integration.videoState.status).toBe('on'));
@@ -242,7 +419,7 @@ test('screen video: START_VIDEO with the chunks, VIDEO_STARTED, a resumed connec
 
   // Stop video: the recorder stops, and its last chunk is followed by END_VIDEO.
   act(() => integration.stopVideo());
-  expect(tabMessages).toContainEqual([7, { action: 'StopVideo' }]);
+  expect(tabMessages).toContainEqual([7, { action: 'StopVideo', captureId: captureId() }]);
   await fromRecorder(chunk([5, 6]));
   await fromRecorder({ action: 'VideoStopped', reason: 'stopped' });
   expect(videoChunks(second)).toEqual([[1, 2, 3, 4], [5, 6]]);
@@ -257,9 +434,7 @@ test('screen video: START_VIDEO with the chunks, VIDEO_STARTED, a resumed connec
 test('screen video: a message from the recorder in another tab is ignored', async () => {
   renderProvider();
   await startCapture(NOTIFY_CONSENT, true);
-  await act(async () => {
-    await Promise.all(listeners.map((listener) => listener({ action: 'VideoStarted' }, { tab: { id: 8 } }, () => undefined)));
-  });
+  await fromRecorder({ action: 'VideoStarted' }, 8);
   expect(integration.videoState.status).toBe('waiting');
   await fromRecorder(chunk([0, 0, 0, 8]));
   expect(FakeVideoSocket.opened).toHaveLength(0);
