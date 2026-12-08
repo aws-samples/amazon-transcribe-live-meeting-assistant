@@ -139,7 +139,13 @@ function UserProvider({ children }: any) {
       if (!response.ok) {
         throw new Error(`HTTP ERROR! status: ${response.status}`);
       }
-      const data = await response.json();
+      const received = await response.json();
+      // A refresh_token grant returns new access and ID tokens but not the
+      // refresh token, so it is kept from the request; without it the next
+      // expiry could not be refreshed and Log out would have nothing to revoke.
+      const data = grantType === 'refresh_token' && !received.refresh_token
+        ? { ...received, refresh_token: codeOrToken }
+        : received;
       if (chrome.storage) {
         chrome.storage.local.set({ authTokens: data });
       } else {

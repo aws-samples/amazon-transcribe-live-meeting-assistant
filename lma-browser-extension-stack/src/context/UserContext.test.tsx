@@ -168,3 +168,42 @@ describe('signing out', () => {
     await waitFor(() => expect(revokeRequests).toHaveLength(1));
   });
 });
+
+describe('refreshing the tokens', () => {
+  it('keeps the refresh token, which the refresh grant does not return, so Log out can revoke it', async () => {
+    const stored: { authTokens?: { refresh_token?: string } } = {};
+    (global as any).chrome = {
+      runtime: { id: 'extid' },
+      storage: {
+        local: {
+          get: (_key: string, callback: (r: object) => void) => callback({}),
+          set: vi.fn((value: object) => Object.assign(stored, value)),
+          remove: vi.fn((key: string) => {
+            delete (stored as any)[key];
+          }),
+        },
+      },
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: { body: URLSearchParams }) => {
+        if (url.endsWith('/oauth2/revoke')) {
+          revokeRequests.push(new URLSearchParams(init.body));
+          return { ok: true, status: 200, json: async () => ({}) };
+        }
+        tokenRequests.push(new URLSearchParams(init.body));
+        // Cognito's answer to a refresh_token grant carries no refresh_token.
+        return { ok: true, status: 200, json: async () => ({ access_token: 'a2.e30.s', id_token: 'i2' }) };
+      }),
+    );
+    render(<UserProvider><Probe /></UserProvider>);
+    await act(async () => {
+      await context.exchangeCodeForToken('the-refresh-token', 'refresh_token');
+    });
+
+    expect(stored.authTokens?.refresh_token).toBe('the-refresh-token');
+    act(() => context.logout());
+    await waitFor(() => expect(revokeRequests).toHaveLength(1));
+    expect(revokeRequests[0].get('token')).toBe('the-refresh-token');
+  });
+});
