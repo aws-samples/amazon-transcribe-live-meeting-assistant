@@ -1049,11 +1049,12 @@ rule, so it is never allowed to be shorter than the meeting:
 
 - **Where the platform gives a list of names** that accounts for everybody the
   attendee count shows (the Teams join through Azure Communication Services,
-  and the Teams browser join from its People pane; see below), the list is
-  those names.
-- **Where it gives only a count** (the Chime, Zoom and Google Meet browser
-  joins, the Zoom Meeting SDK join, and the Teams browser join when its People
-  pane cannot be read), the list is the names the VP has seen since the count
+  the Teams browser join from its People pane, the Zoom browser join from its
+  participants pane, and the Zoom Meeting SDK join from the SDK's attendee
+  list; see below), the list is those names.
+- **Where it gives only a count** (the Chime and Google Meet browser joins,
+  and the Teams and Zoom joins when their participant list cannot be read or
+  has fewer names than the count), the list is the names the VP has seen since the count
   last went up, as the active speaker, as the speaker of a spoken reply, or as a
   chat sender, plus one *Unidentified participant N* for each seat no name
   accounts for (the meeting page counts these seats on one line rather than
@@ -1134,6 +1135,55 @@ awaited, the detail line also says that it can no longer read the participant
 list and that the owner-attests rule, where the deployment allows it, is the
 way to start recording in a meeting like this one.
 
+**The Zoom participants pane.** On the Zoom browser join the VP reads the
+participant list from Zoom's participants pane, the same way as the Teams
+People pane above: it opens the pane from the toolbar (the button Zoom labels
+*"open the participants list pane"*), reads the display name on each row,
+leaving out its own row (the one Zoom marks *me*) and any role badge after a
+name, such as *(Host)*, *(Co-host)*, *(Guest)* or *(Host, me)*, and closes the
+pane again at once, normally within a few seconds. A parenthesis that is not a
+list of roles, such as *"Dan (Sales)"*, stays part of the name. Attendees
+still in the waiting room, which Zoom shows in the same pane when the VP is a
+host, are not listed. As on Teams, the pane is opened when the consent flow
+asks for the list, at most once a minute, with the last list read used in
+between; it is never opened while a message is being posted or an evidence
+screenshot taken, and posts wait for it to close. The attendee count is still
+the toolbar counter the VP already reads. When the pane's title shows a count
+(*"Participants (N)"*, N counting the VP), the list is used only when it has
+no more rows than N; a pane in any other shape (another title, no participant
+rows) is not used, and the VP logs its shape once, without any names. When the
+pane gives fewer names than the count, for example in a long meeting where
+Zoom draws only the rows in view and the VP does not scroll the list, the seats
+no name accounts for are listed as unidentified participants, as above. When
+the participants button or the list cannot be found within about 3 seconds,
+the VP falls back to the count and the names it has seen, and tries again a
+minute later.
+
+In the Zoom web client the participants pane opens beside the chat, and Zoom
+can close the chat while the pane is open. So each time the pane closes the
+VP checks that the chat compose box is on screen, and when it is not, opens the
+chat once (the VP's chat panel keeper, which otherwise reopens a chat Zoom has
+closed, stands aside while the pane is open). If the chat was on screen before
+the pane opened and does not come back, the VP does not open the participants
+pane again in that meeting, for the list or for an evidence screenshot, logs
+that once, and falls back to the count and the names it has seen; the chat
+panel keeper goes on trying to reopen the chat as before. A chat that was not
+on screen before the pane opened (Zoom closes it while someone shares their
+screen) does not count against the pane.
+
+**The Zoom Meeting SDK's attendee list.** On the Zoom Meeting SDK join the VP
+reads the list from the SDK's own attendee list (`getAttendeeslist`) each time
+the consent flow asks for it, without opening anything on screen, leaving out
+itself and attendees the SDK shows on hold. When the SDK gives no list within
+about 3 seconds, the VP falls back to the count and the names it has seen.
+
+The Zoom participants pane's markup (its class names, the *"Participants (N)"*
+title, the *me* badge and the waiting-room list) and the SDK attendee list's
+fields were written from the Zoom web client's and the SDK's published markup
+and typings and have not yet been checked in a live Zoom meeting. Until they
+are, a Zoom meeting whose pane is not in that shape behaves as before: count
+and names seen.
+
 The count is the one each platform handler already reads to leave a meeting it
 is alone in: whenever the count on the page changes on the Chime and Zoom
 browser joins (plus a check every 30 seconds on Zoom), every 3 seconds on the
@@ -1206,8 +1256,8 @@ off, choose the owner-attests rule for Teams meetings.
 | Join | Chat sender | Spoken replies | Who is present | Each participant consents | Participant list screenshot |
 |---|---|---|---|---|---|
 | Chime | Shown | Read, under the active speaker | Count | Yes | The chat and the attendee list are on screen together, so one screenshot has both |
-| Zoom (browser) | Shown | Read, under the active speaker | Count | Yes | The participants pane is opened, shot and closed again |
-| Zoom (Meeting SDK) | Shown | Read, under the active speaker | Count | Yes | One screenshot of LMA's SDK page |
+| Zoom (browser) | Shown | Read, under the active speaker | Names, from the participants pane (count and names seen when it cannot be read); see [Who is present](#who-is-present) | Yes | The participants pane is opened, shot and closed again, and the VP checks that the chat is still there (see [Who is present](#who-is-present)) |
+| Zoom (Meeting SDK) | Shown | Read, under the active speaker | Names, from the SDK's attendee list (count and names seen when it gives none) | Yes | One screenshot of LMA's SDK page |
 | Teams (browser) | Shown on the anonymous light-meetings client (read from the heading Teams shows with each message, *"<text> by <sender>"*); not shown elsewhere | Read, under the active speaker | Names, from the People pane (count and names seen when it cannot be read); see [Who is present](#who-is-present) | Yes; **aloud only** off the light-meetings client, where senders are not read | The People pane is opened, shot and closed again, and the VP checks that the chat is still there (see [Who is present](#who-is-present)). The chat can be turned off for the VP soon after it joins; see [When Teams turns the chat off](#when-teams-turns-the-chat-off) |
 | Teams (Azure Communication Services) | Shown | Read, under the active speaker | Names | Yes | One screenshot of LMA's SDK page |
 | Webex (browser) | Shown | Read, under the active speaker | **None** | **No**: see [Who is present](#who-is-present) | The participants panel is opened, shot and closed again |
