@@ -130,6 +130,18 @@ def test_the_introduction_message_accepts_one_line_of_bounded_length():
         assert schema.check(intro, value), value
 
 
+def test_the_introduction_message_is_a_single_line_field():
+    """A multi-line box would take Enter as a line break, which the pattern refuses.
+
+    Without a ``format`` the Configuration page renders a single-line input,
+    which cannot hold a line break and offers the schema's example.
+    """
+    intro = schema.section_schema("virtual_participant")["properties"]["introMessage"]
+    assert "format" not in intro
+    assert "rows" not in intro
+    assert intro["examples"]
+
+
 def test_the_shipped_introduction_message_is_empty_and_the_parameter_default_fits():
     """Empty is the shipped default, so the IntroMessage parameter is posted until one is saved.
 
@@ -137,10 +149,14 @@ def test_the_shipped_introduction_message_is_empty_and_the_parameter_default_fit
     setting accepts too, so an administrator can start from it.
     """
     intro = schema.section_schema("virtual_participant")["properties"]["introMessage"]
-    defaults = json.loads((Path(schema.__file__).parent / "setting_defaults.json").read_text())
+    defaults = json.loads(
+        (Path(schema.__file__).parent / "setting_defaults.json").read_text(encoding="utf-8")
+    )
     shipped = defaults["virtual_participant"]["introMessage"]
     assert shipped == {"type": "string", "default": "", "formerParameter": "IntroMessage"}
-    template = (AI_STACK.parent / "lma-virtual-participant-stack" / "template.yaml").read_text()
+    template = (AI_STACK.parent / "lma-virtual-participant-stack" / "template.yaml").read_text(
+        encoding="utf-8"
+    )
     block = re.search(
         r"\n  IntroMessage:\n    Type: String\n    Default: >-\n((?:      .*\n)+)", template
     )
