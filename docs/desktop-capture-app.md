@@ -211,10 +211,19 @@ accepts `k` to keep recording when it has a terminal, and on timeout stops as
 Ctrl-C does and exits 0. The same value given when launching the menu-bar or tray
 app replaces the Settings choice for that run only, and the Settings window says
 so. That is also the quick way to try the feature: a value of `1` stops after one
-minute of silence, with the warning after 30 seconds. On macOS, quit the app and
-run `open /Applications/LMACaptureClient-<stack>.app --args --auto-stop-silence 1 --gui`
-(keep `--gui` last, and launch through `open` as above, not the binary itself);
-on Windows, quit the tray app and run
+minute of silence, with the warning after 30 seconds.
+
+The value reaches only a copy of the app started with it, so make sure no copy is
+still running first. Otherwise the running copy keeps its Settings choice and no
+"This run was started with --auto-stop-silence" line appears. On macOS, choose
+**Quit** from the menu-bar icon, check that
+`pgrep -fl LMACaptureClient` prints nothing (if it does, run
+`pkill -f 'LMACaptureClient-<stack>.app/Contents/MacOS/LMACaptureClient'`), then
+run `open /Applications/LMACaptureClient-<stack>.app --args --auto-stop-silence 1 --gui`.
+Keep `--gui` last, and launch through `open` as shown rather than the binary itself,
+so the privacy permissions apply. `ps -axww -o pid=,args= | grep '[L]MACaptureClient'`
+shows the arguments the running copy received. On Windows, quit the tray app
+(including any copy in the hidden icons) and run
 `& "$env:LOCALAPPDATA\Programs\LMA Capture Client (<Stack>)\LMACaptureClient.exe" --auto-stop-silence 1 --gui`
 in PowerShell.
 
