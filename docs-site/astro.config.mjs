@@ -30,7 +30,14 @@ export default defineConfig({
       sidebar: [
         {
           label: "Overview",
-          items: [{ label: "Welcome", slug: "index" }],
+          items: [
+            { label: "Welcome", slug: "index" },
+            {
+              label: "LMA in Action",
+              link: "https://aws-samples.github.io/amazon-transcribe-live-meeting-assistant/lma-in-action.html",
+              badge: { text: "Tour", variant: "tip" },
+            },
+          ],
         },
         {
           label: "Getting Started",
@@ -41,7 +48,6 @@ export default defineConfig({
             },
             { label: "Quick Start Guide", slug: "quick-start-guide" },
             { label: "Demo Videos", slug: "demo-videos" },
-            { label: "LMA in Action", slug: "lma-in-action" },
           ],
         },
         {
