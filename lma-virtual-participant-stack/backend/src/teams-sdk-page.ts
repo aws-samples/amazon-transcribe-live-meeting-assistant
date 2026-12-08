@@ -8,12 +8,22 @@ import {
     createAzureCommunicationCallWithChatAdapter,
     toFlatCommunicationIdentifier,
 } from '@azure/communication-react';
+import { AcsActiveSpeakerTracker, matchParticipantId } from './acs-active-speaker.js';
 
 const w = window as any;
 
 function log(m: string): void {
     try {
         console.log(`[LMA-TeamsSDK] ${m}`);
+    } catch {
+        /* noop */
+    }
+}
+
+/** A line teams-sdk.ts logs at DEBUG rather than INFO. */
+function debug(m: string): void {
+    try {
+        console.log(`[LMA-TeamsSDK][debug] ${m}`);
     } catch {
         /* noop */
     }
@@ -340,25 +350,63 @@ function flatId(identifier: any): string {
     }
 }
 
-/** The participant `identifier` names, by its id, or '' when the call does not list them. */
-function participantByIdName(identifier: any): string {
-    const state = getState();
-    if (!state || !state.call || !state.call.remoteParticipants) return '';
-    const key = flatId(identifier);
-    const p = key ? state.call.remoteParticipants[key] : null;
-    return p && p.displayName ? p.displayName : '';
+/** An identifier's raw id, or undefined. */
+function rawIdOf(identifier: any): string | undefined {
+    return identifier && typeof identifier.rawId === 'string' ? identifier.rawId : undefined;
 }
 
-function participantName(identifier: any): string {
+/** The remote participants' flattened ids (the call state's keys) and raw ids. */
+function remoteParticipantIds(): Array<{ id: string; rawId?: string }> {
     const state = getState();
-    if (!state || !state.call || !state.call.remoteParticipants) return '';
-    const byId = participantByIdName(identifier);
-    if (byId) return byId;
-    for (const p of Object.values(state.call.remoteParticipants) as any[]) {
-        if (p && p.isSpeaking && p.displayName) return p.displayName;
-    }
-    return '';
+    const remote = (state && state.call && state.call.remoteParticipants) || {};
+    return Object.entries(remote).map(([id, p]: [string, any]) => ({ id, rawId: rawIdOf(p && p.identifier) }));
 }
+
+const speakerTracker = new AcsActiveSpeakerTracker();
+let speakerEventsUnmatched = 0;
+let lastPickKey = '';
+
+/**
+ * Who is talking now (acs-active-speaker.ts), polled by teams-sdk.ts. The id is
+ * the participant's flattened ACS id, for linking a consent reply to its
+ * transcript speaker.
+ */
+w.__lmaPickSpeaker = (): { speaker: string; speakerId: string; basis: string } | null => {
+    const state = getState();
+    const call = state && state.call;
+    if (!call || !call.remoteParticipants) return null;
+    const known = remoteParticipantIds();
+    const participants = Object.entries(call.remoteParticipants).map(([id, p]: [string, any]) => ({
+        id,
+        displayName: (p && p.displayName) || '',
+        isSpeaking: !!(p && p.isSpeaking),
+    }));
+    let dominant: { ids: string[]; timestamp: number } | null = null;
+    const info = call.dominantSpeakers;
+    if (info && Array.isArray(info.speakersList) && info.speakersList.length > 0) {
+        const ts = info.timestamp instanceof Date ? info.timestamp.getTime() : Date.parse(info.timestamp);
+        dominant = {
+            ids: info.speakersList
+                .map((s: any) => matchParticipantId(flatId(s), rawIdOf(s), known))
+                .filter((id: string) => id),
+            timestamp: Number.isFinite(ts) ? ts : 0,
+        };
+    }
+    const pick = speakerTracker.pick(participants, dominant, Date.now());
+    if (!pick) return null;
+    const key = `${pick.id}\u0000${pick.basis}`;
+    if (key !== lastPickKey) {
+        lastPickKey = key;
+        const speakingNow = participants.filter((p) => p.isSpeaking).length;
+        debug(
+            `active speaker "${pick.name}" basis=${pick.basis} speakingNow=${speakingNow} ` +
+                `dominantListed=${dominant ? dominant.ids.length : 0} unmatchedEvents=${speakerEventsUnmatched}`,
+        );
+    }
+    w.__lmaActiveSpeaker = pick.name;
+    w.__lmaActiveSpeakerId = pick.id;
+    return { speaker: pick.name, speakerId: pick.id, basis: pick.basis };
+};
 
 // The join refusals read from the 403 body, with the subCode each stands for:
 // teams-sdk.ts reads the subCode to decide whether the browser join is tried
@@ -440,13 +488,16 @@ function setupListeners(): void {
         }
     }
     adapter.on('isSpeakingChanged', (e: any) => {
-        if (!e || !e.isSpeaking) return;
-        const name = participantName(e.identifier);
-        if (!name) return;
-        w.__lmaActiveSpeaker = name;
-        // The id only when the name was found by it: a name read from whoever
-        // the call marks as speaking is not tied to this identifier.
-        w.__lmaActiveSpeakerId = participantByIdName(e.identifier) === name ? flatId(e.identifier) : '';
+        if (!e) return;
+        const id = matchParticipantId(flatId(e.identifier), rawIdOf(e.identifier), remoteParticipantIds());
+        // Whether the event's identifier matched a participant, never the id
+        // itself; a debug line, read when checking a live join.
+        debug(`isSpeakingChanged speaking=${!!e.isSpeaking} matched=${id ? 'yes' : 'no'}`);
+        if (!id) {
+            speakerEventsUnmatched += 1;
+            return;
+        }
+        speakerTracker.noteSpeaking(id, !!e.isSpeaking, Date.now());
     });
     adapter.on('chatInitialized', () => {
         w.__lmaChatReady = true;
