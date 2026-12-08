@@ -41,6 +41,13 @@
  * metadata has loaded once, a failed load is tried again after a short wait,
  * each time with a fresh link, for EARLY_RETRY_DELAYS_MS (about a minute and a
  * half in all) before the player says the recording could not be loaded.
+ *
+ * A video the browser fetched but could not decode -- at its start, or part of
+ * the way through, as some screen recordings do -- does not get better with a
+ * fresh link. When the session also has an audio recording (`alternative` is
+ * 'audio') and the page passes `onUndecodable`, the player tells it where it
+ * was instead of failing, and the page plays the audio recording from there
+ * (call-panel/CallPanel.jsx).
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
 import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
@@ -82,6 +89,7 @@ const MeetingPlayer = ({
   sessionId = null,
   onSessionChange = undefined,
   onEnded = undefined,
+  onUndecodable = undefined,
   sign,
 }) => {
   const mediaRef = useRef(null);
@@ -259,12 +267,38 @@ const MeetingPlayer = ({
     if (pending) apply(pending);
   };
 
+  // A video that cannot be decoded, with the session's audio recording to
+  // play instead: the page is told where the player was -- or where it was
+  // asked to go, before the video loaded -- and switches to the audio.
+  const fallBackToAudio = (media) => {
+    if (kind !== 'video' || alternative !== 'audio' || !onUndecodable) return false;
+    if (media?.error?.code !== MEDIA_ERR_DECODE) return false;
+    clearTimeout(retryTimerRef.current);
+    retryTimerRef.current = null;
+    // While a link is loading, the place is the one asked for (a seek made
+    // before the video loaded, or where a fresh link was to carry on from).
+    const asked = loadingRef.current ? pendingRef.current || resumeRef.current : null;
+    let at = null;
+    if (asked) at = { seconds: asked.seconds, playing: Boolean(asked.play) };
+    else if (loadedOnceRef.current && media) at = { seconds: media.currentTime, playing: playing || !media.paused };
+    pendingRef.current = null;
+    resumeRef.current = null;
+    logger.warn('the video recording could not be decoded; playing the audio recording instead', {
+      loaded: loadedOnceRef.current,
+      seconds: at ? Math.round(at.seconds) : null,
+    });
+    setWaiting(false);
+    onUndecodable(at);
+    return true;
+  };
+
   const onError = () => {
     const media = mediaRef.current;
     if (!url) {
       setFailed(true);
       return;
     }
+    if (fallBackToAudio(media)) return;
     // Not loaded yet: the file may not be readable yet, so wait and try again.
     // A file the browser could fetch but not decode will not get better.
     if (!loadedOnceRef.current) {
@@ -585,6 +619,12 @@ MeetingPlayer.propTypes = {
   onSessionChange: PropTypes.func,
   /** The recording has played to its end. */
   onEnded: PropTypes.func,
+  /**
+   * The video could not be decoded and `alternative` is 'audio': called with
+   * where the player was, { seconds (in this recording), playing }, or null
+   * when it had not loaded and had not been asked to go anywhere.
+   */
+  onUndecodable: PropTypes.func,
   // Gives a playable link for `url`: sign(url, { fresh }) -> Promise<string>.
   sign: PropTypes.func.isRequired,
 };

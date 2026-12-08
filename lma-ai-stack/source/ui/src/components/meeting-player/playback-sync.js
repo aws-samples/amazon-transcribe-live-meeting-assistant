@@ -127,6 +127,9 @@ export const AUDIO_DEFAULT_REASON =
   "Playing the audio recording, which lines up with the transcript. This Virtual Participant meeting's video has " +
   'no key frames to line it up with, and its video starts before transcription. Choose Video to watch it.';
 
+/** Said beside the player when a session's video could not be decoded and its audio recording plays instead. */
+export const VIDEO_FALLBACK_NOTICE = 'The video could not be played, so the audio recording is playing instead.';
+
 /**
  * Which recording the player starts on when the viewer has not chosen: the
  * video, except for a Virtual Participant meeting whose video has no key

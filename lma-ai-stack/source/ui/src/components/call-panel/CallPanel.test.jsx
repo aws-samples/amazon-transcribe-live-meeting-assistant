@@ -944,6 +944,71 @@ describe('the player kept in step with the transcript', () => {
     expect(media().tagName).toBe('VIDEO');
   });
 
+  describe('a video the browser cannot decode', () => {
+    const undecodable = (element) => {
+      Object.defineProperty(element, 'error', { configurable: true, value: { code: 3 } });
+      fireEvent(element, new Event('error'));
+    };
+    const audioLoaded = async () => {
+      await waitFor(() => expect(media()?.tagName).toBe('AUDIO'));
+      await waitFor(() => expect(media().getAttribute('src')).toBe('https://signed.example/x'));
+      loadMedia(media(), 1200);
+    };
+
+    it('plays the audio recording instead when the video cannot be decoded before it loads, and says so', async () => {
+      renderPage({ item: RECORDED, transcript: LINES, url: '/calls/m?tab=transcript' });
+      await waitFor(() => expect(media()?.getAttribute('src')).toBe('https://signed.example/x'));
+      expect(media().tagName).toBe('VIDEO');
+      sign.mockClear();
+      undecodable(media());
+      await audioLoaded();
+      expect(sign).toHaveBeenCalledWith(RECORDED.recordingUrl);
+      expect(screen.getByTestId('meeting-player-hint').textContent).toBe(
+        'The video could not be played, so the audio recording is playing instead.',
+      );
+      expect(screen.queryByText('The recording could not be loaded.')).toBeNull();
+      expect(media().currentTime).toBe(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+      expect(media().paused).toBe(false);
+    });
+
+    it('plays the audio recording on from the same place when the video stops decoding as it plays', async () => {
+      await openRecording();
+      fireEvent.click(screen.getByRole('button', { name: 'Play from 00:20.0' }));
+      act(() => {
+        media().currentTime = 33;
+        fireEvent(media(), new Event('timeupdate'));
+      });
+      undecodable(media());
+      await audioLoaded();
+      expect(media().currentTime).toBe(33);
+      expect(media().paused).toBe(false);
+      expect(screen.getByTestId('meeting-player-hint').textContent).toMatch(/audio recording is playing instead/);
+      // The video can be chosen again.
+      fireEvent.click(screen.getByRole('button', { name: 'Video' }));
+      await waitFor(() => expect(media()?.tagName).toBe('VIDEO'));
+      expect(screen.queryByTestId('meeting-player-hint')).toBeNull();
+    });
+
+    it('says the recording could not be loaded when the meeting has no audio recording', async () => {
+      renderPage({ item: { ...RECORDED, recordingUrl: '' }, transcript: LINES, url: '/calls/m?tab=transcript' });
+      await waitFor(() => expect(media()?.getAttribute('src')).toBe('https://signed.example/x'));
+      undecodable(media());
+      expect(await screen.findByText('The recording could not be loaded.')).toBeTruthy();
+      expect(document.querySelector('audio')).toBeNull();
+    });
+
+    it('signs the video link again for an error that is not a decoding one, and stays on the video', async () => {
+      await openRecording();
+      sign.mockClear();
+      Object.defineProperty(media(), 'error', { configurable: true, value: { code: 2 } });
+      fireEvent(media(), new Event('error'));
+      await waitFor(() => expect(sign).toHaveBeenCalledWith(RECORDED.videoRecordingUrl, { fresh: true }));
+      expect(media().tagName).toBe('VIDEO');
+      expect(screen.queryByTestId('meeting-player-hint')).toBeNull();
+    });
+  });
+
   it('plays the audio when that is the only recording', async () => {
     await openRecording({ item: { ...RECORDED, videoRecordingUrl: '' } });
     expect(media().tagName).toBe('AUDIO');

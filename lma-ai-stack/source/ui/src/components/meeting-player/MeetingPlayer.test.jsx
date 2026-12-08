@@ -361,6 +361,65 @@ describe('MeetingPlayer', () => {
     });
   });
 
+  describe('a video the browser cannot decode, with an audio recording beside it', () => {
+    const undecodable = (media) => {
+      Object.defineProperty(media, 'error', { configurable: true, value: { code: 3 } });
+      fireEvent(media, new Event('error'));
+    };
+
+    it('tells the page, rather than failing, when the video cannot be decoded before it loads', async () => {
+      const onUndecodable = vi.fn();
+      const { media, sign } = await renderPlayer({ alternative: 'audio', onUndecodable });
+      undecodable(media);
+      expect(onUndecodable).toHaveBeenCalledWith(null);
+      expect(screen.queryByText('The recording could not be loaded.')).toBeNull();
+      expect(sign).toHaveBeenCalledTimes(1);
+    });
+
+    it('passes on a seek asked for before the video loaded', async () => {
+      const onUndecodable = vi.fn();
+      const { media, controllerRef } = await renderPlayer({ alternative: 'audio', onUndecodable });
+      act(() => controllerRef.current.seek(42, { play: true }));
+      undecodable(media);
+      expect(onUndecodable).toHaveBeenCalledWith({ seconds: 42, playing: true });
+    });
+
+    it('tells the page where it was playing when the video stops decoding part of the way through', async () => {
+      const onUndecodable = vi.fn();
+      const { media, sign } = await renderPlayer({ alternative: 'audio', onUndecodable });
+      loadMedia(media, 600);
+      act(() => {
+        media.play();
+        // eslint-disable-next-line no-param-reassign
+        media.currentTime = 33;
+      });
+      undecodable(media);
+      expect(onUndecodable).toHaveBeenCalledWith({ seconds: 33, playing: true });
+      expect(screen.queryByText('The recording could not be loaded.')).toBeNull();
+      // A fresh link would not decode any better: none is asked for.
+      expect(sign).toHaveBeenCalledTimes(1);
+    });
+
+    it('says the recording could not be loaded when there is no audio recording to play', async () => {
+      const onUndecodable = vi.fn();
+      const { media } = await renderPlayer({ onUndecodable });
+      undecodable(media);
+      expect(onUndecodable).not.toHaveBeenCalled();
+      expect(screen.getByText('The recording could not be loaded.')).toBeTruthy();
+    });
+
+    it('keeps signing a fresh link for an error that is not a decoding one', async () => {
+      const onUndecodable = vi.fn();
+      const { media, sign } = await renderPlayer({ alternative: 'audio', onUndecodable });
+      loadMedia(media, 600);
+      sign.mockResolvedValueOnce('https://signed.example/renewed');
+      Object.defineProperty(media, 'error', { configurable: true, value: { code: 2 } });
+      fireEvent(media, new Event('error'));
+      await waitFor(() => expect(media.getAttribute('src')).toBe('https://signed.example/renewed'));
+      expect(onUndecodable).not.toHaveBeenCalled();
+    });
+  });
+
   it('says so when the recording cannot be loaded', async () => {
     render(
       <MeetingPlayer kind="audio" url="https://b.s3.us-east-1.amazonaws.com/a.wav" sign={() => Promise.reject()} />,
