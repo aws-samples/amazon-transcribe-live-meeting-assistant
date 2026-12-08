@@ -33,6 +33,10 @@ NOT_PUBLISHED = frozenset({"README.md", "INDEX.md"})
 NOT_IN_NAVIGATION: dict[str, str] = {}
 
 SLUG = re.compile(r'slug:\s*"([^"]+)"')
+#: A doc that is a stub for a standalone HTML page (docs/<name>.md beside
+#: docs/<name>.html) is placed by a sidebar link straight to that page; the
+#: same rule as docs-site/sync-sidebar.mjs.
+HTML_LINK = re.compile(r'link:\s*"[^"]*/([^"/]+)\.html"')
 
 
 def _published_slugs() -> set[str]:
@@ -44,7 +48,8 @@ def _published_slugs() -> set[str]:
 
 
 def _sidebar_slugs() -> list[str]:
-    return SLUG.findall(ASTRO_CONFIG.read_text(encoding="utf-8"))
+    config = ASTRO_CONFIG.read_text(encoding="utf-8")
+    return SLUG.findall(config) + HTML_LINK.findall(config)
 
 
 def test_every_published_page_is_in_the_sidebar():
