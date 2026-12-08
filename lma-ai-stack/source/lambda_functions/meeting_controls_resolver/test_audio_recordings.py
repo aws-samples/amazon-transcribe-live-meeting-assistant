@@ -151,6 +151,20 @@ def test_every_sessions_audio_recording_is_deleted(monkeypatch) -> None:
     assert sorted(s3.deleted) == sorted([first, VP_FILE])
 
 
+def test_a_further_recording_of_a_session_is_deleted_with_its_raw_audio(monkeypatch) -> None:
+    """The transcriber's separately stored recording of a session (a later
+    connection's audio, ``<name>_<stamp>.wav``) is listed in RecordingUrls
+    only, never as RecordingUrl; it is deleted with its ``.raw``, and the
+    session's own recording with its own."""
+    own = "rec/Meeting_1.wav"
+    further = "rec/Meeting_1_2026-12-08T10-00-00-000Z.wav"
+    stored = [own, own[:-4] + ".raw", further, further[:-4] + ".raw"]
+    s3 = FakeS3(stored)
+    monkeypatch.setattr(index, "s3_client", s3)
+    assert index.delete_audio_recording("m1", _url(own), [_url(own), _url(further)]) == 4
+    assert sorted(s3.deleted) == sorted(stored)
+
+
 def test_a_meeting_without_the_list_still_has_its_audio_deleted(monkeypatch) -> None:
     s3 = FakeS3([VP_FILE])
     monkeypatch.setattr(index, "s3_client", s3)

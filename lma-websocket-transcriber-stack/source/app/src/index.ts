@@ -52,7 +52,7 @@ import {
     redactTokenLike,
 } from './utils';
 import { buildLoggerOptions } from './utils/logger-options';
-import { s3RecordingStore, uploadRecording } from './utils/recording-upload';
+import { recordingLink, s3RecordingStore, uploadRecording } from './utils/recording-upload';
 import { SessionLifecycle, parseReconnectGraceMs, recordedAudioSeconds } from './calleventdata/session-lifecycle';
 import { pageSpeakersFor } from './calleventdata/speaker-fusion';
 import { bindLogContext, runWithLogContext, LogContext } from './utils/log-context';
@@ -1477,12 +1477,17 @@ const finishRecording = async (socketData: SocketCallData, callMetaData: CallMet
                 `[${callMetaData.callEvent}]: [${callMetaData.callId}] - Recording ${upload.outcome}: ${upload.wavKey} (${socketData.recordingFileSize} bytes)`
             );
             // A session that already has a recording keeps it: this
-            // connection's audio is stored beside it, not in its place. A
-            // continued meeting's later session has a name of its own, so its
-            // first recording is linked (calleventdata/meeting-session.ts).
-            if (!upload.storedSeparately) {
+            // connection's audio is stored beside it, not in its place, and is
+            // linked as a further recording of the session, which leaves the
+            // meeting's RecordingUrl as it is. A continued meeting's later
+            // session has a name of its own, so its first recording is linked
+            // as the session's (calleventdata/meeting-session.ts).
+            const link = recordingLink(upload);
+            if (link) {
                 const recordingUrl = `https://${RECORDINGS_BUCKET_NAME}.s3.${AWS_REGION}.amazonaws.com/${upload.wavKey}`;
-                await writeCallRecordingEvent(callMetaData, recordingUrl, server);
+                await writeCallRecordingEvent(callMetaData, recordingUrl, server, {
+                    additional: link === 'additional',
+                });
             }
         } else {
             // No audio WAV to mux; let any video session finalize

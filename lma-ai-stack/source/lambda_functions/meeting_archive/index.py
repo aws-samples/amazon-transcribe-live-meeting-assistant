@@ -458,6 +458,35 @@ def session_urls(meeting: Mapping[str, Any], single: str, many: str) -> List[str
     return urls
 
 
+def session_parts(meeting: Mapping[str, Any], many: str, urls: List[str]) -> List[Tuple[int, int]]:
+    """(session, part) for each of ``urls`` (session_urls), in the same order.
+
+    The session is the one stored beside the link in the ``many`` list's
+    session list (RecordingUrlSessions, VideoRecordingUrlSessions). A session
+    can have more than one audio file: the transcriber stores a further
+    recording of a session whose stream reconnected to another task, so each
+    file after a session's first is a further part of it. When any link's
+    session is not known (a meeting recorded before the lists were kept, or
+    a link the writer named no session for) the files are numbered in order,
+    one session each, as they always were.
+    """
+    listed = meeting.get(many) if isinstance(meeting.get(many), list) else []
+    tags = meeting.get(f"{many[:-1]}Sessions")
+    tags = tags if isinstance(tags, list) and len(tags) == len(listed) else []
+    known: Dict[str, int] = {}
+    for url, tag in zip(listed, tags):
+        if isinstance(url, str) and url not in known and isinstance(tag, int) and tag >= 1:
+            known[url] = tag
+    if not all(url in known for url in urls):
+        return [(number, 1) for number in range(1, len(urls) + 1)]
+    parts: List[Tuple[int, int]] = []
+    seen: Dict[int, int] = {}
+    for url in urls:
+        seen[known[url]] = seen.get(known[url], 0) + 1
+        parts.append((known[url], seen[known[url]]))
+    return parts
+
+
 def query_items(partition: str, prefix: Optional[str] = None) -> List[Dict[str, Any]]:
     """Every item of one partition, or only those whose sort key starts with ``prefix``."""
     items: List[Dict[str, Any]] = []
@@ -957,17 +986,22 @@ def plan_archive(
         ("video", "VideoRecordingUrl", "VideoRecordingUrls", VIDEO_PREFIX),
     ):
         urls = session_urls(meeting, single, many)
-        for number, url in enumerate(urls, start=1):
+        for url, (number, part) in zip(urls, session_parts(meeting, many, urls)):
             key = recording_key(url, prefix)
             size = object_size(key) if key else None
             label = f"{kind.capitalize()} recording, session {number}"
+            name = f"{kind}-session-{number}"
+            if part > 1:
+                label = f"{label}, part {part}"
+                name = f"{name}-part-{part}"
             if key is None or size is None:
                 plan.leave_out(label, not_stored)
                 continue
-            path = plan.add_object(
-                f"recordings/{kind}-session-{number}{extension_of(key)}", key, size, label
-            )
-            sessions.append({"Kind": kind, "Session": number, "File": path})
+            path = plan.add_object(f"recordings/{name}{extension_of(key)}", key, size, label)
+            entry = {"Kind": kind, "Session": number, "File": path}
+            if part > 1:
+                entry["Part"] = part
+            sessions.append(entry)
         if not urls and deleted_at and not nothing_deleted:
             plan.leave_out(f"{kind.capitalize()} recording", deleted)
         elif not urls:

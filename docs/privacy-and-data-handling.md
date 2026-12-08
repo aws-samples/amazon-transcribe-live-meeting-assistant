@@ -656,9 +656,12 @@ Deleting a meeting removes, for that meeting:
 Every file it removes from the recordings bucket is removed with all its versions
 and delete markers, so no earlier version is left behind. Files are removed by
 the names the meeting record and its producers give them, never by a search on
-the start of a name. A recording the meeting record does not link to (the transcriber stores
-one when a second connection reaches a session that already has its recording)
-is removed by the bucket's lifecycle rule after `AudioRecordingExpirationInDays`.
+the start of a name. When a second connection reaches a session that already
+has its recording, the transcriber stores that connection's audio under a name
+of its own and links it on the meeting record as a further recording of the
+session, so it is removed with the others. A recording the meeting record does
+not link to (one stored by a release before that link was written) is removed by
+the bucket's lifecycle rule after `AudioRecordingExpirationInDays`.
 Once its recordings are removed, the meeting record says so until it is deleted
 itself, so the meeting page no longer offers them, and the page, its **Details**
 tab and its download archive say they were deleted when the meeting was deleted.

@@ -390,6 +390,32 @@ describe("a meeting's capture sessions", () => {
     ]);
   });
 
+  it("play a session's own recording, not a further one stored after a reconnect", () => {
+    const meeting = {
+      ...CONTINUED,
+      recordingUrls: [
+        'https://b/a1.wav',
+        'https://b/a2.wav',
+        'https://b/a1_later.wav',
+        'https://b/a3.wav',
+        'https://b/a3_later.wav',
+      ],
+      recordingUrlSessions: [1, 2, 1, 3, 3],
+    };
+    expect(playbackSessions(meeting).map((s) => [s.number, s.recordingUrl])).toEqual([
+      [1, 'https://b/a1.wav'],
+      [2, 'https://b/a2.wav'],
+      [3, 'https://b/a3.wav'],
+    ]);
+    // The meeting's current link is its session's, wherever it is listed.
+    const late = {
+      ...meeting,
+      recordingUrls: ['https://b/a1.wav', 'https://b/a2.wav', 'https://b/x3.wav', 'https://b/a3.wav'],
+      recordingUrlSessions: [1, 2, 3, 3],
+    };
+    expect(playbackSessions(late).at(-1).recordingUrl).toBe('https://b/a3.wav');
+  });
+
   it('pair links stored without their sessions in order, when there is one per session', () => {
     const meeting = { ...CONTINUED, recordingUrlSessions: undefined, videoRecordingUrls: undefined };
     expect(playbackSessions(meeting).map((s) => s.recordingUrl)).toEqual([

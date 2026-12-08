@@ -538,6 +538,39 @@ def test_every_session_recording_is_included(fakes):
     assert "recordings/audio-session-3.wav" not in names
 
 
+def test_a_further_recording_of_a_session_is_included_as_a_part_of_it(fakes):
+    """Session 1's further recording, stored after a reconnect and listed after
+    session 2's own, is a second part of session 1, not a third session."""
+    first = f"{HOST}/lma-audio-recordings/{POSIX}.wav"
+    second = f"{HOST}/lma-audio-recordings/{POSIX}_s2.wav"
+    further = f"{HOST}/lma-audio-recordings/{POSIX}_2026-12-08T10-00-00-000Z.wav"
+    meeting = meeting_item(
+        RecordingUrl=s(second),
+        RecordingUrls={"L": [s(first), s(second), s(further)]},
+        RecordingUrlSessions={"L": [{"N": "1"}, {"N": "2"}, {"N": "1"}]},
+    )
+    objects = {
+        **OBJECTS,
+        f"lma-audio-recordings/{POSIX}_s2.wav": 1000,
+        f"lma-audio-recordings/{POSIX}_2026-12-08T10-00-00-000Z.wav": 1000,
+    }
+    s3, answer, _ready = build_for(fakes, OWNER, meeting=meeting, objects=objects)
+    archive = archive_of(s3, answer)
+    names = archive.namelist()
+    assert "recordings/audio-session-1.wav" in names
+    assert "recordings/audio-session-1-part-2.wav" in names
+    assert "recordings/audio-session-2.wav" in names
+    assert "recordings/audio-session-3.wav" not in names
+    details = json.loads(archive.read("meeting.json"))
+    audio = [entry for entry in details["Sessions"] if entry["Kind"] == "audio"]
+    assert audio == [
+        {"Kind": "audio", "Session": 1, "File": "recordings/audio-session-1.wav"},
+        {"Kind": "audio", "Session": 2, "File": "recordings/audio-session-2.wav"},
+        {"Kind": "audio", "Session": 1, "Part": 2, "File": "recordings/audio-session-1-part-2.wav"},
+    ]
+    assert "Audio recording, session 1, part 2" in archive.read("README.md").decode()
+
+
 def test_a_recording_outside_the_recordings_prefix_is_not_read(fakes):
     meeting = meeting_item(RecordingUrl=s(f"{HOST}/lma-transcripts/{POSIX}-TRANSCRIPT.txt"))
     s3, answer, _ready = build_for(fakes, OWNER, meeting=meeting)

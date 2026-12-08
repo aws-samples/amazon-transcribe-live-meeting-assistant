@@ -2865,6 +2865,28 @@ def test_a_recording_link_is_stored_with_the_session_its_event_names(
     assert len(session.queries) == 1, "the event named its session; nothing was read"
 
 
+def test_an_additional_recording_is_written_as_one_with_its_session(schema, emitted, monkeypatch):
+    """The resolver appends it to RecordingUrls without replacing RecordingUrl
+    (updateCall.request.vtl), so the flag must reach the mutation's input."""
+    session = QueuedSession(schema, [{"updateRecordingUrl": {"CallId": "call-1"}}])
+    process_event(
+        session,
+        _recording_event("audio", SessionNumber=2, AdditionalRecording=True),
+        monkeypatch,
+    )
+    (sent,) = mutation_inputs(session, "updateRecordingUrl")
+    assert sent["AdditionalRecording"] is True
+    assert sent["RecordingUrlSession"] == "2"
+    assert sent["RecordingUrl"] == "https://b/audio"
+
+
+def test_a_sessions_own_recording_is_not_written_as_an_additional_one(schema, emitted, monkeypatch):
+    session = QueuedSession(schema, [{"updateRecordingUrl": {"CallId": "call-1"}}])
+    process_event(session, _recording_event("audio", SessionNumber=1), monkeypatch)
+    (sent,) = mutation_inputs(session, "updateRecordingUrl")
+    assert "AdditionalRecording" not in sent
+
+
 @pytest.mark.parametrize("kind", sorted(RECORDING_EVENTS))
 @pytest.mark.parametrize(
     ("started", "expected"), [(None, "1"), (2, "2")], ids=["never-rejoined", "in-session-2"]
